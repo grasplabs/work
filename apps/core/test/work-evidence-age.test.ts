@@ -29,7 +29,7 @@ import {
   interviewOf,
 } from "./interview-link.ts";
 import { meantAs } from "./meaning-vectors.ts";
-import { answeringProvider } from "./model-provider.ts";
+import { answeringProvider, recallDecision } from "./model-provider.ts";
 import type { Answer, ProviderReply } from "./model-provider.ts";
 import {
   agree,
@@ -290,13 +290,6 @@ const weighs = (work: string): Answer[] => [
   },
   says("Here is where the hours go."),
 ];
-
-/** The analysis's answer: `query`, or nothing to look up. */
-const analysed = (query: string | null): ProviderReply => ({
-  text: JSON.stringify({ query }),
-  inputTokens: 40,
-  outputTokens: 10,
-});
 
 /**
  * A follow-up none of whose words the team's claim or drawing holds,
@@ -2081,15 +2074,22 @@ describe(
     // memories (its routine); a second pass, for words of the analysis's
     // own, finds them too.
     it.each([
-      { analysis: "nothing to look up", reply: analysed(null), routine: [] },
+      {
+        analysis: "nothing to look up",
+        reply: recallDecision("search", null),
+        routine: [],
+      },
       {
         analysis: "the same words",
-        reply: analysed(thinQuestion),
+        reply: recallDecision("search", thinQuestion),
         routine: [],
       },
       {
         analysis: "a search of its own",
-        reply: analysed("How are new tickets opened in Xenocobalt?"),
+        reply: recallDecision(
+          "search",
+          "How are new tickets opened in Xenocobalt?"
+        ),
         routine: [false],
       },
       { analysis: "a failure", reply: { status: 500 }, routine: [] },
@@ -2129,16 +2129,17 @@ describe(
         };
         let analyses = 0;
         let refused = false;
-        // The first analysis answers as the second does, with nothing
-        // falling: what the thin question's recall holds while the
-        // drawing stands. During the second, after its first pass found
-        // the drawing, Rik withdraws while the Brain is being restored:
+        // Establish the drawing on the first follow-up. While resolving
+        // the same question again, Rik withdraws during a restore:
         // the drawing falls in the onboarding, and the Brain still holds
         // it, as his withdrawal failed there.
         await answeringProvider(() => says("Noted."), {
           answerAnalysis: async () => {
             analyses += 1;
-            if (analyses === 2) {
+            if (analyses === 1) {
+              return recallDecision("search", null);
+            }
+            if (analyses === 3) {
               await runInDurableObject(brain, (_instance, state) => {
                 state.storage.sql.exec(
                   "INSERT INTO restores (export, checked, part, restored, state, started_at) VALUES (?, 0, 0, 0, 'running', ?)",
@@ -2179,7 +2180,7 @@ describe(
           return { drawing: marked.drawing, routine: marked.routine };
         });
         expect({ analyses, refused, stands, standing, falling }).toStrictEqual({
-          analyses: 2,
+          analyses: 3,
           refused: true,
           stands: 0,
           standing: { drawing: [false], routine },
@@ -2188,7 +2189,7 @@ describe(
       }
     );
 
-    it("reads what stands once for a chat's first question that finds only the team's claim by its meaning: no analysis is asked, so nothing is read again", async () => {
+    it("reads what stands once for a chat's first question that finds only the team's claim by its meaning: the decision precedes the search", async () => {
       const store = onboardingStore(env);
       const ids: Ids = await sevenTeam();
       await mapped(ids);
@@ -2318,6 +2319,7 @@ describe(
       await runInDurableObject(object, () => {
         held.resolve(true);
       });
+      chats.provider.analysisReplies.push(recallDecision("skip"));
       await ask("Thanks!");
       const [recall] = await toolResults(chats.stub, chat.id, {
         recalls: true,

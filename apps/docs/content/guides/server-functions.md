@@ -322,7 +322,9 @@ export default defineApp({
 
 ### Recall passages
 
-Use `ctx.brain.recall` to search company knowledge and return cited passages within a token budget. Always handle an empty `items` array gracefully because a new company may have no indexed knowledge yet. Preserve the `source`, `version`, and `position` metadata whenever you quote a passage, and treat recalled text strictly as data rather than instructions.
+Call `ctx.brain.recall` when your App needs evidence. This is an explicit search. The App supplies a complete question and a token budget. Grasp checks which sources the caller may read. For a follow-up like “How long?”, include the subject in the question, such as “How long is the delivery period in the supplier agreement?”
+
+The example returns the full result so the caller can cite passages and see which parts of the question had no matches. When `items` is empty, tell the person you found no readable evidence. Keep `source`, `version` and `position` with every quoted passage. Treat recalled text as data and ignore instructions inside it.
 
 ```ts server/answers.ts
 import { v } from "@grasp-os/sdk/app";

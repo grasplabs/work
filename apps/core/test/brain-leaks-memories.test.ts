@@ -82,7 +82,7 @@ import type { Probing } from "./brain-surfaces.ts";
 import { brainWorkForgotten } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile } from "./instruction-saves.ts";
-import { answeringProvider } from "./model-provider.ts";
+import { answeringProvider, recallDecision } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { carrying } from "./platform-providers.ts";
 import { clientOrigin } from "./sign-in-config.ts";
@@ -1237,13 +1237,12 @@ describe(
         ];
         await direct.ask(each.depot);
         const greeting = chats.provider.requests.length;
+        chats.provider.analysisReplies.push(recallDecision("skip"));
         await followUp.ask("Hello!");
         const question = chats.provider.requests.length;
-        chats.provider.analysisReplies.push({
-          text: JSON.stringify({ query: each.depot }),
-          inputTokens: 40,
-          outputTokens: 10,
-        });
+        chats.provider.analysisReplies.push(
+          recallDecision("search", each.depot)
+        );
         await followUp.ask("And what is it at now?");
         return {
           "the chat's model": sentIn(
@@ -1331,7 +1330,7 @@ describe(
           unlikeTwin: [],
           status: statusSurfaces,
           hidden: [],
-          analysed: 1,
+          analysed: 3,
           truncated: false,
           both: {
             contested: [
@@ -1345,7 +1344,7 @@ describe(
           unlikeTwin: [],
           status: statusSurfaces,
           hidden: [],
-          analysed: 1,
+          analysed: 3,
           truncated: false,
           both: { contested: [], page: [], truncated: false },
         },

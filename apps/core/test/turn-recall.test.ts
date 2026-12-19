@@ -48,8 +48,8 @@ import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainMemoryRead } from "../src/history-access.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import {
-  analysisBudgetMs,
   analysisPurpose,
+  analysisWaitMs,
   recallTimeoutReason,
   secondPassBudget,
   turnRecallBudget,
@@ -85,7 +85,11 @@ import { heldCallsOf } from "./chat-follow.ts";
 import { heldMail, sendMailCode } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
-import { answeringProvider, fakeProvider } from "./model-provider.ts";
+import {
+  answeringProvider,
+  fakeProvider,
+  recallDecision,
+} from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
@@ -94,7 +98,7 @@ import { conversationTurn, newGroup } from "./teams-door.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
 // The recall before a chat's question, from the Brain, with its analysis
-// alongside (GRA-1732), through a chat's turns as a person asks them: the
+// before retrieval (GRA-1732), through a chat's turns as a person asks them: the
 // Workspace, its ChatSession, the gateway, connect and the Brain are real;
 // the model provider is the fake behind connect, which answers the
 // analysis apart from the turn's script (`analysisReplies`). From the
@@ -284,14 +288,12 @@ const recallIn = (body: unknown): string | undefined =>
 const recallRunIn = (body: unknown): string | undefined =>
   lastRecallIn(body)?.run;
 
-/** The analysis's answer: `query`, or nothing to look up. */
+/** Keep retrieval, using either the resolution or the original words. */
 const analysed = (
   query: string | null,
   more: Partial<ProviderReply> = {}
 ): ProviderReply => ({
-  text: JSON.stringify({ query }),
-  inputTokens: 40,
-  outputTokens: 10,
+  ...recallDecision("search", query),
   ...more,
 });
 
@@ -441,7 +443,7 @@ const holdsRecalled = (events: unknown): boolean =>
   );
 
 describe("the recall before a chat's question", setUpTime, () => {
-  it("skips the analysis for a first message and any sufficient follow-up, and waits only for a thin follow-up before letting it go", async () => {
+  it("bounds the decision to one call on each question, even with a strong literal match", async () => {
     const depot = word();
     const fact = `Depot ${depot} opens at seven`;
     const chat = await recallingChat(
@@ -451,8 +453,6 @@ describe("the recall before a chat's question", setUpTime, () => {
       says("No idea.")
     );
     await added(fact, owner(chat.personId));
-    // The analysis held on the one thin follow-up: it never answers until let go of.
-    chat.provider.analysisReplies.push({ hang: true });
     const warnings = vi.spyOn(console, "warn");
     const asked = async (question: string) => {
       const before = {
@@ -477,12 +477,12 @@ describe("the recall before a chat's question", setUpTime, () => {
     try {
       // Finds nothing, but has nothing before it to resolve.
       const opening = await asked(`Who keeps the ${word()} keys?`);
-      // Both follow-ups find `fact` on the first pass: no analysis model call.
+      // Both follow-ups find the fact on the first pass.
       const found = await asked(`When does depot ${depot} open?`);
       const besideUnknown = await asked(
         `When does depot ${depot} open on ${word()} days?`
       );
-      // The contrast: a follow-up that finds nothing asks and waits, to its bound.
+      chat.provider.analysisReplies.push({ hang: true });
       const thin = await asked(`Who keeps the ${word()} keys?`);
 
       expect({
@@ -492,11 +492,11 @@ describe("the recall before a chat's question", setUpTime, () => {
         thin,
         analyses: chat.provider.analyses.length,
       }).toStrictEqual({
-        opening: { recalled: false, analysed: false, waited: false },
-        found: { recalled: true, analysed: false, waited: false },
-        besideUnknown: { recalled: true, analysed: false, waited: false },
+        opening: { recalled: false, analysed: true, waited: false },
+        found: { recalled: true, analysed: true, waited: false },
+        besideUnknown: { recalled: true, analysed: true, waited: false },
         thin: { recalled: false, analysed: true, waited: true },
-        analyses: 1,
+        analyses: 4,
       });
     } finally {
       warnings.mockRestore();
@@ -504,15 +504,13 @@ describe("the recall before a chat's question", setUpTime, () => {
     // Let go of once the thin recall's wait ended.
     await vi.waitFor(
       () => {
-        expect(
-          chat.provider.analyses.every(({ signal }) => signal.aborted)
-        ).toBeTruthy();
+        expect(chat.provider.analyses.at(-1)?.signal.aborted).toBeTruthy();
       },
       { timeout: 5000, interval: 20 }
     );
   });
 
-  it("leaves no second-pass budget for a sufficient or budget-full first pass, and skips the analysis when a memory answers or the first pass fails", async () => {
+  it("leaves no second-pass budget for a sufficient or budget-full first pass, and keeps a literal memory when no rewrite is needed", async () => {
     const emptyPack: RecalledPack = {
       items: [],
       memories: [],
@@ -562,12 +560,13 @@ describe("the recall before a chat's question", setUpTime, () => {
       statement,
       quote: statement,
     });
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
 
-    // Follow-up answered by a memory on the first pass: no rewrite call.
+    // The memory answers the original question.
     await chat.ask(`When does depot ${depot} open?`);
 
-    // Failing first pass on a follow-up: no rewrite call.
+    // A failed search is never retried as a rewrite.
     await withEnv(
       chat,
       {
@@ -585,31 +584,21 @@ describe("the recall before a chat's question", setUpTime, () => {
         statement
       ),
       analyses: chat.provider.analyses.length,
-    }).toStrictEqual({ recalledMemory: true, analyses: 0 });
-  });
-
-  it("allows a full rewrite after a quick search and leaves time to record a slower one", () => {
-    expect([0, 500, 1300, 1500, 2800].map(analysisBudgetMs)).toStrictEqual([
-      1500, 1500, 1200, 0, 0,
-    ]);
+    }).toStrictEqual({ recalledMemory: true, analyses: 3 });
   });
 
   it.each([
-    { elapsed: 1300, hang: false, analyses: 1, found: true },
-    { elapsed: 1300, hang: true, analyses: 1, found: false },
-    {
-      elapsed: 1550,
-      hang: true,
-      analyses: 0,
-      found: false,
-    },
+    { elapsed: 1300, hang: false, literal: false },
+    { elapsed: 1300, hang: true, literal: false },
+    { elapsed: 1000, hang: true, literal: true },
   ])(
-    "records a recall after a $elapsed ms first search and only starts a rewrite in time (hang: $hang)",
-    async ({ elapsed, hang, analyses, found }) => {
+    "records a recall after a $elapsed ms first search following a bounded decision (hang: $hang)",
+    async ({ elapsed, hang, literal }) => {
       const depot = word();
       const fact = `Depot ${depot} opens at seven`;
       const chat = await recallingChat(says("Hello."), says("Seven."));
       await added(fact, owner(chat.personId));
+      chat.provider.analysisReplies.push(recallDecision("skip"));
       await chat.ask("Hi!");
       chat.provider.analysisReplies.push(
         hang ? { hang: true } : analysed(`When does depot ${depot} open?`)
@@ -624,12 +613,19 @@ describe("the recall before a chat's question", setUpTime, () => {
               env.BRAIN_STORE,
               "find",
               async (own, req) => {
-                vi.setSystemTime(started + elapsed);
+                // Date is frozen while the real deadline expires. Charge the
+                // entire wait before measuring the first search.
+                vi.setSystemTime(
+                  started + (hang ? analysisWaitMs : 0) + elapsed
+                );
                 return await own(req);
               }
             ),
           },
-          async () => await chat.ask("What time?")
+          async () =>
+            await chat.ask(
+              literal ? `When does depot ${depot} open?` : "What time?"
+            )
         );
       } finally {
         vi.useRealTimers();
@@ -638,12 +634,12 @@ describe("the recall before a chat's question", setUpTime, () => {
       const run = recallRunIn(body);
       const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
       expect({
-        analyses: chat.provider.analyses.length,
+        analyses: chat.provider.analyses.length - 1,
         recalled: recallIn(body)?.includes(fact),
         logged: outcomesOf(events, run),
       }).toStrictEqual({
-        analyses,
-        recalled: found,
+        analyses: 1,
+        recalled: literal || !hang,
         logged: [{ outcome: "ok", reason: null }],
       });
     }
@@ -651,6 +647,7 @@ describe("the recall before a chat's question", setUpTime, () => {
 
   it("still records the first search when the second never answers", async () => {
     const chat = await recallingChat(says("Hello."), says("I can't say."));
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const query = `When does depot ${word()} open?`;
     chat.provider.analysisReplies.push(analysed(query));
@@ -810,67 +807,30 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ accepted: true, offer: true });
   });
 
-  it(
-    "resolves only affirmative replies to the last question in all five languages",
-    setUpTime,
-    async () => {
-      const offer = "Shall I look up the renewal date?";
-      const accepted = [
-        "Yes",
-        "Ok!",
-        "Okay",
-        "Sure.",
-        "Please",
-        "Go ahead!",
-        "Ja",
-        "Graag!",
-        "Ja, bitte.",
-        "Gerne",
-        "Oui",
-        "Oui, merci !",
-        "D'accord",
-        "D’accord.",
-        "Sí",
-        "Si!",
-        "Vale",
-        "Por favor.",
-        "¡Claro!",
-      ];
-      const declined = [
-        "Thanks",
-        "Bye!",
-        "No",
-        "No, thanks",
-        "Nee",
-        "Nein, danke",
-        "Non merci",
-        "No, gracias",
-      ];
-      const chat = await recallingChat(
-        ...[...accepted, ...declined].map(() => says(offer)),
-        says("That was the last renewal."),
-        says("OK.")
-      );
-      await chat.ask("Hi");
-      for (const answer of [...accepted, ...declined, "Yes"]) {
-        // oxlint-disable-next-line no-await-in-loop -- consecutive replies to the assistant
-        await chat.ask(answer);
-      }
-      // The provider returns null for every rewrite. No reply is searched verbatim.
-      const input = z.object({ latest: z.string() });
-      expect(
-        chat.provider.analyses.map(({ body }) => {
-          const text = stringsIn(body).find((part) =>
-            part.includes('"latest"')
-          );
-          return input.parse(JSON.parse(text ?? "null")).latest;
-        })
-      ).toStrictEqual(accepted);
-      expect(
-        chat.provider.requests.every(({ body }) => recallIn(body) === undefined)
-      ).toBeTruthy();
-    }
-  );
+  it("uses the last exchange to distinguish an accepted offer from a new question in another language", async () => {
+    const chat = await recallingChat(
+      says("Should I find the renewal?"),
+      says("Here."),
+      says("Done.")
+    );
+    const reference = word();
+    await added(`Renewal ${reference}`, owner(chat.personId));
+    chat.provider.analysisReplies.push(
+      recallDecision("skip"),
+      recallDecision("subject", "Renewal"),
+      recallDecision("skip")
+    );
+    await chat.ask("Hello");
+    await chat.ask("ぜひお願いします");
+    await chat.ask("Now translate that into Spanish.");
+    const input = JSON.stringify(chat.provider.analyses[1]?.body);
+    expect(input).toContain("Should I find the renewal?");
+    expect(input).toContain("ぜひお願いします");
+    expect(recallIn(chat.provider.requests[1]?.body)).toContain(reference);
+    await expect(
+      toolResults(chat.stub, chat.chat.id, { recalls: true })
+    ).resolves.toHaveLength(1);
+  });
 
   it("searches only the offered subject and leaves private acknowledgements unread", async () => {
     const { userId } = await signedInWithRole(idp, "user");
@@ -887,6 +847,7 @@ describe("the recall before a chat's question", setUpTime, () => {
         says(`Shall I check the closing time of depot ${depot}?`),
         says("OK.")
       );
+      chat.provider.analysisReplies.push(recallDecision("skip"));
       await chat.ask("Hi!");
       chat.provider.analysisReplies.push(analysis);
       await chat.ask(answer);
@@ -896,26 +857,18 @@ describe("the recall before a chat's question", setUpTime, () => {
       return recall;
     };
 
-    const dutch = await accepted("ja graag", analysed(depot));
-    const english = await accepted("yes please", analysed(depot));
+    const dutch = await accepted("ja graag", recallDecision("subject", depot));
+    const english = await accepted(
+      "yes please",
+      recallDecision("subject", depot)
+    );
     for (const recall of [dutch, english]) {
       expect(recall).toContain(fact);
       expect(recall).not.toMatch(/Wij horen graag|parking rules/u);
     }
-    expect({
-      empty: await accepted("ja graag", analysed(null)),
-      failed: await accepted("yes please", {
-        status: 500,
-        errorType: "api_error",
-      }),
-      late: await accepted("ja graag", { hang: true }),
-      echoed: await accepted("yes please", analysed("Yes, please!")),
-    }).toStrictEqual({
-      empty: undefined,
-      failed: undefined,
-      late: undefined,
-      echoed: undefined,
-    });
+    await expect(
+      accepted("ja graag", recallDecision("skip"))
+    ).resolves.toBeUndefined();
   });
 
   it("keeps a held change and its decision in one exchange for the next search", async () => {
@@ -1103,6 +1056,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     const { chat, ask } = await chats.newChat();
 
     for (const question of [...said, "Okay, thank you!"]) {
+      chats.provider.analysisReplies.push(recallDecision("skip"));
       // oxlint-disable-next-line no-await-in-loop -- one turn after another
       await ask(question);
     }
@@ -1128,7 +1082,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     });
   });
 
-  it("skips the recall whole for a message that only greets, thanks or acknowledges: embeds nothing, asks no store of the Brain and waits for no analysis", async () => {
+  it("skips the recall whole for a message that only greets, thanks or acknowledges: embeds nothing, asks no store of the Brain after the decision", async () => {
     const chat = await recallingChat(
       says("Nobody I know of."),
       says("You're welcome."),
@@ -1156,6 +1110,7 @@ describe("the recall before a chat's question", setUpTime, () => {
           "Tschüß!",
           "ok",
         ]) {
+          chat.provider.analysisReplies.push(recallDecision("skip"));
           // oxlint-disable-next-line no-await-in-loop -- one turn after another
           await chat.ask(question);
         }
@@ -1177,7 +1132,7 @@ describe("the recall before a chat's question", setUpTime, () => {
         ),
     }).toStrictEqual({
       calls: [],
-      analyses: 0,
+      analyses: 4,
       recalls: [1, 1, 1, 1],
     });
   });
@@ -1191,6 +1146,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     await added(note, owner(chat.personId));
 
     await chat.ask('"thank you"');
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("thank you");
 
     const [quoted, plain] = chat.provider.requests.map(({ body }) => ({
@@ -1238,6 +1194,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     await brainWorkedNow();
     // Nothing before it is searched, but the chat has a message for the
     // analysis to read.
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const before = chat.provider.analyses.length;
     chat.provider.analysisReplies.push({ status: 500, errorType: "api_error" });
@@ -1260,16 +1217,17 @@ describe("the recall before a chat's question", setUpTime, () => {
 
   it("makes one model call besides the answer for a follow-up that needs no recall, recorded under the analysis's purpose", async () => {
     const chat = await recallingChat(says("Hello."), says("Going ahead."));
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
 
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     const reply = await chat.ask("Sounds good, go ahead.");
 
     expect({
       answer: reply.answer,
       answers: chat.provider.requests.length,
-      // The first message asked none: nothing before it.
       analyses: chat.provider.analyses.length,
-    }).toStrictEqual({ answer: "Going ahead.", answers: 2, analyses: 1 });
+    }).toStrictEqual({ answer: "Going ahead.", answers: 2, analyses: 2 });
     /** The model calls made for the chat's person. */
     const callsOf = (all: AuditEvent[]) =>
       all.filter(
@@ -1278,7 +1236,7 @@ describe("the recall before a chat's question", setUpTime, () => {
           "onBehalfOf" in actor &&
           actor.onBehalfOf === chat.personId
       );
-    const events = await eventsOf((all) => callsOf(all).length >= 3);
+    const events = await eventsOf((all) => callsOf(all).length >= 4);
     // Each with its spend, the analysis's under its own purpose.
     const calls = callsOf(events);
     expect({
@@ -1286,7 +1244,7 @@ describe("the recall before a chat's question", setUpTime, () => {
       purposes: new Set(calls.map(({ detail }) => detail.purpose)),
       spent: calls.every(({ cost }) => cost !== undefined),
     }).toStrictEqual({
-      calls: 3,
+      calls: 4,
       purposes: new Set([analysisPurpose, "chat.turn"]),
       spent: true,
     });
@@ -1294,8 +1252,8 @@ describe("the recall before a chat's question", setUpTime, () => {
 
   it("hands over exactly what the first pass found when the analysis fails, is slow, or says nothing", async () => {
     const decoy = word();
-    // Thin: none of its words is in anything the person may read, so the
-    // analysis is waited for, and a second pass would run on what it says.
+    // Nothing the person may read matches the literal question. Only
+    // a usable rewrite can find the warehouse.
     const question = "When does that one shut?";
     // One person's sources, asked of in a new chat of theirs each time.
     const { userId } = await signedInWithRole(idp, "user");
@@ -1304,6 +1262,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     const recalledWith = async (reply: ProviderReply) => {
       const chat = await chatOf(userId, says("Hello."), says("At nine."));
       // Something before the question, for the analysis to read.
+      chat.provider.analysisReplies.push(recallDecision("skip"));
       await chat.ask("Hi!");
       chat.provider.analysisReplies.push(reply);
       await chat.ask(question);
@@ -1358,6 +1317,7 @@ describe("the recall before a chat's question", setUpTime, () => {
       says("Noted."),
       says("Noted again.")
     );
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const logged = [
       vi.spyOn(console, "log"),
@@ -1453,6 +1413,7 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       says(`Shall I check the closing time of depot ${depot}?`),
       says("I can't say.")
     );
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const started = Date.now();
     // The analysis answers as the recall's whole time has gone.
@@ -1561,6 +1522,7 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       },
       async () => await chat.ask(`When does depot ${depot} open?`)
     );
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Thanks!");
 
     const [asked, next] = chat.provider.requests.map(({ body }) => body);
@@ -1580,7 +1542,7 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     });
   });
 
-  it("starts no analysis for a sufficient first pass, and lets go of a slow thin analysis before its reads are recorded", async () => {
+  it("lets go of a slow analysis before recording the recall", async () => {
     const depot = word();
     const decoy = word();
     const fact = `Depot ${depot} opens at seven`;
@@ -1591,18 +1553,15 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     );
     await added(fact, owner(chat.personId));
     await added(`Warehouse ${decoy} locks at nine`, owner(chat.personId));
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
-    // Queued with a rewrite, yet never asked on a sufficient first pass.
-    chat.provider.analysisReplies.push(analysed(`warehouse ${decoy}`), {
-      hang: true,
-    });
+    chat.provider.analysisReplies.push(analysed(null), { hang: true });
     await chat.ask(`And when does depot ${depot} open on Sundays?`);
     const afterSufficient = chat.provider.analyses.length;
     // The log holds the thin recall's event until the test saw the slow
     // analysis aborted: flags, as what one object resolves the test can't
     // go on from.
     const step = { reached: false, released: false };
-    chat.provider.analysisReplies.shift();
 
     await withEnv(
       chat,
@@ -1634,7 +1593,7 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
         // While the recall's event is still on its way to the log.
         await vi.waitFor(
           () => {
-            expect(chat.provider.analyses[0]?.signal.aborted).toBeTruthy();
+            expect(chat.provider.analyses.at(-1)?.signal.aborted).toBeTruthy();
           },
           { timeout: 5000, interval: 20 }
         );
@@ -1649,8 +1608,8 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       rewrite: recallIn(chat.provider.requests[1]?.body)?.includes(decoy),
       found: recallIn(chat.provider.requests[1]?.body)?.includes(fact),
     }).toStrictEqual({
-      afterSufficient: 0,
-      analyses: 1,
+      afterSufficient: 2,
+      analyses: 3,
       rewrite: false,
       found: true,
     });
@@ -2654,6 +2613,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
       says("Hello."),
       says("I can't find it.")
     );
+    outsider.provider.analysisReplies.push(recallDecision("skip"));
     await outsider.ask("Hi!");
     // Steered by the chat to ask for the owner's words exactly.
     outsider.provider.analysisReplies.push(analysed(`vault ${codeword} code`));
@@ -2668,7 +2628,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     expect({
       steered: outsider.provider.analyses.length,
       marker: sent.includes(marker),
-    }).toStrictEqual({ steered: 1, marker: false });
+    }).toStrictEqual({ steered: 2, marker: false });
   });
 
   it("withholds what it handed over once the person may no longer read it, and audits how much, never which or what it said", async () => {
@@ -2682,6 +2642,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
       /** Whether the next turn's first request still sent the fact. */
       const next = async () => {
         const before = chat.provider.requests.length;
+        chat.provider.analysisReplies.push(recallDecision("skip"));
         await chat.ask("Thanks!");
         const body = JSON.stringify(chat.provider.requests[before]?.body);
         return {
@@ -2735,6 +2696,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
           eq(teamMembers.userId, person.userId)
         )
       );
+    teamChat.provider.analysisReplies.push(recallDecision("skip"));
     await teamChat.ask("Thanks!");
     const afterLeaving = JSON.stringify(teamChat.provider.requests[1]?.body);
 
@@ -2801,6 +2763,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     });
 
     const third = chat.provider.requests.length;
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Thanks!");
     const body = JSON.stringify(chat.provider.requests[third]?.body);
     const marked = await runInDurableObject(object, (_instance, state) =>
@@ -3003,7 +2966,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     }
   );
 
-  it("resolves next week while the first search is still reading and packs the Utrecht schedule ahead of a full private search", async () => {
+  it("resolves next week before reading either store and packs the Utrecht schedule ahead of a full private search", async () => {
     const chat = await recallingChat(says("Sam covers Utrecht on Friday."));
     await chat.ask("Who covers Utrecht this Friday?");
     const readers = owner(chat.personId);
@@ -3035,31 +2998,9 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       incidental: literal.items.some(({ text }) => text.includes(incidental)),
       schedule: JSON.stringify(literal).includes(schedule),
     }).toStrictEqual({ full: true, incidental: true, schedule: false });
-    const analysisStarted = Promise.withResolvers<null>();
-    const provider = await answeringProvider(() => says("Ada."), {
-      answerAnalysis: async () => {
-        analysisStarted.resolve(null);
-        return await Promise.resolve(analysed("Utrecht schedule next week"));
-      },
-    });
-    let overlapped = false;
-    await withEnv(
-      chat,
-      {
-        BRAIN_STORE: answering(
-          env.BRAIN_STORE,
-          "find",
-          async (read, request) => {
-            if (!overlapped) {
-              await analysisStarted.promise;
-              overlapped = true;
-            }
-            return await read(request);
-          }
-        ),
-      },
-      async () => await chat.ask(question)
-    );
+    const provider = await answeringProvider(() => says("Ada."));
+    provider.analysisReplies.push(analysed("Utrecht schedule next week"));
+    await chat.ask(question);
     const input = stringsIn(provider.analyses[0]?.body).find((text) =>
       text.includes('"focus"')
     );
@@ -3075,14 +3016,12 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     const recall = recallIn(body) ?? "";
     const { evidence, memories } = handedIn(body);
     expect({
-      overlapped,
       analyses: provider.analyses.length,
       place: focus.names.includes("Utrecht"),
       date: focus.topics.includes("Friday"),
       passages: new Set(evidence.map(({ source }) => source)).size,
       facts: new Set(memories.map(({ memory }) => memory)).size,
     }).toStrictEqual({
-      overlapped: true,
       analyses: 1,
       place: true,
       date: true,
@@ -3128,7 +3067,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       await added("Utrecht staff directory: Sam.", owner(chat.personId));
       chat.provider.analysisReplies.push(analysed(`${place} shift schedule`));
       await chat.ask(question);
-      expect(chat.provider.analyses).toHaveLength(1);
+      expect(chat.provider.analyses).toHaveLength(2);
       const recall = recallIn(chat.provider.requests.at(-1)?.body) ?? "";
       expect(recall).toContain(schedule);
       expect(recall.indexOf(schedule)).toBeLessThan(
@@ -3153,91 +3092,62 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     await chat.ask("Who covers Utrecht?");
     chat.provider.analysisReplies.push(analysed(null));
     await chat.ask("And next week?");
-    expect(chat.provider.analyses).toHaveLength(1);
-    const prompt = JSON.stringify(chat.provider.analyses[0]?.body);
+    expect(chat.provider.analyses).toHaveLength(3);
+    const prompt = JSON.stringify(chat.provider.analyses.at(-1)?.body);
     expect(prompt).toContain("Utrecht");
     expect(prompt).not.toContain(subject);
     expect(prompt).not.toContain(answer);
   });
 
   it.each([
-    "Wann ist das Meeting mit Acme?",
-    "Wanneer is die vergadering met Acme?",
-    "Is there a parking policy?",
-    "Y a-t-il un parking chez Acme ?",
+    "Compare these two types of insulation",
+    "陶芸の釉薬について説明して",
+    "Find flights from Amsterdam to London next Tuesday",
+    "How does an eclipse work?",
   ])(
-    "answers a sufficient standalone question without analysis: %s",
+    "keeps a self-contained request out of private notes even on an exact match: %s",
     async (question) => {
-      const chat = await recallingChat(says("Hello."), says("Done."));
-      await chat.ask("Hello!");
-      const answer = word();
-      await added(`${question} ${answer}`, owner(chat.personId));
+      const chat = await recallingChat(says("Done."));
+      const { group } = await teamOf(chat.personId);
+      const restricted = word();
+      await remembered(group, `${question} ${restricted}`);
+      chat.provider.analysisReplies.push(recallDecision("skip"));
       await chat.ask(question);
-      expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(answer);
-      expect(chat.provider.analyses).toHaveLength(0);
+      expect(JSON.stringify(chat.provider.analyses[0]?.body)).toContain(
+        question
+      );
+      expect(recallIn(chat.provider.requests.at(-1)?.body)).toBeUndefined();
+      expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).not.toContain(
+        restricted
+      );
+      await chatObjectOf(chat.stub, chat.chat.id).requireBrainDestination(
+        chat.personId
+      );
     }
   );
 
   it.each([
-    "Google Drive access policy",
-    "Google Workspace setup",
-    "Google Calendar sync error",
-    "Google Cloud contract",
-    "Zoek op internet-contract",
-    "vols de données",
-    "Cherche des vols de données",
-    "Search the web for an expense report",
-    "Find the flight confirmation for Ada's trip",
-    "Check the flight policy",
-    "Find the weather contingency plan",
-    "Check the web shop orders",
-    "Find the internet contract with KPN",
-    "Book the flight Ada suggested",
-    "Check the weather for our team",
-    "Find flights to the team meeting",
-    "Zoek weer die factuur",
-    "Bekijk weer het contract",
-    "Consulta el tiempo de entrega del pedido 123",
-    "Busca el tiempo de respuesta",
-    "Prüfe das Web-Team-Handbuch",
-    "Suche das Internet-Passwort",
-    "Prüfe das Wetter-Protokoll",
-  ])("searches the Brain for a company question: %s", async (question) => {
-    const chat = await recallingChat(says("Done."));
-    const answer = word();
-    await added(`${question} ${answer}`, owner(chat.personId));
-    await chat.ask(question);
-    expect(recallIn(chat.provider.requests[0]?.body)).toContain(answer);
-  });
-
-  it.each([
-    "What's the weather in Amsterdam tomorrow?",
-    "Find flights from Amsterdam to London next Tuesday",
-    "Search the web for Dutch VAT rates",
-    "Zoek het weer in Amsterdam",
-    "Consulta el tiempo en Madrid",
-    "Suche im Internet nach Utrecht",
-    "Cherche sur le web des vols",
-    "Find flights to Utrecht next week",
-    "Look up the weather there",
-    "Search the web for Utrecht",
-  ])("leaves an external lookup untainted: %s", async (question) => {
-    const chat = await recallingChat(says("Utrecht."), says("Done."));
-    await chat.ask("Hello!");
-    const { group } = await teamOf(chat.personId);
-    const restricted = word();
-    await remembered(group, `${question} ${restricted}`);
-    chat.provider.analysisReplies.push(analysed(restricted));
-    await chat.ask(question);
-    expect(recallIn(chat.provider.requests.at(-1)?.body)).toBeUndefined();
-    expect(chat.provider.analyses).toHaveLength(0);
-    expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).not.toContain(
-      restricted
-    );
-    await chatObjectOf(chat.stub, chat.chat.id).requireBrainDestination(
-      chat.personId
-    );
-  });
+    ["mixed", analysed(null)],
+    [
+      "contradictory",
+      says(JSON.stringify({ action: "skip", query: "unrelated" })),
+    ],
+    ["malformed", says(JSON.stringify({ action: "unknown", query: null }))],
+    ["late", { hang: true } as const],
+    ["unavailable", { status: 500, errorType: "api_error" } as const],
+  ] as const)(
+    "keeps the original question when the decision is %s",
+    async (_, decision) => {
+      const chat = await recallingChat(says("Done."));
+      const question =
+        "Search the web for insulation and compare our supplier quote";
+      const answer = word();
+      await added(`${question} ${answer}`, owner(chat.personId));
+      chat.provider.analysisReplies.push(decision);
+      await chat.ask(question);
+      expect(recallIn(chat.provider.requests[0]?.body)).toContain(answer);
+    }
+  );
 
   it("keeps successive forecasts on the web beside restricted shifts on the same days", async () => {
     const chat = await recallingChat(
@@ -3261,10 +3171,12 @@ describe("the recall before a question hands over memories", setUpTime, () => {
         CONNECT: testBinding("DECISION_CONNECT"),
       },
       async () => {
-        await chat.ask("What's the weather in Rotterdam?");
         chat.provider.analysisReplies.push(
-          analysed("What's the weather in Rotterdam on Tuesday?")
+          recallDecision("skip"),
+          recallDecision("skip"),
+          recallDecision("skip")
         );
+        await chat.ask("What's the weather in Rotterdam?");
         await chat.ask("And on Tuesday?");
         await chat.ask("And on Wednesday?");
       }
@@ -3276,55 +3188,52 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       ["web"],
     ]);
     await object.requireBrainDestination(chat.personId);
-    expect(chat.provider.analyses).toHaveLength(0);
+    expect(chat.provider.analyses).toHaveLength(3);
     expect(recallIn(chat.provider.requests.at(-1)?.body)).toBeUndefined();
   });
 
   it.each([
-    ["Find flights to Oslo", "And flights for Wednesday?"],
-    ["Zoek het weer in Amsterdam", "En op zaterdag?"],
-    ["Suche Flüge nach Berlin", "Und am Donnerstag?"],
-    ["Cherche la météo à Lyon", "Et la semaine prochaine ?"],
-    ["Busca el tiempo en Madrid", "¿Y el miércoles?"],
-  ])("keeps %s public through %s", async (first, next) => {
-    const chat = await recallingChat(says("In Oslo."), says("Done."));
-    await chat.ask(first);
-    const { readers } = await teamOf(chat.personId);
-    await added(`${next} Restricted duty roster.`, readers);
-    const recalls = async () =>
-      await toolResults(chat.stub, chat.chat.id, { recalls: true });
-    const before = await recalls();
-    await chat.ask(next);
-    await expect(recalls()).resolves.toHaveLength(before.length);
-    await chatObjectOf(chat.stub, chat.chat.id).requireBrainDestination(
-      chat.personId
-    );
-  });
-
-  it.each([
-    ["Who covers the depot?", "And on Tuesday?"],
-    ["What's the weather in Oslo?", "And the Tuesday rota?"],
-    ["What's the weather in Oslo?", "And for Bergen?"],
-    ["What's the weather in Oslo?", "And our flights for Tuesday?"],
-    ["What's the weather in Oslo?", "And flights?"],
-    ["What's the weather in Oslo?", "And flights for Tuesday?"],
-    ["Where is the flight policy?", "And flights for Tuesday?"],
-    ["Where is Ada?", "And flights for Wednesday?"],
-    ["Where is the offsite?", "And flights for Tuesday?"],
-    ["Waar is de conferentie?", "En vluchten voor vrijdag?"],
-    ["Search the web for a conference", "And on Tuesday?"],
+    ["Compare the public museum catalogues", "Which are free to download?"],
+    ["Beschreibe die Entwicklung der Fotografie", "Und in Farbe?"],
+    ["絵画の技法を比較して", "水彩画の場合は？"],
+    ["Zoek de openingstijden van het museum", "En tijdens de schoolvakantie?"],
   ])(
-    "still searches after %s for %s despite a public rewrite",
+    "changes from public to internal context after %s",
     async (first, next) => {
-      const chat = await recallingChat(says("In Oslo."), says("Done."));
-      await chat.ask(first);
-      const answer = word();
-      await added(`${next} ${answer}`, owner(chat.personId));
-      chat.provider.analysisReplies.push(
-        analysed("Find flights to Oslo on Tuesday")
+      const chat = await recallingChat(
+        says("First answer."),
+        says("Second answer."),
+        says("Done.")
       );
+      const { readers } = await teamOf(chat.personId);
+      const restricted = word();
+      const topic = word();
+      await added(`${next} ${restricted}`, readers);
+      await added(`${topic} licensing agreement: ${restricted}`, readers);
+      chat.provider.analysisReplies.push(
+        recallDecision("skip"),
+        recallDecision("skip"),
+        analysed(`${topic} licensing agreement`)
+      );
+      await chat.ask(first);
       await chat.ask(next);
-      expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(answer);
+      const object = chatObjectOf(chat.stub, chat.chat.id);
+      await object.requireBrainDestination(chat.personId);
+      const seen = JSON.stringify(chat.provider.analyses.at(-1)?.body);
+      expect(seen).toContain(first);
+      expect(seen).toContain(next);
+      expect(
+        seen + JSON.stringify(chat.provider.requests.at(-1)?.body)
+      ).not.toContain(restricted);
+      await chat.ask("Compare that with our license.");
+      expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(
+        restricted
+      );
+      await expect(
+        object
+          .requireBrainDestination(chat.personId)
+          .catch((error: unknown) => agentErrors.codeOf(error))
+      ).resolves.toBe("agent.brain_destination_denied");
     }
   );
 
@@ -3339,6 +3248,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
         says(reply),
         says("Done.")
       );
+      chat.provider.analysisReplies.push(recallDecision("skip"));
       await chat.ask("Check the weather in Oslo");
       await chat.ask(second);
       const answer = word();
@@ -3359,6 +3269,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     );
     const readers = owner(chat.personId);
     const source = await added(`${place} is in Oslo.`, readers);
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask(`Find flights to ${place}`);
     expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(
       "Oslo"
@@ -3368,7 +3279,9 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     await added(`Flights for Thursday: ${answer}`, readers);
     await chat.ask("And flights for Thursday?");
     expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(answer);
-    expect(chat.provider.analyses).toHaveLength(0);
+    const input = JSON.stringify(chat.provider.analyses.at(-1)?.body);
+    expect(input).not.toContain(place);
+    expect(input).not.toContain("In Oslo.");
   });
 
   it("keeps the original team restriction through a public follow-up", async () => {
@@ -3383,6 +3296,10 @@ describe("the recall before a question hands over memories", setUpTime, () => {
         .then(() => "allowed")
         .catch((error: unknown) => agentErrors.codeOf(error));
     await expect(destination()).resolves.toBe("agent.brain_destination_denied");
+    chat.provider.analysisReplies.push(
+      recallDecision("skip"),
+      recallDecision("skip")
+    );
     await chat.ask("Check the weather in Oslo");
     await chat.ask("And tomorrow?");
     await expect(destination()).resolves.toBe("agent.brain_destination_denied");
@@ -3721,6 +3638,7 @@ const recalledMemoryOf = async (
     says("Ok.")
   );
   if (rewritten) {
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     chat.provider.analysisReplies.push(analysed(question));
   }
@@ -3728,6 +3646,7 @@ const recalledMemoryOf = async (
   const handed = handedIn(chat.provider.requests.at(-1)?.body);
   const next = async () => {
     const before = chat.provider.requests.length;
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Thanks!");
     const body = JSON.stringify(chat.provider.requests[before]?.body);
     return {
@@ -3916,7 +3835,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
         [right, status],
         rewritten
       );
-      expect(chat.provider.analyses).toHaveLength(rewritten ? 1 : 0);
+      expect(chat.provider.analyses).toHaveLength(rewritten ? 2 : 1);
       expect(chat.handed.contested).toStrictEqual([
         {
           attribute: "status",
@@ -4228,6 +4147,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
       text,
       readers: elsewhere,
     });
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Thanks!");
     // In the log: the outbox drained.
     await eventsOf((events) => withheldIn(events, chat.chat.id).length > 0);
@@ -5102,7 +5022,7 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     expect(specific[0]).toStrictEqual([recent, false]);
   });
 
-  it("uses one handover history for a rewrite but checks team membership again before the second search", async () => {
+  it("reads current membership and handover history after resolving the question", async () => {
     const chat = await recallingChat();
     const { teamId, group } = await teamOf(chat.personId);
     const [topic, route] = [word(), word()];
@@ -5115,8 +5035,13 @@ describe("memories a person never uses fade for them", setUpTime, () => {
     const [restricted = ""] = await rememberedAbout(group, `Depot ${word()}`, [
       { statement: `The ${topic} pallets are on hold` },
     ]);
+    let decisions = 0;
     const provider = await answeringProvider(() => says("Noted."), {
       answerAnalysis: async () => {
+        decisions += 1;
+        if (decisions !== 2) {
+          return analysed(null);
+        }
         // Another chat uses the newer memory while the model rewrites
         // the question. The person also leaves the team.
         await chat.stub.noteMemoryUses([{ store: "shared", memory: newer }]);
@@ -5156,9 +5081,9 @@ describe("memories a person never uses fade for them", setUpTime, () => {
       rewritten: handed(1),
       next: handed(2),
     }).toStrictEqual({
-      analyses: 1,
+      analyses: 3,
       lookups: 2,
-      rewritten: [older, newer],
+      rewritten: [newer, older],
       next: [newer, older],
     });
   });

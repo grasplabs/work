@@ -52,7 +52,11 @@ import { followedChat, heldCallsOf, waitsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
-import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
+import {
+  fakeProvider,
+  fakeProviderFor,
+  recallDecision,
+} from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
   callOf,
@@ -1515,11 +1519,9 @@ describe("what a chat writes for others once it used something only its person m
       await ask(`Hello ${word()}.`);
       // The follow-up finds nothing (thin), so its analysis is waited for,
       // and its words alone find the person's own source.
-      chats.provider.analysisReplies.push({
-        text: JSON.stringify({ query: `When does depot ${depot} open?` }),
-        inputTokens: 40,
-        outputTokens: 10,
-      });
+      chats.provider.analysisReplies.push(
+        recallDecision("search", `When does depot ${depot} open?`)
+      );
       // No word of it is in the person's own source.
       await ask(`Who keeps the ${word()} keys? Note it.`);
 

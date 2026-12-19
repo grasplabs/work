@@ -4890,11 +4890,34 @@ export const coreProbes = {
       async () => await Promise.resolve(coreBrain.ownSkillTextOf("Steps."))
     ),
   ],
-  // A number, the longest question recall takes: the same for everyone.
-  recallQuestionMaxLength: async () => [
+  // Planning has only the caller's text and the host's decision. No store reads.
+  asQuestion: async () => [
     await answer(
-      "the longest question",
-      async () => await Promise.resolve(coreBrain.recallQuestionMaxLength)
+      "a search",
+      async () => await Promise.resolve(coreBrain.asQuestion("How long?"))
+    ),
+  ],
+  planRecall: async () => [
+    await answer(
+      "a follow-up",
+      async () =>
+        await coreBrain.planRecall(
+          {
+            question: "How long?",
+            history: [{ role: "user", content: "When is the exhibition?" }],
+          },
+          async () =>
+            await Promise.resolve({
+              action: "search",
+              query: "Exhibition duration",
+            })
+        )
+    ),
+  ],
+  recallHistoryLimit: async () => [
+    await answer(
+      "visible messages",
+      async () => await Promise.resolve(coreBrain.recallHistoryLimit)
     ),
   ],
   // A number, the longest group name the Brain takes: the same for everyone.

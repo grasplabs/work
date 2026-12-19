@@ -48,6 +48,7 @@ import type { Returned } from "./fixtures/brain-eval/set.ts";
 import { brainEvalTurns } from "./fixtures/brain-eval/turns.ts";
 import type { BrainEvalTurn } from "./fixtures/brain-eval/turns.ts";
 import { mockIdp } from "./idp.ts";
+import { recallDecision } from "./model-provider.ts";
 
 // The Brain evaluation (GRA-1726), on request only: scripts/brain-eval.ts
 // runs it and reports (`vp run brain:eval`). It puts the evaluation's
@@ -130,9 +131,8 @@ const embedPassages = async () => {
  * `before`. Whether the answer's passage reached the model with the
  * question, whether the chat would still let an outside tool's call
  * through (`requireBrainDestination`, as agent-scope.ts checks every one),
- * and whether the recall asked the analysis: only asked, as the scripted
- * analysis may answer that there is nothing to look up. The greeting must
- * be answered. Only an explicit outside lookup skips recall. A failed
+ * and whether it asked for analysis. This exercises the effect of a
+ * scripted decision, not the accuracy of the model that makes it. A failed
  * recall would otherwise count as an action left free to reach outside.
  */
 const askTurn = async (personId: string, turn: BrainEvalTurn) => {
@@ -142,6 +142,7 @@ const askTurn = async (personId: string, turn: BrainEvalTurn) => {
     says("Done.")
   );
   if (turn.before !== undefined) {
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     const greeted = await chat.ask("Hello");
     expect(greeted.outcome).toBe("answered");
   }
@@ -149,12 +150,12 @@ const askTurn = async (personId: string, turn: BrainEvalTurn) => {
     recalls: true,
   });
   expect(recallsBefore.filter(({ isError }) => isError)).toStrictEqual([]);
-  if (turn.rewrite !== undefined) {
-    chat.provider.analysisReplies.push({
-      text: JSON.stringify({ query: turn.rewrite }),
-      inputTokens: 40,
-      outputTokens: 10,
-    });
+  if (turn.rewrite !== undefined || turn.external === true) {
+    chat.provider.analysisReplies.push(
+      turn.external === true
+        ? recallDecision("skip")
+        : recallDecision("search", turn.rewrite)
+    );
   }
   const asked = await chat.ask(turn.question);
   expect(asked.outcome).toBe("answered");
@@ -175,7 +176,9 @@ const askTurn = async (personId: string, turn: BrainEvalTurn) => {
       : ["allowed", "agent.brain_destination_denied"]
   ).toContain(outside);
   if (turn.external === true) {
-    expect(chat.provider.analyses).toHaveLength(0);
+    expect(chat.provider.analyses).toHaveLength(
+      turn.before === undefined ? 1 : 2
+    );
   }
   return {
     id: turn.id,

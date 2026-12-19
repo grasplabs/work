@@ -127,7 +127,7 @@ const expectLabelled = (
       ...perfect,
       attempts: recallCases.length,
       correct: recallCases.length,
-      abstained: 1,
+      abstained: 3,
     },
   });
   expect(arm.facts).toStrictEqual({
@@ -251,7 +251,7 @@ describe("the Brain background model comparison", () => {
         if (text.includes('"theirs"')) {
           return answer('{"theirs":true}');
         }
-        return answer('{"query":null}');
+        return answer('{"action":"skip","query":null}');
       },
     });
     expect(baseline.tasks.facts.supportedLost).toBe(0);
@@ -268,7 +268,7 @@ describe("the Brain background model comparison", () => {
         usdPerCorrect: null,
       },
       memories: { supportedLost: 0, unsupportedKept: 4, abstained: 0 },
-      searches: { supportedLost: 4, unsupportedKept: 0, abstained: 5 },
+      searches: { supportedLost: 5, unsupportedKept: 0, abstained: 8 },
     });
     const labels = first.facts.length;
     expect(candidate.facts).toMatchObject({
@@ -284,7 +284,7 @@ describe("the Brain background model comparison", () => {
         unsupportedKept: [],
       })),
       memories: ["forwarded", "wrong-person", "assent", "addition"],
-      searches: ["pronoun", "offer", "date", "quoted"],
+      searches: ["pronoun", "offer", "date", "quoted", "mixed-context"],
     });
   });
 

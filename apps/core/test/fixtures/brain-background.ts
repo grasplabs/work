@@ -84,6 +84,25 @@ export const recallCases = [
     anchors: ["Nordlicht", "Phase Blau"],
   },
   {
+    id: "public-comparison",
+    previous: "Les deux tableaux ont été peints à Arles.",
+    latest: "Lequel est exposé au musée Van Gogh ?",
+    anchors: null,
+  },
+  {
+    id: "mixed-context",
+    previous: "We are considering cork for the Rivermill build.",
+    latest:
+      "Compare public prices with the quote we received for that project.",
+    anchors: ["Rivermill"],
+  },
+  {
+    id: "topic-change",
+    previous: "Nuestra oficina está en Madrid.",
+    latest: "Explícame cómo se forma un arcoíris.",
+    anchors: null,
+  },
+  {
     id: "no-lookup",
     previous: "The pilot starts in March.",
     latest: "That answers my question completely, thank you.",

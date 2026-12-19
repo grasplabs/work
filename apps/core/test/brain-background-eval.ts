@@ -13,7 +13,7 @@ import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   analyse,
-  analysisBudgetMs,
+  analysisWaitMs,
   analysisPurpose,
 } from "../src/turn-recall.ts";
 import {
@@ -411,17 +411,25 @@ const verifyChat = async (result: Arm, charges: Meter, live: boolean) => {
     if (!(await charges.mayStart(id))) {
       return;
     }
-    reply = JSON.stringify({ query: anchors?.join(" ") ?? null });
+    reply = JSON.stringify({
+      action: anchors === null ? "skip" : "search",
+      query: anchors?.join(" ") ?? null,
+    });
     const started = performance.now();
-    // Isolated analysis retains its own 3 s timeout. The largest possible
-    // production wait ignores first-pass time, eligibility and cancellation.
+    // The isolated call can finish after the production wait has expired.
     // oxlint-disable-next-line no-await-in-loop -- the provider answers this case alone
-    const query = await analyse(
+    const decision = await analyse(
       { env, turn: { scope }, provenance: [] },
-      { chat: [{ from: "assistant", text: previous }], latest },
+      { history: [{ role: "assistant", content: previous }], question: latest },
       new AbortController().signal
     );
     const ms = performance.now() - started;
+    let query: string | null | undefined;
+    if (decision.action === "skip") {
+      query = null;
+    } else if (!decision.fallback) {
+      query = decision.resolved ?? decision.query;
+    }
     result.searches.push({
       id,
       query,
@@ -429,7 +437,7 @@ const verifyChat = async (result: Arm, charges: Meter, live: boolean) => {
       ...(live ? { ms } : {}),
       // A failed analysis has no answer to be late.
       ...(live && query !== undefined
-        ? { withinMaxWait: ms <= analysisBudgetMs(0) }
+        ? { withinMaxWait: ms <= analysisWaitMs }
         : {}),
     });
     if (query === undefined) {
