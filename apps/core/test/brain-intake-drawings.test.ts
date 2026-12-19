@@ -142,6 +142,60 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
   // faked: the store's own alarm would try first, and take its replies.
   eachAloneInTheStore();
 
+  it.each([
+    "moves a teller",
+    "changes the lead",
+    "promotes a teller to co-lead",
+    "switches the team off",
+  ])("clears both verifications as the roster save %s", async (change) => {
+    const ids = await givenWith(ticketsReply);
+    const store = onboardingStore(env);
+    const { roster } = await store.view();
+    const ops = roster?.teams.find(({ id }) => id === ids.team);
+    const max = roster?.people.find(({ id }) => id === ids.max);
+    if (roster === null || ops === undefined || max === undefined) {
+      throw new Error("Expected Max on the Ops roster.");
+    }
+    const verifications = async () =>
+      await runInDurableObject(store, (_instance, state) =>
+        state.storage.sql
+          .exec<{ drawing: number; claims: number }>(
+            `SELECT drawn_works.verification IS NOT NULL AS drawing,
+                    brain_teams.verification IS NOT NULL AS claims
+             FROM works JOIN drawn_works ON drawn_works.work = works.id
+             JOIN brain_teams ON brain_teams.team = works.team
+             WHERE works.team = ? AND works.name = 'handling new tickets'`,
+            ids.team
+          )
+          .one()
+      );
+    await expect(verifications()).resolves.toStrictEqual({
+      drawing: 1,
+      claims: 1,
+    });
+    if (change === "moves a teller") {
+      max.team = `${ids.team}-billing`;
+      roster.teams.push({
+        id: max.team,
+        name: "Billing",
+        lead: null,
+        does: "",
+        off: false,
+      });
+    } else if (change === "changes the lead") {
+      ops.lead = ids.max;
+    } else if (change === "promotes a teller to co-lead") {
+      ops.coLeads = [ids.max];
+    } else {
+      ops.off = true;
+    }
+    await store.saveRoster(roster, { type: "system" });
+    await expect(verifications()).resolves.toStrictEqual({
+      drawing: 0,
+      claims: 0,
+    });
+  });
+
   it("checks only the drawing whose tellers changed, even when its words stay the same", async () => {
     const ids = await sevenTeam();
     await mapped(ids, {
