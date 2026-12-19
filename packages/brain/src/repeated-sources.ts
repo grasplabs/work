@@ -33,10 +33,13 @@ eligible AS (
 // requests ask the same thing. Those still match by whole file.
 const candidatesSql = `
 ${eligibleSql},
+appearances AS (
+  SELECT *, min(added_at) OVER (PARTITION BY file) AS first_seen FROM eligible
+),
 coded AS (
-  SELECT e.file, e.added_at, c.row AS chunk, v.model,
+  SELECT e.file, e.added_at, e.first_seen, c.row AS chunk, v.model,
     row_number() OVER (PARTITION BY e.file ORDER BY e.added_at DESC, e.source DESC, v.model DESC) AS copy
-  FROM eligible AS e
+  FROM appearances AS e
   JOIN chunks AS c ON c.version_row = e.row AND c.position = 0
   JOIN vector_codes AS v ON v.chunk = c.row AND v.reader_set = e.reader_set
   JOIN vector_models AS m ON m.id = v.model
@@ -46,13 +49,13 @@ coded AS (
     AND m.name = coalesce((SELECT model FROM embedding_state), m.name)
 ),
 recent AS (
-  SELECT file, chunk, model FROM coded WHERE copy = 1
+  SELECT file, chunk, model, first_seen FROM coded WHERE copy = 1
   ORDER BY added_at DESC, file LIMIT ${candidateLimit}
 )
 SELECT r.file, r.model, substr(c.text, 1, ?6) AS opening, v.fine, v.inverse_length AS inverseLength
 FROM recent AS r JOIN chunks AS c ON c.row = r.chunk
 JOIN vector_codes AS v ON v.chunk = r.chunk AND v.model = r.model
-ORDER BY r.file`;
+ORDER BY r.first_seen, r.file`;
 
 const substantive = (opening: string) =>
   opening.replaceAll(/[^\p{L}\p{N}]/gu, "").length >= 20;
@@ -65,12 +68,36 @@ interface Candidate {
   inverseLength: number;
 }
 
-// File order keeps the representative stable across retries. Each match
-// must be close to that representative, so a chain cannot drift off topic.
+type Cluster = [Candidate, ...Candidate[]];
+
+// Compare the weakest link in each cluster. Every pair must clear the
+// floor, and ties keep the earliest representative for the dismissal key.
+const bestCluster = (candidate: Candidate, clusters: Cluster[]) => {
+  let best: Cluster | undefined;
+  let bestScore = -1;
+  for (const cluster of clusters) {
+    if (cluster[0].model !== candidate.model) {
+      continue;
+    }
+    let score = 1;
+    for (const member of cluster) {
+      score = Math.min(score, cosineOf(candidate, member));
+      if (score < similarityFloor) {
+        break;
+      }
+    }
+    if (score >= similarityFloor && score > bestScore) {
+      best = cluster;
+      bestScore = score;
+    }
+  }
+  return best;
+};
+
 const clustersOf = (sql: SqlStorage, bindings: SqlStorageValue[]) => {
   const aliases = new Map<string, string>();
   const openings = new Map<string, string>();
-  const representatives: Candidate[] = [];
+  const clusters: Cluster[] = [];
   for (const row of sql.exec<{
     file: string;
     model: number;
@@ -82,16 +109,14 @@ const clustersOf = (sql: SqlStorage, bindings: SqlStorageValue[]) => {
       continue;
     }
     const candidate = { ...row, fine: new Int8Array(row.fine) };
-    const match = representatives.find(
-      (other) =>
-        other.model === row.model &&
-        cosineOf(candidate, other) >= similarityFloor
-    );
+    const match = bestCluster(candidate, clusters);
     if (match === undefined) {
-      representatives.push(candidate);
+      clusters.push([candidate]);
     } else {
-      aliases.set(row.file, match.file);
-      openings.set(match.file, match.opening);
+      const [representative] = match;
+      match.push(candidate);
+      aliases.set(row.file, representative.file);
+      openings.set(representative.file, representative.opening);
     }
   }
   return { aliases: JSON.stringify(Object.fromEntries(aliases)), openings };
@@ -101,7 +126,7 @@ const clustersOf = (sql: SqlStorage, bindings: SqlStorageValue[]) => {
 // Sort the groups together so a reader can stop at the first usable file.
 const repeatedSql = `
 ${eligibleSql},
-aliases AS MATERIALIZED (SELECT key, value FROM json_each(?7)),
+aliases AS MATERIALIZED (SELECT key, value FROM json_each(?8)),
 requests AS (
   SELECT coalesce(a.value, e.file) AS file, e.source, e.row, e.added_at, e.group_subject
   FROM eligible AS e LEFT JOIN aliases AS a ON a.key = e.file
@@ -118,7 +143,7 @@ ranked AS (
 )
 SELECT file, source, groups, coalesce((
   SELECT substr(text, 1, ?6) FROM chunks
-  WHERE version_row = ranked.row AND position = 0
+  WHERE version_row = ranked.row AND position = 0 AND (?7 IS NULL OR text <> ?7)
 ), '') AS opening
 FROM ranked WHERE groups > 1
 ORDER BY groups DESC, latest DESC, file, added_at DESC, source DESC`;
@@ -144,11 +169,9 @@ export class RepeatedSources extends RpcTarget {
         withheld === undefined ? null : JSON.stringify([...withheld]),
         Date.now() - windowMs,
         openingMaxLength,
-      ];
-      const { aliases, openings } = clustersOf(sql, [
-        ...bindings,
         request.placeholder ?? null,
-      ]);
+      ];
+      const { aliases, openings } = clustersOf(sql, bindings);
       this.#openings = openings;
       this.#rows = sql.exec(repeatedSql, ...bindings, aliases);
     }

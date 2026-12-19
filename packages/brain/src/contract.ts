@@ -968,7 +968,7 @@ export interface RepeatedSource {
 }
 
 export const repeatedSourcesSchema = z.strictObject({
-  /** A producer's stand-in for missing text, never a semantic match. */
+  /** A producer's stand-in for missing text, excluded from all matches. */
   placeholder: wellFormedString().max(openingMaxLength).optional(),
   reader: personReaderSchema,
   prefix: sourceIdSchema,
