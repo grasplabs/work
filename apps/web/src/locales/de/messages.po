@@ -4742,6 +4742,10 @@ msgctxt "who wrote a message"
 msgid "Assistant"
 msgstr "Assistent"
 
+#: src/brain/opportunity-drafts.ts
+msgid "At least five teammates completed this sequence of actions."
+msgstr "Mindestens fünf Teammitglieder haben diese Schritte in dieser Reihenfolge ausgeführt."
+
 #: src/apps/resource-bindings.tsx
 msgid "At most {tokens} tokens an answer"
 msgstr "Höchstens {tokens} Tokens pro Antwort"
@@ -23289,10 +23293,6 @@ msgstr "Team {teamName}"
 #: src/connections/app/words.ts
 msgid "Team access"
 msgstr "Teamzugriff"
-
-#: src/brain/opportunity-drafts.ts
-msgid "Team activity shows each pair of consecutive actions for at least five people. Different pairs may involve different people."
-msgstr "Jedes Paar aufeinanderfolgender Aktionen wurde bei mindestens fünf Teammitgliedern erfasst. Das können von Paar zu Paar unterschiedliche Personen sein."
 
 #: src/settings/directory-placement.tsx
 msgid "Team doesn’t match the directory"

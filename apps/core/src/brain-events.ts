@@ -20,7 +20,8 @@ import type { ObservedStep } from "./brain.ts";
 //   Never its input or its answer.
 // - No item: what a call names as read is a record for a native tool,
 //   but for a connector's its connector and tool (connect's policy.ts
-//   `withProvenance`), which no item is. The sync's events carry items.
+//   `withProvenance`), which no item is. This also distinguishes a call
+//   that only reads from a passive sync change, which carries an item.
 // - Keyed by its audit event, so a drain that runs twice keeps it once.
 
 /** The step a drained audit event is, if it is a call made for a person. */

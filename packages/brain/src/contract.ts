@@ -1679,6 +1679,7 @@ export const newEventSchema = z.strictObject({
   system: wellFormedString().min(1).max(identifierMaxLength),
   /** Whether the step changed something in its system. */
   writes: z.boolean(),
+  /** A non-writing event with an item is a passive sync observation. */
   item: macSchema.nullable(),
   who: macSchema,
   at: z.iso.datetime(),
@@ -1708,7 +1709,7 @@ export interface ObservedRoutineStep {
   /**
    * How many hours after the step before it comes: the middle of each
    * person's own middle, so no one person sets it. Null on the first.
-   * Events are kept to the hour, so this is whole hours and halves.
+   * Events are kept to the hour before taking either median.
    */
   hoursAfter: number | null;
   /** A step flagged for possible side effects in a different system than the previous step. */
@@ -1724,9 +1725,8 @@ export interface ObservedVariant {
 }
 
 /**
- * A routine seen in a team's activity (`Brain.observedRoutines`): its
- * transitions, including variants, each involve at least `minTeamShown`
- * distinct teammates. Different transitions may involve different people.
+ * At least `minTeamShown` distinct teammates completed this whole sequence.
+ * For each variant the same floor applies from the start through that choice.
  */
 export interface ObservedRoutine {
   /** The team's group, as the host named it on its events. */
@@ -3623,8 +3623,8 @@ export interface Brain {
   expireEvents: () => Promise<void>;
   /**
    * The routines seen in each team's events now (routines-observed.ts):
-   * which step follows which, by plain counting, each move kept only when
-   * at least `minTeamShown` distinct people of the team made it. Worked
+   * maximal sequences completed in a single task by at least
+   * `minTeamShown` distinct people of the team. Worked
    * out at each call from the events there are, never kept: one resting
    * on fewer people since (an erasure, an expiry) is gone at the next.
    * The shared store's alone.

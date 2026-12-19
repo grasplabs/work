@@ -1,6 +1,6 @@
 // Routines seen in activity (routines-observed.ts, GRA-1764), at the
-// store's own boundary: which step follows which, held to five distinct
-// people of a team inside the read, worked out again at every read.
+// store's own boundary. A whole sequence needs five distinct teammates
+// in the events that still stand at each read.
 import type { NewEvent, ObservedRoutine } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -28,6 +28,7 @@ interface Taken {
   system: string;
   step: string;
   writes?: boolean;
+  item?: string;
   hour: number;
 }
 
@@ -37,13 +38,13 @@ const trail = (
   who: string,
   steps: readonly Taken[]
 ): NewEvent[] =>
-  steps.map(({ system, step, writes = false, hour }) => ({
+  steps.map(({ system, step, writes = false, item = null, hour }) => ({
     key: crypto.randomUUID(),
     team,
     step,
     system,
     writes,
-    item: null,
+    item,
     who,
     at: new Date(base + hour * hourMs).toISOString(),
   }));
@@ -125,22 +126,125 @@ describe("routines seen in activity", () => {
     });
   });
 
-  it("join consecutive pairs taken by different groups of five, dropping only the pair left with four", async () => {
+  it("keep pairs taken by different groups of five separate, dropping only the pair left with four", async () => {
     const team = `team:${crypto.randomUUID()}`;
     await peopleTake(team, 5, () => dealThenMail(0));
     const others = await peopleTake(team, 5, () => [
       { system: "mail", step: "mail.send", writes: true, hour: 1 },
       { system: "crm", step: "deals.update", writes: true, hour: 3 },
     ]);
-    const joined = await routinesOf(team);
+    const before = await routinesOf(team);
     await erased(others.slice(0, 1));
     expect({
-      joined: stepsOf(joined),
+      before: stepsOf(before),
       remaining: stepsOf(await routinesOf(team)),
     }).toStrictEqual({
-      joined: [["deals.read", "mail.send", "deals.update"]],
+      before: [
+        ["deals.read", "mail.send"],
+        ["mail.send", "deals.update"],
+      ],
       remaining: [["deals.read", "mail.send"]],
     });
+  });
+
+  it("time and mark a full sequence only from people who completed it in one episode", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    const update = { system: "crm", step: "deals.update", writes: true };
+    const people = await peopleTake(team, 5, (person) => [
+      { system: "crm", step: "deals.read", hour: 0 },
+      { system: "mail", step: "mail.send", writes: person < 4, hour: person },
+      { ...update, hour: person + 3 },
+    ]);
+    // Neither these short runs nor their writes belong to the full sequence.
+    await peopleTake(team, 6, () => dealThenMail(0));
+    await peopleTake(team, 6, () => [
+      { system: "mail", step: "mail.send", writes: true, hour: 0 },
+      { ...update, hour: 1 },
+    ]);
+    const full = await routinesOf(team);
+    expect(
+      full.map(({ steps }) =>
+        steps.map(({ step, hoursAfter, writes }) => [step, hoursAfter, writes])
+      )
+    ).toStrictEqual([
+      [
+        ["deals.read", null, false],
+        ["mail.send", 2, false],
+        ["deals.update", 3, true],
+      ],
+    ]);
+    await erased(people.slice(0, 1));
+    expect(stepsOf(await routinesOf(team))).toStrictEqual([
+      ["deals.read", "mail.send"],
+      ["mail.send", "deals.update"],
+    ]);
+  });
+
+  it("keep separate tasks apart even when the same five people take both steps", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    await peopleTake(team, 5, () => dealThenMail(0, 48));
+    await peopleTake(team, 5, () => dealThenMail(0, 5));
+    await expect(routinesOf(team)).resolves.toStrictEqual([]);
+  });
+
+  it("count a variant only from the start of the routine, even for the same people", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    await peopleTake(team, 5, () => [
+      ...dealThenMail(0),
+      { system: "crm", step: "deals.update", writes: true, hour: 2 },
+      // The same people archive after sending on another day, without reading a deal.
+      { system: "mail", step: "mail.send", writes: true, hour: 48 },
+      { system: "mail", step: "mail.archive", writes: true, hour: 49 },
+    ]);
+    const routines = await routinesOf(team);
+    expect(stepsOf(routines)).toStrictEqual([
+      ["deals.read", "mail.send", "deals.update"],
+      ["mail.send", "mail.archive"],
+    ]);
+    // Sending can lead to updating, but nobody read a deal, sent and archived.
+    expect(routines.map(({ variants }) => variants)).toStrictEqual([
+      [],
+      [{ after: 0, system: "crm", step: "deals.update" }],
+    ]);
+  });
+
+  it("ignore passive item changes between same-hour calls and on their own", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    const changes = [
+      { system: "files", step: "file.added", item: personTag(), hour: 0 },
+      { system: "files", step: "file.changed", item: personTag(), hour: 0 },
+    ];
+    await peopleTake(team, 5, () => changes);
+    await expect(routinesOf(team)).resolves.toStrictEqual([]);
+    await peopleTake(team, 5, () => [
+      { system: "tickets", step: "tickets.read", hour: 0 },
+      ...changes,
+      { system: "crm", step: "deals.read", hour: 0 },
+    ]);
+    expect(stepsOf(await routinesOf(team))).toStrictEqual([
+      ["tickets.read", "deals.read"],
+    ]);
+  });
+
+  it("keep writes on one item together and break on a different item", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    await peopleTake(team, 5, () => {
+      const first = {
+        system: "files",
+        writes: true,
+        hour: 0,
+        item: personTag(),
+      };
+      return [
+        { ...first, step: "file.create" },
+        { ...first, step: "file.edit" },
+        { system: "mail", step: "mail.send", writes: true, hour: 1 },
+        { ...first, step: "file.move", hour: 2, item: personTag() },
+      ];
+    });
+    expect(stepsOf(await routinesOf(team))).toStrictEqual([
+      ["file.create", "file.edit", "mail.send"],
+    ]);
   });
 
   it("show a routine that loops, alone or beside another group of steps, the same either way", async () => {
@@ -163,10 +267,9 @@ describe("routines seen in activity", () => {
     const again = await routinesOf(team);
 
     expect({ alone: stepsOf(alone), both: stepsOf(both) }).toStrictEqual({
-      // Started at its smallest step by key, whatever else the team does.
-      alone: [["deals.read", "mail.send"]],
+      alone: [["deals.read", "mail.send", "deals.read"]],
       both: [
-        ["deals.read", "mail.send"],
+        ["deals.read", "mail.send", "deals.read"],
         ["files.read", "rows.add"],
       ],
     });
@@ -187,12 +290,12 @@ describe("routines seen in activity", () => {
 
   it("show a variant five took, and a timing no one person sets", async () => {
     const team = `team:${crypto.randomUUID()}`;
-    // Six read a deal and mail; one of them mails nine hours later, ten
-    // times, all in the past: pooled, their nine would be the middle of
+    // Six read a deal and mail; one of them mails four hours later, ten
+    // times, all in the past: pooled, their four would be the middle of
     // all fifteen gaps; as one person's, it is one of six.
     await peopleTake(team, 6, (person) =>
       person === 0
-        ? Array.from({ length: 10 }, (_, at) => dealThenMail(at * 15, 9)).flat()
+        ? Array.from({ length: 10 }, (_, at) => dealThenMail(at * 15, 4)).flat()
         : dealThenMail(0)
     );
     await peopleTake(team, 5, () => [
