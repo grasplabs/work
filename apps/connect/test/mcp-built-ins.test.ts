@@ -2122,6 +2122,9 @@ const standSalesforce = (
     if (pathname === "/.well-known/openid-configuration") {
       return Response.json(signIn);
     }
+    if (pathname === "/services/oauth2/revoke") {
+      return Response.json({});
+    }
     return pathname === "/services/oauth2/token"
       ? Response.json({
           access_token: "adas-access",
@@ -2192,7 +2195,7 @@ describe("Salesforce, signing in with each company's client at its login host", 
     }
   );
 
-  it("signs in where the metadata names what the entry pins, the secret sent to its token endpoint alone", async () => {
+  it("signs in and out where the metadata names what the entry pins, the secret sent to its token and revocation endpoints alone, and registers nothing", async () => {
     standSalesforce(salesforceSignIn);
     const ada = someone("admin");
     const url = new URL(await startChat(ada, client, "salesforce"));
@@ -2203,14 +2206,30 @@ describe("Salesforce, signing in with each company's client at its login host", 
       state,
       code: "a-code",
     });
+    const connected = await stateOf(connectionId);
     expect({
       page: `${url.origin}${url.pathname}`,
-      connection: await stateOf(connectionId),
+      connected,
+      disconnected: await exports.default.disconnect({
+        person: ada,
+        connectionId,
+      }),
       secretSentTo: secretSentTo(client),
+      // Its metadata names a registration endpoint, which is never used.
+      registrations: sent
+        .map(({ url: to }) => new URL(to))
+        .filter(({ pathname }) => pathname === "/services/oauth2/register")
+        .map(({ href }) => href),
     }).toStrictEqual({
       page: `${salesforceLogin}/services/oauth2/authorize`,
-      connection: { status: "active", tokens: 1 },
-      secretSentTo: [`${salesforceLogin}/services/oauth2/token`],
+      connected: { status: "active", tokens: 1 },
+      disconnected: { revoked: true },
+      // The code, and Ada's revoke.
+      secretSentTo: [
+        `${salesforceLogin}/services/oauth2/token`,
+        `${salesforceLogin}/services/oauth2/revoke`,
+      ],
+      registrations: [],
     });
   });
 });

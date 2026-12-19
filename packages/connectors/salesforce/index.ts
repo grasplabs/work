@@ -4,10 +4,11 @@ export default defineConnector({
   // Every call spends the company's Salesforce API quota. The client is an
   // External Client App each company creates: Salesforce supports no
   // dynamic client registration for its hosted MCP servers, though its
-  // metadata names a registration endpoint. At this address every
-  // company's sign-in is Salesforce's own login host, as the server's
-  // metadata names it; an org that blocks that host is served at an
-  // address of its own, which this entry is not.
+  // metadata names a registration endpoint. The sign-in is pinned to
+  // Salesforce's default login host, the one this address's metadata names.
+  // So this entry serves production orgs that sign in there. An org that
+  // allows sign-in only through its own domain, and a sandbox, cannot use
+  // it: Salesforce serves those at other addresses, with other sign-ins.
   id: "salesforce",
   name: "Salesforce",
   catalog: { category: "CRM", tags: ["CRM"] },
