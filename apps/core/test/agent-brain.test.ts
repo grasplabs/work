@@ -580,9 +580,6 @@ describe("the model's search of the brain", setUpTime, () => {
       versions: true,
       says: false,
     });
-    // What it found as the person counts as their use (`memoriesUsed`).
-    const used = await stub.memoriesUsed(Date.now());
-    expect(used.own.has(held.memoryId)).toBeTruthy();
   });
 
   it("records a search refused for a person suspended mid-turn in the audit log", async () => {

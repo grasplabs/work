@@ -478,6 +478,16 @@ describe("a person's own store", () => {
     ).rejects.toThrow(refused);
     await expect(
       called(
+        own().find({
+          question: "Marker",
+          reader: { person: null, groups: ["company"] },
+          rankConfirmationsFor: person,
+          budget: whole,
+        })
+      )
+    ).rejects.toThrow(refused);
+    await expect(
+      called(
         own().counterparts({ reader: other, at: new Date(), subjects: [] })
       )
     ).rejects.toThrow(refused);

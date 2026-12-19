@@ -57,6 +57,7 @@ import {
   readableMemoriesRequestSchema,
   erasedRequestSchema,
   readableRequestSchema,
+  findRequestSchema,
   recallRequestSchema,
   restoringNow,
   retireRequestSchema,
@@ -140,6 +141,7 @@ import type {
   OwnExportStart,
   KeyState,
   Finding,
+  FindRequest,
   ErasureLookup,
   ErasureStatus,
   HandOverRequest,
@@ -1273,8 +1275,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * What `recall` finds, before it is packed (across.ts `packAcross`),
    * each way counted as `recall` counts it.
    */
-  async find(request: RecallRequest): Promise<Finding> {
-    const asked = checked(recallRequestSchema, request);
+  async find(request: FindRequest): Promise<Finding> {
+    const asked = checked(findRequestSchema, request);
     this.#mayRead(asked.reader);
     const readable = await this.#readable();
     this.#countWithoutMeaning(asked);

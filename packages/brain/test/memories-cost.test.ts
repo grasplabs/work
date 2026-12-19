@@ -208,45 +208,6 @@ describe("what reading memories costs", () => {
     // Adding 3,000 memories, a hundred an add, takes its time.
   }, 120_000);
 
-  it("ranks by the reader's use without reading more rows for a longer use list", async () => {
-    const { stub, rowsReadBy } = await countedStore();
-    const group = `seen-${crypto.randomUUID()}`;
-    const reader = readerOf("reader", group);
-    const name = word();
-    const { memories } = await add(
-      stub,
-      group,
-      [{ key: "c", kind: "customer", names: [name] }],
-      [
-        fact("c", `${name} is a customer`),
-        fact("c", `${name} pays by ${name} invoice`),
-      ]
-    );
-    const at = Date.now();
-    // The reader's whole use, including many memories never found here.
-    const used = (others: number) => {
-      const uses = new Map([[memories[0] ?? "", at]]);
-      for (let i = 0; i < others; i += 1) {
-        uses.set(crypto.randomUUID(), at);
-      }
-      return uses;
-    };
-    const rowsWith = async (others: number) =>
-      await rowsReadBy(
-        async () =>
-          await stub.find({
-            question: name,
-            reader,
-            budget: { tokens: 20_000 },
-            used: used(others),
-          })
-      );
-    const alone = await rowsWith(0);
-    const grown = [await rowsWith(1000), await rowsWith(20_000)];
-
-    expect(grown.map((rows) => flat(alone, rows))).toStrictEqual([true, true]);
-  });
-
   it("judges a restatement by one seek, however many memories of the same words its lineage holds about other entities", async () => {
     const { stub, rowsReadBy } = await countedStore();
     const group = "alike-readers";

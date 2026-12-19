@@ -156,28 +156,6 @@ export const deletedChats = sqliteTable("deleted_chats", {
 });
 
 /**
- * When this person last used each memory the Brain handed them: one row a
- * memory, by the store it is in and that store's id for it, kept when a
- * recall as them pins it (`brain-memory:`, history-access.ts) and moved
- * on by each later one (workspace.ts `memoriesUsed`). Their own recall
- * ranks memories by it (brain.ts `recallAs`), so one they never use
- * fades. Theirs alone: no other person's recall reads it; erased with
- * their Workspace. Outlives the chat that used it.
- */
-export const memoryUses = sqliteTable(
-  "memory_uses",
-  {
-    store: text({ enum: ["own", "shared"] }).notNull(),
-    memory: text().notNull(),
-    usedAt: integer("used_at", { mode: "timestamp_ms" }).notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.store, table.memory] }),
-    index("memory_uses_recent").on(sql`${table.usedAt} DESC`),
-  ]
-);
-
-/**
  * What a personal connection of this person's reported that a run of
  * theirs may wait for (workflows/event-waits.ts): the event's data alone,
  * by the ID core's D1 keeps it under (`kept_events`), with what each

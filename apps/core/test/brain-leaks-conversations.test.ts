@@ -619,17 +619,12 @@ describe(
       });
     });
 
-    it("counts the memories a person's Teams direct message handed over as theirs used, and none a group chat of theirs handed over", async () => {
-      // A memory a recall as the person hands over is one they used
-      // (workspace.ts `memory_uses`, by its `brain-memory:` pin), which
-      // ranks it for them alone: only where the answer reaches them alone,
-      // their direct message now too (GRA-1821). A group chat recalls as
-      // the company (`brain-company-memory:`), which counts no use.
+    it("recalls company memories in a Teams group and both stores in a direct message", async () => {
       const ann = await teamsMember(idp, says("Noted."), says("Noted."));
       const ben = await memberAnsweredBy(idp, ann.provider);
       const [inGroup, inDirect] = [`d${unique()}`, `d${unique()}`];
       const ownStatement = `Depot ${inDirect} keeps Ann's own memory ${markerWord()}`;
-      const { memory: own } = await rememberAs(env, ann.userId, {
+      await rememberAs(env, ann.userId, {
         change: crypto.randomUUID(),
         about: { kind: "customer", names: [`Depot ${inDirect}`] },
         type: "fact",
@@ -638,43 +633,29 @@ describe(
       });
       const groupMemory = await companyMemory(inGroup);
       const { memory: directCompany } = await companyMemory(inDirect);
-      const groupCompany = groupMemory.memory;
       const withBen = newGroup();
       await onGroupRoster(withBen, [
         { person: ann.teams },
         { person: ben.teams },
       ]);
-      const annsWorkspace = workspace(env, personalWorkspaceId(ann.userId));
-      /** Whether each memory counts as used by Ann now. */
-      const used = async () => {
-        const uses = await annsWorkspace.memoriesUsed(Date.now());
-        return {
-          groupCompany: uses.shared.has(groupCompany),
-          directCompany: uses.shared.has(directCompany),
-          own: uses.own.has(own),
-        };
-      };
-
       const beforeGroup = ann.provider.requests.length;
       await post(mentionIn(ann.teams, withBen, `What about depot ${inGroup}?`));
       // Handed over as the company reads it: what the group turn sent.
       const groupRecalled = JSON.stringify(
         ann.provider.requests.slice(beforeGroup).map(({ body }) => body)
       ).includes(groupMemory.statement);
-      const afterGroup = await used();
       await post(
         messageFrom(ann.teams, { text: `What about depot ${inDirect}?` })
       );
-      const { directCompany: company, own: ownUsed } = await used();
+      const direct = JSON.stringify(ann.provider.requests.at(-1)?.body);
 
       expect({
         groupRecalled,
-        afterGroup,
-        afterDirect: { company, own: ownUsed },
+        directRecalled:
+          direct.includes(ownStatement) && direct.includes(directCompany),
       }).toStrictEqual({
         groupRecalled: true,
-        afterGroup: { groupCompany: false, directCompany: false, own: false },
-        afterDirect: { company: true, own: true },
+        directRecalled: true,
       });
     });
 
