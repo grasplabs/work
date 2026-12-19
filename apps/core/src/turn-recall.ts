@@ -23,6 +23,7 @@ import {
 } from "./brain-search.ts";
 import type { Reads } from "./brain-search.ts";
 import {
+  asQuestion,
   memoryKeyOf,
   planRecall,
   recallHistoryLimit,
@@ -46,8 +47,8 @@ import { models } from "./models.ts";
 
 // One bounded analysis decides whether the latest request needs the
 // Brain and resolves references from the edited conversation. It never
-// chooses a reader or authorizes a tool. Without a usable decision, leave
-// retrieval to explicit search. An acknowledgement can match private text.
+// chooses a reader or authorizes a tool. In a private chat, defer to
+// explicit search on failure. A short reply can match private text.
 //
 // What it hands over is the pack as recall packs it (`recallAs`): passages
 // and memories within the one budget, each memory with what it rests on
@@ -76,9 +77,6 @@ export const analysisWaitMs = 1500;
 const normalWindowMs = 3000;
 const minimumSearchMs = 2500;
 const handoverReserveMs = 500;
-
-/** Hard ceiling even if the decision arrives after its deadline. */
-export const turnRecallDeadlineMs = analysisWaitMs + minimumSearchMs;
 
 /**
  * What the analysis is recorded as, in the audit log and its spend: a
@@ -125,13 +123,15 @@ const recentChat = (history: readonly Message[]) => {
     }
     if (message.role === "user") {
       const text = questionText(message);
+      // Never strand a reply without its question at the history boundary.
+      if (!text.trim() || (answer && chat.length + 2 > recallHistoryLimit)) {
+        break;
+      }
       if (answer) {
         chat.push({ role: "assistant", content: answer });
         answer = "";
       }
-      if (text.trim() && chat.length < recallHistoryLimit) {
-        chat.push({ role: "user", content: text });
-      }
+      chat.push({ role: "user", content: text });
     }
   }
   return chat.toReversed();
@@ -176,20 +176,22 @@ export const analyse = async (
   const plan = await planRecall(request, async ({ system, input, schema }) => {
     try {
       const authority = chatAuthority(scope);
-      const { output } = await models(env).small({
+      const { output, truncated } = await models(env).small({
         effort: "low",
         system,
         input,
         schema,
         askAgain: false,
-        timeoutMs: turnRecallDeadlineMs,
+        providerRetries: false,
+        timeoutMs: analysisWaitMs,
+        maxTokens: 512,
         purpose: analysisPurpose,
         trigger: delegateActorOf(authority, scope.via),
         provenance: [...provenance],
         work: { authority, context: chatContext(scope) },
         signal,
       });
-      return output;
+      return truncated ? undefined : output;
     } catch (error) {
       if (!signal.aborted) {
         log.warn("chat.recall_analysis_failed", {
@@ -319,17 +321,24 @@ const planFor = async (
   const request = { question, history: recentChat(recalling.history) };
   const analysis = new AbortController();
   try {
-    return await withinTime(
+    const plan = await withinTime(
       async () => await analyse(recalling, request, analysis.signal),
       Math.max(0, started + analysisWaitMs - Date.now()),
       analysis.signal
     );
-  } catch {
-    log.warn("chat.recall_analysis_late", {});
-    return { action: "defer", reason: "late" };
+    // A delayed timer can lose the race even after the wait expired.
+    if (Date.now() - started <= analysisWaitMs) {
+      return plan;
+    }
+  } catch (error) {
+    if (!isTimeout(error)) {
+      throw error;
+    }
   } finally {
     analysis.abort();
   }
+  log.warn("chat.recall_analysis_late", {});
+  return { action: "defer", reason: "late" };
 };
 
 /** A pass's pack, whether the person's own store made it differ, and its pins. */
@@ -482,16 +491,22 @@ export const recallForTurn = async (
   const { env, turn } = recalling;
   const started = Date.now();
   const plan = await planFor(recalling, question, started);
-  if (plan.action !== "search") {
+  if (
+    plan.action === "skip" ||
+    (plan.action === "defer" && recalling.conversation === "own")
+  ) {
     return undefined;
   }
+  // Shared chats have no explicit search tool. For a known internal
+  // audience, a company search is their only access to evidence.
+  const query = plan.action === "search" ? plan.query : asQuestion(question);
+  const resolved = plan.action === "search" ? (plan.resolved ?? null) : null;
   // Keep the normal window for quick decisions. A slow decision still
   // leaves a cold store time to answer, without reading ahead of the plan.
-  const deadline = Math.min(
-    started + turnRecallDeadlineMs,
-    Math.max(started + normalWindowMs, Date.now() + minimumSearchMs)
+  const deadline = Math.max(
+    started + normalWindowMs,
+    Math.min(Date.now(), started + analysisWaitMs) + minimumSearchMs
   );
-  const { query, resolved = null } = plan;
   // What its audit event says it read as: never who.
   const readAs = { reads: readsOf(reads) };
   const callId = `recall_${crypto.randomUUID().replaceAll("-", "")}`;

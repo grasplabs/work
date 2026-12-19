@@ -52,16 +52,15 @@ describe("planning recall with a host's model", () => {
     expect(plan).toStrictEqual({ action: "search", query: question, resolved });
   });
 
-  it("keeps a search when a missing suffix might change the request", async () => {
+  it("defers when a missing suffix might change the request", async () => {
     const question = "a".repeat(2000);
     const plan = await planRecall(
       { question: `${question} Compare with my notes.` },
       async () => await Promise.resolve({ action: "skip", query: null })
     );
     expect(plan).toStrictEqual({
-      action: "search",
-      query: question,
-      fallback: "truncated",
+      action: "defer",
+      reason: "truncated",
     });
   });
 
@@ -75,19 +74,53 @@ describe("planning recall with a host's model", () => {
   });
 
   it("bounds the visible request even when showing hidden characters expands it", async () => {
-    const question = `${"a".repeat(1999)}\u202E`;
+    const question = `Thanks! ${"\u{E0041}".repeat(250)}`;
     const plan = await planRecall(
       { question },
       async () => await Promise.resolve({ action: "skip", query: null })
     );
     expect(plan).toStrictEqual({
-      action: "search",
-      query: question,
-      fallback: "truncated",
+      action: "defer",
+      reason: "truncated",
     });
   });
 
-  it.each(["Yes, and INV-2231?", "What about “early delivery”?"])(
+  it("preserves exact phrases and identifiers across changes of case and quotation marks", async () => {
+    const question = "What about “early delivery” for inv-2231?";
+    const history = [
+      { role: "assistant" as const, content: "Check the supplier agreement?" },
+    ];
+    const resolved = 'Supplier agreement "Early Delivery" INV-2231';
+    const plan = await planRecall(
+      { question, history },
+      async () => await Promise.resolve({ action: "search", query: resolved })
+    );
+    expect(plan).toStrictEqual({ action: "search", query: question, resolved });
+  });
+
+  it("keeps a phrase search when a proposed subject drops its quotes", async () => {
+    const question = "What about “early delivery”?";
+    const plan = await planRecall(
+      {
+        question,
+        history: [
+          { role: "assistant", content: "Check the supplier agreement?" },
+        ],
+      },
+      async () =>
+        await Promise.resolve({
+          action: "subject",
+          query: "supplier agreement early delivery",
+        })
+    );
+    expect(plan).toStrictEqual({ action: "search", query: question });
+  });
+
+  it.each([
+    "And on 15 March?",
+    "Yes, and INV-2231?",
+    "What about “early delivery”?",
+  ])(
     "retains a reference missing from the proposed subject of %s",
     async (question) => {
       const plan = await planRecall(
@@ -102,6 +135,24 @@ describe("planning recall with a host's model", () => {
           })
       );
       expect(plan).toStrictEqual({ action: "search", query: question });
+    }
+  );
+
+  it.each([
+    { content: "   ", query: "invented" },
+    { content: "Look up the order?", query: "Yes, PLEASE" },
+  ])(
+    "cannot resolve a reply from blank history or a subject echo ($query)",
+    async ({ content, query }) => {
+      await expect(
+        planRecall(
+          {
+            question: "Yes please!",
+            history: [{ role: "assistant", content }],
+          },
+          async () => await Promise.resolve({ action: "subject", query })
+        )
+      ).resolves.toStrictEqual({ action: "defer", reason: "invalid" });
     }
   );
 
@@ -129,6 +180,6 @@ describe("planning recall with a host's model", () => {
             query: "invented",
           })
       )
-    ).resolves.toStrictEqual({ action: "search", query: question });
+    ).resolves.toStrictEqual({ action: "defer", reason: "invalid" });
   });
 });

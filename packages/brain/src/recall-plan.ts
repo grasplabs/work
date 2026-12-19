@@ -46,16 +46,19 @@ const answerExcerpt = (text: string): string => {
 
 /** The model gets text and an output schema. It has no store or reader. */
 const requestFor = (latest: string, history: readonly RecallMessage[]) => {
-  const chat = history.slice(-recallHistoryLimit).map(({ role, content }) => {
-    const text = unseenShown(content);
-    return {
-      role,
-      content:
-        role === "assistant"
-          ? answerExcerpt(text).toWellFormed()
-          : asQuestion(text),
-    };
-  });
+  const chat = history
+    .slice(-recallHistoryLimit)
+    .filter(({ content }) => content.trim())
+    .map(({ role, content }) => {
+      const text = unseenShown(answerExcerpt(content.trim()));
+      return {
+        role,
+        content:
+          role === "assistant"
+            ? answerExcerpt(text).toWellFormed()
+            : asQuestion(text),
+      };
+    });
   return {
     system: analysisInstructions,
     input: { chat, latest },
@@ -68,18 +71,44 @@ export type RecallModelRequest = ReturnType<typeof requestFor>;
 /** Return the decoded JSON value using the supplied schema. The host chooses the provider and deadline. */
 export type RecallModel = (request: RecallModelRequest) => Promise<unknown>;
 
-/** Search `query` first. A resolved alternative supplements the same evidence budget. */
+/** Search the original words and the resolved alternative under one budget. The host may prioritize the resolution. */
 export type RecallPlan =
   | { action: "skip" }
-  | { action: "defer"; reason: "unavailable" | "invalid" | "late" }
+  | {
+      action: "defer";
+      reason: "unavailable" | "invalid" | "late" | "truncated";
+    }
   | {
       action: "search";
       query: string;
       resolved?: string;
-      fallback?: "truncated";
     };
 
-const controlCharacters = /\p{Cc}/u;
+const controlCharacters = /[\p{Cc}--\s]/v;
+const normalizedWords = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replaceAll(/[\p{P}\s]+/gu, " ")
+    .trim();
+
+const quotedPhrases = (text: string) =>
+  [...text.matchAll(quoted)]
+    .map((match) => match[1]?.trim().toLowerCase() ?? "")
+    .filter(Boolean);
+
+// A resolved search can replace a full literal pack. Keep the original
+// when the proposed subject would lose a reference or a numeric constraint.
+const keepsReferences = (query: string, resolved: string): boolean => {
+  const ids = new Set(identifiersOf(resolved.toLowerCase()));
+  const phrases = new Set(quotedPhrases(resolved));
+  const numbers = new Set(resolved.match(/\p{N}+/gu));
+  return (
+    (query.match(/\p{N}+/gu) ?? []).every((number) => numbers.has(number)) &&
+    identifiersOf(query.toLowerCase()).every((id) => ids.has(id)) &&
+    quotedPhrases(query).every((phrase) => phrases.has(phrase))
+  );
+};
 
 /**
  * Plan automatic retrieval before reading any store. The host supplies a
@@ -113,7 +142,7 @@ export const planRecall = async (
     question.trim().length > query.length ||
     latest.length > questionMaxLength
   ) {
-    return { ...literal, fallback: "truncated" };
+    return { action: "defer", reason: "truncated" };
   }
   const request = requestFor(latest, history);
   let answer: unknown;
@@ -141,18 +170,17 @@ export const planRecall = async (
   ) {
     return { action: "defer", reason: "invalid" };
   }
-  if (history.length === 0 || resolved.toLowerCase() === query.toLowerCase()) {
-    return literal;
-  }
-  // A resolved search can replace a full literal pack. Keep the original
-  // when the proposed subject would lose an explicit reference.
-  const ids = new Set(identifiersOf(resolved));
   if (
-    identifiersOf(query).some((id) => !ids.has(id)) ||
-    [...query.matchAll(quoted)].some(
-      (match) => !resolved.includes(match[1]?.trim() ?? "")
-    )
+    !request.input.chat.length ||
+    normalizedWords(resolved) === normalizedWords(query)
   ) {
+    // A subject must resolve something. Searching an echoed acceptance
+    // can pull unrelated private text into an otherwise public exchange.
+    return decision.action === "subject"
+      ? { action: "defer", reason: "invalid" }
+      : literal;
+  }
+  if (!keepsReferences(query, resolved)) {
     return literal;
   }
   return decision.action === "subject"

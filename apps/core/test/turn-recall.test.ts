@@ -52,7 +52,7 @@ import {
   recallTimeoutReason,
   secondPassBudget,
   turnRecallBudget,
-  turnRecallDeadlineMs,
+  analysisWaitMs,
 } from "../src/turn-recall.ts";
 import {
   askDeclining,
@@ -591,11 +591,13 @@ describe("the recall before a chat's question", setUpTime, () => {
   });
 
   it.each([
-    { planning: 1400, searching: 1700 },
-    { planning: 0, searching: 2800 },
+    { planning: 1400, searching: 1700, expires: false },
+    { planning: 0, searching: 2800, expires: false },
+    { planning: 1400, searching: 2500, expires: true },
+    { planning: 0, searching: 3100, expires: true },
   ])(
-    "hands over a cold search taking $searching ms after a $planning ms decision",
-    async ({ planning, searching }) => {
+    "bounds a cold search taking $searching ms after a $planning ms decision",
+    async ({ planning, searching, expires }) => {
       const depot = word();
       const fact = `Depot ${depot} opens at seven`;
       const chat = await recallingChat(says("Seven."));
@@ -635,12 +637,59 @@ describe("the recall before a chat's question", setUpTime, () => {
       const body = chat.provider.requests[0]?.body;
       const run = recallRunIn(body);
       const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
-      expect(recallIn(body)).toContain(fact);
+      expect(recallIn(body)?.includes(fact)).toBe(!expires);
       expect(outcomesOf(events, run)).toStrictEqual([
-        { outcome: "ok", reason: null },
+        expires
+          ? { outcome: "failed", reason: recallTimeoutReason }
+          : { outcome: "ok", reason: null },
       ]);
     }
   );
+
+  it("rechecks membership for a resolved search after the literal pass", async () => {
+    const chat = await recallingChat(says("Noted."), says("Done."));
+    const { teamId, readers } = await teamOf(chat.personId);
+    const topic = word();
+    const publicFact = `The ${topic} order has shipped.`;
+    const teamFact = `The ${topic} order needs a refund.`;
+    const source = await added(publicFact, { kind: "everyone" });
+    await added(teamFact, readers);
+    const literal = word();
+    chat.provider.analysisReplies.push(recallDecision("skip"), analysed(topic));
+    await chat.ask("What happened to the order?");
+    let left = false;
+    await withEnv(
+      chat,
+      {
+        BRAIN_STORE: answering(env.BRAIN_STORE, "find", async (own, req) => {
+          const result = await own(req);
+          if (
+            !left &&
+            typeof req === "object" &&
+            req !== null &&
+            "question" in req &&
+            req.question === literal
+          ) {
+            left = true;
+            await drizzle(env.DB)
+              .delete(teamMembers)
+              .where(eq(teamMembers.teamId, teamId));
+          }
+          return result;
+        }),
+      },
+      async () => await chat.ask(literal)
+    );
+    expect(left).toBeTruthy();
+    const result = recallIn(chat.provider.requests.at(-1)?.body);
+    expect(result).toContain(publicFact);
+    expect(result).not.toContain(teamFact);
+    await eraseSource(env, {
+      source,
+      readers: { kind: "everyone" },
+      reason: "deleted",
+    });
+  });
 
   it("still records the first search when the second never answers", async () => {
     const chat = await recallingChat(says("Hello."), says("I can't say."));
@@ -859,6 +908,9 @@ describe("the recall before a chat's question", setUpTime, () => {
     ).resolves.toBeUndefined();
     await expect(
       accepted("yes please", { hang: true })
+    ).resolves.toBeUndefined();
+    await expect(
+      accepted("ja graag", recallDecision("subject", "Ja graag"))
     ).resolves.toBeUndefined();
     const dutch = await accepted("ja graag", recallDecision("subject", depot));
     const english = await accepted(
@@ -1415,7 +1467,7 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     });
   });
 
-  it("searches no store once the decision spent the recall's time, told why, and leaves nothing unhandled", async () => {
+  it("defers without opening a run when the decision arrives after its deadline ahead of the timer", async () => {
     const depot = word();
     const chat = await recallingChat(
       says(`Shall I check the closing time of depot ${depot}?`),
@@ -1424,14 +1476,14 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const started = Date.now();
-    // The analysis answers as the recall's whole time has gone.
+    // The clock advances without delivering the timeout callback.
     chat.provider.analysisReplies.push(
       analysed(`closing time of depot ${depot}`, {
         pause: {
           at: 0,
           until: Promise.resolve(),
           reached: () => {
-            vi.setSystemTime(started + turnRecallDeadlineMs);
+            vi.setSystemTime(started + analysisWaitMs + 1);
           },
         },
       })
@@ -1461,20 +1513,14 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       vi.useRealTimers();
       globalThis.removeEventListener("unhandledrejection", onUnhandled);
     }
-    const run = recallRunIn(chat.provider.requests.at(-1)?.body);
-    const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
     expect({
       searched,
       unhandled,
-      told: recallIn(chat.provider.requests.at(-1)?.body)?.includes(
-        "The recall took too long."
-      ),
-      logged: outcomesOf(events, run),
+      run: recallRunIn(chat.provider.requests.at(-1)?.body),
     }).toStrictEqual({
       searched: 0,
       unhandled: [],
-      told: true,
-      logged: [{ outcome: "failed", reason: recallTimeoutReason }],
+      run: undefined,
     });
   });
 
@@ -1745,13 +1791,23 @@ describe("what the recall before a question may reach", setUpTime, () => {
         });
       });
 
+    provider.analysisReplies.push(
+      analysed(null),
+      analysed(null),
+      { status: 500, errorType: "api_error" },
+      { hang: true }
+    );
     expect({
       grasps: await own(),
       shared: await shared(false),
+      failed: await shared(false),
+      late: await shared(false),
       withOutsider: await shared(true),
     }).toStrictEqual({
       grasps: { own: true, company: true },
       shared: { own: false, company: true },
+      failed: { own: false, company: true },
+      late: { own: false, company: true },
       withOutsider: { own: false, company: false },
     });
   });
@@ -3024,6 +3080,27 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     }
   );
 
+  it("keeps a compaction summary for the answer without treating it as the person's words in planning", async () => {
+    const summary = `The previous lookup returned ${word()}.`;
+    const chat = await recallingChat(
+      says("Here are the results."),
+      { ...says("Route notes. ".repeat(8000)), inputTokens: 190_000 },
+      says(summary),
+      says("Noted."),
+      says("Done.")
+    );
+    await chat.ask("Look up the route plan.");
+    await chat.ask("Tell me about the route.");
+    await chat.ask("And then?");
+    await chat.ask("What was next?");
+    expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(
+      summary
+    );
+    const plan = JSON.stringify(chat.provider.analyses.at(-1)?.body);
+    expect(plan).toContain("And then?");
+    expect(plan).not.toContain(summary);
+  });
+
   it("drops the entire erased exchange from the next analysis, including names in the question", async () => {
     const subject = word();
     const answer = word();
@@ -3091,6 +3168,8 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       says(JSON.stringify({ action: "skip", query: "unrelated" })),
     ],
     ["malformed", says(JSON.stringify({ action: "unknown", query: null }))],
+    ["cut short", analysed(null, { truncated: true })],
+    ["rate limited", { status: 429, headers: { "retry-after": "0" } } as const],
     ["late", { hang: true } as const],
     ["unavailable", { status: 500, errorType: "api_error" } as const],
   ] as const)(
@@ -3106,6 +3185,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       await added(`${question} ${answer}`, owner(chat.personId));
       chat.provider.analysisReplies.push(decision);
       await chat.ask(question);
+      expect(chat.provider.analyses).toHaveLength(1);
       expect(recallIn(chat.provider.requests[0]?.body)).toBeUndefined();
       expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(
         answer

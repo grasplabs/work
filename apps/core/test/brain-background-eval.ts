@@ -138,6 +138,7 @@ interface Arm extends Metered<Task> {
   }[];
   searches: {
     id: string;
+    mode: "search" | "subject" | "skip" | "defer";
     query: string | null | undefined;
     correct: boolean;
     ms?: number;
@@ -345,6 +346,25 @@ const verifyFacts = async (
   });
 };
 
+const searchOf = (
+  decision: Awaited<ReturnType<typeof analyse>>,
+  latest: string
+) => {
+  let query: string | null | undefined;
+  if (decision.action === "skip") {
+    query = null;
+  } else if (decision.action === "search") {
+    query = decision.resolved ?? decision.query;
+  }
+  // A replacement omits the original words. It can hit the same anchors
+  // as a two-pass search while reading entirely different evidence.
+  const mode =
+    decision.action === "search" && decision.query !== latest
+      ? "subject"
+      : decision.action;
+  return { mode, query } as const;
+};
+
 const verifyChat = async (result: Arm, charges: Meter, live: boolean) => {
   const personId = crypto.randomUUID();
   const workspaceId = personalWorkspaceId(personId);
@@ -406,34 +426,39 @@ const verifyChat = async (result: Arm, charges: Meter, live: boolean) => {
       correct: accepted === item.theirs,
     });
   }
-  for (const { id, previous, latest, anchors } of recallCases) {
+  for (const { id, history, latest, anchors, mode: expected } of recallCases) {
     // oxlint-disable-next-line no-await-in-loop -- settle the previous case before changing the answer
     if (!(await charges.mayStart(id))) {
       return;
     }
     reply = JSON.stringify({
-      action: anchors === null ? "skip" : "search",
-      query: anchors?.join(" ") ?? null,
+      action: anchors === null ? "skip" : (expected ?? "search"),
+      query:
+        anchors && anchors.length > 0
+          ? anchors
+              .map((anchor) =>
+                anchor.includes(" ") ? JSON.stringify(anchor) : anchor
+              )
+              .join(" ")
+          : null,
     });
     const started = performance.now();
     // The isolated call can finish after the production wait has expired.
     // oxlint-disable-next-line no-await-in-loop -- the provider answers this case alone
     const decision = await analyse(
       { env, turn: { scope }, provenance: [] },
-      { history: [{ role: "assistant", content: previous }], question: latest },
+      { history, question: latest },
       new AbortController().signal
     );
     const ms = performance.now() - started;
-    let query: string | null | undefined;
-    if (decision.action === "skip") {
-      query = null;
-    } else if (decision.action === "search" && !decision.fallback) {
-      query = decision.resolved ?? decision.query;
-    }
+    const { mode, query } = searchOf(decision, latest);
     result.searches.push({
       id,
+      mode,
       query,
-      correct: matchesQuery(query, anchors),
+      correct:
+        (expected === undefined || mode === expected) &&
+        matchesQuery(query, anchors),
       ...(live ? { ms } : {}),
       // A failed analysis has no answer to be late.
       ...(live && query !== undefined
