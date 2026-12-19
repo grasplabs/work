@@ -295,8 +295,14 @@ const shown = async (
       calls.push("list");
       return typeof listed === "function" ? await listed() : await listed;
     },
-    dismiss: async ({ routine }: { routine: string }) => {
-      calls.push(`dismiss ${routine}`);
+    dismiss: async ({
+      routine,
+      reason,
+    }: {
+      routine: string;
+      reason?: string;
+    }) => {
+      calls.push(`${reason ?? "dismiss"} ${routine}`);
       onChange(routine, true);
       await Promise.resolve();
     },
@@ -642,6 +648,7 @@ const both = (id: number, toldOnly: string[] | null): Opportunity => ({
   ...proposed(id, `routine ${id}`, "workflow", id),
   basis: "both",
   seen: {
+    repeated: false,
     steps: [
       {
         system: "zendesk",
@@ -665,6 +672,7 @@ const observed = proposed(
     casesPerWeek: null,
     basis: "observed",
     seen: {
+      repeated: true,
       steps: [
         {
           system: "exact",
@@ -861,7 +869,7 @@ describe("Opportunities", () => {
   });
 
   it("links only the selected publication and separates the frozen estimate from percentages of started runs", async () => {
-    const { linked, recordRuns } = await shown([
+    const { linked, recordRuns, calls } = await shown([
       proposed(1, "closing the month", "workflow", 9, {
         drawingSource: "source-1",
       }),
@@ -882,12 +890,14 @@ describe("Opportunities", () => {
     ]);
     const initial = sidePanel()?.textContent ?? "";
     expect({
+      reads: calls.filter((call) => call === "list").length,
       estimate: initial.includes("Interview estimate when linked"),
       hours: initial.includes("7.5"),
       range: initial.includes("8–16, quiet to busy week"),
       rate: initial.includes("%"),
       version: initial.includes("26.12.3"),
     }).toStrictEqual({
+      reads: 2,
       estimate: true,
       hours: true,
       range: true,
@@ -1951,6 +1961,50 @@ describe("Opportunities", () => {
       "2. Do it (a person approves this step)"
     );
     expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
+  });
+
+  it.each([
+    {
+      suggestion:
+        "Shared connections offer these actions. Check whether an existing App or workflow covers them",
+      proposal: {},
+    },
+    {
+      suggestion:
+        "An existing App or workflow has permission to use all these actions. Check whether it already handles this work.",
+      proposal: { relatedAutomation: true as const },
+    },
+  ])(
+    "offers the same advice in the panel and chat without starting a build: $suggestion",
+    async ({ suggestion, proposal }) => {
+      const { sent } = await shown([
+        { ...observed, form: "workflow", ...proposal },
+      ]);
+      const title = "Exact invoices.read → … → sheets rows.add";
+      expect(document.body.textContent).toContain("3 observed steps");
+      openRowNamed(title);
+      await settle();
+      expect(sidePanel()?.textContent).toContain(
+        "At least five teammates completed this sequence more than once."
+      );
+      expect(sidePanel()?.textContent).toContain(suggestion);
+      press("Explore in chat");
+      await settle();
+      expect(sent[0]?.question.start?.make).toBeUndefined();
+      expect(sent[0]?.question.text).toContain(suggestion);
+    }
+  );
+
+  it("records why an admin hid work that is already solved", async () => {
+    const { calls, readAgain } = await shown([observed]);
+    openRowNamed("Exact invoices.read → … → sheets rows.add");
+    await settle();
+    const read = readAgain();
+    press("Hide as already solved for everyone");
+    await act(async () => {
+      await read;
+    });
+    expect(calls).toContain("solved work-2");
   });
 
   it("explores team activity from the panel in an ordinary chat with only the observed evidence", async () => {

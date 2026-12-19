@@ -1819,6 +1819,10 @@ msgstr "{status, select, drawn {{workflow} (uitgetekend)} designed {{workflow} (
 msgid "{status, select, drawn {Drawn as a workflow} designed {Designed as a workflow} testing {Testing as a workflow} other {Running as a workflow}}"
 msgstr "{status, select, drawn {Uitgetekend als workflow} designed {Ontworpen als workflow} testing {In test als workflow} other {Live als workflow}}"
 
+#: src/brain/opportunities-page.tsx
+msgid "{steps, plural, one {# observed step} other {# observed steps}}"
+msgstr "{steps, plural, one {# waargenomen stap} other {# waargenomen stappen}}"
+
 #: src/home/home-filtered.tsx
 msgid "{subject} is back on Home."
 msgstr "{subject} staat weer op Home."
@@ -3733,6 +3737,10 @@ msgstr "Een gebeurtenis van de afzender zou {name} niet starten: de goedkeuring 
 msgid "An event from the sender would start {name} now, if its data is an input the workflow takes."
 msgstr "Een gebeurtenis van de afzender zou {name} nu starten, als de gegevens een invoer zijn die de workflow aanneemt."
 
+#: src/brain/opportunity-drafts.ts
+msgid "An existing App or workflow has permission to use all these actions. Check whether it already handles this work."
+msgstr "Een bestaande App of workflow heeft toestemming voor al deze acties. Controleer of die dit werk al doet."
+
 #: src/workflows/step-inspector.tsx
 msgid "An expression for the list: the steps inside run once for each item."
 msgstr "Een expressie voor de lijst: de stappen erin draaien één keer per item."
@@ -4745,6 +4753,10 @@ msgstr "Teams toewijzen"
 msgctxt "who wrote a message"
 msgid "Assistant"
 msgstr "Assistent"
+
+#: src/brain/opportunities-page.tsx
+msgid "At least five teammates completed this sequence more than once."
+msgstr "Minstens vijf teamleden hebben deze handelingen meer dan eens in deze volgorde uitgevoerd."
 
 #: src/brain/opportunity-drafts.ts
 msgid "At least five teammates completed this sequence of actions."
@@ -11912,6 +11924,10 @@ msgstr "Hoi! Ik ben je nieuwe agent. Wil je me een naam geven en vertellen wat i
 msgctxt "opportunities hidden for every admin"
 msgid "Hidden"
 msgstr "Verborgen"
+
+#: src/brain/opportunities-page.tsx
+msgid "Hide as already solved for everyone"
+msgstr "Voor iedereen verbergen als al opgelost"
 
 #: src/frame/ui-words.tsx
 msgid "Hide column"
@@ -21650,6 +21666,10 @@ msgstr "Een document voor de onboarding gedeeld"
 msgid "Shared apps"
 msgstr "Gedeelde apps"
 
+#: src/brain/opportunity-drafts.ts
+msgid "Shared connections offer these actions. Check whether an existing App or workflow covers them before proposing a workflow with human approval for changes."
+msgstr "Gedeelde verbindingen bieden deze acties aan. Controleer of een bestaande App of workflow ze al ondersteunt voordat je een workflow voorstelt waarbij iemand wijzigingen goedkeurt."
+
 #: src/connections/scope-cards.tsx
 msgid "Shared in chats, Apps and workflows. You pick the teams and tools next."
 msgstr "Gedeeld in chats, Apps en workflows. Je kiest hierna de teams en tools."
@@ -24501,8 +24521,8 @@ msgid "The number of personal agents and their spend couldn't be loaded. Reload 
 msgstr "Het aantal persoonlijke agents en hun kosten konden niet worden geladen. Laad de pagina opnieuw om het nog eens te proberen."
 
 #: src/error-words.ts
-msgid "The opportunity or workflow changed. Reload the page before linking."
-msgstr "De kans of workflow is gewijzigd. Laad de pagina opnieuw voordat je ze koppelt."
+msgid "The opportunity or workflow changed. Reload the page and try again."
+msgstr "De kans of workflow is gewijzigd. Laad de pagina opnieuw en probeer het nog eens."
 
 #: src/settings/ai-providers.tsx
 msgid "The organization's own admins connect its AI provider here."

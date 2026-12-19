@@ -4,6 +4,7 @@ import {
   assessmentWithdrawalSchema,
   opportunityDismissalSchema,
   opportunityLinkSchema,
+  opportunityReferenceSchema,
   runAssessmentSchema,
   versionTrackingSchema,
   workflowProposalSchema,
@@ -144,7 +145,7 @@ export class OpportunitiesRpc
       await restoreOpportunity(
         this.#env,
         person,
-        parsed(opportunityDismissalSchema, dismissal)
+        parsed(opportunityReferenceSchema, dismissal)
       );
     });
   }

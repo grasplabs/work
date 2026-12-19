@@ -11,6 +11,11 @@ import { skillSlugOf } from "./skill-card/skill-name.ts";
 // A chat brief or skill draft holds only what the opportunity shows.
 export const observedEvidence = msg`At least five teammates completed this sequence of actions.`;
 
+export const observedProposal = (opportunity: Opportunity) =>
+  opportunity.relatedAutomation === true
+    ? msg`An existing App or workflow has permission to use all these actions. Check whether it already handles this work.`
+    : msg`Shared connections offer these actions. Check whether an existing App or workflow covers them before proposing a workflow with human approval for changes.`;
+
 /** The opportunity `routine`, as the admin reads it now; none when it is gone. */
 export const opportunityOf = async (
   session: Session,
@@ -132,7 +137,11 @@ export const briefOf = (opportunity: Opportunity, i18n: I18n): string => {
       i18n._(
         msg`Help me explore “${title}”. Ask me whether these actions are related before suggesting improvements. Don’t build or change anything.`
       ),
+      ...(opportunity.form === "workflow"
+        ? [i18n._(observedProposal(opportunity))]
+        : []),
       ...seenLinesOf(opportunity.seen, i18n),
+      ...figureLinesOf(opportunity, i18n),
     ].join("\n");
   }
   const opening =

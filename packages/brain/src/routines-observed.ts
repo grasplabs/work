@@ -245,6 +245,34 @@ const extensionsOf = (
   return choices;
 };
 
+// Full-path starts stay ordered by person and episode. Count each person
+// once, even if a loop matches several times within a single task.
+const repeatedAcrossEpisodes = (
+  { data }: Team,
+  { starts }: Sequence
+): boolean => {
+  let repeaters = 0;
+  let first = 0;
+  for (const [index, start] of starts.entries()) {
+    const next = starts[index + 1];
+    if (next !== undefined && data.person[next] === data.person[start]) {
+      continue;
+    }
+    const initial = starts[first];
+    if (
+      initial !== undefined &&
+      data.episode[initial] !== data.episode[start]
+    ) {
+      repeaters += 1;
+      if (repeaters >= minTeamShown) {
+        return true;
+      }
+    }
+    first = index + 1;
+  }
+  return false;
+};
+
 const median = (values: Float64Array): number => {
   values.sort();
   const mid = Math.floor(values.length / 2);
@@ -361,6 +389,7 @@ const routinesOf = (team: Team): ObservedRoutine[] => {
       endings.add(prefix);
       routines.push({
         team: team.team,
+        repeated: repeatedAcrossEpisodes(team, sequence),
         steps: path.map((kind, offset) =>
           stepOf(team, sequence, kind, offset, gaps)
         ),

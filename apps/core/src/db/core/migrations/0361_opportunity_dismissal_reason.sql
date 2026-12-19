@@ -1,0 +1,1 @@
+ALTER TABLE `opportunity_dismissals` ADD `reason` text;

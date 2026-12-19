@@ -3,8 +3,8 @@ import { z } from "zod";
 import { identifierSchema } from "./ids.ts";
 
 // What could be automated or improved in how the company works (GRA-1750):
-// each of a team's routines (GRA-1749) as an opportunity, ranked by the
-// hours a week it takes, with the evidence it rests on and the form Grasp
+// each of a team's routines (GRA-1749) as an opportunity, ranked by
+// feedback and evidence, with the evidence it rests on and the form Grasp
 // proposes for it. For admins alone, as each may read the routines.
 
 /** What an opportunity could become. */
@@ -37,6 +37,8 @@ export interface SeenStep {
  * that support from the start through the alternative. Never who or how many.
  */
 export interface SeenRoutine {
+  /** At least five teammates completed the full sequence in two or more episodes each. */
+  repeated: boolean;
   steps: SeenStep[];
   /** A step some take instead of the next one: after which step (from 0), and what. */
   variants: { after: number; system: string; step: string }[];
@@ -75,7 +77,7 @@ export interface Opportunity {
    * count for the whole team, or nobody gave one.
    */
   countFrom?: number | null;
-  /** The hours a week it takes, from how often and how long: what it is ranked by. */
+  /** The hours a week it takes, from interview estimates of volume and duration. */
   hoursPerWeek: number | null;
   /** Where its evidence comes from. */
   basis: OpportunityBasis;
@@ -89,13 +91,16 @@ export interface Opportunity {
    */
   differs: { seenOnly: string[]; toldOnly: string[] | null } | null;
   /**
-   * What Grasp proposes: none until a model answered. It is asked apart
+   * What Grasp proposes. Activity alone suggests exploring a workflow only
+   * when shared connections offer every action. For interviews a model answers. It is asked apart
    * from any list, when the routine is noted, and tried again with
    * back-off; one given up is asked again once an admin lists.
    */
   form: OpportunityForm | null;
   /** A workflow proposal the organization's admins can track, even when paired with activity. */
   drawingSource?: string;
+  /** A published App or workflow has shared grants for every observed action. Coverage is unconfirmed. */
+  relatedAutomation?: true;
   /** An existing App that already covers it: then it points there, and proposes nothing new. */
   covers: { app: string; name: string } | null;
   /** Systems a step needs that aren't connected yet: each a setup step, never a lower rank. */
@@ -106,10 +111,14 @@ export interface Opportunity {
   dismissed: boolean;
 }
 
-/** An opportunity to dismiss, at the evidence it was shown with. */
-export const opportunityDismissalSchema = z.strictObject({
+/** An opportunity to dismiss or restore, at the evidence it was shown with. */
+export const opportunityReferenceSchema = z.strictObject({
   routine: z.string().min(1).max(200),
   evidence: z.string().min(1).max(200),
+});
+export type OpportunityReference = z.infer<typeof opportunityReferenceSchema>;
+export const opportunityDismissalSchema = opportunityReferenceSchema.extend({
+  reason: z.literal("solved").optional(),
 });
 export type OpportunityDismissal = z.infer<typeof opportunityDismissalSchema>;
 
@@ -236,7 +245,7 @@ export interface AssessableRuns {
 
 /** Opportunities over `/rpc` (`session.opportunities`): for admins alone. */
 export interface OpportunitiesApi {
-  /** Every opportunity the admin may read, the largest first, the dismissed ones marked. */
+  /** Every opportunity the admin may read, prioritized for action, the dismissed ones marked. */
   list: () => Promise<Opportunity[]>;
   /** Pins the version live now to a standing interview proposal, once. */
   linkWorkflow: (link: OpportunityLink) => Promise<void>;
@@ -255,5 +264,5 @@ export interface OpportunitiesApi {
   /** Hides an opportunity for every admin until its evidence changes. */
   dismiss: (dismissal: OpportunityDismissal) => Promise<void>;
   /** Shows a dismissed opportunity again, for every admin. */
-  restore: (dismissal: OpportunityDismissal) => Promise<void>;
+  restore: (reference: OpportunityReference) => Promise<void>;
 }

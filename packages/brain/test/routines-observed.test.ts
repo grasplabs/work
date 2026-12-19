@@ -95,6 +95,11 @@ const crmStep = (step: string, hour: number) => ({
   hour,
 });
 
+const dealMailAndUpdate = (start: number, gap = 1) => [
+  ...dealThenMail(start, gap),
+  crmStep("deals.update", start + gap + 1),
+];
+
 describe("routines seen in activity", () => {
   it("show what five people of a team did, never what four did", async () => {
     const five = `team:${crypto.randomUUID()}`;
@@ -109,6 +114,7 @@ describe("routines seen in activity", () => {
       five: [
         {
           team: five,
+          repeated: false,
           steps: [
             {
               system: "crm",
@@ -130,6 +136,32 @@ describe("routines seen in activity", () => {
       ],
       four: [],
     });
+  });
+
+  it("reports repetition only while five teammates complete the whole sequence in separate episodes", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    const tags = await peopleTake(team, 5, (person) => [
+      ...dealMailAndUpdate(0),
+      ...dealMailAndUpdate(10, person === 0 ? 2 : 1),
+      ...(person === 1 ? dealMailAndUpdate(20) : []),
+    ]);
+    // Another teammate repeats both pairs, but completes the path only once.
+    await peopleTake(team, 1, () => [
+      ...dealMailAndUpdate(0),
+      ...dealThenMail(10),
+      ...dealMailAndUpdate(20).slice(1),
+    ]);
+    const before = await routinesOf(team);
+    await erased(tags.slice(0, 1));
+    const after = await routinesOf(team);
+    expect(stepsOf(before)).toStrictEqual([
+      ["deals.read", "mail.send", "deals.update"],
+    ]);
+    expect(stepsOf(after)).toStrictEqual(stepsOf(before));
+    expect([before, after]).toMatchObject([
+      [{ repeated: true }],
+      [{ repeated: false }],
+    ]);
   });
 
   it("keep pairs taken by different groups of five separate, dropping only the pair left with four", async () => {
@@ -346,6 +378,10 @@ describe("routines seen in activity", () => {
       Array.from({ length: 12 }, (_, index) => `first.${index}`)
     );
     expect(paths).toContainEqual(["a", "b", "a", "c"]);
+    // The looping task has many matches, all in one episode per person.
+    expect(routines.find(({ steps }) => steps[0]?.step === "a")).toMatchObject({
+      repeated: false,
+    });
     expect(routines).toHaveLength(32);
     for (const { steps, variants } of routines) {
       expect(steps.length).toBeLessThanOrEqual(12);

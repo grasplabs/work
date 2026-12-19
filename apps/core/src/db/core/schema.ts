@@ -20,7 +20,10 @@ import {
 import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { eventsStopReasons } from "@grasp-os/shared/notifications";
-import type { OpportunityBaseline } from "@grasp-os/shared/opportunities";
+import type {
+  OpportunityBaseline,
+  OpportunityDismissal,
+} from "@grasp-os/shared/opportunities";
 import type { PackageTypesLock } from "@grasp-os/shared/packages";
 import type {
   BlueprintWorkflow,
@@ -5745,6 +5748,7 @@ export const opportunityDismissals = sqliteTable(
   "opportunity_dismissals",
   {
     routine: text().notNull(),
+    reason: text().$type<NonNullable<OpportunityDismissal["reason"]>>(),
     evidence: text().notNull(),
     createdAt: timestamp("created_at").notNull(),
   },

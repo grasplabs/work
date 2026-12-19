@@ -74,13 +74,14 @@ import type { FormFilter, OpportunitiesTab } from "./opportunities-view.ts";
 import {
   briefOf,
   observedEvidence,
+  observedProposal,
   onlySeen,
   titleOf,
 } from "./opportunity-drafts.ts";
 import { OpportunityFigures } from "./opportunity-figures.tsx";
 
 // Opportunities (GRA-1750): what Grasp could automate or improve, from how
-// the company's teams describe their work and pairs of actions recorded
+// the company's teams describe their work and sequences of actions recorded
 // for at least five teammates (GRA-1764), for admins. Built in the family of Brain ›
 // Sources: pill tabs and search laid out by their own width, calm flat rows
 // with hairlines only (what · for whom, saving, and one clear action at wide
@@ -94,17 +95,23 @@ import { OpportunityFigures } from "./opportunity-figures.tsx";
 /** Below this list width, the row drops its icon tile, team and button so the full name wraps beside its hours. */
 const ROW_NARROW = "@container (width < 36rem)";
 
+type VisibilityChange = "hide" | "solved" | "restore";
+
 /** Hides `opportunity` for every admin, or shows it again; why not, when it wasn't. */
 const acting = async (
   core: CoreConnection,
   { routine, evidence }: Opportunity,
-  hide: boolean
+  change: VisibilityChange
 ): Promise<string | undefined> => {
   try {
     await core.withSession(async (session) => {
-      await (hide
-        ? session.opportunities.dismiss({ routine, evidence })
-        : session.opportunities.restore({ routine, evidence }));
+      await (change === "restore"
+        ? session.opportunities.restore({ routine, evidence })
+        : session.opportunities.dismiss({
+            routine,
+            evidence,
+            ...(change === "solved" ? { reason: change } : {}),
+          }));
     });
     return undefined;
   } catch (error) {
@@ -325,7 +332,7 @@ const useFormLabel = (): ((opportunity: Opportunity) => string) => {
     }),
   };
   return (opportunity) => {
-    if (onlySeen(opportunity)) {
+    if (onlySeen(opportunity) && opportunity.form === null) {
       return "";
     }
     const { form } = opportunity;
@@ -337,6 +344,10 @@ const useFormLabel = (): ((opportunity: Opportunity) => string) => {
 const useRowSaving = (): ((opportunity: Opportunity) => string | undefined) => {
   const { t } = useLingui();
   return (opportunity) => {
+    if (onlySeen(opportunity)) {
+      const steps = opportunity.seen.steps.length;
+      return t`${plural(steps, { one: "# observed step", other: "# observed steps" })}`;
+    }
     const hours = hoursOf(opportunity.hoursPerWeek);
     let label: string | undefined;
     if (hours === "under") {
@@ -443,10 +454,17 @@ const SeenStepItem = ({
 const SeenDetails = ({ seen }: { seen: SeenRoutine }) => {
   const { i18n } = useLingui();
   return (
-    <div {...stylex.props(styles.panelBody)}>
+    <>
       <Text size="sm" color="muted">
         {i18n._(observedEvidence)}
       </Text>
+      {seen.repeated ? (
+        <Text size="sm">
+          <Trans>
+            At least five teammates completed this sequence more than once.
+          </Trans>
+        </Text>
+      ) : null}
       <ol {...stylex.props(styles.steps)}>
         {seen.steps.map((step, at) => (
           <SeenStepItem key={`${at}:${step.system}:${step.step}`} seen={step} />
@@ -468,7 +486,7 @@ const SeenDetails = ({ seen }: { seen: SeenRoutine }) => {
           })}
         </ul>
       )}
-    </div>
+    </>
   );
 };
 
@@ -735,13 +753,15 @@ const OpportunityPanel = ({
   start,
   busy,
   onClose,
+  onFeedback,
   onToggleHidden,
 }: {
   opportunity: Opportunity;
   start: Start;
   busy: boolean;
   onClose: () => void;
-  onToggleHidden: (hide: boolean) => void;
+  onFeedback: () => void;
+  onToggleHidden: (change: VisibilityChange) => void;
 }) => {
   const { t, i18n } = useLingui();
   const formLabel = useFormLabel();
@@ -775,7 +795,7 @@ const OpportunityPanel = ({
             <Button
               disabled={busy}
               onClick={() => {
-                onToggleHidden(false);
+                onToggleHidden("restore");
               }}
               size="sm"
               type="button"
@@ -790,7 +810,7 @@ const OpportunityPanel = ({
             <Button
               disabled={busy}
               onClick={() => {
-                onToggleHidden(true);
+                onToggleHidden("hide");
               }}
               size="sm"
               type="button"
@@ -803,10 +823,24 @@ const OpportunityPanel = ({
               })}
             </Button>
           )}
+          {opportunity.dismissed ? null : (
+            <Button
+              disabled={busy}
+              onClick={() => {
+                onToggleHidden("solved");
+              }}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              <Trans>Hide as already solved for everyone</Trans>
+            </Button>
+          )}
         </div>
 
         <OpportunityFigures
           key={opportunity.evidence}
+          onFeedback={onFeedback}
           opportunity={opportunity}
         />
 
@@ -868,7 +902,12 @@ const OpportunityPanel = ({
 
         {seen === null ? null : (
           <SidePanelSection title={t`Seen in activity`}>
-            <SeenDetails seen={seen} />
+            <div {...stylex.props(styles.panelBody)}>
+              {onlySeen(opportunity) && opportunity.form === "workflow" ? (
+                <Text size="sm">{i18n._(observedProposal(opportunity))}</Text>
+              ) : null}
+              <SeenDetails seen={seen} />
+            </div>
           </SidePanelSection>
         )}
 
@@ -1026,7 +1065,7 @@ const useDismissals = (
 
   const act = (
     opportunity: Opportunity,
-    hide: boolean,
+    change: VisibilityChange,
     onDone?: () => void
   ) => {
     if (busy) {
@@ -1035,7 +1074,8 @@ const useDismissals = (
     setBusy(true);
     setFailed(undefined);
     void (async () => {
-      const refused = await acting(core, opportunity, hide);
+      const refused = await acting(core, opportunity, change);
+      const hide = change !== "restore";
       if (refused === undefined) {
         setHidden(hide ? opportunity : undefined);
         setChanged((now) => new Map(now).set(opportunity.routine, hide));
@@ -1206,9 +1246,12 @@ export const OpportunitiesPage = ({
           busy={busy}
           key={selected.routine}
           onClose={closePanel}
-          onToggleHidden={(hide) => {
-            act(selected, hide, () => {
-              if (hide && currentOpened === selected.routine) {
+          onFeedback={() => {
+            void readAgain(reread);
+          }}
+          onToggleHidden={(change) => {
+            act(selected, change, () => {
+              if (change !== "restore" && currentOpened === selected.routine) {
                 closePanel();
               }
             });
@@ -1269,7 +1312,7 @@ export const OpportunitiesPage = ({
                 <Button
                   disabled={busy}
                   onClick={() => {
-                    act(stillHidden, false);
+                    act(stillHidden, "restore");
                   }}
                   size="sm"
                   type="button"
@@ -1308,7 +1351,7 @@ export const OpportunitiesPage = ({
                         openRow(opportunity.routine);
                       }}
                       onRestore={() => {
-                        act(opportunity, false);
+                        act(opportunity, "restore");
                       }}
                       opportunity={opportunity}
                       saving={rowSaving(opportunity)}

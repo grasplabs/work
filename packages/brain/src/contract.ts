@@ -1734,6 +1734,8 @@ export interface ObservedVariant {
  * For each variant the same floor applies from the start through that choice.
  */
 export interface ObservedRoutine {
+  /** At least minTeamShown teammates completed the full path in two or more episodes each. */
+  repeated: boolean;
   /** The team's group, as the host named it on its events. */
   team: string;
   steps: ObservedRoutineStep[];
