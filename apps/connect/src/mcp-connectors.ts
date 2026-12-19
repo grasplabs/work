@@ -3,6 +3,7 @@ import type { McpConnectorFields } from "@grasp-os/compiler/connector-source";
 import {
   classByRules,
   connectorManifestSchema,
+  mcpServerAddress,
   readsMailByRules,
   topNames,
 } from "@grasp-os/runtime/connector";
@@ -57,8 +58,6 @@ import { manifestIn, releaseOf } from "./connector-isolate.ts";
 import {
   builtIn,
   isPaidConnectorTool,
-  leaveOldAddress,
-  leftOldAddresses,
   connectorAt,
   manifestOf,
   connectorRow,
@@ -515,12 +514,12 @@ export const addConnector = async (
  * paused the connection), to the connector's own address, with the
  * connection's credential; none once its connector moved from
  * `admitted`, the server a call's tool was read from, nor while its row
- * is for another address than its manifest names now: a release moved its
- * server or changed the settings in its address, and nobody has connected
- * since, so its connections are taken off it and are to be connected
- * again (connector-providers.ts `leaveOldAddress`). It speaks `speaks`
- * alone, the protocol version that tool was read in, or finds out which
- * the server speaks (mcp.ts `modernMcpServer`).
+ * is for another address than its manifest names now (a release moved
+ * its server or changed the settings in its address, and nobody has
+ * connected since, which moves the row: connector-providers.ts
+ * `prepareBuiltIn`). It speaks `speaks` alone, the protocol version that
+ * tool was read in, or finds out which the server speaks (mcp.ts
+ * `modernMcpServer`).
  */
 const serverFor = async (
   env: Env,
@@ -534,12 +533,10 @@ const serverFor = async (
     manifestOf(env.DB, connection.server),
   ]);
   const mcp = manifest?.mcp;
-  if (row !== undefined) {
-    await leaveOldAddress(env, row);
-  }
   if (
     row === undefined ||
     mcp === undefined ||
+    row.url !== mcpServerAddress(mcp) ||
     (admitted !== undefined && !sameServer(row, serverOf(admitted)))
   ) {
     throw connectErrors.create("connect.server_unavailable");
@@ -792,12 +789,6 @@ const currentList = async (
   connection: Connection
 ): Promise<ToolList> => {
   const now = Date.now();
-  // A list read at an address its release no longer names is offered by
-  // no connection: they are to be connected again.
-  const left = await leftOldAddresses(env, [connection.server]);
-  if (left.size > 0) {
-    throw connectErrors.create("connect.connection_inactive");
-  }
   const fresh = await freshList(env.DB, connection, now);
   if (fresh !== undefined) {
     return fresh;
@@ -1172,9 +1163,7 @@ export const keptToolsNow = async (
  * up what a chat is offered. A list gone stale, or never read (its read
  * at connecting failed), is read again after the answer (`later`), for
  * the next ask to see what its server lists now. Any other connection, an
- * inactive one, one whose built-in's row is at an address its release no
- * longer names (connector-providers.ts `leftOldAddresses`) or an unknown
- * ID is left out.
+ * inactive one or an unknown ID is left out.
  */
 export const offeredConnectorTools = async (
   env: Env,
@@ -1194,17 +1183,10 @@ export const offeredConnectorTools = async (
     .select()
     .from(connections)
     .where(inArray(connections.id, ids));
-  const active = found.filter(
+  const rows = found.filter(
     ({ serverKind, status }) =>
       serverKind === "connector" && status === "active"
   );
-  // Nor one whose connector's row is at an address its release no longer
-  // names: taken off it, it is to be connected again.
-  const left = await leftOldAddresses(
-    env,
-    active.map(({ server }) => server)
-  );
-  const rows = active.filter(({ server }) => !left.has(server));
   const kept = await keptToolClasses(env.DB, rows);
   for (const row of rows) {
     refreshLater(env, row, later);
