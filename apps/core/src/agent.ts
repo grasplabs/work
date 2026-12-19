@@ -668,6 +668,8 @@ export interface TurnContext {
   connected?: string;
   /** The chat's instruction files for this turn (instruction-files.ts). */
   instructions?: readonly TurnInstructionFile[];
+  /** Escaped prompt and the original statements checked before web search. */
+  profile?: { text: string; statements: readonly string[] };
   /** The skills the chat may use, from the Brain (brain-skills.ts). */
   skills: readonly TurnSkill[];
   /**
@@ -809,6 +811,10 @@ const promptSections: readonly {
   {
     name: "files",
     text: ({ context }) => instructionsSection(context.instructions),
+  },
+  {
+    name: "profile",
+    text: ({ context }) => context.profile?.text ?? null,
   },
   {
     name: "skills",

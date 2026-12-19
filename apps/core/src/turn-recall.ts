@@ -24,18 +24,14 @@ import {
 import type { Reads } from "./brain-search.ts";
 import {
   asQuestion,
-  memoryKeyOf,
   planRecall,
   recallHistoryLimit,
   startTurnRecallAs,
-  recalledTokens,
 } from "./brain.ts";
 import type {
   PlanRecallInput,
   RecallMessage,
   RecallPlan,
-  RecalledMemory,
-  RecalledPack,
   TurnPass,
   Withhold,
 } from "./brain.ts";
@@ -216,85 +212,12 @@ const timeLeftOf = (deadline: number): number => {
   return left;
 };
 
-/**
- * The profile the turn starts with (GRA-1745, brain.ts `startTurnRecallAs`):
- * for a recall as the person alone, what the Brain holds about them in
- * their own word, from their own store, newest first. Read alongside the
- * question's search, from the same moment, and never waited for: `take`
- * answers it if it has arrived when the search has ended, and otherwise
- * nothing, logging why (it failed, or hasn't answered yet), so a slow store never holds the search's recall up, and what
- * arrives later is dropped. Missing guidance is no question of access, as
- * for the instruction files. Handed over only as far as the search left
- * room (`fitted`).
- */
-const profileOf = (
-  profile: Promise<RecalledMemory[]> | undefined
-): { take: () => RecalledMemory[] } => {
-  if (!profile) {
-    return { take: () => [] };
-  }
-  let found: RecalledMemory[] | "failed" | undefined;
-  const read = async () => {
-    try {
-      found = await profile;
-    } catch {
-      found = "failed";
-    }
-  };
-  // Not awaited, and it never rejects: the search never waits on it.
-  void read();
-  return {
-    take: () => {
-      if (Array.isArray(found)) {
-        return found;
-      }
-      log.warn("chat.profile_unavailable", {
-        reason: found === "failed" ? "failed" : "late",
-      });
-      return [];
-    },
-  };
-};
-
 /** Whether `error` is a deadline's: the work took too long. */
 const isTimeout = (error: unknown): boolean =>
   error instanceof DOMException && error.name === "TimeoutError";
 
-/**
- * Of `profile` (newest first), those the search's `pack` left room for in
- * the turn's budget, in that order, each whole, stopping at the first that
- * doesn't fit; one the search handed over already takes no room again. So
- * the search is never smaller for it: it ran with the whole budget, as
- * without a profile.
- */
-const fitted = (
-  profile: readonly RecalledMemory[],
-  pack: RecalledPack
-): RecalledMemory[] => {
-  const held = new Set(pack.memories.map((memory) => memoryKeyOf(memory)));
-  let left = turnRecallBudget.tokens - recalledTokens(pack);
-  const kept: RecalledMemory[] = [];
-  for (const memory of profile) {
-    if (!held.has(memoryKeyOf(memory))) {
-      const tokens = recalledTokens({
-        items: [],
-        memories: [memory],
-        contested: [],
-        notFound: [],
-        truncated: false,
-      });
-      if (tokens > left) {
-        break;
-      }
-      left -= tokens;
-      kept.push(memory);
-    }
-  }
-  return kept;
-};
-
 // Resolve before opening a run. Even a discarded early read could have
-// used membership or a profile that changed while the model was working.
+// used membership that changed while the model was working.
 const planFor = async (
   recalling: Recalling,
   question: string,
@@ -466,7 +389,7 @@ export const recallForTurn = async (
   let result: string | undefined;
   let failure = "The recall failed.";
   try {
-    // Authority, evidence and the profile are all read after the decision.
+    // Authority and evidence are all read after the decision.
     timeLeftOf(deadline);
     const told = toldStanding(env, Date.now());
     const search = startTurnRecallAs(env, turn.scope.personId, {
@@ -475,40 +398,12 @@ export const recallForTurn = async (
       personal: reads.personal,
       withhold: told.withhold,
     });
-    const profiling = profileOf(search.profile);
     const searched = await recalled(search, told.withhold, deadline, resolved);
-    // Within what is left of the recall's time, one after the other: the
-    // read of what of the profile still stands, then the hand-over, each
-    // begun only while time is left, the hand-over only once that read
-    // answered in time. Either one that doesn't answer in time fails the
-    // recall, so nothing is handed over and the turn goes on, told why: a
-    // read that answers late hands nothing over, and marks nothing. An
-    // event the log takes after that stands beside the `failed` written
-    // below.
-    const profile = fitted(
-      await withinTime(
-        async () => await told.standingOf(profiling.take()),
-        timeLeftOf(deadline)
-      ),
-      searched.pack
-    );
-    const pack = {
-      ...searched.pack,
-      memories: [...searched.pack.memories, ...profile],
-    };
-    // What only the person may read marks the chat (private-reads.ts):
-    // their profile too, from their own store, whatever the search found.
-    const fromOwn = searched.fromOwn || profile.length > 0;
-    const ofProfile = new Set(profile.map((memory) => memoryKeyOf(memory)));
+    // Hand over only the search's evidence. Every personal result still
+    // marks the chat, even if the same fact also appears in the prompt.
+    const { pack } = searched;
     const call = await withinTime(
-      async () =>
-        await handOver(env, scope, reads, {
-          pack,
-          fromOwn,
-          resting: searched.resting,
-          standing: searched.standing,
-          profile: ofProfile,
-        }),
+      async () => await handOver(env, scope, reads, searched),
       timeLeftOf(deadline)
     );
     await recordToolCall(env, scope, call);

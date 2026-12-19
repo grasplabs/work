@@ -29,13 +29,9 @@ import {
   versionKeyOf,
 } from "./access.ts";
 import type { PinnedMemory } from "./access.ts";
-import {
-  entityNamesOf,
-  profileFor,
-  sharedEntityRefPrefix,
-} from "./memories.ts";
+import { entityNamesOf, sharedEntityRefPrefix } from "./memories.ts";
 import { standingMemoriesOf } from "./memory-listing.ts";
-import { memberGroupsOf, personReaderFor, readerFor } from "./readers.ts";
+import { memberGroupsOf, readerFor } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import { memoryKeyOf, questionSchema, saidOf } from "./recall-contract.ts";
 import type {
@@ -921,7 +917,7 @@ const turnPassOf = (packed: Packed, personId: string): TurnPass => {
 };
 
 /**
- * Start a turn's search and profile together, from the same membership.
+ * Start a turn's search with current membership.
  * The follow-up search resolves membership again before reading.
  */
 export const startTurnRecallAs = (
@@ -934,21 +930,15 @@ export const startTurnRecallAs = (
     withhold,
   }: Pick<Recall, "question" | "budget" | "personal"> & { withhold?: Withhold }
 ) => {
-  const membership = personal
-    ? memberGroupsOf(env, personId, "person")
-    : undefined;
-  const profile = async (member: Membership) =>
-    await profileFor(env, personReaderFor(await member), budget);
   const scope = { personal, company: !personal };
   const first = packedAs(
     env,
     personId,
     { ...scope, question, budget },
-    { mode: "automatic", membership, withhold }
+    { mode: "automatic", withhold }
   );
   const firstPass = async () => turnPassOf(await first, personId);
   return {
-    profile: membership && profile(membership),
     first: firstPass(),
     // Check access before deciding whether even a failed second search
     // can fall back to the first. A lost group can affect rivals, pins

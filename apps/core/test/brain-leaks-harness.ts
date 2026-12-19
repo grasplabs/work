@@ -292,6 +292,7 @@ export const readingSurfaces = new Set([
   "core ownEntityAs",
   "core ownEntityIdAs",
   "core startTurnRecallAs",
+  "core profileAs",
   "memoriesRpc shelf",
   "memoriesRpc memories",
   "memoriesRpc contested",

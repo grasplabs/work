@@ -1,8 +1,8 @@
-import { defineDoc } from "@earendil-works/pi-durable";
+import { defineDoc, defineEntry } from "@earendil-works/pi-durable";
 import type { EntryId } from "@earendil-works/pi-durable";
 
 // What a chat keeps in pi's log of its own beside pi's entries: its
-// questions' kind and the cursor of what it shows, and where pi's tables
+// questions, private profile reads and display cursor, and where pi's tables
 // sit in the chat's object. Nothing else is imported here, so what writes
 // a chat's log outside the object (scripts/seed/chats.ts) writes it as
 // the chat reads it.
@@ -12,6 +12,9 @@ export const piTablePrefix = "pi_";
 
 /** A person's question: it starts a turn. */
 export const questionKind = "grasp.question";
+
+/** Only for web search: no model messages and nothing the transcript shows. */
+export const ProfileEntry = defineEntry<string[]>("grasp.profile");
 
 // Browser request keys are UUIDs. Only core can mark a continuation as
 // the result of a secret card. Its JSON belongs to pi, outside the UI

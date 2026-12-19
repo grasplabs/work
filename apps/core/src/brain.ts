@@ -126,6 +126,7 @@ export {
   ownEntityAs,
   ownEntityIdAs,
   ownWordAs,
+  profileAs,
   rememberAs,
 } from "./brain-host/memories.ts";
 export type {

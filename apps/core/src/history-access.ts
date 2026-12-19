@@ -175,11 +175,6 @@ export const skillReads = (skill: SkillAt): string[] => {
 const brainMemoryPrefix = "brain-memory:";
 const brainCompanyMemoryPrefix = "brain-company-memory:";
 /**
- * A memory of the person's profile (turn-recall.ts `profileOf`): read
- * again as a memory the person recalled is.
- */
-const brainProfileMemoryPrefix = "brain-profile-memory:";
-/**
  * A memory what a chat's code read of the Brain's entities rests on but
  * didn't hand over (agent-brain.ts): the one that gave an entity its
  * name, made it seen, a contested fact's rival, what a confirmation was
@@ -359,10 +354,6 @@ export const brainMemoryRead = ({ store, memory, basis }: MemoryPin): string =>
     ],
   ])}`;
 
-/** The source a memory of the person's profile handed a run is recorded as. */
-export const brainProfileMemoryRead = (pin: MemoryPin): string =>
-  `${brainProfileMemoryPrefix}${brainMemoryRead(pin).slice(brainMemoryPrefix.length)}`;
-
 /** The source a memory code's read rests on but didn't hand over is recorded as, in its person's own chat. */
 export const brainRestingMemoryRead = (pin: MemoryPin): string =>
   `${brainRestingMemoryPrefix}${brainMemoryRead(pin).slice(brainMemoryPrefix.length)}`;
@@ -478,21 +469,14 @@ const readableMemoriesAt = async (
   });
 };
 
-/**
- * Of the memories the person's own chat pinned in `sources`, recalled or
- * of their profile, those they may still read.
- */
+/** Of the memories the person's own chat pinned, those they may still read. */
 const readableBrainMemories = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
   sources: readonly string[]
 ): Promise<string[]> => {
   const read = await Promise.all([
-    ...[
-      brainMemoryPrefix,
-      brainProfileMemoryPrefix,
-      brainRestingMemoryPrefix,
-    ].map(
+    ...[brainMemoryPrefix, brainRestingMemoryPrefix].map(
       async (prefix) =>
         await readableMemoriesAt(env, scope, sources, prefix, "person")
     ),
@@ -657,7 +641,6 @@ const withheldKindOf = (source: string): WithheldKind => {
   }
   if (
     source.startsWith(brainMemoryPrefix) ||
-    source.startsWith(brainProfileMemoryPrefix) ||
     source.startsWith(brainRestingMemoryPrefix) ||
     source.startsWith(brainStandingMemoryPrefix) ||
     source.startsWith(brainCompanyMemoryPrefix)
@@ -947,7 +930,6 @@ const versionPinOf = (source: string): PinnedVersionRef | undefined => {
 /** The memory a pin of the new Brain names, at whatever reach it was read. */
 const memoryPinOf = (source: string): MemoryPin | undefined =>
   brainMemoryOf(source, brainMemoryPrefix) ??
-  brainMemoryOf(source, brainProfileMemoryPrefix) ??
   brainMemoryOf(source, brainRestingMemoryPrefix) ??
   brainMemoryOf(source, brainStandingMemoryPrefix) ??
   brainMemoryOf(source, brainCompanyMemoryPrefix);

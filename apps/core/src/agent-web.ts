@@ -29,7 +29,7 @@ import {
 import { callAs } from "./agent-tools.ts";
 import type { CodeTurn } from "./agent.ts";
 import { noteKind } from "./chat-agent.ts";
-import { questionKind } from "./chat-entries.ts";
+import { ProfileEntry, questionKind } from "./chat-entries.ts";
 import type { ChatOwn, TurnRequest } from "./chat-harness.ts";
 import { resultLimits } from "./code-mode.ts";
 import { WebSearchDecided, webCheckpoint } from "./held-web-search.ts";
@@ -84,7 +84,7 @@ const matchTextPart = (text: string, matches: QueryMatcher) =>
     ? matches(connectedLabelsOf(text), { wholeFieldIsName: true })
     : matches(text);
 
-const entryMatches = ({ kind, model }: EntryRecord, matches: QueryMatcher) =>
+const messageMatches = ({ kind, model }: EntryRecord, matches: QueryMatcher) =>
   model?.some((message) => {
     if (kind === "pi.tool-result" && message.role === "toolResult") {
       return (
@@ -113,6 +113,11 @@ const entryMatches = ({ kind, model }: EntryRecord, matches: QueryMatcher) =>
     );
   }) ?? false;
 
+const entryMatches = (entry: EntryRecord, matches: QueryMatcher) =>
+  ProfileEntry.is(entry)
+    ? entry.data.some((text) => matches(text))
+    : messageMatches(entry, matches);
+
 // Read pi's live, original entries. The display cursor can lag the last
 // tool call, omits notes, and the model context may already be compacted.
 const readMatches = async (
@@ -122,6 +127,7 @@ const readMatches = async (
 ) => {
   if (
     context.instructions?.some(({ text }) => matches(text)) === true ||
+    context.profile?.statements.some((text) => matches(text)) === true ||
     matches(connectedLabelsOf(context.connected ?? ""), {
       wholeFieldIsName: true,
     }) ||
