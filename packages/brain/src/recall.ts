@@ -25,8 +25,14 @@ import type { WayRunner } from "./recall-counts.ts";
 import { findMemories, memoriesByTheirWords } from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
 import { nearChunks } from "./vectors.ts";
-import { termsOf } from "./words.ts";
-import type { Terms } from "./words.ts";
+import {
+  sequenceOf,
+  termsOf,
+  wordsOf,
+  hasTellingWord,
+  holdsTerm,
+} from "./words.ts";
+import type { Terms, Word, WordMemo } from "./words.ts";
 
 // Recall: several ways at once, fused by rank into a pack (pack.ts). Words,
 // in one statement that finds, checks and ranks, and a second for the
@@ -710,8 +716,150 @@ const companyChunks = (
   return new Set(rows.toArray().map(({ row }) => row));
 };
 
+const literalTerms = (text: string, terms: Terms) => {
+  const words = new Set(sequenceOf(text));
+  return terms.telling.filter(({ word }) => words.has(word));
+};
+
 /**
- * Only evidence for this chunk counts, even within a single version.
+ * A pair of stems can be accidental in a multilingual index. For a
+ * partial pair look for a visible root too: e.g. "weekend" and "weken"
+ * share the stem "week", which is absent from the spelling "weken".
+ */
+const supportedPair = (words: readonly Word[], terms: Terms) =>
+  terms.telling.filter((term) =>
+    words.some(
+      (word) =>
+        holdsTerm([word], term) &&
+        (term.word.includes(word.word) ||
+          word.word.includes(term.word) ||
+          term.stems.some((stem) => word.word.includes(stem)))
+    )
+  ).length >= 2;
+
+// Only words outside the query can provide a second signal. Ignore short
+// roots that collide easily across languages and never expand recursively.
+const relatedPassages = (
+  found: Finding,
+  terms: Terms,
+  anchors: Finding["words"],
+  strong: Set<number>,
+  memo: WordMemo
+) => {
+  const context = (text: string) =>
+    wordsOf(text, memo)
+      .flatMap(({ word, stems }) => [word, ...stems])
+      .filter((form) => form.length >= 5 && hasTellingWord(form));
+  const related = new Set(anchors.flatMap((hit) => context(hit.text)));
+  for (const { word, stems } of terms.telling) {
+    related.delete(word);
+    for (const stem of stems) {
+      related.delete(stem);
+    }
+  }
+  // The lexical list is capped. A semantic candidate outside it may
+  // still contain one of the question's words as written.
+  const singles = found.words.filter((hit) => hit.words === 1);
+  const others = found.meaning.filter(
+    (hit) =>
+      !found.words.some((word) => word.row === hit.row) &&
+      literalTerms(hit.text, terms).length === 1
+  );
+  for (const hit of [...singles, ...others]) {
+    if (
+      !strong.has(hit.row) &&
+      context(hit.text).some((word) => related.has(word))
+    ) {
+      strong.add(hit.row);
+    }
+  }
+  // With only phrasing in common require all the stop words and a
+  // separate word repeated both here and in a strong passage.
+  const phrasing = found.stopWords.filter(
+    (hit) => hit.stops >= 2 && hit.stops === terms.stops.length
+  );
+  if (phrasing.length === 0) {
+    return;
+  }
+  const repeated = (text: string) => {
+    const seen = new Set<string>();
+    return sequenceOf(text).filter((word) => {
+      if (seen.has(word)) {
+        return related.has(word);
+      }
+      seen.add(word);
+      return false;
+    });
+  };
+  const shared = new Set(anchors.flatMap((hit) => repeated(hit.text)));
+  for (const hit of phrasing) {
+    if (repeated(hit.text).some((word) => shared.has(word))) {
+      strong.add(hit.row);
+    }
+  }
+};
+
+const strongPassages = (
+  found: Finding,
+  terms: Terms,
+  exact: Finding["exact"],
+  common: Finding["words"],
+  checked: readonly string[] | undefined,
+  minimum: number
+) => {
+  const strong = new Set(exact.map(({ row }) => row));
+  for (const { row, score } of found.meaning) {
+    if (score >= 0.5) {
+      strong.add(row);
+    }
+  }
+  // A single word in a longer phrase shared by company and team
+  // passages needn't pull the team into a public answer.
+  const stable = (hit: OrderedPassage) =>
+    checked === undefined ||
+    !checked.some((prefix) => hit.source.startsWith(prefix));
+  const open = new Set(common.filter(stable).map((hit) => hit.row));
+  if (
+    terms.telling.length === 1 &&
+    terms.stops.length > 0 &&
+    common.some((hit) => stable(hit) && hit.exact > 0) &&
+    new Set(found.words.filter(stable).map((hit) => hit.source)).size > 1
+  ) {
+    return strong;
+  }
+  const memo: WordMemo = new Map();
+  const [top] = found.words;
+  const leading = top && open.has(top.row) ? literalTerms(top.text, terms) : [];
+  for (const hit of found.words) {
+    if (hit.words < minimum) {
+      continue;
+    }
+    // A partial pair already covered by the leading company result
+    // contributes no new terms. References and close paraphrases stand.
+    if (
+      hit.words === 2 &&
+      terms.telling.length > 2 &&
+      (hit.exact === 2
+        ? leading.length >= 2 &&
+          literalTerms(hit.text, terms).every((term) => leading.includes(term))
+        : !supportedPair(wordsOf(hit.text, memo), terms))
+    ) {
+      continue;
+    }
+    strong.add(hit.row);
+  }
+  // A source awaiting a host check cannot corroborate another one.
+  const anchors = found.words.filter(
+    (hit) => stable(hit) && strong.has(hit.row) && !open.has(hit.row)
+  );
+  if (anchors.length > 0) {
+    relatedPassages(found, terms, anchors, strong, memo);
+  }
+  return strong;
+};
+
+/**
+ * Check every passage before it can enter any list.
  * The index can find a phrase in the wrong order. Verify it before it
  * admits the chunk by any other way. The company word list supplies both
  * coverage beyond the limit and replacements for discarded matches.
@@ -746,24 +894,18 @@ const automaticPassages = (
   if (refill) {
     exact.push(...refill.exact);
   }
-  const strong = new Set(exact.map(({ row }) => row));
-  // Keep the shipped thresholds per passage. Requiring a top vector
-  // match too drops literal terms such as a single product name, while
-  // one incidental word and a low cosine can admit unrelated inbox notes.
-  for (const { row, score } of found.meaning) {
-    if (score >= 0.5) {
-      strong.add(row);
-    }
-  }
-  for (const hit of found.words) {
-    if (hit.words >= minimum) {
-      strong.add(hit.row);
-    }
-  }
   const common =
     found.words.length + found.stopWords.length === 0
       ? found
       : byWords(sql, terms, company, search, checked);
+  const strong = strongPassages(
+    found,
+    terms,
+    exact,
+    common.words,
+    checked,
+    minimum
+  );
   const admitted = <T extends { row: number }>(
     hits: T[],
     shared: T[],

@@ -86,6 +86,91 @@ describe("automatic shared recall", () => {
     });
   });
 
+  it("uses a separate shared subject once and only from a source that stands", async () => {
+    const question = "Which harbor handles saffron and cinnamon?";
+    const request = { question, reader, budget, companyGroups };
+    await add("manifest", "Saffron reaches the harbor through the warehouse.");
+    await add("delivery", "Cinnamon arrives at the warehouse by bicycle.");
+    await add("club", "Cinnamon buns for the bicycle club.");
+    await add("drawing:map", "The harbor handles cinnamon. Consult the map.");
+    const sources = async (checked: string[]) => {
+      const pack = await automaticPack({ ...request, checked });
+      return pack.items.map(({ source }) => source).toSorted();
+    };
+    await expect(sources(["drawing:"])).resolves.toStrictEqual([
+      "delivery",
+      "drawing:map",
+      "manifest",
+    ]);
+    await expect(sources(["manifest", "drawing:"])).resolves.toStrictEqual([
+      "drawing:map",
+      "manifest",
+    ]);
+  });
+
+  it("requires a repeated subject as well as shared phrasing for a paraphrase", async () => {
+    const question = "Are the labels readable?";
+    await add(
+      "problem",
+      "Labels are barely readable at dispatch. Call dispatch."
+    );
+    await add(
+      "resolution",
+      "The dispatch printers are fixed. Restart dispatch printing."
+    );
+    await add("other", "The drivers are waiting for dispatch.");
+    const pack = await automaticPack({
+      question,
+      reader,
+      budget,
+      companyGroups,
+    });
+    expect(pack.items.map(({ source }) => source).toSorted()).toStrictEqual([
+      "problem",
+      "resolution",
+    ]);
+  });
+
+  it("keeps the team answer that adds evidence beyond a public place and day", async () => {
+    const question = "Where are deliveries to Dover on Monday?";
+    await add("guide", "Where are taxis to Dover on Monday?", "company");
+    await add("rota", "Dover staff meet Monday.");
+    await add("freight", "Dover deliveries arrive at the east gate.");
+    const pack = await automaticPack({
+      question,
+      reader,
+      budget,
+      companyGroups,
+    });
+    expect(pack.items.map(({ source }) => source).toSorted()).toStrictEqual([
+      "freight",
+      "guide",
+    ]);
+    const explicit = await shared().recall({ question, reader, budget });
+    expect(explicit.items.map(({ source }) => source).toSorted()).toStrictEqual(
+      ["freight", "guide", "rota"]
+    );
+  });
+
+  it("distinguishes a visible root in an inflection from an incidental stem", async () => {
+    await add("training", "De trainer ontvangt de lassers om negen uur.");
+    await add("closure", "De werkplaats sluit twee weken.");
+    const request = { reader, budget, companyGroups };
+    const training = await automaticPack({
+      ...request,
+      question: "Wanneer worden lassers getraind?",
+    });
+    expect(training.items.map(({ source }) => source)).toStrictEqual([
+      "training",
+    ]);
+    const weekend = await automaticPack({
+      ...request,
+      question: "Wie opent de werkplaats dit weekend?",
+    });
+    expect(weekend.items).toStrictEqual([]);
+    expect(weekend.notFound).toStrictEqual(["opent", "werkplaats", "weekend"]);
+  });
+
   it("counts a restricted reference only if packed and preserves company coverage outside the budget", async () => {
     await add("reference", "A12");
     await add("shared", "B34", "company");
