@@ -1,8 +1,9 @@
+import { connectErrors } from "@grasp-os/shared/connect";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { permissions as permissionRows } from "../src/db/core/schema.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
@@ -10,6 +11,7 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { reviewAppBindings } from "../src/resource-bindings.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
+import { allEvents } from "./audit-events.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
@@ -193,6 +195,74 @@ describe("connector resource bindings", { timeout: 120_000 }, () => {
       sent: 0,
     });
   });
+
+  it.each([
+    "connect.server_unavailable",
+    "connect.connection_inactive",
+  ] as const)(
+    "keep a held call waiting, mark its binding unchecked and refuse a call for now while connect can't read its contract (%s): its server is down, or its connection must be connected again",
+    async (code) => {
+      const mailer = await mailerApp();
+      await call(
+        mailer,
+        "mail.draft",
+        { to: "ada@acme.test", subject: `Unread ${code}` },
+        `unread-${code}`
+      );
+      const held = await heldDraft(mailer);
+      // What connect answers for the contract of a connection it can't
+      // read now: one whose server is down, or one that must be connected
+      // again (its sign-in ended, or a release moved its built-in's
+      // address), as connect's own tests show it answering.
+      const unread = servingEnv(() => {
+        throw connectErrors.create(code);
+      });
+      const refused = await failure(
+        async () =>
+          await confirmPendingAction(unread, mailer.by, held.id, held.inputHash)
+      );
+      const review = await reviewAppBindings(
+        unread,
+        await mailer.admin.api.whoami(),
+        mailer.release.manifest.resourceId
+      );
+      const live = await call(mailer, "mail.inbox", {}, undefined, unread);
+      const waiting = await inboxHeld(mailer.builder);
+      const events = await vi.waitFor(async () => {
+        const all = await allEvents();
+        const about = all.filter(
+          ({ detail }) => detail.pendingActionId === held.id
+        );
+        if (
+          !about.some(
+            ({ action }) => action === "connection.action.confirm_refused"
+          )
+        ) {
+          throw new Error("The refusal is not in the audit log yet");
+        }
+        return about;
+      }, 10_000);
+      expect({
+        refused,
+        states: review.resources.map(({ state }) => state),
+        live: outcomeOf(live),
+        waiting: waiting.map(({ id }) => id),
+        sent: await sentCount(`Unread ${code}`),
+        events: events
+          .filter(({ action }) => action !== "connection.call")
+          .map(({ action, detail }) => [action, detail.reason]),
+      }).toStrictEqual({
+        refused: "permission.unavailable",
+        states: ["unchecked"],
+        live: { failed: "permission.unavailable" },
+        waiting: [held.id],
+        sent: 0,
+        events: [
+          ["connection.action.confirm_refused", "permission.unavailable"],
+        ],
+      });
+    }
+  );
 
   it("expose no binding, key or token to App code", async () => {
     const mailer = await mailerApp();

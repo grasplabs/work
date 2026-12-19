@@ -1270,7 +1270,9 @@ export const keepToolList = async (
  * The classes of connection `connectionId`'s tools by the rules, from its
  * server's list as it is now: none for a connection that isn't an active
  * one to a connector. Throws `connect.server_unavailable` when the list
- * can't be read.
+ * can't be read, and `connect.connection_inactive` for an active one whose
+ * built-in's row is at an address this release's entry no longer names
+ * (`currentList`): it must be connected again first.
  */
 export const connectorToolClasses = async (
   env: Env,

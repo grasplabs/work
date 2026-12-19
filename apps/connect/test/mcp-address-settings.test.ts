@@ -6,11 +6,13 @@ import { z } from "zod";
 
 import { connections } from "../src/db/schema.ts";
 import { connectorAction } from "../src/mcp-connectors.ts";
+import { connectWithKey, startConnection } from "../src/oauth.ts";
 import {
   agentFor,
   auditEvents,
   callAs,
   classesNow,
+  clientOrigin,
   originOf,
   outcome,
   signedAs,
@@ -201,6 +203,39 @@ const ledgerRowAt = async (
   )
     .bind(url, resource)
     .run();
+};
+
+/**
+ * Connect, with built-in `id`'s row put back at `away` once, just before
+ * the first read of a connector's row after it was moved to `here`: a
+ * release that names `away`, whose isolate moves the row back to it as
+ * someone connects there, while this release's connect act that moved it
+ * to `here` goes on. Whether the row was put back, and the env.
+ */
+const movedBackOnce = (id: string, here: string, away: string) => {
+  let movedBack = false;
+  const racing: Env = {
+    ...env,
+    DB: everyRead(/^select .* from "connectors"/iu, async () => {
+      if (movedBack) {
+        return;
+      }
+      const row = await env.DB.prepare(
+        "SELECT url FROM connectors WHERE id = ?"
+      )
+        .bind(id)
+        .first<{ url: string }>();
+      if (row?.url === here) {
+        movedBack = true;
+        await env.DB.prepare(
+          "UPDATE connectors SET url = ?1, resource = ?1 WHERE id = ?2"
+        )
+          .bind(away, id)
+          .run();
+      }
+    }),
+  };
+  return { racing, movedBack: () => movedBack };
 };
 
 /** Connection `id`'s status as stored. */
@@ -828,6 +863,43 @@ describe("a built-in whose release fixes settings in its server's address", () =
     });
   });
 
+  it("builds no sign-in for the address a release before names when its isolate moves the row back as someone connects", async () => {
+    ledgerServer();
+    await leftBehind();
+    const anna = someone();
+    const { racing, movedBack } = movedBackOnce(
+      "sample-ledger",
+      sampleLedgerAddress,
+      ledgerUrl
+    );
+
+    const started = await outcome(
+      startConnection(racing, {
+        person: anna,
+        provider: "sample-ledger",
+        scope: "personal",
+        origin: clientOrigin,
+        returnTo: "/connectors",
+      })
+    );
+
+    expect({
+      started,
+      movedBack: movedBack(),
+      flows: await env.DB.prepare(
+        "SELECT count(*) AS count FROM oauth_flows WHERE user_id = ?"
+      )
+        .bind(anna.userId)
+        .first("count"),
+      row: await ledgerRow(),
+    }).toStrictEqual({
+      started: "connection.provider_unavailable",
+      movedBack: true,
+      flows: 0,
+      row: { url: ledgerUrl, server: ledgerUrl, resource: ledgerUrl },
+    });
+  });
+
   it("exchanges no code of a sign-in that comes back after a release changed its server's address", async () => {
     const ledger = ledgerServer();
     const anna = someone();
@@ -995,6 +1067,49 @@ describe("a built-in whose release fixes a setting in its server's address, with
       addresses: [sampleAlmanacAddress],
       sessionsEnded: almanac.issued(),
       row: { url: sampleAlmanacAddress, auth: "header" },
+    });
+  });
+
+  it("checks no key at the address a release before names when its isolate moves the row back as someone connects", async () => {
+    const almanac = almanacServer();
+    const away = `${sampleAlmanacOrigin}/mcp`;
+    await env.DB.prepare(
+      "UPDATE connectors SET url = ?1, resource = ?1 WHERE id = 'sample-almanac'"
+    )
+      .bind(away)
+      .run();
+    const anna = someone();
+    const { racing, movedBack } = movedBackOnce(
+      "sample-almanac",
+      sampleAlmanacAddress,
+      away
+    );
+    const before = almanac.asked.length;
+
+    const connected = await outcome(
+      connectWithKey(racing, {
+        classes: classesNow.classes,
+        person: anna,
+        provider: "sample-almanac",
+        scope: "personal",
+        key: almanacKey,
+      })
+    );
+
+    expect({
+      connected,
+      movedBack: movedBack(),
+      asked: almanac.asked.slice(before),
+      connections: await env.DB.prepare(
+        "SELECT count(*) AS count FROM connections WHERE owner_user_id = ? AND status != 'disconnected'"
+      )
+        .bind(anna.userId)
+        .first("count"),
+    }).toStrictEqual({
+      connected: "connection.provider_unavailable",
+      movedBack: true,
+      asked: [],
+      connections: 0,
     });
   });
 });

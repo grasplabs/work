@@ -370,6 +370,19 @@ const refusingErased = async <T>(
 const serverStill = (server: ConnectorServer | undefined): SQL =>
   server === undefined ? sql`1` : serverStands(server);
 
+/**
+ * Refuses a connect act whose provider was read from a built-in's row at
+ * an address this release's entry doesn't name: another release's
+ * isolate may have moved the row back to its own address since this one
+ * moved it (`prepareBuiltIn`), and no sign-in is built, nor key checked,
+ * for an address this release doesn't name.
+ */
+const requireItsAddress = (provider: Pick<ProviderConfig, "connector">) => {
+  if (!atItsAddress(provider.connector)) {
+    throw connectionErrors.create("connection.provider_unavailable");
+  }
+};
+
 /** Starts a flow: the provider URL to send the person's browser to. */
 export const startConnection = async (
   env: Env,
@@ -405,6 +418,7 @@ export const startConnection = async (
   }
   await prepareBuiltIn(env, providerId, origin, enteredBy(person, entered));
   const { provider, client, vault } = await ready(env, providerId);
+  requireItsAddress(provider);
   await requireConnectable(env, provider, scope, person);
   // The directory's and the documents' connections read
   // for the organization: its own, never a person's.
@@ -2151,6 +2165,7 @@ export const connectWithKey = async (
   ) {
     throw connectionErrors.create("connection.provider_unavailable");
   }
+  requireItsAddress(provider);
   const refuse: Refuse = async (
     reason,
     {

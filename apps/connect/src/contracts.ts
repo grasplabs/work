@@ -116,8 +116,10 @@ const nativeContract = async (
 /**
  * The contract `request` names, as its connection serves it now, or, naming
  * none, as this release describes it (`releasedContract`); or
- * `connect.contract_not_found`, or `connect.server_unavailable` when a
- * connector's server can't be reached to read it.
+ * `connect.contract_not_found`, `connect.server_unavailable` when a
+ * connector's server can't be reached to read it, or
+ * `connect.connection_inactive` when its connection must be connected
+ * again before it can be read.
  */
 export const connectorContract = async (
   env: Env,

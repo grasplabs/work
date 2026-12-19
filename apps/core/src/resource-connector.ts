@@ -136,10 +136,15 @@ export const contractOf = async (
     return served;
   } catch (error) {
     const code = connectErrors.codeOf(error);
-    // A connector's server that can't be reached to list the contract:
+    // A connector's server that can't be reached to list the contract, or
+    // a connection that must be connected again before it can be read
+    // (its sign-in ended, or a release moved its built-in's address):
     // nothing is checked against a contract no one could read, and nothing
     // is known to have changed, so this request alone is refused.
-    if (code === "connect.server_unavailable") {
+    if (
+      code === "connect.server_unavailable" ||
+      code === "connect.connection_inactive"
+    ) {
       throw providerUnreachable();
     }
     // A contract ID connect can't read names no connector of its own.
