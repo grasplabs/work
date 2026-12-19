@@ -1129,7 +1129,163 @@ describe("a card of theirs saved again, or retried", () => {
   );
 });
 
-describe("a chat's recall that linked a note of theirs to Jan", () => {
+describe("a chat's recall that linked a private note to a shared card", () => {
+  it.each([
+    ["note", "Kris Mulder"],
+    ["correction", "Kim Visser"],
+    ["relation", "Robin Bos"],
+  ] as const)(
+    "rechecks the team placement behind a %s when recall hands over the company placement",
+    async (mode, name) => {
+      const member = await signedInApi(idp, "user");
+      const sales = await teamOf(member.userId);
+      const identifiers = [
+        { type: "email" as const, value: `contact-${mode}@example.test` },
+      ];
+      const reference = { type: "ref" as const, value: `crm:contact-${mode}` };
+      const basis = { kind: "writer" as const, writer: "app:crm" };
+      const company = { kind: "audience" as const, group: "company" };
+      const fact = {
+        type: "fact",
+        speaker: { kind: "system" },
+        basis,
+      } as const;
+      const contact = await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: company,
+        entities: [{ key: "p", kind: "person", identifiers }],
+        memories: [{ ...fact, about: "p", statement: "Directory entry" }],
+      });
+      const relation = mode === "relation";
+      const statement = relation
+        ? `Procurement reports to ${name}`
+        : `${name} handles procurement`;
+      const report = await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: company,
+        entities: [
+          { key: "p", kind: "person", names: [name], identifiers: [reference] },
+          ...(relation ? [{ key: "sender", kind: "person" as const }] : []),
+        ],
+        memories: [
+          {
+            ...fact,
+            statement,
+            ...(relation ? { about: "sender", object: "p" } : { about: "p" }),
+            ...(mode === "correction" && {
+              attribute: "role" as const,
+              value: "Procurement",
+            }),
+          },
+        ],
+      });
+      const note =
+        mode === "correction"
+          ? "Leads operations"
+          : "Prefers morning appointments";
+      // Only the report names the person. The team connects the two ids
+      // without providing a competing witness for the name. A weak
+      // team hit leaves automatic recall ranking the company results.
+      const bridge = await remember(
+        sales,
+        { identifiers: [...identifiers, reference] },
+        {
+          statement: "Temporary contact",
+          basis,
+          validUntil: new Date("2020-01-01"),
+        }
+      );
+      await remember(
+        sales,
+        { names: ["Other Contact"] },
+        { statement: "Procurement budget", basis }
+      );
+      await (mode === "correction"
+        ? member.api.brainMemories.correct({
+            wrong: {
+              store: "shared",
+              entity: contact.entities.p ?? "",
+              memory: report.memories[0] ?? "",
+            },
+            right: note,
+            change: crypto.randomUUID(),
+          })
+        : member.api.brainMemories.remember({
+            change: crypto.randomUUID(),
+            about: { store: "shared", id: contact.entities.p ?? "" },
+            statement: note,
+          }));
+      const question = `${name} procurement`;
+      const search = startTurnRecallAs(env, member.userId, {
+        question,
+        personal: true,
+        budget: { tokens: 1800 },
+      });
+      const [first] = await Promise.all([search.first, search.profile]);
+      const { provider, ask } = await chatOf(
+        member.userId,
+        says("Noted."),
+        says("Understood."),
+        says("Done.")
+      );
+      provider.analysisReplies.push(
+        recallDecision("search", relation ? `${question} overview` : null),
+        recallDecision("skip"),
+        recallDecision("skip")
+      );
+      await ask(question);
+      const sent = () => JSON.stringify(provider.requests.at(-1)?.body);
+      const handed = sent();
+      await ask("Thanks!");
+      const before = sent();
+      const withdrawn = await shared().retireMemory({
+        undo: true,
+        memory: bridge.memory,
+        reader: { person: member.userId, groups: ["company", `team:${sales}`] },
+        writer: basis.writer,
+        change: crypto.randomUUID(),
+      });
+      expect(withdrawn).not.toBeNull();
+      await brainWorkedNow();
+      await ask("Thanks again!");
+      expect({
+        handed: first.pack.memories
+          .filter(({ memory }) => memory === report.memories[0])
+          .map(({ about, object }) => [about, object]),
+        rested: first.resting
+          .filter(({ memory }) => memory === report.memories[0])
+          .map(({ basis: place }) => [place.about, place.object]),
+        standing: first.standing
+          .filter(({ memory }) => memory === report.memories[0])
+          .map(({ basis: place }) => place.about),
+        disputed: first.pack.memories
+          .filter(({ contested }) => contested)
+          .map(({ statement: line }) => line)
+          .toSorted(),
+        seen: [
+          handed.includes(note),
+          handed.includes(statement),
+          before.includes(note),
+          sent().includes(note),
+        ],
+      }).toStrictEqual({
+        handed: [
+          relation
+            ? [report.entities.sender, report.entities.p]
+            : [report.entities.p, null],
+        ],
+        rested: [
+          relation
+            ? [report.entities.sender, contact.entities.p]
+            : [contact.entities.p, null],
+        ],
+        standing: mode === "correction" ? [contact.entities.p] : [],
+        disputed: mode === "correction" ? [statement, note].toSorted() : [],
+        seen: [true, true, true, false],
+      });
+    }
+  );
+
   it.each([false, true])(
     "keeps a note in fresh recall but checks the correction in a mixed chat turn: parted %s",
     async (parted) => {

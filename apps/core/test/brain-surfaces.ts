@@ -5051,6 +5051,15 @@ export const coreProbes = {
       });
     }),
   ],
+  pinnedPlacementKey: async () => [
+    await answer("a memory and its two endpoints", async () => {
+      await Promise.resolve();
+      return coreBrain.pinnedPlacementKey(
+        { store: "shared", memory: crypto.randomUUID() },
+        { about: crypto.randomUUID(), object: crypto.randomUUID() }
+      );
+    }),
+  ],
   // Pure: whether an error is the Brain's refusal while it restores; a
   // yes or no, whatever the error holds.
   isBrainRestoring: async ({ markers }) => [

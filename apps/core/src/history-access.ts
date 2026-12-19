@@ -19,6 +19,7 @@ import {
   coversBrainReads,
   erasedForGoodAs,
   memoryKeyOf,
+  pinnedPlacementKey,
   pinnedVersionRefSchema,
   readableMemoriesAs,
   readableVersionsAs,
@@ -429,11 +430,6 @@ const brainMemoryOf = (
   const [store, memory, basis] = pin.data;
   return { store, memory, basis };
 };
-
-const pinnedPlacementKey = (
-  ref: StoredMemoryPlace,
-  placement: Pick<MemoryBasis, "about" | "object">
-) => JSON.stringify([memoryKeyOf(ref), placement.about, placement.object]);
 
 /**
  * Of the memories in `sources` pinned under `prefix`, those `reach` may

@@ -32,7 +32,11 @@ import { refusedOr } from "../refused.ts";
 import { connectionOfSource } from "../source-connections.ts";
 import { readerOf } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
-import { memoryKeyOf, memoryStoreSchema } from "./recall-contract.ts";
+import {
+  memoryKeyOf,
+  memoryStoreSchema,
+  pinnedPlacementKey,
+} from "./recall-contract.ts";
 import type { MemoryStore, StoredMemoryPlace } from "./recall-contract.ts";
 import { skillOfKey } from "./skill-keys.ts";
 import {
@@ -516,13 +520,13 @@ export const readableMemoriesAs = async (
   ];
   const byId = new Map(found.map((item) => [memoryKeyOf(item), item]));
   const byPlacement = new Map(
-    found.map((item) => [item.store + placementKey(item), item])
+    found.map((item) => [pinnedPlacementKey(item, item), item])
   );
   const seen = new Set<string>();
   return asked.flatMap((ref) => {
     const { placement } = ref;
     const key = placement
-      ? ref.store + placementKey({ memory: ref.memory, ...placement })
+      ? pinnedPlacementKey(ref, placement)
       : memoryKeyOf(ref);
     const item = (placement ? byPlacement : byId).get(key);
     if (item === undefined || seen.has(key)) {

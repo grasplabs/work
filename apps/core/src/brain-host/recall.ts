@@ -37,7 +37,11 @@ import {
 import { standingMemoriesOf } from "./memory-listing.ts";
 import { memberGroupsOf, personReaderFor, readerFor } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
-import { memoryKeyOf, questionSchema, saidOf } from "./recall-contract.ts";
+import {
+  pinnedPlacementKey,
+  questionSchema,
+  saidOf,
+} from "./recall-contract.ts";
 import type {
   MemoryStore,
   Recall,
@@ -340,6 +344,30 @@ const differsByOwn = (
 const factKeyOf = ({ about, attribute }: Pick<Memory, "about" | "attribute">) =>
   JSON.stringify([about, attribute]);
 
+const includeCounterparts = (
+  kept: Finding["memories"],
+  counterparts: FoundMemory[]
+) => {
+  // Keep the company's placement for handover. Group disputes by the
+  // subject the person's correction actually links to, even when only
+  // their team knows that two company cards name the same person.
+  const subjects = new Map(counterparts.map(({ id, about }) => [id, about]));
+  const seen = new Set<string>();
+  for (const hit of Object.values(kept).flat()) {
+    seen.add(hit.id);
+    const subject = subjects.get(hit.id);
+    if (subject !== undefined && subject !== hit.about) {
+      hit.linkedAbout = subject;
+    }
+  }
+  for (const hit of counterparts) {
+    if (!seen.has(hit.id)) {
+      kept.rivals.push(hit);
+      seen.add(hit.id);
+    }
+  }
+};
+
 const closeByMeaning = (hit: { score: number }) => hit.score >= 0.5;
 
 /**
@@ -448,21 +476,11 @@ const sharedForTurn = async (
     entities: company.memories.entities.filter(common),
     rivals: company.memories.rivals.filter(common),
   };
-  const seen = new Set(
-    Object.values(kept)
-      .flat()
-      .map(({ id }) => id)
-  );
   const counterparts = matched.filter(
     (hit) =>
       hit.object === null && hit.attribute !== null && direct.has(hit.about)
   );
-  for (const hit of counterparts) {
-    if (!seen.has(hit.id)) {
-      kept.rivals.push(hit);
-      seen.add(hit.id);
-    }
-  }
+  includeCounterparts(kept, counterparts);
   return {
     ...company,
     subjects: shared.subjects,
@@ -761,10 +779,13 @@ const packedAs = async (
   });
 };
 
-/** Of `pins`, each first of its memory, none of those in `seen`. */
+const handedPlacements = (pack: RecalledPack) =>
+  new Set(pack.memories.map((memory) => pinnedPlacementKey(memory, memory)));
+
+/** Keep the first pin for each placement outside `seen`. */
 const once = (pins: PinnedMemory[], seen = new Set<string>()) =>
   pins.filter((pin) => {
-    const key = memoryKeyOf(pin);
+    const key = pinnedPlacementKey(pin, pin.basis);
     const fresh = !seen.has(key);
     seen.add(key);
     return fresh;
@@ -782,7 +803,6 @@ const linkPins = (
   if (!own) {
     return { resting: [], standing: [] };
   }
-  const handed = pack.memories.map(memoryKeyOf);
   const personal = new Set<string>();
   const ownIds = new Set<string>();
   const include = ({ about, object }: Pick<Memory, "about" | "object">) => {
@@ -816,7 +836,7 @@ const linkPins = (
           .filter(({ entity }) => sharedIds.has(entity))
           .map(({ evidence }) => memoryPin("shared", evidence)),
       ],
-      new Set(handed)
+      handedPlacements(pack)
     ),
     // Pinned even when handed over too: a memory handed over is rechecked
     // as readable, while one a correction stands on must still be about
@@ -832,8 +852,8 @@ const linkPins = (
 };
 
 /**
- * The pins of `each` (`linkPins`) as one for `pack`: each memory's first,
- * resting ones only where `pack` doesn't hand that memory over, standing
+ * The pins of `each` (`linkPins`) as one for `pack`: each placement's first,
+ * resting ones only where `pack` doesn't hand that placement over, standing
  * ones even where it does.
  */
 const joinedPins = (
@@ -842,7 +862,7 @@ const joinedPins = (
 ): ReturnType<typeof linkPins> => ({
   resting: once(
     each.flatMap(({ resting }) => resting),
-    new Set(pack.memories.map(memoryKeyOf))
+    handedPlacements(pack)
   ),
   standing: once(each.flatMap(({ standing }) => standing)),
 });

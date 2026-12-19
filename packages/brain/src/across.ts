@@ -287,14 +287,19 @@ const factsOf = (
     ...entities,
     ...tagged((list) => list.rivals),
   ];
+  // The company and personal views can place the same shared hit on
+  // different cards. Carry its reader placement by id only, never to
+  // a namesake the company happened to place on that card too.
+  const linkKey = (memory: MemoryOf) =>
+    memory.store === 0 ? memoryKeyOf(memory) : factKey(memory);
   const links = new Map<string, string>();
   for (const memory of all) {
     if (memory.linkedAbout !== undefined) {
-      links.set(factKey(memory), memory.linkedAbout);
+      links.set(linkKey(memory), memory.linkedAbout);
     }
   }
   for (const memory of all) {
-    const linked = links.get(factKey(memory));
+    const linked = links.get(linkKey(memory));
     if (linked !== undefined) {
       memory.linkedAbout = linked;
     }
