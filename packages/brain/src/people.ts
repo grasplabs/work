@@ -283,7 +283,11 @@ export interface PersonFound {
  */
 export const applyPerson = (
   sql: SqlStorage,
-  { key, subject }: { key: string; subject: string },
+  {
+    key,
+    subject,
+    confirmed,
+  }: { key: string; subject: string; confirmed: boolean },
   { people, identifiers, subjects }: PersonFound
 ): number => {
   let changed = 0;
@@ -320,16 +324,42 @@ export const applyPerson = (
   // Ledger replay carries the exact closures. Recomputing a cluster
   // against older evidence could erase somebody else on that snapshot.
   const cards = holding.filter(({ alone }) => alone).map(({ row }) => row);
-  const identity = resolveIdentity(sql, null, Number.MAX_SAFE_INTEGER, cards);
-  const closedRows = new Set(entities.map(({ row }) => row));
-  for (const row of identity.membersOf(cards)) {
-    if (closedRows.has(row)) {
-      continue;
+  if (!confirmed && cards.length > 0) {
+    const closedRows = new Set(entities.map(({ row }) => row));
+    // Each principal sees its own sets, including sources shared with
+    // other teams. An unrelated namesake elsewhere cannot veto a match.
+    for (const { kind, principal } of sql.exec<{
+      kind: string;
+      principal: string;
+    }>(
+      `
+      SELECT DISTINCT member.kind, member.principal
+      FROM json_each(?) asked CROSS JOIN entity_names n ON n.entity=asked.value
+      CROSS JOIN memories m ON m.row=n.memory
+      JOIN reader_sets audience ON audience.key=m.readers
+      JOIN reader_set_members member ON member.reader_set=audience.id`,
+      JSON.stringify(cards)
+    )) {
+      const reader =
+        kind === "person"
+          ? { person: principal, groups: [] }
+          : { person: null, groups: [principal] };
+      const identity = resolveIdentity(
+        sql,
+        reader,
+        Number.MAX_SAFE_INTEGER,
+        cards
+      );
+      for (const row of identity.membersOf(cards)) {
+        if (!closedRows.has(row)) {
+          closedRows.add(row);
+          const { id } = sql
+            .exec<{ id: string }>("SELECT id FROM entities WHERE row=?", row)
+            .one();
+          entities.push({ row, id, alone: true });
+        }
+      }
     }
-    const { id } = sql
-      .exec<{ id: string }>("SELECT id FROM entities WHERE row=?", row)
-      .one();
-    entities.push({ row, id, alone: true });
   }
   // What a restore recorded by their identifiers, and of every card taken
   // (its other identifiers too), goes: it explained nothing else.

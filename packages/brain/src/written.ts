@@ -156,22 +156,29 @@ export const retireWritten = (
   // Compute the projected subjects before retiring anything, in this
   // same transaction. Losing membership does not forfeit authorship.
   const [target] = sql
-    .exec<{ entity: number; readers: string }>(
-      "SELECT entity,readers FROM memories WHERE id=? AND lineage=? AND retired_at IS NULL",
+    .exec<{ entity: number; object: number | null; readers: string }>(
+      "SELECT entity,object,readers FROM memories WHERE id=? AND lineage=? AND retired_at IS NULL",
       id,
       lineageOfWriter(writer)
     )
     .toArray();
-  const anchors =
-    target === undefined
-      ? []
-      : resolveIdentity(sql, target.readers, stamp, [target.entity]).membersOf([
-          target.entity,
-        ]);
+  const identity =
+    target &&
+    resolveIdentity(
+      sql,
+      target.readers,
+      stamp,
+      target.object === null ? [target.entity] : [target.entity, target.object]
+    );
+  const anchors = target && identity ? identity.membersOf([target.entity]) : [];
+  const objects =
+    target && identity && target.object !== null
+      ? identity.membersOf([target.object])
+      : [];
   const retiredRows = sql
     .exec<{ id: string; retired_at: number; retired_change: string | null }>(
       `WITH taken AS MATERIALIZED (
-        SELECT m.row, m.entity, m.attribute, m.one_value, m.value_key,
+        SELECT m.row, m.entity,m.object, m.attribute, m.one_value, m.value_key,
           m.lineage_order
         FROM memories AS m
         WHERE m.id = ?1 AND m.lineage = ?2 AND m.retired_at IS NULL
@@ -186,14 +193,17 @@ export const retireWritten = (
                 OR (taken.lineage_order = m.lineage_order AND taken.row > m.row))
               AND ((m.one_value = 1 AND m.attribute = taken.attribute)
                 OR (m.one_value = 0 AND m.attribute IS taken.attribute
-                  AND m.value_key = taken.value_key)))
+                  AND ((taken.object IS NULL AND m.value_key = taken.value_key)
+                    OR (m.object IN (SELECT value FROM json_each(?6))
+                      AND (taken.attribute IS NOT NULL OR substr(m.value_key,1,65)=substr(taken.value_key,1,65)))))))
         )
       RETURNING id, retired_at, retired_change`,
       id,
       lineageOfWriter(writer),
       stamp,
       change,
-      JSON.stringify(anchors)
+      JSON.stringify(anchors),
+      JSON.stringify(objects)
     )
     .toArray();
   const retired = retiredRows.find((row) => row.id === id);

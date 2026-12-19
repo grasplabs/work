@@ -1,11 +1,12 @@
 import type { Reader } from "./contract.ts";
 import { unerasedSql, visibleSql } from "./memory-access.ts";
+import { byBytes } from "./order.ts";
 import { readableSql } from "./reader-sets.ts";
 
 // A hidden mention must neither supply a match nor make a name ambiguous.
 // Reads use the reader's actual visibility. An add's receipt can only use
-// evidence available to its entire audience. Erasure has no reader and
-// closes all reachable personal anchors, including their memory ids.
+// evidence available to its entire audience. Live erasure closes
+// each principal’s view. Replay uses only the recorded closures.
 // Only a single synchronous read shares these index probes. In
 // particular, a second read (even for the same person) starts empty.
 const probes = Symbol("identity probes");
@@ -14,7 +15,10 @@ export const forIdentityRead = (reader: Reader): IdentityReader => ({
   ...reader,
   [probes]: new Map(),
 });
-type Audience = IdentityReader | string | null;
+type Audience =
+  | IdentityReader
+  | string
+  | { person: null; groups: string[]; [probes]?: never };
 
 interface Evidence extends Record<string, SqlStorageValue> {
   row: number;
@@ -28,37 +32,32 @@ interface Evidence extends Record<string, SqlStorageValue> {
   retired: number;
 }
 
-const visibleTo = (audience: Audience): string => {
-  if (typeof audience === "object" && audience !== null) {
-    return visibleSql("m");
-  }
-  const exact = audience === null ? "1" : "m.readers=?5";
-  const covers =
-    audience === null ? "1" : "based_set.key=?5 AND current_set.key=?5";
-  return `${exact} AND ${unerasedSql("m")} AND (m.source IS NULL OR EXISTS(
+// A version may have gained readers since the add. It must still
+// include every principal named by that add.
+const coversSql = (set: string) => `NOT EXISTS (
+ SELECT 1 FROM json_each(?5) required WHERE NOT EXISTS (
+ SELECT 1 FROM reader_set_members held WHERE held.reader_set=${set}
+ AND held.kind=required.value ->> 0 AND held.principal=required.value ->> 1))`;
+
+const visibleTo = (audience: Audience): string =>
+  typeof audience === "string"
+    ? `m.readers=?5 AND ${unerasedSql("m")} AND (m.source IS NULL OR EXISTS(
  SELECT 1 FROM source_versions based
  JOIN current_versions pointer ON pointer.source=based.source
  JOIN source_versions current ON current.row=pointer.version_row
- JOIN reader_sets based_set ON based_set.id=based.reader_set
- JOIN reader_sets current_set ON current_set.id=current.reader_set
- WHERE based.source=m.source AND based.version=m.version AND ${covers}
- AND based.row NOT IN (SELECT version_row FROM erasing_versions)))`;
-};
+ WHERE based.source=m.source AND based.version=m.version AND ${coversSql("based.reader_set")} AND ${coversSql("current.reader_set")}
+ AND based.row NOT IN (SELECT version_row FROM erasing_versions)))`
+    : visibleSql("m");
 
-const otherEnds = (evidence: Evidence[], reached: Set<number>) => {
-  const frontier: number[] = [];
-  for (const { subject, object, retired } of evidence) {
-    if (object === null || retired === 1) {
-      continue;
-    }
-    for (const row of [subject, object]) {
-      if (!reached.has(row)) {
-        reached.add(row);
-        frontier.push(row);
-      }
-    }
+// Never return a partial cluster. In particular a partial walk could
+// turn an ambiguous name into a unique match or miss a person's data.
+const maxIdentityRows = 8192;
+export const checkIdentitySize = (size: number) => {
+  if (size > maxIdentityRows) {
+    throw new Error(
+      "Too many connected mentions to resolve safely. Narrow the request."
+    );
   }
-  return frontier;
 };
 
 /** Walk the two indexes of entity_names. Visit each anchor and each
@@ -68,13 +67,13 @@ const evidenceOf = (
   audience: Audience,
   at: number,
   seeds: readonly number[],
-  relations: boolean
+  relations: boolean | readonly number[]
 ) => {
   const initial = new Set(seeds);
-  const reached = new Set(initial);
+  const reached = new Set(typeof relations === "boolean" ? initial : relations);
   const keys = new Set<string>();
   const evidence: Evidence[] = [];
-  const replacements: [number, number][] = [];
+  checkIdentitySize(initial.size);
   const reader = typeof audience === "string" ? null : audience;
   const bindings = (values: unknown[]) => [
     JSON.stringify(values),
@@ -83,6 +82,28 @@ const evidenceOf = (
     at,
     ...(typeof audience === "string" ? [audience] : []),
   ];
+  // Seek past repeated mentions on the same anchor. A hub can be
+  // named by thousands of relations but needs one live witness per key.
+  const witness = (live: boolean) => `(SELECT n.memory FROM entity_names n
+   CROSS JOIN memories m ON m.row=n.memory
+   WHERE n.entity=k.entity AND n.type=k.type AND n.folded=k.folded
+   AND m.learned_at<=?4 ${live ? "AND (m.retired_at IS NULL OR m.retired_at>?4)" : ""}
+   AND ${visibleTo(audience)} LIMIT 1)`;
+  const anchorSql = `WITH RECURSIVE ${readableSql},
+  keys(entity,type,folded) AS (
+    SELECT asked.value,t.value,(SELECT min(n.folded) FROM entity_names n
+    WHERE n.entity=asked.value AND n.type=t.value)
+    FROM json_each(?1) asked CROSS JOIN json_each('["email","name","ref"]') t
+    UNION ALL
+    SELECT k.entity,k.type,(SELECT min(n.folded) FROM entity_names n
+    WHERE n.entity=k.entity AND n.type=k.type AND n.folded>k.folded)
+    FROM keys k WHERE k.folded IS NOT NULL
+  )
+  SELECT e.row,e.id,e.kind,k.type,k.folded,m.row AS memory,m.entity AS subject,m.object,
+    (m.retired_at IS NOT NULL AND m.retired_at<=?4) AS retired
+  FROM keys k CROSS JOIN entities e ON e.row=k.entity
+  CROSS JOIN memories m ON m.row=coalesce(${witness(true)},${witness(false)})
+  WHERE e.apart=0 AND k.folded IS NOT NULL AND (k.type<>'name' OR instr(k.folded,' ')>0)`;
   const read = (join: string, values: unknown[]) => {
     const cache = reader?.[probes];
     const key = cache === undefined ? "" : JSON.stringify([at, join, values]);
@@ -90,9 +111,11 @@ const evidenceOf = (
     if (known !== undefined) {
       return known;
     }
-    const rows = sql
-      .exec<Evidence>(
-        `WITH ${readableSql}
+    const rows = [];
+    for (const row of sql.exec<Evidence>(
+      join === ""
+        ? anchorSql
+        : `WITH ${readableSql}
  SELECT e.row,e.id,e.kind,n.type,n.folded,n.memory,m.entity AS subject,m.object, (m.retired_at IS NOT NULL AND m.retired_at<=?4) AS retired
  FROM json_each(?1) asked CROSS JOIN entity_names n ON ${join}
  CROSS JOIN entities e ON e.row=n.entity
@@ -100,58 +123,54 @@ const evidenceOf = (
  WHERE e.apart=0 AND (n.type <> 'name' OR instr(n.folded,' ')>0)
  AND m.learned_at<=?4
  AND ${visibleTo(audience)}`,
-        ...bindings(values)
-      )
-      .toArray();
-    cache?.set(key, rows);
+      ...bindings(values)
+    )) {
+      rows.push(row);
+      checkIdentitySize(rows.length);
+    }
+    if (cache && cache.size < 64 && rows.length < 256 && key.length < 32_768) {
+      cache.set(key, rows);
+    }
     return rows;
   };
   let frontier = [...reached];
-  const hasReplacements =
-    sql.exec("SELECT 1 FROM memory_replacements LIMIT 1").toArray().length > 0;
-  const followReplacements = (batch: number[], more: number[]) => {
-    // Replacing several memories explicitly ties their subjects. A single
-    // replacement already has the original anchor.
-    if (hasReplacements) {
-      for (const { a, b } of sql.exec<{ a: number; b: number }>(
-        `WITH ${readableSql},
-    targets AS (
-      SELECT r.memory,r.replaced FROM json_each(?1) asked
-      CROSS JOIN memories x ON x.entity=asked.value
-      CROSS JOIN memory_replacements r ON r.memory=x.row
-      UNION SELECT r.memory,r.replaced FROM json_each(?1) asked
-      CROSS JOIN memories x ON x.entity=asked.value
-      CROSS JOIN memory_replacements r ON r.replaced=x.row)
-    SELECT m.entity AS a,prior.entity AS b FROM targets t
-    JOIN memories m ON m.row=t.memory JOIN memories prior ON prior.row=t.replaced
-    WHERE m.entity<>prior.entity AND m.learned_at<=?4 AND ${visibleTo(audience)}
-      AND ${unerasedSql("prior")} AND (m.retired_at IS NULL OR m.retired_at>?4)`,
-        ...bindings(batch)
-      )) {
-        replacements.push([a, b]);
-        for (const row of [a, b]) {
-          if (!reached.has(row)) {
-            reached.add(row);
-            more.push(row);
-          }
-        }
-      }
+  const include = (row: number) => {
+    if (!reached.has(row)) {
+      reached.add(row);
+      checkIdentitySize(reached.size);
+      frontier.push(row);
     }
   };
-  let expand = relations;
+  let expand = Boolean(relations);
   while (frontier.length || expand) {
     // The card may have reached a relation through an alias. Resolve its
     // other end too, without turning a card read into a graph traversal.
     if (!frontier.length) {
       expand = false;
-      frontier = otherEnds(evidence, reached);
+      const ends = sql.exec<{ other: number }>(
+        `WITH ${readableSql}
+      SELECT m.object AS other FROM json_each(?1) asked CROSS JOIN memories m ON m.entity=asked.value
+      WHERE m.object IS NOT NULL AND m.learned_at<=?4 AND ${visibleTo(audience)}
+      UNION ALL SELECT m.entity FROM json_each(?1) asked CROSS JOIN memories m ON m.object=asked.value
+      WHERE m.learned_at<=?4 AND ${visibleTo(audience)}`,
+        ...bindings([...reached])
+      );
+      for (const { other } of ends) {
+        include(other);
+      }
+      // A mixed step reads hubs only as endpoints. Their other
+      // relations are outside this walk, even alongside a whole card.
+      for (const row of initial) {
+        include(row);
+      }
       if (!frontier.length) {
         break;
       }
     }
     const next: (string | number)[][] = [];
-    for (const item of read("n.entity=asked.value", frontier)) {
+    for (const item of read("", frontier)) {
       evidence.push(item);
+      checkIdentitySize(evidence.length);
       if (item.retired === 1 && !initial.has(item.row)) {
         continue;
       }
@@ -162,9 +181,7 @@ const evidenceOf = (
         next.push([...key, item.row]);
       }
     }
-    const batch = frontier;
     frontier = [];
-    followReplacements(batch, frontier);
     if (!next.length) {
       continue;
     }
@@ -176,21 +193,19 @@ const evidenceOf = (
         AND n.entity ${direction} (asked.value ->> 3) AND (SELECT kind FROM entities WHERE row=n.entity)=asked.value ->> 2`,
         next
       )) {
-        if (!reached.has(item.row)) {
-          reached.add(item.row);
-          frontier.push(item.row);
-        }
+        include(item.row);
       }
     }
   }
   return {
-    replacements,
     bindings,
     evidence: evidence.toSorted(
       (a, b) =>
         a.memory - b.memory ||
         Number(a.row !== a.subject) - Number(b.row !== b.subject) ||
-        a.row - b.row
+        a.row - b.row ||
+        byBytes(a.type, b.type) ||
+        byBytes(a.folded, b.folded)
     ),
   };
 };
@@ -230,7 +245,8 @@ const attachNames = (
   names: Map<string, Set<number>>,
   identified: Set<number>,
   root: (row: number) => number,
-  join: (a: number, b: number) => void
+  join: (a: number, b: number) => void,
+  apart: Map<number, Set<number>>
 ) => {
   // Decide all name-only attachments against the same identifier sets.
   // Two names pointing to different holders must never merge the holders.
@@ -249,10 +265,20 @@ const attachNames = (
     const attached = new Set(
       [...rows].filter((row) => holders.get(row)?.size === 1).map(root)
     );
-    const [target] = attached;
-    if (target !== undefined && attached.size === 1) {
-      for (const row of loose) {
+    const roots = new Set(loose.map(root));
+    if (
+      [...roots].some((group) =>
+        [...(apart.get(group) ?? [])].some((other) => roots.has(root(other)))
+      )
+    ) {
+      continue;
+    }
+    for (const row of loose) {
+      for (const target of attached) {
         addTo(pending, row, target);
+        if ((pending.get(row)?.size ?? 0) > 1) {
+          break;
+        }
       }
     }
     const [first] = loose;
@@ -322,6 +348,7 @@ const distinctEnds = (
   bindings: SqlStorageValue[],
   apart: Map<number, Set<number>>
 ) => {
+  let edges = 0;
   for (const { subject, object } of sql.exec<{
     subject: number;
     object: number;
@@ -333,6 +360,8 @@ const distinctEnds = (
     AND m.learned_at<=?4 AND (m.retired_at IS NULL OR m.retired_at>?4) AND ${visibleTo(audience)}`,
     ...bindings
   )) {
+    edges += 1;
+    checkIdentitySize(edges);
     addTo(apart, subject, object);
     addTo(apart, object, subject);
   }
@@ -346,13 +375,15 @@ export const resolveIdentity = (
   at: number,
   seeds: readonly number[],
   preferred?: number,
-  relations = false
+  relations: boolean | readonly number[] = false
 ) => {
-  const {
-    replacements,
-    bindings,
-    evidence: all,
-  } = evidenceOf(sql, audience, at, seeds, relations);
+  const { bindings, evidence: all } = evidenceOf(
+    sql,
+    audience,
+    at,
+    seeds,
+    relations
+  );
   const evidence = all.filter((item) => item.retired === 0);
   const parent = new Map<number, number>();
   const ids = new Map<number, string>();
@@ -383,6 +414,7 @@ export const resolveIdentity = (
       }
     }
     parent.set(second, first);
+    apart.delete(second);
     for (const row of conflicts) {
       addTo(apart, first, row);
     }
@@ -395,17 +427,10 @@ export const resolveIdentity = (
       row
     );
   }
-  if (ids.size > 1 || replacements.length > 0) {
-    distinctEnds(
-      sql,
-      audience,
-      bindings([...ids.keys(), ...replacements.flat()]),
-      apart
-    );
+  if (ids.size > 1) {
+    distinctEnds(sql, audience, bindings([...ids.keys()]), apart);
   }
-  for (const [a, b] of replacements) {
-    join(a, b);
-  }
+  // Replacement records end facts. Only live evidence joins subjects.
   const identified = new Set<number>();
   for (const rows of identifiers.values()) {
     const [first] = rows;
@@ -417,14 +442,8 @@ export const resolveIdentity = (
       identified.add(row);
     }
   }
-  for (const [a, b] of replacements) {
-    if (identified.has(a) || identified.has(b)) {
-      identified.add(a);
-      identified.add(b);
-    }
-  }
   const byIdentifier = new Map([...identified].map((row) => [row, root(row)]));
-  attachNames(names, identified, root, join);
+  attachNames(names, identified, root, join, apart);
   const retired = historyOf(all, ids, identifiers, names, root);
   // An explicit fact with no indexable name is still live. Never
   // displace it through another assertion the writer withdrew.
@@ -439,29 +458,16 @@ export const resolveIdentity = (
       retired.delete(row);
     }
   }
-  // An otherwise anonymous name group keeps the address of the
-  // relation that distinguishes it from the other side.
-  const related = new Map<number, number>();
-  const known = new Set([...identified].map(root));
-  for (const { row, object } of evidence) {
-    const group = root(row);
-    if (object !== null && !known.has(group) && !related.has(group)) {
-      related.set(group, row);
-    }
-  }
-  const representative = (row: number) =>
-    retired.get(row) ?? related.get(root(row)) ?? root(row);
+  // Distinct ends already prevented conflicting joins. A relation
+  // supplies no reason to change a name group's stable address.
+  const representative = (row: number) => retired.get(row) ?? root(row);
   const canonical = (row: number) =>
     preferred !== undefined && representative(row) === representative(preferred)
       ? preferred
       : representative(row);
-  const mapping = [
-    ...new Set([
-      ...seeds,
-      ...replacements.flat(),
-      ...all.map((item) => item.row),
-    ]),
-  ].map((row) => [row, canonical(row)] as const);
+  const mapping = [...new Set([...seeds, ...all.map((item) => item.row)])].map(
+    (row) => [row, canonical(row)] as const
+  );
   return {
     receipt: (row: number) => ids.get(byIdentifier.get(row) ?? canonical(row)),
     canonical,

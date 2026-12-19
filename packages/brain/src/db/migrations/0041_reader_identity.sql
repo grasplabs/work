@@ -26,6 +26,8 @@ CREATE TABLE mention_anchors (
  PRIMARY KEY (memory, original)
 );
 --> statement-breakpoint
+-- An unmarked store gives no evidence of a cutover. In particular
+-- never split an explicit-only store or a name we cannot match again.
 INSERT INTO mention_anchors
 SELECT memory, entity,
  lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' ||
@@ -34,16 +36,32 @@ FROM (
  SELECT DISTINCT n.memory, n.entity FROM entity_names n
  JOIN memories m ON m.row = n.memory
  WHERE NOT EXISTS (SELECT 1 FROM own_entity WHERE entity = n.entity)
+ AND NOT EXISTS (SELECT 1 FROM entity_names refs WHERE refs.entity=n.entity
+          AND refs.type='ref' AND refs.folded GLOB 'grasp:shared-*')
+ AND (n.type <> 'name' OR instr(n.folded,' ') > 0)
  AND (CASE WHEN n.entity = m.entity THEN m.entity_by_evidence ELSE m.object_by_evidence END
- OR ((n.memory < coalesce((SELECT min(row) FROM memories WHERE entity_by_evidence OR object_by_evidence), 9223372036854775807)
-     OR EXISTS (SELECT 1 FROM entity_names refs WHERE refs.memory=n.memory AND refs.entity=n.entity
-          AND refs.type='ref' AND refs.folded GLOB 'grasp:shared-*'))
+ OR (n.memory < (SELECT min(row) FROM memories WHERE entity_by_evidence OR object_by_evidence)
    AND EXISTS (SELECT 1 FROM entity_names earlier WHERE earlier.entity = n.entity AND earlier.memory < n.memory)))
 );
 --> statement-breakpoint
+-- Explicit notes keep the original anchor. Each distinct correction
+-- target gets one anchor for its entire lineage, including older values.
+WITH corrections AS MATERIALIZED (
+ SELECT entity,folded,
+ lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' ||
+ substr(hex(randomblob(2)),2) || '-8' || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6)))
+ AS id FROM entity_names
+ WHERE type='ref' AND folded GLOB 'grasp:shared-memory:*'
+ AND NOT EXISTS (SELECT 1 FROM own_entity WHERE entity=entity_names.entity)
+ GROUP BY entity,folded
+)
+INSERT INTO mention_anchors
+SELECT n.memory,n.entity,c.id FROM corrections c JOIN entity_names n
+ ON n.entity=c.entity AND n.type='ref' AND n.folded=c.folded;
+--> statement-breakpoint
 INSERT INTO entities (id,kind)
 SELECT a.id,e.kind FROM mention_anchors a JOIN entities e ON e.row = a.original
-ORDER BY a.memory,a.original;
+GROUP BY a.id,e.kind ORDER BY min(a.memory),a.original;
 --> statement-breakpoint
 UPDATE entity_names SET entity = e.row FROM mention_anchors a
 JOIN entities e ON e.id = a.id
@@ -73,7 +91,7 @@ CREATE UNIQUE INDEX `entities_address_unique` ON `entities` (`address`);
 -- Core private notes and corrections have independent dependencies
 -- even when they name the same shared entity.
 UPDATE entities SET apart=1 WHERE row IN (
- SELECT entity FROM entity_names WHERE type='ref' AND folded GLOB 'grasp:shared-entity:*'
+ SELECT entity FROM entity_names WHERE type='ref' AND folded GLOB 'grasp:shared-*'
 );
 --> statement-breakpoint
 CREATE TRIGGER `memories_no_update` BEFORE UPDATE ON `memories`

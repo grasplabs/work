@@ -627,7 +627,7 @@ const applyPersonEntry = (
     entry.at,
     confirmed ? 1 : 0
   );
-  applyPerson(sql, { key, subject: entry.subject }, found);
+  applyPerson(sql, { key, subject: entry.subject, confirmed }, found);
   if (events !== undefined) {
     // Kept only until its entry is written (`confirm`), which a replay's
     // entry already is.

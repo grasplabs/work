@@ -2136,7 +2136,12 @@ const writePart = async (
   /** Whether the export is still where this run read it from, of the snapshot it read. */
   const unmoved = (now: ExportRow | undefined): boolean => {
     if (now?.state === "writing" && now.stamp === null) {
-      fail(storage, id);
+      retire(
+        storage,
+        "failed",
+        "exports.id = ?2 AND exports.state = 'writing'",
+        id
+      );
       return false;
     }
     return (

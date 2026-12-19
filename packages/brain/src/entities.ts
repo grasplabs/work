@@ -23,6 +23,7 @@ import {
   visibleSql,
 } from "./memories.ts";
 import type { HeldMemory } from "./memories.ts";
+import { byBytes } from "./order.ts";
 import { readableSql } from "./reader-sets.ts";
 import { foldForSearch, sequenceOf } from "./words.ts";
 
@@ -206,7 +207,7 @@ const firstMentionSql = (
 ))`;
 
 /**
- * What a search asks, as `findSqlOf` binds it: the search folded as a
+ * What a search asks, as `candidatesSql` binds it: the search folded as a
  * name is (`?10`), and its words as one FTS5 query (`?11`), when it has
  * any.
  */
@@ -215,33 +216,30 @@ interface Searched {
 }
 
 /**
- * Of the entities `findSqlOf` reads, those a search matches: with a name
+ * Of the entities `candidatesSql` reads, those a search matches: with a name
  * a memory the reader may read gave that holds `?10`, or, with `words`,
  * that a memory they may read is about whose statement holds every word
  * of `?11` (`memory_words`), each memory learned and not retired by `?9`.
  * Each set read once, never per entity.
  */
-const searchedSql = ({ words }: Searched, forgotten: boolean): string => `AND (
-      entities.row IN (
-        SELECT entity_names.entity FROM entity_names
+const searchedSql = ({ words }: Searched, forgotten: boolean): string => `
+        SELECT DISTINCT entity_names.entity FROM entity_names
         CROSS JOIN memories AS m ON m.row = entity_names.memory
         WHERE entity_names.type = 'name'
           AND instr(entity_names.folded, ?10) > 0
           AND m.learned_at <= ?9 AND ${keptSql(forgotten)}
           AND ${visibleSql("m")}
-      )${
+      ${
         words
           ? `
-      OR entities.row IN (
+      UNION
         SELECT m.entity FROM memory_words
         CROSS JOIN memories AS m ON m.row = memory_words.rowid
         WHERE memory_words MATCH ?11
           AND m.learned_at <= ?9 AND ${keptSql(forgotten)}
-          AND ${visibleSql("m")}
-      )`
+          AND ${visibleSql("m")}`
           : ""
-      }
-    )`;
+      }`;
 
 /**
  * `search`'s words as one FTS5 query: each as written or as the start of
@@ -256,47 +254,38 @@ const searchWordsOf = (search: string): string | null => {
     : words.map((word) => `"${word}"*`).join(" AND ");
 };
 
-/**
- * `?1` the kind or null, `?4` the names and identifiers asked (JSON, each
- * `[type, folded]`, every one to be held), `?5` the most to read, `?6` 1
- * to go on after the entity whose place is `?7` (when its first memory
- * the reader may read was learned) and `?8` (its id), `?9` the moment the
- * first page was read: the entities the reader may see by a memory
- * learned by then that hold each, by a memory they may read, in that
- * order, then by id. With a search (`searchedSql`), of those only the
- * ones it matches.
- */
-// Its cost: by kind alone, every entity of that kind is checked for a
-// memory the reader may read (and its first one found) before the limit,
-// so it grows with the entities of the kind; with nothing asked, every
-// entity. A name or an identifier drives it from `entity_names` instead:
-// it reads the entities so named. A search reads every name once and the
-// memories whose words match, each set once. No cheap bound keeps the
-// order exact; measure before a client's scale.
-const findSqlOf = (
+// Stream matching physical anchors once. The first matching mention
+// can be later than a card's first mention, so only an unfiltered
+// browse can stop early, after all ties at the page boundary.
+const candidatesSql = (
   search: Searched | undefined,
-  forgotten: boolean
-): string => `
+  forgotten: boolean,
+  named: boolean
+) => {
+  let from = "entities";
+  if (search) {
+    from = `(${searchedSql(search, forgotten)}) hits CROSS JOIN entities ON entities.row=hits.entity`;
+  } else if (named) {
+    from = `(SELECT DISTINCT entity FROM entity_names
+     WHERE type=?4 ->> '$[0][0]' AND folded=?4 ->> '$[0][1]') names
+     CROSS JOIN entities ON entities.row=names.entity`;
+  }
+  return `WITH ${readableSql}
+ SELECT entities.row,${firstMentionSql("entities.row", forgotten)} AS earliest
+ FROM ${from}
+ WHERE (?1 IS NULL OR entities.kind=?1)
+ ORDER BY earliest`;
+};
+
+// Recheck every requested key on the projected card, then apply the
+// cursor to that card's earliest visible mention.
+const findSqlOf = (forgotten: boolean): string => `
 WITH ${readableSql},
 found AS MATERIALIZED (
   SELECT entities.row AS row, entities.id AS id, entities.kind AS kind,
     ${firstMentionSql("entities.row", forgotten)} AS first
-  FROM (
-    -- Driven from the index of names when one is asked (the first), each
-    -- entity once, reached by its row: never every entity.
-    SELECT entities.row, entities.id, entities.kind
-    FROM (
-      SELECT DISTINCT entity_names.entity AS entity FROM entity_names
-      WHERE json_array_length(?4) > 0
-        AND entity_names.type = ?4 ->> '$[0][0]'
-        AND entity_names.folded = ?4 ->> '$[0][1]'
-    ) AS named
-    CROSS JOIN entities ON entities.row = named.entity
-    UNION ALL
-    SELECT row, id, kind FROM entities WHERE json_array_length(?4) = 0
-  ) AS entities
-  WHERE (?1 IS NULL OR entities.kind = ?1)
-    AND NOT EXISTS (
+  FROM json_each(?1) batch CROSS JOIN entities ON entities.row=batch.value
+  WHERE NOT EXISTS (
       SELECT 1 FROM json_each(?4) AS asked
       WHERE NOT EXISTS (
         SELECT 1 FROM entity_names
@@ -309,7 +298,7 @@ found AS MATERIALIZED (
           AND ${visibleSql("m")}
       )
     )
-    ${search === undefined ? "" : searchedSql(search, forgotten)}
+
 )
 SELECT row, id, kind, first FROM found
 WHERE first IS NOT NULL
@@ -595,6 +584,91 @@ export interface EntitiesAsked {
   forgotten?: boolean;
 }
 
+const matchingCards = (
+  sql: SqlStorage,
+  { reader, at, search, kind, after, limit, forgotten = false }: EntitiesAsked,
+  asked: readonly (readonly [string, string])[]
+) => {
+  const words = search === undefined ? null : searchWordsOf(search);
+  const searched =
+    search === undefined
+      ? []
+      : [foldName(search), ...(words === null ? [] : [words])];
+  interface Found extends Record<string, SqlStorageValue> {
+    row: number;
+    id: string;
+    kind: string;
+    first: number;
+  }
+  const groups = JSON.stringify(reader.groups);
+  const keys = JSON.stringify(asked);
+  const candidates = sql.exec<{ row: number; earliest: number | null }>(
+    candidatesSql(
+      search === undefined ? undefined : { words: words !== null },
+      forgotten,
+      search === undefined && asked.length > 0
+    ),
+    kind ?? null,
+    reader.person,
+    groups,
+    keys,
+    null,
+    null,
+    null,
+    null,
+    at,
+    ...searched
+  );
+  let found: Found[] = [];
+  const batch: number[] = [];
+  const collect = () => {
+    if (batch.length === 0) {
+      return;
+    }
+    const identity = resolveIdentity(sql, reader, at, batch);
+    const cards = new Set(batch.map(identity.canonical));
+    batch.length = 0;
+    const best = new Map(found.map((item) => [item.row, item]));
+    for (const item of identity.query<Found>(
+      findSqlOf(forgotten),
+      JSON.stringify([...cards]),
+      reader.person,
+      groups,
+      keys,
+      limit + 1,
+      after === undefined ? 0 : 1,
+      after?.learnedAt.getTime() ?? 0,
+      after?.entity ?? "",
+      at
+    )) {
+      best.set(item.row, item);
+    }
+    found = [...best.values()]
+      .toSorted((a, b) => a.first - b.first || byBytes(a.id, b.id))
+      .slice(0, limit + 1);
+  };
+  for (const { row, earliest } of candidates) {
+    if (earliest === null) {
+      continue;
+    }
+    if (search === undefined && asked.length === 0) {
+      if (earliest < (after?.learnedAt.getTime() ?? 0)) {
+        continue;
+      }
+      const boundary = found[limit];
+      if (earliest > (boundary?.first ?? Number.POSITIVE_INFINITY)) {
+        break;
+      }
+    }
+    batch.push(row);
+    if (batch.length === 128) {
+      collect();
+    }
+  }
+  collect();
+  return found;
+};
+
 /**
  * A page of the entities the reader may see that match (contract.ts
  * `findEntities`): one more is read than asked, to tell whether more
@@ -602,65 +676,16 @@ export interface EntitiesAsked {
  */
 export const findEntities = (
   sql: SqlStorage,
-  {
-    reader,
-    at,
-    cursorAt,
-    kind,
-    identifier,
-    name,
-    search,
-    after,
-    limit,
-    forgotten = false,
-  }: EntitiesAsked
+  request: EntitiesAsked
 ): EntityPage => {
+  const { identifier, name, reader, at, cursorAt, limit } = request;
   const asked: (readonly [string, string])[] = [
     ...(identifier === undefined
       ? []
       : [[identifier.type, foldIdentifier(identifier)] as const]),
     ...(name === undefined ? [] : [["name", foldName(name)] as const]),
   ];
-  const words = search === undefined ? null : searchWordsOf(search);
-  const searched =
-    search === undefined
-      ? []
-      : [foldName(search), ...(words === null ? [] : [words])];
-  const [first] = asked;
-  const anchors =
-    first === undefined
-      ? sql.exec<{ row: number }>(
-          "SELECT row FROM entities WHERE ?1 IS NULL OR kind=?1",
-          kind ?? null
-        )
-      : sql.exec<{ row: number }>(
-          "SELECT DISTINCT entity AS row FROM entity_names WHERE type=? AND folded=?",
-          ...first
-        );
-  const identity = resolveIdentity(
-    sql,
-    reader,
-    at,
-    anchors.toArray().map(({ row }) => row)
-  );
-  const found = identity
-    .query<{ row: number; id: string; kind: string; first: number }>(
-      findSqlOf(
-        search === undefined ? undefined : { words: words !== null },
-        forgotten
-      ),
-      kind ?? null,
-      reader.person,
-      JSON.stringify(reader.groups),
-      JSON.stringify(asked),
-      limit + 1,
-      after === undefined ? 0 : 1,
-      after?.learnedAt.getTime() ?? 0,
-      after?.entity ?? "",
-      at,
-      ...searched
-    )
-    .toArray();
+  const found = matchingCards(sql, request, asked);
   const { entities, held: names } = namedOf(
     sql,
     found.slice(0, limit),
@@ -734,8 +759,7 @@ LEFT JOIN entities AS object ON object.row = m.object
 WHERE m.learned_at <= ?4
   AND CASE WHEN ?5 IS NULL THEN m.retired_at IS NULL OR m.retired_at > ?4
     ELSE about.id = ?5
-      AND ((SELECT entity FROM main.memories WHERE row=m.row)<>m.entity OR
-        ((m.retired_at IS NULL OR m.retired_at>?4) AND
+      AND ((SELECT entity FROM main.memories WHERE row=m.row)<>m.entity OR m.retired_at IS NULL OR m.retired_at>?4) AND
          (m.source IS NULL OR NOT EXISTS (
           SELECT 1 FROM current_versions p JOIN source_versions v ON v.row=p.version_row
           JOIN reader_sets audience ON audience.key=m.readers
@@ -743,7 +767,7 @@ WHERE m.learned_at <= ?4
           WHERE p.source=m.source AND NOT EXISTS (
            SELECT 1 FROM reader_set_members held WHERE held.reader_set=v.reader_set
            AND held.kind=required.kind AND held.principal=required.principal
-          ))))) END
+          ))) END
   AND ${visibleSql("m")}`;
 
 /**

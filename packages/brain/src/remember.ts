@@ -562,7 +562,7 @@ const replacedRowsOf = (
     const ids = [...new Set(memory.replaces)];
     const found = resolveIdentity(
       sql,
-      reader,
+      readers,
       readMoment(sql),
       [entity],
       entity

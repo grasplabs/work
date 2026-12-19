@@ -23,7 +23,11 @@ import type {
   RetiredMemory,
   SourceVersionRef,
 } from "./contract.ts";
-import { resolveIdentity, identityOfMemories } from "./identity.ts";
+import {
+  resolveIdentity,
+  identityOfMemories,
+  checkIdentitySize,
+} from "./identity.ts";
 import {
   readableKeysSql,
   versionVisibleSql,
@@ -337,6 +341,9 @@ export interface MemoriesQuery {
   outer?: string;
   seeds?: string;
   preferred?: boolean;
+  relations?: boolean;
+  /** Known starting subjects, when the resolver itself discovers the other ends. */
+  anchors?: string;
 }
 
 /**
@@ -359,6 +366,8 @@ export const memoriesSql = ({
   outer,
   seeds,
   preferred,
+  relations = false,
+  anchors: supplied,
 }: MemoriesQuery) => {
   const tables = `
 WITH ${readableSql},${prelude === undefined ? "" : `\n${prelude},`}
@@ -410,10 +419,17 @@ WHERE judged.row IN (SELECT row FROM base) AND ${filter}`;
  SELECT m.entity,m.object FROM initial CROSS JOIN memories m ON m.row=initial.row
  WHERE m.learned_at<=?4 AND ${visibleSql("m")} AND ?20 IS ?20
  ${seeds === undefined ? "" : ` UNION ALL ${seeds}`}`;
-  return { statement, anchors, preferred };
+  return {
+    statement,
+    anchors: supplied ?? anchors,
+    preferred,
+    relations,
+  };
 };
 
-export type MemoryStatement = ReturnType<typeof memoriesSql>;
+export type MemoryStatement = ReturnType<typeof memoriesSql> & {
+  whole?: number[];
+};
 
 export const executeMemories = <T extends Record<string, SqlStorageValue>>(
   sql: SqlStorage,
@@ -433,6 +449,7 @@ export const executeMemories = <T extends Record<string, SqlStorageValue>>(
     if (object !== null) {
       rows.add(object);
     }
+    checkIdentitySize(rows.size);
   }
   const [first] = bindings;
   return resolveIdentity(
@@ -441,7 +458,7 @@ export const executeMemories = <T extends Record<string, SqlStorageValue>>(
     at,
     [...rows],
     query.preferred === true && typeof first === "number" ? first : undefined,
-    true
+    query.relations ? (query.whole ?? true) : false
   ).query<T>(query.statement, ...bindings);
 };
 
@@ -638,7 +655,8 @@ const aboutOrder = `m.attribute IS NULL, coalesce(m.attribute, ''),
  * its entity's current memories of it.
  */
 const aboutSql = memoriesSql({
-  seeds: "SELECT ?1,NULL",
+  relations: true,
+  anchors: "SELECT ?1 AS entity,NULL AS object WHERE ?20 IS ?20",
   preferred: true,
   base: `SELECT row FROM memories
     WHERE entity = ?1 AND (?6 IS NULL OR attribute = ?6)
