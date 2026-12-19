@@ -9960,12 +9960,15 @@ export class Onboarding extends CoreObject {
     team: string,
     dueAt: string,
     verification: Verification | null = null
-  ): void {
-    this.#db
-      .update(brainTeams)
-      .set({ dueAt: null, verification })
-      .where(and(eq(brainTeams.team, team), eq(brainTeams.dueAt, dueAt)))
-      .run();
+  ): boolean {
+    return (
+      this.#db
+        .update(brainTeams)
+        .set({ dueAt: null, verification })
+        .where(and(eq(brainTeams.team, team), eq(brainTeams.dueAt, dueAt)))
+        .returning({ team: brainTeams.team })
+        .all().length > 0
+    );
   }
 
   /** The teams waiting to be given to the brain, the longest first, with when each may be and how often it failed. */
@@ -10458,6 +10461,7 @@ export class Onboarding extends CoreObject {
             people: restingOn(drawing.record),
           }))
         );
+        const settled = this.#brainSettled(teamId, dueAt, verification);
         // Each drawing's own counts as checked, never as drawn: what an
         // opportunity is sized by (`ownCountsOfWorkflows`), while that
         // drawing stands.
@@ -10466,7 +10470,12 @@ export class Onboarding extends CoreObject {
           this.#db
             .update(drawnWorks)
             .set({
-              verification: update.verification,
+              // An approval during this check made the team due again.
+              // Never restore a difference's invalidated verdict over it.
+              verification:
+                settled || work.drawn.differs === null
+                  ? update.verification
+                  : null,
               counts: JSON.stringify(
                 checkedOwnCounts(work.drawn, support.numbers)
               ),
@@ -10486,7 +10495,6 @@ export class Onboarding extends CoreObject {
         // What it noted no longer stands for its team, or what no longer
         // is the team's, is out of use before this commits.
         this.#recountStanding([teamId]);
-        this.#brainSettled(teamId, dueAt, verification);
         return { given: true, fell: stale.length > 0 };
       })
     );
@@ -13564,6 +13572,39 @@ export class Onboarding extends CoreObject {
   }
 
   /**
+   * A new approval can leave the synthesized claims and their citations
+   * unchanged. Check them and both sides of any standing difference again
+   * on the next intake. Keep the review itself until that intake commits.
+   * Other drawings depend only on their own evidence.
+   */
+  #invalidateTeamChecks(person: string): void {
+    // The interview knows its original team even after a move or removal.
+    const team = this.#db
+      .select({ team: interviewStates.toldIn })
+      .from(interviewStates)
+      .where(eq(interviewStates.person, person));
+    this.#db
+      .update(brainTeams)
+      .set({ verification: null })
+      .where(inArray(brainTeams.team, team))
+      .run();
+    this.#db
+      .update(drawnWorks)
+      .set({ verification: null })
+      .where(
+        inArray(
+          drawnWorks.work,
+          this.#db
+            .select({ work: checkedDifferences.work })
+            .from(checkedDifferences)
+            .innerJoin(works, eq(works.id, checkedDifferences.work))
+            .where(inArray(works.team, team))
+        )
+      )
+      .run();
+  }
+
+  /**
    * What follows what counts of someone's interview changing, in the
    * transaction it changed in. Something they had approved that stopped
    * counting (`lost`) makes every record the brain has resting on them
@@ -13581,6 +13622,7 @@ export class Onboarding extends CoreObject {
     now: string
   ): void {
     this.#forgetReview(person.id);
+    this.#invalidateTeamChecks(person.id);
     if (lost) {
       // Every drawing it was in goes, whatever still counts: one drawn
       // from what no longer does never comes back, even when drawing it
@@ -13679,6 +13721,7 @@ export class Onboarding extends CoreObject {
     this.#forgetDeck();
     const forgetting = this.#queueSpokenOf(person);
     this.#forgetMapOf(person);
+    this.#invalidateTeamChecks(person);
     this.#forgetDrawings(person, at);
     this.#forgetOpinionsOf(person);
     this.#db.delete(interviews).where(eq(interviews.person, person)).run();
@@ -13838,22 +13881,6 @@ export class Onboarding extends CoreObject {
    * not of that team.
    */
   #forgetDrawings(person: string, at: string): void {
-    // Drop even negative claim verdicts: the digest may include a line
-    // the checker rejected. Their interview knows its original team even
-    // after they moved or left the roster.
-    this.#db
-      .update(brainTeams)
-      .set({ verification: null })
-      .where(
-        inArray(
-          brainTeams.team,
-          this.#db
-            .select({ team: interviewStates.toldIn })
-            .from(interviewStates)
-            .where(eq(interviewStates.person, person))
-        )
-      )
-      .run();
     const led = this.#ledBy(person);
     const teamOf = new Map(
       this.#db

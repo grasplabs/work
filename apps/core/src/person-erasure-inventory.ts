@@ -607,8 +607,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.audit_outbox": {
     kept: "audit events on their way to the log (D2)",
   },
-  // #forgetDrawings clears the digest of the team's claim evidence
-  // and deletes the drawings with their own verification digests.
+  // #invalidateTeamChecks clears the team's claim digest and #forgetDrawings
+  // deletes the drawings with their own verification digests.
   "onboarding.brain_teams": { erased: "interview" },
   "onboarding.drawn_works": { erased: "interview" },
   "onboarding.brain_claims": {
