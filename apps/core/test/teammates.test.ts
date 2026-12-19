@@ -268,7 +268,7 @@ describe("Teammates", () => {
         state: "review",
         reviewReason: "changed",
         sources: [{ name: "prices.csv", excerpt: "Box,EUR,3", cited: false }],
-        actions: ["dismissDraft", "finishDraft", "redraft"],
+        actions: ["dismissDraft", "redraft"],
       });
     } finally {
       paused.release();
@@ -537,6 +537,7 @@ describe("Teammates", () => {
     await expect(
       outcome(
         api.copyDraft({
+          seenCopy: null,
           ...key,
           draftId,
           revision: card.revision,
@@ -545,6 +546,7 @@ describe("Teammates", () => {
       )
     ).resolves.toBe("ok");
     await api.confirmCopy({
+      seenCopy: null,
       ...key,
       draftId,
       revision: card.revision,
@@ -703,6 +705,7 @@ describe("Teammates", () => {
     });
     const amended = await outcome(
       api.copyDraft({
+        seenCopy: null,
         ...key,
         draftId: quote.draftId,
         revision: restored.revision,
@@ -723,7 +726,7 @@ describe("Teammates", () => {
     }).toStrictEqual({
       body: null,
       reason: "Already answered.",
-      actions: ["dismissDraft", "finishDraft", "redraft"],
+      actions: ["dismissDraft", "redraft"],
     });
   });
 
@@ -813,7 +816,7 @@ describe("Teammates", () => {
       task: "",
       to: work.to,
       body: null,
-      actions: ["dismissDraft", "finishDraft"],
+      actions: ["dismissDraft"],
     });
     const state = await admin.api.members.erasure(member.userId);
     expect(
@@ -875,6 +878,153 @@ describe("Teammates", () => {
   });
 });
 describe("Desk review", () => {
+  it("only sends attached files to the writer of that request, including files it does not cite", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const provider = await fakeProvider(
+      answerFor("First reply."),
+      answerFor("Second reply.")
+    );
+    const first = await api.assign({
+      ...key,
+      ...work,
+      files: [attachment("Private order A19542")],
+      key: crypto.randomUUID(),
+    });
+    const card = await reviewed(api, { ...key, draftId: first.draftId ?? "" });
+    const second = await api.assign({
+      ...key,
+      ...work,
+      to: "another@example.com",
+      task: "Where is order B0987?",
+      key: crypto.randomUUID(),
+    });
+    await reviewed(api, { ...key, draftId: second.draftId ?? "" });
+    expect(card.sources).toMatchObject([{ name: "prices.csv", cited: false }]);
+    expect(JSON.stringify(provider.requests[0]?.body)).toContain(
+      "Private order A19542"
+    );
+    const input = JSON.stringify(provider.requests[1]?.body);
+    expect(input).toContain("Where is order B0987?");
+    expect(input).not.toContain("A19542");
+  });
+
+  it("lets just one reviewer confirm a concurrent copy until the other acknowledges it", async () => {
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const other = backup.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      backupId: backup.userId,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const body = "What is your order number?";
+    await fakeProvider(answerFor(body));
+    const receipt = await api.assign({
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: receipt.draftId ?? "" };
+    const { revision } = await reviewed(api, draft);
+    const copy = { ...draft, revision, seenCopy: null, body };
+    const confirm = { ...draft, revision, seenCopy: null, edited: false };
+    await Promise.all([api.copyDraft(copy), other.copyDraft(copy)]);
+    const results = await Promise.all([
+      outcome(api.confirmCopy(confirm)),
+      outcome(other.confirmCopy(confirm)),
+    ]);
+    expect(results.toSorted()).toStrictEqual([
+      "ok",
+      "teammate.copied_by_other",
+    ]);
+    const { copied } = await api.draft(draft);
+    if (!copied) {
+      throw new Error("Missing copy");
+    }
+    const [winner, loser] =
+      copied.by.userId === owner.userId
+        ? ([api, other] as const)
+        : ([other, api] as const);
+    await expect(outcome(loser.copyDraft(copy))).resolves.toBe(
+      "teammate.copied_by_other"
+    );
+    await winner.copyDraft(copy);
+    await winner.confirmCopy(confirm);
+    await expect(
+      outcome(loser.copyDraft({ ...copy, seenCopy: copied.at }))
+    ).resolves.toBe("teammate.copied_by_other");
+    const updated = await loser.draft(draft);
+    const seenCopy = updated.copied?.at ?? null;
+    await loser.copyDraft({ ...copy, seenCopy });
+    const latest = await loser.confirmCopy({ ...confirm, seenCopy });
+    expect(latest.copied?.by.userId).toBe(
+      copied.by.userId === owner.userId ? backup.userId : owner.userId
+    );
+  });
+
+  it("requires a fresh confirmation when a backup redrafts between copy and Done, even for identical text", async () => {
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      backupId: backup.userId,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const body = "What is your order number?";
+    const paused = pausedReply(answerFor(body), 3);
+    await fakeProvider(answerFor(body), paused.reply);
+    const receipt = await api.assign({
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: receipt.draftId ?? "" };
+    const { revision } = await reviewed(api, draft);
+    const initial = { ...draft, revision };
+    await api.copyDraft({ ...initial, seenCopy: null, body });
+    await api.confirmCopy({ ...initial, seenCopy: null, edited: false });
+    await backup.api.teammates.redraft(initial);
+    try {
+      await paused.reached;
+      await expect(outcome(api.finishDraft(initial))).resolves.toBe(
+        "teammate.conflict"
+      );
+    } finally {
+      paused.release();
+    }
+    const fresh = await reviewed(api, draft);
+    expect(fresh).toMatchObject({
+      body,
+      copied: null,
+      actions: ["dismissDraft", "redraft", "copyDraft"],
+    });
+    const current = { ...draft, revision: fresh.revision };
+    await api.copyDraft({ ...current, seenCopy: null, body });
+    await expect(outcome(api.finishDraft(current))).resolves.toBe(
+      "teammate.not_copied"
+    );
+    await api.confirmCopy({ ...current, seenCopy: null, edited: false });
+    const finished = await api.finishDraft(current);
+    expect(finished.state).toBe("done");
+    const restored = await api.undoDraft({
+      ...draft,
+      revision: finished.revision,
+    });
+    await expect(
+      outcome(api.finishDraft({ ...draft, revision: restored.revision }))
+    ).resolves.toBe("teammate.not_copied");
+  });
+
   it("names the file that takes a request past the extracted text budget", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -1427,14 +1577,15 @@ describe("Desk review", () => {
     const decision = { ...key, draftId, revision: card.revision };
     const body = "Delivery in 3 weeks. €20 today.";
     const events = await auditedDuring(
-      async () => await other.copyDraft({ ...decision, body })
+      async () => await other.copyDraft({ seenCopy: null, ...decision, body })
     );
     const copy = events.find(
       (event) => event.action === "teammate.draft.copied"
     )?.detail;
     const attempt = await api.draft({ ...key, draftId });
     const confirmations = await auditedDuring(
-      async () => await other.confirmCopy({ ...decision, edited: true })
+      async () =>
+        await other.confirmCopy({ seenCopy: null, ...decision, edited: true })
     );
     expect(confirmations).toContainEqual(
       expect.objectContaining({
@@ -1542,12 +1693,12 @@ describe("Desk handovers", () => {
       if (!first || !second) {
         throw new Error("Missing reviews");
       }
-      await api.finishDraft({
+      await api.dismissDraft({
         ...key,
         draftId: first.draftId,
         revision: first.revision,
       });
-      await api.finishDraft({
+      await api.dismissDraft({
         ...key,
         draftId: second.draftId,
         revision: second.revision,
@@ -1740,8 +1891,12 @@ describe("Desk handovers", () => {
       changed: { sources: [{ excerpt: "Box,EUR,2" }] },
     });
     const decision = { ...key, draftId, revision: card.revision };
-    await api.copyDraft({ ...decision, body: "Edited." });
-    const confirmed = await api.confirmCopy({ ...decision, edited: true });
+    await api.copyDraft({ seenCopy: null, ...decision, body: "Edited." });
+    const confirmed = await api.confirmCopy({
+      seenCopy: null,
+      ...decision,
+      edited: true,
+    });
     const writing = await api.redraft(decision);
     const revised = await reviewed(api, { ...key, draftId });
     expect({ confirmed, writing, revised }).toMatchObject({
@@ -1754,7 +1909,7 @@ describe("Desk handovers", () => {
       revised: { copied: null },
     });
     await expect(
-      outcome(api.confirmCopy({ ...decision, edited: true }))
+      outcome(api.confirmCopy({ seenCopy: null, ...decision, edited: true }))
     ).resolves.toBe("teammate.conflict");
   });
 });
@@ -2043,12 +2198,14 @@ describe("Desk recovery", () => {
     await other.redraft({ ...key, draftId, revision: card.revision });
     const revised = await reviewed(api, { ...key, draftId });
     await other.copyDraft({
+      seenCopy: null,
       ...key,
       draftId,
       revision: revised.revision,
       body: "Edited with 5 days.",
     });
     await other.confirmCopy({
+      seenCopy: null,
       ...key,
       draftId,
       revision: revised.revision,

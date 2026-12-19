@@ -5,6 +5,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { teammateErrors } from "@grasp-os/shared/teammates";
 import type {
   Card,
+  Decision,
   Input,
   Key,
   Profile,
@@ -843,17 +844,25 @@ export class Teammate extends CoreObject {
       visible ? visible.cited : []
     );
     return {
-      ...Teammate.#card(row, draft, visible, reasons, sources),
-      ...history,
-      copied: visible ? history.copied : null,
+      ...Teammate.#card(row, draft, visible, reasons, history.copied),
+      requester: history.requester,
+      sources,
       settled,
       requestedAt: iso(draft.created_at),
     };
   }
-  static #actions(row: Row, draft: Draft, visible: Proof | null) {
+  static #actions(
+    row: Row,
+    draft: Draft,
+    visible: Proof | null,
+    copied: Card["copied"]
+  ) {
     const actions: Card["actions"] = [];
     if (draft.state === "review") {
-      actions.push("dismissDraft", "finishDraft");
+      actions.push("dismissDraft");
+      if (copied) {
+        actions.push("finishDraft");
+      }
       if (
         row.state === "active" &&
         draft.author !== null &&
@@ -876,9 +885,10 @@ export class Teammate extends CoreObject {
     draft: Draft,
     visible: Proof | null,
     reasons: Reason[],
-    sources: Card["sources"]
+    receipt: Card["copied"]
   ) {
-    const actions = Teammate.#actions(row, draft, visible);
+    const copied = visible ? receipt : null;
+    const actions = Teammate.#actions(row, draft, visible, copied);
     return {
       teammateId: row.id,
       generation: row.generation,
@@ -899,12 +909,25 @@ export class Teammate extends CoreObject {
       reviewReason: reasons[0] ?? "missing",
       reasons,
       failure: draft.failure,
-      sources,
+      copied,
       slots: visible?.slots ?? [],
       timesUntil: visible?.timesUntil ?? null,
       actions,
       updatedAt: iso(draft.updated_at),
     };
+  }
+  #reviewRevision(key: Decision) {
+    const current = this.#draft(key.draftId);
+    if (
+      current.revision !== key.revision ||
+      current.state !== "review" ||
+      current.proof === null ||
+      stored<Proof>(current.proof, "object").bookVersion !==
+        this.#book().version
+    ) {
+      refuse("conflict");
+    }
+    return current;
   }
   async #copy(by: Identity, key: Input<"copyDraft"> | Input<"confirmCopy">) {
     const card = await this.draft(by.userId, key);
@@ -912,36 +935,40 @@ export class Teammate extends CoreObject {
       return refuse("conflict");
     }
     return await this.#serial(async () => {
-      await this.#allowed(key, this.#draft(key.draftId));
-      await live(this.env, by.userId, key, "review", true);
       const draft = this.#draft(key.draftId);
-      if (
-        draft.revision !== key.revision ||
-        draft.state !== "review" ||
-        draft.proof === null ||
-        stored<Proof>(draft.proof, "object").bookVersion !==
-          this.#book().version
-      ) {
-        return refuse("conflict");
-      }
-      if ("body" in key) {
-        this.#commit(
-          eventFor(actorOf(by), key, "draft.copied", {
+      await this.#allowed(key, draft);
+      // A departed reviewer has no visible receipt to acknowledge.
+      const other =
+        draft.copied_by !== by.userId && draft.copied_by !== null
+          ? await this.#person(draft.copied_by)
+          : null;
+      await live(this.env, by.userId, key, "review", true);
+      const confirming = "edited" in key;
+      this.#commit(
+        eventFor(
+          actorOf(by),
+          key,
+          confirming ? "draft.copy_confirmed" : "draft.copied",
+          {
             draftId: key.draftId,
             revision: key.revision,
-            edited: key.body !== card.body,
-          })
-        );
-      } else {
-        this.#commit(
-          eventFor(actorOf(by), key, "draft.copy_confirmed", {
-            draftId: key.draftId,
-            revision: key.revision,
-            edited: key.edited,
-          }),
-          () => {
+            edited: confirming ? key.edited : key.body !== card.body,
+          }
+        ),
+        () => {
+          const current = this.#reviewRevision(key);
+          if (
+            other &&
+            current.copied_at !== null &&
+            key.seenCopy !== iso(current.copied_at)
+          ) {
+            refuse("copied_by_other");
+          }
+          if (confirming) {
+            // The timestamp also identifies this receipt, even for two
+            // confirmations in the same millisecond.
             this.#sql.exec(
-              "update drafts set copied_by=?,copied_at=?,copied_edited=? where id=? and revision=? and state='review'",
+              "update drafts set copied_by=?,copied_at=max(?,coalesce(copied_at+1,0)),copied_edited=? where id=? and revision=? and state='review'",
               by.userId,
               Date.now(),
               Number(key.edited),
@@ -949,8 +976,8 @@ export class Teammate extends CoreObject {
               key.revision
             );
           }
-        );
-      }
+        }
+      );
       return card;
     });
   }
@@ -968,7 +995,10 @@ export class Teammate extends CoreObject {
     action: "redraft" | "finish" | "dismiss" | "undo"
   ): Promise<Card> {
     const redraft = action === "redraft";
-    const previous = redraft ? await this.draft(by.userId, key) : undefined;
+    const previous =
+      redraft || action === "finish"
+        ? await this.draft(by.userId, key)
+        : undefined;
     const check = async () => {
       await live(this.env, by.userId, key, "review", true);
     };
@@ -1010,7 +1040,19 @@ export class Teammate extends CoreObject {
           revision: draft.revision + 1,
         }),
         () => {
-          if (redraft) {
+          if (action === "finish") {
+            if (!previous?.copied) {
+              throw teammateErrors.create("teammate.not_copied");
+            }
+            const current = this.#reviewRevision(key);
+            if (
+              current.copied_at === null ||
+              previous.copied.at !== iso(current.copied_at)
+            ) {
+              refuse("conflict");
+            }
+          }
+          if (redraft || action === "undo") {
             this.#sql.exec(
               "update drafts set copied_by=null,copied_at=null,copied_edited=null where id=?",
               draft.id

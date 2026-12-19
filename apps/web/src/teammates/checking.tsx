@@ -352,9 +352,10 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
     if (held !== undefined || busy) {
       return;
     }
+    const seenCopy = card.copied?.at ?? null;
     const asked = ask(
       async (session) =>
-        await session.teammates.copyDraft({ ...key, body: text })
+        await session.teammates.copyDraft({ ...key, seenCopy, body: text })
     );
     // Nothing said is nothing copied: what was on the clipboard stays, and `failed` says why.
     const wrote = await copyTextLater(
@@ -381,7 +382,11 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
     // Only now is it copied, for everyone who checks it.
     const told = await ask(
       async (session) =>
-        await session.teammates.confirmCopy({ ...key, edited: text !== body })
+        await session.teammates.confirmCopy({
+          ...key,
+          seenCopy,
+          edited: text !== body,
+        })
     );
     if (told === undefined) {
       say(
