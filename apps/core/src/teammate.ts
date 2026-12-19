@@ -880,14 +880,6 @@ export class Teammate extends CoreObject {
     }
     return actions;
   }
-  static #quote(visible: Proof | null) {
-    return {
-      lines: visible?.matches ?? [],
-      unmatched: visible?.unmatched ?? [],
-      priceFiles: visible?.priceFiles ?? [],
-      unreadableFiles: visible?.unreadableFiles ?? [],
-    };
-  }
   static #card(
     row: Row,
     draft: Draft,
@@ -909,7 +901,9 @@ export class Teammate extends CoreObject {
       task: draft.task,
       body: visible ? draft.body : null,
       block: visible?.block ?? "",
-      ...Teammate.#quote(visible),
+      lines: visible?.matches ?? [],
+      unmatched: visible?.unmatched ?? [],
+      unreadableFiles: visible?.unreadableFiles ?? [],
       missing: visible?.missing ?? null,
       noReplyReason: visible?.noReplyReason ?? null,
       reviewReason: reasons[0] ?? "missing",

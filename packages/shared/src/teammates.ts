@@ -256,8 +256,6 @@ export type Card = Decision & {
   settled: { by: Person | null; at: string } | null;
   lines: { asked: string; item: string; quantity: number }[];
   unmatched: string[];
-  /** Zero-based reference positions that supplied verified prices, as in removeFiles. */
-  priceFiles: number[];
   unreadableFiles: string[];
   threadId: string;
   state: "writing" | "review" | "done" | "dismissed";

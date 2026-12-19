@@ -98,7 +98,6 @@ const draftOf = (n: number, who: string): Card => ({
   block: "",
   lines: [],
   unmatched: [],
-  priceFiles: [],
   unreadableFiles: [],
   missing: null,
   noReplyReason: null,

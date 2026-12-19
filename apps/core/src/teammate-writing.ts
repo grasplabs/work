@@ -75,7 +75,6 @@ export type Proof = Omit<Answer, "usedSlots" | "lines" | "language"> & {
   block: string;
   bookVersion: number;
   role: string;
-  priceFiles: number[];
   unreadableFiles: string[];
 };
 const bytes = (text: string) => new TextEncoder().encode(text).length;
@@ -418,7 +417,7 @@ const quote = (
     unmatched: [...unmatched],
     block,
     ambiguous,
-    priceFiles: [...usedFiles].toSorted((a, b) => a - b),
+    usedFiles,
   };
 };
 
@@ -674,7 +673,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
       ? quote(output, task, files, conflict)
       : null;
   // A verified row supports the quote even if the writer omitted its citation.
-  for (const index of pricing?.priceFiles ?? []) {
+  for (const index of pricing?.usedFiles ?? []) {
     const source = evidence.length + index + 1;
     if (!cited.includes(source)) {
       cited.push(source);
@@ -690,8 +689,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
         )
         .join("\n");
   const reasons = reviewReasons(work, slots, conflict, pricing, output);
-  const { matches, unmatched, unreadableFiles, priceFiles } = pricing ?? {
-    priceFiles: [],
+  const { matches, unmatched, unreadableFiles } = pricing ?? {
     matches: [],
     unmatched: [],
     unreadableFiles: [],
@@ -710,7 +708,6 @@ export const writeDraft = async (env: Env, work: Writing) => {
     block,
     bookVersion: work.bookVersion,
     role: setup.role,
-    priceFiles,
     unreadableFiles,
   };
   return { proof, reasons, sources };
