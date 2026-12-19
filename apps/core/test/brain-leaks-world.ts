@@ -61,7 +61,11 @@ import { brainWorkedNow, ownStoreSettled } from "./brain-worked.ts";
 import { createIdp } from "./fake-idp.ts";
 import type { Claims } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
-import { answeringProvider, testModel } from "./model-provider.ts";
+import {
+  answeringProvider,
+  isRecallAnalysis,
+  testModel,
+} from "./model-provider.ts";
 import { carrying } from "./platform-providers.ts";
 import { acmeTenant, otherTenant } from "./sign-in-config.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
@@ -225,16 +229,19 @@ export const promptedWhilePlanting = (
   promptedAtPlanting: Readonly<Record<string, readonly unknown[]>>
 ) => {
   const chat = promptedAtPlanting["a question in the holder's chat"] ?? [];
+  // Only the question itself can reach its planner. Evidence and
+  // instructions belong exclusively to the subsequent answer request.
+  const direct =
+    promptedAtPlanting["a question in the holder's direct message on Teams"] ??
+    [];
   const ownPrompts = new Set(
-    [
-      ...chat,
-      ...(promptedAtPlanting[
-        "a question in the holder's direct message on Teams"
-      ] ?? []),
-    ].map((body) => textOf([body]))
+    [...chat, ...direct]
+      .filter((body) => !isRecallAnalysis(body))
+      .map((body) => textOf([body]))
   );
   return {
-    chatPrompts: chat.length,
+    planningPrompts: chat.filter(isRecallAnalysis).length,
+    answerPrompts: chat.filter((body) => !isRecallAnalysis(body)).length,
     prompted: Object.fromEntries(
       Object.entries(promptedAtPlanting).map(([name, bodies]) => {
         if (bodies.length === 0) {
@@ -242,7 +249,11 @@ export const promptedWhilePlanting = (
         }
         return [
           name,
-          bodies.every((body) => ownPrompts.has(textOf([body])))
+          bodies.every(
+            (body) =>
+              ownPrompts.has(textOf([body])) ||
+              (isRecallAnalysis(body) && (bodies === chat || bodies === direct))
+          )
             ? "in the holder's own chat"
             : bodies.length,
         ];
@@ -259,7 +270,8 @@ export const promptedWhilePlanting = (
 export const promptedOnlyInOwnChat = (
   promptedAtPlanting: Readonly<Record<string, readonly unknown[]>>
 ) => ({
-  chatPrompts: 1,
+  planningPrompts: 1,
+  answerPrompts: 1,
   prompted: Object.fromEntries(
     Object.keys(promptedAtPlanting).map((name) => [
       name,

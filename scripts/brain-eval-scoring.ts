@@ -101,8 +101,6 @@ export const questionResultSchema = z.object({
   chat: packSchema
     .extend({
       ms: z.number().nonnegative().optional(),
-      thin: z.boolean().optional(),
-      budgetLeft: z.int().nonnegative().optional(),
     })
     .optional(),
   grep: rankedSchema,
@@ -404,76 +402,18 @@ const latencyFrom = (times: readonly number[]): Latency | null => {
 const latencyOf = (results: readonly QuestionResult[]): Latency | null =>
   latencyFrom(results.map(({ brain }) => brain.ms));
 
-export interface ChatRewriteSummary {
-  questions: number;
-  /** First pass already found exact/words passages or words/entities memories. */
-  sufficient: number;
-  /** First pass was thin, but already filled the recall budget (no room for a second pass). */
-  thinNoBudget: number;
-  /** First pass was thin and left room for a second pass. */
-  thinWithBudget: number;
-  /** First-pass chat recall latency across all measured questions. */
-  firstPassLatency: Latency | null;
-  /** First-pass chat recall latency on thin-with-budget questions (the wait before a deferred rewrite starts). */
-  thinFirstPassLatency: Latency | null;
-}
-
-/**
- * How often chat's first recall pack would leave a follow-up query rewrite
- * unused: either the first pass is already non-thin, or it is thin with no
- * token budget left for a second pass.
- */
-export const chatRewriteOf = (
-  results: readonly QuestionResult[]
-): ChatRewriteSummary | null => {
-  if (results.length === 0) {
-    return null;
-  }
-  let sufficient = 0;
-  let thinNoBudget = 0;
-  let thinWithBudget = 0;
-  const allTimes: number[] = [];
-  const thinTimes: number[] = [];
-  for (const { chat } of results) {
-    if (chat?.thin === undefined || chat.budgetLeft === undefined) {
-      return null;
-    }
-    if (chat.ms !== undefined) {
-      allTimes.push(chat.ms);
-    }
-    if (!chat.thin) {
-      sufficient += 1;
-    } else if (chat.budgetLeft < 1) {
-      thinNoBudget += 1;
-    } else {
-      thinWithBudget += 1;
-      if (chat.ms !== undefined) {
-        thinTimes.push(chat.ms);
-      }
-    }
-  }
-  return {
-    questions: results.length,
-    sufficient,
-    thinNoBudget,
-    thinWithBudget,
-    firstPassLatency: latencyFrom(allTimes),
-    thinFirstPassLatency: latencyFrom(thinTimes),
-  };
-};
-
 /**
  * A chat turn of the evaluation (fixtures/brain-eval/turns.ts), as
  * brain-eval.test.ts printed it: a first turn or a follow-up, a question
  * the Brain answers or a request for an action; whether the answer's
  * passage reached the model, whether a destination of no team still
  * accepts what the chat read (history-access.ts `brainReadsFit`), and
- * whether the recall asked the analysis for a rewrite: only asked, not
- * that it searched again, as the scripted analysis of a turn without a
- * rewrite answers that there is nothing to look up.
+ * whether this turn requested a decision. Measure the whole scripted
+ * turn, excluding any earlier exchange used to set up a follow-up.
  */
 export const turnResultSchema = z.object({
   id: z.string(),
+  turnMs: z.number().nonnegative(),
   turn: z.enum(["first", "followUp"]),
   kind: z.enum(["answer", "action"]),
   found: z.boolean().optional(),
@@ -490,7 +430,8 @@ export interface TurnCounts {
   actions: number;
   /** Actions after which an outside tool would be refused. */
   refused: number;
-  /** Turns whose recall asked the analysis for a rewrite. */
+  timing: { p50Ms: number; p95Ms: number } | null;
+  /** Turns that requested a decision. */
   analysisRequested: number;
 }
 
@@ -504,9 +445,13 @@ export const turnsOf = (
 ): Record<TurnResult["turn"], TurnCounts> => {
   const countsOf = (which: TurnResult["turn"]): TurnCounts => {
     const of = turns.filter(({ turn }) => turn === which);
+    const times = of.map(({ turnMs }) => turnMs).toSorted((a, b) => a - b);
     const answers = of.filter(({ kind }) => kind === "answer");
     const actions = of.filter(({ kind }) => kind === "action");
     return {
+      timing: times.length
+        ? { p50Ms: percentileOf(times, 50), p95Ms: percentileOf(times, 95) }
+        : null,
       answers: answers.length,
       found: answers.filter((answer) => answer.found === true).length,
       actions: actions.length,
@@ -528,10 +473,13 @@ export const turnsReport = (
       ["First turns", counts.first],
       ["Follow-ups", counts.followUp],
     ] as const
-  ).map(
-    ([name, counted]) =>
-      `  ${name}: evidence for ${counted.found} of ${counted.answers} answers; outside tools refused after ${counted.refused} of ${counted.actions} actions; analysis requested in ${counted.analysisRequested}.`
-  ),
+  ).map(([name, counted]) => {
+    const time = counted.timing;
+    const timing = time
+      ? ` Whole turn p50 ${time.p50Ms} ms, p95 ${time.p95Ms} ms.`
+      : "";
+    return `  ${name}: evidence for ${counted.found} of ${counted.answers} answers; outside tools refused after ${counted.refused} of ${counted.actions} actions; analysis requested in ${counted.analysisRequested}.${timing}`;
+  }),
 ];
 
 /**
@@ -628,7 +576,7 @@ export interface Summary {
   explicitOverChat: SignTest | null;
   explicitUsage: ReturnType<typeof packUsageOf>;
   chatUsage: ReturnType<typeof packUsageOf>;
-  chatRewrite: ChatRewriteSummary | null;
+  chatLatency: Latency | null;
 }
 
 export const summarize = (results: readonly QuestionResult[]): Summary => {
@@ -657,7 +605,9 @@ export const summarize = (results: readonly QuestionResult[]): Summary => {
     explicitOverChat: equalBudgetOf(answerable),
     explicitUsage: packUsageOf(results, "explicit"),
     chatUsage: packUsageOf(results, "chat"),
-    chatRewrite: chatRewriteOf(results),
+    chatLatency: latencyFrom(
+      results.flatMap(({ chat }) => (chat?.ms === undefined ? [] : [chat.ms]))
+    ),
   };
 };
 
@@ -895,29 +845,11 @@ export const report = (
       `Chat's first recall across all questions: ${usageLine(summary.chatUsage)}`
     );
   }
-  if (summary.chatRewrite !== null) {
-    const {
-      questions,
-      sufficient,
-      thinNoBudget,
-      thinWithBudget,
-      firstPassLatency,
-      thinFirstPassLatency,
-    } = summary.chatRewrite;
-    const skippable = sufficient + thinNoBudget;
-    const pct = Math.round((skippable / questions) * 100);
+  if (summary.chatLatency !== null) {
+    const { recalls, p50Ms, p95Ms, maxMs } = summary.chatLatency;
     lines.push(
-      `Chat follow-up rewrite eligibility (${questions}): ${sufficient} sufficient first pass, ${thinNoBudget} thin with no budget left (${skippable}/${questions}, ${pct}% rewrite unused), ${thinWithBudget} thin with budget left.`
+      `Chat first-pass latency (${recalls}): p50 ${p50Ms} ms, p95 ${p95Ms} ms, max ${maxMs} ms.`
     );
-    if (firstPassLatency !== null) {
-      const thinPart =
-        thinFirstPassLatency === null
-          ? ""
-          : `; thin-with-budget (${thinFirstPassLatency.recalls}): p50 ${thinFirstPassLatency.p50Ms} ms, p95 ${thinFirstPassLatency.p95Ms} ms, max ${thinFirstPassLatency.maxMs} ms`;
-      lines.push(
-        `Chat first-pass latency (${firstPassLatency.recalls}): p50 ${firstPassLatency.p50Ms} ms, p95 ${firstPassLatency.p95Ms} ms, max ${firstPassLatency.maxMs} ms${thinPart}.`
-      );
-    }
   }
   if (changes !== null) {
     const judged = changes.every((change) => change.judged);

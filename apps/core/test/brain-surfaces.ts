@@ -3158,46 +3158,6 @@ export const coreProbes = {
       ),
     ];
   },
-  mergeRecalled: async (probing) => {
-    const { personId, markers, sharedWord } = probing;
-    const reach = probing.company
-      ? { personal: probing.personal, company: true }
-      : { personal: probing.personal };
-    await recallFixture(probing);
-    // The markers' pack joined by a pack of what the reader may read,
-    // within what the first left of the budget as the chat's second pass
-    // is, and their twins' pack joined by the same.
-    const merged = async (words: readonly string[]) => {
-      const asked = await coreBrain.recallAs(env, personId, {
-        question: words.join(" "),
-        budget: { tokens: recallBudgetMax },
-        ...reach,
-      });
-      const shared = await coreBrain.recallAs(env, personId, {
-        question: sharedWord,
-        budget: { tokens: recallBudgetMax - coreBrain.recalledTokens(asked) },
-        ...reach,
-      });
-      return coreBrain.mergeRecalled(asked, shared);
-    };
-    // Neither is held to the other, apart from what meaning found either:
-    // the second pack takes what the first left of the budget, and what
-    // the first took follows its question's meaning. Each is held to its
-    // markers, and to the same call before anything hidden was added.
-    return [
-      {
-        ...(await answer("the markers", async () => await merged(markers))),
-        byMeaning: true,
-      },
-      {
-        ...(await answer(
-          "their twins",
-          async () => await merged(markers.map((marker) => twinOf(marker)))
-        )),
-        byMeaning: true,
-      },
-    ];
-  },
   // The tokens of a pack: of the markers' pack and of their twins',
   // passage by passage with how each was found, and of its memories. Each
   // pack depends on its question's meaning, so what meaning found takes
@@ -4890,11 +4850,34 @@ export const coreProbes = {
       async () => await Promise.resolve(coreBrain.ownSkillTextOf("Steps."))
     ),
   ],
-  // A number, the longest question recall takes: the same for everyone.
-  recallQuestionMaxLength: async () => [
+  // Planning has only the caller's text and the host's decision. No store reads.
+  asQuestion: async () => [
     await answer(
-      "the longest question",
-      async () => await Promise.resolve(coreBrain.recallQuestionMaxLength)
+      "a search",
+      async () => await Promise.resolve(coreBrain.asQuestion("How long?"))
+    ),
+  ],
+  planRecall: async () => [
+    await answer(
+      "a follow-up",
+      async () =>
+        await coreBrain.planRecall(
+          {
+            question: "How long?",
+            history: [{ role: "user", content: "When is the exhibition?" }],
+          },
+          async () =>
+            await Promise.resolve({
+              action: "search",
+              query: "Exhibition duration",
+            })
+        )
+    ),
+  ],
+  recallHistoryLimit: async () => [
+    await answer(
+      "visible messages",
+      async () => await Promise.resolve(coreBrain.recallHistoryLimit)
     ),
   ],
   // A number, the longest group name the Brain takes: the same for everyone.
@@ -8826,14 +8809,10 @@ const corePersonMemories = {
       ]);
       return [
         ...initial,
-        await answer(
-          `${name}, rewrite`,
-          async () => await turn.followUp("When?", budget.tokens)
-        ),
-        await answer(
-          `${name}, resolved follow-up`,
-          async () => await turn.resolved("When?")
-        ),
+        await answer(`${name}, resolved follow-up`, async () => {
+          const next = await turn.prepareNext("When?");
+          return await next.read();
+        }),
       ];
     };
     return [

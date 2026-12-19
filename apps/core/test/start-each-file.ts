@@ -127,8 +127,8 @@ if (await installBuiltinsFirst()) {
 // Each attempt of a test in a context of its own, which ends with it: the
 // work a test cut off at its timeout stops at its next ask of shared state
 // (test-attempts.ts), never touching the next test's.
-aroundEach(async (runTest) => {
-  await inAttempt(runTest);
+aroundEach(async (runTest, { signal }) => {
+  await inAttempt(runTest, signal);
 });
 
 /** Vitest's own words for a test it timed out (@vitest/runner). */

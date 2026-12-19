@@ -1,5 +1,6 @@
 import { datesIn, daysIn, sameDay } from "./dates.ts";
 import type { Day } from "./dates.ts";
+import { identifiersOf, quoted } from "./references.ts";
 import { allOf, sequenceOf } from "./words.ts";
 
 // The exact way of recall: the parts of a question that must be found as
@@ -97,25 +98,6 @@ export type Exact = Written | Dated;
 /** Most exact parts of a question that count. */
 const maxExacts = 8;
 
-/** Fewest digits in a row that make a word an ID: a reference, not a year. */
-const referenceDigits = 5;
-
-/** Fewest digits that make a word with a letter an ID. */
-const idDigits = 2;
-
-/** A pair of double quotes of any kind, and what they hold. */
-const quoted = /["“”„«»](?<inner>[^"“”„«»]+)["“”„«»]/gu;
-
-/**
- * A word that may be an ID: letters and digits, with - / . or _ between
- * them, one at a time. Anything else around or between ends it.
- */
-const idWord = /[\p{L}\p{N}]+(?:[-/._][\p{L}\p{N}]+)*/gu;
-
-const digits = /\p{N}/gu;
-const letter = /\p{L}/u;
-const reference = new RegExp(`\\p{N}{${referenceDigits}}`, "u");
-
 /** An exact part, or none when it holds no word. */
 const exactOf = (
   asked: string,
@@ -132,17 +114,10 @@ const exactOf = (
         kind,
       };
 
-/** Whether a word, as the question wrote it, is an ID (rule 2). */
-const isId = (word: string): boolean =>
-  (letter.test(word) && (word.match(digits) ?? []).length >= idDigits) ||
-  reference.test(word);
-
 /** The IDs among `text`'s words, in order (rule 2). */
 const idsOf = (text: string): Written[] =>
-  (text.match(idWord) ?? []).flatMap((word) => {
-    const exact = isId(word)
-      ? exactOf(word, sequenceOf(word), "id")
-      : undefined;
+  identifiersOf(text).flatMap((word) => {
+    const exact = exactOf(word, sequenceOf(word), "id");
     return exact === undefined ? [] : [exact];
   });
 

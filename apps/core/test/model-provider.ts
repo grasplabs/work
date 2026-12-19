@@ -320,18 +320,24 @@ const arrangementOpening = "You group a company's teams into its departments";
 const isArrangement = (body: unknown): boolean =>
   (JSON.stringify(body) ?? "").includes(arrangementOpening);
 
-const nothingToLookUp: ProviderReply = {
-  text: JSON.stringify({ query: null }),
-  inputTokens: 10,
-  outputTokens: 5,
-};
+/** Script the gateway decision separately from the chat's response. */
+export const recallDecision = (
+  action: "search" | "subject" | "skip",
+  query: string | null = null
+): ProviderReply => ({
+  text: JSON.stringify({ action, query }),
+  inputTokens: 40,
+  outputTokens: 10,
+});
+
+const literalSearch = recallDecision("search");
 
 /** How the analysis's instructions begin: the provider sees no purpose. */
 const recallAnalysisOpening =
-  "You prepare a search of a company's knowledge for the latest message of a chat.";
+  "Decide whether the latest request needs stored knowledge.";
 
 /** Whether a request's body is a recall's analysis. */
-const isRecallAnalysis = (body: unknown): boolean =>
+export const isRecallAnalysis = (body: unknown): boolean =>
   (JSON.stringify(body) ?? "").includes(recallAnalysisOpening);
 
 /** How a chat title's instructions begin: the provider sees no purpose. */
@@ -355,7 +361,7 @@ export interface FakeProvider {
   /**
    * Its replies to the analysis alongside a chat's recall before its
    * question (src/turn-recall.ts), in the order a test queues them, apart
-   * from its script; once none is left, nothing to look up.
+   * from its script. Without a scripted decision, search as written.
    */
   analysisReplies: ProviderReply[];
   /** Every request of a recall's analysis that reached it, oldest first. */
@@ -506,7 +512,7 @@ export const answeringProvider = async (
       await answerWith(
         taken,
         answerAnalysis === undefined
-          ? (analysisReplies.shift() ?? nothingToLookUp)
+          ? (analysisReplies.shift() ?? literalSearch)
           : await answerAnalysis(analysis)
       );
       return;

@@ -127,7 +127,7 @@ const expectLabelled = (
       ...perfect,
       attempts: recallCases.length,
       correct: recallCases.length,
-      abstained: 1,
+      abstained: 5,
     },
   });
   expect(arm.facts).toStrictEqual({
@@ -237,6 +237,29 @@ describe("the Brain background model comparison", () => {
     return;
   }
 
+  it("rejects correct anchors when a model searches an acceptance or discards a mixed question", async () => {
+    const { losses } = await compareBackground({
+      ...comparison,
+      send: (request, labelled) => {
+        const text = labelled();
+        if (toCandidate(request)) {
+          if (text.includes("Atlas AT-482")) {
+            return answer(
+              JSON.stringify({ action: "search", query: "Atlas AT-482" })
+            );
+          }
+          if (text.includes("Rivermill")) {
+            return answer(
+              JSON.stringify({ action: "subject", query: "Rivermill" })
+            );
+          }
+        }
+        return answer(text);
+      },
+    });
+    expect(losses?.searches).toStrictEqual(["offer", "mixed-context"]);
+  });
+
   it("shows where the candidate loses supported facts, accepts others' words and misses queries", async () => {
     const { baseline, candidate, losses } = await compareBackground({
       ...comparison,
@@ -251,7 +274,7 @@ describe("the Brain background model comparison", () => {
         if (text.includes('"theirs"')) {
           return answer('{"theirs":true}');
         }
-        return answer('{"query":null}');
+        return answer('{"action":"skip","query":null}');
       },
     });
     expect(baseline.tasks.facts.supportedLost).toBe(0);
@@ -268,7 +291,7 @@ describe("the Brain background model comparison", () => {
         usdPerCorrect: null,
       },
       memories: { supportedLost: 0, unsupportedKept: 4, abstained: 0 },
-      searches: { supportedLost: 4, unsupportedKept: 0, abstained: 5 },
+      searches: { supportedLost: 8, unsupportedKept: 0, abstained: 13 },
     });
     const labels = first.facts.length;
     expect(candidate.facts).toMatchObject({
@@ -284,7 +307,16 @@ describe("the Brain background model comparison", () => {
         unsupportedKept: [],
       })),
       memories: ["forwarded", "wrong-person", "assent", "addition"],
-      searches: ["pronoun", "offer", "date", "quoted"],
+      searches: [
+        "pronoun",
+        "offer",
+        "date",
+        "quoted",
+        "mixed-context",
+        "first-private",
+        "ambiguous",
+        "untrusted-instruction",
+      ],
     });
   });
 

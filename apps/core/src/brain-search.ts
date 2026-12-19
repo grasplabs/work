@@ -23,10 +23,10 @@ import type { AgentScope } from "./agent-scope.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { recordAccess, recordPrefix } from "./brain-record-access.ts";
 import {
+  asQuestion,
   memoryKeyOf,
   memoryTypes,
   recallOwnedAs,
-  recallQuestionMaxLength,
 } from "./brain.ts";
 import type {
   PinnedMemory,
@@ -168,14 +168,6 @@ const oldNote = `Each item marked old was ${oldEvidenceNote}.`;
 
 /** The method the audit log records the recall as, a call of the agent's. */
 export const turnRecallMethod = "brain.recall";
-
-/**
- * `text` as the Brain takes a question: trimmed, cut to the most it takes
- * (`recallQuestionMaxLength`), and well-formed, as half a pair, cut there
- * or typed, is a string the Brain refuses.
- */
-export const asQuestion = (text: string): string =>
-  text.trim().slice(0, recallQuestionMaxLength).toWellFormed();
 
 /**
  * What the model reads of `pack`: the evidence and the memories, the

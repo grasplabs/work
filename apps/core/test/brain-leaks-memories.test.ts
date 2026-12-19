@@ -82,9 +82,10 @@ import type { Probing } from "./brain-surfaces.ts";
 import { brainWorkForgotten } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile } from "./instruction-saves.ts";
-import { answeringProvider } from "./model-provider.ts";
+import { answeringProvider, recallDecision } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { carrying } from "./platform-providers.ts";
+import { withRecallClock } from "./recall-clock.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { routed, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import {
@@ -1177,9 +1178,11 @@ describe(
       await remember(world, `team:${team}`, 1, { keep: "keep" });
       await version(world, textHolding(world.depot, "keep"), teamReaders);
       const before = ann.provider.requests.length;
-      await post(
-        messageFrom(ann.teams, { text: `What about depot ${world.depot}?` })
-      );
+      await withRecallClock(async () => {
+        await post(
+          messageFrom(ann.teams, { text: `What about depot ${world.depot}?` })
+        );
+      });
       const sent = JSON.stringify(
         ann.provider.requests.slice(before).map(({ body }) => body)
       );
@@ -1231,16 +1234,17 @@ describe(
           chats.provider.requests.length,
           chats.provider.analyses.length,
         ];
-        await direct.ask(each.depot);
+        await withRecallClock(async () => await direct.ask(each.depot));
         const greeting = chats.provider.requests.length;
-        await followUp.ask("Hello!");
+        chats.provider.analysisReplies.push(recallDecision("skip"));
+        await withRecallClock(async () => await followUp.ask("Hello!"));
         const question = chats.provider.requests.length;
-        chats.provider.analysisReplies.push({
-          text: JSON.stringify({ query: each.depot }),
-          inputTokens: 40,
-          outputTokens: 10,
-        });
-        await followUp.ask("And what is it at now?");
+        chats.provider.analysisReplies.push(
+          recallDecision("search", each.depot)
+        );
+        await withRecallClock(
+          async () => await followUp.ask("And what is it at now?")
+        );
         return {
           "the chat's model": sentIn(
             chats.provider.requests.slice(requests, greeting)
@@ -1327,7 +1331,7 @@ describe(
           unlikeTwin: [],
           status: statusSurfaces,
           hidden: [],
-          analysed: 1,
+          analysed: 3,
           truncated: false,
           both: {
             contested: [
@@ -1341,7 +1345,7 @@ describe(
           unlikeTwin: [],
           status: statusSurfaces,
           hidden: [],
-          analysed: 1,
+          analysed: 3,
           truncated: false,
           both: { contested: [], page: [], truncated: false },
         },

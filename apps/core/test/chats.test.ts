@@ -27,6 +27,7 @@ import { bindingsFor } from "../src/bindings.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { personOf } from "../src/connections.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
+import { chatTurnPurpose } from "../src/model-spend.ts";
 import { confirmPendingAction } from "../src/pending-actions.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import {
@@ -1169,11 +1170,13 @@ describe("chats", () => {
       await ann.chats.send(chat.id, { text: "Hi.", model });
       await settled(follower);
       const reply = follower.messages().at(-1);
-      // The gateway's own record of the request.
+      // The planner and the reply have separate usage records.
       const events = await allEvents();
       const counted = events.find(
-        ({ action, actor }) =>
+        ({ action, actor, detail }) =>
           action === "model.call" &&
+          detail.chat === chat.id &&
+          detail.purpose === chatTurnPurpose &&
           actor.type === "agent" &&
           actor.onBehalfOf === ann.userId
       );

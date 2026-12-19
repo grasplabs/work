@@ -14,14 +14,27 @@ import { AsyncLocalStorage } from "node:async_hooks";
 /** The running attempt's signal, aborted once that attempt ended. */
 const attempts = new AsyncLocalStorage<AbortSignal>();
 
-/** Runs `attempt` in a context of its own, ended once it settles. */
-export const inAttempt = async (attempt: () => Promise<void>) => {
+/** Vitest can time out before cleanup. A normal attempt ends after cleanup. */
+export const inAttempt = async (
+  attempt: () => Promise<void>,
+  cancelled: AbortSignal
+) => {
   const ended = new AbortController();
   try {
-    await attempts.run(ended.signal, attempt);
+    await attempts.run(AbortSignal.any([cancelled, ended.signal]), attempt);
   } finally {
     ended.abort(new Error("The test this work belongs to has ended"));
   }
+};
+
+/** For shared resources that must be released even if a test stalls. */
+export const attemptSignal = (): AbortSignal => {
+  const signal = attempts.getStore();
+  if (!signal) {
+    throw new Error("Expected a running test");
+  }
+  signal.throwIfAborted();
+  return signal;
 };
 
 /** Throws once the test whose work this is has ended: outside a test, never. */

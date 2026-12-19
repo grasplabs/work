@@ -483,7 +483,6 @@ describe(
 
       // What a member's recall answers through, each by meaning.
       const everyMember = [
-        "core mergeRecalled",
         "core recallAs",
         "core recallOwnedAs",
         "core recallPassagesAs",

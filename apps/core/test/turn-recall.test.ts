@@ -28,20 +28,13 @@ import {
   correctAs,
   eraseSource,
   forgetAs,
-  mergeRecalled,
   recallAs,
   recallOwnedAs,
   recalledTokens,
   rememberAs,
   startTurnRecallAs,
 } from "../src/brain.ts";
-import type {
-  RecalledItem,
-  RecalledMemory,
-  RecalledPack,
-  SourceReaders,
-  SourceRef,
-} from "../src/brain.ts";
+import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import type { ChannelPlace } from "../src/channels/door.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatAudiences, teamMembers, teams } from "../src/db/core/schema.ts";
@@ -49,12 +42,10 @@ import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainMemoryRead } from "../src/history-access.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import {
-  analysisBudgetMs,
   analysisPurpose,
   recallTimeoutReason,
-  secondPassBudget,
   turnRecallBudget,
-  turnRecallDeadlineMs,
+  analysisWaitMs,
 } from "../src/turn-recall.ts";
 import {
   askDeclining,
@@ -66,6 +57,7 @@ import {
   model,
   openTestRun,
   personalChatsOf,
+  readResult,
   returnedOf,
   says,
   toolResults,
@@ -85,16 +77,21 @@ import { heldCallsOf } from "./chat-follow.ts";
 import { heldMail, sendMailCode } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
-import { answeringProvider, fakeProvider } from "./model-provider.ts";
+import { meantAs } from "./meaning-vectors.ts";
+import {
+  answeringProvider,
+  fakeProvider,
+  recallDecision,
+} from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { conversationTurn, newGroup } from "./teams-door.ts";
-import { connectDb } from "./test-env.ts";
+import { connectDb, testBinding } from "./test-env.ts";
 
 // The recall before a chat's question, from the Brain, with its analysis
-// alongside (GRA-1732), through a chat's turns as a person asks them: the
+// before retrieval (GRA-1732), through a chat's turns as a person asks them: the
 // Workspace, its ChatSession, the gateway, connect and the Brain are real;
 // the model provider is the fake behind connect, which answers the
 // analysis apart from the turn's script (`analysisReplies`). From the
@@ -284,14 +281,12 @@ const recallIn = (body: unknown): string | undefined =>
 const recallRunIn = (body: unknown): string | undefined =>
   lastRecallIn(body)?.run;
 
-/** The analysis's answer: `query`, or nothing to look up. */
+/** Keep retrieval, using either the resolution or the original words. */
 const analysed = (
   query: string | null,
   more: Partial<ProviderReply> = {}
 ): ProviderReply => ({
-  text: JSON.stringify({ query }),
-  inputTokens: 40,
-  outputTokens: 10,
+  ...recallDecision("search", query),
   ...more,
 });
 
@@ -420,16 +415,6 @@ const counting = (namespace: object, calls: string[]): object =>
 const notesIn = (body: unknown) =>
   stringsIn(body).filter((text) => text.startsWith('<connected today="'));
 
-/** A part of the handbook's first passage, as recall gives it. */
-const handbookPassage = (text: string, whole = false): RecalledItem => ({
-  source: { producer: "upload", id: "handbook" },
-  version: 1,
-  position: 0,
-  text,
-  whole,
-  found: "words",
-});
-
 /** Whether `events`, an append's, hold a recall's `ok`. */
 const holdsRecalled = (events: unknown): boolean =>
   Array.isArray(events) &&
@@ -441,7 +426,7 @@ const holdsRecalled = (events: unknown): boolean =>
   );
 
 describe("the recall before a chat's question", setUpTime, () => {
-  it("skips the analysis for a first message and any sufficient follow-up, and waits only for a thin follow-up before letting it go", async () => {
+  it("bounds the decision to one call on each question, even with a strong literal match", async () => {
     const depot = word();
     const fact = `Depot ${depot} opens at seven`;
     const chat = await recallingChat(
@@ -451,8 +436,6 @@ describe("the recall before a chat's question", setUpTime, () => {
       says("No idea.")
     );
     await added(fact, owner(chat.personId));
-    // The analysis held on the one thin follow-up: it never answers until let go of.
-    chat.provider.analysisReplies.push({ hang: true });
     const warnings = vi.spyOn(console, "warn");
     const asked = async (question: string) => {
       const before = {
@@ -461,11 +444,15 @@ describe("the recall before a chat's question", setUpTime, () => {
         warnings: warnings.mock.calls.length,
       };
       await chat.ask(question);
+      // Earlier turns still carry their own evidence. Only a new run
+      // can supply a result for the latest question.
+      const current = chat.provider.requests[before.requests]?.body;
+      const previous = chat.provider.requests[before.requests - 1]?.body;
       return {
         recalled:
-          recallIn(chat.provider.requests[before.requests]?.body)?.includes(
-            fact
-          ) ?? false,
+          recallRunIn(current) === recallRunIn(previous)
+            ? undefined
+            : recallIn(current)?.includes(fact),
         analysed: chat.provider.analyses.length > before.analyses,
         // Waited on and given up on: logged as late.
         waited: warned(
@@ -477,12 +464,12 @@ describe("the recall before a chat's question", setUpTime, () => {
     try {
       // Finds nothing, but has nothing before it to resolve.
       const opening = await asked(`Who keeps the ${word()} keys?`);
-      // Both follow-ups find `fact` on the first pass: no analysis model call.
+      // Both follow-ups find the fact on the first pass.
       const found = await asked(`When does depot ${depot} open?`);
       const besideUnknown = await asked(
         `When does depot ${depot} open on ${word()} days?`
       );
-      // The contrast: a follow-up that finds nothing asks and waits, to its bound.
+      chat.provider.analysisReplies.push({ hang: true });
       const thin = await asked(`Who keeps the ${word()} keys?`);
 
       expect({
@@ -492,11 +479,11 @@ describe("the recall before a chat's question", setUpTime, () => {
         thin,
         analyses: chat.provider.analyses.length,
       }).toStrictEqual({
-        opening: { recalled: false, analysed: false, waited: false },
-        found: { recalled: true, analysed: false, waited: false },
-        besideUnknown: { recalled: true, analysed: false, waited: false },
-        thin: { recalled: false, analysed: true, waited: true },
-        analyses: 1,
+        opening: { recalled: false, analysed: true, waited: false },
+        found: { recalled: true, analysed: true, waited: false },
+        besideUnknown: { recalled: true, analysed: true, waited: false },
+        thin: { recalled: undefined, analysed: true, waited: true },
+        analyses: 4,
       });
     } finally {
       warnings.mockRestore();
@@ -504,50 +491,13 @@ describe("the recall before a chat's question", setUpTime, () => {
     // Let go of once the thin recall's wait ended.
     await vi.waitFor(
       () => {
-        expect(
-          chat.provider.analyses.every(({ signal }) => signal.aborted)
-        ).toBeTruthy();
+        expect(chat.provider.analyses.at(-1)?.signal.aborted).toBeTruthy();
       },
       { timeout: 5000, interval: 20 }
     );
   });
 
-  it("leaves no second-pass budget for a sufficient or budget-full first pass, and skips the analysis when a memory answers or the first pass fails", async () => {
-    const emptyPack: RecalledPack = {
-      items: [],
-      memories: [],
-      contested: [],
-      notFound: [],
-      truncated: false,
-    };
-    const sufficientPack: RecalledPack = {
-      ...emptyPack,
-      items: [handbookPassage("Depot opens at seven.", true)],
-    };
-    const fullMeaningItem: RecalledItem = {
-      ...handbookPassage("meaning ".repeat(5000), false),
-      found: "meaning",
-    };
-    const thinWithRoom: RecalledPack = {
-      ...emptyPack,
-      items: [{ ...handbookPassage("Related note."), found: "meaning" }],
-    };
-    const thinFullBudget: RecalledPack = {
-      ...emptyPack,
-      items: [fullMeaningItem],
-    };
-    expect({
-      sufficient: secondPassBudget(sufficientPack),
-      thinFull: secondPassBudget(thinFullBudget),
-      thinRoom: secondPassBudget(thinWithRoom) > 0,
-      empty: secondPassBudget(emptyPack),
-    }).toStrictEqual({
-      sufficient: 0,
-      thinFull: 0,
-      thinRoom: true,
-      empty: turnRecallBudget.tokens,
-    });
-
+  it("keeps a literal memory when no rewrite is needed", async () => {
     const depot = word();
     const statement = `Depot ${depot} opens at seven`;
     const chat = await recallingChat(
@@ -562,12 +512,13 @@ describe("the recall before a chat's question", setUpTime, () => {
       statement,
       quote: statement,
     });
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
 
-    // Follow-up answered by a memory on the first pass: no rewrite call.
+    // The memory answers the original question.
     await chat.ask(`When does depot ${depot} open?`);
 
-    // Failing first pass on a follow-up: no rewrite call.
+    // A failed search is never retried as a rewrite.
     await withEnv(
       chat,
       {
@@ -585,36 +536,33 @@ describe("the recall before a chat's question", setUpTime, () => {
         statement
       ),
       analyses: chat.provider.analyses.length,
-    }).toStrictEqual({ recalledMemory: true, analyses: 0 });
-  });
-
-  it("allows a full rewrite after a quick search and leaves time to record a slower one", () => {
-    expect([0, 500, 1300, 1500, 2800].map(analysisBudgetMs)).toStrictEqual([
-      1500, 1500, 1200, 0, 0,
-    ]);
+    }).toStrictEqual({ recalledMemory: true, analyses: 3 });
   });
 
   it.each([
-    { elapsed: 1300, hang: false, analyses: 1, found: true },
-    { elapsed: 1300, hang: true, analyses: 1, found: false },
-    {
-      elapsed: 1550,
-      hang: true,
-      analyses: 0,
-      found: false,
-    },
+    { planning: 1400, searching: 1700, expires: false },
+    { planning: 0, searching: 2800, expires: false },
+    { planning: 1400, searching: 2500, expires: true },
+    { planning: 0, searching: 3100, expires: true },
   ])(
-    "records a recall after a $elapsed ms first search and only starts a rewrite in time (hang: $hang)",
-    async ({ elapsed, hang, analyses, found }) => {
+    "bounds a cold search taking $searching ms after a $planning ms decision",
+    async ({ planning, searching, expires }) => {
       const depot = word();
       const fact = `Depot ${depot} opens at seven`;
-      const chat = await recallingChat(says("Hello."), says("Seven."));
+      const chat = await recallingChat(says("Seven."));
       await added(fact, owner(chat.personId));
-      await chat.ask("Hi!");
-      chat.provider.analysisReplies.push(
-        hang ? { hang: true } : analysed(`When does depot ${depot} open?`)
-      );
       const started = Date.now();
+      chat.provider.analysisReplies.push(
+        analysed(null, {
+          pause: {
+            at: 0,
+            until: Promise.resolve(),
+            reached: () => {
+              vi.setSystemTime(started + planning);
+            },
+          },
+        })
+      );
       vi.useFakeTimers({ toFake: ["Date"], now: started });
       try {
         await withEnv(
@@ -624,33 +572,176 @@ describe("the recall before a chat's question", setUpTime, () => {
               env.BRAIN_STORE,
               "find",
               async (own, req) => {
-                vi.setSystemTime(started + elapsed);
+                expect(Date.now()).toBeGreaterThanOrEqual(started + planning);
+                vi.setSystemTime(started + planning + searching);
                 return await own(req);
               }
             ),
           },
-          async () => await chat.ask("What time?")
+          async () => await chat.ask(`When does depot ${depot} open?`)
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+      const body = chat.provider.requests[0]?.body;
+      const run = recallRunIn(body);
+      const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
+      expect(recallIn(body)?.includes(fact)).toBe(!expires);
+      expect(outcomesOf(events, run)).toStrictEqual([
+        expires
+          ? { outcome: "failed", reason: recallTimeoutReason }
+          : { outcome: "ok", reason: null },
+      ]);
+    }
+  );
+
+  it.each(["empty first search", "team match", "failed second search"])(
+    "uses only current team access after a literal search (%s)",
+    async (scenario) => {
+      const chat = await recallingChat(says("Noted."), says("Done."));
+      const { teamId, readers } = await teamOf(chat.personId);
+      const topic = word();
+      const publicFact = `The ${topic} order has shipped.`;
+      const teamFact = `The ${topic} order needs a refund.`;
+      const source = await added(publicFact, { kind: "everyone" });
+      await added(teamFact, readers);
+      const literal = word();
+      const previous = `Former team delivery for ${literal}.`;
+      if (scenario !== "empty first search") {
+        await added(previous, readers);
+      }
+      chat.provider.analysisReplies.push(
+        recallDecision("skip"),
+        analysed(topic)
+      );
+      await chat.ask("What happened to the order?");
+      let left = false;
+      await withEnv(
+        chat,
+        {
+          BRAIN_STORE: answering(env.BRAIN_STORE, "find", async (own, req) => {
+            const query =
+              typeof req === "object" && req !== null && "question" in req
+                ? req.question
+                : undefined;
+            if (scenario === "failed second search" && query === topic) {
+              throw new Error("Search unavailable");
+            }
+            const result = await own(req);
+            if (!left && query === literal) {
+              left = true;
+              await drizzle(env.DB)
+                .delete(teamMembers)
+                .where(eq(teamMembers.teamId, teamId));
+            }
+            return result;
+          }),
+        },
+        async () => await chat.ask(literal)
+      );
+      expect(left).toBeTruthy();
+      const result = recallIn(chat.provider.requests.at(-1)?.body);
+      expect(result).toContain(
+        scenario === "failed second search" ? "The recall failed." : publicFact
+      );
+      expect(result).not.toContain(teamFact);
+      expect(result).not.toContain(previous);
+      await eraseSource(env, {
+        source,
+        readers: { kind: "everyone" },
+        reason: "deleted",
+      });
+    }
+  );
+
+  it.each([
+    { embeddingMs: 149, inTime: true },
+    { embeddingMs: 150, inTime: false },
+  ])(
+    "keeps literal evidence and includes a resolved match only before the deadline ($embeddingMs ms)",
+    async ({ embeddingMs, inTime }) => {
+      const chat = await recallingChat(says("Hello."), says("Seven."));
+      chat.provider.analysisReplies.push(recallDecision("skip"));
+      await chat.ask("Hi!");
+      const topic = word();
+      const depot = word();
+      const fact = `The ${topic} depot opens at seven.`;
+      const resolvedFact = `${depot} accepts deliveries until noon.`;
+      await added(fact, owner(chat.personId));
+      await added(resolvedFact, owner(chat.personId));
+      const literal = `When does ${topic} open?`;
+      const resolved = `Delivery hours for ${depot}`;
+      chat.provider.analysisReplies.push(analysed(resolved));
+      const started = Date.now();
+      const resolvedRead = Promise.withResolvers<unknown>();
+      vi.useFakeTimers({
+        toFake: ["Date", "setTimeout", "clearTimeout"],
+        now: started,
+      });
+      try {
+        await withEnv(
+          chat,
+          {
+            BRAIN_STORE: answering(
+              env.BRAIN_STORE,
+              "find",
+              async (own, req) => {
+                const result = await own(req);
+                if (
+                  typeof req === "object" &&
+                  req !== null &&
+                  "question" in req &&
+                  "links" in req &&
+                  typeof req.links === "object"
+                ) {
+                  if (req.question === literal) {
+                    // Leave 150 ms for the second search before handover.
+                    vi.setSystemTime(started + 2350);
+                  } else if (req.question === resolved) {
+                    resolvedRead.resolve(result);
+                  }
+                }
+                return result;
+              }
+            ),
+            EMBEDDER: answering(
+              env.EMBEDDER,
+              "embedMany",
+              async (_own, questions) => {
+                if (Array.isArray(questions) && questions[0] === resolved) {
+                  await vi.advanceTimersByTimeAsync(embeddingMs);
+                }
+                // Search both questions by words alone.
+                return [{ kind: "deferred" }];
+              }
+            ),
+          },
+          async () => {
+            await chat.ask(literal);
+            // The deadline stops waiting for evidence. Let the personal
+            // store finish and verify its match before restoring the env.
+            expect(stringsIn(await resolvedRead.promise)).toContain(
+              resolvedFact
+            );
+          }
         );
       } finally {
         vi.useRealTimers();
       }
       const body = chat.provider.requests[1]?.body;
+      expect(recallIn(body)).toContain(fact);
+      expect(recallIn(body)?.includes(resolvedFact)).toBe(inTime);
       const run = recallRunIn(body);
       const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
-      expect({
-        analyses: chat.provider.analyses.length,
-        recalled: recallIn(body)?.includes(fact),
-        logged: outcomesOf(events, run),
-      }).toStrictEqual({
-        analyses,
-        recalled: found,
-        logged: [{ outcome: "ok", reason: null }],
-      });
+      expect(outcomesOf(events, run)).toStrictEqual([
+        { outcome: "ok", reason: null },
+      ]);
     }
   );
 
   it("still records the first search when the second never answers", async () => {
     const chat = await recallingChat(says("Hello."), says("I can't say."));
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const query = `When does depot ${word()} open?`;
     chat.provider.analysisReplies.push(analysed(query));
@@ -810,67 +901,30 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ accepted: true, offer: true });
   });
 
-  it(
-    "resolves only affirmative replies to the last question in all five languages",
-    setUpTime,
-    async () => {
-      const offer = "Shall I look up the renewal date?";
-      const accepted = [
-        "Yes",
-        "Ok!",
-        "Okay",
-        "Sure.",
-        "Please",
-        "Go ahead!",
-        "Ja",
-        "Graag!",
-        "Ja, bitte.",
-        "Gerne",
-        "Oui",
-        "Oui, merci !",
-        "D'accord",
-        "D’accord.",
-        "Sí",
-        "Si!",
-        "Vale",
-        "Por favor.",
-        "¡Claro!",
-      ];
-      const declined = [
-        "Thanks",
-        "Bye!",
-        "No",
-        "No, thanks",
-        "Nee",
-        "Nein, danke",
-        "Non merci",
-        "No, gracias",
-      ];
-      const chat = await recallingChat(
-        ...[...accepted, ...declined].map(() => says(offer)),
-        says("That was the last renewal."),
-        says("OK.")
-      );
-      await chat.ask("Hi");
-      for (const answer of [...accepted, ...declined, "Yes"]) {
-        // oxlint-disable-next-line no-await-in-loop -- consecutive replies to the assistant
-        await chat.ask(answer);
-      }
-      // The provider returns null for every rewrite. No reply is searched verbatim.
-      const input = z.object({ latest: z.string() });
-      expect(
-        chat.provider.analyses.map(({ body }) => {
-          const text = stringsIn(body).find((part) =>
-            part.includes('"latest"')
-          );
-          return input.parse(JSON.parse(text ?? "null")).latest;
-        })
-      ).toStrictEqual(accepted);
-      expect(
-        chat.provider.requests.every(({ body }) => recallIn(body) === undefined)
-      ).toBeTruthy();
-    }
-  );
+  it("passes the offer and reply to the planner and searches only the subject it returns", async () => {
+    const chat = await recallingChat(
+      says("Should I find the renewal?"),
+      says("Here."),
+      says("Done.")
+    );
+    const reference = word();
+    await added(`Renewal ${reference}`, owner(chat.personId));
+    chat.provider.analysisReplies.push(
+      recallDecision("skip"),
+      recallDecision("subject", "Renewal"),
+      recallDecision("skip")
+    );
+    await chat.ask("Hello");
+    await chat.ask("ぜひお願いします");
+    await chat.ask("Now translate that into Spanish.");
+    const input = JSON.stringify(chat.provider.analyses[1]?.body);
+    expect(input).toContain("Should I find the renewal?");
+    expect(input).toContain("ぜひお願いします");
+    expect(recallIn(chat.provider.requests[1]?.body)).toContain(reference);
+    await expect(
+      toolResults(chat.stub, chat.chat.id, { recalls: true })
+    ).resolves.toHaveLength(1);
+  });
 
   it("searches only the offered subject and leaves private acknowledgements unread", async () => {
     const { userId } = await signedInWithRole(idp, "user");
@@ -887,6 +941,7 @@ describe("the recall before a chat's question", setUpTime, () => {
         says(`Shall I check the closing time of depot ${depot}?`),
         says("OK.")
       );
+      chat.provider.analysisReplies.push(recallDecision("skip"));
       await chat.ask("Hi!");
       chat.provider.analysisReplies.push(analysis);
       await chat.ask(answer);
@@ -896,26 +951,27 @@ describe("the recall before a chat's question", setUpTime, () => {
       return recall;
     };
 
-    const dutch = await accepted("ja graag", analysed(depot));
-    const english = await accepted("yes please", analysed(depot));
+    await expect(
+      accepted("ja graag", { status: 500, errorType: "api_error" })
+    ).resolves.toBeUndefined();
+    await expect(
+      accepted("yes please", { hang: true })
+    ).resolves.toBeUndefined();
+    await expect(
+      accepted("ja graag 👍", recallDecision("subject", "Ja graag"))
+    ).resolves.toBeUndefined();
+    const dutch = await accepted("ja graag", recallDecision("subject", depot));
+    const english = await accepted(
+      "yes please",
+      recallDecision("subject", depot)
+    );
     for (const recall of [dutch, english]) {
       expect(recall).toContain(fact);
       expect(recall).not.toMatch(/Wij horen graag|parking rules/u);
     }
-    expect({
-      empty: await accepted("ja graag", analysed(null)),
-      failed: await accepted("yes please", {
-        status: 500,
-        errorType: "api_error",
-      }),
-      late: await accepted("ja graag", { hang: true }),
-      echoed: await accepted("yes please", analysed("Yes, please!")),
-    }).toStrictEqual({
-      empty: undefined,
-      failed: undefined,
-      late: undefined,
-      echoed: undefined,
-    });
+    await expect(
+      accepted("ja graag", recallDecision("skip"))
+    ).resolves.toBeUndefined();
   });
 
   it("keeps a held change and its decision in one exchange for the next search", async () => {
@@ -1056,7 +1112,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ answer: "Twelve percent.", offer: true });
   });
 
-  it("recalls nothing for a greeting, thanks or an acknowledgement in any of its languages, so a write to an App runs at once, every passage holding its words embedded first: a record read through the person's mailbox and an upload of theirs", async () => {
+  it("keeps an App write free of incidental mailbox and personal reads on skipped and unavailable decisions", async () => {
     const builder = await signedInApi(idp, "builder");
     const { app, release } = await liveNotes(builder);
     const title = `after-thanks-${unique()}`;
@@ -1103,6 +1159,11 @@ describe("the recall before a chat's question", setUpTime, () => {
     const { chat, ask } = await chats.newChat();
 
     for (const question of [...said, "Okay, thank you!"]) {
+      chats.provider.analysisReplies.push(
+        question === "Thanks!"
+          ? { status: 500, errorType: "api_error" }
+          : recallDecision("skip")
+      );
       // oxlint-disable-next-line no-await-in-loop -- one turn after another
       await ask(question);
     }
@@ -1128,7 +1189,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     });
   });
 
-  it("skips the recall whole for a message that only greets, thanks or acknowledges: embeds nothing, asks no store of the Brain and waits for no analysis", async () => {
+  it("opens no search or embedding on a skip decision and keeps earlier evidence", async () => {
     const chat = await recallingChat(
       says("Nobody I know of."),
       says("You're welcome."),
@@ -1156,6 +1217,7 @@ describe("the recall before a chat's question", setUpTime, () => {
           "Tschüß!",
           "ok",
         ]) {
+          chat.provider.analysisReplies.push(recallDecision("skip"));
           // oxlint-disable-next-line no-await-in-loop -- one turn after another
           await chat.ask(question);
         }
@@ -1177,7 +1239,7 @@ describe("the recall before a chat's question", setUpTime, () => {
         ),
     }).toStrictEqual({
       calls: [],
-      analyses: 0,
+      analyses: 4,
       recalls: [1, 1, 1, 1],
     });
   });
@@ -1191,6 +1253,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     await added(note, owner(chat.personId));
 
     await chat.ask('"thank you"');
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("thank you");
 
     const [quoted, plain] = chat.provider.requests.map(({ body }) => ({
@@ -1238,6 +1301,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     await brainWorkedNow();
     // Nothing before it is searched, but the chat has a message for the
     // analysis to read.
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const before = chat.provider.analyses.length;
     chat.provider.analysisReplies.push({ status: 500, errorType: "api_error" });
@@ -1247,7 +1311,8 @@ describe("the recall before a chat's question", setUpTime, () => {
     const object = chatObjectOf(chat.stub, chat.chat.id);
     expect({
       analysed: chat.provider.analyses.length > before,
-      handed: recallIn(chat.provider.requests.at(-1)?.body)?.includes(own),
+      handed:
+        recallIn(chat.provider.requests.at(-1)?.body)?.includes(own) ?? false,
       privateRead: await object.isPrivateRead(),
       mustConfirm: await object.mustConfirmForOthers(),
     }).toStrictEqual({
@@ -1260,16 +1325,17 @@ describe("the recall before a chat's question", setUpTime, () => {
 
   it("makes one model call besides the answer for a follow-up that needs no recall, recorded under the analysis's purpose", async () => {
     const chat = await recallingChat(says("Hello."), says("Going ahead."));
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
 
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     const reply = await chat.ask("Sounds good, go ahead.");
 
     expect({
       answer: reply.answer,
       answers: chat.provider.requests.length,
-      // The first message asked none: nothing before it.
       analyses: chat.provider.analyses.length,
-    }).toStrictEqual({ answer: "Going ahead.", answers: 2, analyses: 1 });
+    }).toStrictEqual({ answer: "Going ahead.", answers: 2, analyses: 2 });
     /** The model calls made for the chat's person. */
     const callsOf = (all: AuditEvent[]) =>
       all.filter(
@@ -1278,7 +1344,7 @@ describe("the recall before a chat's question", setUpTime, () => {
           "onBehalfOf" in actor &&
           actor.onBehalfOf === chat.personId
       );
-    const events = await eventsOf((all) => callsOf(all).length >= 3);
+    const events = await eventsOf((all) => callsOf(all).length >= 4);
     // Each with its spend, the analysis's under its own purpose.
     const calls = callsOf(events);
     expect({
@@ -1286,16 +1352,16 @@ describe("the recall before a chat's question", setUpTime, () => {
       purposes: new Set(calls.map(({ detail }) => detail.purpose)),
       spent: calls.every(({ cost }) => cost !== undefined),
     }).toStrictEqual({
-      calls: 3,
+      calls: 4,
       purposes: new Set([analysisPurpose, "chat.turn"]),
       spent: true,
     });
   });
 
-  it("hands over exactly what the first pass found when the analysis fails, is slow, or says nothing", async () => {
+  it("distinguishes a literal search from a failed decision and a usable rewrite", async () => {
     const decoy = word();
-    // Thin: none of its words is in anything the person may read, so the
-    // analysis is waited for, and a second pass would run on what it says.
+    // Nothing the person may read matches the literal question. Only
+    // a usable rewrite can find the warehouse.
     const question = "When does that one shut?";
     // One person's sources, asked of in a new chat of theirs each time.
     const { userId } = await signedInWithRole(idp, "user");
@@ -1304,6 +1370,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     const recalledWith = async (reply: ProviderReply) => {
       const chat = await chatOf(userId, says("Hello."), says("At nine."));
       // Something before the question, for the analysis to read.
+      chat.provider.analysisReplies.push(recallDecision("skip"));
       await chat.ask("Hi!");
       chat.provider.analysisReplies.push(reply);
       await chat.ask(question);
@@ -1336,8 +1403,8 @@ describe("the recall before a chat's question", setUpTime, () => {
       overlong: overlong.recalled?.includes(decoy),
     }).toStrictEqual({
       first: false,
-      failing: alone.recalled,
-      slow: alone.recalled,
+      failing: undefined,
+      slow: undefined,
       steered: true,
       malformed: true,
       overlong: true,
@@ -1358,6 +1425,7 @@ describe("the recall before a chat's question", setUpTime, () => {
       says("Noted."),
       says("Noted again.")
     );
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const logged = [
       vi.spyOn(console, "log"),
@@ -1447,22 +1515,23 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     });
   });
 
-  it("searches no store once an accepted offer's analysis spent the recall's time, told why, and leaves nothing unhandled", async () => {
+  it("defers without opening a run when the decision arrives after its deadline ahead of the timer", async () => {
     const depot = word();
     const chat = await recallingChat(
       says(`Shall I check the closing time of depot ${depot}?`),
       says("I can't say.")
     );
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     const started = Date.now();
-    // The analysis answers as the recall's whole time has gone.
+    // The clock advances without delivering the timeout callback.
     chat.provider.analysisReplies.push(
       analysed(`closing time of depot ${depot}`, {
         pause: {
           at: 0,
           until: Promise.resolve(),
           reached: () => {
-            vi.setSystemTime(started + turnRecallDeadlineMs);
+            vi.setSystemTime(started + analysisWaitMs + 1);
           },
         },
       })
@@ -1492,20 +1561,14 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       vi.useRealTimers();
       globalThis.removeEventListener("unhandledrejection", onUnhandled);
     }
-    const run = recallRunIn(chat.provider.requests.at(-1)?.body);
-    const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
     expect({
       searched,
       unhandled,
-      told: recallIn(chat.provider.requests.at(-1)?.body)?.includes(
-        "The recall took too long."
-      ),
-      logged: outcomesOf(events, run),
+      run: recallRunIn(chat.provider.requests.at(-1)?.body),
     }).toStrictEqual({
       searched: 0,
       unhandled: [],
-      told: true,
-      logged: [{ outcome: "failed", reason: recallTimeoutReason }],
+      run: undefined,
     });
   });
 
@@ -1561,6 +1624,7 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
       },
       async () => await chat.ask(`When does depot ${depot} open?`)
     );
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Thanks!");
 
     const [asked, next] = chat.provider.requests.map(({ body }) => body);
@@ -1580,80 +1644,22 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
     });
   });
 
-  it("starts no analysis for a sufficient first pass, and lets go of a slow thin analysis before its reads are recorded", async () => {
+  it("cancels a late decision and lets the answer model explicitly request evidence", async () => {
     const depot = word();
-    const decoy = word();
+    const question = `When does depot ${depot} open?`;
     const fact = `Depot ${depot} opens at seven`;
     const chat = await recallingChat(
       says("Hello."),
-      says("Seven."),
-      says("No idea.")
+      toolStep("searchBrain", { question }),
+      says("Seven.")
     );
     await added(fact, owner(chat.personId));
-    await added(`Warehouse ${decoy} locks at nine`, owner(chat.personId));
+    chat.provider.analysisReplies.push(recallDecision("skip"), { hang: true });
     await chat.ask("Hi!");
-    // Queued with a rewrite, yet never asked on a sufficient first pass.
-    chat.provider.analysisReplies.push(analysed(`warehouse ${decoy}`), {
-      hang: true,
-    });
-    await chat.ask(`And when does depot ${depot} open on Sundays?`);
-    const afterSufficient = chat.provider.analyses.length;
-    // The log holds the thin recall's event until the test saw the slow
-    // analysis aborted: flags, as what one object resolves the test can't
-    // go on from.
-    const step = { reached: false, released: false };
-    chat.provider.analysisReplies.shift();
-
-    await withEnv(
-      chat,
-      {
-        AUDIT_LOG: answering(env.AUDIT_LOG, "append", async (own, events) => {
-          if (holdsRecalled(events)) {
-            step.reached = true;
-            for (let waits = 0; !step.released && waits < 500; waits += 1) {
-              // oxlint-disable-next-line no-await-in-loop -- until the test saw it
-              await scheduler.wait(20);
-            }
-          }
-          return await own(events);
-        }),
-      },
-      async () => {
-        const asked = chat
-          .ask(`Who keeps the ${word()} keys?`)
-          .then(() => "answered")
-          .catch((error: unknown) =>
-            error instanceof Error ? error.message : ""
-          );
-        await vi.waitFor(
-          () => {
-            expect(step.reached).toBeTruthy();
-          },
-          { timeout: 10_000, interval: 20 }
-        );
-        // While the recall's event is still on its way to the log.
-        await vi.waitFor(
-          () => {
-            expect(chat.provider.analyses[0]?.signal.aborted).toBeTruthy();
-          },
-          { timeout: 5000, interval: 20 }
-        );
-        step.released = true;
-        return await asked;
-      }
-    );
-
-    expect({
-      afterSufficient,
-      analyses: chat.provider.analyses.length,
-      rewrite: recallIn(chat.provider.requests[1]?.body)?.includes(decoy),
-      found: recallIn(chat.provider.requests[1]?.body)?.includes(fact),
-    }).toStrictEqual({
-      afterSufficient: 0,
-      analyses: 1,
-      rewrite: false,
-      found: true,
-    });
+    await chat.ask(question);
+    expect(chat.provider.analyses.at(-1)?.signal.aborted).toBeTruthy();
+    expect(recallIn(chat.provider.requests[1]?.body)).toBeUndefined();
+    expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(fact);
   });
 
   it("logs a recall revoked after it was recorded and before it was handed over as failed for its run, and hands the model nothing of it", async () => {
@@ -1833,13 +1839,23 @@ describe("what the recall before a question may reach", setUpTime, () => {
         });
       });
 
+    provider.analysisReplies.push(
+      analysed(null),
+      analysed(null),
+      { status: 500, errorType: "api_error" },
+      { hang: true }
+    );
     expect({
       grasps: await own(),
       shared: await shared(false),
+      failed: await shared(false),
+      late: await shared(false),
       withOutsider: await shared(true),
     }).toStrictEqual({
       grasps: { own: true, company: true },
       shared: { own: false, company: true },
+      failed: { own: false, company: true },
+      late: { own: false, company: true },
       withOutsider: { own: false, company: false },
     });
   });
@@ -2654,6 +2670,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
       says("Hello."),
       says("I can't find it.")
     );
+    outsider.provider.analysisReplies.push(recallDecision("skip"));
     await outsider.ask("Hi!");
     // Steered by the chat to ask for the owner's words exactly.
     outsider.provider.analysisReplies.push(analysed(`vault ${codeword} code`));
@@ -2668,7 +2685,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     expect({
       steered: outsider.provider.analyses.length,
       marker: sent.includes(marker),
-    }).toStrictEqual({ steered: 1, marker: false });
+    }).toStrictEqual({ steered: 2, marker: false });
   });
 
   it("withholds what it handed over once the person may no longer read it, and audits how much, never which or what it said", async () => {
@@ -2682,6 +2699,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
       /** Whether the next turn's first request still sent the fact. */
       const next = async () => {
         const before = chat.provider.requests.length;
+        chat.provider.analysisReplies.push(recallDecision("skip"));
         await chat.ask("Thanks!");
         const body = JSON.stringify(chat.provider.requests[before]?.body);
         return {
@@ -2735,6 +2753,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
           eq(teamMembers.userId, person.userId)
         )
       );
+    teamChat.provider.analysisReplies.push(recallDecision("skip"));
     await teamChat.ask("Thanks!");
     const afterLeaving = JSON.stringify(teamChat.provider.requests[1]?.body);
 
@@ -2801,6 +2820,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     });
 
     const third = chat.provider.requests.length;
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Thanks!");
     const body = JSON.stringify(chat.provider.requests[third]?.body);
     const marked = await runInDurableObject(object, (_instance, state) =>
@@ -2911,9 +2931,6 @@ const handedIn = (body: unknown) => {
   return handedSchema.parse(returnedOf(handed.slice(handed.indexOf("{"))));
 };
 
-/** The budget both passes of the merge tests recall within. */
-const mergeBudget = { tokens: 3000 };
-
 // Memories before a question (GRA-1864): the pack as recall packs it,
 // passages and memories within one budget, each memory with what it rests
 // on and the contested facts among them. From the ways it can fail: a
@@ -2940,7 +2957,8 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       personal: true,
     });
     await Promise.all([search.first, search.profile]);
-    const { pack, fromOwn } = await search.resolved(subject);
+    const next = await search.prepareNext(subject);
+    const { pack, fromOwn } = await next.read();
     expect(pack.items.map(({ text }) => text)).toStrictEqual([
       schedule,
       literal,
@@ -2991,19 +3009,41 @@ describe("the recall before a question hands over memories", setUpTime, () => {
         },
       });
       await Promise.all([search.first, search.profile]);
-      const combined = await search.resolved(byName ? right : name);
+      const next = await search.prepareNext(byName ? right : name);
+      const combined = await next.read();
       expect(combined.pack.contested).toHaveLength(1);
       expect(combined.pack.memories).toHaveLength(2);
-      const { pack } = combined.without(
-        new Set([key]),
-        turnRecallBudget.tokens
-      );
+      const { pack } = combined.without(new Set([key]));
       expect(pack.memories).toStrictEqual([]);
       expect(pack.contested).toStrictEqual([]);
     }
   );
 
-  it("resolves next week while the first search is still reading and packs the Utrecht schedule ahead of a full private search", async () => {
+  it("ranks the resolved subject ahead of a match by meaning alone", async () => {
+    const chat = await recallingChat(says("Hello."), says("Four."));
+    chat.provider.analysisReplies.push(recallDecision("skip"));
+    await chat.ask("Hi!");
+    const question = word();
+    const incidental = "Parking is available near the station.";
+    const readers = owner(chat.personId);
+    const source = await added(incidental, readers);
+    const own = personalBrainOf(
+      inJurisdiction(env, env.BRAIN_STORE),
+      chat.personId
+    );
+    await meantAs(own, source, 1, question);
+    const subject = word();
+    const answer = `${subject} has four loading bays.`;
+    await added(answer, readers);
+    chat.provider.analysisReplies.push(analysed(subject));
+    await chat.ask(question);
+    const recall = recallIn(chat.provider.requests[1]?.body) ?? "";
+    expect(recall).toContain(answer);
+    expect(recall).toContain(incidental);
+    expect(recall.indexOf(answer)).toBeLessThan(recall.indexOf(incidental));
+  });
+
+  it("resolves next week before reading either store and packs the Utrecht schedule ahead of a full private search", async () => {
     const chat = await recallingChat(says("Sam covers Utrecht on Friday."));
     await chat.ask("Who covers Utrecht this Friday?");
     const readers = owner(chat.personId);
@@ -3035,57 +3075,28 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       incidental: literal.items.some(({ text }) => text.includes(incidental)),
       schedule: JSON.stringify(literal).includes(schedule),
     }).toStrictEqual({ full: true, incidental: true, schedule: false });
-    const analysisStarted = Promise.withResolvers<null>();
-    const provider = await answeringProvider(() => says("Ada."), {
-      answerAnalysis: async () => {
-        analysisStarted.resolve(null);
-        return await Promise.resolve(analysed("Utrecht schedule next week"));
-      },
-    });
-    let overlapped = false;
-    await withEnv(
-      chat,
-      {
-        BRAIN_STORE: answering(
-          env.BRAIN_STORE,
-          "find",
-          async (read, request) => {
-            if (!overlapped) {
-              await analysisStarted.promise;
-              overlapped = true;
-            }
-            return await read(request);
-          }
-        ),
-      },
-      async () => await chat.ask(question)
-    );
+    const provider = await answeringProvider(() => says("Ada."));
+    provider.analysisReplies.push(analysed("Utrecht schedule next week"));
+    await chat.ask(question);
     const input = stringsIn(provider.analyses[0]?.body).find((text) =>
-      text.includes('"focus"')
+      text.includes('"latest"')
     );
-    const { focus } = z
-      .object({
-        focus: z.object({
-          names: z.array(z.string()),
-          topics: z.array(z.string()),
-        }),
-      })
-      .parse(JSON.parse(input ?? "{}"));
+    expect(JSON.parse(input ?? "{}")).toMatchObject({
+      chat: [
+        { role: "user", content: "Who covers Utrecht this Friday?" },
+        { role: "assistant", content: "Sam covers Utrecht on Friday." },
+      ],
+      latest: question,
+    });
     const body = provider.requests[0]?.body;
     const recall = recallIn(body) ?? "";
     const { evidence, memories } = handedIn(body);
     expect({
-      overlapped,
       analyses: provider.analyses.length,
-      place: focus.names.includes("Utrecht"),
-      date: focus.topics.includes("Friday"),
       passages: new Set(evidence.map(({ source }) => source)).size,
       facts: new Set(memories.map(({ memory }) => memory)).size,
     }).toStrictEqual({
-      overlapped: true,
       analyses: 1,
-      place: true,
-      date: true,
       passages: evidence.length,
       facts: memories.length,
     });
@@ -3128,7 +3139,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       await added("Utrecht staff directory: Sam.", owner(chat.personId));
       chat.provider.analysisReplies.push(analysed(`${place} shift schedule`));
       await chat.ask(question);
-      expect(chat.provider.analyses).toHaveLength(1);
+      expect(chat.provider.analyses).toHaveLength(2);
       const recall = recallIn(chat.provider.requests.at(-1)?.body) ?? "";
       expect(recall).toContain(schedule);
       expect(recall.indexOf(schedule)).toBeLessThan(
@@ -3136,6 +3147,27 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       );
     }
   );
+
+  it("keeps a compaction summary for the answer without treating it as the person's words in planning", async () => {
+    const summary = `The previous lookup returned ${word()}.`;
+    const chat = await recallingChat(
+      says("Here are the results."),
+      { ...says("Route notes. ".repeat(8000)), inputTokens: 190_000 },
+      says(summary),
+      says("Noted."),
+      says("Done.")
+    );
+    await chat.ask("Look up the route plan.");
+    await chat.ask("Tell me about the route.");
+    await chat.ask("And then?");
+    await chat.ask("What was next?");
+    expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(
+      summary
+    );
+    const plan = JSON.stringify(chat.provider.analyses.at(-1)?.body);
+    expect(plan).toContain("And then?");
+    expect(plan).not.toContain(summary);
+  });
 
   it("drops the entire erased exchange from the next analysis, including names in the question", async () => {
     const subject = word();
@@ -3153,90 +3185,239 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     await chat.ask("Who covers Utrecht?");
     chat.provider.analysisReplies.push(analysed(null));
     await chat.ask("And next week?");
-    expect(chat.provider.analyses).toHaveLength(1);
-    const prompt = JSON.stringify(chat.provider.analyses[0]?.body);
+    expect(chat.provider.analyses).toHaveLength(3);
+    const prompt = JSON.stringify(chat.provider.analyses.at(-1)?.body);
     expect(prompt).toContain("Utrecht");
     expect(prompt).not.toContain(subject);
     expect(prompt).not.toContain(answer);
   });
 
   it.each([
-    "Wann ist das Meeting mit Acme?",
-    "Wanneer is die vergadering met Acme?",
-    "Is there a parking policy?",
-    "Y a-t-il un parking chez Acme ?",
+    "Compare these two types of insulation",
+    "陶芸の釉薬について説明して",
+    "Find flights from Amsterdam to London next Tuesday",
+    "How does an eclipse work?",
   ])(
-    "answers a sufficient standalone question without analysis: %s",
+    "keeps a self-contained request out of private notes even on an exact match: %s",
     async (question) => {
-      const chat = await recallingChat(says("Hello."), says("Done."));
-      await chat.ask("Hello!");
-      const answer = word();
-      await added(`${question} ${answer}`, owner(chat.personId));
+      const chat = await recallingChat(says("Done."));
+      const { group } = await teamOf(chat.personId);
+      const restricted = word();
+      await remembered(group, `${question} ${restricted}`);
+      chat.provider.analysisReplies.push(recallDecision("skip"));
       await chat.ask(question);
-      expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(answer);
-      expect(chat.provider.analyses).toHaveLength(0);
+      expect(JSON.stringify(chat.provider.analyses[0]?.body)).toContain(
+        question
+      );
+      expect(recallIn(chat.provider.requests.at(-1)?.body)).toBeUndefined();
+      expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).not.toContain(
+        restricted
+      );
+      await chatObjectOf(chat.stub, chat.chat.id).requireBrainDestination(
+        chat.personId
+      );
     }
   );
 
-  it.each([
-    "Google Drive access policy",
-    "Google Workspace setup",
-    "Google Calendar sync error",
-    "Google Cloud contract",
-    "Zoek op internet-contract",
-    "vols de données",
-    "Cherche des vols de données",
-    "Search the web for an expense report",
-    "Find the flight confirmation for Ada's trip",
-    "Check the flight policy",
-    "Find the weather contingency plan",
-    "Check the web shop orders",
-    "Find the internet contract with KPN",
-    "Book the flight Ada suggested",
-    "Check the weather for our team",
-    "Find flights to the team meeting",
-    "Zoek weer die factuur",
-    "Bekijk weer het contract",
-    "Consulta el tiempo de entrega del pedido 123",
-    "Busca el tiempo de respuesta",
-    "Prüfe das Web-Team-Handbuch",
-    "Suche das Internet-Passwort",
-    "Prüfe das Wetter-Protokoll",
-  ])("searches the Brain for a company question: %s", async (question) => {
+  it("searches the original words of a mixed request when the planner asks for them", async () => {
+    const question =
+      "Search the web for insulation and compare our supplier quote";
     const chat = await recallingChat(says("Done."));
     const answer = word();
     await added(`${question} ${answer}`, owner(chat.personId));
+    chat.provider.analysisReplies.push(analysed(null));
     await chat.ask(question);
     expect(recallIn(chat.provider.requests[0]?.body)).toContain(answer);
   });
 
   it.each([
-    "What's the weather in Amsterdam tomorrow?",
-    "Find flights from Amsterdam to London next Tuesday",
-    "Search the web for Dutch VAT rates",
-    "Zoek het weer in Amsterdam",
-    "Consulta el tiempo en Madrid",
-    "Suche im Internet nach Utrecht",
-    "Cherche sur le web des vols",
-    "Find flights to Utrecht next week",
-    "Look up the weather there",
-    "Search the web for Utrecht",
-  ])("leaves an external lookup untainted: %s", async (question) => {
-    const chat = await recallingChat(says("Utrecht."), says("Done."));
-    await chat.ask("Hello!");
-    const { group } = await teamOf(chat.personId);
-    const restricted = word();
-    await remembered(group, `${question} ${restricted}`);
-    chat.provider.analysisReplies.push(analysed(restricted));
-    await chat.ask(question);
+    [
+      "contradictory",
+      says(JSON.stringify({ action: "skip", query: "unrelated" })),
+    ],
+    ["malformed", says(JSON.stringify({ action: "unknown", query: null }))],
+    ["cut short", analysed(null, { truncated: true })],
+    ["rate limited", { status: 429, headers: { "retry-after": "0" } } as const],
+    ["late", { hang: true } as const],
+    ["unavailable", { status: 500, errorType: "api_error" } as const],
+  ] as const)(
+    "allows an explicit search without automatic reads when the decision is %s",
+    async (_, decision) => {
+      const question =
+        "Search the web for insulation and compare our supplier quote";
+      const chat = await recallingChat(
+        toolStep("searchBrain", { question }),
+        says("Done.")
+      );
+      const answer = word();
+      await added(`${question} ${answer}`, owner(chat.personId));
+      chat.provider.analysisReplies.push(decision);
+      await chat.ask(question);
+      expect(chat.provider.analyses).toHaveLength(1);
+      expect(recallIn(chat.provider.requests[0]?.body)).toBeUndefined();
+      expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(
+        answer
+      );
+    }
+  );
+
+  it("keeps successive forecasts on the web beside restricted shifts on the same days", async () => {
+    const chat = await recallingChat(
+      toolStep("webSearch", { queries: ["Rotterdam weather"] }),
+      says("Rain."),
+      toolStep("webSearch", { queries: ["Rotterdam weather Tuesday"] }),
+      says("Sun."),
+      toolStep("webSearch", { queries: ["Rotterdam weather Wednesday"] }),
+      says("Clouds.")
+    );
+    const { readers } = await teamOf(chat.personId);
+    await added(
+      "Rotterdam Tuesday and Wednesday shifts: Ada covers reception.",
+      readers
+    );
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    await withEnv(
+      { stub: object },
+      {
+        RUNTIME_PROFILE: "cloudflare",
+        CONNECT: testBinding("DECISION_CONNECT"),
+      },
+      async () => {
+        chat.provider.analysisReplies.push(
+          recallDecision("skip"),
+          recallDecision("skip"),
+          recallDecision("skip")
+        );
+        await chat.ask("What's the weather in Rotterdam?");
+        await chat.ask("And on Tuesday?");
+        await chat.ask("And on Wednesday?");
+      }
+    );
+    const results = await toolResults(chat.stub, chat.chat.id);
+    expect(results.map(({ text }) => readResult(text).readFrom)).toStrictEqual([
+      ["web"],
+      ["web"],
+      ["web"],
+    ]);
+    await object.requireBrainDestination(chat.personId);
+    expect(chat.provider.analyses).toHaveLength(3);
     expect(recallIn(chat.provider.requests.at(-1)?.body)).toBeUndefined();
-    expect(chat.provider.analyses).toHaveLength(0);
-    expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).not.toContain(
-      restricted
+  });
+
+  it.each([
+    ["Compare the public museum catalogues", "Which are free to download?"],
+    ["Beschreibe die Entwicklung der Fotografie", "Und in Farbe?"],
+    ["絵画の技法を比較して", "水彩画の場合は？"],
+    ["Zoek de openingstijden van het museum", "En tijdens de schoolvakantie?"],
+  ])(
+    "changes from public to internal context after %s",
+    async (first, next) => {
+      const chat = await recallingChat(
+        says("First answer."),
+        says("Second answer."),
+        says("Done.")
+      );
+      const { readers } = await teamOf(chat.personId);
+      const restricted = word();
+      const topic = word();
+      await added(`${next} ${restricted}`, readers);
+      await added(`${topic} licensing agreement: ${restricted}`, readers);
+      chat.provider.analysisReplies.push(
+        recallDecision("skip"),
+        recallDecision("skip"),
+        analysed(`${topic} licensing agreement`)
+      );
+      await chat.ask(first);
+      await chat.ask(next);
+      const object = chatObjectOf(chat.stub, chat.chat.id);
+      await object.requireBrainDestination(chat.personId);
+      const seen = JSON.stringify(chat.provider.analyses.at(-1)?.body);
+      expect(seen).toContain(first);
+      expect(seen).toContain(next);
+      expect(
+        seen + JSON.stringify(chat.provider.requests.at(-1)?.body)
+      ).not.toContain(restricted);
+      await chat.ask("Compare that with our license.");
+      expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(
+        restricted
+      );
+      await expect(
+        object
+          .requireBrainDestination(chat.personId)
+          .catch((error: unknown) => agentErrors.codeOf(error))
+      ).resolves.toBe("agent.brain_destination_denied");
+    }
+  );
+
+  it.each([
+    ["And on Tuesday?", "Sun. Want the rota too?", "rota"],
+    ["And flights for Tuesday?", "Two flights.", "flights"],
+  ])(
+    "returns to the Brain for %s followed by %s and a change of day",
+    async (second, reply, topic) => {
+      const chat = await recallingChat(
+        says("Rain."),
+        says(reply),
+        says("Done.")
+      );
+      chat.provider.analysisReplies.push(recallDecision("skip"));
+      await chat.ask("Check the weather in Oslo");
+      await chat.ask(second);
+      const answer = word();
+      const question = `Wednesday ${topic}`;
+      await added(`${question}: ${answer}`, owner(chat.personId));
+      chat.provider.analysisReplies.push(analysed(question));
+      await chat.ask("And on Wednesday?");
+      expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(answer);
+    }
+  );
+
+  it("does not carry a flight search across an erased exchange", async () => {
+    const place = word();
+    const chat = await recallingChat(
+      toolStep("searchBrain", { question: `Where is ${place}?` }),
+      says("In Oslo."),
+      says("Done.")
     );
-    await chatObjectOf(chat.stub, chat.chat.id).requireBrainDestination(
-      chat.personId
+    const readers = owner(chat.personId);
+    const source = await added(`${place} is in Oslo.`, readers);
+    chat.provider.analysisReplies.push(recallDecision("skip"));
+    await chat.ask(`Find flights to ${place}`);
+    expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(
+      "Oslo"
     );
+    await eraseSource(env, { source, readers, reason: "deleted" });
+    const answer = word();
+    await added(`Flights for Thursday: ${answer}`, readers);
+    await chat.ask("And flights for Thursday?");
+    expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(answer);
+    const input = JSON.stringify(chat.provider.analyses.at(-1)?.body);
+    expect(input).not.toContain(place);
+    expect(input).not.toContain("In Oslo.");
+  });
+
+  it("keeps the original team restriction through a public follow-up", async () => {
+    const chat = await recallingChat(says("Ada."), says("Rain."), says("Sun."));
+    const { readers } = await teamOf(chat.personId);
+    await added("Ada covers the Oslo rota.", readers);
+    await chat.ask("Who covers the Oslo rota?");
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    const destination = async () =>
+      await object
+        .requireBrainDestination(chat.personId)
+        .then(() => "allowed")
+        .catch((error: unknown) => agentErrors.codeOf(error));
+    await expect(destination()).resolves.toBe("agent.brain_destination_denied");
+    chat.provider.analysisReplies.push(
+      recallDecision("skip"),
+      recallDecision("skip")
+    );
+    await chat.ask("Check the weather in Oslo");
+    await chat.ask("And tomorrow?");
+    await expect(destination()).resolves.toBe("agent.brain_destination_denied");
+    await expect(
+      toolResults(chat.stub, chat.chat.id, { recalls: true })
+    ).resolves.toHaveLength(1);
   });
 
   it("distinguishes contractions from a named customer's possessive", async () => {
@@ -3569,6 +3750,7 @@ const recalledMemoryOf = async (
     says("Ok.")
   );
   if (rewritten) {
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Hi!");
     chat.provider.analysisReplies.push(analysed(question));
   }
@@ -3576,6 +3758,7 @@ const recalledMemoryOf = async (
   const handed = handedIn(chat.provider.requests.at(-1)?.body);
   const next = async () => {
     const before = chat.provider.requests.length;
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Thanks!");
     const body = JSON.stringify(chat.provider.requests[before]?.body);
     return {
@@ -3764,7 +3947,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
         [right, status],
         rewritten
       );
-      expect(chat.provider.analyses).toHaveLength(rewritten ? 1 : 0);
+      expect(chat.provider.analyses).toHaveLength(rewritten ? 2 : 1);
       expect(chat.handed.contested).toStrictEqual([
         {
           attribute: "status",
@@ -4076,6 +4259,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
       text,
       readers: elsewhere,
     });
+    chat.provider.analysisReplies.push(recallDecision("skip"));
     await chat.ask("Thanks!");
     // In the log: the outbox drained.
     await eventsOf((events) => withheldIn(events, chat.chat.id).length > 0);
@@ -4342,202 +4526,24 @@ describe("memories a recall handed over, read again", setUpTime, () => {
   });
 });
 
-/** Where an item of a pack is: its source, version and place. */
-const placeOf = (item: RecalledItem): string =>
-  JSON.stringify([item.source, item.version, item.position]);
-
-/** A memory of a pack, by its store and id. */
-const memoryKeyOf = (memory: RecalledMemory): string =>
-  JSON.stringify([memory.store, memory.memory]);
-
-/** Where each of `pack`'s passages is, and each of its memories, in its order. */
-const keysOf = (pack: RecalledPack): string[] => [
-  ...pack.items.map((item) => placeOf(item)),
-  ...pack.memories.map((memory) => memoryKeyOf(memory)),
-];
-
-/** The person's recall for `question`, within `tokens`. */
-const recalledBy =
-  (personId: string, tokens: number) => async (question: string) =>
-    await recallAs(env, personId, {
-      question,
-      budget: { tokens },
-      personal: false,
-    });
-
-/**
- * The second pass as the chat makes it: within what `first` left of
- * `mergeBudget`.
- */
-const secondPassOf =
-  (personId: string, first: RecalledPack) => async (question: string) =>
-    await recalledBy(
-      personId,
-      mergeBudget.tokens - recalledTokens(first)
-    )(question);
-
-/** Each side of each contested fact `packs` list, sorted. */
-const sidesOf = (...packs: RecalledPack[]): string[] =>
-  [
-    ...new Set(
-      packs.flatMap(({ contested }) =>
-        contested.flatMap(({ about, attribute, memories }) =>
-          memories.map((side) => JSON.stringify([about, attribute, side]))
-        )
-      )
-    ),
-  ].toSorted();
-
-/** `keys` each once, in the order each first appears. */
-const onceEach = (keys: readonly string[]): string[] => [...new Set(keys)];
-
-/**
- * What a merge of `first` and `second` must hold, whatever their shape:
- * within `budget`; every passage and memory of the first, in its order,
- * then the second's others in theirs; none showing less than either pass
- * handed over (a passage's every excerpt held by a copy kept of it, a
- * memory at least as full), so the second's `notFound` stays true; no
- * copy of a passage that another kept copy holds; and every side of
- * every contested fact either pass listed.
- */
-const mergedHolds = (
-  first: RecalledPack,
-  second: RecalledPack,
-  merged: RecalledPack,
-  budget: number
+const resolvedPack = async (
+  personId: string,
+  question: string,
+  resolved: string
 ) => {
-  const firstKeys = keysOf(first);
-  /** The tokens of `merged`'s copy of the memory at `key`. */
-  const mergedTokens = (key: string): number =>
-    recalledTokens({
-      ...merged,
-      items: [],
-      memories: merged.memories.filter((memory) => memoryKeyOf(memory) === key),
-    });
-  /** The texts of `merged`'s copies of the passage at `place`. */
-  const copiesAt = (place: string): string[] =>
-    merged.items.flatMap((item) =>
-      placeOf(item) === place ? [item.text] : []
-    );
-  return {
-    within: recalledTokens(merged) <= budget,
-    order:
-      JSON.stringify(onceEach(keysOf(merged)).toSorted()) ===
-        JSON.stringify(
-          [
-            ...firstKeys,
-            ...keysOf(second).filter((key) => !firstKeys.includes(key)),
-          ].toSorted()
-        ) &&
-      JSON.stringify(onceEach(merged.items.map((item) => placeOf(item)))) ===
-        JSON.stringify([
-          ...first.items.map((item) => placeOf(item)),
-          ...second.items
-            .map((item) => placeOf(item))
-            .filter((key) => !firstKeys.includes(key)),
-        ]) &&
-      JSON.stringify(merged.memories.map((memory) => memoryKeyOf(memory))) ===
-        JSON.stringify([
-          ...first.memories.map((memory) => memoryKeyOf(memory)),
-          ...second.memories
-            .map((memory) => memoryKeyOf(memory))
-            .filter((key) => !firstKeys.includes(key)),
-        ]),
-    // Never less of anything than either recall handed over: each
-    // excerpt of a passage is held by a copy kept of it, and a memory's
-    // kept copy is at least as full (it holds all the other does), so the
-    // second's `notFound` stays true.
-    noLess: [first, second].every(
-      (pack) =>
-        pack.items.every((item) =>
-          copiesAt(placeOf(item)).some((text) => text.includes(item.text))
-        ) &&
-        pack.memories.every(
-          (memory) =>
-            mergedTokens(memoryKeyOf(memory)) >=
-            recalledTokens({ ...pack, items: [], memories: [memory] })
-        )
-    ),
-    // No copy of a passage another kept copy of it holds, and a memory
-    // once.
-    noRepeat:
-      onceEach(merged.items.map((item) => placeOf(item))).every((place) =>
-        copiesAt(place).every((text, at, copies) =>
-          copies.every(
-            (other, otherAt) => otherAt === at || !other.includes(text)
-          )
-        )
-      ) &&
-      onceEach(merged.memories.map((memory) => memoryKeyOf(memory))).length ===
-        merged.memories.length,
-    notFound:
-      JSON.stringify(merged.notFound) === JSON.stringify(second.notFound),
-    contested:
-      JSON.stringify(sidesOf(merged)) ===
-      JSON.stringify(sidesOf(first, second)),
-    truncated: merged.truncated === (first.truncated || second.truncated),
-  };
+  const turn = startTurnRecallAs(env, personId, {
+    personal: true,
+    question,
+    budget: turnRecallBudget,
+  });
+  await Promise.all([turn.first, turn.profile]);
+  const next = await turn.prepareNext(resolved);
+  const { pack } = await next.read();
+  return pack;
 };
 
-/** `pack`'s entries while they fit in `tokens`, as a pack. */
-const within = (pack: RecalledPack, tokens: number): RecalledPack => {
-  const kept: RecalledPack = { ...pack, items: [], memories: [] };
-  for (const item of pack.items) {
-    const more = { ...kept, items: [...kept.items, item] };
-    if (recalledTokens(more) <= tokens) {
-      kept.items = more.items;
-    }
-  }
-  for (const memory of pack.memories) {
-    const more = { ...kept, memories: [...kept.memories, memory] };
-    if (recalledTokens(more) <= tokens) {
-      kept.memories = more.memories;
-    }
-  }
-  // Its contested facts as a pack lists them: those it holds more than
-  // one side of.
-  const facts = new Map<string, RecalledPack["contested"][number]>();
-  for (const { about, attribute, memory, contested } of kept.memories) {
-    if (contested && attribute !== null) {
-      const key = JSON.stringify([about, attribute]);
-      const fact = facts.get(key) ?? { about, attribute, memories: [] };
-      facts.set(key, { ...fact, memories: [...fact.memories, memory] });
-    }
-  }
-  kept.contested = [...facts.values()].filter(
-    ({ memories: sides }) => sides.length > 1
-  );
-  return kept;
-};
-
-/** `items` as a pack cut short. */
-const cutPack = (items: RecalledItem[]): RecalledPack => ({
-  items,
-  memories: [],
-  contested: [],
-  notFound: [],
-  truncated: true,
-});
-
-/** Every property `mergedHolds` checks, holding. */
-const holding = {
-  within: true,
-  order: true,
-  noLess: true,
-  noRepeat: true,
-  notFound: true,
-  contested: true,
-  truncated: true,
-};
-
-// The second pass's pack merged into the first's (`mergeRecalled`), from
-// the ways it can fail: what both passes found is handed over twice, or
-// as the shorter copy the budget paid for twice; the second pass overruns
-// the budget the first left, or is cut so that its `notFound` counts
-// words of what was left out; a contested fact loses a side; what the person may not read reaches the merged pack, or changes
-// it at all.
-describe("two recalls merged into one pack", setUpTime, () => {
-  it("holds what both passes found once, the fuller copy, then the second's own, passages and memories alike", async () => {
+describe("two searches ranked together", setUpTime, () => {
+  it("hands over each passage and memory once under one budget", async () => {
     const person = await signedInWithRole(idp, "user");
     const { readers, group } = await teamOf(person.userId);
     const [first, second] = [word(), word()];
@@ -4545,136 +4551,19 @@ describe("two recalls merged into one pack", setUpTime, () => {
     await added(`Depot ${second} closes`, readers);
     await remembered(group, `Depot ${first} ships ${second} weekly`);
     await remembered(group, `Depot ${second} closes early`);
-    const firstPack = await recalledBy(
-      person.userId,
-      mergeBudget.tokens
-    )(first);
-    const secondPack = await secondPassOf(person.userId, firstPack)(second);
-
-    const merged = mergeRecalled(firstPack, secondPack);
-
-    // Counted by how each was found: recall by meaning may find either
-    // passage for either word too.
-    expect({
-      firstByWords: firstPack.memories.some(({ found }) => found === "words"),
-      secondByWords: secondPack.memories.some(({ found }) => found === "words"),
-      ...mergedHolds(firstPack, secondPack, merged, mergeBudget.tokens),
-    }).toStrictEqual({
-      firstByWords: true,
-      secondByWords: true,
-      ...holding,
-    });
-  });
-
-  // Packs of every shape, sharing passages and memories, contested ones
-  // among them, the second packed within what the first left: the merged
-  // pack holds every property above.
-  // A thin first pass can quote a passage's opening (found by meaning),
-  // the rewritten question the answer later in the same passage: neither
-  // excerpt holds the other, and both were paid for.
-  it("keeps both excerpts of one passage when neither holds the other, and one when one does", () => {
-    const opening = "The depot opens its doors to drivers.";
-    const answer = "Keys are kept at the north gate.";
-    const both = mergeRecalled(
-      cutPack([handbookPassage(opening)]),
-      cutPack([handbookPassage(answer)])
+    const pack = await resolvedPack(person.userId, first, second);
+    expect(pack.items.map(({ text }) => text).toSorted()).toStrictEqual(
+      [`Depot ${first} ships ${second}`, `Depot ${second} closes`].toSorted()
     );
-    const held = mergeRecalled(
-      cutPack([handbookPassage(opening)]),
-      cutPack([handbookPassage(`${opening} ${answer}`, true)])
+    expect(
+      pack.memories.map(({ statement }) => statement).toSorted()
+    ).toStrictEqual(
+      [
+        `Depot ${first} ships ${second} weekly`,
+        `Depot ${second} closes early`,
+      ].toSorted()
     );
-
-    expect({
-      both: both.items.map(({ text }) => text),
-      held: held.items.map(({ text }) => text),
-    }).toStrictEqual({
-      both: [opening, answer],
-      held: [`${opening} ${answer}`],
-    });
-  });
-
-  it("never goes over the budget, and shows no less of anything than either pass, whatever their shape", () => {
-    let seed = 7;
-    const random = (): number => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed / 2_147_483_648;
-    };
-    const count = (most: number): number => Math.floor(random() * (most + 1));
-    // Each passage as its opening, its answer (two excerpts neither of
-    // which holds the other, as two questions quote it) or whole, and each
-    // memory without its quote or with it: a pass holds one copy of each.
-    const items: RecalledItem[][] = Array.from({ length: 12 }, (_, index) => {
-      const opening = `Opening ${index} ${"word ".repeat(count(60))}`.trim();
-      const answer = `Answer ${index} ${"word ".repeat(count(60))}`.trim();
-      const whole: RecalledItem = {
-        source: { producer: "upload", id: `s${index}` },
-        version: 1,
-        position: 0,
-        text: `${opening} ${"more ".repeat(count(40))}${answer}`,
-        whole: true,
-        found: "words",
-      };
-      return [
-        { ...whole, text: opening, whole: false },
-        { ...whole, text: answer, whole: false },
-        whole,
-      ];
-    });
-    const memories: RecalledMemory[][] = Array.from(
-      { length: 12 },
-      (_, index): RecalledMemory[] => {
-        const quoted: RecalledMemory = {
-          store: index % 2 === 0 ? "shared" : "own",
-          memory: crypto.randomUUID(),
-          about: `entity-${index % 3}`,
-          attribute: index < 6 ? "status" : null,
-          object: null,
-          type: "fact",
-          statement: "fact ".repeat(1 + count(60)),
-          quote: "quote ".repeat(1 + count(30)),
-          context: null,
-          source: null,
-          said: "system",
-          writer: "crm",
-          speaker: { kind: "system" },
-          validFrom: null,
-          validUntil: null,
-          learnedAt: new Date(0),
-          contested: index < 6,
-          confirmed: false,
-          found: "words",
-        };
-        return [{ ...quoted, quote: null }, quoted];
-      }
-    );
-    /** Some of `copies`, each as one of its copies. */
-    const some = <T>(copies: readonly T[][]): T[] =>
-      copies
-        .filter(() => random() < 0.4)
-        .flatMap((each) => {
-          const copy = each[count(each.length - 1)];
-          return copy === undefined ? [] : [copy];
-        });
-    const packOf = (tokens: number): RecalledPack =>
-      within(
-        {
-          items: some(items),
-          memories: some(memories),
-          contested: [],
-          notFound: random() < 0.5 ? ["missing"] : [],
-          truncated: random() < 0.2,
-        },
-        tokens
-      );
-    for (let round = 0; round < 300; round += 1) {
-      const budget = 200 + count(2800);
-      const first = packOf(budget);
-      const second = packOf(budget - recalledTokens(first));
-
-      expect(
-        mergedHolds(first, second, mergeRecalled(first, second), budget)
-      ).toStrictEqual(holding);
-    }
+    expect(recalledTokens(pack)).toBeLessThanOrEqual(turnRecallBudget.tokens);
   });
 
   it("is the same pack when the second pass's words reach what the person may not read", async () => {
@@ -4687,16 +4576,8 @@ describe("two recalls merged into one pack", setUpTime, () => {
     const [first, second, theirs] = [word(), word(), word()];
     await added(`Depot ${first} ships ${second}`, readers);
     await added(`Depot ${second} renews in March`, readers);
-    const asked = async () => {
-      const firstPack = await recalledBy(
-        person.userId,
-        mergeBudget.tokens
-      )(first);
-      return mergeRecalled(
-        firstPack,
-        await secondPassOf(person.userId, firstPack)(`${second} ${theirs}`)
-      );
-    };
+    const asked = async () =>
+      await resolvedPack(person.userId, first, `${second} ${theirs}`);
     const before = await asked();
     // What only another team may read, holding both of the second pass's
     // words: a passage, and a memory.
@@ -5058,8 +4939,13 @@ describe("personal familiarity in recall", setUpTime, () => {
     const [restricted = ""] = await rememberedAbout(group, `Depot ${word()}`, [
       { statement: `The ${topic} pallets are on hold` },
     ]);
+    let decisions = 0;
     const provider = await answeringProvider(() => says("Noted."), {
       answerAnalysis: async () => {
+        decisions += 1;
+        if (decisions === 1) {
+          return analysed(null);
+        }
         await drizzle(env.DB)
           .delete(teamMembers)
           .where(eq(teamMembers.teamId, teamId));
@@ -5071,7 +4957,7 @@ describe("personal familiarity in recall", setUpTime, () => {
     const rewritten = handedIn(provider.requests[1]?.body)
       .memories.map(({ memory }) => memory)
       .filter((id) => [lower, higher, restricted].includes(id));
-    expect(provider.analyses).toHaveLength(1);
+    expect(provider.analyses).toHaveLength(2);
     expect(rewritten).toStrictEqual([higher, lower]);
   });
 

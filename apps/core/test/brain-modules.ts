@@ -122,10 +122,8 @@ export const brainModules = {
   // stop standing out of use with core's removeSharedSources, and hands
   // nothing of the Brain on.
   "apps/core/src/onboarding/object.ts": "core",
-  // A chat's recall before its question: hands the model what core's
-  // recallAs gave the chat's own person, passages and memories, two of its
-  // packs merged at most (mergeRecalled, which only drops what both hold
-  // and orders them), as data; what an analysis says only ever becomes
+  // The chat gets one pack of passages and memories under the reader's
+  // access. What the planner resolves only ever becomes a search for
   // that same person's question. Beside them, in the person's own chat
   // alone, the names of the connections their agent may use (GRA-1873):
   // its grants, nothing of the Brain's, probed in turn-recall.test.ts.

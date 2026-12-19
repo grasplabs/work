@@ -2925,6 +2925,11 @@ export class ChatHarness {
     const turn = this.#codeTurn(request);
     const { messages, entries, contributions } =
       await this.#conversation.context(context);
+    // A compaction summary can repeat tool output as a user message.
+    // Keep the retained exchanges after it in the edited context.
+    const compacted = entries.findLastIndex((entry) =>
+      CompactionEntry.is(entry)
+    );
     const settingUp = this.#setUp(request, turn, messages, admitted);
     // At least once: should the object reset before the submit below, the
     // turn asked again sets up and recalls again, a second recall run
@@ -2941,6 +2946,7 @@ export class ChatHarness {
             // Host notes and credential receipts aren't the person's words.
             // Filter while the entry keys still accompany the edited context.
             entries.flatMap(({ kind, data }, index) =>
+              index <= compacted ||
               kind === noteKind ||
               kind === noticeKind ||
               (kind === questionKind &&

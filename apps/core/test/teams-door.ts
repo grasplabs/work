@@ -43,6 +43,7 @@ import { fakeProvider } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { signedInApi, unique } from "./sign-in.ts";
+import { stopIfEnded } from "./test-attempts.ts";
 import { testBinding } from "./test-env.ts";
 
 // Teams posting to core's door (src/channels/door.ts) in the tests: a
@@ -457,26 +458,35 @@ export const requestsSettled = async (
   requestIds: readonly string[],
   shownSince: () => Promise<unknown>
 ): Promise<void> => {
-  await vi.waitFor(
-    async () => {
-      const { results } = await env.DB.prepare(
-        `SELECT outcome FROM stephen_requests WHERE id IN (${requestIds.map(() => "?").join(", ")})`
-      )
-        .bind(...requestIds)
-        .all<{ outcome: string }>();
-      if (results.every(({ outcome }) => outcome !== "stopped")) {
-        return;
-      }
-      const shown = JSON.stringify(await shownSince());
-      if (
-        !shown.includes(cancelAction) &&
-        !stoppedLines.some((line) => shown.includes(line))
-      ) {
-        throw new Error("A conversation is still answering");
-      }
-    },
-    { timeout: 600_000, interval: 20 }
-  );
+  // vi.waitFor advances fake timers at each poll. Let workerd handle
+  // polling so waiting for a channel never spends a simulated recall budget.
+  const started = performance.now();
+  const requests = env.DB.prepare(
+    `SELECT outcome FROM stephen_requests WHERE id IN (${requestIds.map(() => "?").join(", ")})`
+  ).bind(...requestIds);
+  while (true) {
+    stopIfEnded();
+    // oxlint-disable-next-line no-await-in-loop -- check again only while still answering
+    const { results } = await requests.all<{ outcome: string }>();
+    stopIfEnded();
+    if (results.every(({ outcome }) => outcome !== "stopped")) {
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- a held step can already have its card
+    const shown = JSON.stringify(await shownSince());
+    stopIfEnded();
+    if (
+      shown.includes(cancelAction) ||
+      stoppedLines.some((line) => shown.includes(line))
+    ) {
+      return;
+    }
+    if (performance.now() - started >= 600_000) {
+      throw new Error("A conversation is still answering");
+    }
+    // oxlint-disable-next-line no-await-in-loop -- give the conversation time to answer
+    await scheduler.wait(20);
+  }
 };
 
 /**
