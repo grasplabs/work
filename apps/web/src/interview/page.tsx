@@ -62,6 +62,7 @@ import {
   startVisit,
   doneNow,
   pausedAtEnd,
+  saveSummaryBeforePause,
   stopLoop,
   switchToTalk,
   timeIsUp,
@@ -1286,6 +1287,7 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
     deletable(progress, session, withdrawn, research && { agreed });
 
   const pause = () => {
+    saveSummaryBeforePause();
     pauseNow();
     setStopped(true);
   };

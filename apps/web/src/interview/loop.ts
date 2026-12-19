@@ -76,6 +76,7 @@ import {
   preference,
   readChoices,
   withChoices,
+  withoutPointChoices,
 } from "./summary-picks.ts";
 import type { SummaryPick, Choice } from "./summary-picks.ts";
 import { pointChange, pointsOf } from "./summary-points.ts";
@@ -1394,6 +1395,12 @@ const saveChoices = (
     ? withChoices(progress, summary.points, summary.picks, words.choices)
     : progress;
 
+// Paused can approve only what survives leaving the conversation.
+export const saveSummaryBeforePause = (): void => {
+  settleEdit?.();
+  update((progress) => saveChoices(progress, state.summary));
+};
+
 /**
  * Paused with something written down, they say they are done: it is agreed as it stands, as when
  * he hangs up after his summary. A way out when he said goodbye but the page couldn't tell it was
@@ -1760,9 +1767,7 @@ const handlersFor = (
         return;
       }
       if (mine() && !leftReading()) {
-        // Paused can approve only what survives leaving the conversation.
-        settleEdit?.();
-        update((progress) => saveChoices(progress, state.summary));
+        saveSummaryBeforePause();
         void leaveLive();
         rest();
         show("idle", { line: "", said: null, sign: null });
@@ -2143,8 +2148,14 @@ export const closeSummaryChange = (): void => {
 };
 
 /** What they changed in a point on the page is in the facts at once, and he knows it. */
-const keepPointChange = (change: PointChange, said: string): void => {
-  update((progress) => withPointChange(progress, change, kindNow()));
+const keepPointChange = (
+  point: SummaryPoint,
+  change: PointChange,
+  said: string
+): void => {
+  update((progress) =>
+    withPointChange(withoutPointChoices(progress, point), change, kindNow())
+  );
   // Kept at once, as a line put right in the transcript is.
   keepNow();
   live?.nudge(
@@ -2204,6 +2215,7 @@ export const editSummaryPoint = (id: string, text: string): void => {
   }
   const { summary, points, at, point } = found;
   keepPointChange(
+    point,
     pointChange(points, at, kept, factsNow()),
     `They put your summary right on the page. Instead of "${point.text}" it now says "${kept}".`
   );
@@ -2221,6 +2233,7 @@ export const removeSummaryPoint = (id: string): void => {
   const { summary, points, at, point } = found;
   const change = pointChange(points, at, null, factsNow());
   keepPointChange(
+    point,
     change,
     `They took "${point.text}" out of your summary on the page.`
   );

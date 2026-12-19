@@ -46,6 +46,15 @@ const retainedFacts = (
     );
   });
 
+// Once the card changes, its old wording would look like work from another visit.
+export const withoutPointChoices = (
+  progress: InterviewProgress,
+  point: SummaryPoint
+): InterviewProgress => ({
+  ...progress,
+  facts: retainedFacts(progress.facts, [point], []),
+});
+
 export type CanPick = (id: string, choice: Choice) => boolean;
 
 export const availableChoices =

@@ -356,6 +356,20 @@ const selected = () =>
   );
 const cloud = () => document.querySelector("section output")?.textContent;
 
+const savedDrop = "Drop first — You send it to Sam.";
+
+const returnWithDrop = async () => {
+  await returnWith(savedDrop);
+  await says(
+    summary.replace(
+      "When it is right, you send it to Sam for approval.",
+      "You send it to Sam."
+    )
+  );
+  await press("Show all");
+  expect(selected()).toStrictEqual([null, "Drop first", null]);
+};
+
 describe("the summary they put right", () => {
   beforeAll(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -526,6 +540,56 @@ describe("the summary they put right", () => {
     expect(progressNow().facts.slice(3)).toMatchObject([
       { record: `Keep doing — ${cards[0]}`, agreed: true },
       { record: `Drop first — ${cards[1]}`, agreed: true },
+    ]);
+  });
+
+  it("approves only the remaining work after removing a previously picked card", async () => {
+    await returnWithDrop();
+    await press("Remove point 2");
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(approved).toStrictEqual(["f1", "f3"]);
+  });
+
+  it("approves a reworded card without the saved choice they cleared", async () => {
+    await returnWithDrop();
+    await press("Edit point 2");
+    await write("You send it to Kim.", "Enter");
+    await toggle(1, "Drop first");
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(approved).toStrictEqual(["f1", "f2", "f3"]);
+    expect(progressNow().facts[1]?.record).toBe("You send it to Kim.");
+  });
+
+  it("approves only the new choice when they reword a card and switch preferences", async () => {
+    await returnWithDrop();
+    await press("Edit point 2");
+    await write("You send it to Kim.", "Enter");
+    await toggle(1, "Keep doing");
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(approved).toStrictEqual(["f1", "f2", "f3", "f4"]);
+    expect(progressNow().facts.slice(3)).toMatchObject([
+      { record: "Keep doing — You send it to Kim.", agreed: true },
+    ]);
+  });
+
+  it("restores and approves the saved choice once when they undo a removal", async () => {
+    await returnWithDrop();
+    await press("Remove point 2");
+    expect(saves.at(-1)?.progress.facts.map(({ id }) => id)).toStrictEqual([
+      "f1",
+      "f2",
+      "f3",
+    ]);
+    await press("Undo");
+    expect(selected()).toStrictEqual([null, "Drop first", null]);
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(approved).toStrictEqual(["f1", "f2", "f3", "f4"]);
+    expect(progressNow().facts.slice(3)).toMatchObject([
+      { record: savedDrop, agreed: true },
     ]);
   });
 
