@@ -92,6 +92,7 @@ import * as appWrites from "../src/brain-app-writes.ts";
 import { BrainMemoriesRpc } from "../src/brain-memories-rpc.ts";
 import * as brainMemories from "../src/brain-memories.ts";
 import * as codeRecall from "../src/brain-recall.ts";
+import { toldStanding } from "../src/brain-search.ts";
 import * as brainSkills from "../src/brain-skills.ts";
 import { BrainSourcesRpc } from "../src/brain-sources-rpc.ts";
 import { producersOf, resultForBookmark } from "../src/brain-sources.ts";
@@ -3015,6 +3016,61 @@ export const coreProbes = {
       )
     );
     return asked;
+  },
+  companyEvidenceAs: async ({ personId, hiddenVersions, markers }) => {
+    const { withhold } = toldStanding(env, Date.now(), "retry");
+    const check = async (
+      name: string,
+      source: coreBrain.SourceVersionRef,
+      about: "nothing" | "hidden"
+    ) =>
+      await answer(
+        name,
+        async () =>
+          await coreBrain.companyEvidenceAs(
+            env,
+            personId,
+            {
+              pins: [
+                {
+                  kind: "passage",
+                  source,
+                  position: 0,
+                  memoryId: null,
+                  offset: 0,
+                  length: 1,
+                  digest: "0".repeat(64),
+                  contested: false,
+                },
+              ],
+            },
+            withhold
+          ),
+        about
+      );
+    return [
+      await answer(
+        "company recall",
+        async () =>
+          await coreBrain.companyEvidenceAs(
+            env,
+            personId,
+            { question: markers.join(" ") },
+            withhold
+          )
+      ),
+      await check(
+        "unknown version",
+        { source: missingSource(), version: 1 },
+        "nothing"
+      ),
+      ...(await Promise.all(
+        hiddenVersions.map(
+          async (version, index) =>
+            await check(`hidden version ${index}`, version, "hidden")
+        )
+      )),
+    ];
   },
   coversBrainReads: async (probing) => {
     const { personId, hiddenVersions } = probing;

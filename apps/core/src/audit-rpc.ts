@@ -245,6 +245,7 @@ const actorContext = (
     return {};
   }
   return {
+    ...(actor.type === "teammate" ? { onBehalfOf: actor.ownerId } : {}),
     ...(actor.type === "agent" ? { onBehalfOf: actor.onBehalfOf } : {}),
     ...("via" in actor && actor.via !== undefined ? { via: actor.via } : {}),
   };
@@ -259,8 +260,7 @@ const csvRecord = ({ event, ...record }: AuditRecord): string => {
     record.type,
     event?.action,
     event?.actor.type,
-    // The most specific: a workflow run's, rather than its App's.
-    event ? actorIdsOf(event.actor).at(-1) : undefined,
+    event ? actorIdsOf(event.actor)[0] : undefined,
     onBehalfOf,
     via,
     event?.target?.type,

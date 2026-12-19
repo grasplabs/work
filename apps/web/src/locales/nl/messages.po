@@ -8025,6 +8025,10 @@ msgstr "Een oude release van een app verwijderd"
 msgid "Deleted entries past their retention"
 msgstr "Vermeldingen na hun bewaartermijn verwijderd"
 
+#: src/activity/audit-entry.ts
+msgid "Deleted teammate"
+msgstr "Verwijderde teamgenoot"
+
 #: src/activity/audit-words.ts
 msgid "Deleted the company's own connector"
 msgstr "De eigen connector van het bedrijf verwijderd"
@@ -10787,6 +10791,10 @@ msgstr "Afbeeldingen, video en audio genereren"
 #: src/connections/descriptions.ts
 msgid "Generate videos and images from prompts"
 msgstr "Video's en afbeeldingen maken op basis van een beschrijving"
+
+#: src/activity/audit-event.tsx
+msgid "Generation"
+msgstr "Generatie"
 
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
@@ -17570,6 +17578,10 @@ msgctxt "who answers for an app"
 msgid "Owner"
 msgstr "Eigenaar"
 
+#: src/activity/audit-event.tsx
+msgid "Owner ID"
+msgstr "ID van eigenaar"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Owns"
@@ -23489,6 +23501,16 @@ msgstr "Teamomvang onbekend"
 #: src/brain/brain.ts
 msgid "Team size unknown."
 msgstr "Teamomvang onbekend."
+
+#: src/activity/audit-entry.ts
+#: src/activity/audit-event.tsx
+#: src/apps/app-data.tsx
+msgid "Teammate"
+msgstr "Teamgenoot"
+
+#: src/activity/audit-log.tsx
+msgid "Teammates"
+msgstr "Teamgenoten"
 
 #: src/brain/brain.ts
 #: src/brain/interview-teams.tsx
