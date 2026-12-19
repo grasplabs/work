@@ -179,6 +179,7 @@ export class Embedder extends DurableObject<EmbedderEnv> {
    */
   protected readonly partBytes: number = 2 ** 20;
   private loading: Promise<Loaded> | undefined;
+  private warmTimer: ReturnType<typeof setTimeout> | undefined;
   /** The last call that gives way (`embedMany`) this object took. */
   private lastGivingWay: Promise<null> = Promise.resolve(null);
 
@@ -212,9 +213,20 @@ export class Embedder extends DurableObject<EmbedderEnv> {
     }
   }
 
-  /** Loading already embeds the warm-up text. Callers need no vector back. */
-  async warm(): Promise<void> {
+  /**
+   * Loading already embeds the warm-up text. The hosted clock renews a
+   * bounded timer on the primary alone: without a pending timer the object
+   * can hibernate after ten idle seconds, well before the next minute.
+   * Keeping it resident costs duration, only while the clock renews it.
+   */
+  async warm(keepWarmMs = 0): Promise<void> {
     await this.loaded();
+    if (keepWarmMs > 0) {
+      clearTimeout(this.warmTimer);
+      this.warmTimer = setTimeout(() => {
+        this.warmTimer = undefined;
+      }, keepWarmMs);
+    }
   }
 
   /** The embedding of `text`, cut at the most tokens the model reads; throws when it can't be made. */

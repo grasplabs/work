@@ -3,8 +3,8 @@
  * passages at once, apart from the question embedder (`questionEmbedder`),
  * so a first load never slows a question.
  *
- * A batch goes to one object of the pool, picked at random, so batches
- * sent at once mostly land on different objects, in calls of the
+ * A batch uses the least busy object in this isolate, first by number,
+ * so a quiet deployment loads just one copy. Calls are of the
  * embedder's own size (`embedMany`: at most `maxTextsPerCall` texts; the
  * embedder defers what passes its tokens a call, and the next call takes
  * it). Each text gets:
@@ -17,8 +17,8 @@
  *   embedded all the same;
  * - null: not embedded this time: its call broke whole (the object
  *   ended, ran out of memory, couldn't load its model, or took the time
- *   left), or the time was up. That blames no text: the caller tries
- *   again later, as it tries any failed work.
+ *   left), or the time was up. A hosted batch retries unfinished work
+ *   once elsewhere if time remains. That blames no text.
  * Every call, a second object's included, carries the batch's deadline
  * (`embedMany`'s `giveUpAt`). The object sees it pass only as a call
  * arrives or after waiting on I/O (its clock stands still while it
@@ -47,9 +47,11 @@ import { withinTime } from "@grasp-os/shared/deadline";
 import { maxTextsPerCall } from "./embedder.ts";
 import type { EmbedResult, Embedder } from "./embedder.ts";
 import type { ModelIdentity } from "./model-files.ts";
+import { EmbedderSlots } from "./slots.ts";
 
 /** How many bulk embedders there are: as many as the Brain's queue runs items at once. */
 export const bulkEmbedders = 4;
+const slots = new EmbedderSlots(bulkEmbedders);
 
 /** What the pool gave a text (above). */
 export type PoolResult = number[] | "unembeddable" | null;
@@ -76,7 +78,6 @@ export const embedWithPool = async (
   { timeoutMs, sharedThread }: { timeoutMs: number; sharedThread: boolean }
 ): Promise<PoolReply> => {
   const deadline = Date.now() + timeoutMs;
-  const first = sharedThread ? 0 : Math.floor(Math.random() * bulkEmbedders);
   const results: PoolResult[] = texts.map(() => null);
   const models: ModelIdentity[] = [];
   /**
@@ -84,11 +85,8 @@ export const embedWithPool = async (
    * is left, a call breaks, or the time is up: each answer kept, and the
    * texts its module failed on (`kernel`) given back, unanswered.
    */
-  const embedOn = async (
-    object: number,
-    indexes: readonly number[]
-  ): Promise<number[]> => {
-    const embedder = namespace.getByName(`bulk-${object % bulkEmbedders}`);
+  const embedOn = async (object: number, indexes: readonly number[]) => {
+    const embedder = namespace.getByName(`bulk-${object}`);
     const kernel: number[] = [];
     let pending = [...indexes];
     while (pending.length > 0 && Date.now() < deadline) {
@@ -106,8 +104,7 @@ export const embedWithPool = async (
           deadline - Date.now()
         );
       } catch {
-        // Broken whole: what it held is not done this time.
-        break;
+        return { object, kernel, broken: pending };
       }
       const deferred: number[] = [];
       for (const [at, index] of call.entries()) {
@@ -133,16 +130,29 @@ export const embedWithPool = async (
       }
       pending = [...deferred, ...pending.slice(call.length)];
     }
-    return kernel;
+    return { object, kernel, broken: [] };
   };
-  const kernel = await embedOn(first, [...texts.keys()]);
-  if (kernel.length > 0) {
-    // The module failed on these twice in one object: once more in
-    // another, which doesn't share that object's memory or state. Failed
-    // there too, a text is the model's to refuse.
-    const again = await embedOn(first + 1, kernel);
-    for (const index of again) {
-      results[index] = "unembeddable";
+  const batch = [...texts.keys()];
+  const first = sharedThread
+    ? await embedOn(0, batch)
+    : await slots.run(async (slot) => await embedOn(slot, batch));
+  // Retry a broken hosted call once elsewhere under the same deadline.
+  // Only a kernel verdict from two distinct objects can condemn a text.
+  const retry = sharedThread
+    ? first.kernel
+    : [...first.kernel, ...first.broken];
+  if (retry.length > 0 && Date.now() < deadline) {
+    const again = sharedThread
+      ? await embedOn(1, retry)
+      : await slots.run(
+          async (slot) => await embedOn(slot, retry),
+          first.object
+        );
+    const failed = new Set(first.kernel);
+    for (const index of again.kernel) {
+      if (failed.has(index)) {
+        results[index] = "unembeddable";
+      }
     }
   }
   const [model] = models;

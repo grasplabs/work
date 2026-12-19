@@ -36,6 +36,7 @@ export const heldClockTasks: ReadonlySet<string> = new Set([
  */
 export const runningClockTasks: ReadonlySet<string> = new Set([
   "audit.drain",
+  "embed.warm",
   "members.disconnects",
   "members.erasures",
   "skills.reconcile",

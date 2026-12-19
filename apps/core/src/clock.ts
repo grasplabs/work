@@ -64,6 +64,20 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   // stopped hearing, and of the sources whose records it began leaving
   // out (src/connector-source-notices.ts).
   { name: "audit.drain", period: "minute", run: drainAuditOutboxes },
+  // Renew at the next minute on success. A broken model gets the clock's
+  // normal backoff up to the quarter hour instead of a copy every minute.
+  {
+    name: "embed.warm",
+    period: "quarterHour",
+    run: async (env, at) => {
+      if (env.RUNTIME_PROFILE !== "cloudflare") {
+        return null;
+      }
+      await warmQuestionEmbedder(env);
+      const minute = Math.floor(at.getTime() / clockPeriods.minute);
+      return new Date((minute + 1) * clockPeriods.minute);
+    },
+  },
   // The new Brain's work queue: what is due, a few at a time
   // (src/brain.ts, @grasp-os/brain's work.ts), its hand-overs
   // read from core's producers (src/brain-sources.ts).
@@ -378,24 +392,19 @@ export class Clock extends ClockObject<Env> {
     return [...(await super.tasks()), ...queues.flat()];
   }
 
-  /** Whether this start of the clock warmed the question embedder. */
+  /** Whether this start of the on-prem clock prepared the model files. */
   #warmed = false;
 
   /**
-   * Before the tasks: the version this isolate runs recorded, if nothing
-   * in it has (src/platform-updates.ts), as on a deployment nobody uses
-   * the clock's alarm may be the first thing an isolate does; and, once
-   * each time the clock starts (a deploy restarts it), the question
-   * embedder warmed, its model's files copied first on-prem, so neither
-   * the first question nor the Brain's work it runs waits for them
-   * (src/embedder.ts). A warm-up that fails is logged; the clock's next
-   * start tries again.
+   * The alarm can be the first event after a deploy. Record the version
+   * and, on-prem, prepare the model files once per clock start. Hosted
+   * deployments renew the question embedder through `embed.warm`.
    */
   override async alarm(): Promise<void> {
     // A quiet deployment may upgrade via its already armed alarm alone.
     this.ctx.waitUntil(this.#repairQueues());
     recordPlatformUpdateOnce(this.env, this.ctx);
-    if (!this.#warmed) {
+    if (this.env.RUNTIME_PROFILE !== "cloudflare" && !this.#warmed) {
       this.#warmed = true;
       this.ctx.waitUntil(warmed(this.env));
     }

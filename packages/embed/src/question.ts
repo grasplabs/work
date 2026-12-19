@@ -12,8 +12,10 @@
  */
 import { withinTime } from "@grasp-os/shared/deadline";
 
+import { questionEmbedder } from "./embedder.ts";
 import type { Embedder } from "./embedder.ts";
 import type { ModelIdentity } from "./model-files.ts";
+import { EmbedderSlots } from "./slots.ts";
 
 /**
  * A question's vector and the model and build that made it; or why there
@@ -62,4 +64,49 @@ export const embedQuestion = async (
           : "failed",
     };
   }
+};
+
+const questions = new EmbedderSlots(2);
+
+/**
+ * Only overlapping hosted questions try a second object. Allow a third
+ * of the budget for it (a warm call normally takes 20 to 55 ms). If it
+ * is cold, let its load continue and use the remaining time on the warm
+ * primary. Neither a request nor its stub lives in the pool.
+ */
+export const embedQuestionWithPool = async (
+  namespace: DurableObjectNamespace<Embedder>,
+  question: string,
+  { timeoutMs, sharedThread }: { timeoutMs: number; sharedThread: boolean }
+): Promise<QuestionVector> => {
+  const deadline = Date.now() + timeoutMs;
+  const primary = async () =>
+    await embedQuestion(questionEmbedder(namespace), question, {
+      timeoutMs: deadline - Date.now(),
+    });
+  if (sharedThread) {
+    return await primary();
+  }
+  const answer = await questions.run(async (slot) => {
+    if (slot === 0) {
+      return await primary();
+    }
+    const result = await embedQuestion(
+      namespace.getByName("questions-1"),
+      question,
+      {
+        timeoutMs: Math.floor(timeoutMs / 3),
+      }
+    );
+    if (
+      result.kind === "vector" ||
+      result.reason === "refused" ||
+      Date.now() >= deadline
+    ) {
+      return result;
+    }
+    return null;
+  });
+  // Release the spill slot and count the fallback against the primary.
+  return answer ?? (await questions.run(primary, 1));
 };

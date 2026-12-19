@@ -8,8 +8,8 @@ import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { modelIdentity } from "../src/model-files.ts";
-import { embedQuestion } from "../src/question.ts";
-import { poisonWord, putTestModel } from "./test-models.ts";
+import { embedQuestion, embedQuestionWithPool } from "../src/question.ts";
+import { calls, poisonWord, putTestModel } from "./test-models.ts";
 import { int8Model } from "./worker.ts";
 
 const question = "Wanneer moet de factuur van de leverancier betaald zijn?";
@@ -19,6 +19,12 @@ const ample = { timeoutMs: 60_000 };
 
 const embedder = () => env.BREAKABLE.getByName("questions");
 
+const ask = async (text: string, sharedThread = false) =>
+  await embedQuestionWithPool(env.BREAKABLE, text, {
+    ...ample,
+    sharedThread,
+  });
+
 describe("a question's vector", () => {
   beforeAll(async () => {
     await putTestModel(env.MODEL_FILES, int8Model);
@@ -26,6 +32,48 @@ describe("a question's vector", () => {
 
   beforeEach(async () => {
     await embedder().breakAs(null);
+  });
+
+  it("spills overlapping hosted questions to just one other object and returns to the primary", async () => {
+    calls.length = 0;
+    await Promise.all([ask("one"), ask("two"), ask("three"), ask("four")]);
+    await ask("alone");
+    await Promise.all([ask("local", true), ask("also local", true)]);
+
+    const primary = embedder().id.toString();
+    const spill = env.BREAKABLE.idFromName("questions-1").toString();
+    expect(
+      Object.fromEntries(calls.map(({ object, texts }) => [texts[0], object]))
+    ).toStrictEqual({
+      one: primary,
+      two: spill,
+      three: primary,
+      four: spill,
+      alone: primary,
+      local: primary,
+      "also local": primary,
+    });
+  });
+
+  it("uses the time left on the primary when the other object defers a question", async () => {
+    const spill = env.BREAKABLE.getByName("questions-1");
+    await spill.breakAs("late");
+    calls.length = 0;
+    try {
+      const answers = await Promise.all([ask(question), ask(poisonWord)]);
+      expect(answers.map(({ kind }) => kind)).toStrictEqual([
+        "vector",
+        "vector",
+      ]);
+      const attempts = calls.filter(({ texts }) => texts[0] === poisonWord);
+      expect(attempts.map(({ object }) => object)).toStrictEqual([
+        spill.id.toString(),
+        embedder().id.toString(),
+      ]);
+      expect(attempts[0]?.giveUpAt).toBeLessThan(attempts[1]?.giveUpAt ?? 0);
+    } finally {
+      await spill.breakAs(null);
+    }
   });
 
   it("is the vector one embedder alone gives the question, with the build that made it", async () => {

@@ -49,6 +49,12 @@ const alone = async (batch: readonly string[] = texts): Promise<number[][]> => {
   return vectors;
 };
 
+const send = async (text: string) =>
+  await embedWithPool(env.BREAKABLE, [text], {
+    timeoutMs: 60_000,
+    sharedThread: false,
+  });
+
 describe("the bulk embedders", () => {
   beforeAll(async () => {
     await putTestModel(env.MODEL_FILES, int8Model);
@@ -56,6 +62,59 @@ describe("the bulk embedders", () => {
 
   beforeEach(async () => {
     await breakBulk(null);
+  });
+
+  it("uses only the first idle object, spreading overlapping batches before queuing", async () => {
+    calls.length = 0;
+    await send("before");
+    const burst = ["one", "two", "three", "four", "five", "six"];
+    await Promise.all(burst.map(send));
+    await send("after");
+
+    const names = new Map(
+      Array.from(
+        { length: bulkEmbedders },
+        (_, index) =>
+          [env.BREAKABLE.idFromName(`bulk-${index}`).toString(), index] as const
+      )
+    );
+    expect(
+      Object.fromEntries(
+        calls.map(({ object, texts: sent }) => [sent[0], names.get(object)])
+      )
+    ).toStrictEqual({
+      before: 0,
+      one: 0,
+      two: 1,
+      three: 2,
+      four: 3,
+      five: 0,
+      six: 1,
+      after: 0,
+    });
+  });
+
+  it("moves only unfinished texts to another hosted object after a broken call", async () => {
+    await env.BREAKABLE.getByName("bulk-0").breakAs("poison");
+    const batch = [...texts, poisonWord];
+    calls.length = 0;
+    const pooled = await embedWithPool(env.BREAKABLE, batch, {
+      timeoutMs: 60_000,
+      sharedThread: false,
+    });
+    expect(pooled).toStrictEqual({
+      kind: "vectors",
+      model: await modelIdentity(int8Model),
+      results: await alone(batch),
+    });
+    expect(
+      calls.map(({ object, texts: sent }) => [object, sent])
+    ).toStrictEqual([
+      [env.BREAKABLE.idFromName("bulk-0").toString(), texts],
+      [env.BREAKABLE.idFromName("bulk-0").toString(), [poisonWord]],
+      [env.BREAKABLE.idFromName("bulk-1").toString(), [poisonWord]],
+    ]);
+    expect(new Set(calls.map(({ giveUpAt }) => giveUpAt)).size).toBe(1);
   });
 
   it("embeds a batch as one embedder alone would, in order, with the build that made it", async () => {

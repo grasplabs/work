@@ -193,6 +193,16 @@ const loaded = async (): Promise<boolean> =>
       state.storage.sql.exec("SELECT 1 FROM loaded_model").toArray().length > 0
   );
 
+/** Evict the object and remove its load record so a fresh warm-up is observable. */
+const evictQuestionEmbedder = async (): Promise<void> => {
+  await runInDurableObject(questionEmbedderOf(env), (_, state) => {
+    state.storage.sql.exec("DELETE FROM loaded_model");
+  });
+  await runInDurableObject(questionEmbedderOf(env), (_, state) => {
+    state.abort("evicted");
+  }).catch(() => "evicted");
+};
+
 /** The cleanups due next at the start of the day after `now`. */
 const dueTomorrow = async (now: number): Promise<string[]> => {
   const tasks: ClockTaskState[] = await stub().tasks();
@@ -710,16 +720,34 @@ describe("the client's clock", () => {
     }
   });
 
-  it("warms the question embedder at its first alarm each time it starts, and no request does", async () => {
+  it("warms the hosted primary again on the next minute after eviction", async () => {
+    const profile = env.RUNTIME_PROFILE;
+    const now = freshTime();
+    at(now);
+    try {
+      env.RUNTIME_PROFILE = "cloudflare";
+      await evictQuestionEmbedder();
+      await alarm();
+      await expect(loaded()).resolves.toBeTruthy();
+      await expect(scheduleOf("embed.warm")).resolves.toMatchObject({
+        dueAt: slotStart("minute", now),
+        outcome: "ok",
+      });
+
+      await evictQuestionEmbedder();
+      await expect(loaded()).resolves.toBeFalsy();
+      at(nextSlot("minute", now));
+      await runArmed();
+      await expect(loaded()).resolves.toBeTruthy();
+    } finally {
+      Reflect.set(env, "RUNTIME_PROFILE", profile);
+      await evictQuestionEmbedder();
+    }
+  });
+
+  it("warms the on-prem question embedder at its first alarm each time it starts, and no request does", async () => {
     at(freshTime());
-    // The question embedder holds no model, as one never asked: it loads
-    // it at its next question.
-    await runInDurableObject(questionEmbedderOf(env), (_, state) => {
-      state.storage.sql.exec("DELETE FROM loaded_model");
-    });
-    await runInDurableObject(questionEmbedderOf(env), (_, state) => {
-      state.abort("evicted");
-    }).catch(() => "evicted");
+    await evictQuestionEmbedder();
 
     // A request warms nothing.
     const ctx = createExecutionContext();

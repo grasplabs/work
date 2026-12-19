@@ -4,7 +4,7 @@ import type { EmbedModel } from "@grasp-os/embed/model-files";
 import { sha256OfBytes } from "@grasp-os/shared/release";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   embedInProcess,
@@ -97,6 +97,30 @@ describe("core's embedder", () => {
     await expect(
       embeddedBy(questionEmbedderOf(env), question)
     ).resolves.toStrictEqual({ vector: expected, model: shippedModel.name });
+  });
+
+  it("renews a warm hosted primary without reading the model bucket", async () => {
+    const hosted = { ...env, RUNTIME_PROFILE: "cloudflare" };
+    await warmQuestionEmbedder(env);
+    const head = vi.spyOn(env.MODEL_FILES, "head");
+    const get = vi.spyOn(env.MODEL_FILES, "get");
+    try {
+      await warmQuestionEmbedder(hosted);
+      await warmQuestionEmbedder(hosted);
+      await expect(
+        embeddedBy(questionEmbedderOf(hosted), "Een vraag")
+      ).resolves.toMatchObject({
+        model: shippedModel.name,
+      });
+      expect(head).not.toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalled();
+    } finally {
+      head.mockRestore();
+      get.mockRestore();
+      await runInDurableObject(questionEmbedderOf(hosted), (_, state) => {
+        state.abort("evicted");
+      }).catch(() => "evicted");
+    }
   });
 
   it("refuses every text while a file of the model is missing from MODEL_FILES, saying which, and embeds once it is back", async () => {
