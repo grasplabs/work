@@ -1,7 +1,7 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { hasUnresolvedPlaceholders } from "@grasp-os/shared/home-skills";
 import { inTurn } from "@grasp-os/shared/shared-runs";
 import type { Turns } from "@grasp-os/shared/shared-runs";
@@ -119,7 +119,7 @@ const readReferences = async (
     await check();
 
     // oxlint-disable-next-line no-await-in-loop -- digest before allocating another document
-    const digest = await sha256Hex(JSON.stringify(parsed));
+    const digest = await sha256HexOfBytes(file.bytes);
     result.push({ ...parsed, digest, origin: "reference", status: "read" });
     validateReferences(result);
   }

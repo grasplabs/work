@@ -5863,6 +5863,7 @@ export const teammates = sqliteTable(
     starter: text("starter"),
     outsideMail: text("outside_mail"),
     erasureFloor: integer("erasure_floor").notNull().default(0),
+    handoverAt: integer("handover_at"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },

@@ -102,6 +102,7 @@ export const drafts = sqliteTable(
     epoch: integer("epoch").notNull(),
     copiedBy: text("copied_by"),
     copiedAt: integer("copied_at"),
+    copiedEdited: integer("copied_edited"),
     settledAt: integer("settled_at"),
     attempt: text("attempt"),
     leaseUntil: integer("lease_until"),
@@ -128,7 +129,7 @@ export const drafts = sqliteTable(
     index("drafts_copied_by_idx").on(t.copiedBy),
     check(
       "drafts_history",
-      sql`(copied_at is null)=(copied_by is null) and (state in ('done','dismissed'))=(settled_at is not null)`
+      sql`(copied_at is null)=(copied_by is null) and (copied_at is null)=(copied_edited is null) and copied_edited in (0,1) and (state in ('done','dismissed'))=(settled_at is not null)`
     ),
     index("drafts_decided_by_idx").on(t.decidedBy),
     check(

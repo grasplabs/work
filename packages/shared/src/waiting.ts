@@ -254,13 +254,29 @@ export interface BriefItem extends ItemBase {
  */
 export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
 
+export interface TeammateHandoverItem extends ItemBase {
+  kind: "teammateHandover";
+  verdicts: [];
+  teammate: Pick<
+    Public,
+    "teammateId" | "name" | "hue" | "shape" | "starter" | "ownerId"
+  > & {
+    generation: number;
+    /** Only the new owner sees how much work is waiting. */
+    waiting: number | null;
+  };
+}
 export interface TeammateDraftItem extends ItemBase {
   kind: "teammateDraft";
   verdicts: [];
   draft: Decision &
-    Pick<Public, "name" | "hue" | "starter" | "shape" | "ownerId"> &
+    Pick<
+      Public,
+      "name" | "hue" | "starter" | "shape" | "ownerId" | "ownerName"
+    > &
     Pick<Card, "requester" | "copied" | "subject"> & {
       state: "writing" | "review";
+      reviewerRole: "owner" | "backup";
       contact: string | null;
       failure: Card["failure"];
       dueAt: null;
@@ -268,6 +284,7 @@ export interface TeammateDraftItem extends ItemBase {
 }
 export type WaitingItem =
   | TeammateDraftItem
+  | TeammateHandoverItem
   | HeldWriteItem
   | UnknownOutcomeItem
   | PermissionRequestItem
@@ -438,6 +455,8 @@ export interface WaitingBriefMeta {
 
 /** Everything that waits on the person now. */
 export interface WaitingFeed {
+  /** When the teammate part was read. A partial page gives a lower bound. */
+  teammateDrafts?: { toCheck: number; whole: boolean };
   /** When core read it (ISO 8601): what an item without a date of its own waits as of. */
   readAt: string;
   /** Urgent first, then the newest, an item without a date as of `readAt`. */

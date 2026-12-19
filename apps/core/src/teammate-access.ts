@@ -31,6 +31,7 @@ export const refuse = (
     | "invalid"
     | "forbidden"
     | "not_found"
+    | "no_owner"
     | "conflict"
     | "paused"
     | "changed"
@@ -88,10 +89,12 @@ export const publicOf = (row: Row): Public => ({
   hue: row.hue,
   shape: row.shape,
   ownerName: row.owner_name,
+  offersTimes:
+    row.starter === "demos" && row.state === "active" && !!row.calendar,
   ownerId: row.owner_id,
   state: row.state,
 });
-export const names = sql`(select name from users where id=teammates.owner_id) owner_name,(select name from users where id=teammates.backup_id) backup_name`;
+export const names = sql`(select name from users where id=teammates.owner_id) owner_name,(select name from users where id=teammates.backup_id) backup_name,exists(select 1 from permissions p where p.subject_type='teammate' and p.subject_id=teammates.id and p.requested_by=teammates.owner_id and p.status='active') calendar`;
 export const live = async (
   env: Env,
   user: string,
@@ -100,7 +103,7 @@ export const live = async (
   active = false
 ) => {
   const row = await drizzle(env.DB).get<Row & { admin: number }>(
-    sql`select *,${names},exists(select 1 from permissions p where p.subject_type='teammate' and p.subject_id=teammates.id and p.requested_by=teammates.owner_id and p.status='active') calendar,${eligible(user, true)} as admin from teammates where id=${key.teammateId} and state!='erased' and ${eligible(user)} and (owner_id is null or ${eligible(sql`teammates.owner_id`)})`
+    sql`select *,${names},${eligible(user, true)} as admin from teammates where id=${key.teammateId} and state!='erased' and ${eligible(user)} and (owner_id is null or ${eligible(sql`teammates.owner_id`)})`
   );
   if (row === undefined) {
     return refuse("not_found");
@@ -284,6 +287,7 @@ export const createProfile = async (
           starter: input.starter,
           outsideMail: input.outsideMail,
           erasureFloor: 0,
+          handoverAt: null,
           createdAt: now,
           updatedAt: now,
         },
@@ -332,6 +336,12 @@ const revokeCalendars = (
     .where(
       sql`subject_type='teammate' and subject_id=${id} and status!='revoked' and ${storedEvent(event)}`
     );
+const handoverAt = (transfer: boolean, state: Row["state"]) => {
+  if (transfer) {
+    return Date.now();
+  }
+  return state === "active" ? null : undefined;
+};
 export const changeProfile = async (
   env: Env,
   by: Identity,
@@ -346,10 +356,10 @@ export const changeProfile = async (
   const backupId = "backupId" in input ? input.backupId : previousBackup;
   const previousState = transfer ? "paused" : row.state;
   const state = "state" in input ? input.state : previousState;
-  if (
-    (ownerId === null && state === "active") ||
-    (backupId !== null && backupId === ownerId)
-  ) {
+  if (ownerId === null && state === "active") {
+    return refuse("no_owner");
+  }
+  if (backupId !== null && backupId === ownerId) {
     return refuse("invalid");
   }
   const { name, role, hue, shape, outsideMail } =
@@ -391,6 +401,7 @@ export const changeProfile = async (
       .set({
         ownerId,
         backupId,
+        handoverAt: handoverAt(transfer, state),
         state,
         name,
         role,
@@ -471,6 +482,7 @@ export const eraseProfile = async (
           ownerId: null,
           backupId: null,
           state: "erased",
+          handoverAt: null,
           generation: key.generation + 1,
           name: null,
           hue: null,

@@ -58,6 +58,8 @@ describe("Home's items", () => {
         shape: "oval",
         starter: "answers",
         ownerId: "owner",
+        ownerName: "Owner",
+        reviewerRole: "owner",
         requester: null,
         copied: null,
         contact: null,

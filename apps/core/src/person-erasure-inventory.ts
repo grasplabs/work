@@ -982,7 +982,7 @@ export const reviewedPersonColumns: Readonly<
   "core.teammates": ["owner_id"],
   "teammate.threads": ["person_id", "subject"],
   "teammate.messages": ["person_id", "recipient", "sender", "subject"],
-  "teammate.drafts": ["decided_by"],
+  "teammate.drafts": ["copied_by", "decided_by"],
   "teammate.playbook_versions": ["updated_by"],
   "core.users": ["email", "email_verified"],
   "core.binding_approvals": [

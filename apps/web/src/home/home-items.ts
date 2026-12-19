@@ -31,6 +31,7 @@ export type HomeBodyKind =
 /** Each kind's body: the one place a kind is dispatched. */
 const bodyKinds: Readonly<Record<WaitingItem["kind"], HomeBodyKind>> = {
   teammateDraft: "teammateDraft",
+  teammateHandover: "notice",
   heldWrite: "action",
   heldStart: "action",
   permissionRequest: "action",

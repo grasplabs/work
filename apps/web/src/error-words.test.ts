@@ -381,6 +381,7 @@ const settingsCodes: [string, string][] = [
     "teammate.file_limit": true,
     "teammate.excluded": true,
     "teammate.invalid": true,
+    "teammate.no_owner": true,
     "teammate.not_found": true,
     "teammate.forbidden": true,
     "teammate.conflict": true,

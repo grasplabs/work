@@ -316,6 +316,27 @@ const askText = (subject: AskSubject, directory: Directory): ItemText => {
   }
 };
 
+const teammateText = (
+  subject: Extract<WaitingItem, { kind: "teammateHandover" | "teammateDraft" }>
+): ItemText => {
+  if (subject.kind === "teammateHandover") {
+    return {
+      title:
+        subject.teammate.ownerId === null ? t`Needs a new owner` : t`Paused`,
+      context: subject.teammate.name,
+      target: undefined,
+    };
+  }
+
+  return {
+    title:
+      subject.draft.state === "writing"
+        ? t`Writing a draft…`
+        : t`Needs approval`,
+    context: subject.draft.name,
+    target: undefined,
+  };
+};
 /** What Home calls the item, by its kind. */
 export const itemText = (
   subject: WaitingItem,
@@ -348,13 +369,9 @@ export const itemText = (
             : { kind: "independentWorkflow", workflow: id },
       };
     }
+    case "teammateHandover":
     case "teammateDraft": {
-      const { name, contact } = subject.draft;
-      return {
-        title: subject.draft.subject,
-        context: contact === null ? name : t`${name}, to ${contact}`,
-        target: undefined,
-      };
+      return teammateText(subject);
     }
     case "skillShare": {
       return {

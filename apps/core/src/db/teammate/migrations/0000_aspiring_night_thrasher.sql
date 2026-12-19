@@ -13,6 +13,7 @@ CREATE TABLE `drafts` (
 	`epoch` integer NOT NULL,
 	`copied_by` text,
 	`copied_at` integer,
+	`copied_edited` integer,
 	`settled_at` integer,
 	`attempt` text,
 	`lease_until` integer,
@@ -29,7 +30,7 @@ CREATE TABLE `drafts` (
 	FOREIGN KEY (`thread_id`) REFERENCES `threads`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`message_id`) REFERENCES `messages`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`thread_id`,`message_id`) REFERENCES `messages`(`thread_id`,`id`) ON UPDATE no action ON DELETE cascade,
-	CONSTRAINT "drafts_history" CHECK((copied_at is null)=(copied_by is null) and (state in ('done','dismissed'))=(settled_at is not null)),
+	CONSTRAINT "drafts_history" CHECK((copied_at is null)=(copied_by is null) and (copied_at is null)=(copied_edited is null) and copied_edited in (0,1) and (state in ('done','dismissed'))=(settled_at is not null)),
 	CONSTRAINT "drafts_valid_0" CHECK(state in ('writing','review','dismissed','done') and revision>0 and epoch>0 and sync_version>0 and sync_attempts>=0),
 	CONSTRAINT "drafts_valid_1" CHECK((state='writing')=(attempt is not null) and (state='writing')=(lease_until is not null)),
 	CONSTRAINT "drafts_valid_2" CHECK(json_valid(reasons) and (proof is null or json_valid(proof)) and (failure is null or failure in ('writing','prices')))
