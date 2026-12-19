@@ -12,11 +12,13 @@ import {
   MessageSquareIcon,
   PlusIcon,
   RepeatIcon,
+  UsersIcon,
+  BuildingIcon,
   SettingsIcon,
 } from "@grasp-os/ui/lib/icons";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { Link, useLocation, useRouter } from "@tanstack/react-router";
+import { Link, useLocation, useMatch, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { useBrainSection } from "../brain/brain-section.tsx";
@@ -72,7 +74,14 @@ const useGroups = ({
   const opened = useOpenedAt();
   const workflowsWaiting = workflowsWaitingIn(waitingItems);
   const at = (
-    to: "/" | "/inbox" | "/brain" | "/apps" | "/workflows" | "/connectors",
+    to:
+      | "/teammates"
+      | "/"
+      | "/inbox"
+      | "/brain"
+      | "/apps"
+      | "/workflows"
+      | "/connectors",
     fuzzy = true
   ) => opened({ to, fuzzy }) !== false;
   const sections: AppShellNavGroup = {
@@ -103,6 +112,13 @@ const useGroups = ({
     id: "workspace",
     label: t`Workspace`,
     rows: [
+      {
+        id: "teammates",
+        label: t`Teammates`,
+        icon: UsersIcon,
+        render: <Link to="/teammates" />,
+        current: at("/teammates"),
+      },
       {
         id: "apps",
         label: t`Apps`,
@@ -204,6 +220,95 @@ const useSettingsSection = (
   };
 };
 
+const useTeammateSection = (
+  outside: Outside | undefined,
+  waiting: WaitingItem[] | undefined
+): SidebarSection | undefined => {
+  const match = useMatch({ from: "/_shell/teammates", shouldThrow: false });
+  const { t } = useLingui();
+  if (!match) {
+    return undefined;
+  }
+  const read = match.loaderData;
+  const data = read?.state === "ready" ? read.data : undefined;
+  const { search } = match;
+  return {
+    id: "teammates",
+    title: t`Teammates`,
+    icon: UsersIcon,
+    home: (lead, title) => (
+      <Link to="/teammates">
+        {lead}
+        {title}
+      </Link>
+    ),
+    back: { label: t`Back`, link: <WayOut outside={outside} /> },
+    groups: [
+      {
+        id: "mine",
+        rows: [
+          {
+            id: "stephen",
+            label: t`Stephen`,
+            icon: MessageSquareIcon,
+            current: search.item === undefined && search.view === undefined,
+            render: <Link to="/teammates" />,
+          },
+          ...(data?.mine ?? []).map((item) => {
+            const attention = waiting?.some(
+              (entry) =>
+                entry.kind === "teammateDraft" &&
+                entry.draft.teammateId === item.teammateId &&
+                entry.draft.state === "review"
+            );
+            return {
+              id: item.teammateId,
+              label: item.name,
+              icon: UsersIcon,
+              current: search.item === item.teammateId,
+              render: (
+                <Link search={{ item: item.teammateId }} to="/teammates" />
+              ),
+              ...(attention === true
+                ? { count: 1, countText: t`Needs approval` }
+                : {}),
+            };
+          }),
+        ],
+      },
+      {
+        id: "browse",
+        rows: [
+          {
+            id: "company",
+            label: t`Company`,
+            icon: BuildingIcon,
+            current: search.view === "company",
+            render: <Link search={{ view: "company" }} to="/teammates" />,
+          },
+          {
+            id: "directory",
+            label: t`Directory`,
+            icon: UsersIcon,
+            current: search.view === "directory",
+            render: <Link search={{ view: "directory" }} to="/teammates" />,
+          },
+          ...(data?.canCreate === true
+            ? [
+                {
+                  id: "new",
+                  label: t`New teammate`,
+                  icon: PlusIcon,
+                  current: search.view === "new",
+                  render: <Link search={{ view: "new" }} to="/teammates" />,
+                },
+              ]
+            : []),
+        ],
+      },
+    ],
+  };
+};
 /** The sidebar: Grasp's mark, the search and the fold, the sections or a level, and the person. */
 export const AppSidebar = ({
   core,
@@ -230,12 +335,17 @@ export const AppSidebar = ({
   // Kept here, where it stays as the levels come and go.
   const outside = useWayOut();
   // Each area says whether one of its pages is open; at most one is.
+  const teammateSection = useTeammateSection(outside, waitingItems);
   const settingsSection = useSettingsSection(identity, outside);
   const brainSection = useBrainSection(identity, outside);
   const integrationsSection = useIntegrationsSection(outside);
   const workflowSection = useWorkflowSection();
   const section =
-    settingsSection ?? brainSection ?? workflowSection ?? integrationsSection;
+    teammateSection ??
+    settingsSection ??
+    brainSection ??
+    workflowSection ??
+    integrationsSection;
   // On a phone the sidebar is a sheet over the page, and a full-screen chat
   // covers the page too: going anywhere from it closes both so the destination
   // page is in view.

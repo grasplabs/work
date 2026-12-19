@@ -16,6 +16,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Permission } from "@grasp-os/shared/permissions";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import type { Decision } from "@grasp-os/shared/teammates";
 import {
   briefItemIdPattern,
   dismissItemSchema,
@@ -140,6 +141,7 @@ export const homeBriefSyncStaleMs = 60 * 60 * 1000;
 
 /** What one part came to: its items, and for notifications/brief, what the page says besides. */
 interface PartRead {
+  partial?: WaitingFeed["unread"][number];
   items: WaitingItem[];
   notifications?: Pick<WaitingFeed, "unreadNotifications">;
   brief?: WaitingBriefMeta;
@@ -546,6 +548,66 @@ const sendingOf = (
 };
 
 const parts: Parts = {
+  teammates: async (_sources, { env, person, forMe }) => {
+    if (person.staff) {
+      return { items: [] };
+    }
+    const { teammateObject } = await import("./durable-objects.ts");
+    const { results } = await env.DB.prepare(
+      "select t.id teammateId,t.generation,d.draft_id draftId,d.sync_version version,d.updated_at at from teammates t join teammate_drafts d on t.id=d.teammate_id where (t.owner_id=? or t.backup_id=?) and t.state='active' and d.state in ('review','writing') order by d.updated_at desc,d.draft_id desc limit 25"
+    )
+      .bind(person.userId, person.userId)
+      .all<
+        Decision & {
+          version: number;
+          at: number;
+        }
+      >();
+    const items = await Promise.allSettled(
+      results.map(
+        async ({
+          teammateId,
+          generation,
+          draftId,
+          version,
+          at,
+        }): Promise<WaitingItem[]> => {
+          const draft = await teammateObject(env, teammateId).projection(
+            person.userId,
+            { teammateId, generation, draftId },
+            version
+          );
+          return draft === null
+            ? []
+            : [
+                {
+                  kind: "teammateDraft",
+                  id: `teammateDraft:${draftId}`,
+                  at: new Date(at).toISOString(),
+                  urgent: draft.failure !== null,
+                  waitsOn: forMe,
+                  verdicts: [],
+                  draft,
+                },
+              ];
+        }
+      )
+    );
+    const hydrated: PartRead = { items: [] };
+    for (const result of items) {
+      if (result.status === "fulfilled") {
+        hydrated.items.push(...result.value);
+      } else {
+        hydrated.partial = {
+          part: "teammates",
+          code: isExpectedError(result.reason)
+            ? result.reason.code
+            : "internal.unexpected",
+        };
+      }
+    }
+    return hydrated;
+  },
   held: async (sources, { env, person, forMe }) => {
     const held = await sources.held(person);
     const ownWorkspace = personalWorkspaceId(person.userId);
@@ -943,6 +1005,7 @@ const connectionOf = (item: WaitingItem): string | undefined => {
     case "brief": {
       return item.entry.cites[0]?.connectionId;
     }
+    case "teammateDraft":
     case "heldStart":
     case "permissionRequest":
     case "openQuestion":
@@ -1136,6 +1199,7 @@ const itemStatesOf = async (
 
 /** Every kind of item, to name one in a log by its ID alone. */
 const kinds: Record<WaitingKind, true> = {
+  teammateDraft: true,
   heldWrite: true,
   heldStart: true,
   unknownOutcome: true,
@@ -1457,6 +1521,9 @@ const feedOf = async (
     if ("code" in result) {
       unread.push(result);
     } else {
+      if (result.partial) {
+        unread.push(result.partial);
+      }
       items.push(...result.items);
       counts ??= result.notifications;
       brief ??= result.brief;
@@ -1549,6 +1616,9 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
     return await withPerson(this.#check, async ({ userId }) => {
       const itemId = itemIdOf(input);
       const parsed = snoozeItemSchema.safeParse(input);
+      if (itemId.startsWith("teammateDraft:")) {
+        throw waitingErrors.create("waiting.invalid_item");
+      }
       const now = Date.now();
       const until = parsed.success
         ? Date.parse(parsed.data.snoozeUntil)
@@ -1633,6 +1703,9 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
   async reopen(input: z.input<typeof reopenItemSchema>): Promise<void> {
     await withPerson(this.#check, async ({ userId }) => {
       const parsed = reopenItemSchema.safeParse(input);
+      if (parsed.success && parsed.data.itemId.startsWith("teammateDraft:")) {
+        throw waitingErrors.create("waiting.invalid_item");
+      }
       if (!parsed.success) {
         throw waitingErrors.create("waiting.invalid_item");
       }

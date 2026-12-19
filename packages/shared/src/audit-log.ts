@@ -691,6 +691,8 @@ export const auditPositionSchema = z.int().nonnegative();
 
 /** One event as the log holds it, with its place in the hash chain. */
 export interface AuditRecord {
+  /** Live directory state, separate from the signed historical event. */
+  teammateDeleted?: true;
   /** Position in the chain, from 1. */
   seq: number;
   /** When the log received it (ISO 8601), set by the log. */

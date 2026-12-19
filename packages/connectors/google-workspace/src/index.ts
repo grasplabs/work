@@ -131,6 +131,7 @@ const googleAuth = auth.oauth2({
     [googleScope("gmail.send")]: "Send mail as you",
     [googleScope("calendar.events")]: "Put events in your calendar",
     [googleScope("calendar.events.readonly")]: "Read calendars",
+    [googleScope("calendar.freebusy")]: "Read calendar availability",
     [googleScope("calendar.calendarlist.readonly")]:
       "Know which calendar is yours",
     [googleScope("drive.readonly")]: "Read files and spreadsheets",
@@ -158,6 +159,7 @@ const googleAuth = auth.oauth2({
       "read-own": [
         googleScope("gmail.readonly"),
         googleScope("calendar.events.readonly"),
+        googleScope("calendar.freebusy"),
         googleScope("calendar.calendarlist.readonly"),
         googleScope("drive.readonly"),
       ],

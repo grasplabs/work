@@ -1,0 +1,249 @@
+import { z } from "zod";
+
+import { chatFileMaxBytes, chatFilesPerQuestionMax } from "./chat.ts";
+import { defineErrorFamily } from "./errors.ts";
+import { connectionIdSchema, identifierSchema } from "./ids.ts";
+
+export const teammateErrors = defineErrorFamily({
+  "teammate.invalid": "Check the highlighted details and try again.",
+  "teammate.not_found": "This item is unavailable. Go back to Teammates.",
+  "teammate.forbidden": "You can’t do that with this teammate.",
+  "teammate.conflict": "This changed. Refresh before continuing.",
+  "teammate.paused": "Resume this teammate first.",
+  "teammate.outside_off": "Outside email is turned off.",
+  "teammate.changed": "The details changed. Redraft before continuing.",
+  "teammate.unavailable": "We couldn’t check this. Try again.",
+});
+export const teammateText = (max: number, body = false) =>
+  z
+    .string()
+    .refine(
+      (value) =>
+        value.isWellFormed() &&
+        !/[\u202A-\u202E\u2066-\u2069\p{Zl}\p{Zp}]/u.test(value) &&
+        (body || !/[\p{Cc}]/u.test(value))
+    )
+    .transform((value) => value.replaceAll("\r\n", "\n").trim())
+    .refine(
+      (value) =>
+        value.length > 0 &&
+        Array.from(value, (point) => point).length <= max &&
+        !/\p{Cc}/u.test(value.replaceAll("\t", "").replaceAll("\n", ""))
+    );
+const id = (prefix: string) =>
+  identifierSchema.refine(
+    (value) =>
+      value.startsWith(prefix) &&
+      value === value.toLowerCase() &&
+      z.uuidv4().safeParse(value.slice(prefix.length)).success
+  );
+export const teammateIdSchema = id("tm_").brand<"TeammateId">();
+const draftId = id("tmdraft_");
+const name = teammateText(60);
+const role = teammateText(120);
+const subject = teammateText(255);
+const playbook = teammateText(20_000, true);
+const task = teammateText(4000, true);
+const email = z.email().max(254).toLowerCase();
+const hue = z.enum(["meadow", "coral", "ocean", "iris", "amber", "rose"]);
+const starter = z.enum(["answers", "quotes", "demos"]);
+const outsideMail = z.enum(["review", "off"]);
+const profile = z.strictObject({ name, role, hue, outsideMail });
+const setup = profile.extend({ starter, playbook });
+const sample = z.strictObject({ to: email, subject, message: task });
+const generation = z.int().positive();
+const key = z.strictObject({ teammateId: teammateIdSchema, generation });
+const page = z.strictObject({
+  cursor: z.string().max(4096).optional(),
+  limit: z.int().min(1).max(100).optional(),
+});
+const decision = key.extend({ draftId, revision: generation });
+const file = z.strictObject({
+  name: teammateText(255).pipe(
+    z.string().regex(/\.(?:pdf|docx|txt|md|csv)$/iu)
+  ),
+  bytes: z.instanceof(Uint8Array),
+});
+export const referenceBytes = chatFileMaxBytes;
+const files = z
+  .array(file)
+  .max(chatFilesPerQuestionMax)
+  .refine(
+    (items) =>
+      items.reduce((sum, item) => sum + item.bytes.byteLength, 0) <=
+      referenceBytes
+  );
+const person = identifierSchema;
+export const teammateInputs = {
+  list: page.extend({
+    view: z.enum(["directory", "mine"]),
+    query: z.string().max(255).optional(),
+    ownerId: person.optional(),
+  }),
+  people: page.extend({ query: z.string().max(255).optional() }),
+  get: key.pick({ teammateId: true }),
+  create: setup.extend({
+    key: z.uuidv4(),
+    ownerId: person.optional(),
+    backupId: person.optional(),
+  }),
+  rehearse: z.union([
+    z.strictObject({ setup, sample }),
+    key.extend({ bookVersion: generation, sample }),
+  ]),
+  update: z.union([
+    key.extend({ profile }),
+    key.extend({ backupId: person.nullable() }),
+    key.extend({ ownerId: person }),
+    key.extend({ state: z.enum(["active", "paused"]) }),
+  ]),
+  erase: key,
+  calendarOptions: key.extend(page.shape),
+  calendar: z.union([
+    key.extend({ share: connectionIdSchema }),
+    key.extend({ include: connectionIdSchema }),
+    key.extend({ remove: connectionIdSchema }),
+    key.extend({ revoke: connectionIdSchema }),
+  ]),
+  eraseContact: key.extend({ address: email }),
+  playbook: key.extend(page.shape),
+  savePlaybook: key.extend({ version: generation, body: playbook }),
+  assign: key.extend({
+    to: email,
+    subject,
+    task,
+    files,
+    suggestTimes: z.boolean(),
+    key: z.uuidv4(),
+  }),
+  threads: key.extend(page.shape),
+  messages: key.extend({ ...page.shape, threadId: id("tmthread_") }),
+  draft: key.extend({ draftId }),
+  dismissDraft: decision,
+  redraft: decision,
+  copyDraft: decision.extend({ body: playbook }),
+};
+export type Input<K extends keyof typeof teammateInputs> = z.output<
+  (typeof teammateInputs)[K]
+>;
+export type Setup = z.infer<typeof setup>;
+export type Starter = Setup["starter"];
+export type Hue = Setup["hue"];
+export type Sample = z.infer<typeof sample>;
+export type Key = z.infer<typeof key>;
+export type Decision = z.infer<typeof decision>;
+export type Public = Omit<Setup, "playbook" | "outsideMail"> &
+  Pick<Key, "teammateId"> & {
+    ownerId: string | null;
+    state: "active" | "paused";
+  };
+export type Profile = Public &
+  Key & {
+    rights: (keyof typeof teammateInputs)[];
+    management: {
+      backupId: string | null;
+      outsideMail: Setup["outsideMail"];
+    } | null;
+  };
+export interface Slot {
+  start: string;
+  end: string;
+  zone: string;
+}
+export interface Preview {
+  index: number;
+  kind: "passage" | "memory" | "reference";
+  excerpt: string;
+  cited: boolean;
+}
+export type Reason =
+  | "changed"
+  | "file"
+  | "availability"
+  | "conflict"
+  | "missing"
+  | "outside"
+  | "internal";
+export type RehearsalResult =
+  | {
+      outcome: "written";
+      sample: Sample;
+      body: string;
+      sources: Preview[];
+      slots: Slot[];
+      reasons: Reason[];
+    }
+  | { outcome: "unavailable"; code: string };
+export type Card = Decision & {
+  threadId: string;
+  state: "writing" | "review" | "dismissed";
+  to: string | null;
+  subject: string;
+  task: string;
+  body: string | null;
+  block: string;
+  missing: string | null;
+  noReplyReason: string | null;
+  reviewReason: Reason;
+  reasons: Reason[];
+  failure: "writing" | null;
+  sources: Preview[];
+  slots: Slot[];
+  actions: ("redraft" | "dismissDraft" | "copyDraft")[];
+  updatedAt: string;
+};
+export interface List<T> {
+  items: T[];
+  next: string | null;
+}
+export interface Receipt {
+  id: string;
+}
+export interface TeammatesApi {
+  calendarOptions: (input: Input<"calendarOptions">) => Promise<
+    List<{
+      connectionId: string;
+      label: string;
+      status: "available" | "requested" | "active";
+    }>
+  >;
+  calendar: (input: Input<"calendar">) => Promise<Profile>;
+  capabilities: () => Promise<{ available: boolean; canCreate: boolean }>;
+  list: (input: Input<"list">) => Promise<List<Public>>;
+  people: (
+    input: Input<"people">
+  ) => Promise<List<{ userId: string; name: string; teamNames: string[] }>>;
+  get: (input: Input<"get">) => Promise<Profile>;
+  create: (input: Input<"create">) => Promise<Profile>;
+  rehearse: (input: Input<"rehearse">) => Promise<RehearsalResult>;
+  update: (input: Input<"update">) => Promise<Profile>;
+  erase: (input: Key) => Promise<Receipt>;
+  eraseContact: (input: Input<"eraseContact">) => Promise<Receipt>;
+  playbook: (
+    input: Input<"playbook">
+  ) => Promise<List<{ version: number; body: string; createdAt: string }>>;
+  savePlaybook: (input: Input<"savePlaybook">) => Promise<{ version: number }>;
+  assign: (input: Input<"assign">) => Promise<Receipt>;
+  threads: (input: Input<"threads">) => Promise<
+    List<{
+      threadId: string;
+      subject: string;
+      contact: string | null;
+      draftId: string;
+      updatedAt: string;
+    }>
+  >;
+  messages: (input: Input<"messages">) => Promise<
+    List<{
+      id: string;
+      kind: string;
+      body: string;
+      files: Preview[];
+      at: string;
+    }>
+  >;
+  draft: (input: Input<"draft">) => Promise<Card>;
+  dismissDraft: (input: Decision) => Promise<Card>;
+  redraft: (input: Decision) => Promise<Card>;
+  copyDraft: (input: Input<"copyDraft">) => Promise<string>;
+}

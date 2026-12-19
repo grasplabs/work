@@ -87,7 +87,7 @@ import {
 import type { DecidedCall } from "./decisions.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { heldDeletions } from "./held-deletions.ts";
-import { hashCall, isUnknown } from "./idempotency.ts";
+import { effectSubject, hashCall, isUnknown } from "./idempotency.ts";
 import type { Kept } from "./idempotency.ts";
 
 // Side effects that wait for their person (threat model R7). A side
@@ -737,7 +737,7 @@ export const hold = async (
   const { permissionId } = origin;
   const db = drizzle(env.DB);
   const { subject } = authority;
-  const subjectType = subject.type;
+  const subjectType = effectSubject(subject);
   const subjectId = codeSubjectId(subject);
   const id = crypto.randomUUID();
   // Never a run's (`heldContextSchema`): what is held is a chat's or an
@@ -1529,7 +1529,7 @@ export const waitingUnder = async (
     .from(pendingActions)
     .where(
       and(
-        eq(pendingActions.subjectType, subject.type),
+        eq(pendingActions.subjectType, effectSubject(subject)),
         eq(pendingActions.subjectId, codeSubjectId(subject)),
         eq(pendingActions.onBehalfOf, authority.onBehalfOf),
         eq(pendingActions.connectionId, connectionId),

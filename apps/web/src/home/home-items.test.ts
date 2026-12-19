@@ -1,3 +1,4 @@
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
 import type { WaitingFeed, WaitingItem } from "@grasp-os/shared/waiting";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -39,6 +40,37 @@ const feedOf = (
 });
 
 describe("Home's items", () => {
+  it("shows writing work but counts only drafts ready for review", () => {
+    const teammateId = teammateIdSchema.parse(
+      "tm_78aa2446-832b-43c7-8fa4-bfab4ca198be"
+    );
+    const entry = (state: "review" | "writing"): WaitingItem => ({
+      kind: "teammateDraft",
+      id: `teammateDraft:${state}`,
+      at,
+      urgent: false,
+      waitsOn: { type: "person", userId: "owner" },
+      verdicts: [],
+      draft: {
+        state,
+        name: "Ada",
+        hue: "meadow",
+        teammateId,
+        generation: 1,
+        revision: 1,
+        draftId: state,
+        failure: null,
+        dueAt: null,
+      },
+    });
+    const feed = feedOf([entry("writing"), entry("review")]);
+    const { openItems } = homeItemsOf({ feed, directory });
+    expect({
+      shown: openItems.map((item) => item.body),
+      count: countOpenHomeItems(feed),
+    }).toStrictEqual({ shown: ["teammateDraft", "teammateDraft"], count: 1 });
+  });
+
   it("draws each kind on its body, from the source core names, whatever the vendor", () => {
     const { openItems } = homeItemsOf({
       feed: feedOf([heldWrite(), appMessage("note-1", "Invoices overdue")]),

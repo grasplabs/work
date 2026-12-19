@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AgentProposer } from "./apps.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
+  teammateActorSchema,
   agentIdSchema,
   appIdSchema,
   chatRefSchema,
@@ -24,6 +25,10 @@ import type { TriggerSummary } from "./workflow-triggers.ts";
 // Everything here names things by ID and stays identifier-sized, because
 // each grant and revoke goes into the audit log with these values.
 
+const teammateSubjectSchema = teammateActorSchema.pick({
+  type: true,
+  teammateId: true,
+});
 const appSubjectSchema = z.strictObject({
   type: z.literal("app"),
   appId: appIdSchema,
@@ -44,6 +49,7 @@ const workflowSubjectSchema = z.strictObject({
  * names (`authoritySchema`).
  */
 export const codeSubjectSchema = z.discriminatedUnion("type", [
+  teammateSubjectSchema,
   appSubjectSchema,
   agentSubjectSchema,
   workflowSubjectSchema,
@@ -53,6 +59,9 @@ export type CodeSubject = z.infer<typeof codeSubjectSchema>;
 /** The ID of the App, agent or workflow `subject` names. */
 export const codeSubjectId = (subject: CodeSubject): string => {
   switch (subject.type) {
+    case "teammate": {
+      return subject.teammateId;
+    }
     case "app": {
       return subject.appId;
     }
@@ -77,6 +86,9 @@ export const codeSubjectOf = (
   id: string
 ): CodeSubject => {
   switch (type) {
+    case "teammate": {
+      return codeSubjectSchema.parse({ type, teammateId: id });
+    }
     case "app": {
       return codeSubjectSchema.parse({ type, appId: id });
     }
@@ -99,6 +111,7 @@ export const codeSubjectOf = (
  * uses it. Never a person.
  */
 export const permissionSubjectSchema = z.discriminatedUnion("type", [
+  teammateSubjectSchema,
   appSubjectSchema,
   agentSubjectSchema,
   workflowSubjectSchema,
@@ -355,6 +368,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "SPEND_MONTH",
   // Each sync source's index (connect's src/sync-index.ts).
   "SYNC_INDEX",
+  "TEAMMATES",
   // The client's own Teams bot (connect's src/channels.ts).
   "TEAMS_BOT_ID",
   "TEAMS_BOT_SECRET",
@@ -695,7 +709,7 @@ export const authoritySchema = z
   .strictObject({
     subject: codeSubjectSchema,
     onBehalfOf: identifierSchema,
-    mode: z.enum(["interactive", "workflow"]),
+    mode: z.enum(["interactive", "workflow", "teammate"]),
     /**
      * For a call from an App's code: the App version whose code made it,
      * set by the host. Required for an App, and it decides access: a
@@ -712,6 +726,10 @@ export const authoritySchema = z
       path: ["appVersion"],
       message: "An App's call names its version; an agent's none",
     }
+  )
+  .refine(
+    ({ subject, mode }) =>
+      (subject.type === "teammate") === (mode === "teammate")
   )
   .refine(
     ({ subject, mode }) => subject.type !== "workflow" || mode === "workflow",
@@ -736,6 +754,11 @@ const appContextSchema = z.strictObject({
 });
 
 export const workContextSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("teammate"),
+    actor: teammateActorSchema,
+    inputHash: z.string().regex(/^[a-f0-9]{64}$/u),
+  }),
   chatContextSchema,
   appContextSchema,
   z.strictObject({

@@ -96,6 +96,9 @@ export const holderName = (
   names: Pick<Permission, "workflowNames" | "agentNames"> = {}
 ): string => {
   switch (subject.type) {
+    case "teammate": {
+      return i18n._(msg`Teammates`);
+    }
     case "agent": {
       const agent = names.agentNames?.[subject.agentId] ?? subject.agentId;
       return i18n._(msg`Agent ${ph({ agent })}`);

@@ -3,7 +3,12 @@ import { z } from "zod";
 import { chatPlatformSchema } from "./chat.ts";
 import type { ChatChannel } from "./chat.ts";
 import { defineErrorFamily } from "./errors.ts";
-import { appIdSchema, identifierMaxLength, identifierSchema } from "./ids.ts";
+import {
+  teammateActorSchema,
+  appIdSchema,
+  identifierMaxLength,
+  identifierSchema,
+} from "./ids.ts";
 import type { Authority } from "./permissions.ts";
 import type { Identity } from "./rpc.ts";
 
@@ -77,18 +82,7 @@ export const auditActorSchema = z.discriminatedUnion("type", [
      */
     via: z.literal("console").optional(),
   }),
-  // Readers first. Connect deploys before core, so no writer may use
-  // this actor until the client has received the reader release.
-  z.strictObject({
-    type: z.literal("teammate"),
-    teammateId: identifierSchema
-      .regex(
-        /^tm_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
-      )
-      .brand<"TeammateId">(),
-    ownerId: identifierSchema.brand<"UserId">(),
-    generation: z.int().positive(),
-  }),
+  teammateActorSchema,
   z.strictObject({ type: z.literal("system") }),
 ]);
 export type AuditActor = z.infer<typeof auditActorSchema>;
@@ -131,6 +125,9 @@ export const delegateActorOf = (
     }
     case "app": {
       return { type: "app", appId: subject.appId, part: "server" };
+    }
+    case "teammate": {
+      throw new Error("A teammate needs its signed audit context");
     }
     case "workflow": {
       return { type: "system" };

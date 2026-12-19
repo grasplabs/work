@@ -15,20 +15,19 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
+import { isTaken, keepsTimes } from "./draft-validation.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HomeCard } from "./home-brief-cache.ts";
 import { daysAround } from "./home-brief.ts";
 import {
   homeCall,
   homeReachOf,
-  isTaken,
   latestOf,
   sendActionOf,
   sendInThread,
 } from "./home-calls.ts";
 import type { HomeReach, HomeSuite, LatestMessage } from "./home-calls.ts";
 import { preparedFor, takenTimesOf } from "./home-drafts.ts";
-import { timingOf } from "./home-mail-facts.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 
 // What a person presses on a mail card of their Home: Send, and a
@@ -53,17 +52,6 @@ const seenCard = async (
     throw homePreferencesErrors.create("home.thread_moved");
   }
   return { ...card, prepared: card.prepared };
-};
-
-/** Whether `body` names the times one of the drafts of `prepared` does, which its slots stand for. */
-const keepsTimes = (
-  { reply, options }: HomePrepared,
-  body: string
-): boolean => {
-  const said = timingOf(body).join(" ");
-  return [reply ?? "", ...options.map((option) => option.body)].some(
-    (draft) => draft !== "" && timingOf(draft).join(" ") === said
-  );
 };
 
 /** Refuses unless every one of `slots` is still to come and free in their own calendars. */
@@ -280,7 +268,15 @@ export const sendReply = async (
   const reach = await homeReachOf(env, person);
   const { suite, recipients: shown } = deliveryOf(reach, entry, prepared);
   if (!declines && !anyway && prepared.slots.length > 0) {
-    if (!keepsTimes(prepared, body)) {
+    if (
+      !keepsTimes(
+        [
+          prepared.reply ?? "",
+          ...prepared.options.map((option) => option.body),
+        ],
+        body
+      )
+    ) {
       throw homePreferencesErrors.create("home.times_changed");
     }
     await requireFree(env, person, reach, prepared.slots);

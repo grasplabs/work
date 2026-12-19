@@ -64,6 +64,7 @@ import {
   businessStores,
   personErasureAreas,
   personErasures,
+  teammateErasures,
   sessions,
   signInAddresses,
   stephenRequestCards,
@@ -971,6 +972,24 @@ const steps: readonly ErasureStep[] = [
   identity,
   channels,
   connect,
+  {
+    area: "teammates",
+    erase: async (env, userId) => {
+      const db = drizzle(env.DB);
+      const matches = sql`((kind='person' and lookup=${userId}) or (kind='address' and lookup=(select email_hash from person_erasures where user_id=${userId})))`;
+      // Each page records durable handoffs. Object availability has no bearing
+      // on identity scrubbing or disconnecting personal accounts.
+      await db.run(
+        sql`update teammate_erasures set phase='pending',operation_id=${`employee_${crypto.randomUUID()}`},next_at=${Date.now()} where rowid in(select rowid from teammate_erasures where ${matches} and phase='touched' limit 50)`
+      );
+      await completed(
+        db,
+        userId,
+        "teammates",
+        sql`not exists(select 1 from teammate_erasures where ${matches} and phase!='done')`
+      );
+    },
+  },
   workspaceArea,
   apps,
   interview,
@@ -1370,7 +1389,7 @@ export const erasePerson = async (
 const erasingFromTheList = (userId: string) =>
   and(
     eq(personErasureAreas.userId, userId),
-    eq(personErasureAreas.area, "interview"),
+    sql`${personErasureAreas.area} in ('interview','teammates')`,
     eq(personErasureAreas.state, "pending")
   );
 
@@ -1458,7 +1477,7 @@ export const releaseAddress = async (
   const stepDone = sql`NOT EXISTS (
     SELECT 1 FROM ${personErasureAreas}
     WHERE ${personErasureAreas.userId} = ${erased.userId}
-      AND ${personErasureAreas.area} = 'interview'
+      AND ${personErasureAreas.area} in ('interview','teammates')
       AND ${personErasureAreas.state} = 'pending'
   )`;
   const [released] = await auditedBatch(env, db, [
@@ -1480,6 +1499,11 @@ export const releaseAddress = async (
       target: { type: "member", id: erased.userId },
       detail: { userId: erased.userId },
     }),
+    db
+      .delete(teammateErasures)
+      .where(
+        sql`changes()>0 and kind='address' and lookup=${hash} and phase='done' and substr(operation_id,1,9)='employee_'`
+      ),
   ]);
   if (released.length === 0) {
     const [pending] = await db

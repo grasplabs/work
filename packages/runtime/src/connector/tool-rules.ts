@@ -936,6 +936,7 @@ export const isDeliveringPath = (path: string): boolean =>
 
 /** A request a declared tool sends: its method and its path's template. */
 export interface RuledRoute {
+  host?: string;
   method: string;
   path: string;
 }
@@ -1903,6 +1904,13 @@ export const ruledDeclaration = (
   return { readOnly, reach: raised ? "others" : declared.reach };
 };
 
+// Google accepts this read only as POST. Its path, host and method are
+// literals, with no route variable or second destination.
+export const primaryBusyRead = (routes: readonly RuledRoute[]) =>
+  routes.length === 1 &&
+  routes[0]?.method === "POST" &&
+  routes[0].host === "www.googleapis.com" &&
+  routes[0].path === "/calendar/v3/freeBusy";
 /**
  * Why the declaration of tool `name` claims less than the rules find, if
  * it does: it is one Grasp never runs, by its name or a route's path; it
@@ -1925,7 +1933,11 @@ export const declarationProblem = (
   if (routes.some(({ path }) => isNeverPath(path))) {
     return "a route's path names what Grasp never does";
   }
-  if (readOnly && routes.some(({ method }) => !readMethods.has(method))) {
+  if (
+    readOnly &&
+    !(name === "calendar.freebusy.query" && primaryBusyRead(routes)) &&
+    routes.some(({ method }) => !readMethods.has(method))
+  ) {
     return "it is read-only, so it sends only GET and HEAD requests";
   }
   const declared = { readOnly, reach };

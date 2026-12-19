@@ -248,6 +248,7 @@
     "./value-bounds": "./src/value-bounds.ts",
     "./value-depth": "./src/value-depth.ts",
     "./voice": "./src/voice.ts",
+    "./teammates": "./src/teammates.ts",
     "./waiting": "./src/waiting.ts",
     "./workflow-diagrams": "./src/workflow-diagrams.ts",
     "./workflow-durations": "./src/workflow-durations.ts",

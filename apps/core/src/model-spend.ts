@@ -63,7 +63,8 @@ export interface SpendInput {
           | "agent_builder"
           | "opportunities"
           | "dictation"
-          | "home_briefing";
+          | "home_briefing"
+          | "teammate";
       }
     | { platform: "app_picture"; app: string };
   /** The App's model binding the call is made through. */

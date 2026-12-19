@@ -70,6 +70,7 @@ const rights = [
     "gmail.send",
     "gmail.modify",
     "calendar.events.readonly",
+    "calendar.freebusy",
     "calendar.events",
     "calendar.calendarlist.readonly",
     "drive.readonly",

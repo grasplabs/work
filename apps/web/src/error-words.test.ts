@@ -38,6 +38,7 @@ import {
 } from "@grasp-os/shared/service-words";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { syncErrors } from "@grasp-os/shared/sync";
+import { teammateErrors } from "@grasp-os/shared/teammates";
 import { uploadErrors } from "@grasp-os/shared/uploads";
 import { speechErrors, transcriptionErrors } from "@grasp-os/shared/voice";
 import { waitingErrors } from "@grasp-os/shared/waiting";
@@ -376,7 +377,18 @@ const settingsCodes: [string, string][] = [
     "directory.team_not_found": false,
     "directory.unknown_domain": false,
   }),
+  ...personCodes(teammateErrors, {
+    "teammate.invalid": true,
+    "teammate.not_found": true,
+    "teammate.forbidden": true,
+    "teammate.conflict": true,
+    "teammate.paused": true,
+    "teammate.outside_off": true,
+    "teammate.changed": true,
+    "teammate.unavailable": true,
+  }),
   ...personCodes(orgSettingsErrors, {
+    "org_settings.member_teammates_invalid": true,
     "org_settings.staff_access_invalid": false,
     // Only Grasp's admin is told it, which says it in a line of its own.
     "org_settings.staff_access_off": false,

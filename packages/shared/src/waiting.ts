@@ -25,6 +25,7 @@ import type {
 import { grantReviewSchema } from "./permissions.ts";
 import type { Permission } from "./permissions.ts";
 import type { SkillShare } from "./skills.ts";
+import type { Decision, Public } from "./teammates.ts";
 
 // What waits on a person (core's waiting-rpc.ts): one feed of everything
 // that stops until they decide or do something, each item of a kind,
@@ -253,7 +254,18 @@ export interface BriefItem extends ItemBase {
  */
 export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
 
+export interface TeammateDraftItem extends ItemBase {
+  kind: "teammateDraft";
+  verdicts: [];
+  draft: Decision &
+    Pick<Public, "name" | "hue"> & {
+      state: "writing" | "review";
+      failure: "writing" | null;
+      dueAt: null;
+    };
+}
 export type WaitingItem =
+  | TeammateDraftItem
   | HeldWriteItem
   | UnknownOutcomeItem
   | PermissionRequestItem
@@ -278,6 +290,7 @@ export type WaitingKind = WaitingItem["kind"];
  * fails leaves the rest, and the feed says which it couldn't read.
  */
 export const waitingParts = [
+  "teammates",
   "held",
   "outcomes",
   "requests",

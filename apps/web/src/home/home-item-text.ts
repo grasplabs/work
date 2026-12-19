@@ -348,6 +348,16 @@ export const itemText = (
             : { kind: "independentWorkflow", workflow: id },
       };
     }
+    case "teammateDraft": {
+      return {
+        title:
+          subject.draft.state === "writing"
+            ? t`Writing a draft…`
+            : t`Needs approval`,
+        context: subject.draft.name,
+        target: undefined,
+      };
+    }
     case "skillShare": {
       return {
         title: shareTitle(subject.share),

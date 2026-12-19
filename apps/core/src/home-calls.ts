@@ -20,6 +20,8 @@ import { chatAgentId, chatAuthority } from "./agent-scope.ts";
 import { signedHomeCall } from "./bindings.ts";
 import { midnight } from "./company-day.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
+import { isTaken } from "./draft-validation.ts";
+import type { TimeSpan } from "./draft-validation.ts";
 import type { ReplyFiles } from "./home-attachments.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
 import type { HomeConnections } from "./home-choices.ts";
@@ -693,12 +695,6 @@ export const sendInThread = async (
   });
 };
 
-/** A time the person's calendar is taken, or one offered, in milliseconds. */
-export interface TimeSpan {
-  start: number;
-  end: number;
-}
-
 const googleEventsSchema = z.object({
   items: z.array(
     z.object({
@@ -867,10 +863,6 @@ export const busyTimesOf = async (
   }
   return busy;
 };
-
-/** Whether `slot` overlaps any of `busy`. */
-export const isTaken = (slot: TimeSpan, busy: readonly TimeSpan[]): boolean =>
-  busy.some(({ start, end }) => start < slot.end && slot.start < end);
 
 /** When Home offers a meeting: on the hour, in a working day. */
 const offered = { cron: "0 9-16 * * 1-5", lengthMs: 30 * 60 * 1000 };

@@ -1,0 +1,483 @@
+import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
+import type { AuditActor } from "@grasp-os/shared/audit";
+import { toHex } from "@grasp-os/shared/encoding";
+import type { Identity } from "@grasp-os/shared/rpc";
+import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
+import type { Input, Key, Profile, Public } from "@grasp-os/shared/teammates";
+import { sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+
+import {
+  auditedBatch,
+  outboxedEventWhere,
+  storedEvent,
+} from "./audit-outbox.ts";
+import { memberMayAct } from "./auth/membership-sql.ts";
+import {
+  permissions,
+  teammateDrafts,
+  teammateErasures,
+  teammates,
+} from "./db/core/schema.ts";
+import { insertWhere } from "./db/insert-where.ts";
+import { derivedHmacKey } from "./derived-keys.ts";
+import { teammateObject } from "./durable-objects.ts";
+import { emailHashOf, emailKeyVersion } from "./erased-people.ts";
+
+export const refuse = (
+  code:
+    | "invalid"
+    | "forbidden"
+    | "not_found"
+    | "conflict"
+    | "paused"
+    | "changed"
+    | "outside_off"
+    | "unavailable"
+): never => {
+  throw teammateErrors.create(`teammate.${code}`);
+};
+export const digest = async (env: Env, values: unknown[]) =>
+  toHex(
+    new Uint8Array(
+      await crypto.subtle.sign(
+        "HMAC",
+        await derivedHmacKey(env, "teammate.request", ["sign"]),
+        new TextEncoder().encode(JSON.stringify(values))
+      )
+    )
+  );
+export const eligible = (user: string | SQL, admin = false) =>
+  sql`(${memberMayAct(user, admin ? ["admin"] : undefined)} AND NOT EXISTS(SELECT 1 FROM person_erasures WHERE user_id=${user}))`;
+const allowed = sql`coalesce((select case when json_valid(value) then json_type(value,'$.on') is 'true' and (select count(*) from json_each(org_settings.value))=1 else 0 end from org_settings where kind='member_teammates'),1)`;
+const creation = (user: string) =>
+  sql`(${eligible(user)} AND (${allowed} OR ${eligible(user, true)}))`;
+export const rightsOf = async (env: Env, user: string) => {
+  const row = await drizzle(env.DB).get<{ admin: number; allowed: number }>(
+    sql`select ${eligible(user, true)} as admin,${creation(user)} as allowed where ${eligible(user)}`
+  );
+  if (row === undefined) {
+    return refuse("forbidden");
+  }
+  return { admin: !!row.admin, canCreate: !!row.allowed };
+};
+export interface Row {
+  id: Key["teammateId"];
+  name: string;
+  role: string;
+  starter: Public["starter"];
+  hue: Public["hue"];
+  owner_id: string | null;
+  backup_id: string | null;
+  outside_mail: "review" | "off";
+  generation: number;
+  state: Public["state"];
+  created_at: number;
+}
+export const publicOf = (row: Row): Public => ({
+  teammateId: row.id,
+  name: row.name,
+  role: row.role,
+  starter: row.starter,
+  hue: row.hue,
+  ownerId: row.owner_id,
+  state: row.state,
+});
+export const live = async (
+  env: Env,
+  user: string,
+  key: Pick<Key, "teammateId"> & Partial<Key>,
+  need: "owner" | "review" | "manage" | "admin" | "public" = "public",
+  active = false
+) => {
+  const row = await drizzle(env.DB).get<Row & { admin: number }>(
+    sql`select *,${eligible(user, true)} as admin from teammates where id=${key.teammateId} and state!='erased' and ${eligible(user)} and (owner_id is null or ${eligible(sql`teammates.owner_id`)})`
+  );
+  if (row === undefined) {
+    return refuse("not_found");
+  }
+  const owner = row.owner_id === user;
+  const review = owner || row.backup_id === user;
+  const manage = owner || !!row.admin;
+  if (!{ owner, review, manage, admin: !!row.admin, public: true }[need]) {
+    return refuse("forbidden");
+  }
+  if (key.generation !== undefined && key.generation !== row.generation) {
+    return refuse("conflict");
+  }
+  if (active && row.state !== "active") {
+    return refuse("paused");
+  }
+  return row;
+};
+export const profileOf = (
+  row: Row & { admin: number },
+  user: string
+): Profile => {
+  const owner = row.owner_id === user;
+  const rights: Profile["rights"] = [];
+  if (row.state === "active") {
+    rights.push("assign");
+  }
+  if (row.starter === "demos") {
+    rights.push("calendar", "calendarOptions");
+  }
+  if (owner || row.admin) {
+    rights.push("update", "erase");
+  }
+  if (owner) {
+    rights.push("playbook", "savePlaybook", "eraseContact", "rehearse");
+  }
+  if (owner || row.backup_id === user) {
+    rights.push("draft", "messages", "threads");
+  }
+  return {
+    ...publicOf(row),
+    generation: row.generation,
+    rights,
+    management:
+      owner || row.admin
+        ? { backupId: row.backup_id, outsideMail: row.outside_mail }
+        : null,
+  };
+};
+export const eventFor = (
+  actor: AuditActor,
+  key: Key,
+  action: string,
+  fields: Record<string, string | number> = {}
+) =>
+  createAuditEvent(
+    {
+      actor,
+      action: `teammate.${action}`,
+      target: { type: "teammate", id: key.teammateId },
+      detail: { generation: key.generation, ...fields },
+    },
+    "core"
+  );
+interface Edge {
+  kind: "person" | "address";
+  lookup: string;
+}
+export const personEdges = async (env: Env, user: string): Promise<Edge[]> => {
+  const email = await env.DB.prepare("select email from users where id=?")
+    .bind(user)
+    .first<string>("email");
+  if (email === null) {
+    return refuse("forbidden");
+  }
+  return [
+    { kind: "person", lookup: user },
+    { kind: "address", lookup: await emailHashOf(env, email) },
+  ];
+};
+export const permitted = (id: string, edges: Edge[]) =>
+  sql.join(
+    edges.map(
+      ({ kind, lookup }) =>
+        sql`(not exists(select 1 from teammate_erasures where teammate_id=${id} and kind=${kind} and lookup=${lookup} and phase!='touched') and ${kind === "person" ? eligible(lookup) : sql`not exists(select 1 from person_erasures where email_hash=${lookup})`})`
+    ),
+    sql` and `
+  );
+export const touch = (env: Env, id: string, edges: Edge[], guard: SQL) =>
+  edges.map(({ kind, lookup }) =>
+    insertWhere(
+      drizzle(env.DB),
+      teammateErasures,
+      {
+        teammateId: id,
+        kind,
+        lookup,
+        keyVersion: kind === "address" ? emailKeyVersion : null,
+        phase: "touched",
+        operationId: null,
+        nextAt: null,
+        attempts: 0,
+        completedAt: null,
+      },
+      guard
+    ).onConflictDoNothing()
+  );
+export const createProfile = async (
+  env: Env,
+  by: Identity,
+  input: Input<"create">
+) => {
+  const owner = input.ownerId ?? by.userId;
+  const backup = input.backupId ?? null;
+  if (backup !== null && (backup === owner || owner !== by.userId)) {
+    return refuse("forbidden");
+  }
+  const db = drizzle(env.DB);
+  const request = await digest(env, ["create", by.userId, input.key]);
+  const hash = await digest(env, ["setup", input]);
+  const existing = async () =>
+    await db.get<{ id: Key["teammateId"]; create_hash: string }>(
+      sql`select id,create_hash from teammates where create_key=${request}`
+    );
+  let row = await existing();
+  if (row === undefined) {
+    const id = teammateIdSchema.parse(`tm_${crypto.randomUUID()}`);
+    const edges = [
+      ...(await personEdges(env, owner)),
+      ...(backup === null ? [] : await personEdges(env, backup)),
+    ];
+    const until = Date.now() + 600_000;
+    const event = eventFor(
+      actorOf(by),
+      { teammateId: id, generation: 1 },
+      "created",
+      { starter: input.starter }
+    );
+    await teammateObject(env, id).prepare(id, input.playbook, until);
+    const now = Date.now();
+    await auditedBatch(env, db, [
+      insertWhere(
+        db,
+        teammates,
+        {
+          id,
+          createKey: request,
+          createHash: hash,
+          state: "active",
+          generation: 1,
+          ownerId: owner,
+          backupId: backup,
+          name: input.name,
+          role: input.role,
+          hue: input.hue,
+          starter: input.starter,
+          outsideMail: input.outsideMail,
+          erasureFloor: 0,
+          createdAt: now,
+          updatedAt: now,
+        },
+        sql`${owner === by.userId ? creation(by.userId) : eligible(by.userId, true)} and ${permitted(id, edges)} and unixepoch()*1000<${until}`
+      ).onConflictDoNothing({ target: teammates.createKey }),
+      outboxedEventWhere(db, event, sql`changes()>0`),
+      ...touch(env, id, edges, storedEvent(event.id)),
+    ]);
+    row = await existing();
+  }
+  if (row === undefined) {
+    return refuse("forbidden");
+  }
+  if (row.create_hash !== hash) {
+    return refuse("conflict");
+  }
+  return profileOf(
+    await live(env, by.userId, { teammateId: row.id }, "manage"),
+    by.userId
+  );
+};
+const changeField = (input: Input<"update">) => {
+  if ("ownerId" in input) {
+    return "owner";
+  }
+  if ("backupId" in input) {
+    return "backup";
+  }
+  return "state" in input ? "state" : "profile";
+};
+const managementRight = (field: string) => {
+  if (field === "owner") {
+    return "admin" as const;
+  }
+  return field === "backup" ? ("owner" as const) : ("manage" as const);
+};
+const revokeCalendars = (
+  db: ReturnType<typeof drizzle>,
+  id: string,
+  event: string,
+  by: string
+) =>
+  db
+    .update(permissions)
+    .set({ status: "revoked", revokedAt: new Date(), revokedBy: by })
+    .where(
+      sql`subject_type='teammate' and subject_id=${id} and status!='revoked' and ${storedEvent(event)}`
+    );
+export const changeProfile = async (
+  env: Env,
+  by: Identity,
+  input: Input<"update">
+) => {
+  const user = by.userId;
+  const field = changeField(input);
+  const transfer = field === "owner";
+  const row = await live(env, user, input, managementRight(field));
+  const ownerId = "ownerId" in input ? input.ownerId : row.owner_id;
+  const previousBackup = transfer ? null : row.backup_id;
+  const backupId = "backupId" in input ? input.backupId : previousBackup;
+  const previousState = transfer ? "paused" : row.state;
+  const state = "state" in input ? input.state : previousState;
+  if (
+    (ownerId === null && state === "active") ||
+    (backupId !== null && backupId === ownerId)
+  ) {
+    return refuse("invalid");
+  }
+  const { name, role, hue, outsideMail } =
+    "profile" in input
+      ? input.profile
+      : { ...row, outsideMail: row.outside_mail };
+  if (
+    (transfer && ownerId === row.owner_id) ||
+    [
+      name === row.name,
+      role === row.role,
+      hue === row.hue,
+      outsideMail === row.outside_mail,
+      state === row.state,
+      ownerId === row.owner_id,
+      backupId === row.backup_id,
+    ].every(Boolean)
+  ) {
+    return profileOf(row, user);
+  }
+  const edges = [
+    ...(ownerId === null ? [] : await personEdges(env, ownerId)),
+    ...(backupId === null ? [] : await personEdges(env, backupId)),
+  ];
+  const event = eventFor(
+    actorOf(by),
+    { ...input, generation: input.generation + 1 },
+    "changed",
+    {
+      field,
+    }
+  );
+  const db = drizzle(env.DB);
+  const [result] = await auditedBatch(env, db, [
+    db
+      .update(teammates)
+      .set({
+        ownerId,
+        backupId,
+        state,
+        name,
+        role,
+        hue,
+        outsideMail,
+        generation: input.generation + 1,
+        updatedAt: Date.now(),
+      })
+      .where(
+        sql`id=${row.id} and generation=${input.generation} and state!='erased' and ${eligible(user, transfer || user !== row.owner_id)} and ${edges.length ? permitted(row.id, edges) : sql`1`}`
+      )
+      .returning({ id: teammates.id }),
+    outboxedEventWhere(db, event, sql`changes()>0`),
+    ...(transfer ? [revokeCalendars(db, row.id, event.id, user)] : []),
+    ...touch(env, row.id, edges, storedEvent(event.id)),
+  ]);
+  if (!result.length) {
+    return refuse("conflict");
+  }
+  return profileOf(await live(env, user, { teammateId: row.id }), user);
+};
+export const eraseProfile = async (
+  env: Env,
+  by: Identity,
+  key: Key,
+  address?: string
+) => {
+  const row = await live(
+    env,
+    by.userId,
+    key,
+    address === undefined ? "manage" : "owner"
+  );
+  const kind = address === undefined ? "teammate" : "address";
+  const lookup =
+    address === undefined ? row.id : await emailHashOf(env, address);
+  const operationId = crypto.randomUUID();
+  const now = Date.now();
+  const db = drizzle(env.DB);
+  const event = eventFor(
+    actorOf(by),
+    { ...key, generation: key.generation + (address === undefined ? 1 : 0) },
+    address === undefined ? "erased" : "contact.erased",
+    address === undefined ? {} : { operationId }
+  );
+  const guard = sql`id=${row.id} and generation=${key.generation} and state!='erased' and ${eligible(by.userId, by.userId !== row.owner_id)}`;
+  const enqueue = (condition: SQL) =>
+    insertWhere(
+      db,
+      teammateErasures,
+      {
+        teammateId: row.id,
+        kind,
+        lookup,
+        keyVersion: address === undefined ? null : emailKeyVersion,
+        phase: "pending",
+        operationId,
+        nextAt: now,
+        attempts: 0,
+        completedAt: null,
+      },
+      condition
+    ).onConflictDoUpdate({
+      target: [
+        teammateErasures.teammateId,
+        teammateErasures.kind,
+        teammateErasures.lookup,
+      ],
+      set: { phase: "pending", operationId, nextAt: now },
+      setWhere: sql`phase='touched'`,
+    });
+  if (address === undefined) {
+    await auditedBatch(env, db, [
+      db
+        .update(teammates)
+        .set({
+          ownerId: null,
+          backupId: null,
+          state: "erased",
+          generation: key.generation + 1,
+          name: null,
+          hue: null,
+          role: null,
+          starter: null,
+          outsideMail: null,
+          createHash: "erased",
+          updatedAt: now,
+        })
+        .where(guard),
+      outboxedEventWhere(db, event, sql`changes()>0`),
+      enqueue(storedEvent(event.id)),
+      revokeCalendars(db, row.id, event.id, by.userId),
+      db
+        .delete(teammateDrafts)
+        .where(sql` teammate_id=${row.id} and ${storedEvent(event.id)}`),
+    ]);
+  } else {
+    if (
+      await env.DB.prepare("select id from users where lower(email)=?")
+        .bind(address)
+        .first()
+    ) {
+      return refuse("invalid");
+    }
+    await auditedBatch(env, db, [
+      enqueue(
+        sql`exists(select 1 from teammates where ${guard}) and not exists(select 1 from users where lower(email)=${address})`
+      ),
+      outboxedEventWhere(db, event, sql`changes()>0`),
+    ]);
+    await live(env, by.userId, key, "owner");
+  }
+  const [receipt] = await db
+    .select({ id: teammateErasures.operationId })
+    .from(teammateErasures)
+    .where(sql`teammate_id=${row.id} and kind=${kind} and lookup=${lookup}`);
+  if (
+    receipt === undefined ||
+    receipt.id === null ||
+    (address === undefined && receipt.id !== operationId)
+  ) {
+    return refuse("conflict");
+  }
+  return { id: receipt.id };
+};

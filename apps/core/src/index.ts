@@ -16,6 +16,10 @@ export class AppPreview extends lazyObject(
   async () => await import("./app-preview.ts"),
   "AppPreview"
 ) {}
+export class Teammate extends lazyObject(
+  async () => await import("./teammate.ts"),
+  "Teammate"
+) {}
 export class DraftWatch extends lazyObject(
   async () => await import("./draft-watch.ts"),
   "DraftWatch"

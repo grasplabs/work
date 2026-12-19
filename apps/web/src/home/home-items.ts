@@ -21,10 +21,16 @@ import { itemText } from "./home-item-text.ts";
 // same feed with `countOpenHomeItems`, so the two never disagree. Pure.
 
 /** The body an item is drawn on: to approve, to decide, to know, or a brief item. */
-export type HomeBodyKind = "action" | "decision" | "notice" | "brief";
+export type HomeBodyKind =
+  | "teammateDraft"
+  | "action"
+  | "decision"
+  | "notice"
+  | "brief";
 
 /** Each kind's body: the one place a kind is dispatched. */
 const bodyKinds: Readonly<Record<WaitingItem["kind"], HomeBodyKind>> = {
+  teammateDraft: "teammateDraft",
   heldWrite: "action",
   heldStart: "action",
   permissionRequest: "action",
@@ -128,7 +134,9 @@ export const openWaitingItems = (feed: WaitingFeed): WaitingItem[] =>
  * Brain's Memories (To check).
  */
 export const countOpenHomeItems = (feed: WaitingFeed): number =>
-  openWaitingItems(feed).length;
+  openWaitingItems(feed).filter(
+    (item) => item.kind !== "teammateDraft" || item.draft.state === "review"
+  ).length;
 
 /** One item on Home, from what it was made of. */
 const homeItemOf = (

@@ -419,11 +419,10 @@ describe(LogRecords, () => {
     await shown(
       {
         records: [
-          record(3, {
-            action: "teammate.erased",
-            target: { type: "teammate", id: teammateId },
-          }),
-          record(2, { actor, action: "connection.call" }),
+          {
+            ...record(2, { actor, action: "connection.call" }),
+            teammateDeleted: true,
+          },
           record(1, {
             actor: auditActorSchema.parse({
               ...actor,

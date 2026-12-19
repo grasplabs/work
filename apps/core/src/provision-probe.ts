@@ -280,6 +280,7 @@ const noOps = (
   WORKSPACES: objects(env, env.WORKSPACES),
   APPS: objects(env, env.APPS),
   APP_PREVIEWS: objects(env, env.APP_PREVIEWS),
+  TEAMMATES: objects(env, env.TEAMMATES),
   DRAFT_WATCHES: objects(env, env.DRAFT_WATCHES),
   CONNECTOR_DRAFTS: objects(env, env.CONNECTOR_DRAFTS),
   AUDIT_LOG: objects(env, env.AUDIT_LOG),

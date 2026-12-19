@@ -160,6 +160,7 @@
       // One object per workflow's draft, named by its subject: the draft
       // and the pages that follow it (src/draft-watch.ts).
       { "name": "DRAFT_WATCHES", "class_name": "DraftWatch" },
+      { "name": "TEAMMATES", "class_name": "Teammate" },
       // One object per client connector's draft, named by its subject: the
       // draft and the pages that follow it (src/connector-draft.ts).
       { "name": "CONNECTOR_DRAFTS", "class_name": "ConnectorDraft" },
@@ -223,6 +224,7 @@
     { "tag": "v16", "new_sqlite_classes": ["ChannelConversation"] },
     { "tag": "v17", "new_sqlite_classes": ["ConnectorDraft"] },
     { "tag": "v18", "new_sqlite_classes": ["WorkflowClock"] },
+    { "tag": "v19", "new_sqlite_classes": ["Teammate"] },
   ],
   // Runs App sandboxes and the App compiler.
   "worker_loaders": [{ "binding": "LOADER" }],

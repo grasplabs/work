@@ -244,8 +244,14 @@ export interface StoredAnswer {
 
 const provenanceSchema = z.array(z.string());
 
+export const effectSubject = (subject: CodeSubject) => {
+  if (subject.type === "teammate") {
+    throw connectErrors.create("connect.read_only");
+  }
+  return subject.type;
+};
 const subjectColumns = (subject: CodeSubject) => ({
-  subjectType: subject.type,
+  subjectType: effectSubject(subject),
   subjectId: codeSubjectId(subject),
 });
 
@@ -301,7 +307,7 @@ const storedOriginSchema = z.strictObject({
 export const keptOf = (claims: CapabilityClaims, input: Json): Kept => ({
   input: claims.sensitive ? null : JSON.stringify(input),
   origin: JSON.stringify({
-    mode: claims.authority.mode,
+    mode: storedOriginSchema.shape.mode.parse(claims.authority.mode),
     appVersion: claims.authority.appVersion ?? null,
     permissionId: claims.origin.permissionId,
     context: claims.origin.context,

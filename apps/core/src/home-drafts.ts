@@ -23,6 +23,8 @@ import { z } from "zod";
 
 import { ownSyncedReaderAs } from "./brain.ts";
 import type { OwnSyncedReader } from "./brain.ts";
+import { isOffered, carries, readableSlots } from "./draft-validation.ts";
+import type { FreeTime, TimeSpan } from "./draft-validation.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HomeCard } from "./home-brief-cache.ts";
 import {
@@ -40,13 +42,12 @@ import {
   homeReachOf,
   inputCheckOf,
   isThreadsOwn,
-  isTaken,
   latestOf,
   lookupInputOf,
   offerWindow,
   recipientsOf,
 } from "./home-calls.ts";
-import type { HomeReach, LatestMessage, TimeSpan } from "./home-calls.ts";
+import type { HomeReach, LatestMessage } from "./home-calls.ts";
 import {
   homeConnectionsOf,
   shownEntry,
@@ -252,39 +253,6 @@ const lookupsOf = async (
   });
 };
 
-/** Runs of this many words, two texts rarely share by chance. */
-const phraseWords = 6;
-
-/** What tells `text` apart: its longer figures, its addresses and its phrases. */
-const tellsOf = (text: string): Set<string> => {
-  const plain = text.toLowerCase();
-  const words = plain.match(/[\p{L}\p{N}]+/gu) ?? [];
-  return new Set([
-    ...plain
-      .split(/[\s<>()[\]",;:]+/u)
-      .filter((word) => /^[^@]+@[^@]+\.[^@]+$/u.test(word)),
-    ...(plain.match(/\d[\d.,]*/gu) ?? [])
-      .map((figure) => figure.replaceAll(/\D/gu, ""))
-      .filter((figure) => figure.length >= 4),
-    ...words.flatMap((_, at) =>
-      at + phraseWords <= words.length
-        ? [words.slice(at, at + phraseWords).join(" ")]
-        : []
-    ),
-  ]);
-};
-
-/** Whether `draft` carries something `theirs` holds and `its` doesn't. */
-export const carries = (
-  draft: string,
-  its: string,
-  theirs: string
-): boolean => {
-  const own = tellsOf(its);
-  const other = tellsOf(theirs);
-  return [...tellsOf(draft)].some((tell) => other.has(tell) && !own.has(tell));
-};
-
 /** Every text of `draft` that could be sent. */
 const bodiesOf = (draft: HomeDraftOutput): string[] => [
   draft.primaryDraft?.body ?? "",
@@ -350,15 +318,6 @@ interface Material {
   spokes: HomeSkill[];
   lookups: Lookup[];
   external: boolean;
-}
-
-/** The person's time as it was read for a run; null when no calendar could be. */
-interface FreeTime {
-  now: Date;
-  until: Date;
-  timeZone: string;
-  taken: TimeSpan[] | null;
-  offered: ReturnType<typeof readableSlots>;
 }
 
 /** What every card of a run shares. */
@@ -519,25 +478,6 @@ const materialOf = async (
   };
 };
 
-/** Free times as a draft reads them: the instant, and how it reads where the person works. */
-const readableSlots = (
-  slots: readonly { start: string; end: string }[],
-  timeZone: string
-) => {
-  const local = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  return slots.map((slot) => ({
-    ...slot,
-    local: local.format(new Date(slot.start)),
-  }));
-};
-
 /** What the model answers: each draft checked on its own, so one bad one drops no other. */
 const answerSchema = z.object({
   drafts: z.array(
@@ -661,45 +601,6 @@ const followUpsOf = (
       },
     ];
   });
-};
-
-/**
- * Whether a draft may name `slot`: one of the free times it was given, or
- * a time its mail asks for that the person's calendars leave free. None
- * where no calendar was read for the card.
- */
-const isOffered = (
-  { start, end }: { start: string; end: string },
-  said: string,
-  { now, until, timeZone, taken, offered }: FreeTime
-): boolean => {
-  const span = { start: Date.parse(start), end: Date.parse(end) };
-  if (
-    taken === null ||
-    span.start <= now.getTime() ||
-    span.end > until.getTime() ||
-    isTaken(span, taken)
-  ) {
-    return false;
-  }
-  if (
-    offered.some(
-      (free) =>
-        Date.parse(free.start) === span.start &&
-        Date.parse(free.end) === span.end
-    )
-  ) {
-    return true;
-  }
-  const hour = Number(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone,
-      hour: "2-digit",
-      hourCycle: "h23",
-    }).format(span.start)
-  );
-  const asked = new Set((said.match(/\d+/gu) ?? []).map(Number));
-  return asked.has(hour) || asked.has(hour % 12 || 12);
 };
 
 /**

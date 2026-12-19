@@ -420,6 +420,7 @@ const sessionShape = {
        * them alone, counted as theirs. Only core's own code makes such a
        * call.
        */
+      z.strictObject({ platform: z.literal("teammate") }),
       z.strictObject({ platform: z.literal("home_briefing") }),
       /**
        * Core's own sample records for the picture on an App's card

@@ -10,6 +10,7 @@ import type { z } from "zod";
 
 import type { Session } from "../core.ts";
 import type { Directory } from "../directory.ts";
+import { DraftReview } from "../teammates/review.tsx";
 import { useCore } from "../use-core.ts";
 import { give } from "./give-core.ts";
 import { HomeActionBody } from "./home-action-body.tsx";
@@ -211,6 +212,9 @@ const HomeCardBody = ({
   act: CardAct;
 }) => (
   <div {...stylex.props(cardStyles.body)}>
+    {item.subject.kind === "teammateDraft" ? (
+      <DraftReview item={item.subject.draft} />
+    ) : null}
     {item.body === "action" ? (
       <HomeActionBody act={act} directory={directory} item={item} />
     ) : null}

@@ -77,7 +77,7 @@ export const requireWorkContext = async (
     }
     return;
   }
-  if (subject.type !== "agent") {
+  if (context.type === "teammate" || subject.type !== "agent") {
     throw contextInvalid();
   }
   // A person's Home is always there: only the platform's assistant works on

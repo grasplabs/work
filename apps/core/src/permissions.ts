@@ -105,6 +105,9 @@ const subjectColumns = (
   subject: PermissionSubject
 ): { subjectType: PermissionSubjectType; subjectId: string } => {
   switch (subject.type) {
+    case "teammate": {
+      return { subjectType: subject.type, subjectId: subject.teammateId };
+    }
     case "app": {
       return { subjectType: subject.type, subjectId: subject.appId };
     }
@@ -125,6 +128,7 @@ const subjectColumns = (
 
 /** The key of a stored subject's ID, by its type. */
 const subjectIdKeys = {
+  teammate: "teammateId",
   app: "appId",
   agent: "agentId",
   workflow: "workflowId",
@@ -513,6 +517,9 @@ const requireSubjectBuilder = async (
   roles: PermissionRoles
 ): Promise<void> => {
   switch (subject.type) {
+    case "teammate": {
+      throw permissionErrors.create("permission.not_found");
+    }
     case "app": {
       await roles.app(subject.appId, "builder");
       break;
@@ -1298,7 +1305,11 @@ export const grantPermission = async (
   // A chat's own request is for its person's own connection, theirs alone
   // to decide: to anyone else it doesn't exist. A shared one is never
   // asked for in a chat, as its audience decides (GRA-2322).
-  if (found.personal || found.chatId !== null) {
+  if (
+    found.subjectType === "teammate" ||
+    found.personal ||
+    found.chatId !== null
+  ) {
     throw permissionErrors.create("permission.not_found");
   }
   await requireNoBindingClash(env, found);
