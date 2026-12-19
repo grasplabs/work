@@ -44,6 +44,9 @@ import {
 } from "./erasure.ts";
 import { copyDrawing } from "./extraction-copy.ts";
 import {
+  batchPrompt,
+  drawingHash,
+  isExtracted,
   enqueueExtraction,
   enqueueExtractionIfDue,
   queuedExtractOf,
@@ -58,6 +61,7 @@ import {
 } from "./files.ts";
 import { judgeVersion } from "./quotes.ts";
 import {
+  addsReaders,
   narrowedAccess,
   readableSql,
   readerSetKeyOf,
@@ -99,6 +103,7 @@ export interface SourcesStore {
   readonly bucket: BrainBucket;
   /** Whether it may hold groups: a person's own store; the shared one never. */
   readonly groups: boolean;
+  readonly revocable: readonly { prefix: string }[];
 }
 
 const encoder = new TextEncoder();
@@ -109,6 +114,8 @@ const encoder = new TextEncoder();
  * instruction file's never is (contract.ts `addInstructions`).
  */
 interface Adding {
+  readonly revocable: boolean;
+  readonly readerChange?: "widen" | "narrow" | "narrowOnly";
   /** The add, and the current version it expects when it names one. */
   readonly added: NewSource & { readonly after?: number | null };
   /** The source's key as the erasure ledger names it (erasure.ts). */
@@ -336,19 +343,47 @@ const madeBefore = (
 // have finished while the producer or changeReaders was reading the file.
 const drawVersion = (
   storage: DurableObjectStorage,
-  { added, hash, readers, chunks: pieces }: Adding,
+  { added, hash, readers, chunks: pieces, readerChange, revocable }: Adding,
   version: number,
   replaced: { version: number; file: string } | undefined
 ): void => {
+  const { source, extract } = added;
+  if (!pieces.length || readers === "[]" || readerChange === "narrowOnly") {
+    return;
+  }
+  const thread = isThread(storage.sql, source) === true;
+  if (readerChange !== undefined) {
+    // A reader change isn't another message. Replaying a completed
+    // thread message would leave both copies current.
+    if (thread && !queuedExtractOf(storage, source)) {
+      return;
+    }
+    if (
+      readerChange === "narrow" &&
+      isExtracted(storage, source, version - 1)
+    ) {
+      return;
+    }
+  }
+  // Revocable producers require the queue's live upstream access check.
   if (
+    !revocable &&
+    !thread &&
+    (readerChange === "widen" ||
+      (readerChange === undefined && extract !== undefined)) &&
     replaced?.version === version - 1 &&
     replaced.file === hash &&
-    copyDrawing(storage.sql, { source: added.source, version, readers })
+    copyDrawing(
+      storage.sql,
+      { source, version, readers },
+      extract && drawingHash(extract),
+      batchPrompt()
+    )
   ) {
     return;
   }
-  if (pieces.length > 0 && added.extract !== undefined) {
-    enqueueExtraction(storage, added.source, version, added.extract);
+  if (extract !== undefined) {
+    enqueueExtraction(storage, source, version, extract);
   }
 };
 
@@ -555,19 +590,23 @@ const addAgain = "The Brain lost the file while adding it: add it again";
  * asked again in the transaction that writes.
  */
 export const addVersion = async (
-  { storage, db, bucket, groups }: SourcesStore,
+  { storage, db, bucket, groups, revocable }: SourcesStore,
   added: Adding["added"],
   {
     indexed,
+    readerChange,
     proposal,
   }: {
     indexed: boolean;
+    readerChange?: Adding["readerChange"];
     proposal?: { checkAccess: () => Promise<void>; settle: () => void };
   }
 ): Promise<AddedVersion> => {
   const body = encoder.encode(added.text);
   const adding: Adding = {
     added,
+    readerChange,
+    revocable: revocable.some(({ prefix }) => added.source.startsWith(prefix)),
     subject: await subjectOf(added.source),
     group: added.group === undefined ? null : await subjectOf(added.group),
     // The shared store holds no group: nothing under one to look up.
@@ -829,7 +868,7 @@ WHERE source_versions.reader_set IN (SELECT reader_set FROM readable)
 ORDER BY asked.key`;
 
 const currentRows = (
-  { storage }: SourcesStore,
+  { storage }: Pick<SourcesStore, "storage">,
   { sources, reader }: CurrentRequest
 ) =>
   storage.sql
@@ -857,7 +896,7 @@ export const currentVersionRefs = (
  * not read and each whose file is gone, alike.
  */
 export const readCurrent = async (
-  store: SourcesStore,
+  store: Omit<SourcesStore, "revocable">,
   request: CurrentRequest
 ): Promise<SourceVersion[]> => {
   const found = currentRows(store, request);
@@ -986,6 +1025,7 @@ export const changeReaders = async (
     // Drawn again only when it needs it (contract.ts `changeReaders`): as
     // the caller says, or as the queue was drawing the source.
     const drawing = drawingOf(store, source, { extract, narrowOnly });
+    const changeKind = addsReaders(kept.readers, given) ? "widen" : "narrow";
     // oxlint-disable-next-line no-await-in-loop -- again only after another add
     const text = await textOf(store.bucket, kept.file);
     if (text === null) {
@@ -1007,7 +1047,10 @@ export const changeReaders = async (
           ...(kept.made ? {} : { after: kept.version }),
           ...(drawing === undefined || kept.made ? {} : { extract: drawing }),
         },
-        { indexed: true }
+        {
+          indexed: true,
+          readerChange: narrowOnly === true ? "narrowOnly" : changeKind,
+        }
       );
     } catch (error) {
       if (

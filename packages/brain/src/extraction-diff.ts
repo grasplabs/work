@@ -1,5 +1,22 @@
 import { lazy } from "@grasp-os/shared/lazy";
 
+import { foldForSearch, sequenceOf } from "./words.ts";
+
+// A correction or attribution may refer to a claim only by pronoun.
+// Match folded words, including inflections of common retractions.
+const qualifiers = [
+  /\b(?:cancel\w*|reject\w*|denied|withdraw\w*|withdrew|retract\w*|scratch|draft|hypothetical|tentative|provisional|pushed to|postpon\w*|moved to|no|not|never|cannot|instead|wrote|forwarded|if|unless|correction)\b/u,
+  /\b(?:geannuleerd|afgezegd|ingetrokken|uitgesteld|verplaatst|niet|geen|concept|hypothetisch|voorstel|schreef|doorgestuurd|als|correctie)\b/u,
+  /\b(?:abgesagt|storniert|zuruckgezogen|verschoben|nicht|kein\w*|entwurf|hypothetisch|vorschlag|schrieb|weitergeleitet|falls|korrektur)\b/u,
+  /\b(?:annul\w*|retire\w*|reporte\w*|pas|plus|jamais|brouillon|hypothetique|proposition|a ecrit|transfere|si|rectification)\b/u,
+  /\b(?:cancelad\w*|anulad\w*|retirad\w*|pospuest\w*|aplazad\w*|nunca|borrador|hipotetic\w*|propuesta|escribio|reenviado|correccion)\b/u,
+];
+
+export const qualifies = (segment: string, words: string): boolean =>
+  /(?:n['’]t\b|\b(?:update|actualizacion|mise a jour|aktualisierung|from|to|cc|subject|date)\s*:)/u.test(
+    foldForSearch(segment)
+  ) || qualifiers.some((pattern) => pattern.test(words));
+
 export const sentences = lazy(
   () => new Intl.Segmenter("en", { granularity: "sentence" })
 );
@@ -36,34 +53,84 @@ const split = (text: string): Sentence[] | undefined => {
   return result;
 };
 
-/** Trace the longest common subsequence backwards. Only additions on
- * the new side need a read. judgeVersion has already handled removals. */
-const additions = (before: Sentence[], after: Sentence[]): Set<number> => {
-  const width = before.length + 1;
-  const lengths = new Uint16Array(width * (after.length + 1));
-  for (const [i, current] of after.entries()) {
+// Removing a qualifier can change the meaning of unchanged text. Headings
+// and table columns give context to everything below them in either version.
+const structural = (key: string) => /^#{1,6}\s|\||^(?:=+|-+)$/u.test(key);
+const unsafeRemoval = (sentence: Sentence) =>
+  structural(sentence.key) ||
+  qualifies(sentence.key, sequenceOf(sentence.key).join(" "));
+
+const unmatched = (before: Sentence[], after: Sentence[]) => {
+  let start = 0;
+  let column = before.length;
+  let row = after.length;
+  while (
+    start < column &&
+    start < row &&
+    before[start]?.key === after[start]?.key
+  ) {
+    start += 1;
+  }
+  while (
+    column > start &&
+    row > start &&
+    before[column - 1]?.key === after[row - 1]?.key
+  ) {
+    column -= 1;
+    row -= 1;
+  }
+  column -= start;
+  row -= start;
+  return { start, column, row };
+};
+
+/** Compare only the unmatched middle. Intern sentences once so every
+ * cell of the bounded longest common subsequence compares two numbers. */
+const additions = (
+  before: Sentence[],
+  after: Sentence[]
+): Set<number> | undefined => {
+  const bounds = unmatched(before, after);
+  const { start } = bounds;
+  let { column, row } = bounds;
+  if (column * row > 1_000_000) {
+    return undefined;
+  }
+  const ids = new Map<string, number>();
+  const idOf = ({ key }: Sentence) => {
+    const id = ids.get(key) ?? ids.size;
+    ids.set(key, id);
+    return id;
+  };
+  const old = before.slice(start, start + column).map(idOf);
+  const current = after.slice(start, start + row).map(idOf);
+  const width = column + 1;
+  const lengths = new Uint16Array(width * (row + 1));
+  for (let i = 0; i < row; i += 1) {
     const offset = (i + 1) * width;
-    for (const [j, prior] of before.entries()) {
+    for (let j = 0; j < column; j += 1) {
       const at = offset + j + 1;
       lengths[at] =
-        current.key === prior.key
+        current[i] === old[j]
           ? (lengths[at - width - 1] ?? 0) + 1
           : Math.max(lengths[at - width] ?? 0, lengths[at - 1] ?? 0);
     }
   }
   const changed = new Set<number>();
-  let row = after.length;
-  let column = before.length;
-  while (row > 0) {
+  while (row > 0 || column > 0) {
     const at = row * width + column;
-    if (column > 0 && after[row - 1]?.key === before[column - 1]?.key) {
+    if (row > 0 && column > 0 && current[row - 1] === old[column - 1]) {
       row -= 1;
       column -= 1;
     } else if (column > 0 && lengths[at] === lengths[at - 1]) {
       column -= 1;
+      const removed = before[start + column];
+      if (removed && unsafeRemoval(removed)) {
+        return undefined;
+      }
     } else {
       row -= 1;
-      changed.add(row);
+      changed.add(start + row);
     }
   }
   return changed;
@@ -81,15 +148,18 @@ export const editOf = (prior: string, whole: string): Edit | undefined => {
   if (Math.max(prior.length, whole.length) > diffCharsMax) {
     return undefined;
   }
-  if (normalize(prior) === normalize(whole)) {
+  if (prior === whole) {
     return { spans: [], changed: [] };
   }
   const before = split(prior);
   const after = split(whole);
-  if (!before || !after || before.length * after.length > 1_000_000) {
+  if (!before || !after) {
     return undefined;
   }
   const added = additions(before, after);
+  if (!added) {
+    return undefined;
+  }
   if (!added.size) {
     return { spans: [], changed: [] };
   }
@@ -105,6 +175,9 @@ export const editOf = (prior: string, whole: string): Edit | undefined => {
       heading = index;
     }
     if (added.has(index)) {
+      if (structural(key)) {
+        return undefined;
+      }
       changed.push({ start, end });
       if (heading !== undefined) {
         selected.add(heading);
@@ -130,22 +203,60 @@ export const editOf = (prior: string, whole: string): Edit | undefined => {
     : undefined;
 };
 
-/** Context can explain a change, never supply another copy of a fact.
- * Require a literal occurrence overlapping an edit in the original text,
- * in one continuous displayed passage. Separators supply no evidence. */
-export const quotesEdit = (
-  whole: string,
-  { spans, changed }: Edit,
-  quote: string
-): boolean =>
-  changed.some(({ start, end }) => {
-    const left = Math.max(0, start - quote.length + 1);
-    const offset = whole.slice(left, end + quote.length - 1).indexOf(quote);
-    if (offset === -1) {
+/** Index continuous passages separately. An occurrence overlaps a changed
+ * word range [start, end) exactly when it starts before end and finishes
+ * after start. Only those possible starts need comparing. */
+export const editMatcher = (whole: string, { spans, changed }: Edit) => {
+  let next = 0;
+  const passages = spans.map(({ start, end }) => {
+    const words: string[] = [];
+    const ranges: Span[] = [];
+    let at = start;
+    const append = (until: number) => {
+      for (const word of sequenceOf(whole.slice(at, until))) {
+        words.push(word);
+      }
+      at = until;
+    };
+    for (
+      let change = changed[next];
+      change && change.start < end;
+      change = changed[next]
+    ) {
+      append(change.start);
+      const first = words.length;
+      append(change.end);
+      if (first < words.length) {
+        ranges.push({ start: first, end: words.length });
+      }
+      next += 1;
+    }
+    append(end);
+    return { words, ranges };
+  });
+  return (quote: string): boolean => {
+    const run = sequenceOf(quote);
+    if (!run.length) {
       return false;
     }
-    const at = left + offset;
-    return spans.some(
-      (span) => at >= span.start && at + quote.length <= span.end
-    );
-  });
+    return passages.some(({ words, ranges }) => {
+      let at = 0;
+      for (const { start, end } of ranges) {
+        at = Math.max(at, start - run.length + 1);
+        while (at < end && at + run.length <= words.length) {
+          const offset = at;
+          if (run.every((word, j) => words[offset + j] === word)) {
+            return true;
+          }
+          at += 1;
+        }
+      }
+      return false;
+    });
+  };
+};
+
+/** The model's omission marker can never supply evidence, even where
+ * ignoring punctuation would otherwise turn it into a valid quote. */
+export const quotesEdit = (whole: string, edit: Edit, quote: string) =>
+  !quote.includes("[...]") && editMatcher(whole, edit)(quote);

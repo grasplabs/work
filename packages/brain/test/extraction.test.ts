@@ -712,6 +712,315 @@ describe("extracting memories", () => {
     expect(callsOf(token)).toHaveLength(1);
   });
 
+  it.each([
+    ["Q3 profit was 500", "Q3 profit was -500"],
+    ["renews on 1 May", "renews on 1 May unless cancelled by April"],
+  ])(
+    "rechecks the meaning of an edited sentence containing %s",
+    async (before, after) => {
+      const name = unique("Delta");
+      const group = unique("team");
+      const save = async (claim: string, source?: string) => {
+        const quote = `${name} ${claim}`;
+        answers.set(
+          name,
+          answering({
+            entities: [{ key: "c", kind: "customer", names: [name] }],
+            memories: [documentFact(0, quote)],
+          })
+        );
+        const version = await added(
+          `${name} report.\n${"Another routine delivery arrived. ".repeat(80)}\n${quote}.`,
+          audience(group),
+          { source, extract: fromOutside() }
+        );
+        await tick();
+        return version;
+      };
+      const first = await save(before);
+      const reader = { person: unique("p"), groups: [group] };
+      await expect(readAs(reader, name)).resolves.toMatchObject([
+        { quote: `${name} ${before}` },
+      ]);
+      await save(after, first.source);
+      await expect(readAs(reader, name)).resolves.toMatchObject([
+        { quote: `${name} ${after}` },
+      ]);
+    }
+  );
+
+  it("keeps only the latest status of a customer known by name alone", async () => {
+    const name = unique("Acme");
+    const group = unique("team");
+    const first = `${name} was a prospect.`;
+    const second = `${name} is now active.`;
+    const text = `${first}\n${"Another routine delivery arrived. ".repeat(80)}`;
+    const propose = (quote: string, value: string) =>
+      answering({
+        entities: [{ key: "c", kind: "customer", names: [name] }],
+        memories: [customerFact(quote, quote, "status", value)],
+      });
+    answers.set(name, propose(first, "prospect"));
+    const { source } = await added(text, audience(group), {
+      extract: fromOutside(),
+    });
+    await tick();
+    answers.set(name, propose(second, "active"));
+    await added(`${text}\n${second}`, audience(group), {
+      source,
+      extract: fromOutside(),
+    });
+    await tick();
+    await expect(
+      readAs({ person: unique("p"), groups: [group] }, name)
+    ).resolves.toMatchObject([{ value: "active" }]);
+  });
+
+  it.each(["needs context", "unsupported"])(
+    "restores the entire edited document for a checker verdict of %s",
+    async (verdict) => {
+      const name = unique("Acme");
+      const group = unique("team");
+      const filler = "A routine update about the cafeteria. ".repeat(80);
+      const prior = [name, filler, "The review is complete.", filler].join(
+        "\n"
+      );
+      const quote = "The contract renews Friday.";
+      const whole = prior.replace("The review is complete.", quote);
+      const { source } = await added(prior, audience(group), {
+        extract: fromOutside(),
+      });
+      await tick();
+      const checks: string[] = [];
+      answers.set(name, ({ purpose, input }) => {
+        if (purpose === "brain.extract") {
+          return JSON.stringify({
+            entities: [{ key: "c", kind: "customer", names: [name] }],
+            memories: [documentFact(0, quote)],
+          });
+        }
+        checks.push(
+          z.object({ text: z.string() }).parse(JSON.parse(input)).text
+        );
+        return JSON.stringify(
+          checks.length === 1
+            ? {
+                supported: [],
+                needsContext: verdict === "needs context" ? [0] : [],
+              }
+            : { supported: [0] }
+        );
+      });
+      const start = calls.length;
+      await added(whole, audience(group), { source, extract: fromOutside() });
+      await tick();
+      expect(checks.slice(1)).toStrictEqual([whole]);
+      expect(calls[start]?.input).toContain("[...]");
+      expect(calls[start]?.system).toContain("[...]");
+    }
+  );
+
+  it("reads a document again after its approval qualifier disappears", async () => {
+    const group = unique("team");
+    const text = `${unique("Acme")} renews on Friday.`;
+    const { source } = await added(
+      `DRAFT / NOT APPROVED.\n${text}`,
+      audience(group),
+      { extract: fromOutside() }
+    );
+    await tick();
+    const start = calls.length;
+    await added(text, audience(group), { source, extract: fromOutside() });
+    await tick();
+    expect(calls.slice(start).map(({ input }) => input)).toStrictEqual([text]);
+  });
+
+  it.each(["speaker", "date", "timeZone", "manual"] as const)(
+    "reads identical text again after a change of %s or an unverified extraction",
+    async (change) => {
+      const text = `${unique("Acme")} renews on Friday.`;
+      const access = audience(unique("team"));
+      const first = await added(text, access, {
+        extract: change === "manual" ? undefined : fromOutside(),
+      });
+      if (change === "manual") {
+        await shared().addMemories({
+          access,
+          change: crypto.randomUUID(),
+          extracted: { source: first.source, version: first.version },
+          entities: [],
+          memories: [],
+        });
+      }
+      await tick();
+      const start = calls.length;
+      const extract = fromOutside({
+        ...(change === "speaker"
+          ? { speaker: { kind: "system" as const } }
+          : {}),
+        ...(change === "date"
+          ? { saidAt: new Date("2026-11-12T09:00:00Z") }
+          : {}),
+        ...(change === "timeZone" ? { timeZone: "Europe/London" } : {}),
+      });
+      await added(text, audience(unique("new")), {
+        source: first.source,
+        extract,
+      });
+      await tick();
+      expect(calls.slice(start).map(({ input }) => input)).toStrictEqual([
+        text,
+      ]);
+    }
+  );
+
+  it.each(["none", "unrequested"] as const)(
+    "leaves extraction unmarked when access or extraction is %s",
+    async (mode) => {
+      const text = `${unique("Acme")} renews on Friday.`;
+      const { source } = await added(text, audience(unique("team")), {
+        extract: fromOutside(),
+      });
+      await tick();
+      await added(
+        text,
+        mode === "none" ? { kind: "none" } : audience(unique("new")),
+        { source, extract: mode === "none" ? fromOutside() : undefined }
+      );
+      await tick();
+      await expect(
+        runInDurableObject(shared(), (_store, state) =>
+          isExtracted(state.storage, source, 2)
+        )
+      ).resolves.toBeFalsy();
+    }
+  );
+
+  it.each(["narrow", "narrowOnly", "thread"] as const)(
+    "retains confirmed evidence on the original version for %s",
+    async (mode) => {
+      const name = unique("Acme");
+      const group = unique("team");
+      const reader = { person: unique("p"), groups: [group] };
+      const text = `${name} renews on Friday.`;
+      answers.set(
+        name,
+        answering({
+          entities: [{ key: "c", kind: "customer", names: [name] }],
+          memories: [customerFact(text, text, "renewal_date", "Friday")],
+        })
+      );
+      const { source } = await shared().addSource({
+        source: unique("source"),
+        change: crypto.randomUUID(),
+        text,
+        thread: mode === "thread",
+        access: { kind: "readers", groups: [group, unique("other")] },
+        extract: fromOutside(),
+      });
+      await tick();
+      const [entity] = await entitiesNamed(reader, name);
+      const [memory] = await memoriesAbout(entity?.id ?? "", reader);
+      if (!entity || !memory) {
+        throw new Error("Missing extracted renewal");
+      }
+      await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: audience(group),
+        reader,
+        entities: [{ key: "c", kind: "customer", id: entity.id }],
+        memories: [
+          {
+            about: "c",
+            type: "fact",
+            statement: `${name} renews on Monday.`,
+            attribute: "renewal_date",
+            value: "Monday",
+            speaker: { kind: "system" },
+            basis: { kind: "writer", writer: unique("writer") },
+          },
+        ],
+      });
+      await expect(
+        shared().confirmMemory({ reader, memory: memory.id })
+      ).resolves.toBe("done");
+      const change = async (access: Access) =>
+        await shared().changeReaders({
+          source,
+          access,
+          change: crypto.randomUUID(),
+          extract: fromOutside(),
+          ...(mode === "narrowOnly" ? { narrowOnly: true as const } : {}),
+        });
+      await change(audience(group));
+      if (mode === "thread") {
+        await change({ kind: "readers", groups: [group, unique("another")] });
+      }
+      await tick();
+      const current = await readAs(reader, name);
+      expect(
+        current.filter((fact) => fact.source?.source === source)
+      ).toMatchObject([{ source: { source, version: 1 } }]);
+      await expect(memoriesAbout(entity.id, reader)).resolves.toMatchObject([
+        { id: memory.id, confirmed: { by: reader.person } },
+        { value: "Monday" },
+      ]);
+    }
+  );
+
+  it("keeps a document larger than the checker window on the ordinary piece reader", async () => {
+    const group = unique("team");
+    const text = `${unique("Acme")}\n${"Another routine delivery arrived. ".repeat(120)}`;
+    const { source } = await added(text, audience(group), {
+      extract: fromOutside(),
+    });
+    await tick();
+    const start = calls.length;
+    const window =
+      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 400);
+    const whole = `${text}\nShipping starts Friday.`;
+    await added(whole, audience(group), { source, extract: fromOutside() });
+    await tick(1, window);
+    const piece = calls[start]?.input ?? "";
+    expect(
+      piece.length > 0 && whole.startsWith(piece) && piece.length < whole.length
+    ).toBeTruthy();
+    await tick();
+  });
+
+  it("rejects a name assembled across omitted passages", async () => {
+    const name = unique("North");
+    const group = unique("team");
+    const quote = "Shipping starts Friday.";
+    const text = [
+      name,
+      "Deliveries reach the warehouse. ".repeat(100),
+      "All other offices are closed.",
+      "South reports.",
+      "Orders close Monday.",
+    ].join("\n");
+    const { source } = await added(text, audience(group), {
+      extract: fromOutside(),
+    });
+    await tick();
+    const bridge = "warehouse South";
+    answers.set(
+      name,
+      answering({
+        entities: [{ key: "c", kind: "customer", names: [name, bridge] }],
+        memories: [documentFact(0, quote)],
+      })
+    );
+    await added(text.replace("Orders close Monday.", quote), audience(group), {
+      source,
+      extract: fromOutside(),
+    });
+    await tick();
+    const reader = { person: unique("p"), groups: [group] };
+    await expect(readAs(reader, name)).resolves.toMatchObject([{ quote }]);
+    await expect(entitiesNamed(reader, bridge)).resolves.toStrictEqual([]);
+  });
+
   it("keeps surviving quotes on deletion and spacing changes without asking either model", async () => {
     const group = unique("sales");
     const reader = { person: unique("p"), groups: [group] };
@@ -904,6 +1213,24 @@ describe("extracting memories", () => {
       ])
     );
     expect(memories).toHaveLength(2);
+    const wider = unique("company");
+    const start = calls.length;
+    answers.set(name, answering({ entities: [], memories: [] }));
+    await shared().changeReaders({
+      source: one.source,
+      change: crypto.randomUUID(),
+      access: audience(wider),
+      extract: fromOutside(),
+    });
+    const visible = await readAs(
+      { person: unique("p"), groups: [wider] },
+      name
+    );
+    await tick();
+    expect({
+      visible,
+      reads: calls.slice(start).map(({ input }) => input),
+    }).toStrictEqual({ visible: [], reads: [first] });
   });
 
   it("marks empty content extracted and still reads three telling words and RSVP notes", async () => {

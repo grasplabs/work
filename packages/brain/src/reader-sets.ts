@@ -89,6 +89,28 @@ const accessOfPrincipals = (
 };
 
 /**
+ * Whether `access` names a principal the set of readers keyed `before`
+ * doesn't: a change of readers that adds one. A key that isn't one adds
+ * every principal.
+ */
+export const addsReaders = (before: string, access: Access): boolean => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(before);
+  } catch {
+    return true;
+  }
+  const held = new Set(
+    (keyPrincipalsSchema.safeParse(parsed).data ?? []).map((principal) =>
+      JSON.stringify(principal)
+    )
+  );
+  return principalsOf(access).some(
+    ({ kind, principal }) => !held.has(JSON.stringify([kind, principal]))
+  );
+};
+
+/**
  * The readers of `access` the set keyed `before` has too: the access a
  * change that may only take readers away gives (contract.ts
  * `changeReaders`, `narrowOnly`). None when they share none, or when

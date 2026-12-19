@@ -30,7 +30,7 @@ export const recordDrawing = (
   hash: string
 ): void => {
   sql.exec(
-    `INSERT INTO memory_changes (key,hash,answer)
+    `INSERT OR IGNORE INTO memory_changes (key,hash,answer)
     VALUES (?, ?, '{"entities":{},"memories":[]}')`,
     completionKey(source, version),
     hash
@@ -50,6 +50,7 @@ export const previousDrawing = (
     JOIN reader_sets r ON r.id=prior.reader_set
     JOIN memory_extractions mark ON mark.source=prior.source AND mark.version=prior.version AND mark.readers=r.key
     LEFT JOIN memory_changes receipt ON receipt.key=?3
+    JOIN current_versions pointer ON pointer.source=prior.source AND pointer.judged_row=pointer.version_row
     WHERE prior.source=?1 AND prior.version=?2
       AND NOT EXISTS (SELECT 1 FROM erasing_versions WHERE version_row=prior.row)`,
       source,
@@ -94,76 +95,63 @@ const anchorsFor = (sql: SqlStorage, sameReaders: boolean) => {
 const survivingSql = `FROM memories m
     JOIN source_versions v ON v.source=m.source AND v.version=m.version
     JOIN reader_sets r ON r.id=v.reader_set AND r.key=m.readers
+    JOIN current_versions pointer ON pointer.source=m.source AND pointer.judged_row=pointer.version_row
     WHERE m.source=?1 AND m.version=?2 AND m.extractor IS NOT NULL
       AND m.retired_at IS NULL AND ${unerasedSql("m")}
       AND NOT EXISTS (SELECT 1 FROM memory_outs WHERE memory=m.row)`;
 
-// A changed sentence may still contain the exact words behind an old
-// fact. Bound the set by the proposal, streaming the surviving rows.
-export const newFacts = (
+// Distinct anchors can resolve to the same card at read time. If a
+// single-valued field recurs, let one full read resolve its current value
+// without guessing which names or addresses are the same entity.
+export const repeatsAttribute = (
   sql: SqlStorage,
   source: string,
   version: number,
   memories: NewMemory[]
-): NewMemory[] => {
-  if (!memories.length) {
-    return [];
-  }
-  const keys = memories.map(
-    ({ statement, basis, type, attribute, value, validUntil }) =>
-      JSON.stringify([
-        statement,
-        basis.quote,
-        type,
-        attribute,
-        value,
-        validUntil,
-      ])
+): boolean => {
+  const attributes = memories.flatMap(({ attribute }) =>
+    attribute === undefined ? [] : [attribute]
   );
-  const unseen = new Set(keys);
-  for (const row of sql.exec<{
-    statement: string;
-    quote: string;
-    type: string;
-    attribute: string | null;
-    value: string | null;
-    valid_until: number | null;
-  }>(
-    `SELECT m.statement,m.quote,m.type,m.attribute,m.value,m.valid_until ${survivingSql}`,
-    source,
-    version - 1
-  )) {
-    unseen.delete(
-      JSON.stringify([
-        row.statement,
-        row.quote,
-        row.type,
-        row.attribute,
-        row.value,
-        row.valid_until === null ? null : new Date(row.valid_until),
-      ])
-    );
-  }
-  return memories.filter((_, index) => unseen.has(keys[index] ?? ""));
+  return (
+    attributes.length > 0 &&
+    sql
+      .exec(
+        `SELECT 1 ${survivingSql} AND m.one_value=1
+     AND m.attribute IN (SELECT value FROM json_each(?3)) LIMIT 1`,
+        source,
+        version - 1,
+        JSON.stringify(attributes)
+      )
+      .toArray().length > 0
+  );
 };
 
 export const copyMemories = (
   sql: SqlStorage,
   { source, version, readers }: Basis,
   at: number,
-  sameReaders: boolean
+  sameReaders: boolean,
+  changed?: (quote: string) => boolean
 ): void => {
   const anchor = anchorsFor(sql, sameReaders);
   let first: number | undefined;
   let last: number | undefined;
-  const rows = sql.exec<{ row: number; entity: number; object: number | null }>(
+  const rows = sql.exec<{
+    row: number;
+    entity: number;
+    object: number | null;
+    quote: string;
+  }>(
     `
-    SELECT m.row,m.entity,m.object ${survivingSql}
+    SELECT m.row,m.entity,m.object,m.quote ${survivingSql}
     ORDER BY m.row`,
     source,
     version - 1
   );
   for (const memory of rows) {
+    if (changed?.(memory.quote) === true) {
+      continue;
+    }
     const entity = anchor(memory.entity);
     const object = memory.object === null ? null : anchor(memory.object);
     const { row } = sql
@@ -216,10 +204,30 @@ export const copyMemories = (
   }
 };
 
-export const copyDrawing = (sql: SqlStorage, basis: Basis): boolean => {
+export const copyDrawing = (
+  sql: SqlStorage,
+  basis: Basis,
+  hash: string | undefined,
+  batchPrompt: string
+): boolean => {
   const { source, version, readers } = basis;
   const previous = previousDrawing(sql, source, version);
-  if (!previous || previous.readers === readers) {
+  if (
+    !previous ||
+    previous.hash === null ||
+    previous.readers === readers ||
+    (hash !== undefined && hash !== previous.hash) ||
+    // A batched proposal saw other documents under the former audience.
+    sql
+      .exec(
+        `SELECT 1 ${survivingSql} AND m.extractor IN
+      (SELECT row FROM extractors WHERE read_prompt=?3) LIMIT 1`,
+        source,
+        version - 1,
+        batchPrompt
+      )
+      .toArray().length > 0
+  ) {
     return false;
   }
   const at = stampWrite(sql);
@@ -235,8 +243,6 @@ export const copyDrawing = (sql: SqlStorage, basis: Basis): boolean => {
     version - 1,
     previous.readers
   );
-  if (previous.hash !== null) {
-    recordDrawing(sql, source, version, previous.hash);
-  }
+  recordDrawing(sql, source, version, previous.hash);
   return true;
 };

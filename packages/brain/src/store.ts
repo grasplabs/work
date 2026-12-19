@@ -985,6 +985,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       db: this.#db,
       bucket: this.#bucket,
       groups: this.#kind.kind === "person",
+      revocable: this.#sourceAccess()?.prefixes ?? [],
     };
   }
 

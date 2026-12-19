@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { withinTime } from "@grasp-os/shared/deadline";
 import { lazy } from "@grasp-os/shared/lazy";
 import { log } from "@grasp-os/shared/log";
@@ -37,7 +39,7 @@ import type {
 import {
   copyMemories,
   digestOf,
-  newFacts,
+  repeatsAttribute,
   previousDrawing,
   recordDrawing,
 } from "./extraction-copy.ts";
@@ -46,6 +48,8 @@ import {
   editOf,
   excerptText,
   headerEnd,
+  editMatcher,
+  qualifies,
   quotesEdit,
   sentences,
 } from "./extraction-diff.ts";
@@ -57,6 +61,7 @@ import {
 } from "./extractors.ts";
 import type { ExtractionCall, Extractor } from "./extractors.ts";
 import { fileKeyOf, hashOf } from "./files.ts";
+import { nextStamp } from "./memories.ts";
 import { isErasedPerson, namingOf } from "./people.ts";
 import { neverJudged } from "./quotes.ts";
 import { accessOfKey, readerSetKeyOf } from "./reader-sets.ts";
@@ -65,7 +70,7 @@ import type { DrawnAdding } from "./remember.ts";
 import { isRestoring } from "./restoring.ts";
 import { dayOf, endOfDay, resolveWhen, whenSchema } from "./when.ts";
 import type { Resolved, When } from "./when.ts";
-import { foldForSearch, hasTellingWords, sequenceOf } from "./words.ts";
+import { hasTellingWords, sequenceOf } from "./words.ts";
 import {
   defineWork,
   enqueueWork,
@@ -328,9 +333,16 @@ export const proposeInstructions = readerInstructions(
   singleFormat,
   'If there is nothing worth remembering, answer {"entities":[],"memories":[]}.'
 );
+const editInstructions = `${proposeInstructions}
+
+This is an excerpt of an edited document. [...] marks omitted unchanged text. Never connect statements or resolve pronouns across a gap. Leave out a claim when its subject or meaning is unclear.`;
 const batchInstructions = readerInstructions(
   batchFormat,
   "For a document with nothing worth remembering, leave both arrays empty."
+);
+
+export const batchPrompt = lazy(() =>
+  createHash("sha256").update(batchInstructions).digest("hex")
 );
 
 /** The second call's instructions: fixed, the same for every text. */
@@ -374,7 +386,7 @@ const holdsRun = (
 
 /** The text the model saw, as the checks in code read it: its words, and the emails it writes. */
 interface Seen {
-  words: string[];
+  passages: string[][];
   emails: ReadonlySet<string>;
 }
 
@@ -394,8 +406,10 @@ const emailsOf = (text: string): Set<string> =>
   );
 
 /** Whether `quote` is in the text, word for word as the Brain folds words. */
-export const isQuoted = (seen: Seen, quote: string): boolean =>
-  holdsRun(seen.words, sequenceOf(quote));
+const isQuoted = (seen: Seen, quote: string): boolean => {
+  const run = sequenceOf(quote);
+  return seen.passages.some((words) => holdsRun(words, run));
+};
 
 /** Whether the text writes `email` as one of its own, compared without case. */
 const isWrittenEmail = (seen: Seen, email: string): boolean =>
@@ -684,21 +698,6 @@ const statementOf = (
 const excerptInstructions = `${checkInstructions}
 
 The text is an excerpt. [...] marks omitted passages. If anything is uncertain or missing, also return "needsContext" with the indexes that need the full text.`;
-
-// A correction or attribution may refer to a claim only by pronoun.
-// Match folded words, including inflections of common retractions.
-const qualifiers = [
-  /\b(?:cancel\w*|retract\w*|scratch|draft|hypothetical|tentative|provisional|pushed to|postpon\w*|moved to|no|not|never|cannot|instead|wrote|forwarded|if|unless|correction)\b/u,
-  /\b(?:geannuleerd|afgezegd|ingetrokken|uitgesteld|verplaatst|niet|geen|concept|hypothetisch|voorstel|schreef|doorgestuurd|als|correctie)\b/u,
-  /\b(?:abgesagt|storniert|zuruckgezogen|verschoben|nicht|kein\w*|entwurf|hypothetisch|vorschlag|schrieb|weitergeleitet|falls|korrektur)\b/u,
-  /\b(?:annul\w*|retire\w*|reporte\w*|pas|plus|jamais|brouillon|hypothetique|proposition|a ecrit|transfere|si|rectification)\b/u,
-  /\b(?:cancelad\w*|anulad\w*|retirad\w*|pospuest\w*|aplazad\w*|nunca|borrador|hipotetic\w*|propuesta|escribio|reenviado|correccion)\b/u,
-];
-
-const qualifies = (segment: string, words: string): boolean =>
-  /(?:n['’]t\b|\b(?:update|actualizacion|mise a jour|aktualisierung|from|to|cc|subject|date)\s*:)/u.test(
-    foldForSearch(segment)
-  ) || qualifiers.some((pattern) => pattern.test(words));
 
 const excerptOf = (
   text: string,
@@ -1243,20 +1242,23 @@ const drawingOf = (payload: Payload): Drawing => ({
   said: dayOf(new Date(payload.saidAt), payload.timeZone),
 });
 
-// Include both prompt variants and every input used to resolve relative
+// Include every prompt variant and every input used to resolve relative
 // dates. Priority and model choice do not change the meaning of the text.
 const promptHash = lazy(() =>
   digestOf([
     proposeInstructions,
+    editInstructions,
     batchInstructions,
     checkInstructions,
     excerptInstructions,
   ])
 );
-const drawingHash = (payload: Payload) => {
-  const { speaker, said, timeZone } = drawingOf(payload);
-  return digestOf([promptHash(), speaker, said.toString(), timeZone]);
-};
+export const drawingHash = ({
+  speaker,
+  saidAt,
+  timeZone,
+}: Pick<Payload, "speaker" | "saidAt" | "timeZone"> | Extract) =>
+  digestOf([promptHash(), speaker, Number(saidAt), timeZone]);
 
 /**
  * Writes what a piece kept, `adding`, as one add, the version's mark
@@ -1294,7 +1296,9 @@ const writePiece = async (
     change,
     access,
     last,
+    changed,
   }: {
+    changed?: (quote: string) => boolean;
     adding: Drawn;
     payload: Payload;
     change: string;
@@ -1367,23 +1371,19 @@ const writePiece = async (
         writeAdd(store, now ? full : whole, now ? hashes : wholeHashes);
         return "written";
       }
+      if (last && payload.edit) {
+        // The new facts must win ties within the same lineage and version.
+        copyMemories(
+          sql,
+          { source, version, readers: readerSetKeyOf(access) },
+          nextStamp(sql),
+          true,
+          changed
+        );
+      }
       writeAdd(store, full, hashes);
-      if (last) {
-        if (payload.edit) {
-          const readers = readerSetKeyOf(access);
-          const { at } = sql
-            .exec<{ at: number }>(
-              "SELECT at FROM memory_extractions WHERE source=? AND version=? AND readers=?",
-              source,
-              version,
-              readers
-            )
-            .one();
-          copyMemories(sql, { source, version, readers }, at, true);
-        }
-        if (payload.prompts === promptHash()) {
-          recordDrawing(sql, source, version, drawingHash(payload));
-        }
+      if (last && payload.prompts === promptHash()) {
+        recordDrawing(sql, source, version, drawingHash(payload));
       }
       return "written";
     });
@@ -1460,6 +1460,11 @@ const editedDocument = async (
   ) {
     return undefined;
   }
+  // The checker can always ask for the entire document.
+  const tokens = pieceTokensOf(context.contextTokens);
+  if (!pieceOf(whole, 0, tokens).last) {
+    return undefined;
+  }
   const before = await textOf(context, prior.file);
   if (before === null) {
     return undefined;
@@ -1471,9 +1476,16 @@ const editedDocument = async (
   // A diff is one atomic extraction. If it won't fit this model, use
   // ordinary pieces with their own durable offsets instead.
   const text = excerptText(whole, edit.spans);
-  return pieceOf(text, 0, pieceTokensOf(context.contextTokens)).last
-    ? edit
-    : undefined;
+  if (
+    tokens !== null &&
+    tokensOf(text) +
+      tokensOf(editInstructions) -
+      tokensOf(proposeInstructions) >
+      tokens
+  ) {
+    return undefined;
+  }
+  return pieceOf(text, 0, tokens).last ? edit : undefined;
 };
 
 const batchSchema = z.object({
@@ -1540,7 +1552,7 @@ const readBatch = async (
     if (!parsed.success || parsed.data.documents.length !== docs.length) {
       return answers;
     }
-    const read = { model, prompt: await promptVersionOf(batchInstructions) };
+    const read = { model, prompt: batchPrompt() };
     for (const [index, proposal] of parsed.data.documents.entries()) {
       const doc = docs[index];
       if (
@@ -1592,8 +1604,9 @@ const readOne = async ({
   payload,
   text,
 }: DocumentRead): Promise<ReadAnswer> => {
+  const system = payload.edit ? editInstructions : proposeInstructions;
   const answer = await context.ask({
-    system: proposeInstructions,
+    system,
     input: text,
     reauthorize: async () => {
       await authorize(context, [payload]);
@@ -1606,7 +1619,7 @@ const readOne = async ({
   return {
     proposal: proposal.data,
     read: {
-      prompt: await promptVersionOf(proposeInstructions),
+      prompt: await promptVersionOf(system),
       model: answer.model,
     },
   };
@@ -1622,24 +1635,18 @@ const proposalOf = async (
   const doc = { context, payload, text: piece.text };
   const shared = piece.last ? await together?.(doc) : undefined;
   const { proposal, read } = shared ?? (await readOne(doc));
+  const { edit } = payload;
   const seen: Seen = {
-    words: sequenceOf(piece.text),
+    passages: edit
+      ? edit.spans.map(({ start, end }) => sequenceOf(whole.slice(start, end)))
+      : [sequenceOf(piece.text)],
     emails: emailsOf(piece.text),
   };
   const candidates = candidatesOf(seen, drawingOf(payload), proposal);
-  const { edit } = payload;
   if (edit) {
-    const words = sequenceOf(whole);
-    candidates.memories = newFacts(
-      context.storage.sql,
-      payload.source,
-      payload.version,
-      candidates.memories.filter(
-        ({ basis }) =>
-          basis.quote !== undefined &&
-          quotesEdit(whole, edit, basis.quote) &&
-          isQuoted({ words, emails: seen.emails }, basis.quote)
-      )
+    candidates.memories = candidates.memories.filter(
+      ({ basis }) =>
+        basis.quote !== undefined && quotesEdit(whole, edit, basis.quote)
     );
   }
   return {
@@ -1779,7 +1786,7 @@ const startPiece = async (
   const cut = piece
     ? { next: piece.next, last: piece.last }
     : { next: whole.length, last: true };
-  if (piece?.last !== true) {
+  if (piece?.last !== true || payload.edit) {
     batch?.release();
   }
   if (await addedBefore(context.storage.sql, change)) {
@@ -1791,9 +1798,60 @@ const startPiece = async (
   }
   return {
     cut,
-    checking: await proposalOf(context, payload, piece, whole, batch?.read),
+    checking: await proposalOf(
+      context,
+      payload,
+      piece,
+      whole,
+      payload.edit ? undefined : batch?.read
+    ),
   };
 };
+
+const proposePiece = async (
+  original: Payload,
+  context: WorkContext,
+  whole: string,
+  access: Access,
+  change: string,
+  batch?: BatchSlot
+) => {
+  const edit = await editedDocument(context, original, whole, access);
+  let payload = { ...original, edit };
+  let piece = await startPiece(payload, context, whole, change, batch);
+  // A queue slot covers at most two reads: the batch and its fallback,
+  // or an independent excerpt and a fresh full read.
+  let reads = 1;
+  if (
+    edit &&
+    piece.checking &&
+    repeatsAttribute(
+      context.storage.sql,
+      payload.source,
+      payload.version,
+      piece.checking.candidates.memories
+    )
+  ) {
+    payload = { ...original, edit: undefined };
+    piece = await startPiece(payload, context, whole, change);
+    reads += 1;
+  }
+  if (piece.checking) {
+    context.keep({ ...payload, checking: checkingJsonOf(piece.checking) });
+  }
+  const remaining = batch
+    ? Math.floor(workCallsMax / batchSize) - 2
+    : workCallsMax - reads;
+  return { ...piece, payload, remaining };
+};
+
+const changedQuotes = (whole: string, edit: Edit | undefined) =>
+  edit && edit.changed.length > 0
+    ? editMatcher(whole, {
+        spans: [{ start: 0, end: whole.length }],
+        changed: edit.changed,
+      })
+    : undefined;
 
 const extractPiece = async (
   original: Payload,
@@ -1820,11 +1878,16 @@ const extractPiece = async (
     // and where its piece ended, as it kept them, whatever window applies
     // now; else the piece as the window cuts it now.
     let { kept: adding, cut } = keptRecordOf(payload);
+    // A replay of a checked edit still needs the original changed spans
+    // to decide which prior quotes can be copied in the transaction.
+    const whole =
+      cut === undefined || payload.edit
+        ? await textOf(context, found.file)
+        : "";
+    if (whole === null) {
+      return;
+    }
     if (cut === undefined) {
-      const whole = await textOf(context, found.file);
-      if (whole === null) {
-        return;
-      }
       // A piece part-way through its checks: as the item kept it, where
       // it ends included, whatever window applies now. Else the piece as
       // the window cuts it now, and its read call, unless its add landed
@@ -1833,33 +1896,20 @@ const extractPiece = async (
       let checking = checkingOf(payload);
       let remaining = workCallsMax;
       if (checking === undefined) {
-        const edit = await editedDocument(context, payload, whole, access);
-        if (edit) {
-          payload = { ...payload, edit };
-        }
-        ({ cut, adding, checking } = await startPiece(
+        ({ payload, cut, adding, checking, remaining } = await proposePiece(
           payload,
           context,
           whole,
+          access,
           change,
           batch
         ));
-        if (checking !== undefined) {
-          // One queue place has one call budget, even if a failed batch
-          // cost both a shared read and a separate read for every item.
-          remaining = batch
-            ? Math.floor(workCallsMax / batchSize) - 2
-            : workCallsMax - 1;
-          context.keep({ ...payload, checking: checkingJsonOf(checking) });
-        }
       }
       if (checking !== undefined) {
         const done = await checkOn(
           context,
           payload,
-          payload.edit
-            ? excerptText(whole, payload.edit.spans)
-            : whole.slice(from, checking.next),
+          payload.edit ? whole : whole.slice(from, checking.next),
           drawingOf(payload),
           checking,
           remaining
@@ -1896,6 +1946,7 @@ const extractPiece = async (
         change,
         access,
         last: cut.last,
+        changed: changedQuotes(whole, payload.edit),
       })) === "superseded"
     ) {
       log.info("brain.extract_superseded", { version, from });

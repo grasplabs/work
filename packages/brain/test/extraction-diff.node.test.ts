@@ -34,7 +34,45 @@ describe("document edits", () => {
 
   it("uses the full reader when segmentation or the comparison matrix exceeds its budget", () => {
     const sentences = "Short sentences.\n".repeat(1100);
-    expect(editOf(sentences, `${sentences}Changed.`)).toBeUndefined();
+    expect(
+      editOf(sentences, "Other sentences.\n".repeat(1100))
+    ).toBeUndefined();
+    expect(editOf(sentences, `${sentences}Changed.`)?.changed).toHaveLength(1);
     expect(editOf("x".repeat(diffCharsMax + 1), "Updated.")).toBeUndefined();
   });
+
+  it("matches folded words in each displayed passage and only over changed words", () => {
+    const whole = "Acme ships. End. Hidden. Start. ACME\n   ships.";
+    const start = whole.indexOf("ACME");
+    const edit = {
+      spans: [
+        { start: 0, end: 16 },
+        { start: whole.indexOf("Start"), end: whole.length },
+      ],
+      changed: [{ start, end: whole.length }],
+    };
+    expect(
+      [
+        "Acme ships",
+        "ACME ships",
+        "End [...] Start ACME",
+        "Acme [...] ships",
+        "Start",
+        "ships End",
+      ].map((quote) => quotesEdit(whole, edit, quote))
+    ).toStrictEqual([true, true, false, false, false, false]);
+  });
+
+  it.each([
+    "# Results",
+    "The board rejected the plan.",
+    "| Name | Status |",
+    "DRAFT / NOT APPROVED",
+  ])(
+    "reads changed structural context or qualifications in full (%s)",
+    (lineBefore) => {
+      const body = Array.from({ length: 40 }, (_, i) => line(i)).join("\n");
+      expect(editOf(`${body}\n${lineBefore}`, body)).toBeUndefined();
+    }
+  );
 });

@@ -42,8 +42,10 @@ const noHandOvers: HandOvers = {
 const answers = new Map<string, unknown>();
 
 /** The model: proposes what the test set for the token, and supports all of it. */
+let modelCalls = 0;
 const ask: AskModel = async ({ purpose, input }: ModelRequest) => {
   await Promise.resolve();
+  modelCalls += 1;
   const proposed = [...answers].find(([token]) => input.includes(token))?.[1];
   if (purpose === "brain.extract") {
     return {
@@ -173,6 +175,7 @@ describe("memories of a source whose readers change", () => {
       first: await statementsOf(inGroup(first), name),
       added: await statementsOf(inGroup(added), name),
     };
+    modelCalls = 0;
     // Widened to `added` and narrowed from `narrowed` at once.
     await shared().changeReaders({
       source,
@@ -182,6 +185,7 @@ describe("memories of a source whose readers change", () => {
     });
     await ticks();
 
+    expect(modelCalls).toBe(0);
     const firstAfter = await statementsOf(inGroup(first), name);
 
     expect({
