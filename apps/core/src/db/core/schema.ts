@@ -5157,7 +5157,7 @@ export const brainRecords = sqliteTable(
     forgottenAt: timestamp("forgotten_at"),
     /** Unfinished work in the shared Brain. Existing records start unexamined. */
     projection: text({ enum: ["add", "erase"] }).default("add"),
-    /** A search may return this key only while the record still holds it. */
+    /** Published key, kept through withdrawal until the store confirms erasure. */
     projectedSource: text("projected_source"),
   },
   (table) => [

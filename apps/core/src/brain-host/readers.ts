@@ -66,7 +66,12 @@ export const sourceReadersSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("team"), teamId: idSchema }),
   z.strictObject({
     kind: z.literal("teams"),
-    teamIds: z.array(idSchema).min(1),
+    teamIds: z
+      .array(idSchema)
+      .min(1)
+      .refine((ids) => new Set(ids).size === ids.length, {
+        message: "Names a team twice",
+      }),
   }),
   z.strictObject({ kind: z.literal("everyone") }),
   z.strictObject({ kind: z.literal("members") }),

@@ -1,17 +1,30 @@
 import { brainOf } from "@grasp-os/brain/contract";
+import { brainRecordsMaxPerCall } from "@grasp-os/shared/brain-records";
 import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
+import { recordSource } from "../src/brain-origins.ts";
 import { forModel } from "../src/brain-search.ts";
 import {
   coversBrainReads,
+  erasedForGoodAs,
+  eraseSource,
   recallAs,
   readSourceVersionAs,
 } from "../src/brain.ts";
-import { teamMembers } from "../src/db/core/schema.ts";
+import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import { brainRecords, teamMembers } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import {
+  brainVersionRead,
+  erasedSources,
+  readableSources,
+} from "../src/history-access.ts";
 import { answering } from "./chat-env-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
@@ -21,6 +34,8 @@ import { openRpc, signedInApi, unique } from "./sign-in.ts";
 // A source and its statements can name different audiences. No title,
 // private interview details or gap should get around the narrower one.
 // A lost add or failed erase must neither duplicate nor revive a fact.
+// A chat pin must not keep a withdrawn passage readable while the store
+// is unavailable. An unknown key alone is not a permanent erasure.
 const idp = mockIdp();
 const document = (title: string, teamIds: string[] = []) =>
   ({
@@ -70,8 +85,12 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
     const team = unique();
+    const otherTeam = unique();
     await teamsMade({
-      teams: [{ id: team, name: "Finance", lead: null }],
+      teams: [
+        { id: team, name: "Finance", lead: null },
+        { id: otherTeam, name: "Operations", lead: null },
+      ],
       people: [],
     });
     await drizzle(env.DB).insert(teamMembers).values({
@@ -81,7 +100,6 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
       createdAt: new Date(),
     });
     const company = document("Dispatch handbook");
-    const otherTeam = unique();
     const scoped = document("Cinnabar manual", [team]);
     const both = document("Sodalite manual", [team, otherTeam]);
     const records: BrainRecordInput[] = [
@@ -110,37 +128,112 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
         text: "Cinnabar manual\nCheck amethyst monthly.",
       },
     ]);
-    const pins = [
-      { source: item.source, version: item.version, personal: true },
-    ];
-    expect({
-      team: await coversBrainReads(env, member.userId, [team], pins, []),
-      company: await coversBrainReads(env, member.userId, [], pins, []),
-    }).toStrictEqual({ team: true, company: false });
+    const ref = { source: item.source, version: item.version };
+    const pins = [{ ...ref, personal: true }];
+    const scope = {
+      personId: member.userId,
+      agentId: chatAgentId,
+      workspaceId: personalWorkspaceId(member.userId),
+      chatId: chatIdSchema.parse(crypto.randomUUID()),
+    };
+    const pin = brainVersionRead(ref);
     const publicFact = await search(admin.userId, "quartzite");
     const denied = await search(
       admin.userId,
-      "amethyst cinnabar garnet zircon sodalite"
+      "amethyst cinnabar garnet zircon sodalite finance operations"
     );
     const allowed = await search(
       member.userId,
-      "garnet zircon sodalite heliotrope corundum"
+      "garnet zircon sodalite heliotrope corundum finance operations"
     );
-    expect(publicFact.items[0]?.text).toContain("Dispatch handbook");
-    expect(denied.items).toHaveLength(0);
-    expect(allowed.items.map(({ text }) => text).toSorted()).toStrictEqual([
-      "Cinnabar manual\nTool: Zircon",
-      "Dispatch handbook\nCount garnet weekly.",
-      "Sodalite manual",
-    ]);
+    expect({
+      company: publicFact.items[0]?.text,
+      denied: denied.items,
+      allowed: allowed.items.map(({ text }) => text).toSorted(),
+    }).toStrictEqual({
+      company: "Dispatch handbook\nDispatch quartzite daily.",
+      denied: [],
+      allowed: [
+        "Cinnabar manual\nTool: Zircon",
+        "Dispatch handbook\nCount garnet weekly.",
+        "Dispatch handbook\nTeam: Finance",
+        "Sodalite manual",
+      ],
+    });
+    const manual = allowed.items.find(({ text }) => text === both.title);
+    if (!manual) {
+      throw new Error("Missing multi-team source");
+    }
+    const multi = [
+      { source: manual.source, version: manual.version, personal: true },
+    ];
+    const pinAccess = async () => {
+      const { readable } = await readableSources(env, scope, [pin]);
+      const version = await readSourceVersionAs(env, member.userId, ref);
+      return {
+        version: version?.text ?? null,
+        history: readable,
+        team: await coversBrainReads(env, member.userId, [team], pins, []),
+        company: await coversBrainReads(env, member.userId, [], pins, []),
+        multiTeam: await coversBrainReads(
+          env,
+          member.userId,
+          [team],
+          multi,
+          []
+        ),
+        multiCompany: await coversBrainReads(env, member.userId, [], multi, []),
+      };
+    };
+    await expect(pinAccess()).resolves.toStrictEqual({
+      version: item.text,
+      history: new Set([pin]),
+      team: true,
+      company: false,
+      multiTeam: true,
+      multiCompany: false,
+    });
+    await drizzle(env.DB)
+      .delete(teamMembers)
+      .where(eq(teamMembers.teamId, team));
+    await expect(pinAccess()).resolves.toStrictEqual({
+      version: null,
+      history: new Set(),
+      team: false,
+      company: false,
+      multiTeam: false,
+      multiCompany: false,
+    });
+    const revoked = await search(member.userId, "amethyst finance sodalite");
+    await drizzle(env.DB).insert(teamMembers).values({
+      id: crypto.randomUUID(),
+      teamId: otherTeam,
+      userId: member.userId,
+      createdAt: new Date(),
+    });
+    const switched = await search(member.userId, "finance operations sodalite");
+    expect({
+      revoked: revoked.items,
+      switched: switched.items.map(({ text }) => text).toSorted(),
+    }).toStrictEqual({
+      revoked: [],
+      switched: [
+        "Dispatch handbook\nTeam: Operations",
+        "Sodalite manual",
+        "Sodalite manual\nCount heliotrope daily.",
+      ],
+    });
   });
 
   it("keeps conversations, roles, collection details and gaps out of search", async () => {
     const admin = await signedInApi(idp, "admin");
     const source = document("Ordering guide");
+    const chat = { ...document("Jasper"), kind: "chat" } as const;
     const interview = { ...document("Malachite"), kind: "interview" } as const;
     await admin.api.brain.addRecords([
       { ...source, who: "Sapphire", how: "Emerald" },
+      chat,
+      fact(chat.id, "Spinel"),
       interview,
       fact(interview.id, "Topaz"),
       {
@@ -154,7 +247,7 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
     ]);
     const privateFacts = await search(
       admin.userId,
-      "malachite sapphire emerald topaz azurite"
+      "malachite sapphire emerald topaz azurite jasper spinel"
     );
     expect(privateFacts.items).toHaveLength(0);
   });
@@ -183,6 +276,69 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
       ])
     );
     expect(replayed.items).toHaveLength(2);
+  });
+
+  it("settles unreadable and refused additions so the clock reaches the next page", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const refused = document("Closed handbook");
+    await eraseSource(env, {
+      source: await recordSource(refused.id),
+      readers: { kind: "none" },
+      reason: "deleted",
+    });
+    const outdated = Array.from(
+      { length: brainRecordsMaxPerCall - 1 },
+      (_, index) => ({
+        type: "vision" as const,
+        id: unique(),
+        body: index === 0 ? "{" : JSON.stringify({ type: "vision" }),
+        addedAt: new Date(),
+      })
+    );
+    const db = drizzle(env.DB);
+    const [first, ...rest] = outdated.map((row) =>
+      db.insert(brainRecords).values(row)
+    );
+    if (!first) {
+      throw new Error("Expected a page of records");
+    }
+    await db.batch([first, ...rest]);
+    const valid = document("Labradorite guide");
+    const failing = await failingBrain(admin.session, "addSource");
+    await failing.addRecords([refused, valid]);
+    await runClockTask("brain.record_forgets");
+    const firstPage = await db
+      .select({
+        projection: brainRecords.projection,
+        key: brainRecords.projectedSource,
+      })
+      .from(brainRecords)
+      .where(
+        inArray(brainRecords.id, [...outdated.map(({ id }) => id), refused.id])
+      );
+    expect(firstPage).toStrictEqual(
+      Array.from({ length: brainRecordsMaxPerCall }, () => ({
+        projection: null,
+        key: null,
+      }))
+    );
+    await runClockTask("brain.record_forgets");
+    const found = await search(admin.userId, "labradorite");
+    expect(found.items[0]?.text).toBe(valid.title);
+  });
+
+  it("settles only erasures during a forget and leaves unrelated additions for the clock", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const source = document("Aventurine guide");
+    await admin.api.brain.addRecords([source]);
+    const failing = await failingBrain(admin.session, "addSource");
+    await failing.addRecords([document("Kyanite manual")]);
+    await admin.api.brain.forget({ source: source.id });
+    const before = await search(admin.userId, "aventurine kyanite");
+    expect(before.items).toHaveLength(0);
+    await runClockTask("brain.record_forgets");
+    const after = await search(admin.userId, "kyanite");
+    expect(after.items[0]?.text).toBe("Kyanite manual");
   });
 
   it("keeps a late add invisible when its source closes before acknowledgement", async () => {
@@ -238,17 +394,36 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
       await unavailable.forget(
         kind === "source" ? { source: source.id } : { statements: [first.id] }
       );
+      const unknown = await recordSource(unique());
+      const erased = async () =>
+        await erasedForGoodAs(env, admin.userId, {
+          sources: [item.source, unknown],
+          memories: [],
+        });
+      const pin = brainVersionRead(item);
+      const gone = { sources: [item.source], memories: [] };
       const during = await search(admin.userId, "chalcedony");
       expect({
         state: await store.keyState(key),
+        erased: await erased(),
+        history: await erasedSources(env, admin.userId, [pin]),
         search: during.items,
         version: await readSourceVersionAs(env, admin.userId, {
           source: item.source,
           version: item.version,
         }),
-      }).toStrictEqual({ state: "held", search: [], version: null });
+      }).toStrictEqual({
+        state: "held",
+        erased: gone,
+        history: new Set([pin]),
+        search: [],
+        version: null,
+      });
       await runClockTask("brain.record_forgets");
-      await expect(store.keyState(key)).resolves.toBe("erased");
+      expect({
+        state: await store.keyState(key),
+        erased: await erased(),
+      }).toStrictEqual({ state: "erased", erased: gone });
       await expect(admin.api.brain.addRecords(records)).resolves.toStrictEqual({
         added: 0,
         unchanged: 3,

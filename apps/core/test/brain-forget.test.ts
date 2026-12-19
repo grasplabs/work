@@ -2,6 +2,7 @@ import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { erasedForGoodAs } from "../src/brain.ts";
 import { racingDb } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
@@ -512,6 +513,12 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
     await interruptForget(admin.session, source);
     const pending = await admin.api.brain.forgetPreview({ source });
     const during = await admin.api.brainSources.search(question);
+    // The statement and tool still have live bodies. Their parent's
+    // withdrawal alone must already close every pin.
+    const sources = before.items.map((item) => item.source);
+    await expect(
+      erasedForGoodAs(env, admin.userId, { sources, memories: [] })
+    ).resolves.toStrictEqual({ sources, memories: [] });
     expect({
       statements: pending.statements,
       visible: during.items,

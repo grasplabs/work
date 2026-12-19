@@ -60,6 +60,8 @@ const kindsWithoutColon = <const K extends string>(
 // `roster`: the company's confirmed teams, as the admin described them,
 // and their head counts, readable by everyone (onboarding/brain-bridge.ts,
 // GRA-1748).
+// `record`: one organizational fact, shared with the audience of both
+// the fact and its source (brain-record-projection.ts).
 // `connected`: what agents read through a shared connection, readable by
 // whoever its audience holds now (`connection` readers, GRA-1831),
 // keyed under the connection's ID; in the shared store alone.

@@ -3,6 +3,7 @@ import {
   brainRecordsMaxPerCall,
 } from "@grasp-os/shared/brain-records";
 import type { BrainRecord } from "@grasp-os/shared/brain-records";
+import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { errorName, log } from "@grasp-os/shared/log";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -17,7 +18,8 @@ import { inList } from "./db/d1.ts";
 // One immutable key per fact. Combining statements into a document would
 // mix audiences and retain a forgotten sentence in the version history.
 // D1 alone decides what stands. Only an acknowledged add publishes a key,
-// and closing the record clears it in the same batch, before any RPC.
+// and a withdrawal blocks it in the same batch, before any RPC.
+// Keep the key until the ledger can answer for the erasure.
 // A stale add cannot acknowledge over an erase, and the ledger refuses
 // late adds even when the erase reached the store first.
 
@@ -70,7 +72,14 @@ const passage = (record: BrainRecord, source: Source) => {
   };
 };
 
-const pendingRecords = async (env: Env, ids?: readonly string[]) => {
+// Invalid stored JSON must not abort the whole page before we can
+// settle the individual record, or prevent the clock reaching the page.
+export const recordSourceId = sql`CASE WHEN json_valid(${brainRecords.body})
+  THEN json_extract(${brainRecords.body}, '$.sourceId') END`;
+
+type Selection = "erase" | readonly string[];
+
+const pendingRecords = async (env: Env, selection?: Selection) => {
   const parent = alias(brainRecords, "parent");
   return await drizzle(env.DB)
     .select({
@@ -82,14 +91,15 @@ const pendingRecords = async (env: Env, ids?: readonly string[]) => {
       removedAt: parent.forgottenAt,
     })
     .from(brainRecords)
-    .leftJoin(
-      parent,
-      eq(parent.id, sql`json_extract(${brainRecords.body}, '$.sourceId')`)
-    )
+    .leftJoin(parent, eq(parent.id, recordSourceId))
     .where(
       and(
-        isNotNull(brainRecords.projection),
-        ids === undefined ? undefined : inList(brainRecords.id, ids)
+        selection === "erase"
+          ? eq(brainRecords.projection, "erase")
+          : isNotNull(brainRecords.projection),
+        typeof selection === "object"
+          ? inList(brainRecords.id, selection)
+          : undefined
       )
     )
     .orderBy(desc(brainRecords.projection), brainRecords.position)
@@ -111,11 +121,18 @@ const project = async (env: Env, row: Pending): Promise<string | null> => {
   if (row.forgottenAt !== null || row.removedAt !== null) {
     return null;
   }
-  const record = brainRecordSchema.parse(JSON.parse(row.body));
-  const parent =
-    row.parent === null
-      ? record
-      : brainRecordSchema.parse(JSON.parse(row.parent));
+  let record: BrainRecord;
+  let parent: BrainRecord;
+  try {
+    record = brainRecordSchema.parse(JSON.parse(row.body));
+    parent =
+      row.parent === null
+        ? record
+        : brainRecordSchema.parse(JSON.parse(row.parent));
+  } catch (error) {
+    log.error("brain.record_unreadable", { errorName: errorName(error) });
+    return null;
+  }
   if (parent.type !== "source") {
     return null;
   }
@@ -124,21 +141,32 @@ const project = async (env: Env, row: Pending): Promise<string | null> => {
     return null;
   }
   const key = sourceKeyOf(source);
-  await addSource(env, {
-    source,
-    change: key,
-    text: item.text.toWellFormed(),
-    readers: item.readers,
-  });
+  try {
+    await addSource(env, {
+      source,
+      change: key,
+      text: item.text.toWellFormed(),
+      readers: item.readers,
+    });
+  } catch (error) {
+    // The record and its change key are immutable. Replaying a refused
+    // request cannot fix it. Restores and transport failures can recover.
+    const code = brainSourceErrors.codeOf(error);
+    if (code === undefined) {
+      throw error;
+    }
+    log.error("brain.record_projection_refused", { code });
+    return null;
+  }
   return key;
 };
 
-/** One bounded page. Leave failed calls owed, including lost replies. */
+/** One bounded page. Leave interrupted calls owed, including lost replies. */
 export const settleRecordProjections = async (
   env: Env,
-  ids?: readonly string[]
+  selection?: Selection
 ): Promise<boolean> => {
-  const pending = await pendingRecords(env, ids);
+  const pending = await pendingRecords(env, selection);
   const db = drizzle(env.DB);
   const done = [];
   for (const row of pending) {

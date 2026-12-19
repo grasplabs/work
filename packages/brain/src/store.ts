@@ -1150,13 +1150,17 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   protected readonly personalAccess?: {
     /** Grouped sources share one upstream decision per <prefix><id>/ range. */
     prefixes: readonly { prefix: string; grouped?: boolean }[];
-    withheld: NonNullable<WorkContext["withheldSources"]>;
+    withheld: (
+      person: string,
+      sources: Iterable<string>,
+      failure?: "deny" | "retry"
+    ) => Promise<Set<string>>;
   };
 
   /** Shared passages whose producer can withdraw them before erasure finishes. */
   protected readonly sharedAccess?: {
     prefixes: readonly { prefix: string; grouped?: boolean }[];
-    withheld: (keys: Iterable<string>) => Promise<Set<string>>;
+    withheld: NonNullable<WorkContext["withheldSources"]>;
   };
 
   #sourceAccess() {
@@ -1169,8 +1173,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       ? undefined
       : {
           prefixes: access.prefixes,
-          withheld: async (keys: Iterable<string>) =>
-            await access.withheld(person, keys),
+          withheld: access.withheld.bind(undefined, person),
         };
   }
 
@@ -2075,12 +2078,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         embedders,
         bucket: this.#bucket,
         contextTokens,
-        ...(this.#kind.kind === "person"
-          ? {
-              owner: this.#kind.person,
-              withheldSources: this.personalAccess?.withheld,
-            }
-          : {}),
+        withheldSources: this.#sourceAccess()?.withheld,
+        ...(this.#kind.kind === "person" ? { owner: this.#kind.person } : {}),
         ...(proposalSources === undefined || this.#kind.kind !== "person"
           ? {}
           : { proposalSources }),
@@ -2665,7 +2664,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       throw new Error(sharedOnly);
     }
     await this.#ready();
-    return await exportFile(this.ctx.storage.sql, this.#bucket, asked);
+    return await exportFile(
+      this.ctx.storage.sql,
+      this.#bucket,
+      asked,
+      this.#sourceAccess()?.withheld
+    );
   }
 
   /**
@@ -2722,7 +2726,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         this.ctx.storage.sql,
         this.#bucket,
         asked,
-        this.personalAccess?.withheld.bind(undefined, person)
+        this.#sourceAccess()?.withheld
       );
     } catch (error) {
       // Erased whole while the file was read: its storage is gone under
