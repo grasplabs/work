@@ -727,8 +727,8 @@ const literalTerms = (text: string, terms: Terms) => {
 };
 
 // A direct stem is evidence in either direction, even when inflection
-// changes the spelling. For two derived forms require the same root in
-// both spellings: unrelated stems can coincide across the index.
+// changes the spelling. When both forms were reduced, also require a
+// common written root: the shared stem or one of the two words itself.
 const supports = (term: Word, word: Word) =>
   term.word === word.word ||
   term.stems.includes(word.word) ||
@@ -736,8 +736,9 @@ const supports = (term: Word, word: Word) =>
   term.stems.some(
     (stem) =>
       word.stems.includes(stem) &&
-      term.word.includes(stem) &&
-      word.word.includes(stem)
+      [term.word, word.word, stem].some(
+        (root) => term.word.includes(root) && word.word.includes(root)
+      )
   );
 
 // Only words outside the query can provide a second signal. Ignore short

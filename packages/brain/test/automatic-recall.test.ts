@@ -181,6 +181,7 @@ describe("automatic shared recall", () => {
     ["straat", "straten"],
     ["factuur", "facturen"],
     ["trainer", "getraind"],
+    ["telefoongesprek", "telefoongesprekken"],
   ])(
     "recognizes %s and %s in either direction in a partial match",
     async (one, other) => {
