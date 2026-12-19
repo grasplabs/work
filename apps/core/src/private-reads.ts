@@ -20,10 +20,8 @@ import { conversation } from "./durable-objects.ts";
 //   what the shared store alone would hand over because of the person's
 //   own store, where everything only they may read is kept: a passage or
 //   a memory of it, or only which words it says were not found or that
-//   it was cut short (turn-recall.ts, brain.ts `recallOwnedAs`); and
-//   with it any of the person's profile (what the Brain holds about them
-//   in their own word, from their own store: turn-recall.ts `profileOf`),
-//   until the owner rules otherwise (GRA-1745);
+//   it was cut short (turn-recall.ts, brain.ts `recallOwnedAs`). Even
+//   a fact in the person's profile marks the chat when search returns it;
 // - a team or personal skill, even just its selected card (agent-skills.ts);
 // - a version or memory the whole company cannot read, including
 //   what a search, a code recall, an uploader or an entity name rests
@@ -43,6 +41,15 @@ import { conversation } from "./durable-objects.ts";
 // like their typed message, they are theirs, and nobody else can write
 // into them. So an App's answer that steers the agent can still have it
 // copy one of them into App data unasked (a gap the issue names).
+//
+// GRA-1745 gives the personal prompt's self-profile the same treatment
+// as their own instruction file. Only facts and preferences on their
+// own entity in their own store qualify, with them as both writer and
+// internal speaker, never a relation or a source. The same gap applies
+// to entries auto-saved by `remember`: the person may not realize a
+// detail was saved or expect it to be copied into an App. Web search
+// still checks the original statements (`readMatches` in agent-web.ts).
+// All personal recalls still call `markPrivateRead`, even for those facts.
 //
 // The mark is set, and audited once (`chat.private_read`), before what
 // marks it is handed over: nothing that holds it runs unmarked. It lasts

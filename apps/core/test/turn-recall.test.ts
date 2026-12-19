@@ -1225,7 +1225,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     );
 
     expect({
-      // Every turn reads instruction files and checks the skill cards it offers.
+      // A skip still refreshes the personal prompt once per turn.
       calls: calls.filter(
         (method) => method !== "listSkillCards" && method !== "readCurrent"
       ),
@@ -1238,7 +1238,7 @@ describe("the recall before a chat's question", setUpTime, () => {
             stringsIn(body).filter((text) => recallPart.test(text)).length
         ),
     }).toStrictEqual({
-      calls: [],
+      calls: Array.from({ length: 4 }, () => "readProfile"),
       analyses: 4,
       recalls: [1, 1, 1, 1],
     });
@@ -2956,7 +2956,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       budget,
       personal: true,
     });
-    await Promise.all([search.first, search.profile]);
+    await search.first;
     const next = await search.prepareNext(subject);
     const { pack, fromOwn } = await next.read();
     expect(pack.items.map(({ text }) => text)).toStrictEqual([
@@ -3008,7 +3008,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
           of: async () => await Promise.resolve(new Set<string>()),
         },
       });
-      await Promise.all([search.first, search.profile]);
+      await search.first;
       const next = await search.prepareNext(byName ? right : name);
       const combined = await next.read();
       expect(combined.pack.contested).toHaveLength(1);
@@ -4071,7 +4071,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
       personal: true,
       budget: turnRecallBudget,
     });
-    const [intact] = await Promise.all([before.first, before.profile]);
+    const intact = await before.first;
     expect(
       intact.pack.memories.map(({ statement }) => statement)
     ).toStrictEqual(expect.arrayContaining([right, incoming, neighbor]));
@@ -4565,7 +4565,7 @@ const resolvedPack = async (
     question,
     budget: turnRecallBudget,
   });
-  await Promise.all([turn.first, turn.profile]);
+  await turn.first;
   const next = await turn.prepareNext(resolved);
   const { pack } = await next.read();
   return pack;

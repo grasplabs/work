@@ -826,6 +826,14 @@ msgctxt "how long something is kept"
 msgid "{days, plural, one {# day} other {# days}}"
 msgstr "{days, plural, one {# dag} other {# dagen}}"
 
+#: src/brain/opportunities-page.tsx
+msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
+msgstr "{decisions, plural, one {Dit werk is op {date} als opgelost gemarkeerd. Je ziet het pas weer op Home als die beslissing ongedaan is gemaakt.} other {Dit werk is # keer als opgelost gemarkeerd, voor het laatst op {date}. Je ziet het pas weer op Home als al die beslissingen ongedaan zijn gemaakt.}}"
+
+#: src/brain/opportunities-page.tsx
+msgid "{decisions, plural, one {Undo “already solved” for everyone} other {Undo the latest “already solved” decision for everyone}}"
+msgstr "{decisions, plural, one {‘Al opgelost’ voor iedereen ongedaan maken} other {Laatste beslissing ‘al opgelost’ voor iedereen ongedaan maken}}"
+
 #: src/settings/chat-accounts.tsx
 msgid "{deleted, plural, =0 {No conversations to delete.} one {# conversation deleted.} other {# conversations deleted.}}"
 msgstr "{deleted, plural, =0 {Geen gesprekken om te verwijderen.} one {# gesprek verwijderd.} other {# gesprekken verwijderd.}}"
@@ -977,6 +985,10 @@ msgstr "{hours, plural, one {~# u/wk} other {~# u/wk}}"
 #: src/brain/opportunities-page.tsx
 msgid "{hours, plural, one {About # hour a week} other {About # hours a week}}"
 msgstr "{hours, plural, one {Ongeveer # uur per week} other {Ongeveer # uur per week}}"
+
+#: src/brain/brain-suggestion.tsx
+msgid "{hours, plural, one {The team spends an estimated # hour a week on this.} other {The team spends an estimated # hours a week on this.}}"
+msgstr "{hours, plural, one {Het team besteedt hier naar schatting # uur per week aan.} other {Het team besteedt hier naar schatting # uur per week aan.}}"
 
 #: src/brain/thinking/use-thinking.ts
 msgid "{hours} of the {all} hours a week"
@@ -4762,6 +4774,7 @@ msgctxt "who wrote a message"
 msgid "Assistant"
 msgstr "Assistent"
 
+#: src/brain/brain-suggestion.tsx
 #: src/brain/opportunities-page.tsx
 msgid "At least five teammates completed this sequence more than once."
 msgstr "Minstens vijf teamleden hebben deze handelingen meer dan eens in deze volgorde uitgevoerd."
@@ -11977,6 +11990,10 @@ msgstr "Afspraak verbergen"
 #: src/frame/ui-words.tsx
 msgid "Hide password"
 msgstr "Wachtwoord verbergen"
+
+#: src/brain/brain-suggestion.tsx
+msgid "Hide this suggestion"
+msgstr "Deze suggestie verbergen"
 
 #: src/settings/event-source-activity.tsx
 msgid "Hide what {name} received"
@@ -21220,6 +21237,10 @@ msgstr "Alles erover bekijken"
 msgid "See how the interviews are going"
 msgstr "Bekijk hoe de interviews gaan"
 
+#: src/brain/brain-suggestion.tsx
+msgid "See how to automate “{name}”"
+msgstr "Bekijk hoe je ‘{name}’ kunt automatiseren"
+
 #: src/drafts/draft-history.tsx
 msgid "See it"
 msgstr "Bekijken"
@@ -23108,10 +23129,18 @@ msgstr "Voorgesteld voor {name}"
 msgid "Suggested for {name}: connect it first"
 msgstr "Voorgesteld voor {name}: koppel het eerst"
 
+#: src/brain/brain-overview.tsx
+msgid "Suggested skills to review"
+msgstr "Voorgestelde skills bekijken"
+
 #: ../research/client/results.tsx
 #: src/frame/ui-words.tsx
 msgid "Suggestions"
 msgstr "Suggesties"
+
+#: src/brain/brain-overview.tsx
+msgid "Suggestions to review"
+msgstr "Suggesties bekijken"
 
 #: src/connections/connector-prompts.ts
 msgid "Sum up how our campaigns did this month, the best and the worst"
@@ -24766,6 +24795,7 @@ msgstr "het team in {field}"
 msgid "The team in {field}"
 msgstr "Het team in {field}"
 
+#: src/brain/brain-suggestion.tsx
 #: src/brain/opportunities-page.tsx
 msgid "The team’s interviews and activity have at least one system in common."
 msgstr "In de interviews en de activiteit van het team komt minstens één systeem overeen."
@@ -30093,6 +30123,10 @@ msgstr "Je bent als gast ingelogd met {email}. Wat iemand met je deelt, verschij
 #: src/frame/person-menu.tsx
 msgid "You're still signed in. Try again in a moment."
 msgstr "Je bent nog ingelogd. Probeer het zo opnieuw."
+
+#: src/brain/brain-suggestion.tsx
+msgid "You’ve asked for these steps in three chats. Review a suggested skill."
+msgstr "Je hebt in drie chats om deze stappen gevraagd. Bekijk de voorgestelde skill."
 
 #: src/error-words.ts
 msgid "You've created the most workflows one person can, deleted ones included."

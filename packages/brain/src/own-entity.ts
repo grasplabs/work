@@ -1,4 +1,4 @@
-import { memoriesReadMax, packMemoryTokens } from "./contract.ts";
+import { memoriesReadMax, tokensOf } from "./contract.ts";
 import type {
   EntityId,
   MemoriesCursor,
@@ -51,16 +51,6 @@ export const ownEntityRow = (sql: SqlStorage): number => {
   return row;
 };
 
-/** The tokens `memory` takes of a pack's budget (`packMemoryTokens`). */
-const tokensOfMemory = (memory: Memory): number =>
-  packMemoryTokens({
-    ...memory,
-    memory: memory.id,
-    context: null,
-    confirmed: memory.confirmed !== null,
-    found: "entities",
-  });
-
 /**
  * Newest first: by when it was learned, then by id, so the order is the
  * same at every read while the memories are.
@@ -72,7 +62,7 @@ const newestFirst = (a: Memory, b: Memory): number =>
  * The profile of `reader` (contract.ts `readProfile`): the current memories
  * about their own entity in their own word, read at one moment, newest
  * first (`newestFirst`), each whole, as many as fit `tokens` in that
- * order (`packMemoryTokens`), stopping at the first that doesn't fit.
+ * order (statement only), stopping at the first that doesn't fit.
  * Nothing while the store has no own entity. One synchronous read: a
  * snapshot.
  */
@@ -105,12 +95,19 @@ export const readProfile = (
       ...(after === undefined ? {} : { after }),
       limit: memoriesReadMax,
     });
-    // Their own word alone: never an outside party's, an agent's or a
-    // system's, whatever is filed under them.
+    // readMemories includes relations in both directions. Neither those
+    // nor source attributions are self-authored facts about them alone.
     theirs.push(
       ...page.memories.filter(
-        ({ speaker }) =>
-          speaker.kind === "internal" && speaker.person === reader.person
+        ({ about, object, source, speaker, writer, type, attribute }) =>
+          about === entity &&
+          object === null &&
+          source === null &&
+          (type === "fact" || type === "preference") &&
+          attribute !== "instruction" &&
+          writer === reader.person &&
+          speaker.kind === "internal" &&
+          speaker.person === reader.person
       )
     );
     if (!page.more || page.next === undefined) {
@@ -121,7 +118,7 @@ export const readProfile = (
   const memories: Memory[] = [];
   let left = tokens;
   for (const memory of theirs.toSorted(newestFirst)) {
-    const cost = tokensOfMemory(memory);
+    const cost = tokensOf(memory.statement);
     if (cost > left) {
       break;
     }

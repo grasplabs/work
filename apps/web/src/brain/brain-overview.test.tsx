@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { Workspace } from "@grasp-os/shared/brain";
+import type { ChatListUpdate } from "@grasp-os/shared/chat";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -47,8 +48,13 @@ const company = (): Workspace => {
 const shown = async (
   ws: Workspace,
   brain: Brain = buildBrain(ws),
-  admin = false
-): Promise<{ host: HTMLElement; mapOpened: () => number }> => {
+  admin = false,
+  pending = false,
+  staff = false
+) => {
+  let skillPending = pending;
+  let push: ((update: ChatListUpdate) => void) | undefined;
+  const reads: string[] = [];
   let opened = 0;
   const rootRoute = createRootRoute({ component: Outlet });
   const routes = [
@@ -70,6 +76,7 @@ const shown = async (
     component: () => (
       <BrainOverview
         admin={admin}
+        member={staff ? undefined : "person"}
         atlas={atlasOf(ws, brain)}
         brain={brain}
         onOpenMap={() => {
@@ -82,6 +89,33 @@ const shown = async (
   const router = createRouter({
     routeTree: rootRoute.addChildren([page, ...routes]),
     history: createMemoryHistory(),
+    context: {
+      core: {
+        withSession: async <T,>(read: (session: unknown) => Promise<T>) =>
+          await read({
+            chats: {
+              watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
+                push = onUpdate;
+                return await Promise.withResolvers<never>().promise;
+              },
+            },
+            skills: {
+              suggestedSkill: async () => {
+                reads.push("skills");
+                return await Promise.resolve(
+                  skillPending ? "a".repeat(64) : null
+                );
+              },
+            },
+            opportunities: {
+              discovery: async (mode: string) => {
+                reads.push(mode);
+                return await Promise.resolve({ pending });
+              },
+            },
+          }),
+      },
+    },
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -94,7 +128,20 @@ const shown = async (
     );
     await router.load();
   });
-  return { host, mapOpened: () => opened };
+  const removeChat = async () => {
+    skillPending = false;
+    await act(async () => {
+      push?.({
+        kind: "changed",
+        chats: [],
+        removed: ["chat"],
+        archived: 0,
+        searchComplete: true,
+      });
+      await Promise.resolve();
+    });
+  };
+  return { host, reads, removeChat, mapOpened: () => opened };
 };
 
 const texts = (host: ParentNode, selector: string): string[] =>
@@ -292,6 +339,34 @@ describe("the Brain's overview", () => {
       browsed: { inRow: browsed.cards, cards: browsed.cards },
       chosen: { inRow: 0, cards: browsed.cards },
     });
+  });
+
+  it("keeps the admin folders for staff without personal indicators", async () => {
+    const { host, reads } = await shown(company(), undefined, true, true, true);
+    expect(reads).toStrictEqual([]);
+    expect(texts(host, "nav a").slice(-2)).toStrictEqual([
+      "SkillsHow things are done here",
+      "OpportunitiesWhat Grasp could take on",
+    ]);
+  });
+
+  it("marks the library folders with live suggestions", async () => {
+    const { host, removeChat, reads } = await shown(
+      company(),
+      undefined,
+      true,
+      true
+    );
+    expect(texts(host, "nav a").slice(-2)).toStrictEqual([
+      "SkillsSuggested skills to review",
+      "OpportunitiesSuggestions to review",
+    ]);
+    await removeChat();
+    expect(texts(host, "nav a").slice(-2)).toStrictEqual([
+      "SkillsHow things are done here",
+      "OpportunitiesSuggestions to review",
+    ]);
+    expect(reads.filter((read) => read === "pending")).toHaveLength(1);
   });
 
   it("opens the Brain's own pages from the Library's folders, each its name and one line, its opportunities for an admin alone", async () => {

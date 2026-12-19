@@ -3,7 +3,7 @@
 // sources of theirs, once per key, listed to them alone while every
 // version it rests on is still current and theirs. Each test has a person
 // of its own.
-import { staleProposal } from "@grasp-os/brain/contract";
+import { staleProposal, stillDeleting } from "@grasp-os/brain/contract";
 import type {
   AskModel,
   Embedders,
@@ -18,14 +18,10 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { tagged, taggedShown } from "../../shared/test/tagged-text.ts";
-import type { BrainStore } from "../src/store.ts";
 import { kill } from "./store-copy.ts";
 
-/** A store, as its namespace gives it. */
-type Store = DurableObjectStub<BrainStore>;
-
 let person = "";
-const own = (who = person): Store => env.BRAIN_STORE.getByName(`person:${who}`);
+const own = (who = person) => env.BRAIN_STORE.getByName(`person:${who}`);
 const readerOf = (who = person): PersonReader => ({ person: who, groups: [] });
 
 const noModel: Embedders = {
@@ -217,6 +213,63 @@ describe("skill proposals", () => {
       listed: await own().skillProposals({ reader: readerOf() }),
     }).toStrictEqual({ sources: sources.toSorted(), calls: 1, listed: [] });
   });
+
+  it.each(["allowed", "withheld", "settled"] as const)(
+    "rechecks the full list and discovery after a concurrent decision (%s)",
+    async (decision) => {
+      await accessExcept();
+      await Promise.all(
+        questions.map(
+          async (question, index) => await chatTurn(String(index), question)
+        )
+      );
+      await tick(draftingModel().ask);
+      const [draft] = await own().skillProposals({ reader: readerOf() });
+      if (!draft) {
+        throw new Error("Missing proposal.");
+      }
+      const result = await runInDurableObject(own(), async (store) => {
+        const waiting = Promise.withResolvers<boolean>();
+        const release = Promise.withResolvers<boolean>();
+        let checks = 0;
+        Reflect.set(store, "personalAccess", {
+          prefixes: [],
+          withheld: async (_person: string, keys: Iterable<string>) => {
+            checks += 1;
+            if (checks === 2) {
+              waiting.resolve(true);
+            }
+            await release.promise;
+            return new Set(decision === "withheld" ? keys : []);
+          },
+        });
+        const reads = Promise.all([
+          store.skillProposals({ reader: readerOf() }),
+          store.skillProposals({ reader: readerOf(), discovery: {} }),
+        ]);
+        await waiting.promise;
+        try {
+          // Whole erasure drops SQL before the grace period for files ends.
+          await (decision === "settled"
+            ? store.settleSkillProposal({ person, draft })
+            : store
+                .erasePerson({ person, reason: "person_erased" })
+                .catch((error: unknown) => {
+                  if (
+                    !(error instanceof Error) ||
+                    error.message !== stillDeleting
+                  ) {
+                    throw error;
+                  }
+                }));
+        } finally {
+          release.resolve(true);
+        }
+        return await reads;
+      });
+      expect(result).toStrictEqual([[], []]);
+    }
+  );
 
   it("requires substantive steps even when three chats repeat the exact request", async () => {
     await accessExcept();

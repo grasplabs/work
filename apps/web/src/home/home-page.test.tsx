@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { OpportunityDiscovery } from "@grasp-os/shared/opportunities";
 import type { WaitingItem } from "@grasp-os/shared/waiting";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -550,6 +551,157 @@ describe("Home", () => {
       ],
     });
   });
+
+  it("offers an automation only to the admin, outside the feed, and hides it locally across visits", async () => {
+    const highlight = {
+      routine: "orders",
+      name: "Order reports",
+      key: "a".repeat(64),
+      reason: { hoursPerWeek: 16.8 },
+    };
+    const discovery = vi.fn<() => Promise<OpportunityDiscovery>>(
+      async () => await Promise.resolve({ pending: true, highlight })
+    );
+    const home = await openHome({ items: [question], discovery });
+    expect(discovery).not.toHaveBeenCalled();
+    await home.become(admin);
+    const link = 'a[href="/brain/opportunities?opportunity=orders"]';
+    await untilShown(link);
+    const visible = vi.spyOn(document, "visibilityState", "get");
+    for (const state of ["hidden", "visible"] as const) {
+      visible.mockReturnValue(state);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    }
+    visible.mockRestore();
+    const prompt = document.querySelector(link)?.closest('[data-slot="item"]');
+    expect(prompt?.textContent).toContain(
+      "The team spends an estimated 17 hours a week on this."
+    );
+    const before = counts();
+    const column = prompt?.parentElement;
+    await press(buttonIn(document, "Hide this suggestion"));
+    expect(document.activeElement).toBe(column);
+    await home.leave();
+    await home.comeBack();
+    expect({
+      link: document.querySelector(link),
+      counts: counts(),
+      reads: discovery.mock.calls.length,
+    }).toStrictEqual({
+      link: null,
+      counts: before,
+      reads: 1,
+    });
+  });
+
+  it("honors a local hide in another tab only for this admin and evidence", async () => {
+    const key = "b".repeat(64);
+    await openHome({
+      who: admin,
+      items: [],
+      discovery: async () =>
+        await Promise.resolve({
+          pending: true,
+          highlight: {
+            routine: "orders",
+            name: "orders",
+            key,
+            reason: "repeated",
+          },
+        }),
+    });
+    const link = 'a[href="/brain/opportunities?opportunity=orders"]';
+    await untilShown(link);
+    const hide = (user: string, evidence = key) => {
+      act(() => {
+        window.dispatchEvent(
+          new StorageEvent("storage", {
+            key: `grasp.brain.shown:${user}:${evidence}`,
+            newValue: "hidden",
+          })
+        );
+      });
+    };
+    hide("someone-else");
+    hide(admin.userId, "c".repeat(64));
+    expect(document.querySelector(link)).not.toBeNull();
+    hide(admin.userId);
+    expect(document.querySelector(link)).toBeNull();
+  });
+
+  it("withdraws a visible automation prompt when the admin loses access", async () => {
+    const discovery = vi.fn<() => Promise<OpportunityDiscovery>>(
+      async () =>
+        await Promise.resolve({
+          pending: true,
+          highlight: {
+            name: "orders",
+            routine: "orders",
+            key: "a".repeat(64),
+            reason: "repeated",
+          },
+        })
+    );
+    const home = await openHome({
+      who: { ...admin, staff: true },
+      items: [],
+      discovery,
+    });
+    expect(discovery).not.toHaveBeenCalled();
+    await home.become(admin);
+    const link = 'a[href="/brain/opportunities?opportunity=orders"]';
+    await untilShown(link);
+    await home.become(person);
+    expect(document.querySelector(link)).toBeNull();
+    expect(discovery).toHaveBeenCalledExactlyOnceWith("highlight");
+  });
+
+  it.each([
+    {
+      reason: "repeated",
+      explanation:
+        "At least five teammates completed this sequence more than once.",
+    },
+    {
+      reason: "shared-system",
+      explanation:
+        "The team’s interviews and activity have at least one system in common.",
+    },
+    {
+      reason: { hoursPerWeek: 1 },
+      explanation: "The team spends an estimated 1 hour a week on this.",
+    },
+  ] as const)(
+    "explains the automation link with $explanation",
+    async ({ reason, explanation }) => {
+      await openHome({
+        who: admin,
+        items: [],
+        discovery: async () =>
+          await Promise.resolve({
+            pending: true,
+            highlight: {
+              routine: "orders",
+              name: "order reports",
+              local: "Bestelrapporten",
+              key: "a".repeat(64),
+              reason,
+            },
+          }),
+      });
+      const link = 'a[href="/brain/opportunities?opportunity=orders"]';
+      await untilShown(link);
+      const action = document.querySelector(link);
+      expect(action?.textContent).toBe(
+        "See how to automate “Order reports (Bestelrapporten)”"
+      );
+      expect(action?.closest('[data-slot="item"]')?.textContent).toContain(
+        explanation
+      );
+    }
+  );
 
   it("offers a member only apps they can connect, never one connected already, and connects the chosen one in its own dialog", async () => {
     const { asked } = await openHome({

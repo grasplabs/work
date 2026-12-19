@@ -16,6 +16,7 @@ import type {
 import { chatAgentId, chatAuthority } from "./agent-scope.ts";
 import { heldIn } from "./agent-skills.ts";
 import { chatSkillsFor, connectorSkillsFor } from "./brain-skills.ts";
+import { isKeyPart } from "./chat-source-keys.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -24,6 +25,7 @@ import {
   acceptProposal,
   dismissProposal,
   skillProposalsFor,
+  suggestedSkill,
 } from "./skill-proposals.ts";
 import {
   approveShare,
@@ -148,6 +150,18 @@ export class SkillsRpc extends CoreRpcTarget implements SkillsApi {
   async retire(name: string, audience: SkillAudienceAsked): Promise<void> {
     await withPerson(this.#check, async (person) => {
       await retireSkill(this.#env, person, name, audience);
+    });
+  }
+
+  async suggestedSkill(chatId?: string): Promise<string | null> {
+    return await withPerson(this.#check, async (person) => {
+      const parsed = chatIdSchema
+        .refine(isKeyPart)
+        .optional()
+        .safeParse(chatId);
+      return parsed.success
+        ? await suggestedSkill(this.#env, person, parsed.data)
+        : null;
     });
   }
 

@@ -290,6 +290,8 @@ import {
 } from "./skill-index.ts";
 import {
   enqueueProposal,
+  hasCurrentBasis,
+  isOpenProposal,
   listProposals,
   queueProcedures,
   queueRefinement,
@@ -2815,27 +2817,50 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * from the shared store, and none once the store was erased whole.
    */
   async skillProposals(request: ProposalsRequest): Promise<SkillProposal[]> {
-    const { reader } = checked(proposalsRequestSchema, request);
+    const { reader, discovery } = checked(proposalsRequestSchema, request);
     this.#mayRead(reader);
     if (this.#kind.kind !== "person" || !(await this.#readable())) {
       return [];
     }
-    const drafts = listProposals(this.ctx.storage.sql, reader);
-    const visible = await Promise.all(
-      drafts.map(async (draft) => {
-        const keys = draft.restsOn.map(({ source }) => source);
-        if (!keys.some(needsProposalAccess)) {
-          return [draft];
-        }
-        const withheld = await this.personalAccess?.withheld(
-          reader.person,
-          keys,
-          "proposal"
-        );
-        return withheld?.size === 0 ? [draft] : [];
-      })
-    );
-    return visible.flat();
+    const { sql } = this.ctx.storage;
+    const visible = async (draft: SkillProposal) => {
+      if (!hasCurrentBasis(sql, reader, draft)) {
+        return false;
+      }
+      const keys = draft.restsOn.map(({ source }) => source);
+      if (!keys.some(needsProposalAccess)) {
+        return true;
+      }
+      const withheld = await this.personalAccess?.withheld(
+        reader.person,
+        keys,
+        "proposal"
+      );
+      return withheld?.size === 0;
+    };
+    let page = discovery;
+    for (;;) {
+      const drafts = listProposals(sql, page);
+      const last = drafts.at(-1);
+      if (!last) {
+        return [];
+      }
+      // Access is checked per draft. An erased store has no tables to
+      // consult on resumption, even to advance past a withheld page.
+      // oxlint-disable-next-line no-await-in-loop -- one page of access checks at a time
+      const allowed = await Promise.all(drafts.map(visible));
+      if (this.#erased) {
+        return [];
+      }
+      const open = drafts.filter(
+        (draft, index) =>
+          allowed[index] === true && isOpenProposal(sql, reader.person, draft)
+      );
+      if (open.length > 0 || discovery === undefined) {
+        return open;
+      }
+      page = { chat: discovery.chat, after: last.key };
+    }
   }
 
   /**

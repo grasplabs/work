@@ -21,16 +21,14 @@ import {
   homeMetaFrom,
 } from "@grasp-os/brain/skill-needs";
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain/skills";
-import { permissionErrors } from "@grasp-os/shared/permissions";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
-import { memberOf } from "../auth/identity.ts";
 import type { Member } from "../auth/identity.ts";
 import { allInOrder } from "../in-order.ts";
 import { shippedSkills } from "../shipped-skills.ts";
 import { ownSkillPrefix } from "./access.ts";
-import { companyGroup, teamGroup } from "./readers.ts";
+import { companyGroup, readerMemberOf, teamGroup } from "./readers.ts";
 import type { ReaderEnv, SkillsReach } from "./readers.ts";
 import { meaningOf } from "./recall.ts";
 import {
@@ -49,7 +47,7 @@ import type {
 import { changeSchema, skillsKind } from "./source-keys.ts";
 import { brain, ownBrain, ownOr } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
-import { checked, idSchema, whileNotRestoring } from "./validation.ts";
+import { whileNotRestoring } from "./validation.ts";
 
 /** Who may read Grasp's skills: every current member. */
 const skillAccess: Access = { kind: "audience", group: companyGroup };
@@ -172,11 +170,7 @@ const skillReaderWithTeamsOf = async (
   reader: PersonReader;
   teamNames: ReadonlyMap<string, string>;
 }> => {
-  const userId = checked(idSchema, personId);
-  const member = read?.userId === userId ? read : await memberOf(env, userId);
-  if (member === undefined) {
-    throw permissionErrors.create("permission.person_inactive");
-  }
+  const member = await readerMemberOf(env, personId, read);
   const teams = reach === "teams" || reach === "person" ? member.teams : [];
   return {
     reader: {

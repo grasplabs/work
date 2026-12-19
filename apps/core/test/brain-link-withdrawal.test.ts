@@ -1242,7 +1242,7 @@ describe("a chat's recall that linked a private note to a shared card", () => {
         personal: true,
         budget: { tokens: 1800 },
       });
-      const [first] = await Promise.all([search.first, search.profile]);
+      const first = await search.first;
       const { provider, ask } = await chatOf(
         member.userId,
         says("Noted."),
@@ -1550,7 +1550,7 @@ describe("a chat's recall that linked a private note to a shared card", () => {
           of: async () => await Promise.resolve(new Set<string>()),
         },
       });
-      const [first] = await Promise.all([search.first, search.profile]);
+      const first = await search.first;
       const next = follow === null ? null : await search.prepareNext(follow);
       const turn = next ? await next.read() : first;
       const remaining = turn
@@ -1844,7 +1844,7 @@ describe("a destination of a chat that recalled a linked correction", () => {
         budget: { tokens: 1800 },
       });
     const initial = search();
-    const [before] = await Promise.all([initial.first, initial.profile]);
+    const before = await initial.first;
     expect(before.pack.memories.map(({ statement }) => statement)).toContain(
       right
     );
@@ -1868,7 +1868,7 @@ describe("a destination of a chat that recalled a linked correction", () => {
 
     // The model sees only the memory id. Check the attribution in the pack too.
     const current = search();
-    await Promise.all([current.first, current.profile]);
+    await current.first;
     const next = await current.prepareNext("procurement");
     const after = await next.read();
     expect(
