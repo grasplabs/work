@@ -39,14 +39,14 @@ import { mockIdp } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // A link the Brain withdraws once the evidence it rested on is erased
-// (brain links.ts), as core's surfaces show it: one document wrongly
+// (brain identity.ts), as core's surfaces show it: one document wrongly
 // gives Anna the address of Jan, a known person, so her facts land on his
 // card; once that document is erased, she has her own card again, for
 // search and for a read as of before the erasure, each as every reader
 // may see it. A person's private correction of her fact, made while the
 // two were one, named the card it was on: by the memory it corrects, it
-// is named by that card no more, nor by hers (its card's other memories
-// may be his), yet stays theirs alone, and their Undo works.
+// loses that attribution without moving to her card. A separate note
+// about Jan stays with him, and Undo preserves both decisions.
 //
 // Ways a private card fails, first: one that stands for Jan no more takes
 // a later note on him, so it is never found on Jan, or is named his again
@@ -545,7 +545,7 @@ describe("a link withdrawn once its evidence is erased", () => {
     });
   });
 
-  it("withholds from the model a chat's result that named a memory on the card it was on, once a recount moves its subject or its object, and keeps one whose card stands", async () => {
+  it("withholds from the model a chat's result that named a memory on the card it was on, once its subject or its object resolves differently, and keeps one whose card stands", async () => {
     const { member, sales, anna, known, procurement, split } =
       await joinedByMistake();
     const sam = `Sam Bakker ${crypto.randomUUID().slice(0, 8)}`;
@@ -1078,7 +1078,7 @@ describe("a card of theirs saved again, or retried", () => {
   );
 
   it.each([false, true])(
-    "answers a save of theirs retried once a recount parted it from the card it was saved on, on the card it is on now: parted %s",
+    "answers a save of theirs retried after a split, on the card it is on now: parted %s",
     async (parted) => {
       const member = await signedInApi(idp, "user");
       const tag = crypto.randomUUID().slice(0, 8);
