@@ -938,39 +938,32 @@ export const useMailStack = ({
                 };
           });
         },
-        /** Puts someone on another line; a Cc or Bcc left with nobody on it goes. */
-        onMove: (address: string, line: Line) => {
+        /**
+         * Puts someone who is on one line on another; a Cc or Bcc left with
+         * nobody on it goes. Nothing changes once they left that line.
+         */
+        onMove: (address: string, from: Line, line: Line) => {
           focus(item.id);
           patch(item, (was) => {
             const before = was.people ?? ready;
-            return before === null
-              ? {}
-              : {
+            return before?.[from].includes(address) === true
+              ? {
                   people: movedTo(before, address, line),
                   lines: [],
                   revision: prepared?.revision ?? null,
                   seen: ready ?? was.seen,
-                };
+                }
+              : {};
           });
         },
         onLine: (line: Copy, shows: boolean) => {
           focus(item.id);
-          patch(item, (was) => {
-            const before = was.people ?? ready;
-            return {
-              lines: copies.filter((each) =>
-                each === line ? shows : was.lines.includes(each)
-              ),
-              seen: ready ?? was.seen,
-              // Closing a line nobody is on chooses nothing.
-              ...(shows || before === null || before[line].length === 0
-                ? {}
-                : {
-                    people: { ...before, [line]: [] },
-                    revision: prepared?.revision ?? null,
-                  }),
-            };
-          });
+          patch(item, (was) => ({
+            lines: copies.filter((each) =>
+              each === line ? shows : was.lines.includes(each)
+            ),
+            seen: ready ?? was.seen,
+          }));
         },
         onTidy: () => {
           patch(item, () => ({ lines: [] }));

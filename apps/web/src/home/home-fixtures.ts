@@ -5,6 +5,7 @@ import type {
   HomePrepared,
   ReplyBriefEntry,
 } from "@grasp-os/shared/home-preferences";
+import { homeBriefLimits } from "@grasp-os/shared/home-preferences";
 import { appIdSchema, connectionIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
@@ -182,6 +183,7 @@ export const briefReply = (
     messages = 2,
     prepared = null,
     sending = "on",
+    complete,
     ...triaged
   }: {
     sentAt?: string;
@@ -192,6 +194,8 @@ export const briefReply = (
     messages?: number;
     prepared?: HomePrepared | null;
     sending?: BriefItem["sending"];
+    /** Whether the snippet is all of it: by its length, unless said. */
+    complete?: boolean;
   } & Partial<
     Pick<
       ReplyBriefEntry,
@@ -208,6 +212,10 @@ export const briefReply = (
   prepared,
   state: "state-1",
   sending,
+  complete:
+    complete ??
+    (triaged.snippet?.length ?? Number.POSITIVE_INFINITY) <
+      homeBriefLimits.maxSnippetLength,
   source: {
     id: "gmail",
     name: "Gmail",

@@ -145,49 +145,15 @@ const type = async (
   });
 };
 
-/** The name on a line of the envelope in `within`, to drag or to press. */
+/** The name on a line of the envelope in `within`, to press. */
 const nameIn = (within: ParentNode, address: string) =>
   [...within.querySelectorAll<HTMLElement>("span[title]")]
     .find((each) => each.textContent === address)
     ?.closest("button") ?? undefined;
 
-/**
- * Drags the name `address` over the button `onto`, and lets it go there, or
- * else (`lands`) on no line. The page has no layout here: what is under the
- * pointer is what the test says is.
- */
-const drag = async (
-  address: string,
-  onto: string,
-  pointerType = "mouse",
-  lands = true
-) => {
-  const under = vi.spyOn(document, "elementFromPoint");
-  const at = (kind: string, x: number) =>
-    new PointerEvent(kind, {
-      bubbles: true,
-      pointerId: 1,
-      pointerType,
-      clientX: x,
-      clientY: 0,
-    });
-  const name = nameIn(staged(), address);
-  under.mockReturnValue(buttonIn(staged(), onto) ?? null);
-  await act(async () => {
-    name?.dispatchEvent(at("pointerdown", 0));
-    window.dispatchEvent(at("pointermove", 40));
-    await Promise.resolve();
-  });
-  await act(async () => {
-    if (!lands) {
-      under.mockReturnValue(document.body);
-      window.dispatchEvent(at("pointermove", 80));
-    }
-    window.dispatchEvent(at("pointerup", 80));
-    await Promise.resolve();
-  });
-  under.mockRestore();
-};
+/** The words of theirs a card shows, and what a screen reader is told of them. */
+const bubble = () => staged().querySelector("blockquote p")?.textContent;
+const heard = () => staged().querySelector("output")?.textContent;
 
 /** A mail too long for its card: what the card came with is its start alone. */
 const longMail = () => {
@@ -207,6 +173,12 @@ const menuItem = async (name: string) => {
       (item) => item.textContent.trim() === name
     )
   );
+};
+
+/** Presses `what` in the menu on the name `address`. */
+const choose = async (address: string, what: string) => {
+  await press(nameIn(staged(), address));
+  await menuItem(what);
 };
 
 const pickFiles = async (area: ParentNode, ...files: File[]) => {
@@ -1410,6 +1382,8 @@ describe("Home's mail", () => {
     };
     await pickRow(other.id);
     await pickRow(mail.id);
+    // It is there at once: nothing is waited for.
+    await press(buttonIn(staged(), "Show all"));
     const again = {
       end: staged().textContent.includes("The very last words."),
       opened: [...asked.opened],
@@ -1428,6 +1402,61 @@ describe("Home's mail", () => {
     });
   });
 
+  it("says the rest is on its way once it is asked for, shows the first lines alone until it is there, and says when it is", async () => {
+    const { mail, text } = longMail();
+    const gate = Promise.withResolvers<{ text: string; truncated: boolean }>();
+    await openHome({
+      items: [mail],
+      brief: canMake,
+      originals: { [mail.id]: gate.promise },
+    });
+    const folded = bubble();
+    await press(buttonIn(staged(), "Show all"));
+    const waiting = {
+      same: bubble() === folded,
+      heard: heard(),
+      less: buttonIn(staged(), "Show less") !== undefined,
+    };
+    await act(async () => {
+      gate.resolve({ text, truncated: false });
+      await gate.promise;
+    });
+    expect({
+      // What is folded away isn't there to be read aloud either.
+      folded: folded?.endsWith("And one more thing. And…"),
+      waiting,
+      all: bubble() === text,
+      heard: heard(),
+      less: buttonIn(staged(), "Show less") !== undefined,
+    }).toStrictEqual({
+      folded: true,
+      waiting: { same: true, heard: "Opening the rest…", less: false },
+      all: true,
+      heard: "All of the email is shown.",
+      less: true,
+    });
+  });
+
+  it("says a short text isn't all of the email where core couldn't read to its end", async () => {
+    const mail = briefReply("1", "Answer the thread", {
+      snippet: "See my answers below.",
+      complete: false,
+    });
+    const { asked } = await openHome({
+      items: [mail],
+      brief: canMake,
+      originals: {
+        [mail.id]: { text: "See my answers below.", truncated: true },
+      },
+    });
+    expect({
+      opened: asked.opened.length,
+      said: staged().textContent.includes(
+        "This email goes on. Open it in your mailbox to read the rest."
+      ),
+    }).toStrictEqual({ opened: 1, said: true });
+  });
+
   it("never shows the next person a mail the one before them read", async () => {
     const { mail, text } = longMail();
     await openHome({
@@ -1435,6 +1464,7 @@ describe("Home's mail", () => {
       brief: canMake,
       originals: { [mail.id]: { text, truncated: false } },
     });
+    await press(buttonIn(staged(), "Show all"));
     const theirs = staged().textContent.includes("The very last words.");
     closeHome();
     const { asked } = await openHome({
@@ -1442,6 +1472,7 @@ describe("Home's mail", () => {
       who: { ...person, userId: "user-2" },
       brief: canMake,
     });
+    await press(buttonIn(staged(), "Show all"));
     expect({
       theirs,
       own: staged().textContent.includes("The very last words."),
@@ -1493,66 +1524,38 @@ describe("Home's mail", () => {
     }).toStrictEqual({ start: true, said: true, opened: 2 });
   });
 
-  it.each([
-    {
-      way: "dragged with the mouse onto a closed line's button",
-      move: async () => {
-        await drag("kim@client.test", "+ Bcc");
-      },
-    },
-    {
-      way: "from the menu on it, with the keys or on a phone",
-      move: async () => {
-        // A finger that moves scrolls the page: it drags nobody.
-        await drag("kim@client.test", "+ Bcc", "touch");
-        await press(nameIn(staged(), "kim@client.test"));
-        await menuItem("Move to Bcc");
-      },
-    },
-  ])("moves a name to another line, $way", async ({ move }) => {
+  it("moves a name to another line from the menu on it, holds Send once the last one left To, and takes one person off a line of many", async () => {
+    const others = Array.from({ length: 7 }, (_, at) => `p${at}@client.test`);
     const mail = briefReply("1", "Confirm delivery", {
       prepared: preparedReply({
         recipients: {
           to: ["lena@client.test"],
-          cc: ["sam@client.test", "kim@client.test"],
+          cc: ["kim@client.test", ...others],
           bcc: [],
         },
       }),
     });
     const { asked } = await openHome({ items: [mail], brief: canMake });
-    await move();
-    const focused = document.activeElement?.textContent;
-    await send(staged());
-    expect({ focused, to: asked.replies[0]?.recipients }).toStrictEqual({
-      focused: "kim@client.test",
-      to: {
-        to: ["lena@client.test"],
-        cc: ["sam@client.test"],
-        bcc: ["kim@client.test"],
-      },
-    });
-  });
-
-  it("leaves a name where it was when it is let go on no line, and holds Send once the last one left To", async () => {
-    const [mail] = pair();
-    await openHome({ items: [mail], brief: canMake });
-    await drag("lena@client.test", "+ Cc", "mouse", false);
-    const dropped = {
+    await choose("lena@client.test", "Move to Bcc");
+    const moved = {
+      focused: document.activeElement?.textContent,
       to: people(staged(), "To"),
-      cc: people(staged(), "Cc"),
       why: whyHeld(),
     };
-    await drag("lena@client.test", "+ Cc");
-    expect({
-      dropped,
-      to: people(staged(), "To"),
-      cc: people(staged(), "Cc"),
-      why: whyHeld(),
-    }).toStrictEqual({
-      dropped: { to: ["lena@client.test"], cc: [], why: undefined },
-      to: [],
-      cc: ["lena@client.test"],
-      why: "Add someone to send it to first.",
+    await choose("kim@client.test", "Move to To");
+    await choose("p0@client.test", "Remove");
+    await send(staged());
+    expect({ moved, to: asked.replies[0]?.recipients }).toStrictEqual({
+      moved: {
+        focused: "lena@client.test",
+        to: [],
+        why: "Add someone to send it to first.",
+      },
+      to: {
+        to: ["kim@client.test"],
+        cc: others.slice(1),
+        bcc: ["lena@client.test"],
+      },
     });
   });
 
@@ -1653,7 +1656,7 @@ describe("Home's mail", () => {
       ],
       brief: canMake,
     });
-    await press(buttonIn(staged(), "Remove Cc and all recipients"));
+    await press(buttonIn(staged(), "Remove sam@client.test"));
     await change([
       {
         ...mail,

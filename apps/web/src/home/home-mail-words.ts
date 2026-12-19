@@ -28,6 +28,52 @@ export const mailTime = (iso: string, now: Date): string => {
     : formatDayMonth(at);
 };
 
+/** How a long mail is folded: about how many letters a line holds, the lines kept, and how many a mail may have to be shown whole. */
+export interface Fold {
+  letters: number;
+  kept: number;
+  whole: number;
+}
+
+/**
+ * The first lines of a mail too long to show at once, up to the end of a
+ * word; undefined for one shown whole. By its letters, never by how it is
+ * drawn: what is folded away is not on the page at all, so nobody is read
+ * words that can't be seen.
+ */
+export const firstLines = (
+  text: string,
+  { letters, kept, whole }: Fold
+): string | undefined => {
+  const parts = text.split("\n");
+  const linesOf = (part: string) =>
+    Math.max(1, Math.ceil(part.length / letters));
+  let total = 0;
+  for (const part of parts) {
+    total += linesOf(part);
+  }
+  if (total <= whole) {
+    return undefined;
+  }
+  const shown: string[] = [];
+  let room = kept;
+  for (const part of parts) {
+    if (linesOf(part) > room) {
+      const most = room * letters;
+      const start = part.slice(0, most + 1);
+      const words = start.replace(/\s+\S*$/u, "");
+      // One word alone longer than that is cut where the room ends.
+      shown.push(
+        words === start ? part.slice(0, most).replace(/\p{Cs}$/u, "") : words
+      );
+      break;
+    }
+    shown.push(part);
+    room -= linesOf(part);
+  }
+  return shown.join("\n").trimEnd();
+};
+
 /** A name as a row of several has room for it: the first of its words, or all of an address. */
 const firstName = (name: string): string =>
   name.includes("@") ? name : (name.trim().split(/\s+/u)[0] ?? name);

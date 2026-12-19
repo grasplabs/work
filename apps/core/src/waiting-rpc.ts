@@ -70,6 +70,7 @@ import { expired, missingRestores } from "./home-brief.ts";
 import { suiteOf } from "./home-calls.ts";
 import { shownEntry, shownPrepared } from "./home-choices.ts";
 import { pilotRevision } from "./home-filter.ts";
+import { isCompleteSnippet } from "./home-mail-text.ts";
 import { withMeetingPrep } from "./home-meeting-prep.ts";
 import { clearReplyFiles } from "./home-send.ts";
 import { modelSettings } from "./models.ts";
@@ -779,6 +780,9 @@ const parts: Parts = {
           ownActive.get(entry.cites[0]?.connectionId ?? ""),
           classes.includes("reach-others")
         ),
+        ...(entry.kind === "reply"
+          ? { complete: isCompleteSnippet(entry.snippet, entry.bodyLength) }
+          : {}),
       })
     );
     // A single lookup per active Gmail account, even for a stack of drafts.

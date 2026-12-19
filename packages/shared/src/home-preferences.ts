@@ -663,7 +663,7 @@ export const originalEmailSchema = z.strictObject({
 /** The mail a card answers: its sender's own words, as plain text. */
 export interface OriginalEmail {
   text: string;
-  /** Whether it goes on past what Home reads of one mail. */
+  /** Whether its body goes on past what Home reads of one mail: the text may then miss words, however short it is. */
   truncated: boolean;
 }
 

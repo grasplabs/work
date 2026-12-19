@@ -1,4 +1,3 @@
-import { homeBriefLimits } from "@grasp-os/shared/home-preferences";
 import type { OriginalEmail } from "@grasp-os/shared/home-preferences";
 import { Link } from "@grasp-os/ui/components/link";
 import { Shimmer } from "@grasp-os/ui/components/shimmer";
@@ -19,8 +18,10 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useId, useState } from "react";
 
 import { useCore } from "../use-core.ts";
+import { useNarrow } from "../use-narrow.ts";
 import type { MailItem } from "./home-mail-stack.ts";
 import { chat, prose } from "./home-mail-styles.ts";
+import { firstLines } from "./home-mail-words.ts";
 import { keptOriginal, readOriginal } from "./home-originals.ts";
 
 // What they wrote, as the bubble at the start of a mail's card: its first
@@ -32,13 +33,6 @@ import { keptOriginal, readOriginal } from "./home-originals.ts";
 const styles = stylex.create({
   // Read first, so in the page's own ink.
   words: { color: colors.foreground },
-  /** Its first lines, a few less on a phone, so the reply is in sight. */
-  first: {
-    display: "-webkit-box",
-    WebkitBoxOrient: "vertical",
-    WebkitLineClamp: { default: 8, [media.maxSm]: 6 },
-    overflow: "hidden",
-  },
   // Under the bubble, on one line: what is left to read, and where it is.
   under: {
     flexDirection: "row",
@@ -48,6 +42,7 @@ const styles = stylex.create({
     rowGap: space["1"],
     marginBlockStart: `calc(-1 * ${space["1"]})`,
   },
+  opening: { color: colors.mutedForeground },
   all: {
     position: "relative",
     margin: 0,
@@ -70,13 +65,11 @@ const styles = stylex.create({
   },
 });
 
-/**
- * Whether the words a card came with are all the mail says: they are its
- * first `maxSnippetLength` characters (core's home-brief.ts `snippetOf`),
- * one less where the last would be cut in two.
- */
-const isWhole = (snippet: string): boolean =>
-  snippet.length < homeBriefLimits.maxSnippetLength - 1;
+/** How a mail is folded beside the list, and on a phone, where the reply would be far below it. */
+const folds = {
+  wide: { letters: 72, kept: 8, whole: 10 },
+  narrow: { letters: 28, kept: 6, whole: 10 },
+} as const;
 
 /**
  * The mail's own words: those the card came with where they are all of it,
@@ -86,7 +79,7 @@ const isWhole = (snippet: string): boolean =>
  */
 const useOriginal = ({
   id,
-  subject: { entry, state },
+  subject: { complete, entry, state },
 }: MailItem): OriginalEmail | null | undefined => {
   const core = useCore();
   const [read, setRead] = useState<{
@@ -95,7 +88,8 @@ const useOriginal = ({
     mail: OriginalEmail | null;
   }>();
   const { snippet } = entry;
-  const whole = snippet !== null && isWhole(snippet);
+  // Core says so: how long they are alone doesn't (`BriefItem.complete`).
+  const whole = snippet !== null && complete === true;
   const known =
     whole || state === null ? undefined : keptOriginal(core, id, state);
   const answered = read?.id === id && read.state === state;
@@ -125,28 +119,10 @@ const useOriginal = ({
   return known ?? (answered ? read.mail : undefined);
 };
 
-/** A mail of this many lines is shown whole: cutting it would hide little more than a name. */
-const wholeLines = 10;
-
-/** Hears, as `box` is drawn and at every width after, whether its words are a long mail's. */
-const watchLong = (box: HTMLElement, onLong: (long: boolean) => void) => {
-  const measure = () => {
-    const line = Number(getComputedStyle(box).lineHeight.replace("px", ""));
-    onLong(box.scrollHeight > wholeLines * line + 1);
-  };
-  measure();
-  const watching = new ResizeObserver(measure);
-  watching.observe(box);
-  return () => {
-    watching.disconnect();
-  };
-};
-
 /** What can't be shown of a mail, in one line. */
 const useMissing = (
   mail: OriginalEmail | null | undefined,
-  text: string | null,
-  all: boolean
+  text: string | null
 ): string | undefined => {
   const { t } = useLingui();
   if (mail !== undefined && text === null) {
@@ -155,22 +131,61 @@ const useMissing = (
   if (mail === null) {
     return t`Only the start of this email can be shown here.`;
   }
-  return mail?.truncated === true && all
+  return mail?.truncated === true
     ? t`This email goes on. Open it in your mailbox to read the rest.`
     : undefined;
+};
+
+/**
+ * How much of a long mail is shown: its first lines, all of it asked for
+ * but still on its way, or all there is.
+ */
+type Shown = "first" | "opening" | "all";
+
+/** The press that shows the rest of a long mail: while that is on its way it says so, in its own place, and pressed again leaves it. */
+const ShowAll = ({
+  wordsId,
+  shown,
+  onAll,
+}: {
+  wordsId: string;
+  shown: Shown;
+  onAll: (all: boolean) => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <button
+      aria-controls={wordsId}
+      aria-expanded={shown === "all"}
+      onClick={() => {
+        onAll(shown === "first");
+      }}
+      type="button"
+      {...stylex.props(
+        styles.all,
+        shown === "opening" && styles.opening,
+        focusRing
+      )}
+    >
+      <span aria-hidden="true" {...stylex.props(tapTarget)} />
+      {shown === "opening" ? <Shimmer>{t`Opening the rest…`}</Shimmer> : null}
+      {shown === "all" ? <Trans>Show less</Trans> : null}
+      {shown === "first" ? <Trans>Show all</Trans> : null}
+    </button>
+  );
 };
 
 /** Under the bubble, on one line: the rest of a long mail, the mail in its mailbox, and what can't be shown of it. */
 const Under = ({
   wordsId,
-  all,
+  shown,
   onAll,
   mailUrl,
   missing,
 }: {
   wordsId: string;
-  /** Whether all of it is shown; undefined where its first lines are all there is. */
-  all: boolean | undefined;
+  /** Undefined for a mail that isn't long. */
+  shown: Shown | undefined;
   onAll: (all: boolean) => void;
   mailUrl: string | null;
   missing: string | undefined;
@@ -180,19 +195,8 @@ const Under = ({
     mailUrl !== null && new URL(mailUrl).hostname === "mail.google.com";
   return (
     <div {...stylex.props(chat.beside, styles.under)}>
-      {all === undefined ? null : (
-        <button
-          aria-controls={wordsId}
-          aria-expanded={all}
-          onClick={() => {
-            onAll(!all);
-          }}
-          type="button"
-          {...stylex.props(styles.all, focusRing)}
-        >
-          <span aria-hidden="true" {...stylex.props(tapTarget)} />
-          {all ? <Trans>Show less</Trans> : <Trans>Show all</Trans>}
-        </button>
+      {shown === undefined ? null : (
+        <ShowAll onAll={onAll} shown={shown} wordsId={wordsId} />
       )}
       {mailUrl === null ? null : (
         <Text as="span" color="muted" size="xs">
@@ -202,7 +206,7 @@ const Under = ({
         </Text>
       )}
       {missing === undefined ? null : (
-        <Text color="muted" size="xs">
+        <Text as="span" color="muted" size="xs">
           {missing}
         </Text>
       )}
@@ -223,19 +227,30 @@ export const Theirs = ({
   why: string | null;
 }) => {
   const { t } = useLingui();
+  const narrow = useNarrow();
   const wordsId = useId();
-  const [all, setAll] = useState(false);
-  const [measured, setMeasured] = useState(false);
+  const [asked, setAsked] = useState(false);
   const mail = useOriginal(item);
-  const { state, entry } = item.subject;
-  const { from, mailUrl, snippet, summary } = entry;
+  const { from, mailUrl, snippet, summary } = item.subject.entry;
   // What couldn't be read whole still has its start here; a mail of no
   // words (a picture alone) is for its mailbox to show.
   const said = mail?.text ?? snippet;
   const text = said === "" ? null : said;
-  const missing = useMissing(mail, text, all);
-  const long = measured || (snippet !== null && !isWhole(snippet));
-  const line = why ?? (long || text === null ? summary : null);
+  const missing = useMissing(mail, text);
+  const first =
+    text === null
+      ? undefined
+      : firstLines(text, narrow ? folds.narrow : folds.wide);
+  let shown: Shown = "first";
+  if (asked) {
+    shown = mail === undefined ? "opening" : "all";
+  }
+  const heard: Readonly<Record<Shown, string>> = {
+    first: "",
+    opening: t`Opening the rest…`,
+    all: missing ?? t`All of the email is shown.`,
+  };
+  const line = why ?? (first !== undefined || text === null ? summary : null);
   return (
     <>
       {line === null ? null : (
@@ -255,29 +270,18 @@ export const Theirs = ({
           ) : (
             <p
               id={wordsId}
-              // The conversation went on: other words, measured anew.
-              key={state}
-              ref={(box) =>
-                box === null ? undefined : watchLong(box, setMeasured)
-              }
-              {...stylex.props(
-                prose.text,
-                prose.field,
-                styles.words,
-                long && !all && styles.first
-              )}
+              {...stylex.props(prose.text, prose.field, styles.words)}
             >
-              {text}
+              {first === undefined || shown === "all" ? text : `${first}…`}
             </p>
           )}
         </blockquote>
       )}
       <Under
-        all={long ? all : undefined}
         mailUrl={mailUrl}
         missing={missing}
         onAll={(next) => {
-          setAll(next);
+          setAsked(next);
           if (!next) {
             // What was read above the button is gone: its first lines come back in sight.
             requestAnimationFrame(() => {
@@ -287,8 +291,11 @@ export const Theirs = ({
             });
           }
         }}
+        shown={first === undefined ? undefined : shown}
         wordsId={wordsId}
       />
+      {/* Always there, so what comes of asking for the rest is heard as it comes. */}
+      <output {...stylex.props(visuallyHidden)}>{heard[shown]}</output>
     </>
   );
 };

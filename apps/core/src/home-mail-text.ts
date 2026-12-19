@@ -1,3 +1,5 @@
+import { homeBriefLimits } from "@grasp-os/shared/home-preferences";
+
 // What a mail says, before any model reads it (home-brief.ts): its own
 // words without the conversation quoted below them, and whether it can
 // need nobody at all, which costs no model call. Pure, and linear in the
@@ -76,6 +78,19 @@ const unquoted = (lines: readonly string[]): string =>
 
 /** Read enough of the body to see mailing footers while bounding the work per message. */
 export const mailBodyMax = 64_000;
+
+/**
+ * Whether `snippet` is all of a mail's own words: neither cut itself
+ * (home-brief.ts `snippetOf`, one character less where the last would be cut
+ * in two) nor taken from a body too long to be read to its end, whose words
+ * may go on below what it quotes.
+ */
+export const isCompleteSnippet = (
+  snippet: string | null,
+  bodyLength: number
+): boolean =>
+  bodyLength <= mailBodyMax &&
+  (snippet?.length ?? 0) < homeBriefLimits.maxSnippetLength - 1;
 
 /**
  * A mail's own words: what stands above the first message it quotes, with

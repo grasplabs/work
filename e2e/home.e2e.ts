@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { execute, quoted } from "./connections-seed.ts";
 import { test } from "./csp.ts";
+import { mailFor, ownMailbox } from "./home-mail.ts";
 import { saidOf } from "./inbox.ts";
 import { peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
@@ -20,26 +21,10 @@ import type { Person } from "./people.ts";
 
 /** `person`'s own connection, and a write held on it for their yes: its ID. */
 const heldFor = async (person: Person, tag: string): Promise<string> => {
-  const connection = randomUUID();
+  const connection = await ownMailbox(person, `home-${tag}@acme.test`);
   const id = randomUUID();
   const now = String(Date.now());
   const app = `app-${tag}`;
-  await execute(
-    `INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, account_id, account_name, connected_by, created_at, updated_at) VALUES (${[
-      quoted(connection),
-      quoted("microsoft"),
-      quoted("personal"),
-      quoted(person.userId),
-      quoted("active"),
-      quoted("native"),
-      quoted("microsoft-365"),
-      quoted(`account-${connection}`),
-      quoted(`home-${tag}@acme.test`),
-      quoted(person.userId),
-      now,
-      now,
-    ].join(", ")})`
-  );
   const input = JSON.stringify({ subject: `Invoice ${tag}` });
   await execute(
     `INSERT INTO pending_actions (id, subject_type, subject_id, on_behalf_of, mode, connection_id, action, idempotency_key, input, input_hash, context, created_at) VALUES (${[
@@ -133,4 +118,104 @@ test("a person finds a write held for them on Home, puts it off, brings it back 
   if (before === 1) {
     await expect(page.locator('[data-slot="home-done-shutter"]')).toBeVisible();
   }
+});
+
+/** Where the middle of `part` is. */
+const middleOf = async (part: Locator): Promise<[number, number]> => {
+  const box = await part.boundingBox();
+  if (box === null) {
+    throw new Error("Not on the page");
+  }
+  return [box.x + box.width / 2, box.y + box.height / 2];
+};
+
+// Who gets the reply to a mail, moved by dragging a name from one line of
+// its envelope to another, in the page as it is laid out: what is under the
+// pointer as it is let go is where the name goes, and nothing moves or
+// changes before that. The mail and its reply are on Home as a brief that
+// was made leaves them (home-mail.ts), and none of it is sent.
+test("a person drags a name to the line they let it go on, and an ended drag or a newer draft meanwhile changes nobody", async ({
+  pageOf,
+}) => {
+  const { writer } = peopleIn("home");
+  const subject = `Visit ${randomUUID().slice(0, 8)}`;
+  const lena = "lena@client.test";
+  const sam = "sam@client.test";
+  const kim = "kim@client.test";
+  const mail = await mailFor(writer, subject, {
+    to: [lena, sam],
+    cc: [],
+    bcc: [],
+  });
+  const page = await pageOf(writer);
+  await page.goto("/inbox");
+  const card = page.getByRole("article", { name: subject });
+  const line = (name: string) => card.getByRole("group", { name, exact: true });
+  const person = (address: string) =>
+    card.getByRole("button", { name: address, exact: true });
+  const add = (name: string) => card.getByRole("button", { name: `+ ${name}` });
+  const lift = async (address: string) => {
+    // Once it can be pressed: a page still coming in takes no pointer.
+    await person(address).hover();
+    await page.mouse.down();
+  };
+  await expect(person(sam)).toBeVisible();
+
+  // Over + Cc on the way to + Bcc: no line opens and nothing moves before
+  // it is let go, and only the line it is let go on gets it.
+  const height = async () =>
+    await card.evaluate((element) => element.clientHeight);
+  const before = await height();
+  await lift(sam);
+  await page.mouse.move(...(await middleOf(add("Cc"))), { steps: 5 });
+  await page.mouse.move(...(await middleOf(add("Bcc"))), { steps: 5 });
+  await expect(line("Cc")).toHaveCount(0);
+  await expect(line("Bcc")).toHaveCount(0);
+  await expect(height()).resolves.toBe(before);
+  await page.mouse.up();
+  await expect(line("Bcc")).toContainText(sam);
+  await expect(line("Cc")).toHaveCount(0);
+  await expect(line("To")).toContainText(lena);
+  await expect(line("To")).not.toContainText(sam);
+
+  // Ended by Escape, by the browser, or let go off every line after one was
+  // under it: everyone stays where they were.
+  await lift(lena);
+  await page.mouse.move(...(await middleOf(line("Bcc"))), { steps: 5 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(line("To")).toContainText(lena);
+
+  await lift(lena);
+  await page.mouse.move(...(await middleOf(line("Bcc"))), { steps: 5 });
+  await page.evaluate(() => {
+    window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1 }));
+  });
+  await page.mouse.up();
+  await expect(line("To")).toContainText(lena);
+
+  await lift(lena);
+  await page.mouse.move(...(await middleOf(line("Bcc"))), { steps: 5 });
+  await page.mouse.move(...(await middleOf(card.locator("blockquote"))));
+  await page.mouse.up();
+  await expect(line("To")).toContainText(lena);
+  await expect(line("Bcc")).not.toContainText(lena);
+
+  // A newer draft with Kim on it comes while a name is held: the drag ends,
+  // and Kim stays.
+  await mail.making();
+  await page.reload();
+  await expect(person(sam)).toBeVisible();
+  await lift(sam);
+  await page.mouse.move(...(await middleOf(add("Cc"))), { steps: 5 });
+  await mail.made({ to: [lena, sam, kim], cc: [], bcc: [] });
+  await expect(person(kim)).toBeVisible({ timeout: 20_000 });
+  await page.mouse.move(...(await middleOf(add("Bcc"))), { steps: 5 });
+  await page.mouse.up();
+  for (const address of [lena, sam, kim]) {
+    // oxlint-disable-next-line no-await-in-loop -- each read in turn
+    await expect(line("To")).toContainText(address);
+  }
+  await expect(line("Cc")).toHaveCount(0);
+  await expect(line("Bcc")).toHaveCount(0);
 });

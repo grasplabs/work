@@ -180,7 +180,7 @@ export const openHome = async ({
     | "home.send_unknown"
   )[];
   /** The whole of a mail as its mailbox gives it, by its item; another can't be read. */
-  originals?: Record<string, OriginalEmail>;
+  originals?: Record<string, OriginalEmail | Promise<OriginalEmail>>;
   /** The signature of the mailbox a reply goes out from. */
   signature?: string | null;
   rewriteDraft?: HomeApi["rewriteDraft"];
@@ -617,8 +617,7 @@ export const openHome = async ({
       },
       originalEmail: async (input: (typeof opened)[number]) => {
         opened.push(input);
-        await Promise.resolve();
-        const mail = originals?.[input.itemId];
+        const mail = await originals?.[input.itemId];
         if (mail === undefined) {
           throw new Error("Mailbox unavailable");
         }

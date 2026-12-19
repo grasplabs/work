@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vite-plus/test";
 
-import { receiptWords, whoGets } from "./home-mail-words.ts";
+import { firstLines, receiptWords, whoGets } from "./home-mail-words.ts";
 
 describe(whoGets, () => {
   const lena = { name: "Lena de Vries", address: "lena@client.test" };
@@ -69,5 +69,20 @@ describe(receiptWords, () => {
       new Date(2026, 11, 17, 19, 7)
     );
     expect(words.replaceAll("\u202F", " ")).toBe(says);
+  });
+});
+
+describe("a long mail's first lines", () => {
+  const fold = { letters: 10, kept: 2, whole: 3 };
+
+  it.each([
+    ["one line", undefined],
+    ["one\n\ntwo", undefined],
+    ["one\ntwo\nthree\nfour", "one\ntwo"],
+    ["one\n\ntwo\nthree", "one"],
+    ["a line of words that goes on for long", "a line of words that"],
+    [`short\n${"b".repeat(40)}`, `short\n${"b".repeat(10)}`],
+  ])("folds %j to %j", (text, first) => {
+    expect(firstLines(text, fold)).toBe(first);
   });
 });

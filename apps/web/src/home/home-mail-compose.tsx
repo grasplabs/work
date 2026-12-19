@@ -230,6 +230,7 @@ export const Compose = ({
           onTouch={touch}
           open={reply.lines}
           people={people}
+          version={JSON.stringify([item.subject.state, prepared.revision])}
         />
       )}
     </div>

@@ -22,6 +22,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { nothing } from "@grasp-os/ui/lib/utils";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -54,7 +55,7 @@ import { watchLeaving } from "./watch-leaving.ts";
 // mailbox its mail came to. Cc and Bcc are rows only while they are used.
 //
 // A name moves to another line: dragged there with a mouse, onto the line
-// or the button that opens it, or through the menu a press on it opens,
+// or its button where it isn't there yet, or through the menu a press on it opens,
 // which is the way with the keys and on a phone. A finger scrolls the page,
 // so it never drags.
 
@@ -88,8 +89,13 @@ const styles = stylex.create({
   /** Where the name being dragged would go. */
   lit: { backgroundColor: colors.bubbleTinted },
   mailbox: { display: "flex", alignItems: "center", minHeight: lineHeight },
-  // A name under the pointer, over all it passes.
+  // A name under the pointer, over all it passes: on the card's own ground,
+  // as its own is see-through, and hung a little below the pointer, so the
+  // line or the button it is aimed at can be read.
   lifted: {
+    backgroundColor: colors.card,
+    backgroundImage: `linear-gradient(${colors.badgeSecondary}, ${colors.badgeSecondary})`,
+    marginBlockStart: space["3"],
     position: "absolute",
     zIndex: 2,
     left: 0,
@@ -297,8 +303,10 @@ export interface EnvelopeProps {
   /** Whether `address` is known to be in the conversation; a reply reaches nobody else. */
   knows: (address: string) => boolean;
   onPeople: (line: Line, people: string[]) => void;
-  /** Puts someone on another line. */
-  onMove: (address: string, line: Line) => void;
+  /** Puts someone on another line than the one they are on. */
+  onMove: (address: string, from: Line, line: Line) => void;
+  /** Names the draft and the conversation it is of: another ends a drag. */
+  version: string;
   onLine: (line: Copy, open: boolean) => void;
   /** The envelope was left: its lines with nobody on them go. */
   onTidy: () => void;
@@ -558,7 +566,8 @@ const useLineNote = (
  * type the next. Enter, a comma or leaving the field adds what was typed.
  * Backspace in the empty field takes the last one off; one that can't get
  * the mail goes back into the field, where it stood. With nobody on it,
- * Backspace, Escape or its own button closes a line that may go.
+ * Backspace, Escape or its own button closes a line that may go; with
+ * people on it there is no such button, as one press would take them all off.
  */
 const PeopleRow = ({
   people: all,
@@ -633,7 +642,7 @@ const PeopleRow = ({
         onLift(each, line, ...press);
       }}
       onMove={(to) => {
-        onMove(each, to);
+        onMove(each, line, to);
       }}
       onRemove={() => {
         keep(people.filter((other) => other !== each));
@@ -745,14 +754,10 @@ const PeopleRow = ({
         />
         {people.slice(at).map(chip)}
       </fieldset>
-      {onClose === undefined ? null : (
+      {onClose === undefined || people.length > 0 ? null : (
         <span {...stylex.props(styles.end, styles.removes)}>
           <Button
-            aria-label={
-              people.length === 0
-                ? t`Remove ${name}`
-                : t`Remove ${name} and all recipients`
-            }
+            aria-label={t`Remove ${name}`}
             onClick={() => {
               setTyped("");
               onClose();
@@ -776,7 +781,7 @@ const PeopleRow = ({
   );
 };
 
-/** Opens a line; it takes focus as it comes back for a line closed by hand. A name dragged onto it opens it too. */
+/** Opens a line; it takes focus as it comes back for a line closed by hand. A name let go on it opens it too. */
 const AddLine = ({
   line,
   lit,
@@ -802,24 +807,39 @@ const AddLine = ({
   );
 };
 
-/** A name under the pointer. */
-interface Dragged {
+/** A press on a name, which a move makes a drag. */
+interface Held {
   address: string;
   /** The line it is dragged from. */
   from: Line;
-  /** The other line it is over, where it goes when it is let go. */
+  /** The envelope it was picked up in: another that comes meanwhile ends it. */
+  version: string;
+  start: { pointerId: number; clientX: number; clientY: number };
+  /** How far along the name the pointer is. */
+  grip: number;
+  /** Hears that it is dragged. */
+  onDrag: () => void;
+}
+
+/** A name under the pointer. */
+interface Dragged extends Pick<Held, "address" | "from"> {
+  /** The other line it is over, where it would go. */
   to: Line | undefined;
   /** Where it is drawn, from the envelope's corner. */
   x: number;
   y: number;
-  /** The lines that could be opened as it was picked up: their buttons stay under the pointer. */
-  adds: readonly Copy[];
+}
+
+/** Where a pointer is, on the screen. */
+interface Point {
+  clientX: number;
+  clientY: number;
 }
 
 /** The line of `box` under a pointer: its row, or the button that opens it. */
 const lineAt = (
   box: HTMLElement,
-  { clientX, clientY }: { clientX: number; clientY: number }
+  { clientX, clientY }: Point
 ): Line | undefined => {
   const under = document
     .elementFromPoint(clientX, clientY)
@@ -829,72 +849,116 @@ const lineAt = (
     : undefined;
 };
 
-/** Drags a name from its line to another, opening a closed one it is held over. */
+/**
+ * Drags a name from its line to the one it is let go on. Nothing of the
+ * envelope moves meanwhile, so what is under the pointer is what was aimed
+ * at; a line not there yet opens as the name lands on it. Escape, a pointer
+ * the browser takes away, another draft or the card going ends the drag
+ * with everyone where they were.
+ */
 const useDrag = ({
   envelope,
-  open,
-  onLine,
+  version,
   onMove,
-  onTidy,
-}: Pick<EnvelopeProps, "open" | "onLine" | "onMove" | "onTidy"> & {
+}: Pick<EnvelopeProps, "version" | "onMove"> & {
   envelope: RefObject<HTMLElement | null>;
 }) => {
-  const [dragged, setDragged] = useState<Dragged>();
+  const [held, setHeld] = useState<Held>();
+  const [at, setAt] = useState<Pick<Dragged, "to" | "x" | "y">>();
+  if (held !== undefined && held.version !== version) {
+    setHeld(undefined);
+    setAt(undefined);
+  }
+  /** The line under the pointer it would go to: none on its own. */
+  const aimed = (box: HTMLElement, { from }: Held, pointer: Point) => {
+    const over = lineAt(box, pointer);
+    return over === from ? undefined : over;
+  };
+  const follow = useEffectEvent((by: Held, pointer: Point) => {
+    const box = envelope.current;
+    if (box !== null) {
+      by.onDrag();
+      const corner = box.getBoundingClientRect();
+      setAt({
+        to: aimed(box, by, pointer),
+        x: pointer.clientX - corner.left - by.grip,
+        y: pointer.clientY - corner.top,
+      });
+    }
+  });
+  const letGo = useEffectEvent((by?: Held, pointer?: Point) => {
+    const box = envelope.current;
+    setHeld(undefined);
+    setAt(undefined);
+    if (by !== undefined && pointer !== undefined && box !== null) {
+      const to = aimed(box, by, pointer);
+      if (to !== undefined) {
+        onMove(by.address, by.from, to);
+      }
+    }
+  });
+  useEffect(() => {
+    if (held === undefined) {
+      return nothing;
+    }
+    const keys = new AbortController();
+    const stop = followPointer(
+      held.start,
+      (_dx, _dy, pointer) => {
+        follow(held, pointer);
+      },
+      (_moved, pointer) => {
+        letGo(held, pointer);
+      }
+    );
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape") {
+          // The drag's own: what else listens for it stays as it is.
+          event.preventDefault();
+          event.stopPropagation();
+          letGo();
+        }
+      },
+      { capture: true, signal: keys.signal }
+    );
+    return () => {
+      stop();
+      keys.abort();
+    };
+  }, [held]);
   const lift = (
     address: string,
     from: Line,
     ...[event, onDrag]: Parameters<Lift>
   ) => {
-    const box = envelope.current;
-    if (box === null || event.button !== 0 || event.pointerType === "touch") {
+    if (event.button !== 0 || event.pointerType === "touch") {
       return;
     }
+    const { pointerId, clientX, clientY } = event;
     const name = event.currentTarget.getBoundingClientRect();
-    const held = {
-      x: event.clientX - name.left,
-      y: event.clientY - name.top,
-    };
-    const adds = copies.filter((line) => !open.includes(line));
-    const opened = new Set<Line>(["to", ...open]);
-    let to: Line | undefined;
-    followPointer(
-      event,
-      (_dx, _dy, pointer) => {
-        onDrag();
-        const over = lineAt(box, pointer);
-        to = over === from ? undefined : over;
-        if (to !== undefined && to !== "to" && !opened.has(to)) {
-          opened.add(to);
-          onLine(to, true);
-        }
-        const corner = box.getBoundingClientRect();
-        setDragged({
-          address,
-          from,
-          to,
-          x: pointer.clientX - corner.left - held.x,
-          y: pointer.clientY - corner.top - held.y,
-          adds,
-        });
-      },
-      (moved) => {
-        setDragged(undefined);
-        if (to !== undefined) {
-          onMove(address, to);
-        } else if (moved) {
-          // Let go nowhere: what opened on the way closes again.
-          onTidy();
-        }
-      }
-    );
+    setHeld({
+      address,
+      from,
+      version,
+      start: { pointerId, clientX, clientY },
+      grip: clientX - name.left,
+      onDrag,
+    });
   };
+  const dragged: Dragged | undefined =
+    held === undefined || at === undefined
+      ? undefined
+      : { address: held.address, from: held.from, ...at };
   return { dragged, lift };
 };
 
 /**
  * An envelope as rows: To, Cc and Bcc once they are wanted, one or both,
  * and From. From ends with a quiet button for each line not there; a line with
- * people on it is there from the start, and each can be taken away again.
+ * people on it is there from the start, and one with nobody on it can be
+ * taken away again.
  */
 export const EnvelopeRows = ({
   from,
@@ -906,23 +970,18 @@ export const EnvelopeRows = ({
   onLine,
   onTidy,
   onTouch,
+  version,
 }: EnvelopeProps) => {
   // What was pressed last: the line opened takes the caret, the one closed gives it to its button.
   const [landing, setLanding] = useState<{ line: Copy; open: boolean }>();
   /** Who was moved last: their name takes the focus it had on the line it left. */
   const [moved, setMoved] = useState<{ address: string }>();
   const envelope = useRef<HTMLDivElement>(null);
-  const move = (address: string, line: Line) => {
-    onMove(address, line);
+  const move = (address: string, left: Line, line: Line) => {
+    onMove(address, left, line);
     setMoved({ address });
   };
-  const { dragged, lift } = useDrag({
-    envelope,
-    open,
-    onLine,
-    onMove: move,
-    onTidy,
-  });
+  const { dragged, lift } = useDrag({ envelope, version, onMove: move });
   const tidy = useEffectEvent(onTidy);
   useEffect(
     () =>
@@ -937,8 +996,7 @@ export const EnvelopeRows = ({
     onLine(line, shown);
     setLanding({ line, open: shown });
   };
-  const addable =
-    dragged?.adds ?? copies.filter((line) => !open.includes(line));
+  const addable = copies.filter((line) => !open.includes(line));
   const row = {
     people,
     knows,

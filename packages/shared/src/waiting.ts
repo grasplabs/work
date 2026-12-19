@@ -239,6 +239,11 @@ export interface BriefItem extends ItemBase {
    * turned on sending, `none` where its mailbox can't, or for a meeting.
    */
   sending: "on" | "off" | "none";
+  /**
+   * Whether the snippet on a mail card is all its sender wrote: there is
+   * then nothing more to read (`HomeApi.originalEmail`). Absent for a meeting.
+   */
+  complete?: boolean;
   /** This card's own sending mailbox has a native signature. */
   hasSignature?: boolean;
   /** The address its reply is sent from: absent where none can be. */

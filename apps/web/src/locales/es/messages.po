@@ -3464,6 +3464,10 @@ msgstr "Todos los chats"
 msgid "All connectors"
 msgstr "Todos los conectores"
 
+#: src/home/home-mail-theirs.tsx
+msgid "All of the email is shown."
+msgstr "Se muestra todo el correo."
+
 #: src/settings/add-connection/words.ts
 msgid "All providers"
 msgstr "Todos los proveedores"
@@ -17328,6 +17332,10 @@ msgstr "Abriendo el correo…"
 msgid "Opening the note"
 msgstr "Abriendo la nota"
 
+#: src/home/home-mail-theirs.tsx
+msgid "Opening the rest…"
+msgstr "Abriendo el resto…"
+
 #: src/interview/lab.tsx
 #: src/interview/route.tsx
 msgid "Opening your conversation…"
@@ -19386,10 +19394,6 @@ msgstr "Quitar {model} de favoritos"
 #: src/workflows/output-fields.tsx
 msgid "Remove {name}"
 msgstr "Quitar {name}"
-
-#: src/home/home-mail-envelope.tsx
-msgid "Remove {name} and all recipients"
-msgstr "Quitar {name} y todos sus destinatarios"
 
 #: src/settings/ai-providers.tsx
 msgid "Remove {name} from the fallbacks"
