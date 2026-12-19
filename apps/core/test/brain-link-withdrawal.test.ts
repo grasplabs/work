@@ -13,7 +13,9 @@ import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import {
   addSource,
+  erasePersonShared,
   eraseSource,
+  recalledMemoryPin,
   recallOwnedAs,
   rememberAs,
   startTurnRecallAs,
@@ -25,6 +27,7 @@ import {
   brainReadsFit,
   brainRestingMemoryRead,
   brainStandingMemoryRead,
+  erasedSources,
 } from "../src/history-access.ts";
 import type { MemoryPin } from "../src/history-access.ts";
 import {
@@ -36,6 +39,7 @@ import {
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
+import { openedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { answeringProvider, recallDecision } from "./model-provider.ts";
 import { signedInApi } from "./sign-in.ts";
@@ -555,7 +559,7 @@ describe("a link withdrawn once its evidence is erased", () => {
   });
 
   it("withholds from the model a chat's result that named a memory on the card it was on, once its subject or its object resolves differently, and keeps one whose card stands", async () => {
-    const { member, sales, anna, known, procurement, split } =
+    const { member, sales, anna, known, procurement, split, email } =
       await joinedByMistake();
     const sam = `Sam Bakker ${crypto.randomUUID().slice(0, 8)}`;
     const reports = await shared().addMemories({
@@ -640,6 +644,23 @@ describe("a link withdrawn once its evidence is erased", () => {
       before: { subject: true, object: true, kept: true, now: true },
       after: { subject: false, object: false, kept: true, now: true },
       withheld: 2,
+    });
+    // Erasure is permanent. The earlier run used both placements,
+    // the last used only Anna's. Reopening must keep that last result.
+    await pinRun(stub, chat.id, 1, brainMemoryRead(now));
+    await erasePersonShared(env, { personId: crypto.randomUUID(), email });
+    const { messages } = await openedChat(
+      chatObjectOf(stub, chat.id),
+      member.userId
+    );
+    const results = messages.flatMap((message) =>
+      message.role === "result" ? [message.text] : []
+    );
+    expect(shownIn(results.join(" "))).toStrictEqual({
+      subject: false,
+      object: false,
+      kept: false,
+      now: true,
     });
   });
 });
@@ -1282,6 +1303,242 @@ describe("a chat's recall that linked a private note to a shared card", () => {
         standing: mode === "correction" ? [contact.entities.p] : [],
         disputed: mode === "correction" ? [statement, note].toSorted() : [],
         seen: [true, true, true, false],
+      });
+      const handedReport = first.pack.memories.find(
+        (m) => m.memory === report.memories[0]
+      );
+      const linked = first.resting.find((m) => m.memory === report.memories[0]);
+      if (!handedReport || !linked) {
+        throw new Error("Missing report placement");
+      }
+      const kept = brainMemoryRead(recalledMemoryPin(handedReport));
+      const closed = brainRestingMemoryRead(linked);
+      const erased = async (...sources: string[]) => [
+        ...(await erasedSources(env, member.userId, sources)),
+      ];
+      const beforeErasure = await erased(kept, closed);
+      await erasePersonShared(env, {
+        personId: crypto.randomUUID(),
+        email: identifiers[0]?.value ?? null,
+      });
+      expect([
+        beforeErasure,
+        await erased(kept, closed),
+        await erased(closed, kept),
+        await erased(kept),
+      ]).toStrictEqual([[], [closed], [closed], []]);
+    }
+  );
+
+  it.each(["direct", "unranked", "name first", "words first"] as const)(
+    "rechecks the placement of a disputed report beyond the name witness (%s)",
+    async (mode) => {
+      const member = await signedInApi(idp, "user");
+      const sales = await teamOf(member.userId);
+      const tag = mode.replaceAll(" ", "");
+      const name = `Blair Nissen ${tag}`;
+      const email = {
+        type: "email" as const,
+        value: `blair-${tag}@example.test`,
+      };
+      const reference = { type: "ref" as const, value: `crm:${tag}` };
+      const company = async (
+        about: Omit<NewEntity, "key" | "kind">,
+        statement: string,
+        basis: NewMemory["basis"],
+        role: boolean
+      ) =>
+        await shared().addMemories({
+          change: crypto.randomUUID(),
+          access: { kind: "audience", group: "company" },
+          entities: [{ key: "p", kind: "person", ...about }],
+          memories: [
+            {
+              about: "p",
+              type: "fact",
+              speaker: { kind: "system" },
+              statement,
+              basis,
+              ...(role && { attribute: "role" as const, value: "Purchasing" }),
+            },
+          ],
+        });
+      const contact = await company(
+        { names: [name], identifiers: [email] },
+        "Directory contact",
+        { kind: "writer", writer: "directory" },
+        mode === "direct"
+      );
+      const topic = `ceramics${tag}`;
+      const statement = `Purchasing ${topic}`;
+      const source = `upload:${crypto.randomUUID()}`;
+      const { version } = await shared().addSource({
+        source,
+        change: crypto.randomUUID(),
+        text: statement,
+        access: { kind: "audience", group: "company" },
+      });
+      const report = await company(
+        { identifiers: [reference] },
+        statement,
+        { kind: "source", source, version, quote: statement },
+        true
+      );
+      const bridge = await remember(
+        sales,
+        { identifiers: [email, reference] },
+        {
+          statement: "Temporary address",
+          basis: { kind: "writer", writer: "sales" },
+          validUntil: new Date("2020-01-01"),
+        }
+      );
+      await remember(
+        sales,
+        { names: ["Finance"] },
+        {
+          statement: `Forecast ${topic}`,
+          basis: { kind: "writer", writer: "sales" },
+        }
+      );
+      const unranked = mode === "unranked";
+      const right = unranked
+        ? `Leads manufacturing ${topic}`
+        : "Leads manufacturing";
+      if (unranked) {
+        const reports = Array.from({ length: 10 }, (_, i) => ({
+          key: String(i),
+          kind: "person" as const,
+          names: [`Finance ${i}`],
+        }));
+        await shared().addMemories({
+          change: crypto.randomUUID(),
+          access: { kind: "audience", group: `team:${sales}` },
+          entities: reports,
+          memories: reports.map(({ key }) => ({
+            about: key,
+            type: "fact",
+            speaker: { kind: "system" },
+            statement: `Forecast ${topic}`,
+            basis: { kind: "writer", writer: "sales" },
+          })),
+        });
+        // Newer directory entries take all the ranked places for this name.
+        const namesakes = Array.from({ length: 20 }, (_, i) => ({
+          key: String(i),
+          kind: "person" as const,
+          names: [name],
+          identifiers: [
+            { type: "email" as const, value: `other-${tag}-${i}@example.test` },
+          ],
+        }));
+        await shared().addMemories({
+          change: crypto.randomUUID(),
+          access: { kind: "audience", group: "company" },
+          entities: namesakes,
+          memories: namesakes.map(({ key }) => ({
+            about: key,
+            type: "fact",
+            speaker: { kind: "system" },
+            statement: "Directory",
+            basis: { kind: "writer", writer: "directory" },
+          })),
+        });
+      }
+      await member.api.brainMemories.correct({
+        wrong: {
+          store: "shared",
+          entity: contact.entities.p ?? "",
+          memory: (mode === "direct" ? contact : report).memories[0] ?? "",
+        },
+        right,
+        change: crypto.randomUUID(),
+      });
+      const byWords = `${topic} overview`;
+      const [question, follow] = (
+        {
+          direct: [`${name} ${topic}`, null],
+          unranked: [`${name} ${topic}`, null],
+          "name first": [name, byWords],
+          "words first": [byWords, name],
+        } as const
+      )[mode];
+      const found = await shared().find({
+        reader: {
+          person: member.userId,
+          groups: ["company", `team:${sales}`],
+        },
+        question,
+        links: "shared",
+        budget: { tokens: 1800 },
+      });
+      expect(
+        found.otherSubjects?.witnesses.has(contact.entities.p ?? "") ?? false
+      ).toBe(unranked);
+      const search = startTurnRecallAs(env, member.userId, {
+        question,
+        personal: true,
+        budget: { tokens: 1800 },
+        withhold: {
+          prefixes: ["upload:"],
+          of: async () => await Promise.resolve(new Set<string>()),
+        },
+      });
+      const [first] = await Promise.all([search.first, search.profile]);
+      const next = follow === null ? null : await search.prepareNext(follow);
+      const turn = next ? await next.read() : first;
+      const remaining = turn
+        .without(new Set([source]))
+        .pack.memories.map((memory) => memory.statement);
+      expect(remaining).not.toContain(right);
+      expect(remaining).not.toContain(statement);
+      const { provider, ask } = await chatOf(
+        member.userId,
+        says("Hello."),
+        says("Noted."),
+        says("Understood.")
+      );
+      provider.analysisReplies.push(
+        recallDecision("skip"),
+        recallDecision("search", follow),
+        recallDecision("skip")
+      );
+      await ask("Hello!");
+      await ask(question);
+      const sent = () => JSON.stringify(provider.requests.at(-1)?.body);
+      const before = sent();
+      await shared().retireMemory({
+        memory: bridge.memory,
+        reader: { person: member.userId, groups: ["company", `team:${sales}`] },
+        writer: "sales",
+        change: crypto.randomUUID(),
+        undo: true,
+      });
+      await brainWorkedNow();
+      await ask("Thank you!");
+      expect({
+        groups: turn.pack.contested.map(({ about }) => about),
+        sides: turn.pack.memories
+          .filter(({ contested }) => contested)
+          .map((m) => m.statement)
+          .toSorted(),
+        before: [before.includes(right), before.includes(statement)],
+        replay: sent().includes(statement),
+        team: [...turn.resting, ...turn.standing].some(
+          (pin) =>
+            pin.memory === report.memories[0] &&
+            pin.basis.about === contact.entities.p
+        ),
+      }).toStrictEqual({
+        groups: [contact.entities.p],
+        sides: [
+          right,
+          statement,
+          ...(mode === "direct" ? ["Directory contact"] : []),
+        ].toSorted(),
+        before: [true, true],
+        replay: false,
+        team: true,
       });
     }
   );

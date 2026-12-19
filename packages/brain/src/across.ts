@@ -293,9 +293,26 @@ const factsOf = (
   const linkKey = (memory: MemoryOf) =>
     memory.store === 0 ? memoryKeyOf(memory) : factKey(memory);
   const links = new Map<string, string>();
+  const corrected = new Set<string>();
   for (const memory of all) {
     if (memory.linkedAbout !== undefined) {
       links.set(linkKey(memory), memory.linkedAbout);
+      if (memory.store !== 0) {
+        corrected.add(factKey(memory, memory.linkedAbout));
+      }
+    }
+  }
+  // The two searches may have ranked the same report on different
+  // cards. Use the placement the correction names across both rankings,
+  // even when neither hit needed an explicit link in its own search.
+  for (const memory of all) {
+    if (
+      memory.store === 0 &&
+      corrected.has(factKey(memory)) &&
+      memory.linkedAbout === undefined &&
+      !links.has(linkKey(memory))
+    ) {
+      links.set(linkKey(memory), memory.about);
     }
   }
   for (const memory of all) {

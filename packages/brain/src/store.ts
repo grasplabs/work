@@ -362,6 +362,12 @@ export interface BrainStoreEnv {
   readonly BRAIN_OBJECTS: R2Bucket;
 }
 
+const placementOf = ({ memory, about, object }: ErasedMemory) => ({
+  memory,
+  about,
+  object,
+});
+
 /**
  * `input` as `schema` reads it, or an error that says why not: its paths
  * and the rules they broke, never the values. A ZodError itself reaches
@@ -1455,15 +1461,16 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const asked = checked(erasedRequestSchema, request);
     const sources = [...new Set(asked.sources)];
     const seen = new Set<string>();
-    const memories = asked.memories.filter(({ memory }) => {
-      if (seen.has(memory)) {
+    const memories = asked.memories.filter(({ memory, about, object }) => {
+      const placement = JSON.stringify([memory, about, object]);
+      if (seen.has(placement)) {
         return false;
       }
-      seen.add(memory);
+      seen.add(placement);
       return true;
     });
     if (await this.#erasedWhole()) {
-      return { sources, memories: memories.map(({ memory }) => memory) };
+      return { sources, memories: memories.map(placementOf) };
     }
     await this.#ready();
     if (!this.#schema) {
@@ -1561,7 +1568,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
               writerErased(memory.writer, memory.learnedAt)) ||
             takenByPerson(memory)
         )
-        .map(({ memory }) => memory),
+        .map(placementOf),
     };
   }
 

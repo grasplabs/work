@@ -26,6 +26,7 @@ import {
   readableIn,
   readableMemoriesIn,
   memoryPin,
+  recalledMemoryPin,
   versionKeyOf,
 } from "./access.ts";
 import type { PinnedMemory } from "./access.ts";
@@ -633,7 +634,7 @@ const findingsOf = async (
       subjects: [...subjects],
     });
     shared.subjects.push(...extra.subjects);
-    shared.memories.rivals.push(...extra.rivals);
+    includeCounterparts(shared.memories, extra.rivals);
     if (extra.subjects.length !== subjects.size) {
       // A witness disappeared between reads. Rebuild the walk from
       // verified seeds alone: even a distant hit may have depended on
@@ -872,10 +873,28 @@ const pinsFor = (
   findings: Findings,
   original?: Original
 ) => {
-  const pins = linkPins(findings, pack);
-  return original
-    ? joinedPins(pack, pins, linkPins(original.findings, pack))
-    : pins;
+  // A company hit can dispute a private correction only via a team
+  // alias. Recheck that grouping even when a different memory supplied
+  // the name and yet another was corrected.
+  const subjects = new Map(
+    pack.contested.flatMap(({ about, memories }) =>
+      memories.map((id) => [id, about] as const)
+    )
+  );
+  const disputed = pack.memories.flatMap((memory) => {
+    const about = subjects.get(memory.memory);
+    return memory.store === "shared" &&
+      about !== undefined &&
+      about !== memory.about
+      ? [recalledMemoryPin({ ...memory, about })]
+      : [];
+  });
+  return joinedPins(
+    pack,
+    linkPins(findings, pack),
+    ...(original ? [linkPins(original.findings, pack)] : []),
+    { resting: disputed, standing: [] }
+  );
 };
 
 /**

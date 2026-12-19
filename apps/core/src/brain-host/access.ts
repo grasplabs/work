@@ -7,6 +7,7 @@ import {
 import type {
   Brain,
   EntityId,
+  Erased,
   ErasedMemory,
   ReadableMemory,
   ReadableMemoriesRequest,
@@ -37,7 +38,11 @@ import {
   memoryStoreSchema,
   pinnedPlacementKey,
 } from "./recall-contract.ts";
-import type { MemoryStore, StoredMemoryPlace } from "./recall-contract.ts";
+import type {
+  MemoryStore,
+  StoredMemoryPlace,
+  RecalledMemory,
+} from "./recall-contract.ts";
 import { skillOfKey } from "./skill-keys.ts";
 import {
   skillsKind,
@@ -559,6 +564,20 @@ export interface PinnedMemory extends StoredMemoryPlace {
   basis: MemoryBasis;
 }
 
+/** The pin of `memory` as a recall handed it over, with what it rests on. */
+export const recalledMemoryPin = (memory: RecalledMemory): PinnedMemory => ({
+  store: memory.store,
+  memory: memory.memory,
+  basis: {
+    source: memory.source?.source ?? null,
+    writer: memory.writer,
+    learnedAt: memory.learnedAt.getTime(),
+    speaker: memory.speaker,
+    about: memory.about,
+    object: memory.object,
+  },
+});
+
 /** A memory an answer rests on, with its source as core names it. */
 export const memoryPin = (
   store: MemoryStore,
@@ -593,7 +612,7 @@ const erasedIn = async (
   store: Brain,
   keys: readonly string[],
   memories: readonly ErasedMemory[]
-): Promise<{ sources: string[]; memories: string[] }> => {
+): Promise<Erased> => {
   const asked: ({ source: string } | { memory: ErasedMemory })[] = [
     ...keys.map((source) => ({ source })),
     ...memories.map((memory) => ({ memory })),
@@ -668,7 +687,7 @@ export const erasedForGoodAs = async (
   }
 ): Promise<{
   sources: PinnedVersionRef["source"][];
-  memories: StoredMemoryPlace[];
+  memories: PlacedMemory[];
 }> => {
   const refs = checked(sourceRefsSchema, sources);
   const pins = checked(pinnedMemoriesSchema, memories);
@@ -735,16 +754,17 @@ export const erasedForGoodAs = async (
   for (const key of inOwn.sources) {
     closed.add(key);
   }
-  const gone = new Set([
-    ...shared.memories.map((memory) =>
-      memoryKeyOf({ store: "shared", memory })
-    ),
-    ...inOwn.memories.map((memory) => memoryKeyOf({ store: "own", memory })),
-  ]);
+  const places = [
+    ...shared.memories.map((item) => ({ store: "shared" as const, ...item })),
+    ...inOwn.memories.map((item) => ({ store: "own" as const, ...item })),
+  ];
+  const gone = new Map(
+    places.map((place) => [pinnedPlacementKey(place, place), place])
+  );
   return {
     sources: refs.filter((ref) => closed.has(sourceKeyOf(ref))),
-    memories: pins.flatMap(({ store, memory }) =>
-      gone.has(memoryKeyOf({ store, memory })) ? [{ store, memory }] : []
+    memories: pins.flatMap(
+      (pin) => gone.get(pinnedPlacementKey(pin, pin.basis)) ?? []
     ),
   };
 };

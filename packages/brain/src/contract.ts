@@ -2794,7 +2794,8 @@ export type ErasedRequest = z.infer<typeof erasedRequestSchema>;
 /** Of what `erasedOf` was asked, what an erasure took for good. */
 export interface Erased {
   sources: SourceId[];
-  memories: MemoryId[];
+  /** A closed card can take just one placement of a surviving memory. */
+  memories: Pick<ErasedMemory, "memory" | "about" | "object">[];
 }
 
 /**
@@ -3866,7 +3867,7 @@ export interface Brain {
   /**
    * Of the keys and memories asked, those an erasure took for good, as
    * the erasure ledger alone says it, whoever may read them, in the order
-   * asked and each once: a key as `keyState` answers `erased`; a memory
+   * asked and each placement once: a key as `keyState` answers `erased`; a memory
    * whose source's key is so erased, whose writer was erased after the
    * store learned it (`eraseWriter`), or that a person's erasure takes
    * (`erasePersonShared`): in that person's word, or about or relating to

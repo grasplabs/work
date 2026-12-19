@@ -3985,7 +3985,7 @@ describe("a link whose evidence is erased", () => {
     };
     const erasedOf = async (): Promise<boolean> => {
       const { memories: erased } = await shared().erasedOf(asked);
-      return erased.includes(at.procurement);
+      return erased.some(({ memory }) => memory === at.procurement);
     };
     const cardsOfAnna = async (): Promise<number> => {
       const found = await foundBy(at.anna, at.reader);
@@ -4109,7 +4109,7 @@ describe("a link whose evidence is erased", () => {
         exported,
         parted: card !== known.entities.p,
         restored,
-        erased: erased.includes(fact?.id ?? ""),
+        erased: erased.some(({ memory }) => memory === fact?.id),
         onJan: onJan.includes(line),
         served: await servedHolding(id, line),
       }).toStrictEqual({

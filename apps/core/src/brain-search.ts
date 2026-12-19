@@ -26,6 +26,7 @@ import {
   asQuestion,
   memoryKeyOf,
   memoryTypes,
+  recalledMemoryPin,
   recallOwnedAs,
 } from "./brain.ts";
 import type {
@@ -44,7 +45,6 @@ import {
   brainRestingMemoryRead,
   brainStandingMemoryRead,
   brainVersionRead,
-  recalledMemoryPin,
 } from "./history-access.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import { markPrivateRead } from "./private-reads.ts";

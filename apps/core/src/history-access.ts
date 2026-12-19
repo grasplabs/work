@@ -18,7 +18,6 @@ import { activeMember } from "./auth/membership-sql.ts";
 import {
   coversBrainReads,
   erasedForGoodAs,
-  memoryKeyOf,
   pinnedPlacementKey,
   pinnedVersionRefSchema,
   readableMemoriesAs,
@@ -27,13 +26,7 @@ import {
   speakerSchema,
   versionRefSchema,
 } from "./brain.ts";
-import type {
-  MemoryBasis,
-  PinnedVersionRef,
-  RecalledMemory,
-  SkillAt,
-  StoredMemoryPlace,
-} from "./brain.ts";
+import type { PinnedMemory, PinnedVersionRef, SkillAt } from "./brain.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import type { OutsideRead } from "./code-mode.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
@@ -327,23 +320,7 @@ const readableBrainCompanyVersions = async (
 // brain-host access.ts `memoryPin`); a pin without it is no pin.
 
 /** A pinned memory, with what it rests on as it was handed over. */
-export interface MemoryPin extends StoredMemoryPlace {
-  basis: MemoryBasis;
-}
-
-/** The pin of `memory` as a recall handed it over, with what it rests on. */
-export const recalledMemoryPin = (memory: RecalledMemory): MemoryPin => ({
-  store: memory.store,
-  memory: memory.memory,
-  basis: {
-    source: memory.source?.source ?? null,
-    writer: memory.writer,
-    learnedAt: memory.learnedAt.getTime(),
-    speaker: memory.speaker,
-    about: memory.about,
-    object: memory.object,
-  },
-});
+export type MemoryPin = PinnedMemory;
 
 /** The source a memory the new Brain handed a run is recorded as. */
 export const brainMemoryRead = ({ store, memory, basis }: MemoryPin): string =>
@@ -1121,13 +1098,15 @@ export const erasedSources = async (
     memories: memories.map(({ pin }) => pin),
   });
   const keys = new Set(erased.sources.map((ref) => sourceKey(ref)));
-  const places = new Set(erased.memories.map((place) => memoryKeyOf(place)));
+  const places = new Set(
+    erased.memories.map((place) => pinnedPlacementKey(place, place))
+  );
   return new Set([
     ...versions.flatMap(({ source, pin }) =>
       keys.has(sourceKey(pin.source)) ? [source] : []
     ),
     ...memories.flatMap(({ source, pin }) =>
-      places.has(memoryKeyOf(pin)) ? [source] : []
+      places.has(pinnedPlacementKey(pin, pin.basis)) ? [source] : []
     ),
     ...people,
   ]);
