@@ -109,8 +109,15 @@ export interface Opportunity {
   personApproves: number[];
   /** Whether an admin dismissed it at this evidence: hidden for every admin until it changes, or until one restores it. */
   dismissed: boolean;
+  /** The exact decision a company admin can undo on a hidden card. */
+  dismissal?: OpportunityDecision;
   /** On changed evidence, the most recent solved decision still suppressing Home. */
-  previouslySolved?: { evidence: string; solvedAt: number; count: number };
+  previouslySolved?: {
+    id: string;
+    evidence: string;
+    solvedAt: number;
+    count: number;
+  };
 }
 
 /** An opportunity to dismiss or restore, at the evidence it was shown with. */
@@ -119,10 +126,14 @@ export const opportunityReferenceSchema = z.strictObject({
   evidence: z.string().min(1).max(200),
 });
 export type OpportunityReference = z.infer<typeof opportunityReferenceSchema>;
-export const opportunityRestoreSchema = opportunityReferenceSchema.extend({
-  /** Undo only the earlier solved decision shown on an open card. The upper bound is the largest Date in milliseconds. */
-  solvedAt: z.int().nonnegative().max(8.64e15).optional(),
+const decisionSchema = z.strictObject({
+  id: identifierSchema,
+  reason: z.literal("solved").nullable(),
 });
+export type OpportunityDecision = z.infer<typeof decisionSchema>;
+export const opportunityRestoreSchema = opportunityReferenceSchema.extend(
+  decisionSchema.shape
+);
 export type OpportunityRestore = z.infer<typeof opportunityRestoreSchema>;
 export const opportunityDismissalSchema = opportunityReferenceSchema.extend({
   reason: z.literal("solved").optional(),
@@ -285,7 +296,7 @@ export interface OpportunitiesApi {
   /** Tracks the version live now apart from the one linked, once. */
   trackVersion: (tracking: VersionTracking) => Promise<void>;
   /** Hides an opportunity for every admin until its evidence changes. */
-  dismiss: (dismissal: OpportunityDismissal) => Promise<void>;
+  dismiss: (dismissal: OpportunityDismissal) => Promise<OpportunityDecision>;
   /** Shows a dismissed opportunity again, for every admin. */
   restore: (reference: OpportunityRestore) => Promise<void>;
 }

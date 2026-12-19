@@ -11,7 +11,12 @@ import { recordEvents } from "../src/brain.ts";
 import { eraseOwedOnboardingSources } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
-import { discoverOpportunities, proposerOf } from "../src/opportunities.ts";
+import {
+  discoverOpportunities,
+  dismissOpportunity,
+  restoreOpportunity,
+  proposerOf,
+} from "../src/opportunities.ts";
 import { publishApp } from "./app-definitions.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -64,7 +69,9 @@ import { publishAs } from "./workflow-publishing.ts";
 //   erased proposals, or unrelated runs changing the figures.
 // - List order revealing an adoption to staff, a made-up dismissal
 //   lowering priority, or activity naming a tool that no longer exists.
-// - Anyone but an admin reading the list or dismissing one.
+// - Staff or a demoted admin changing a company decision. An old Undo
+//   removing a replacement at identical evidence, even in one millisecond.
+// - A competing plain hide silently overriding a solved decision.
 // - A model's answer taken on trust: an App it wasn't given, a system the
 //   routine never names (or names only as part of a word), a step it hasn't.
 // - A page's request that waits for a model: listing asks nothing, also
@@ -1588,11 +1595,15 @@ describe("opportunities", { timeout: 120_000 }, () => {
     if (!current?.previouslySolved) {
       throw new Error("Missing earlier solved decision.");
     }
+    const staff = await intakesWith(idp).asStaff();
+    const staffCards = await staff.opportunities.list();
+    const staffView = staffCards.find((card) => card.routine === routine);
     const previous = current.previouslySolved;
     const undo = {
       routine: current.routine,
       evidence: previous.evidence,
-      solvedAt: previous.solvedAt,
+      id: previous.id,
+      reason: "solved" as const,
     };
     await fresh.api.opportunities.restore(undo);
     const events = await allEvents();
@@ -1601,12 +1612,50 @@ describe("opportunities", { timeout: 120_000 }, () => {
         event.action === "opportunity.restored" && event.target?.id === routine
     );
     const restored = await api.opportunities.discovery("highlight");
+    await erasedBy(admin, people[0] ?? "");
+    const at = { routine, evidence };
+    const reverted = await ticketsOf(api, ids);
+    const plain = await api.opportunities.dismiss(at);
+    await fresh.api.opportunities.restore(undo);
+    const stillPlain = await ticketsOf(api, ids);
+    await api.opportunities.restore({ ...at, ...plain });
+    const newer = await api.opportunities.dismiss({ ...at, reason: "solved" });
+    // Force a clock collision with the first decision.
+    await env.DB.prepare(
+      "UPDATE opportunity_dismissals SET created_at = ? WHERE id = ?"
+    )
+      .bind(previous.solvedAt, newer.id)
+      .run();
+    await fresh.api.opportunities.restore(undo);
+    await fresh.api.opportunities.restore({ ...at, ...plain });
+    const stillSolved = await ticketsOf(api, ids);
+    const finalEvents = await allEvents();
+    const restores = finalEvents.filter(
+      (event) =>
+        event.action === "opportunity.restored" && event.target?.id === routine
+    );
     expect({
       routine: restored.highlight?.routine,
       changed: restored.highlight?.key !== before.highlight?.key,
+      staff: staffView?.previouslySolved,
       audit: audit?.detail,
-    }).toStrictEqual({ routine, changed: true, audit: { evidence } });
-    await erasedBy(admin, people[0] ?? "");
+      reverted: reverted.tickets?.evidence,
+      plain: stillPlain.tickets?.dismissal,
+      newer: stillSolved.tickets?.dismissal,
+      restores: restores.length,
+      plainAudit: restores.find((event) => event.detail?.id === plain.id)
+        ?.detail,
+    }).toStrictEqual({
+      routine,
+      changed: true,
+      staff: undefined,
+      audit: { evidence, id: previous.id, reason: "solved" },
+      reverted: evidence,
+      plain,
+      newer,
+      restores: 2,
+      plainAudit: { ...plain, evidence },
+    });
   });
 
   it("undoes only the exact solved decision a fresh card identified, preserving later hides", async () => {
@@ -1647,9 +1696,10 @@ describe("opportunities", { timeout: 120_000 }, () => {
     const undo = {
       routine,
       evidence: previous.evidence,
-      solvedAt: previous.solvedAt,
+      id: previous.id,
+      reason: "solved" as const,
     };
-    await api.opportunities.restore({ ...undo, solvedAt: undo.solvedAt + 1 });
+    await api.opportunities.restore({ ...undo, id: crypto.randomUUID() });
     await expect(read()).resolves.toMatchObject({ previouslySolved: previous });
     await api.opportunities.restore(undo);
     const earlier = await read();
@@ -1667,7 +1717,8 @@ describe("opportunities", { timeout: 120_000 }, () => {
     await api.opportunities.restore({
       routine,
       evidence: earlier.previouslySolved.evidence,
-      solvedAt: earlier.previouslySolved.solvedAt,
+      id: earlier.previouslySolved.id,
+      reason: "solved",
     });
     await expect(read()).resolves.toMatchObject({
       routine,
@@ -1691,6 +1742,98 @@ describe("opportunities", { timeout: 120_000 }, () => {
     );
   });
 
+  it("keeps a solved decision over a competing hide and audits each change once", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "workflow" })]);
+    const { api } = await signedInApi(idp, "admin");
+    const other = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    if (!tickets) {
+      throw new Error("Missing ticket proposal.");
+    }
+    const at = { routine: tickets.routine, evidence: tickets.evidence };
+    const solve = { ...at, reason: "solved" as const };
+    const plain = await api.opportunities.dismiss(at);
+    await expect(other.api.opportunities.dismiss(at)).resolves.toStrictEqual(
+      plain
+    );
+    const solved = await other.api.opportunities.dismiss(solve);
+    expect(solved.id).not.toBe(plain.id);
+    await api.opportunities.restore({ ...at, ...plain });
+    await expect(api.opportunities.dismiss(solve)).resolves.toStrictEqual(
+      solved
+    );
+    await expect(outcome(api.opportunities.dismiss(at))).resolves.toBe(
+      "brain.opportunity_changed"
+    );
+    const events = await allEvents();
+    const writes = events.filter(
+      (event) =>
+        event.action === "opportunity.dismissed" &&
+        event.target?.id === at.routine
+    );
+    await api.opportunities.restore({ ...at, ...solved });
+    const [hide, winner] = await Promise.all([
+      outcome(api.opportunities.dismiss(at)),
+      other.api.opportunities.dismiss(solve),
+    ]);
+    const after = await ticketsOf(api, ids);
+    expect({
+      expectedHide: ["ok", "brain.opportunity_changed"].includes(hide),
+      writes: writes.length,
+      decision: after.tickets?.dismissal,
+    }).toStrictEqual({
+      expectedHide: true,
+      writes: 2,
+      decision: { ...winner, reason: "solved" },
+    });
+  });
+
+  it("refuses staff and a cached admin after demotion without changing decisions or their audit trail", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "workflow" })]);
+    const { api } = await signedInApi(idp, "admin");
+    const staff = await intakesWith(idp).asStaff();
+    const other = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    if (!tickets) {
+      throw new Error("Missing ticket proposal.");
+    }
+    const at = { routine: tickets.routine, evidence: tickets.evidence };
+    const solve = { ...at, reason: "solved" as const };
+    const decision = await api.opportunities.dismiss(at);
+    const undo = { ...at, ...decision };
+    const cached = await other.api.whoami();
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+      .bind(cached.userId)
+      .run();
+    const changes = async () => {
+      const events = await allEvents();
+      return events.filter(
+        (event) =>
+          event.target?.id === at.routine &&
+          event.action.startsWith("opportunity.")
+      );
+    };
+    const before = await changes();
+    await expect(
+      Promise.all([
+        outcome(staff.opportunities.dismiss(solve)),
+        outcome(staff.opportunities.restore(undo)),
+        outcome(dismissOpportunity(env, cached, solve)),
+        outcome(restoreOpportunity(env, cached, undo)),
+      ])
+    ).resolves.toStrictEqual([
+      "role.forbidden",
+      "role.forbidden",
+      "role.forbidden",
+      "role.forbidden",
+    ]);
+    const after = await ticketsOf(api, ids);
+    expect(after.tickets?.dismissal).toStrictEqual(decision);
+    await expect(changes()).resolves.toStrictEqual(before);
+  });
+
   it("mark a dismissed opportunity for every admin until its evidence changes or an admin restores it", async () => {
     const { ids, sam } = await drawnTeam();
     await proposed([proposing({ form: "workflow" })]);
@@ -1710,7 +1853,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
       throw new Error("The tickets were never listed.");
     }
     const at = { routine: tickets.routine, evidence: tickets.evidence };
-    await api.opportunities.dismiss(at);
+    const decision = await api.opportunities.dismiss(at);
     const dismissed = await ticketsOf(other.api, ids);
     await expect(
       other.api.opportunities.discovery("highlight")
@@ -1719,7 +1862,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
       highlight: null,
     });
     // The other admin restores it, and dismisses it again.
-    await other.api.opportunities.restore(at);
+    await other.api.opportunities.restore({ ...at, ...decision });
     const restored = await ticketsOf(api, ids);
     await expect(
       api.opportunities.discovery("highlight")
@@ -1877,7 +2020,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
       `office-${crypto.randomUUID()}`
     );
     const me = await admin.api.whoami();
-    const check = async () => {
+    const check = async (mode: "pending" | "highlight" = "pending") => {
       const calls: string[] = [];
       const discovery = await discoverOpportunities(
         {
@@ -1908,7 +2051,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
           }),
         },
         me,
-        "pending"
+        mode
       );
       return { pending: discovery.pending, calls };
     };
@@ -1928,6 +2071,10 @@ describe("opportunities", { timeout: 120_000 }, () => {
       evidence: mail.evidence,
     });
     const hidden = await check();
+    await expect(check("highlight")).resolves.toStrictEqual({
+      pending: false,
+      calls: [],
+    });
     const office = await membersOf(5);
     await namedTeam("Office", ...office);
     await recordEvents(
@@ -2003,7 +2150,11 @@ describe("opportunities", { timeout: 120_000 }, () => {
       const dismissed = await competing(async () => {
         await admin.api.opportunities.dismiss({ routine, evidence });
       });
-      await admin.api.opportunities.restore({ routine, evidence });
+      const decision = await admin.api.opportunities.dismiss({
+        routine,
+        evidence,
+      });
+      await admin.api.opportunities.restore({ routine, evidence, ...decision });
       const demoted = await competing(async () => {
         await env.DB.prepare(
           "UPDATE members SET role = 'user' WHERE user_id = ?"
@@ -2253,9 +2404,9 @@ describe("opportunities", { timeout: 120_000 }, () => {
       throw new Error("Missing repeated routine");
     }
     const at = { routine: top.routine, evidence: top.evidence };
-    await admin.api.opportunities.dismiss(at);
+    const decision = await admin.api.opportunities.dismiss(at);
     const hidden = await cards();
-    await admin.api.opportunities.restore(at);
+    await admin.api.opportunities.restore({ ...at, ...decision });
     const restored = await cards();
     expect(
       [tied, repeated, hidden, restored].map((list) =>
@@ -2862,7 +3013,9 @@ describe("opportunities", { timeout: 120_000 }, () => {
       discovery: await outcome(api.opportunities.discovery("highlight")),
       list: await outcome(api.opportunities.list()),
       dismiss: await outcome(api.opportunities.dismiss(at)),
-      restore: await outcome(api.opportunities.restore(at)),
+      restore: await outcome(
+        api.opportunities.restore({ ...at, id: "absent", reason: null })
+      ),
     }).toStrictEqual({
       discovery: "role.forbidden",
       list: "role.forbidden",

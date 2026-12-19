@@ -8,13 +8,14 @@ import { opportunityForms } from "@grasp-os/shared/opportunities";
 import type {
   Opportunity,
   OpportunityDismissal,
+  OpportunityDecision,
   OpportunityDiscovery,
   OpportunityHighlight,
   OpportunityReference,
   OpportunityRestore,
   SeenRoutine,
 } from "@grasp-os/shared/opportunities";
-import { requireAdmin } from "@grasp-os/shared/roles";
+import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -28,12 +29,14 @@ import type { SeenInTeam } from "./brain.ts";
 import { personOf } from "./connections.ts";
 import {
   apps,
+  members,
   opportunityDismissals,
   opportunityProposals,
   permissions,
   workflowResources,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { insertWhere } from "./db/insert-where.ts";
 import { models } from "./models.ts";
 import type { OwnCount } from "./onboarding/brain-intake.ts";
 import type { Proposer } from "./onboarding/proposals.ts";
@@ -379,7 +382,7 @@ const keptOf = async (env: Env) => {
     string,
     NonNullable<Opportunity["previouslySolved"]>
   >();
-  for (const { routine, reason, evidence, createdAt } of dismissals) {
+  for (const { id, routine, reason, evidence, createdAt } of dismissals) {
     if (reason === "solved") {
       const previous = solved.get(routine);
       const solvedAt = createdAt.getTime();
@@ -387,7 +390,7 @@ const keptOf = async (env: Env) => {
         previous === undefined ||
         previous.solvedAt < solvedAt ||
         (previous.solvedAt === solvedAt && previous.evidence < evidence)
-          ? { evidence, solvedAt }
+          ? { id, evidence, solvedAt }
           : previous;
       solved.set(routine, { ...latest, count: (previous?.count ?? 0) + 1 });
     }
@@ -398,8 +401,11 @@ const keptOf = async (env: Env) => {
   return {
     history,
     solved,
-    dismissed: new Set(
-      dismissals.map(({ routine, evidence }) => keyOf(routine, evidence))
+    dismissed: new Map(
+      dismissals.map(({ routine, evidence, id, reason }) => [
+        keyOf(routine, evidence),
+        { id, reason },
+      ])
     ),
   };
 };
@@ -988,10 +994,10 @@ const decisionsOf = async (
   const linked = new Set(
     feedback.map((row) => keyOf(row.routine, row.drawingSource))
   );
-  const dismissed = ({ routine, evidence }: OpportunityReference) =>
-    kept.dismissed.has(keyOf(routine, evidence));
+  const dismissal = ({ routine, evidence }: OpportunityReference) =>
+    kept.dismissed.get(keyOf(routine, evidence));
   const pending = (card: Omit<Opportunity, "dismissed">) =>
-    !dismissed(card) &&
+    !dismissal(card) &&
     card.form !== null &&
     card.form !== "connection" &&
     card.covers === null &&
@@ -1002,7 +1008,7 @@ const decisionsOf = async (
     feedback,
     history: kept.history,
     solved: kept.solved,
-    dismissed,
+    dismissal,
     pending,
   };
 };
@@ -1023,17 +1029,17 @@ const matchUnpaired = async (
   listed: Awaited<ReturnType<typeof connectedSystemsOf>> | undefined
 ) => {
   const before =
-    mode === "pending" && unmatched.length > 0
+    mode !== "list" && unmatched.length > 0
       ? await decisionsOf(env, admin, cards)
       : undefined;
-  if (before && cards.some(before.pending)) {
+  if (mode === "pending" && before && cards.some(before.pending)) {
     return before;
   }
   const eligible = [];
   for (const seen of unmatched) {
     // oxlint-disable-next-line no-await-in-loop -- one path's hashes at a time
     const identity = await seenIdentityOf(seen);
-    if (before === undefined || !before.dismissed(identity)) {
+    if (before === undefined || !before.dismissal(identity)) {
       eligible.push({ seen, identity });
     }
   }
@@ -1149,13 +1155,16 @@ const opportunitiesOf = async (
     connected
   );
   const opportunities = cards.map((card) => {
-    const dismissed = decisions.dismissed(card);
+    const dismissal = decisions.dismissal(card);
     const previous =
-      full && !dismissed ? decisions.solved.get(card.routine) : undefined;
+      full && !admin.staff && !dismissal
+        ? decisions.solved.get(card.routine)
+        : undefined;
     return {
       ...card,
       ...namedTeam(card.team),
-      dismissed,
+      dismissed: dismissal !== undefined,
+      ...(full && !admin.staff && dismissal ? { dismissal } : {}),
       ...(previous ? { previouslySolved: previous } : {}),
     };
   });
@@ -1184,6 +1193,9 @@ export const listOpportunities = async (
   // onboarding's alarm asks it once more, as before, never this request.
   await store.proposalsWanted();
   const { cards } = await opportunitiesOf(env, admin, "list");
+  if (!admin.staff && (await nameableRole(env, admin.userId)) !== "admin") {
+    throw roleErrors.create("role.forbidden");
+  }
   return cards;
 };
 
@@ -1254,8 +1266,8 @@ export const dismissOpportunity = async (
   env: Env,
   admin: Identity,
   { routine, evidence, reason }: OpportunityDismissal
-): Promise<void> => {
-  requireAdmin(admin);
+): Promise<OpportunityDecision> => {
+  const allowed = companyAdmin(admin);
   // A made-up evidence key must never penalize a real routine as history.
   const listed = await listOpportunities(env, admin);
   if (
@@ -1266,58 +1278,91 @@ export const dismissOpportunity = async (
     throw brainErrors.create("brain.opportunity_changed");
   }
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    db
-      .insert(opportunityDismissals)
-      .values({
-        routine,
-        evidence,
-        reason: reason ?? null,
-        createdAt: new Date(),
-      })
-      .onConflictDoNothing(),
+  const decision = {
+    id: crypto.randomUUID(),
+    reason: reason ?? null,
+    createdAt: new Date(),
+  };
+  const insert = insertWhere(
+    db,
+    opportunityDismissals,
+    { routine, evidence, ...decision },
+    allowed
+  );
+  const key = [opportunityDismissals.routine, opportunityDismissals.evidence];
+  // Solved supersedes a plain hide, never the reverse. Return the decision
+  // from this batch even when another admin already made the same choice.
+  const [_write, _audit, [kept]] = await auditedBatch(env, db, [
+    reason === "solved"
+      ? insert.onConflictDoUpdate({
+          target: key,
+          set: decision,
+          setWhere: and(isNull(opportunityDismissals.reason), allowed),
+        })
+      : insert.onConflictDoNothing({ target: key }),
     outboxedIfChanged(db, {
       actor: actorOf(admin),
       action: "opportunity.dismissed",
       target: { type: "routine", id: routine },
       detail: { evidence, ...(reason === undefined ? {} : { reason }) },
     }),
+    db
+      .select({
+        id: opportunityDismissals.id,
+        reason: opportunityDismissals.reason,
+      })
+      .from(opportunityDismissals)
+      .where(
+        and(
+          allowed,
+          eq(opportunityDismissals.routine, routine),
+          eq(opportunityDismissals.evidence, evidence)
+        )
+      ),
   ]);
+  if (!kept) {
+    throw roleErrors.create("role.forbidden");
+  }
+  if (kept.reason !== decision.reason) {
+    throw brainErrors.create("brain.opportunity_changed");
+  }
+  return kept;
 };
 
-/**
- * Shows a dismissed opportunity again, for every admin: its dismissal at
- * that evidence is forgotten. Recorded in the audit log in the same batch,
- * once; restoring one not dismissed changes and records nothing. Refused
- * for anyone but an admin.
- */
+/** A replay must never undo a replacement, even at the same evidence and millisecond. */
 export const restoreOpportunity = async (
   env: Env,
   admin: Identity,
-  { routine, evidence, solvedAt }: OpportunityRestore
+  { routine, evidence, id, reason }: OpportunityRestore
 ): Promise<void> => {
-  requireAdmin(admin);
+  const allowed = companyAdmin(admin);
   const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
+  const [access] = await auditedBatch(env, db, [
+    db
+      .select({ userId: members.userId })
+      .from(members)
+      .where(and(eq(members.userId, admin.userId), allowed)),
     db
       .delete(opportunityDismissals)
       .where(
         and(
+          allowed,
+          eq(opportunityDismissals.id, id),
           eq(opportunityDismissals.routine, routine),
           eq(opportunityDismissals.evidence, evidence),
-          solvedAt === undefined
-            ? undefined
-            : and(
-                eq(opportunityDismissals.reason, "solved"),
-                eq(opportunityDismissals.createdAt, new Date(solvedAt))
-              )
+          reason === null
+            ? isNull(opportunityDismissals.reason)
+            : eq(opportunityDismissals.reason, reason)
         )
       ),
     outboxedIfChanged(db, {
       actor: actorOf(admin),
       action: "opportunity.restored",
       target: { type: "routine", id: routine },
-      detail: { evidence },
+      detail: { evidence, id, reason },
     }),
   ]);
+  if (access.length === 0) {
+    throw roleErrors.create("role.forbidden");
+  }
 };

@@ -1,6 +1,7 @@
 import type {
   Opportunity,
   OpportunityBasis,
+  OpportunityDecision,
   OpportunityForm,
   SeenRoutine,
   SeenStep,
@@ -48,14 +49,15 @@ import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { Link, useRouteContext } from "@tanstack/react-router";
+import { useEffect, useId, useRef, useState } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { useNewChat } from "../chat/use-new-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
-import { changeFailureText } from "../core-dropped-error.ts";
+import { changeFailureText, CoreDroppedError } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
+import { codeOf } from "../error-words.ts";
 import { formatDate, formatList } from "../format.ts";
 import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -104,32 +106,35 @@ type VisibilityChange =
 /** Hides `opportunity` for every admin, or shows it again; why not, when it wasn't. */
 const acting = async (
   core: CoreConnection,
-  { routine, evidence }: Opportunity,
+  { routine, evidence, dismissal }: Opportunity,
   change: VisibilityChange
-): Promise<string | undefined> => {
-  try {
-    await core.withSession(async (session) => {
-      if (typeof change === "object") {
+): Promise<OpportunityDecision | null> =>
+  await core.withSession(async (session) => {
+    if (typeof change === "object") {
+      await session.opportunities.restore({
+        routine,
+        evidence: change.evidence,
+        id: change.id,
+        reason: "solved",
+      });
+      return null;
+    }
+    if (change === "restore") {
+      if (dismissal) {
         await session.opportunities.restore({
           routine,
-          evidence: change.evidence,
-          solvedAt: change.solvedAt,
+          evidence,
+          ...dismissal,
         });
-        return;
       }
-      await (change === "restore"
-        ? session.opportunities.restore({ routine, evidence })
-        : session.opportunities.dismiss({
-            routine,
-            evidence,
-            ...(change === "solved" ? { reason: change } : {}),
-          }));
+      return null;
+    }
+    return await session.opportunities.dismiss({
+      routine,
+      evidence,
+      ...(change === "solved" ? { reason: change } : {}),
     });
-    return undefined;
-  } catch (error) {
-    return changeFailureText(error);
-  }
-};
+  });
 
 /**
  * Has the route read the page again: done however it went, as the page
@@ -740,7 +745,7 @@ const OpportunityRow = ({
               context:
                 "shows a hidden opportunity again for every admin, named for it",
             })}
-            disabled={busy}
+            disabled={busy || !opportunity.dismissal}
             onClick={onRestore}
             size="sm"
             type="button"
@@ -759,11 +764,56 @@ const OpportunityRow = ({
   );
 };
 
+const PreviousDecision = ({
+  previous,
+  busy,
+  ref,
+  onUndo,
+}: {
+  previous: NonNullable<Opportunity["previouslySolved"]>;
+  busy: boolean;
+  ref: Ref<HTMLButtonElement>;
+  onUndo: () => void;
+}) => {
+  const explanation = useId();
+  const decisions = previous.count;
+  const date = formatDate(previous.solvedAt);
+  return (
+    <div {...stylex.props(styles.panelBody)}>
+      <Text id={explanation} size="sm">
+        <Plural
+          one={`This work was marked as solved on ${date}. It stays off Home until that decision is undone.`}
+          other={`This work was marked as solved # times, most recently on ${date}. It stays off Home until all those decisions are undone.`}
+          value={decisions}
+        />
+      </Text>
+
+      <Button
+        aria-describedby={explanation}
+        ref={ref}
+        disabled={busy}
+        onClick={onUndo}
+        size="sm"
+        style={styles.start}
+        type="button"
+        variant="outline"
+      >
+        <Plural
+          one="Undo “already solved” for everyone"
+          other="Undo the latest “already solved” decision for everyone"
+          value={decisions}
+        />
+      </Button>
+    </div>
+  );
+};
+
 /** One opportunity's full details in the page's side panel. */
 const OpportunityPanel = ({
   opportunity,
   start,
   busy,
+  failed,
   onClose,
   onFeedback,
   onToggleHidden,
@@ -771,6 +821,7 @@ const OpportunityPanel = ({
   opportunity: Opportunity;
   start: Start;
   busy: boolean;
+  failed: string | undefined;
   onClose: () => void;
   onFeedback: () => void;
   onToggleHidden: (change: VisibilityChange) => void;
@@ -788,8 +839,22 @@ const OpportunityPanel = ({
     differs,
     previouslySolved,
   } = opportunity;
-  const decisions = previouslySolved?.count ?? 0;
-  const date = previouslySolved && formatDate(previouslySolved.solvedAt);
+  const { identity } = useRouteContext({ from: "/_shell" });
+  const solveButton = useRef<HTMLButtonElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (busy || !returnFocus.current) {
+      return;
+    }
+    returnFocus.current = false;
+    if (
+      document.activeElement === document.body ||
+      document.activeElement?.isConnected !== true
+    ) {
+      (undoButton.current ?? solveButton.current)?.focus();
+    }
+  }, [busy]);
   const approves = new Set(personApproves);
   const systems = formatList(setup);
   const app = covers?.name ?? "";
@@ -813,40 +878,42 @@ const OpportunityPanel = ({
           {opportunity.dismissed ? null : (
             <OpportunityAction opportunity={opportunity} start={start} />
           )}
-          {opportunity.dismissed ? (
+          {!identity.staff &&
+            (opportunity.dismissed ? (
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  onToggleHidden("restore");
+                }}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {t({
+                  message: "Show again",
+                  context: "shows a hidden opportunity again for every admin",
+                })}
+              </Button>
+            ) : (
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  onToggleHidden("hide");
+                }}
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                {t({
+                  message: "Hide for every admin",
+                  context:
+                    "hides an opportunity for every admin until its evidence changes",
+                })}
+              </Button>
+            ))}
+          {opportunity.dismissed || identity.staff ? null : (
             <Button
-              disabled={busy}
-              onClick={() => {
-                onToggleHidden("restore");
-              }}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              {t({
-                message: "Show again",
-                context: "shows a hidden opportunity again for every admin",
-              })}
-            </Button>
-          ) : (
-            <Button
-              disabled={busy}
-              onClick={() => {
-                onToggleHidden("hide");
-              }}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {t({
-                message: "Hide for every admin",
-                context:
-                  "hides an opportunity for every admin until its evidence changes",
-              })}
-            </Button>
-          )}
-          {opportunity.dismissed ? null : (
-            <Button
+              ref={solveButton}
               disabled={busy}
               onClick={() => {
                 onToggleHidden("solved");
@@ -860,28 +927,17 @@ const OpportunityPanel = ({
           )}
         </div>
 
+        {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}
         {opportunity.dismissed || !previouslySolved ? null : (
-          <div {...stylex.props(styles.panelBody)}>
-            <Text size="sm">
-              <Plural
-                one={`This work was marked as solved on ${date}. It stays off Home until that decision is undone.`}
-                other={`This work was marked as solved # times, most recently on ${date}. It stays off Home until all those decisions are undone.`}
-                value={decisions}
-              />
-            </Text>
-            <Button
-              disabled={busy}
-              onClick={() => {
-                onToggleHidden(previouslySolved);
-              }}
-              size="sm"
-              style={styles.start}
-              type="button"
-              variant="outline"
-            >
-              <Trans>Undo the latest decision for everyone</Trans>
-            </Button>
-          </div>
+          <PreviousDecision
+            previous={previouslySolved}
+            busy={busy}
+            ref={undoButton}
+            onUndo={() => {
+              returnFocus.current = true;
+              onToggleHidden(previouslySolved);
+            }}
+          />
         )}
 
         <OpportunityFigures
@@ -1090,19 +1146,19 @@ const useDismissals = (
   reread: () => Promise<void>
 ) => {
   const core = useCore();
-  const [changed, setChanged] = useState<ReadonlyMap<string, boolean>>(
-    new Map()
-  );
-  const [hidden, setHidden] = useState<Opportunity | undefined>();
+  const [changed, setChanged] = useState<
+    ReadonlyMap<string, OpportunityDecision | null>
+  >(new Map());
+  const [hidden, setHidden] = useState<string | undefined>();
   const [changedOn, setChangedOn] = useState(read);
   if (read !== changedOn) {
     setChangedOn(read);
     setChanged(new Map());
-    const listed =
-      read.state === "ready"
-        ? read.data.find(({ routine }) => routine === hidden?.routine)
-        : undefined;
-    if (hidden !== undefined && listed?.dismissed !== true) {
+    if (
+      hidden !== undefined &&
+      (read.state !== "ready" ||
+        !read.data.some((card) => card.dismissal?.id === hidden))
+    ) {
       setHidden(undefined);
     }
   }
@@ -1120,19 +1176,24 @@ const useDismissals = (
     setBusy(true);
     setFailed(undefined);
     void (async () => {
-      const refused = await acting(core, opportunity, change);
-      if (refused === undefined) {
+      try {
+        const decision = await acting(core, opportunity, change);
         // Undoing a previous decision leaves this evidence and any other
         // card's Undo alone. The fresh list supplies the next decision.
         if (typeof change === "string") {
-          const hide = change !== "restore";
-          setHidden(hide ? opportunity : undefined);
-          setChanged((now) => new Map(now).set(opportunity.routine, hide));
+          setHidden(decision?.id);
+          setChanged((now) => new Map(now).set(opportunity.routine, decision));
           onDone?.();
         }
         await readAgain(reread);
-      } else {
-        setFailed(refused);
+      } catch (error) {
+        setFailed(changeFailureText(error));
+        if (
+          error instanceof CoreDroppedError ||
+          codeOf(error) === "brain.opportunity_changed"
+        ) {
+          await readAgain(reread);
+        }
       }
       setBusy(false);
     })();
@@ -1140,17 +1201,27 @@ const useDismissals = (
 
   const all =
     read.state === "ready"
-      ? read.data.map((each) => ({
-          ...each,
-          dismissed: changed.get(each.routine) ?? each.dismissed,
-        }))
+      ? read.data.map((each) => {
+          const decision = changed.get(each.routine);
+          if (decision === undefined) {
+            return each;
+          }
+          const {
+            dismissal: _dismissal,
+            previouslySolved: _previous,
+            ...card
+          } = each;
+          return decision === null
+            ? { ...card, dismissed: false }
+            : { ...card, dismissed: true, dismissal: decision };
+        })
       : [];
   const openList = all.filter(({ dismissed }) => !dismissed);
   const dismissed = all.filter(({ dismissed: hiddenNow }) => hiddenNow);
   const stillHidden =
     hidden === undefined
       ? undefined
-      : dismissed.find(({ routine }) => routine === hidden.routine);
+      : dismissed.find(({ dismissal }) => dismissal?.id === hidden);
   return { all, openList, dismissed, stillHidden, busy, failed, act };
 };
 
@@ -1298,6 +1369,7 @@ export const OpportunitiesPage = ({
       {selected === undefined ? null : (
         <OpportunityPanel
           busy={busy}
+          failed={failed}
           key={selected.routine}
           onClose={closePanel}
           onFeedback={() => {
@@ -1351,7 +1423,9 @@ export const OpportunitiesPage = ({
           value={activeTab}
         >
           <div {...stylex.props(styles.body)}>
-            {failed === undefined ? null : <ErrorText>{failed}</ErrorText>}
+            {isPanelOpen || failed === undefined ? null : (
+              <ErrorText>{failed}</ErrorText>
+            )}
             {composer.failure === undefined ? null : (
               <ErrorText>{composer.failure}</ErrorText>
             )}

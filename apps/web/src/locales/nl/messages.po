@@ -828,7 +828,11 @@ msgstr "{days, plural, one {# dag} other {# dagen}}"
 
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
-msgstr "{decisions, plural, one {Dit werk is op {date} als opgelost gemarkeerd. Je ziet het pas weer op Home als die beslissing is teruggedraaid.} other {Dit werk is # keer als opgelost gemarkeerd, voor het laatst op {date}. Je ziet het pas weer op Home als al die beslissingen zijn teruggedraaid.}}"
+msgstr "{decisions, plural, one {Dit werk is op {date} als opgelost gemarkeerd. Je ziet het pas weer op Home als die beslissing ongedaan is gemaakt.} other {Dit werk is # keer als opgelost gemarkeerd, voor het laatst op {date}. Je ziet het pas weer op Home als al die beslissingen ongedaan zijn gemaakt.}}"
+
+#: src/brain/opportunities-page.tsx
+msgid "{decisions, plural, one {Undo “already solved” for everyone} other {Undo the latest “already solved” decision for everyone}}"
+msgstr "{decisions, plural, one {‘Al opgelost’ voor iedereen ongedaan maken} other {Laatste beslissing ‘al opgelost’ voor iedereen ongedaan maken}}"
 
 #: src/settings/chat-accounts.tsx
 msgid "{deleted, plural, =0 {No conversations to delete.} one {# conversation deleted.} other {# conversations deleted.}}"
@@ -27303,10 +27307,6 @@ msgstr "Vergeten ongedaan maken: {statement}"
 #: src/home/home-rewrite-strip.tsx
 msgid "Undo rewrite"
 msgstr "Herschrijven ongedaan maken"
-
-#: src/brain/opportunities-page.tsx
-msgid "Undo the latest decision for everyone"
-msgstr "Laatste beslissing voor iedereen terugdraaien"
 
 #: src/chat/call-foot.tsx
 msgid "Undo your changes: {name}"

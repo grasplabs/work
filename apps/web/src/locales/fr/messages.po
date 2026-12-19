@@ -828,7 +828,11 @@ msgstr "{days, plural, one {# jour} other {# jours}}"
 
 #: src/brain/opportunities-page.tsx
 msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
-msgstr "{decisions, plural, one {Cette tâche a été marquée comme résolue le {date}. Elle reste masquée sur la page d’accueil tant que cette décision n’est pas annulée.} other {Cette tâche a été marquée comme résolue # fois, la dernière le {date}. Elle reste masquée sur la page d’accueil tant que toutes ces décisions ne sont pas annulées.}}"
+msgstr "{decisions, plural, one {Cette tâche a été marquée comme résolue le {date}. Elle reste masquée sur l’accueil tant que cette décision n’est pas annulée.} other {Cette tâche a été marquée comme résolue # fois, la dernière le {date}. Elle reste masquée sur l’accueil tant que toutes ces décisions ne sont pas annulées.}}"
+
+#: src/brain/opportunities-page.tsx
+msgid "{decisions, plural, one {Undo “already solved” for everyone} other {Undo the latest “already solved” decision for everyone}}"
+msgstr "{decisions, plural, one {Annuler « déjà résolu » pour tout le monde} other {Annuler la dernière décision « déjà résolu » pour tout le monde}}"
 
 #: src/settings/chat-accounts.tsx
 msgid "{deleted, plural, =0 {No conversations to delete.} one {# conversation deleted.} other {# conversations deleted.}}"
@@ -27303,10 +27307,6 @@ msgstr "Annuler l’oubli : {statement}"
 #: src/home/home-rewrite-strip.tsx
 msgid "Undo rewrite"
 msgstr "Annuler la reformulation"
-
-#: src/brain/opportunities-page.tsx
-msgid "Undo the latest decision for everyone"
-msgstr "Annuler la dernière décision pour tout le monde"
 
 #: src/chat/call-foot.tsx
 msgid "Undo your changes: {name}"

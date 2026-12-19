@@ -13,6 +13,7 @@ import type {
   AssessableRuns,
   OpportunitiesApi,
   Opportunity,
+  OpportunityDecision,
   OpportunityDiscovery,
   WorkflowOutcome,
 } from "@grasp-os/shared/opportunities";
@@ -144,14 +145,16 @@ export class OpportunitiesRpc
     });
   }
 
-  async dismiss(dismissal: unknown): Promise<void> {
-    await withPerson(this.#check, async (person) => {
-      await dismissOpportunity(
-        this.#env,
-        person,
-        parsed(opportunityDismissalSchema, dismissal)
-      );
-    });
+  async dismiss(dismissal: unknown): Promise<OpportunityDecision> {
+    return await withPerson(
+      this.#check,
+      async (person) =>
+        await dismissOpportunity(
+          this.#env,
+          person,
+          parsed(opportunityDismissalSchema, dismissal)
+        )
+    );
   }
 
   async restore(dismissal: unknown): Promise<void> {
