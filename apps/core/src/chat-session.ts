@@ -1172,6 +1172,7 @@ export class ChatSession extends ConversationObject {
       }
       text = new TextDecoder().decode(bytes);
     }
+    this.conversation.stillHere();
     this.conversation.runs.noteAttachmentRead();
     return { ...card, text };
   }
@@ -1198,7 +1199,7 @@ export class ChatSession extends ConversationObject {
       this.conversation.ref(),
       fileId
     );
-    if (bytes === null) {
+    if (bytes === null || this.conversation.erased()) {
       return undefined;
     }
     this.conversation.runs.noteAttachmentRead();
@@ -1373,7 +1374,7 @@ export class ChatSession extends ConversationObject {
   /**
    * The chat's turn as its person's list shows it: whether one runs, from
    * under way (`#turn`) to its end in pi, but for while its run only waits
-   * on its person's decision (`AgentConversation.waitsOnPerson`); and,
+   * on its person's decision (`AgentConversation.runningForList`); and,
    * while none runs, whether the chat holds a change that waits on its
    * person (`conversation.write`), as the Inbox lists it. Its page's card
    * also needs the run that waits on it, so the mark can outlast the card
@@ -1386,9 +1387,7 @@ export class ChatSession extends ConversationObject {
     if (conversation.transcript.facts === undefined) {
       return undefined;
     }
-    const running =
-      (conversation.live?.started === true && !conversation.waitsOnPerson()) ||
-      conversation.shown.running;
+    const running = conversation.runningForList();
     return {
       running,
       waiting:

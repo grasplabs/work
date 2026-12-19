@@ -3909,12 +3909,18 @@ export class AgentConversation {
   }
 
   /**
-   * Whether the chat only waits on its person, as pi open now has it
-   * (`ChatHarness.waitsOnPerson`): its run parked on their decision. Not
-   * while pi isn't open, which no run is then.
+   * After a restart a resumed turn has no live caller. Pi can clear the
+   * held write before its next sync shows the turn running again, so the
+   * list counts the active turn as soon as it stops waiting. Keep showing
+   * it running until the sync has shown the last message.
    */
-  waitsOnPerson(): boolean {
-    return this.#current?.waitsOnPerson() === true;
+  runningForList(): boolean {
+    return (
+      this.shown.running ||
+      ((this.live?.started === true ||
+        this.#current?.activeTurn() !== undefined) &&
+        this.#current?.waitsOnPerson() !== true)
+    );
   }
 
   // The same display state that restores the spinner tells an idle chat
