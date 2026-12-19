@@ -100,28 +100,45 @@ describe("a delivery that fails after its run was deleted", () => {
     await workflow("napper").create({ id });
     await suspendedOn("napper", id, "nap");
     await outboxEmpty("napper", id);
-    const held = hold(id, "notify", checkpointsReached(id, "notify") + 1);
+    const reached = checkpointsReached(id, "notify");
+    const held = hold(id, "notify", reached + 1);
+    // The next delivery, held too: once the held one has timed out
+    // (`notifyTimeoutMs`), the new run's own may go out before it is let
+    // go, and it alone must take the failure meant for the deleted run's.
+    const next = hold(id, "notify", reached + 2);
     const instance = await workflow("napper").get(id);
     await instance.pause();
     await within("the delivery to be held", held.held);
+    const { run: deleted } = await journalOf("napper", id);
     await instance.delete();
     await workflow("napper").create({ id });
     // The held delivery, of the deleted run, fails once it is let go.
     notifyFailures.set(id, 1);
-    const releasedAt = Date.now();
     await warningsDuring(async () => {
       held.release();
-      await until("the new run's start to be taken", () =>
-        notifiedOf(id).filter(
-          (notification) => notification.status === "queued"
-        ).length === 2
-          ? true
-          : undefined
+      await until("the deleted run's delivery to fail", () =>
+        notifyFailures.get(id) === 0 ? true : undefined
       );
+      await within("the next delivery to be held", next.held);
     });
+    // As the new run stands once the failure is over, its start still out.
+    const { run } = await journalOf("napper", id);
+    next.release();
+    await until("the new run's start to be taken", () =>
+      notifiedOf(id).some(
+        (notification) =>
+          notification.runId === run.run_uid && notification.status === "queued"
+      )
+        ? true
+        : undefined
+    );
 
-    // At once: not after a backoff the deleted run's failure put on it.
-    expect(Date.now() - releasedAt).toBeLessThan(500);
+    // Not put off: due at once, not after a backoff the deleted run's
+    // failure put on it.
+    expect({
+      sameRun: run.run_uid === deleted.run_uid,
+      failures: run.notify_failures,
+    }).toStrictEqual({ sameRun: false, failures: 0 });
   });
 });
 

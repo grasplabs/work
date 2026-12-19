@@ -16,18 +16,20 @@ import {
 import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { ownSyncedReaderAs, recallAs } from "../src/brain-next.ts";
+import { ownSyncedReaderAs, recallAs } from "../src/brain.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
   isReadCall,
   labelledExtractionReply,
 } from "./brain-extraction-eval.ts";
-import { ownStoreOf, sharedStore } from "./brain-next-leaks-harness.ts";
+import { ownStoreOf, sharedStore } from "./brain-leaks-harness.ts";
 import { appliedOf } from "./brain-sync-libraries-world.ts";
 import type { PageOf } from "./brain-sync-outbox.ts";
 import { outbox, pageEvent, run } from "./brain-sync-outbox.ts";
 import {
   budget,
+  clockAt,
+  commitStatement,
   connectDrive,
   connectMicrosoft as personal,
   connectSharedGoogle,
@@ -35,10 +37,14 @@ import {
   idp,
   markerOf,
   ownSourcesOnly,
+  later,
+  pollMs,
   setUpTime,
+  syncOn,
 } from "./brain-sync-world.ts";
 import type { Person } from "./brain-sync-world.ts";
 import { ownAlarmRun, ownStoreSettled } from "./brain-worked.ts";
+import { interleaving } from "./d1-interleaving.ts";
 import {
   certificateAlert,
   correctedAlert,
@@ -301,6 +307,47 @@ const cutOver = async (migration = "calendars"): Promise<void> => {
   await env.DB.batch(moving.map((query) => env.DB.prepare(query)));
 };
 
+/** The Home due row core keeps for `userId`, if any (brain-sync.ts `marksHomeDue`). */
+const homeDueOf = async (userId: string) =>
+  await env.DB.prepare(
+    "SELECT due_at AS dueAt, marked_at AS markedAt FROM home_brief_due WHERE user_id = ?"
+  )
+    .bind(userId)
+    .first<{ dueAt: number; markedAt: number }>();
+
+/**
+ * Core's env in which the commit of a page of `connectionId` fails: before
+ * its batch reaches the database, or once the batch committed.
+ */
+const stoppedAtCommit = (
+  given: Env,
+  connectionId: string,
+  when: "before" | "after"
+): Env => {
+  const stop = async () => {
+    await Promise.reject(new Error(`Stopped ${when} the commit`));
+  };
+  return {
+    ...given,
+    DB: interleaving(
+      { pattern: commitStatement, bound: connectionId },
+      when === "before" ? stop : async () => {},
+      when === "after" ? stop : undefined
+    ).DB,
+  };
+};
+
+/** Core's env in which `meanwhile` runs just before a page of `connectionId` commits. */
+const beforeCommit = (
+  given: Env,
+  connectionId: string,
+  meanwhile: () => Promise<void>
+): Env => ({
+  ...given,
+  DB: interleaving({ pattern: commitStatement, bound: connectionId }, meanwhile)
+    .DB,
+});
+
 describe("a person's own calendar in the Brain", () => {
   beforeEach(ownSourcesOnly);
   afterEach(() => {
@@ -401,6 +448,154 @@ describe("a person's own calendar in the Brain", () => {
           .bind(at.owner.userId)
           .first("count(*)")
       ).resolves.toBe(1);
+    }
+  );
+
+  it(
+    "marks Home due in the commit of a page that changes an event: a run stopped before it marks nothing and its replay marks once, a run stopped after it is neither marked nor audited again",
+    setUpTime,
+    async () => {
+      const at = await ownEvent();
+      const { connectionId, eventId, owner, source } = at;
+      at.box.offer(
+        pageEvent(
+          { connectionId, sequence: 1, source },
+          { owner: owner.userId },
+          [at.record]
+        )
+      );
+      later(pollMs);
+      await syncOn(stoppedAtCommit(at.box.given, connectionId, "before"));
+      const stoppedBefore = await homeDueOf(owner.userId);
+      const auditedBefore = await appliedOf(connectionId);
+      await run(at.box);
+      const first = clockAt();
+      const replayed = await homeDueOf(owner.userId);
+      at.box.texts[eventId] = `Review moved ${at.marker}`;
+      at.box.offer(
+        pageEvent(
+          { connectionId, sequence: 2, source },
+          { owner: owner.userId },
+          [{ ...at.record, version: `${eventId}-2` }]
+        )
+      );
+      later(pollMs);
+      await syncOn(stoppedAtCommit(at.box.given, connectionId, "after"));
+      const second = clockAt();
+      const stoppedAfter = await homeDueOf(owner.userId);
+      // Connect offers the page again: core settles it as applied already.
+      await run(at.box);
+
+      expect({
+        stoppedBefore,
+        auditedBefore,
+        replayed,
+        stoppedAfter,
+        again: await homeDueOf(owner.userId),
+        applied: await appliedOf(connectionId),
+        offered: at.box.acks.done.length,
+      }).toStrictEqual({
+        stoppedBefore: null,
+        auditedBefore: [],
+        replayed: { dueAt: first, markedAt: first },
+        // Its place in the queue stays the first mark's.
+        stoppedAfter: { dueAt: first, markedAt: second },
+        again: { dueAt: first, markedAt: second },
+        applied: [
+          { feed, added: 1, changed: 0, removed: 0, skipped: 0 },
+          { feed, added: 0, changed: 1, removed: 0, skipped: 0 },
+        ],
+        offered: 2,
+      });
+    }
+  );
+
+  it(
+    "marks Home due with a change of an event's facts alone, kept when the page's commit fails, moving the mark on at the same clock time and not again on its replay",
+    setUpTime,
+    async () => {
+      const at = await ownEvent();
+      const { connectionId, eventId, owner, source } = at;
+      at.box.facts.set(eventId, eventFacts);
+      at.box.offer(
+        pageEvent(
+          { connectionId, sequence: 1, source },
+          { owner: owner.userId },
+          [at.record]
+        )
+      );
+      await run(at.box);
+      const now = clockAt();
+      const marked = await homeDueOf(owner.userId);
+      at.box.facts.set(eventId, {
+        ...eventFacts,
+        pending: false,
+        myResponse: "accepted",
+      });
+      // The same text at another of the provider's versions.
+      at.box.offer(
+        pageEvent(
+          { connectionId, sequence: 2, source },
+          { owner: owner.userId },
+          [{ ...at.record, version: "accepted" }]
+        )
+      );
+      // Both at the same clock time as the first mark.
+      await syncOn(stoppedAtCommit(at.box.given, connectionId, "before"));
+      const stopped = await homeDueOf(owner.userId);
+      await syncOn(at.box.given);
+
+      expect({
+        marked,
+        stopped,
+        replayed: await homeDueOf(owner.userId),
+        applied: await appliedOf(connectionId),
+      }).toStrictEqual({
+        marked: { dueAt: now, markedAt: now },
+        stopped: { dueAt: now, markedAt: now + 1 },
+        replayed: { dueAt: now, markedAt: now + 1 },
+        // Facts alone are no change the sync counts.
+        applied: [{ feed, added: 1, changed: 0, removed: 0, skipped: 0 }],
+      });
+    }
+  );
+
+  it(
+    "marks no Home due for a page whose run lost its source before the commit, nor for a person whose erasure began meanwhile",
+    setUpTime,
+    async () => {
+      const [lost, erased] = await Promise.all([ownEvent(), ownEvent()]);
+      for (const at of [lost, erased]) {
+        at.box.offer(
+          pageEvent(
+            { connectionId: at.connectionId, sequence: 1, source: at.source },
+            { owner: at.owner.userId },
+            [at.record]
+          )
+        );
+      }
+      later(pollMs);
+      await syncOn(
+        beforeCommit(lost.box.given, lost.connectionId, async () => {
+          await env.DB.prepare(
+            "UPDATE brain_sync_sources SET lease_id = ? WHERE connection_id = ?"
+          )
+            .bind(crypto.randomUUID(), lost.connectionId)
+            .run();
+        })
+      );
+      later(pollMs);
+      await syncOn(
+        beforeCommit(erased.box.given, erased.connectionId, async () => {
+          await erasureBegins(erased.owner.userId);
+        })
+      );
+
+      expect({
+        lost: await homeDueOf(lost.owner.userId),
+        lostAudited: await appliedOf(lost.connectionId),
+        erased: await homeDueOf(erased.owner.userId),
+      }).toStrictEqual({ lost: null, lostAudited: [], erased: null });
     }
   );
 
@@ -1389,6 +1584,71 @@ describe("a person's own Gmail mailbox in the Brain", () => {
         inInbox: true,
       });
       expect(at.box.contentReads()).toBe(3);
+    }
+  );
+
+  it(
+    "marks Home due when a message's facts go at the same text, once on its replay, and not for its attachment's same text",
+    setUpTime,
+    async () => {
+      const at = await ownMail();
+      const { id } = at.message;
+      const { userId } = at.owner;
+      at.box.facts.set(id, mailFacts(false));
+      at.box.offer(
+        mailPage(
+          at,
+          { sequence: 1, stream: "listing", complete: true },
+          at.records
+        )
+      );
+      await run(at.box);
+      // Home refreshed since.
+      await env.DB.prepare("DELETE FROM home_brief_due WHERE user_id = ?")
+        .bind(userId)
+        .run();
+      // The same text at another of the provider's versions, read without
+      // its facts (Outlook may leave out a message's receivedDateTime).
+      at.box.facts.delete(id);
+      at.box.offer(
+        mailPage(at, { sequence: 2 }, [
+          { ...mailRecord(id, at.address), version: `${id}:2` },
+        ])
+      );
+      later(pollMs);
+      await syncOn(stoppedAtCommit(at.box.given, at.connectionId, "before"));
+      const now = clockAt();
+      const stopped = await homeDueOf(userId);
+      // Its replay, then the attachment's same text at another version,
+      // both at the same clock time.
+      await syncOn(at.box.given);
+      const replayed = await homeDueOf(userId);
+      at.box.offer(
+        mailPage(at, { sequence: 3 }, [
+          {
+            ...mailRecord(at.attachment.id, at.address, id),
+            version: `${id}:3`,
+          },
+        ])
+      );
+      await syncOn(at.box.given);
+
+      expect({
+        stopped,
+        replayed,
+        attachment: await homeDueOf(userId),
+        facts: await factsFor(
+          at,
+          await firstKeyOf(at.connectionId, id, mailFeed)
+        ),
+        offered: at.box.acks.done.length,
+      }).toStrictEqual({
+        stopped: { dueAt: now, markedAt: now },
+        replayed: { dueAt: now, markedAt: now },
+        attachment: { dueAt: now, markedAt: now },
+        facts: { owner: [null], colleague: [], shared: [] },
+        offered: 3,
+      });
     }
   );
 

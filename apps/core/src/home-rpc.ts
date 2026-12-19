@@ -89,9 +89,9 @@ import { isRunFileText } from "./workflows/run-files.ts";
 // choices. Until they first save, every one of those is on
 // (`homeChoicesOf`); after it, only what they kept, so a connection added
 // later stays off until they switch it on. One they kept that is no
-// longer theirs to choose (a shared one, kept before Home was theirs
-// alone) stays stored and is left out wherever the choices are read: the
-// dialog neither shows it nor sends it back, so their next save drops it.
+// longer theirs to choose stays stored and is left out wherever the
+// choices are read: the dialog neither shows it nor sends it back, so
+// their next save drops it.
 
 /** `person`'s own Workspace object. */
 const ownOf = (env: Env, person: Identity) =>
@@ -244,9 +244,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
           ...choices,
           // A connection they may no longer choose is left out here, never
           // deleted from what they chose: one signed in to again, or no
-          // longer hidden, is theirs to read once more. A shared one kept
-          // before Home was theirs alone never is: the dialog doesn't
-          // show it or send it back, so their next save drops it.
+          // longer hidden, is theirs to read once more.
           enabledConnectionIds: choices.enabledConnectionIds.filter((id) =>
             usable.has(id)
           ),

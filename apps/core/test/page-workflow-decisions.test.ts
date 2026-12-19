@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import { v } from "@grasp-os/runtime/app";
 import { declaredWorkflows, generatedPaths } from "@grasp-os/runtime/host";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -14,7 +14,7 @@ import { versionManifest } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor, versionFiles } from "../src/apps.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
-import type { SourceRef } from "../src/brain-next.ts";
+import type { SourceRef } from "../src/brain.ts";
 import { buildPages } from "../src/builds.ts";
 import { admitCall } from "../src/call-admission.ts";
 import {

@@ -44,7 +44,7 @@ import { currentMembership } from "./auth/auth.ts";
 import { isStaffUser, memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
 import { activeMember, organizationId } from "./auth/membership-sql.ts";
-import { uploadSource } from "./brain-next-origins.ts";
+import { uploadSource } from "./brain-origins.ts";
 import {
   addSource,
   eraseSource,
@@ -52,8 +52,8 @@ import {
   readSourceVersionAs,
   removeSource,
   sourceTextProblem,
-} from "./brain-next.ts";
-import type { SourceReaders, SourceVersionRef } from "./brain-next.ts";
+} from "./brain.ts";
+import type { SourceReaders, SourceVersionRef } from "./brain.ts";
 import {
   brainUploads,
   members,
@@ -97,7 +97,7 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 // - Removing: its uploader's, for one they shared, while they may still
 //   read it. Its row is marked removed first, its file's name cleared and
 //   the removal owed; then the Brain takes the source out of use for
-//   everyone for good and keeps its history (brain-next.ts
+//   everyone for good and keeps its history (brain.ts
 //   `removeSource`); then the removal is no longer owed and its one event
 //   is stored. One left owed (a failure, a lost answer, a Worker that
 //   stopped) is completed by the clock, never by the person. Nobody reads

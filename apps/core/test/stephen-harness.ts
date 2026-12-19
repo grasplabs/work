@@ -26,7 +26,7 @@
  * gives the hard rules, quality and speed, and the run's identity pins
  * what the numbers depend on.
  */
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { CompanyToolClass, PendingAction } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";

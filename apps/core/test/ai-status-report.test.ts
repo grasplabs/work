@@ -100,7 +100,7 @@ const said = async (month: string): Promise<number> => {
     purpose: "onboarding.speech",
     trigger: newPerson(),
     work: { onboarding: true },
-  }).speak({ text, voice: platformAi.speech.voices.stephen, language: "en" });
+  }).speak({ text, voice: platformAi.speech.voice, language: "en" });
   return lineMicros(text.length);
 };
 

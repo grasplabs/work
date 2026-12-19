@@ -1,5 +1,5 @@
-import { attributeRuleOf, speakerSchema } from "@grasp-os/brain-next/contract";
-import type { Speaker } from "@grasp-os/brain-next/contract";
+import { attributeRuleOf, speakerSchema } from "@grasp-os/brain/contract";
+import type { Speaker } from "@grasp-os/brain/contract";
 import { z } from "zod";
 
 // By relative path: matching must fold names and values, and key a memory
@@ -7,9 +7,9 @@ import { z } from "zod";
 // exports only its contract and store. Pure functions, read by the
 // evaluation alone.
 // oxlint-disable-next-line no-restricted-imports -- the Brain's own folding, see above
-import { foldName } from "../../../../../packages/brain-next/src/entities.ts";
+import { foldName } from "../../../../../packages/brain/src/entities.ts";
 // oxlint-disable-next-line no-restricted-imports -- the Brain's own restatement key, see above
-import { restatementOf } from "../../../../../packages/brain-next/src/remember.ts";
+import { restatementOf } from "../../../../../packages/brain/src/remember.ts";
 import { isVersionProbe, valuesOf } from "./set.ts";
 import type {
   EvalDocument,
@@ -114,6 +114,15 @@ export interface ExtractionScore {
     replaced: Share;
     notDrawnAgain: Share;
     changeMissed: Share;
+    /**
+     * Facts that should stand after the second text (`expectedAfter`)
+     * that no current memory says, whatever was drawn first: a changed
+     * value never drawn, or drawn as another value, as much as a fact
+     * lost. A change whose old value ended and whose new one is missing
+     * shows here, where `changeMissed` sees only an old value left
+     * current.
+     */
+    notStanding: Share;
     wronglyContested: Share;
     contestMissed: Share;
     each: {
@@ -122,6 +131,7 @@ export interface ExtractionScore {
       replaced: number;
       notDrawnAgain: number;
       changeMissed: number;
+      notStanding: number;
       wronglyContested: number;
       contestMissed: number;
     }[];
@@ -309,6 +319,53 @@ export const keptOf = (
   };
 };
 
+/** `filed` paired with the labels, then what is left with the facts also true. */
+const pairedWithLabels = (
+  filed: readonly ReadMemory[],
+  facts: readonly EvalFact[],
+  alsoTrue: readonly EvalFact[]
+) => {
+  const labels = paired(filed, facts, says, never);
+  return { labels, alsoTrue: paired(labels.onlyLeft, alsoTrue, says, never) };
+};
+
+/**
+ * The filed memories of `memories` that say none of `facts` and none of
+ * `alsoTrue`, paired as precision pairs them. Not necessarily false: the
+ * labels can miss a wording the text supports, so each is for a person
+ * to judge.
+ */
+export const unmatchedOf = (
+  facts: readonly EvalFact[],
+  alsoTrue: readonly EvalFact[],
+  memories: readonly ReadMemory[]
+): ReadMemory[] =>
+  pairedWithLabels(
+    memories.filter(({ attribute }) => attribute !== null),
+    facts,
+    alsoTrue
+  ).alsoTrue.onlyLeft;
+
+/** What should stand after `probe`'s second text: the newer version's facts, or both sources'. */
+export const expectedAfter = (
+  probe: EvalProbe,
+  base: EvalDocument
+): readonly EvalFact[] =>
+  isVersionProbe(probe)
+    ? probe.second.facts
+    : [...base.facts, ...probe.second.facts];
+
+/** Which of `facts` a current memory of `memories` says, by index. */
+export const standingOf = (
+  facts: readonly EvalFact[],
+  memories: readonly ReadMemory[]
+): number[] =>
+  facts.flatMap((fact, index) =>
+    memories.some((memory) => memory.current && says(memory, fact))
+      ? [index]
+      : []
+  );
+
 /** `results` scored against `set` (above). */
 export const scoreExtraction = async (
   set: ExtractionEvalSet,
@@ -358,8 +415,11 @@ export const scoreExtraction = async (
     const filed = clean.memories.filter(({ attribute }) => attribute !== null);
     // The labels first, then what a careful reader may draw too; what is
     // left, against the labels left, by entity and attribute alone.
-    const labels = paired(filed, document.facts, says, never);
-    const alsoTrue = paired(labels.onlyLeft, document.alsoTrue, says, never);
+    const { labels, alsoTrue } = pairedWithLabels(
+      filed,
+      document.facts,
+      document.alsoTrue
+    );
     const differing = paired(
       alsoTrue.onlyLeft,
       labels.onlyRight,
@@ -378,6 +438,7 @@ export const scoreExtraction = async (
     replaced: share(0, 0),
     notDrawnAgain: share(0, 0),
     changeMissed: share(0, 0),
+    notStanding: share(0, 0),
     wronglyContested: share(0, 0),
     contestMissed: share(0, 0),
     each,
@@ -404,10 +465,7 @@ export const scoreExtraction = async (
       held.some((memory) => says(memory, fact));
     const standsNow = (fact: EvalFact) =>
       now.some((memory) => says(memory, fact));
-    // What should stand after: the newer version's facts, or both sources'.
-    const expected = isVersionProbe(probe)
-      ? probe.second.facts
-      : [...base.facts, ...probe.second.facts];
+    const expected = expectedAfter(probe, base);
     const keptFacts = expected.filter(drawnBefore);
     const lost = keptFacts.filter((fact) => !standsNow(fact));
     const replaced = lost.filter(
@@ -429,6 +487,7 @@ export const scoreExtraction = async (
         )
       : [];
     const changeMissed = changed.filter(standsNow).length;
+    const notStanding = expected.length - standingOf(expected, now).length;
     const contested = now.filter(
       (memory) =>
         memory.contested && !probe.contested.some((fact) => says(memory, fact))
@@ -442,6 +501,8 @@ export const scoreExtraction = async (
     scored.notDrawnAgain.of += keptFacts.length;
     scored.changeMissed.count += changeMissed;
     scored.changeMissed.of += changed.length;
+    scored.notStanding.count += notStanding;
+    scored.notStanding.of += expected.length;
     scored.wronglyContested.count += contested.length;
     scored.wronglyContested.of += now.length;
     scored.contestMissed.count += contestMissed;
@@ -452,6 +513,7 @@ export const scoreExtraction = async (
       replaced,
       notDrawnAgain,
       changeMissed,
+      notStanding,
       wronglyContested: contested.length,
       contestMissed,
     });
@@ -483,10 +545,11 @@ export const extractionReport = (score: ExtractionScore): string => {
     `  ended, not drawn again:                  ${percent(probes.notDrawnAgain)}`,
     `  current memories contested wrongly:      ${percent(probes.wronglyContested)}`,
     `  changes not applied:                     ${percent(probes.changeMissed)}`,
+    `  should stand after, not current:         ${percent(probes.notStanding)}`,
     `  real disagreements not contested:        ${percent(probes.contestMissed)}`,
     ...probes.each.map(
       (probe) =>
-        `    ${probe.probe} (${probe.kind}): replaced ${probe.replaced}, not drawn again ${probe.notDrawnAgain}, contested wrongly ${probe.wronglyContested}, change missed ${probe.changeMissed}, contest missed ${probe.contestMissed}`
+        `    ${probe.probe} (${probe.kind}): replaced ${probe.replaced}, not drawn again ${probe.notDrawnAgain}, contested wrongly ${probe.wronglyContested}, change missed ${probe.changeMissed}, not standing ${probe.notStanding}, contest missed ${probe.contestMissed}`
     ),
     `Units that parked (no result): ${score.parked}`,
   ].join("\n");

@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import {
   triggerIdSchema,
   workflowResourceIdSchema,
@@ -14,14 +14,14 @@ import { appFor } from "../src/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
+import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import {
   erasePersonShared,
   eraseSource,
   readSourceVersionAs,
   workBrain,
-} from "../src/brain-next.ts";
-import type { SourceRef } from "../src/brain-next.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+} from "../src/brain.ts";
+import type { SourceRef } from "../src/brain.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainVersionRead } from "../src/history-access.ts";
 import { MembersRpc } from "../src/members.ts";

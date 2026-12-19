@@ -1,4 +1,4 @@
-import { brainOf, recallBudgetMax } from "@grasp-os/brain-next/contract";
+import { brainOf, recallBudgetMax } from "@grasp-os/brain/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { readSourceVersionAs, recallAs } from "../src/brain-next.ts";
+import { readSourceVersionAs, recallAs } from "../src/brain.ts";
+import { noChoice } from "../src/capture-generations.ts";
 import { sharedReadHashOf } from "../src/connection-capture-key.ts";
 import { captureRead } from "../src/connection-capture.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -16,7 +17,7 @@ import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { chooseAudience } from "./brain-audiences.ts";
-import { newTeam } from "./brain-next-leaks-harness.ts";
+import { newTeam } from "./brain-leaks-harness.ts";
 import { afterFirstRead } from "./d1-after-first-read.ts";
 import { gmailConnection, gmailMessage } from "./gmail-mailbox.ts";
 import { mockIdp } from "./idp.ts";
@@ -178,6 +179,7 @@ const capturedWith = async (
         provenance: [marker],
         keep: true,
       },
+      seen: noChoice,
       readAt,
     }
   );
@@ -300,6 +302,7 @@ describe("what agents read through a shared connection", setUpTime, () => {
       { userId: "sales@acme.test", id: message },
       {
         result: { output, provenance: [message], keep: true },
+        seen: noChoice,
         readAt: new Date(),
       }
     );

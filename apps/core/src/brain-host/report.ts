@@ -1,9 +1,9 @@
-import { storeBytesMax } from "@grasp-os/brain-next/contract";
+import { storeBytesMax } from "@grasp-os/brain/contract";
 import type {
   StepFailure,
   WayCounts,
   WorkOverview,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import {
   brainReportSchema,
   brainSearchWays,
@@ -103,9 +103,7 @@ const recallOf = (recall: WorkOverview["recall"]): BrainReport["recall"] =>
  */
 export const brainStaffReport = async (
   env: BrainEnv & Pick<Env, "DB" | "SPEND_MONTH">
-): Promise<
-  BrainReport & Required<Pick<BrainReport, "ownStores" | "modelSpend">>
-> => {
+): Promise<Omit<BrainReport, "sync">> => {
   const [overview, own, modelSpend] = await Promise.all([
     brain(env).workOverview(),
     ownStoresTotals(env),

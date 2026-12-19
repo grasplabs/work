@@ -453,9 +453,6 @@ const adminStepWords: Readonly<Record<string, string>> = {
   documents: "Documents",
   leads: "Team leads",
   team: "Notifying the team",
-  listening: "Waiting while Stephen interviews the team",
-  review: "Reviewing open items",
-  open: "Final step before Grasp opens",
   done: "Completed all steps",
 };
 
@@ -742,8 +739,8 @@ export const OrgSteps = ({
   paused: boolean;
   /** The gate as core keeps it: open now or not, and Grasp's go. */
   gate: GateState;
-  /** How much onboarding the company goes through; none from a Grasp that says no flow. */
-  flow: OnboardingFlow | undefined;
+  /** How much onboarding the company goes through. */
+  flow: OnboardingFlow;
 }) => {
   const shown = stagesIn(flow);
   const stage = stageShown(shown, asked, view.stages);

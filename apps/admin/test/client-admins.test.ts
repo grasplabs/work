@@ -438,44 +438,29 @@ describe("every client's summary", () => {
     });
   });
 
-  it("reads the summary of a core a release behind, which says nothing of staff access, as it answers", async () => {
-    const release = await importedRelease(
-      "feat(core): a summary before staff access"
-    );
-    const behind = await liveClient(release);
-    // As a core of the release before answers: no `staffAccess` at all.
-    const { staffAccess: _notSent, ...before } = emptyAdminSummary([
-      { kind: "lead", count: 1 },
-    ]);
-    behind.core.summary = before;
-
-    const read = await callServerFn(fetchClientSummaries, undefined, {
-      email: "ada@grasp.test",
-    });
-    const entry = read.find(({ client }) => client.id === behind.clientId);
-
-    expect({
-      entry,
-      staffAccess:
-        entry?.state === "answered" ? entry.summary.staffAccess : "unread",
-    }).toMatchObject({
-      entry: {
-        state: "answered",
-        summary: { needs: [{ kind: "lead", count: 1 }] },
-      },
-      staffAccess: undefined,
-    });
-  });
-
-  it("reads a core from before the summary in full, as before, as the staff member asking, and that one alone", async () => {
+  it("says a core without the summary, or with one of an older shape, needs a current release, reading neither's snapshot, and counts a newer core's need of a kind it doesn't name", async () => {
     const release = await importedRelease("feat(core): an older core");
     const older = await liveClient(release);
     older.core.summary = "absent";
     older.core.admin = { ...emptyAdminSnapshot("Older"), paused: true };
-    // Its snapshot can't be read either: a core that didn't answer.
-    const down = await liveClient(release);
-    down.core.summary = "absent";
-    down.core.admin = "garbled";
+    // A summary of the shape before staff access: no `staffAccess` at all.
+    const behind = await liveClient(release);
+    const { staffAccess: _notSent, ...before } = emptyAdminSummary([
+      { kind: "lead", count: 1 },
+    ]);
+    behind.core.summary = before;
+    // A newer core: a need of a kind this admin doesn't name, and a field
+    // it doesn't know.
+    const newer = await liveClient(release);
+    newer.core.summary = {
+      ...emptyAdminSummary(),
+      needs: [
+        { kind: "lead", count: 1 },
+        { kind: "dreams", count: 2 },
+        { kind: "nightmares", count: 1 },
+      ],
+      mood: "sunny",
+    };
     const acme = await liveClient(release);
 
     const read = await callServerFn(fetchClientSummaries, undefined, {
@@ -484,19 +469,35 @@ describe("every client's summary", () => {
     const entry = (clientId: string) =>
       read.find(({ client }) => client.id === clientId);
 
+    const read2 = entry(newer.clientId);
+
     expect({
-      older: entry(older.clientId),
-      down: entry(down.clientId)?.state,
+      older: entry(older.clientId)?.state,
+      behind: entry(behind.clientId)?.state,
+      newer:
+        read2?.state === "answered"
+          ? {
+              needs: read2.summary.needs,
+              unnamed: read2.summary.unnamedNeeds,
+              mood: "mood" in read2.summary,
+            }
+          : read2?.state,
       acme: entry(acme.clientId)?.state,
-      readers: [older.core.adminReaders, acme.core.adminReaders],
-    }).toMatchObject({
-      older: {
-        state: "older",
-        admin: { state: "answered", snapshot: { paused: true } },
+      readers: [
+        older.core.adminReaders,
+        behind.core.adminReaders,
+        acme.core.adminReaders,
+      ],
+    }).toStrictEqual({
+      older: "older",
+      behind: "older",
+      newer: {
+        needs: [{ kind: "lead", count: 1 }],
+        unnamed: 3,
+        mood: false,
       },
-      down: "unreachable",
       acme: "answered",
-      readers: [["ada@grasp.test"], []],
+      readers: [[], [], []],
     });
   });
 
@@ -574,12 +575,7 @@ describe("every client's summary", () => {
       await released.promise;
     };
     // Read here, in the test's own request, as the frame's read would be.
-    const slow = clientSummaries(
-      env,
-      staff,
-      await clientGrid(env),
-      await callers()
-    );
+    const slow = clientSummaries(env, await clientGrid(env), await callers());
     await arrived.promise;
     acme.core.summaryHeld = undefined;
 

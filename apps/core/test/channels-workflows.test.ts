@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { memberOf } from "../src/auth/identity.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { addSource } from "../src/brain-next.ts";
+import { addSource } from "../src/brain.ts";
 import { say } from "../src/channels/words.ts";
 import { pressOffer } from "../src/channels/workflow-offers.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";

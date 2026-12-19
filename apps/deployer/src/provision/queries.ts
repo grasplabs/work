@@ -10,7 +10,11 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { clients } from "../db/schema.ts";
 import { needsAttentionOf } from "../hosting/attention.ts";
-import { operationStateOf, provisionOf } from "../hosting/operation.ts";
+import {
+  operationStateOf,
+  provisionOf,
+  targetRefusalOf,
+} from "../hosting/operation.ts";
 import { clientHostingOf } from "../hosting/organization.ts";
 import { stageDestinationOf } from "../hosting/placement.ts";
 import { targetReleaseOf } from "../rollout/targets.ts";
@@ -18,11 +22,12 @@ import { currentRun, isReplaceable } from "../runners.ts";
 
 /**
  * Why client `clientId`'s provisioning hasn't started: it runs on its own
- * premises, the deployer's STAGE names no stage to place it in, or its
- * channel has no release yet; null when nothing keeps it.
+ * premises, the deployer's STAGE names no stage to place it in, its
+ * channel has no release yet, or the release it should run can't start
+ * it (`targetRefusalOf`); null when nothing keeps it.
  */
 export const notStartedOf = async (
-  env: Pick<Env, "STAGE">,
+  env: Pick<Env, "STAGE" | "RELEASES">,
   db: AdminDatabase,
   clientId: string
 ): Promise<NotStarted | null> => {
@@ -34,7 +39,10 @@ export const notStartedOf = async (
     return "no_destination";
   }
   const target = await targetReleaseOf(db, clientId);
-  return (target?.releaseId ?? null) === null ? "no_release" : null;
+  const releaseId = target?.releaseId ?? null;
+  return releaseId === null
+    ? "no_release"
+    : await targetRefusalOf(db, env.RELEASES, releaseId);
 };
 
 /** Client `clientId`'s provisioning, or null when the admin has no record of it. */

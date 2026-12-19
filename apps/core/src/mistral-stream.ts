@@ -35,7 +35,7 @@ const textOf = (value: unknown): string => {
 };
 
 /** A delta whose `content` is a list, in OpenAI's words; any other as it is. */
-const openAiDelta = (
+export const openAiDelta = (
   delta: Record<string, unknown>
 ): Record<string, unknown> => {
   const { content } = delta;

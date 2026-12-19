@@ -1,4 +1,4 @@
-import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
+import { brainOf, personalBrainOf } from "@grasp-os/brain/contract";
 import { waitingOf } from "@grasp-os/shared/chat";
 import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -19,8 +19,8 @@ import {
   forgetAs,
   rememberAs,
   workBrain,
-} from "../src/brain-next.ts";
-import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
+} from "../src/brain.ts";
+import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import { channelThreadsOf } from "../src/channel-threads.ts";
 import { ChatTranscript } from "../src/chat-transcript.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
@@ -58,12 +58,8 @@ import {
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { finishedByTheClock } from "./brain-next-own-store.ts";
-import {
-  copyOfStore,
-  killStore,
-  restoreStore,
-} from "./brain-next-store-copy.ts";
+import { finishedByTheClock } from "./brain-own-store.ts";
+import { copyOfStore, killStore, restoreStore } from "./brain-store-copy.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import {
   followedChat,

@@ -161,20 +161,18 @@ describe("the same pain in more than one team", () => {
     );
   });
 
-  it("says who said what found as a role and a team, never a name, and underlines the words both teams used", () => {
+  it("says who said what found as a team, with a role only five or more in it hold, never a name, and underlines the words both teams used", () => {
     expect({
-      by: together?.words.map(
-        ({ by }) =>
-          by.endsWith(" · Customer service") ||
-          by.endsWith(" · Mortgage advice")
-      ),
+      // Each a team's one stakeholder: the team alone, as core's
+      // `brain.thinking` names them (`speakerOf`).
+      by: together?.words.map(({ by }) => by),
       shared: together?.shared,
       marked: markShared(
         "Forwarded questions from customer service pile up in our mailbox",
         together?.shared ?? []
       ),
     }).toStrictEqual({
-      by: [true, true],
+      by: ["Customer service", "Mortgage advice"],
       shared: ["question", "forward"],
       marked: [
         { text: "Forwarded", shared: true },

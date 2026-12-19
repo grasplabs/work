@@ -503,6 +503,10 @@ export const needLine = (need: Need, view: OrgView): string => {
 /** What a company whose Grasp is from before the summary needs: an update, to see its counts. */
 export const olderLine = "Update release to see counts";
 
+/** What a need of a kind this admin doesn't name, from a newer core, reads as. */
+export const unnamedNeedsLine =
+  "Needs this admin can't name yet: deploy the current admin to see them";
+
 /**
  * Each kind of need as a label that names nothing (no team, lead, piece of
  * work or app) and reads right beside how many there are of it, as the

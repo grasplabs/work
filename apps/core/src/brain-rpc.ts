@@ -19,7 +19,9 @@ import type {
   Workflow,
   Workspace,
 } from "@grasp-os/shared/brain";
+import { speakerOf } from "@grasp-os/shared/brain";
 import {
+  brainGapErrors,
   companyOpinionIdPrefix,
   companyOpinionsSourceId,
   onboardingIdPrefix,
@@ -30,7 +32,7 @@ import type {
 } from "@grasp-os/shared/brain-records";
 import type { CatalogSource } from "@grasp-os/shared/connect";
 import type { KickoffView } from "@grasp-os/shared/kickoff";
-import { minTeamShown, teamNameKey } from "@grasp-os/shared/onboarding";
+import { teamNameKey } from "@grasp-os/shared/onboarding";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
 import { isAdmin } from "@grasp-os/shared/roles";
@@ -41,9 +43,15 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { organizationId } from "./auth/auth.ts";
+import {
+  countedConversations,
+  namedSources,
+  pooledConversations,
+} from "./brain-conversations.ts";
 import { forget, forgetPreview } from "./brain-forget.ts";
 import {
   answerGap,
+  gapAnswerOf,
   askAboutGap,
   closeGap,
   gapsWith,
@@ -52,11 +60,11 @@ import {
 } from "./brain-gaps.ts";
 import {
   addBrainRecords,
-  datedInOrder,
+  historiesByTeam,
   readBrainRecords,
   stepsOf,
 } from "./brain-records.ts";
-import type { HeldRecords, OnboardingHeld } from "./brain-records.ts";
+import type { ForTeam, HeldRecords, OnboardingHeld } from "./brain-records.ts";
 import { takesBrainSync } from "./brain-sync.ts";
 import { saveTeamGroups, teamGroupsOf } from "./brain-team-groups.ts";
 import { askMorePeople, workKnowledge } from "./brain-work.ts";
@@ -143,9 +151,11 @@ import { listWorkflowResources } from "./workflow-resources.ts";
 //
 // The brain's records are company facts with no person in them (no
 // author, no transcript), added by admins (`brain.addRecords`), so every
-// member reads them. What an App keeps (its statements, sources or
-// workflows) stays in its own store, which only its builders reach
-// (#716): it reaches the brain only as records added here.
+// member reads them, but for the conversations among them: a member reads
+// those pooled, never one by one (brain-conversations.ts). What an App
+// keeps (its statements, sources or workflows) stays in its own store,
+// which only its builders reach (#716): it reaches the brain only as
+// records added here.
 
 /** Who works where, as the admin gave it: the source of the teams' sizes. */
 const rosterSourceId = "src-roster";
@@ -773,93 +783,99 @@ const connectionsOf = async (
 };
 
 /**
- * The roster's teams and the records' own (`own`), with each team the
- * kickoff named (`kickoff`) joined to the first of them of its name (any
- * case), found first in the kickoff, with the size the sponsor gave
- * beside the others. A kickoff team no other team is named as stays a
- * team of its own, after the roster's.
+ * Each team the kickoff named that joins a team of its name (any case),
+ * to that team's id: the first of the roster's, then the records' teams
+ * (`teamsByName`). The one join every part of a read takes, from the one
+ * kickoff, roster and records it read: what names the kickoff's team
+ * names the team it joined (`withSuccessors`), and the team takes its
+ * values (`teamsOf`). Never stored: a kickoff, roster or team record that
+ * changes it changes the next read, never a record.
  */
-const withKickoffTeams = (
-  roster: Team[],
-  kickoff: Team[],
-  own: Team[]
-): Team[] => {
-  const byName = new Map<string, Team>();
-  for (const team of [...roster, ...own]) {
-    const key = nameKey(team.name);
-    if (!byName.has(key)) {
-      byName.set(key, team);
-    }
-  }
-  const alone = kickoff.filter((team) => {
-    const into = byName.get(nameKey(team.name));
-    if (into === undefined) {
-      return true;
-    }
-    // Found first in the kickoff: its values go before the others of
-    // their day, so a newer source's count counts.
-    into.sourceId = kickoffSourceId;
-    into.counts = [...team.counts, ...into.counts];
-    into.stakeholders = [...team.stakeholders, ...into.stakeholders];
-    return false;
-  });
-  const teams = [...roster, ...alone, ...own];
-  for (const team of teams) {
-    datedInOrder(team);
-  }
-  return teams;
-};
-
-/**
- * The onboarding's teams (the roster's, and the kickoff's), with what the
- * records added for each, then the records' own. A value for a team the
- * person can't see is left out.
- */
-const teamsOf = (
-  roster: Team[],
-  kickoff: Team[],
-  records: HeldRecords
-): Team[] => {
-  // A team record never takes an onboarding team's id (`team-<id>`, an
-  // `onb-` one): `brain.addRecords` refuses both.
-  const byId = new Map(
-    [...roster, ...kickoff, ...records.teams].map((team) => [team.id, team])
-  );
-  for (const { teamId, value } of records.teamCounts) {
-    byId.get(teamId)?.counts.push(value);
-  }
-  for (const { teamId, value } of records.stakeholders) {
-    byId.get(teamId)?.stakeholders.push(value);
-  }
-  return withKickoffTeams(roster, kickoff, records.teams);
-};
-
-/**
- * `records` with whatever names a kickoff team joined to a team of its
- * name (`withKickoffTeams`) naming that team: what admins added for it (a
- * statement's team, a tool's, a source's, a gap's or a workflow's) is
- * never left behind on a team nobody reads. A joined kickoff team's counts
- * and stakeholders stay its own: the join takes them, ordered as the
- * kickoff found them.
- */
-const withSuccessors = (
-  roster: Team[],
-  kickoff: Team[],
-  records: HeldRecords
-): HeldRecords => {
-  // A kickoff team joins the first other team of its name, as
-  // `withKickoffTeams` joins them.
-  const others = teamsByName([...roster, ...records.teams]);
-  const joined = new Map(
+const kickoffJoins = (
+  roster: readonly Team[],
+  kickoff: readonly Team[],
+  own: readonly Team[]
+): ReadonlyMap<string, string> => {
+  const others = teamsByName([...roster, ...own]);
+  return new Map(
     kickoff.flatMap(({ id, name }) => {
       const to = others.get(nameKey(name));
       return to === undefined || to === id ? [] : [[id, to] as const];
     })
   );
-  if (joined.size === 0) {
+};
+
+/**
+ * The onboarding's teams (the roster's, and the kickoff's) and the
+ * records' own, each with its values as they came in (`historiesByTeam`): the
+ * records' when each was added, whichever id of a joined team it names
+ * (`withSuccessors` read them as its successor), the roster's when it was
+ * saved (`cameIn.roster`, or confirmed, as a member reads it) and the
+ * kickoff's when its transcript came in (`cameIn.kickoff`). So a count
+ * the roster replaced later that day never counts, nor one the roster
+ * gave before an admin's newer one. A kickoff team that joins another
+ * (`joins`) is that team; one no other team is named as stays a team of
+ * its own, after the roster's. A value for a team the person can't see is
+ * left out.
+ */
+const teamsOf = (
+  roster: readonly Team[],
+  kickoff: readonly Team[],
+  joins: ReadonlyMap<string, string>,
+  records: HeldRecords,
+  cameIn: { roster: string; kickoff: string }
+): Team[] => {
+  const onboarding = [
+    ...roster.map((team) => ({ team, at: cameIn.roster })),
+    ...kickoff.map((team) => ({ team, at: cameIn.kickoff })),
+  ];
+  const ofOnboarding = <T>(
+    valuesOf: (team: Team) => readonly T[]
+  ): ForTeam<T>[] =>
+    onboarding.flatMap(({ team, at }) =>
+      valuesOf(team).map((value) => ({
+        teamId: joins.get(team.id) ?? team.id,
+        at,
+        value,
+      }))
+    );
+  const counts = historiesByTeam(
+    records.teamCounts,
+    ofOnboarding((team) => team.counts)
+  );
+  const stakeholders = historiesByTeam(
+    records.stakeholders,
+    ofOnboarding((team) => team.stakeholders)
+  );
+  const joined = new Set(joins.values());
+  // A team record never takes an onboarding team's id (`team-<id>`, an
+  // `onb-` one): `brain.addRecords` refuses both.
+  return [
+    ...roster,
+    ...kickoff.filter(({ id }) => !joins.has(id)),
+    ...records.teams,
+  ].map((team) => ({
+    ...team,
+    ...(joined.has(team.id) ? { sourceId: kickoffSourceId } : {}),
+    counts: counts.get(team.id) ?? [],
+    stakeholders: stakeholders.get(team.id) ?? [],
+  }));
+};
+
+/**
+ * `records` with whatever names a kickoff team joined to a team of its
+ * name (`joins`) naming that team: what admins added for it (a
+ * statement's team, a tool's, a source's, a gap's or a workflow's, and a
+ * count or stakeholder) is never left behind on a team nobody reads.
+ */
+const withSuccessors = (
+  joins: ReadonlyMap<string, string>,
+  records: HeldRecords
+): HeldRecords => {
+  if (joins.size === 0) {
     return records;
   }
-  const read = (id: string): string => joined.get(id) ?? id;
+  const read = (id: string): string => joins.get(id) ?? id;
   const all = (named: string[]): string[] => [...new Set(named.map(read))];
   return {
     ...records,
@@ -876,6 +892,14 @@ const withSuccessors = (
       ...statement,
       teamIds: all(statement.teamIds),
     })),
+    teamCounts: records.teamCounts.map((count) => ({
+      ...count,
+      teamId: read(count.teamId),
+    })),
+    stakeholders: records.stakeholders.map((stakeholder) => ({
+      ...stakeholder,
+      teamId: read(stakeholder.teamId),
+    })),
     gaps: records.gaps.map((gap) => ({ ...gap, about: all(gap.about) })),
     workflows: records.workflows.map((workflow) => ({
       ...workflow,
@@ -884,29 +908,6 @@ const withSuccessors = (
         : { teamId: read(workflow.teamId) }),
     })),
   };
-};
-
-/** The sources `team` names: where it was found, and each of its values. */
-const teamSources = ({ sourceId, counts, stakeholders }: Team): string[] => [
-  sourceId,
-  ...counts.map((count) => count.sourceId),
-  ...stakeholders.map((stakeholder) => stakeholder.sourceId),
-];
-
-/**
- * The brain's gaps, with what became of each, as every member reads
- * them: what `brain.read` serves, and what a chat's agent reads too.
- */
-export const brainGaps = async (
-  env: Env,
-  // The one access point the brain page and an agent share: per-team gaps
-  // would be filtered here for both. Today every member reads every gap.
-  _person: Pick<Identity, "userId" | "role" | "teams">,
-  // The records `brain.read` loaded already, so it reads them once.
-  loaded?: HeldRecords
-): Promise<Gap[]> => {
-  const { gaps } = loaded ?? (await readBrainRecords(env));
-  return await gapsWith(env, gaps);
 };
 
 /**
@@ -962,44 +963,49 @@ const goalsFor = async (
 
 /**
  * `source` as the company may read who gave it: their role only where
- * five or more in its team hold that role now, else no one, so it never
- * points at one person. Every reader gets the same, so the floor holds
- * here, not only where the web labels it (witness.ts).
+ * five or more in its own team hold that role now, else no one, so it
+ * never points at one person (`speakerOf`). Every reader gets the same, so
+ * the floor holds here, not only where the web labels it (witness.ts).
  */
 const witnessed = (teams: readonly Team[], source: Source): Source => {
   const { who, ...rest } = source;
   if (who === undefined) {
     return source;
   }
-  const team = teams.find(({ id }) => id === source.teamIds?.[0]);
-  const counts = team?.counts
-    .toSorted((a, b) => a.date.localeCompare(b.date))
-    .at(-1);
-  const holders = counts?.roles?.find(({ name }) => name === who)?.people ?? 0;
-  return holders >= minTeamShown ? source : rest;
+  return speakerOf(teams, source)?.role === who ? source : rest;
 };
 
 /**
  * `records` without the kickoff's teams it no longer names: one a
  * replaced kickoff named, named by an admin's source, tool or statement. Such a
  * team is no one's to read, so it is left out, never shown by its bare
- * id, as its counts and stakeholders already are (`teamsOf`).
+ * id, as its counts and stakeholders already are (`teamsOf`). A source
+ * whose first team is gone keeps the others it speaks for, but says its
+ * speaker's team is missing (`speakerTeamMissing`): the first was its
+ * speaker's (`speakerOf`), and the next is never theirs, so who spoke is
+ * no team's.
  */
 const withoutGoneKickoffTeams = (
   records: HeldRecords,
   kickoff: readonly Team[]
 ): HeldRecords => {
   const named = new Set(kickoff.map(({ id }) => id));
+  const gone = (id: string | undefined): boolean =>
+    id?.startsWith(kickoffTeamIdPrefix) === true && !named.has(id);
   const kept = (teamIds: readonly string[]): string[] =>
-    teamIds.filter(
-      (id) => !id.startsWith(kickoffTeamIdPrefix) || named.has(id)
-    );
+    teamIds.filter((id) => !gone(id));
   return {
     ...records,
     sources: records.sources.map((source) =>
       source.teamIds === undefined
         ? source
-        : { ...source, teamIds: kept(source.teamIds) }
+        : {
+            ...source,
+            teamIds: kept(source.teamIds),
+            ...(gone(source.teamIds[0])
+              ? { speakerTeamMissing: true as const }
+              : {}),
+          }
     ),
     tools: records.tools.map((tool) => ({
       ...tool,
@@ -1080,7 +1086,7 @@ const opinionsSource = (opinions: readonly StandingOpinion[]): Source[] => {
  * through every drawing.
  */
 const drawingWorkflows = (drawings: readonly StandingDrawing[]): Workflow[] =>
-  drawings.map(({ workflow, team, name, local, drawing }) => {
+  drawings.map(({ workflow, team, name, local, drawing, heard }) => {
     const { type: _type, workflowId: _workflow, ...value } = drawing;
     return {
       id: workflow,
@@ -1089,9 +1095,17 @@ const drawingWorkflows = (drawings: readonly StandingDrawing[]): Workflow[] =>
       teamId: intakeIds.team(team),
       status: "drawn",
       baseline: { steps: stepsOf(value) },
-      drawings: [value],
+      // How old it is, by the week it rests on, never when it was drawn.
+      drawings: [{ ...value, ...(heard === undefined ? {} : { heard }) }],
     };
   });
+
+/**
+ * Members read conversations in pools (brain-conversations.ts).
+ * Only `brain.work` counts them by individual id to assess confidence.
+ * Each conversation is dated by the Monday of its own week.
+ */
+type Conversations = "pooled" | "counted";
 
 /**
  * What every read of the brain starts from, as `person` may read it: the
@@ -1109,7 +1123,8 @@ interface BrainCore {
 
 const readBrainCore = async (
   env: Env,
-  person: Pick<Identity, "role">
+  person: Pick<Identity, "role">,
+  conversations: Conversations = "pooled"
 ): Promise<BrainCore> => {
   const store = onboardingStore(env);
   const [facts, kickoff, companyTeams, held, claims, drawings, opinions] =
@@ -1128,7 +1143,8 @@ const readBrainCore = async (
   const roster =
     facts === null ? confirmedTeams(companyTeams) : onboardingTeams(facts);
   const kickoffTeams = await kickoffTeamsOf(kickoff);
-  const records = withSuccessors(roster, kickoffTeams, {
+  const joins = kickoffJoins(roster, kickoffTeams, held.teams);
+  const joined = withSuccessors(joins, {
     ...held,
     statements: [
       ...held.statements,
@@ -1137,12 +1153,66 @@ const readBrainCore = async (
     ],
     workflows: [...held.workflows, ...drawingWorkflows(drawings)],
   });
+  const read = {
+    records: withoutGoneKickoffTeams(joined, kickoffTeams),
+    teams: teamsOf(roster, kickoffTeams, joins, joined, {
+      roster: (facts === null ? companyTeams?.at : facts.rosterSavedAt) ?? "",
+      kickoff: kickoff?.at ?? "",
+    }),
+  };
   return {
     facts,
     kickoff,
-    records: withoutGoneKickoffTeams(records, kickoffTeams),
-    teams: teamsOf(roster, kickoffTeams, records),
+    ...(isAdmin(person.role)
+      ? read
+      : await (
+          conversations === "pooled"
+            ? pooledConversations
+            : countedConversations
+        )(read.records, read.teams)),
     opinions: opinionsSource(opinions),
+  };
+};
+
+/**
+ * The brain's gaps, with what became of each, as every member reads
+ * them: what `brain.read` serves, and what a chat's agent reads too.
+ */
+export const brainGaps = async (
+  env: Env,
+  // The one access point the brain page and an agent share: per-team gaps
+  // would be filtered here for both. Today every member reads every gap,
+  // each naming its source as `brain.read` serves it to them.
+  person: Pick<Identity, "userId" | "role" | "teams">,
+  // The records `brain.read` loaded already, so it reads them once.
+  loaded?: HeldRecords
+): Promise<Gap[]> => {
+  const { records } =
+    loaded === undefined
+      ? await readBrainCore(env, person)
+      : { records: loaded };
+  return await gapsWith(env, records.gaps);
+};
+
+/**
+ * What gap `gapId` names, as `person` reads it (`brain.read`): its
+ * source's pool and the week it was noticed in, for a member, and none of
+ * what was taken out of the brain. Refuses a gap they don't read.
+ */
+const gapAsRead = async (
+  env: Env,
+  person: Pick<Identity, "role">,
+  gapId: unknown
+): Promise<Pick<Gap, "sourceId" | "date" | "about">> => {
+  const { records } = await readBrainCore(env, person);
+  const gap = records.gaps.find(({ id }) => id === gapId);
+  if (gap === undefined) {
+    throw brainGapErrors.create("brain.gap_not_found");
+  }
+  return {
+    sourceId: gap.sourceId,
+    ...(gap.date === undefined ? {} : { date: gap.date }),
+    about: gap.about,
   };
 };
 
@@ -1185,16 +1255,7 @@ const recordSources = async (
 ): Promise<Source[]> => {
   const named = new Set(
     [
-      ...[...records.tools, ...records.statements, ...records.gaps].map(
-        ({ sourceId }) => sourceId
-      ),
-      ...records.workflows.flatMap(({ drawings }) =>
-        (drawings ?? []).map(({ sourceId }) => sourceId)
-      ),
-      ...records.goals.flatMap(({ versions }) =>
-        versions.map(({ sourceId }) => sourceId)
-      ),
-      ...teams.flatMap(teamSources),
+      ...namedSources(records, teams),
       ...(kickoff === null ? [] : [kickoffSourceId]),
     ].filter(
       (id) =>
@@ -1235,10 +1296,11 @@ export const readBrainTools = async (
 /** The brain's workspace, as `person` may read it. */
 export const readBrain = async (
   env: Env,
-  person: Identity
+  person: Identity,
+  conversations: Conversations = "pooled"
 ): Promise<Workspace> => {
   const [core, name, connections, kept, weeks] = await Promise.all([
-    readBrainCore(env, person),
+    readBrainCore(env, person, conversations),
     organizationName(env),
     connectionsOf(env, person),
     teamGroupsOf(env),
@@ -1282,9 +1344,9 @@ export const readBrain = async (
 
 /**
  * What a picture of a chat's thinking is drawn from, as `person` may read
- * it (`brain.thinking`): the teams, what each said with the team whose
- * source said it, and the workflows with their hours a week. Narrower than
- * `readBrain`: no Knowledge, nothing else of the brain.
+ * it (`brain.thinking`): the teams, what each said with whoever gave its
+ * source (`speakerOf`), and the workflows with their hours a week.
+ * Narrower than `readBrain`: no Knowledge, nothing else of the brain.
  */
 export const readThinkingGround = async (
   env: Env,
@@ -1293,20 +1355,19 @@ export const readThinkingGround = async (
   const core = await readBrainCore(env, person);
   const { records, teams } = core;
   const read = await recordSources(env, core);
-  const sources = new Map(
-    read.map((source) => [source.id, witnessed(teams, source)])
-  );
+  const sources = new Map(read.map((source) => [source.id, source]));
   return {
     teams: teams.map(({ id, name }) => ({ id, name })),
     statements: records.statements.map((statement) => {
-      const source = sources.get(statement.sourceId);
+      const speaker = speakerOf(teams, sources.get(statement.sourceId));
+      const who = speaker?.role ?? undefined;
       return {
         id: statement.id,
         text: statement.text,
         kind: statement.kind,
         sourceId: statement.sourceId,
-        teamId: source?.teamIds?.[0] ?? statement.teamIds[0] ?? "",
-        ...(source?.who === undefined ? {} : { who: source.who }),
+        teamId: speaker?.team.id ?? "",
+        ...(who === undefined ? {} : { who }),
       };
     }),
     workflows: records.workflows.map((workflow) => ({
@@ -1340,7 +1401,7 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
           this.#env,
           person,
           id,
-          async () => await readBrain(this.#env, person)
+          async () => await readBrain(this.#env, person, "counted")
         )
     );
   }
@@ -1353,7 +1414,7 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
           this.#env,
           person,
           id,
-          async () => await readBrain(this.#env, person)
+          async () => await readBrain(this.#env, person, "counted")
         )
     );
   }
@@ -1422,10 +1483,20 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
   }
 
   async answerGap(gapId: string, answer: string): Promise<Gap> {
-    return await withPerson(
-      this.#check,
-      async (person) => await answerGap(this.#env, person, gapId, answer)
-    );
+    return await withPerson(this.#check, async (person) => {
+      // Any member answers: the gap as `brain.read` serves it to them,
+      // naming its source and what it is about as they read them
+      // (brain-conversations.ts, and nothing taken out of the brain).
+      // Read before the answer is written, so nothing after it can fail
+      // it, and after the answer is checked, so every reader is refused
+      // alike; an admin reads it as added, as `answerGap` gives it.
+      const words = gapAnswerOf(answer);
+      const read = isAdmin(person.role)
+        ? undefined
+        : await gapAsRead(this.#env, person, gapId);
+      const answered = await answerGap(this.#env, person, gapId, words);
+      return { ...answered, ...read };
+    });
   }
 
   async redactGapAnswer(gapId: string): Promise<Gap> {

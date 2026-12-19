@@ -7,11 +7,11 @@ import {
   storeErased,
   wellFormedString,
   workPriorities,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   Extract as BrainExtract,
   Speaker,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { syncAboutSchema } from "@grasp-os/shared/sync";
 import type { SyncAbout } from "@grasp-os/shared/sync";
@@ -148,7 +148,7 @@ const refuseOtherConnectionReaders = (
 
 /**
  * `error`, one of the Brain's own refusals of an add by its whole message
- * (@grasp-os/brain-next/contract), as the code producers can test: what an
+ * (@grasp-os/brain/contract), as the code producers can test: what an
  * erasure closed (a source's key, or a person's own store erased whole),
  * a change added before with other text or readers, a removed source.
  * Anything else as it was.
@@ -262,7 +262,7 @@ export const addSource = async (
   }
   // What an agent read through a person's own connection is theirs alone
   // (connection-capture.ts), and so is their interview (GRA-1790,
-  // onboarding/new-brain.ts): never in the shared store, so never in a
+  // onboarding/brain-bridge.ts): never in the shared store, so never in a
   // recall that doesn't read their own store, such as code's.
   if (
     (source.producer === "capture" || source.producer === "interview") &&

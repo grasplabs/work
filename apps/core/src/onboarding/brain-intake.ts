@@ -15,8 +15,9 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { FactTag } from "@grasp-os/shared/interview-turn";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
+import { isoWeekOf } from "@grasp-os/shared/work-knowledge";
 
-import type { Support } from "./drawing-support.ts";
+import type { Dated, Support } from "./drawing-support.ts";
 import { namesOn } from "./names.ts";
 import { plainPart } from "./plain-text.ts";
 import type { TeamClaim } from "./team-claims.ts";
@@ -95,8 +96,16 @@ export interface TeamIntake {
   team: { id: string; name: string };
   /** Everyone on the staff list, by name: no record says one. */
   names: string[];
-  /** The facts each person who told their own work agreed to, never the lead's: what its claims are put together from. */
-  tellers: { person: string; facts: { tag: FactTag; record: string }[] }[];
+  /**
+   * The facts each person who told their own work agreed to, never the
+   * lead's: what its claims are put together from. Each with when it was
+   * approved as it stands (`at`, ISO 8601; none where not known): how old
+   * what rests on it is, never shown to a model or the brain.
+   */
+  tellers: {
+    person: string;
+    facts: { tag: FactTag; record: string; at: string | undefined }[];
+  }[];
   /** Its pieces of work as drawn, each with who it rests on besides the people it was drawn from. */
   works: {
     id: string;
@@ -104,6 +113,15 @@ export interface TeamIntake {
     local: string;
     one: string;
     drawn: DrawnWork;
+    /**
+     * When each person it was drawn from had last agreed as it was drawn
+     * (ISO 8601), or since, where drawing it again was given up: with when
+     * it was drawn (`DrawnWork.at`), what of theirs it holds, so a line
+     * they approved since is never checked for it nor dates it
+     * (drawing-support.ts `asDrawn`). Never a model's. A map, as
+     * `Dated` is: it reads only who it holds, whatever their id.
+     */
+    agreed: ReadonlyMap<string, string>;
     state: WorkflowState;
     /** Who named it: the lead, when the team has one. */
     namedBy: string[];
@@ -129,6 +147,8 @@ export interface IntakeClaim {
   record: string;
   kind: StatementKind;
   text: string;
+  /** The ISO week of the newest approval it was checked to rest on (`TeamClaim.at`); none where not known. */
+  heard?: string;
 }
 
 /**
@@ -147,6 +167,11 @@ export interface IntakeDrawing {
   /** Its name in the language its people speak, where it differs. */
   local?: string;
   drawing: WorkflowVersionRecord;
+  /**
+   * The ISO week of the newest approval of the lines checked to back what
+   * it keeps (`versionOf`); none where not known.
+   */
+  heard?: string;
 }
 
 /** A team's claims and drawings, and who each rests on. */
@@ -155,6 +180,19 @@ export interface Intake {
   drawings: IntakeDrawing[];
   rests: Rest[];
 }
+
+/** The newest of ISO 8601 times, or none of none known. */
+export const newestOf = (
+  times: readonly (string | undefined)[]
+): string | undefined => {
+  let newest: string | undefined;
+  for (const at of times) {
+    if (at !== undefined && (newest === undefined || at > newest)) {
+      newest = at;
+    }
+  }
+  return newest;
+};
 
 /**
  * Takes the names on the staff list out of a text: each whole name, any
@@ -203,28 +241,95 @@ const weeksInMonth = 52 / 12;
  */
 export const fitsAWeek = (told: Told, per: DrawnWork["per"]): boolean => {
   const { gave } = told;
-  const count = gave?.busy ?? gave?.quiet ?? null;
-  const [quickest, normal, longest] = gave?.takes ?? [null, null, null];
+  const count = gave.busy ?? gave.quiet;
+  const [quickest, normal, longest] = gave.takes;
   const minutes =
     normal ??
     (quickest !== null && longest !== null ? (quickest + longest) / 2 : null);
   if (count === null || minutes === null) {
     return true;
   }
-  const weekly = (gave?.per ?? per) === "week" ? count : count / weeksInMonth;
+  const weekly = (gave.per ?? per) === "week" ? count : count / weeksInMonth;
   return weekly * minutes <= workingWeekMinutes;
 };
 
-/** The quiet or the busy count each of `people` gave, among `told`. */
-const countsOf = (
+/**
+ * A number of a drawing as some gave it: each one's (`values`), and when
+ * each approved what it was checked from (`at`, `Support.dated`).
+ */
+interface Given {
+  values: number[];
+  at: (string | undefined)[];
+}
+
+/**
+ * What each of `people` among `told` gave of a number (`value`, none or
+ * more each), with when each approved it as `dated` says.
+ */
+const givenOf = (
   told: readonly (readonly [string, Told])[],
   people: readonly string[],
-  value: "quiet" | "busy"
-): number[] =>
-  told.flatMap(([person, { gave }]) => {
-    const own = gave?.[value] ?? null;
-    return people.includes(person) && own !== null ? [own] : [];
-  });
+  dated: Dated,
+  value: (each: Told) => readonly (number | null)[]
+): Given => {
+  const given = told.flatMap(([person, each]) =>
+    people.includes(person)
+      ? value(each).flatMap((own) =>
+          own === null ? [] : [{ own, at: dated.get(person) }]
+        )
+      : []
+  );
+  return {
+    values: given.map(({ own }) => own),
+    at: given.map(({ at }) => at),
+  };
+};
+
+/**
+ * A number as a drawing shows it (`shownMedian`), and when what it is
+ * the middle of was approved: none for a number not shown.
+ */
+const middleOf = ({ values, at }: Given): Middle => {
+  const value = shownMedian(values);
+  return { value, at: value === null ? [] : at };
+};
+
+/** A number as a drawing shows it, or none, and when what it rests on was approved. */
+interface Middle {
+  value: number | null;
+  at: (string | undefined)[];
+}
+
+/** No number at all. */
+const noMiddle: Middle = { value: null, at: [] };
+
+/**
+ * A range as a drawing shows it from its two ends (each a `Middle`, in
+ * the unit it is shown in): one end alone stands for both, and the high
+ * end is never below the low. With when what it shows was approved: of
+ * each end only one whose own number is shown, so a high end below the
+ * low, shown as the low, never dates it; one equal to it is shown, and
+ * does. None without either end.
+ */
+const rangeOf = (
+  lowEnd: Middle,
+  highEnd: Middle
+): { low: number; high: number; at: (string | undefined)[] } | null => {
+  const low = lowEnd.value ?? highEnd.value;
+  const high = highEnd.value ?? lowEnd.value;
+  if (low === null || high === null) {
+    return null;
+  }
+  const shown = Math.max(low, high);
+  return {
+    low,
+    high: shown,
+    at: [
+      ...(lowEnd.value === null ? [] : lowEnd.at),
+      ...(highEnd.value === shown ? highEnd.at : []),
+    ],
+  };
+};
 
 /** One person's own count of a piece of work, as an opportunity sizes it (opportunities.ts). */
 export interface OwnCount {
@@ -244,9 +349,6 @@ export const checkedOwnCounts = (
   { own, takes }: Pick<Support["numbers"], "own" | "takes">
 ): OwnCount[] =>
   Object.entries(drawn.told).flatMap(([person, { gave }]) => {
-    if (gave === undefined) {
-      return [];
-    }
     const backed = (people: readonly string[], value: number | null) =>
       people.includes(person) ? value : null;
     const given = [
@@ -275,29 +377,51 @@ export const checkedOwnCounts = (
  */
 const ownCountsLeast = 1;
 
+/** A quiet or a busy count as someone gave it (`givenOf`). */
+const countOf =
+  (value: "quiet" | "busy") =>
+  ({ gave }: Told) => [gave[value]];
+
 /**
  * How often the whole team does it: a median of the quiet weeks (or
  * months) and of the busy ones, each over the people checked to have
  * given that one as the team's count (`numbers.volume`); one side alone
  * stands for both. None without one. A count someone gave as their own
  * ("I do 30 a week") is what one person does, never shown (GRA-1987).
+ * With when what it shows was approved (`at`).
  */
 const volumesOf = (
   told: readonly (readonly [string, Told])[],
-  {
-    volume: counted,
-    own: theirOwn,
-  }: Pick<Support["numbers"], "volume" | "own">,
+  { numbers, dated }: Pick<Support, "numbers" | "dated">,
   per: DrawnWork["per"]
-): WorkflowVersionRecord["volumes"] => {
-  const quiet = shownMedian(countsOf(told, counted.quiet, "quiet"));
-  const busy = shownMedian(countsOf(told, counted.busy, "busy"));
-  const low = quiet ?? busy;
-  const high = busy ?? quiet;
-  if (low !== null && high !== null) {
-    return [
-      { of: "team", per, low, high: Math.max(low, high), basis: "estimated" },
-    ];
+): {
+  volumes: WorkflowVersionRecord["volumes"];
+  at: (string | undefined)[];
+} => {
+  const quiet = middleOf(
+    givenOf(
+      told,
+      numbers.volume.quiet,
+      dated.numbers.volume.quiet,
+      countOf("quiet")
+    )
+  );
+  const busy = middleOf(
+    givenOf(
+      told,
+      numbers.volume.busy,
+      dated.numbers.volume.busy,
+      countOf("busy")
+    )
+  );
+  const team = rangeOf(quiet, busy);
+  if (team !== null) {
+    return {
+      volumes: [
+        { of: "team", per, low: team.low, high: team.high, basis: "estimated" },
+      ],
+      at: team.at,
+    };
   }
   // No team count: the middle of what they gave as their own, a quiet and a busy one, from one
   // person's count up (`ownCountsLeast`, Grasp's owner, 2026-11-29), said as their own count.
@@ -306,25 +430,24 @@ const volumesOf = (
   // can't be is a slip (a count per month taken per week, the team's taken as their own) and
   // would size the work at hundreds of hours (a simulated run, 2026-11-29).
   const doable = told.filter(([, each]) => fitsAWeek(each, per));
-  const ownQuiet = countsOf(doable, theirOwn.quiet, "quiet");
-  const ownBusy = countsOf(doable, theirOwn.busy, "busy");
-  const middleQuiet =
-    ownQuiet.length >= ownCountsLeast ? shownMedian(ownQuiet) : null;
-  const middleBusy =
-    ownBusy.length >= ownCountsLeast ? shownMedian(ownBusy) : null;
-  const ownLow = middleQuiet ?? middleBusy;
-  const ownHigh = middleBusy ?? middleQuiet;
-  return ownLow === null || ownHigh === null
-    ? []
-    : [
-        {
-          of: "me",
-          per,
-          low: ownLow,
-          high: Math.max(ownLow, ownHigh),
-          basis: "estimated",
-        },
-      ];
+  const ownOf = (value: "quiet" | "busy"): Middle => {
+    const given = givenOf(
+      doable,
+      numbers.own[value],
+      dated.numbers.own[value],
+      countOf(value)
+    );
+    return given.values.length >= ownCountsLeast ? middleOf(given) : noMiddle;
+  };
+  const own = rangeOf(ownOf("quiet"), ownOf("busy"));
+  return own === null
+    ? { volumes: [], at: [] }
+    : {
+        volumes: [
+          { of: "me", per, low: own.low, high: own.high, basis: "estimated" },
+        ],
+        at: own.at,
+      };
 };
 
 /**
@@ -332,41 +455,52 @@ const volumesOf = (
  * quickest and of the longest, each over the people checked to have given
  * that one themselves, taken of the minutes as they gave them and rounded
  * to the unit only then; one end alone stands for both, and a normal one
- * alone for both too. None with none of them.
+ * alone for both too. None with none of them. With when what it shows
+ * was approved (`at`).
  */
 const takesOf = (
-  toldOf: (people: readonly string[]) => Told[],
-  numbers: Support["numbers"]["takes"],
+  given: (
+    people: readonly string[],
+    dated: Dated,
+    value: (each: Told) => readonly (number | null)[]
+  ) => Given,
+  { numbers, dated }: Pick<Support, "numbers" | "dated">,
   unit: DrawnWork["unit"]
-): WorkflowVersionRecord["takes"] => {
-  const given = (people: readonly string[], at: 0 | 1 | 2) =>
-    toldOf(people).flatMap(({ gave }) => {
-      const own = gave?.takes[at] ?? null;
-      return own === null ? [] : [own];
-    });
-  const quickests = given(numbers.quickest, 0);
-  const normals = given(numbers.normal, 1);
-  const longests = given(numbers.longest, 2);
-  // Medians of the minutes as each gave them, rounded to the unit only now.
+): { takes: WorkflowVersionRecord["takes"]; at: (string | undefined)[] } => {
+  const middle = (end: "quickest" | "normal" | "longest", at: 0 | 1 | 2) =>
+    middleOf(
+      given(numbers.takes[end], dated.numbers.takes[end], ({ gave }) => [
+        gave.takes[at],
+      ])
+    );
+  // Medians of the minutes as each gave them, rounded to the unit only
+  // now: the ends are compared as shown.
   const inUnit = inUnitOf(unit);
-  const shownIn = (values: readonly number[]) => {
-    const median = shownMedian(values);
-    return median === null ? null : inUnit(median);
-  };
-  const quickestShown = shownIn(quickests);
-  const longestShown = shownIn(longests);
-  const normalShown = shownIn(normals);
-  const quickest = quickestShown ?? longestShown ?? normalShown;
-  const longest = longestShown ?? quickestShown ?? normalShown;
-  return quickest === null || longest === null
-    ? null
+  const shownIn = (end: Middle): Middle =>
+    end.value === null ? end : { ...end, value: inUnit(end.value) };
+  const quickests = shownIn(middle("quickest", 0));
+  const longests = shownIn(middle("longest", 2));
+  // The normal one only where it stands for both ends.
+  const normals = shownIn(middle("normal", 1));
+  const range =
+    quickests.value === null && longests.value === null
+      ? rangeOf(normals, noMiddle)
+      : rangeOf(quickests, longests);
+  return range === null
+    ? { takes: null, at: [] }
     : {
-        unit,
-        quickest,
-        longest: Math.max(quickest, longest),
-        basis: "estimated",
+        takes: {
+          unit,
+          quickest: range.low,
+          longest: range.high,
+          basis: "estimated",
+        },
+        at: range.at,
       };
 };
+
+/** A drawing as the brain keeps it, before it is named. */
+type Version = Omit<WorkflowVersionRecord, "id" | "workflowId" | "sourceId">;
 
 /**
  * A drawing as the brain keeps it (GRA-1084, GRA-1987): only the parts
@@ -379,26 +513,46 @@ const takesOf = (
  * case's share over the people the part rests on, how often (the team's
  * count only), how long and how many come in wrong over the people it was
  * drawn from. No count of people. What the next interviews should ask is
- * never the brain's.
+ * never the brain's. With when the newest of what it keeps was approved
+ * (`at`, `Support.dated`): of each part it keeps, every line cited for it;
+ * of each number it shows, the lines of those it is the middle of. A part
+ * or number it leaves out never dates it.
  */
 const versionOf = (
   work: TeamIntake["works"][number],
   clean: (text: string) => string,
   support: Support
-): Omit<WorkflowVersionRecord, "id" | "workflowId" | "sourceId"> => {
+): { version: Version; at: string | undefined } => {
   const { drawn } = work;
+  const { dated } = support;
   const lead = new Set(work.namedBy);
   const tellers = Object.entries(drawn.told).filter(
     ([person]) => !lead.has(person)
   );
-  const toldOf = (people: readonly string[]): Told[] =>
-    tellers.flatMap(([person, each]) =>
-      people.includes(person) ? [each] : []
-    );
+  const given = (
+    people: readonly string[],
+    of: Dated,
+    value: (each: Told) => readonly (number | null)[]
+  ): Given => givenOf(tellers, people, of, value);
+  /** When what it keeps was approved. */
+  const rests: (string | undefined)[] = [];
+  /** Notes that it keeps a part whose lines `of` dates. */
+  const keeps = (of: Dated | undefined): void => {
+    rests.push(...(of?.values() ?? []));
+  };
   // A part's words as checked: the claim's allowlist, or nothing.
   const words = (text: string): string => plainPart(clean(text)) ?? "";
-  const shown = (people: readonly string[], text: string): string =>
-    people.length > 0 ? words(text) : "";
+  const shown = (
+    people: readonly string[],
+    of: Dated | undefined,
+    text: string
+  ): string => {
+    if (people.length === 0) {
+      return "";
+    }
+    keeps(of);
+    return words(text);
+  };
   const { numbers } = support;
   // The steps someone is checked to have told, and where each step
   // of the drawing lands among them: a case off the path after a step left
@@ -413,90 +567,119 @@ const versionOf = (
   };
   // Each number only from the people checked to have given it, and only
   // as they gave it themselves: never a part filled in from another.
-  const wrongs = toldOf(numbers.wrong).flatMap(({ wrong: own }) =>
-    own === null ? [] : [own]
+  const wrong = middleOf(
+    given(numbers.wrong, dated.numbers.wrong, ({ wrong: own }) => [own])
   );
-  const wrong = shownMedian(wrongs);
-  const takes = takesOf(toldOf, numbers.takes, drawn.unit);
+  rests.push(...wrong.at);
+  const takes = takesOf(given, support, drawn.unit);
+  rests.push(...takes.at);
+  const volumes = volumesOf(tellers, support, drawn.per);
+  rests.push(...volumes.at);
   const { differs } = drawn;
   const differsKept =
     differs !== null &&
     kept.some(({ index }) => index === differs.step) &&
     support.other.length > 0;
-  return {
+  const version: Version = {
     type: "workflowVersion",
     date: dayOf(drawn.at),
     state: work.state,
-    starts: shown(support.starts, drawn.starts),
+    starts: shown(support.starts, dated.starts, drawn.starts),
     steps: kept.map(({ step: { text, documented }, index }) => {
-      const minutes = shownMedian(
-        toldOf(numbers.stepMinutes[index] ?? []).flatMap(({ stepMinutes }) =>
-          (stepMinutes ?? []).flatMap(({ step, normal }) =>
-            step === index && normal !== undefined && normal !== null
-              ? [normal]
-              : []
-          )
+      keeps(dated.steps[index]);
+      const minutes = middleOf(
+        given(
+          numbers.stepMinutes[index] ?? [],
+          dated.numbers.stepMinutes[index] ?? new Map(),
+          ({ stepMinutes }) =>
+            stepMinutes.flatMap(({ step, normal }) =>
+              step === index ? [normal] : []
+            )
         )
       );
+      rests.push(...minutes.at);
       return {
         text: words(text),
         who: "",
         tool: "",
         minutes:
-          minutes === null
+          minutes.value === null
             ? null
             : {
-                quickest: minutes,
-                normal: minutes,
-                longest: minutes,
-                basis: "estimated" as const,
+                quickest: minutes.value,
+                normal: minutes.value,
+                longest: minutes.value,
+                basis: "estimated",
               },
         documented,
       };
     }),
-    waits: drawn.waits.flatMap((wait, index) =>
-      (support.waits[index] ?? []).length > 0 ? [words(wait)] : []
-    ),
+    waits: drawn.waits.flatMap((wait, index) => {
+      const people = support.waits[index] ?? [];
+      return people.length > 0 ? [shown(people, dated.waits[index], wait)] : [];
+    }),
     differently: drawn.differently.flatMap(({ when, after }, index) => {
       const place = placeOf(after);
       if ((support.differently[index] ?? []).length === 0 || place === null) {
         return [];
       }
-      const outOfTen = shownMedian(
-        toldOf(numbers.caseShares[index] ?? []).flatMap(({ caseShares }) =>
-          (caseShares ?? []).flatMap((share) =>
-            share.case === index ? [share.outOfTen] : []
-          )
+      keeps(dated.differently[index]);
+      const outOfTen = middleOf(
+        given(
+          numbers.caseShares[index] ?? [],
+          dated.numbers.caseShares[index] ?? new Map(),
+          ({ caseShares }) =>
+            caseShares.flatMap((share) =>
+              share.case === index ? [share.outOfTen] : []
+            )
         )
       );
-      return [{ when: words(when), does: "", outOfTen, after: place }];
+      rests.push(...outOfTen.at);
+      return [
+        {
+          when: words(when),
+          does: "",
+          outOfTen: outOfTen.value,
+          after: place,
+        },
+      ];
     }),
-    decides: shown(support.answers.decides ?? [], drawn.decides),
-    own: shown(support.answers.own ?? [], drawn.own),
-    ai: shown(support.answers.ai ?? [], drawn.ai),
-    right: shown(support.answers.right ?? [], drawn.right),
-    ask: shown(support.answers.ask ?? [], drawn.ask),
-    next: shown(support.answers.next ?? [], drawn.next),
+    decides: shown(
+      support.answers.decides ?? [],
+      dated.answers.decides,
+      drawn.decides
+    ),
+    own: shown(support.answers.own ?? [], dated.answers.own, drawn.own),
+    ai: shown(support.answers.ai ?? [], dated.answers.ai, drawn.ai),
+    right: shown(support.answers.right ?? [], dated.answers.right, drawn.right),
+    ask: shown(support.answers.ask ?? [], dated.answers.ask, drawn.ask),
+    next: shown(support.answers.next ?? [], dated.answers.next, drawn.next),
     term:
       drawn.term === null || support.term.length === 0
         ? null
-        : { word: words(drawn.term.word), meaning: "" },
+        : {
+            word: shown(support.term, dated.term, drawn.term.word),
+            meaning: "",
+          },
     differs:
       differs === null || !differsKept
         ? null
         : {
             // Its step is kept (`differsKept`): it has a place.
             step: placeOf(differs.step) ?? 0,
-            other: words(differs.other),
+            other: shown(support.other, dated.other, differs.other),
             why: differs.why,
             because: "",
           },
-    volumes: volumesOf(tellers, numbers, drawn.per),
-    takes,
+    volumes: volumes.volumes,
+    takes: takes.takes,
     wrong:
-      wrong === null ? null : { low: wrong, high: wrong, basis: "estimated" },
+      wrong.value === null
+        ? null
+        : { low: wrong.value, high: wrong.value, basis: "estimated" },
     open: [],
   };
+  return { version, at: newestOf(rests) };
 };
 
 /** A record as the brain keeps it, or none when it isn't one: logged, and left out. */
@@ -549,7 +732,12 @@ export const intakeOf = async (
     if (valid.length === 0 || kept.some(({ record }) => record === id)) {
       continue;
     }
-    kept.push({ record: id, kind: claim.kind, text });
+    kept.push({
+      record: id,
+      kind: claim.kind,
+      text,
+      ...(claim.at === undefined ? {} : { heard: isoWeekOf(claim.at) }),
+    });
     rests.push(
       ...claim.people.map((person) => ({
         record: id,
@@ -571,7 +759,8 @@ export const intakeOf = async (
     if (support === undefined) {
       continue;
     }
-    const body = { ...versionOf(work, clean, support), workflowId, sourceId };
+    const { version, at } = versionOf(work, clean, support);
+    const body = { ...version, workflowId, sourceId };
     // oxlint-disable-next-line no-await-in-loop -- a hash each, in order
     const id = await ownId("wfv", canonicalJson(body));
     const [drawing] = recordOf({ ...body, id });
@@ -584,6 +773,7 @@ export const intakeOf = async (
       name,
       ...(local === undefined ? {} : { local }),
       drawing,
+      ...(at === undefined ? {} : { heard: isoWeekOf(at) }),
     });
     // A drawing rests on whom it was drawn from, and the lead whose facts
     // were its context.

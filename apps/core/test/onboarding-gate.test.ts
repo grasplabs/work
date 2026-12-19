@@ -741,6 +741,46 @@ describe("a company's Grasp opening by its flow", { timeout: 60_000 }, () => {
     });
   });
 
+  it("goes by the gate alone while the flow kept can't be read: its admin and a member are held while it is closed, go on once staff open it, and nothing opens it", async () => {
+    await unfinished();
+    const commands = adminCommands();
+    await commands.close();
+    // Every screen finished, as where the opening then failed, of a flow
+    // kept as staff saved it before how it opens was part of it.
+    await finishedWithoutOpening();
+    const { on, steps, grasp } = defaultFlow;
+    await runInDurableObject(onboardingStore(env), (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE onboarding SET flow = ?",
+        JSON.stringify({ on, steps, grasp })
+      );
+    });
+    const admin = await asAdmin();
+    let closed: boolean | null = null;
+    const events = await auditedDuring(async () => {
+      closed = await admin.onboarding.behind();
+    });
+    const snapshot = await adminSnapshot();
+    await commands.open();
+    const member = await signedInApi(idp, "user");
+    const opened = {
+      admin: await admin.onboarding.behind(),
+      member: await member.api.onboarding.behind(),
+    };
+    await unfinished();
+    expect({
+      closed,
+      openings: openings(events),
+      staff: { open: snapshot.gate.open, flow: snapshot.flow },
+      opened,
+    }).toStrictEqual({
+      closed: false,
+      openings: [],
+      staff: { open: false, flow: { flow: null, changed: true } },
+      opened: { admin: true, member: true },
+    });
+  });
+
   it("judges a finish by the flow as it stands then: a screen staff just added keeps it closed until that one is finished too", async () => {
     await unfinished();
     const commands = adminCommands();

@@ -687,57 +687,38 @@ describe("how an organization's Brain is doing", () => {
     });
   });
 
-  it("shows the rest of the report of a core on an older release, which sends no totals of people's own stores, model spend, recall by entities nor the step judging memories, and says they aren't available yet", async () => {
-    const older = await liveClient();
-    older.core.admin = heardSnapshot("Older");
-    const {
-      ownStores: _left,
-      modelSpend: _spend,
-      ...report
-    } = brainReport(1_000_000);
+  it("says its core didn't answer how its Brain is doing when the report lacks a part this release sends, as a core of an older release's does", async () => {
+    const report = brainReport(1_000_000);
+    const { ownStores: _own, ...withoutOwnStores } = report;
+    const { modelSpend: _spend, ...withoutModelSpend } = report;
+    const { sync: _sync, ...withoutSync } = report;
     const { entities: _entities, ...ways } = report.recall.ways;
     const { quotes: _quotes, ...steps } = report.stepsFailed;
-    older.core.brain = {
-      ...report,
-      recall: { ...report.recall, ways },
-      stepsFailed: {
-        ...steps,
-        embedding: { at: "2026-11-12T09:55:00.000Z", reason: "failed" },
-      },
+    const olderReports: Record<string, Record<string, unknown>> = {
+      withoutOwnStores,
+      withoutModelSpend,
+      withoutSync,
+      withoutConnections: { ...report, sync: { overdueRelists: 2 } },
+      withoutEntities: { ...report, recall: { ...report.recall, ways } },
+      withoutStep: { ...report, stepsFailed: steps },
     };
+    const said: Record<string, boolean> = {};
+    for (const [name, older] of Object.entries(olderReports)) {
+      // oxlint-disable-next-line no-await-in-loop -- one client at a time
+      const client = await liveClient();
+      client.core.admin = heardSnapshot("Older");
+      // As a core of an older release answers: not this release's report.
+      client.core.brain = older;
+      // oxlint-disable-next-line no-await-in-loop -- one client at a time
+      const { html } = await brainPage(client.clientId);
+      said[name] = textOf(html).includes(
+        "The organization's workspace did not return Brain health."
+      );
+    }
 
-    const { html } = await brainPage(older.clientId);
-    const own = textOf(ownStoresPartOf(html));
-    const spend = textOf(spendPartOf(html));
-
-    const upkeep = textOf(upkeepPartOf(html));
-
-    expect({
-      rest: textOf(recallPartOf(html)).includes("Words 40 0"),
-      failedStep: upkeep.includes(
-        "Queueing passages for embedding Failed 5 min ago"
-      ),
-      // A step the core doesn't report shows as neither failed nor fine.
-      judging: upkeep.includes("Verifying memories against sources"),
-      entitiesNotYet: textOf(recallPartOf(html)).includes(
-        "Entities Not available yet"
-      ),
-      notYet: own.includes(
-        "This organization's release does not report personal store totals yet."
-      ),
-      totals: own.includes("Waiting"),
-      spendNotYet: spend.includes(
-        "This organization's release does not report model spend yet."
-      ),
-    }).toStrictEqual({
-      rest: true,
-      failedStep: true,
-      judging: false,
-      entitiesNotYet: true,
-      notYet: true,
-      totals: false,
-      spendNotYet: true,
-    });
+    expect(said).toStrictEqual(
+      Object.fromEntries(Object.keys(olderReports).map((name) => [name, true]))
+    );
   });
 
   it("shows each synced connection by its hash, what needs someone in amber first with its error's code and when, and what is fine folded", async () => {
@@ -750,6 +731,7 @@ describe("how an organization's Brain is doing", () => {
       ...report,
       sync: {
         overdueRelists: 1,
+        connectAnswered: true,
         connections: [
           syncRow("0a1b2c3d4e5f"),
           syncRow("1b2c3d4e5f60", {
@@ -786,6 +768,7 @@ describe("how an organization's Brain is doing", () => {
       ...report,
       sync: {
         overdueRelists: 0,
+        connectAnswered: true,
         connections: [
           syncRow("0a1b2c3d4e5f", {
             error: { code: "sync.throttled", at: "2026-11-12T09:00:00.000Z" },
@@ -891,36 +874,6 @@ describe("how an organization's Brain is doing", () => {
       native: unanswered,
       failing: unanswered,
     });
-  });
-
-  it("reads the report of a core that counts overdue relists but lists no connections, and says its synced connections aren't available yet", async () => {
-    const between = await liveClient();
-    between.core.admin = heardSnapshot("Between");
-    between.core.brain = {
-      ...brainReport(1_000_000),
-      sync: { overdueRelists: 2 },
-    };
-
-    const { html } = await brainPage(between.clientId);
-
-    expect({
-      rest: textOf(recallPartOf(html)).includes("Words 40 0"),
-      notYet: textOf(syncedPartOf(html)).includes(
-        "This organization's release does not report synced connections yet."
-      ),
-    }).toStrictEqual({ rest: true, notYet: true });
-  });
-
-  it("says a core on an older release doesn't report its synced connections yet", async () => {
-    const older = await liveClient();
-    older.core.admin = heardSnapshot("Older");
-    older.core.brain = brainReport(1_000_000);
-
-    const { html } = await brainPage(older.clientId);
-
-    expect(textOf(syncedPartOf(html))).toContain(
-      "This organization's release does not report synced connections yet."
-    );
   });
 
   it("shows the report of a core on a newer release, which reports a step this admin doesn't know, with the steps it knows", async () => {

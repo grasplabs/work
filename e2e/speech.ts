@@ -1,8 +1,9 @@
+import { speechRequestSchema } from "@grasp-os/shared/voice";
 import type { Locator, Page, Request, WebSocket } from "@playwright/test";
 import { z } from "zod";
 
 // Stephen's voice on the onboarding's pages (apps/web/src/voice) is
-// Mistral behind the model gateway, which the local stack doesn't
+// ElevenLabs behind the model gateway, which the local stack doesn't
 // reach: the page's speech requests are answered here as core answers
 // them, with silence the length of the line, and kept, to see what he was
 // asked to say.
@@ -34,29 +35,13 @@ export interface Asked {
   text: string;
   language: string;
   tone?: string;
-  speaker?: string;
 }
 
 const askedIn = (request: Request): Asked => {
-  const body: unknown = request.postDataJSON();
-  if (
-    typeof body !== "object" ||
-    body === null ||
-    !("text" in body) ||
-    typeof body.text !== "string" ||
-    !("language" in body) ||
-    typeof body.language !== "string"
-  ) {
-    throw new Error("Not a line to say");
-  }
-  const asked: Asked = { text: body.text, language: body.language };
-  if ("tone" in body && typeof body.tone === "string") {
-    asked.tone = body.tone;
-  }
-  if ("speaker" in body && typeof body.speaker === "string") {
-    asked.speaker = body.speaker;
-  }
-  return asked;
+  const { text, language, tone } = speechRequestSchema.parse(
+    request.postDataJSON()
+  );
+  return { text, language, tone };
 };
 
 /** What a line asked of the voice says, and in what tone. */

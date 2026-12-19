@@ -1,4 +1,4 @@
-import { brainOf, recallBudgetMax } from "@grasp-os/brain-next/contract";
+import { brainOf, recallBudgetMax } from "@grasp-os/brain/contract";
 import type { BrainShare } from "@grasp-os/shared/brain-memories";
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import { env } from "cloudflare:workers";
@@ -13,11 +13,11 @@ import {
   rememberAs,
   startBrainExport,
   workBrain,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
-import { finishedByTheClock } from "./brain-next-own-store.ts";
+import { finishedByTheClock } from "./brain-own-store.ts";
 import { mockIdp } from "./idp.ts";
 import { noProducers } from "./no-producers.ts";
 import { signedInApi } from "./sign-in.ts";

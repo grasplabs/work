@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { addSource } from "../src/brain-next.ts";
+import { addSource } from "../src/brain.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   chatObjectOf,

@@ -1,10 +1,10 @@
-import { storeBytesMax, storeKindOf } from "@grasp-os/brain-next/contract";
+import { storeBytesMax, storeKindOf } from "@grasp-os/brain/contract";
 import type {
   AskModel,
   Embedders,
   SourceId,
   WorkOverview,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { storeNearLimit } from "@grasp-os/shared/brain-report";
 import { log } from "@grasp-os/shared/log";
 

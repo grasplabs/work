@@ -207,9 +207,6 @@ const useKindWord = () => {
       case "app": {
         return t`App`;
       }
-      case "workflow": {
-        return t`Workflow run`;
-      }
       case "system": {
         return t`Grasp itself`;
       }
@@ -220,7 +217,7 @@ const useKindWord = () => {
   };
 };
 
-/** Who did it, of what kind, by their ID, and for whom, through what and in which App or run. */
+/** Who did it, of what kind, by their ID, and for whom, through what and in which App. */
 const useWhoFacts = () => {
   const { t } = useLingui();
   const kindWord = useKindWord();
@@ -262,25 +259,6 @@ const useWhoFacts = () => {
           </TextLink>
         )
       );
-    }
-    if (actor.type === "workflow") {
-      const workflow = actor.workflowId;
-      facts.push(
-        fact(
-          "workflow",
-          t`Workflow`,
-          <TextLink asChild>
-            <Link params={{ workflow }} to="/workflows/$workflow">
-              {workflow}
-            </Link>
-          </TextLink>,
-          { mono: true }
-        ),
-        idFact("run", t`Run ID`, actor.runId)
-      );
-      if (actor.rootRunId !== undefined) {
-        facts.push(idFact("root-run", t`Started by run`, actor.rootRunId));
-      }
     }
     return facts;
   };

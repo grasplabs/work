@@ -145,6 +145,8 @@ const pageUpdate = (ids: number[], older?: boolean): ChatUpdate => ({
   running: false,
   stopped: null,
   cutOff: false,
+  checking: false,
+  waiting: null,
   worked: [],
   seenUpTo: 4,
   ...(older === undefined ? {} : { older }),
@@ -198,6 +200,8 @@ describe("a chat shown twice from one watch", () => {
           running: watches === 1,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
         });
         return await Promise.withResolvers<never>().promise;
@@ -246,6 +250,8 @@ describe("a chat shown twice from one watch", () => {
           running: false,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
           seenUpTo: 2,
         });
@@ -389,6 +395,8 @@ describe("a chat shown twice from one watch", () => {
           running: false,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
           seenUpTo: 2,
         });
@@ -458,6 +466,8 @@ describe("a chat shown twice from one watch", () => {
           running: false,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
           seenUpTo: 2,
           older: true,
@@ -535,6 +545,8 @@ describe("a chat shown twice from one watch", () => {
           running: false,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
           older: true,
         });
@@ -691,6 +703,8 @@ describe("a chat shown twice from one watch", () => {
           running: false,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
           seenUpTo: 4,
         });

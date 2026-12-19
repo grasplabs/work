@@ -6,7 +6,11 @@ import {
 import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { pageKitPath } from "@grasp-os/shared/pages";
-import type { AppVersionPush } from "@grasp-os/shared/pages";
+import type {
+  AppErrorEntry,
+  AppErrorLog,
+  AppVersionPush,
+} from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { valueDepth } from "@grasp-os/shared/value-depth";
 import { runInDurableObject } from "cloudflare:test";
@@ -140,15 +144,50 @@ const followAndRelease = async (
 const openFrame = async (person: Person, app: string): Promise<AppFrame> =>
   await enteredFrame(await person.api.pages.open(app));
 
-/** A report as an App's log stored it before problems were counted. */
-const earlier = (message: string) => ({
-  at: "2026-09-01T00:00:00.000Z",
-  source: "page",
+/** An entry as an App's log stores it, reported `count` times. */
+const keptEntry = (message: string, count: number): AppErrorEntry => ({
+  at: "2026-12-01T00:00:00.000Z",
   version: 1,
   path: "/",
   kind: "error",
   message,
+  count,
 });
+
+/**
+ * The `number`th of records an App's log may hold that are no entry of
+ * it: a page's report as stored before reports were counted, a line of
+ * an App's server code, and entries short of a part or with one more.
+ */
+const notAnEntry = (number: number): unknown => {
+  const shapes = [
+    {
+      at: "2026-09-01T00:00:00.000Z",
+      source: "page",
+      version: 1,
+      path: "/",
+      kind: "error",
+      message: `Problem ${number}`,
+    },
+    { ...keptEntry(`Problem ${number}`, 1), source: "page" },
+    {
+      at: "2026-10-20T00:00:00.000Z",
+      source: "server",
+      version: 1,
+      level: "log",
+      message: `A server line with secret-${number}`,
+      method: "notes.list",
+    },
+    { ...keptEntry(`Problem ${number}`, 1), path: undefined },
+    { ...keptEntry(`Problem ${number}`, 1), count: 0 },
+    "Problem",
+  ];
+  return shapes[number % shapes.length];
+};
+
+/** What a log says of each entry, newest first: its message and count. */
+const countsOf = ({ entries }: AppErrorLog) =>
+  entries.map(({ message, count }) => ({ message, count }));
 
 /**
  * Runs `run` on what the App's host has stored: what a test can't reach
@@ -943,13 +982,11 @@ export const Route = createFileRoute("/")({ component: Notes });
   it("keeps the reports an App already has, and numbers the next after them", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    // As an App's log was stored before problems were counted: numbered
-    // from a count under `error-log-count`.
     await inAppStorage(app, async (storage) => {
       await storage.put({
         "error-log-count": 7,
-        "error-log:000000000006": earlier("An older problem"),
-        "error-log:000000000007": earlier("An old problem"),
+        "error-log:000000000006": keptEntry("An older problem", 2),
+        "error-log:000000000007": keptEntry("An old problem", 1),
       });
     });
 
@@ -957,9 +994,8 @@ export const Route = createFileRoute("/")({ component: Notes });
     await reported(frame, { kind: "error", message: "A new problem" });
     await reported(frame, { kind: "error", message: "An older problem" });
 
-    const { entries } = await builder.api.pages.errors(app);
     expect({
-      entries: entries.map(({ message, count }) => ({ message, count })),
+      entries: countsOf(await builder.api.pages.errors(app)),
       stored: await inAppStorage(app, async (storage) => {
         const kept = await storage.list({ prefix: "error-log:" });
         return [...kept.keys()];
@@ -967,9 +1003,9 @@ export const Route = createFileRoute("/")({ component: Notes });
     }).toStrictEqual({
       entries: [
         // Seen again: once more of the entry it had, now the newest.
-        { message: "An older problem", count: 1 },
+        { message: "An older problem", count: 3 },
         { message: "A new problem", count: 1 },
-        { message: "An old problem", count: undefined },
+        { message: "An old problem", count: 1 },
       ],
       stored: [
         "error-log:000000000007",
@@ -979,28 +1015,47 @@ export const Route = createFileRoute("/")({ component: Notes });
     });
   });
 
-  it("never shows a line of a live App's server code its log kept from October 2026", async () => {
+  it("reads only whole entries of the log, and drops anything else it holds as it is next written", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    // As #283 to #1560 stored one beside a page's problem.
+    // A full log of which one record is an entry: the others are of no
+    // shape the log writes.
     await inAppStorage(app, async (storage) => {
       await storage.put({
-        "error-log-count": 2,
-        "error-log:000000000001": earlier("A page's problem"),
-        "error-log:000000000002": {
-          at: "2026-10-20T00:00:00.000Z",
-          source: "server",
-          version: 1,
-          level: "log",
-          message: "A server line",
-          method: "notes.list",
-        },
+        "error-log-count": 100,
+        "error-log:000000000001": keptEntry("A page's problem", 4),
+        ...Object.fromEntries(
+          Array.from({ length: 99 }, (_, index) => [
+            `error-log:${String(index + 2).padStart(12, "0")}`,
+            notAnEntry(index + 2),
+          ])
+        ),
       });
     });
-    const { entries } = await builder.api.pages.errors(app);
-    expect(entries.map(({ message }) => message)).toStrictEqual([
-      "A page's problem",
-    ]);
+    const before = await builder.api.pages.errors(app);
+
+    const frame = await openFrame(builder, app);
+    // What a report of no count said: a new entry, counted from one.
+    await reported(frame, { kind: "error", message: "Problem 96" });
+    const after = await builder.api.pages.errors(app);
+
+    expect({
+      before: countsOf(before),
+      after: countsOf(after),
+      leaked: JSON.stringify([before, after]).includes("secret-"),
+      stored: await inAppStorage(app, async (storage) => {
+        const kept = await storage.list({ prefix: "error-log:" });
+        return [...kept.keys()];
+      }),
+    }).toStrictEqual({
+      before: [{ message: "A page's problem", count: 4 }],
+      after: [
+        { message: "Problem 96", count: 1 },
+        { message: "A page's problem", count: 4 },
+      ],
+      leaked: false,
+      stored: ["error-log:000000000001", "error-log:000000000101"],
+    });
   });
 
   it("writes the count of dropped reports once a minute at most, however often the log is read, and reads all of them", async () => {

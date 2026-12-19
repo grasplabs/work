@@ -14,8 +14,7 @@ import { z } from "zod";
 /**
  * Who did it, as the trail's filter offers it: a kind of actor, or
  * `run`, a workflow run, which core records as Grasp itself (the system)
- * acting on a run (a `workflow_run` target). The `workflow` actor is an
- * App's own run, from before Apps stopped running workflows: older events.
+ * acting on a run (a `workflow_run` target).
  */
 export type ByChoice = AuditActor["type"] | "run";
 
@@ -24,7 +23,6 @@ export const byChoices = [
   "agent",
   "app",
   "run",
-  "workflow",
   "staff",
   "system",
 ] as const satisfies readonly ByChoice[];

@@ -996,8 +996,9 @@ export const readSyncPage = async (
     complete: staged.complete === true,
     listedAt: staged.listedAt,
   });
-  // Core may already hold a pre-migration file that this index has
-  // never seen. A named drop is evidence of presence, never of access.
+  // Core may hold a file this index never saw: one kept from before the
+  // index was erased and read again from nothing. A named drop is
+  // evidence of presence, never of access.
   const kept = brain === undefined ? [] : page._meta[droppedIdsMetaKey];
   // A listing's end is told the Brain even where nothing it saw changed,
   // so core knows the listing ended (`brainPagePartSchema`): its relist's

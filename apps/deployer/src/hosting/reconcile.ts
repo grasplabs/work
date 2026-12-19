@@ -24,8 +24,10 @@
  *   and it needs a person.
  *
  * One that hasn't started for what keeps it (`notStartedOf`: no
- * destination, no release, or a release that can't start it closed) is
- * listed on Platform as a need, and starts by itself once that's fixed.
+ * destination, no release, or a release that can't start it closed, or
+ * at all: `targetRefusalOf`) is listed on Platform as a need, and starts
+ * by itself once that's fixed: nothing is claimed or recorded for it
+ * meanwhile.
  *
  * Needing a person is recorded once an episode, as the audit event
  * `provision.needs_attention` (src/hosting/attention.ts), in one
@@ -48,6 +50,7 @@ import { adminDatabase, audit } from "../db/act.ts";
 import type { Actor, AdminDatabase } from "../db/act.ts";
 import { clientProvisions, clients } from "../db/schema.ts";
 import { errorCode } from "../deploy/errors.ts";
+import { isManifestRefusal } from "../deploy/release.ts";
 import { failureKind, passes } from "../failure-kind.ts";
 import { ProvisionError } from "../provision/errors.ts";
 import { getProvisioning } from "../provision/queries.ts";
@@ -294,7 +297,8 @@ const resumeIfDue = async (
       error instanceof ProvisionError ||
       error instanceof PlacementError ||
       error instanceof ProvisionOperationError ||
-      error instanceof InventoryError
+      error instanceof InventoryError ||
+      isManifestRefusal(error)
     ) {
       log.info("provision.auto_resume_refused", { clientId, code: error.code });
       // Another run got there first, or something passing: wait for it.

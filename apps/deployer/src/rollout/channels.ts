@@ -38,6 +38,7 @@ import type {
   OutsideWindowInput,
   ResumeInput,
 } from "@grasp-os/shared/deployer/rollout";
+import type { ReleaseManifest } from "@grasp-os/shared/release";
 import { canMove } from "@grasp-os/shared/release-apply";
 import {
   and,
@@ -67,7 +68,8 @@ import {
   releases,
   rollouts,
 } from "../db/schema.ts";
-import { importedManifest, isImported } from "../deploy/release.ts";
+import { importedManifest } from "../deploy/release.ts";
+import type { ManifestStore } from "../deploy/release.ts";
 import { notifyChange } from "../live.ts";
 import { previousChannel, promotionRefusal } from "./desired.ts";
 import { RolloutError } from "./errors.ts";
@@ -151,17 +153,27 @@ export const channelsOfReleases = async (
   });
 };
 
-/** Release `releaseId` refused unless the deployer imported it. */
-const assertImported = async (
+/**
+ * Release `releaseId`'s manifest, as a channel or a pin may name it:
+ * refused unless the deployer imported it (`release_not_imported`), and
+ * read as strictly as a deploy reads it (`importedManifest`): one changed
+ * since its import (`release_blob_mismatch`), or of a format this deployer
+ * no longer reads (`release_format_retired`), which no deploy could go
+ * to, is refused before anything is written.
+ */
+const targetOf = async (
   db: AdminDatabase,
+  store: ManifestStore,
   releaseId: string
-): Promise<void> => {
-  if (!(await isImported(db, releaseId))) {
+): Promise<ReleaseManifest> => {
+  const manifest = await importedManifest(db, store, releaseId);
+  if (manifest === null) {
     throw new RolloutError(
       "release_not_imported",
       `Release ${releaseId} isn't imported`
     );
   }
+  return manifest;
 };
 
 /**
@@ -355,7 +367,7 @@ export const promoteRelease = async (
 ): Promise<void> => {
   const db = adminDatabase(env.DB);
   const { channel, releaseId, fromReleaseId } = input;
-  await assertImported(db, releaseId);
+  const to = await targetOf(db, env.RELEASES, releaseId);
   const pointing = await channelReleases(db);
   const current = pointing[channel];
   // Moved since the page showed it, by someone else: they look again.
@@ -374,16 +386,13 @@ export const promoteRelease = async (
     );
   }
   if (current !== null) {
-    const [from, to] = await Promise.all([
-      importedManifest(db, env.RELEASES, current),
-      importedManifest(db, env.RELEASES, releaseId),
-    ]);
-    // Without either, what the release would go back past is unknown:
-    // every client's deploy would refuse it.
-    if (from === null || to === null) {
+    const from = await importedManifest(db, env.RELEASES, current);
+    // Without it, what the release would go back past is unknown: every
+    // client's deploy would refuse it.
+    if (from === null) {
       throw new RolloutError(
         "release_not_imported",
-        `${from === null ? current : releaseId} isn't imported`
+        `${current} isn't imported`
       );
     }
     // No client's scripts are observed here: each client's deploy holds
@@ -702,8 +711,10 @@ export const setClientChannel = async (
  * or unpins it (`null`), audited with the pin it had, only while it's
  * still on the channel and pin the page showed (`client_changed`
  * otherwise): the rollout pass then takes it to the pinned release, or
- * once unpinned to its channel's. Nothing when it changes nothing. A pin
- * or unpin of an organization on Stable is alerted too.
+ * once unpinned to its channel's. A pin to a release no deploy could go
+ * to is refused before anything is written (`targetOf`); unpinning always
+ * goes. Nothing when it changes nothing. A pin or unpin of an
+ * organization on Stable is alerted too.
  */
 export const pinClient = async (
   env: Env,
@@ -713,8 +724,9 @@ export const pinClient = async (
   const db = adminDatabase(env.DB);
   const { clientId, releaseId, ...shown } = input;
   const { fromChannel, fromPinnedReleaseId } = shown;
+  // Unpinning names no release: always allowed.
   if (releaseId !== null) {
-    await assertImported(db, releaseId);
+    await targetOf(db, env.RELEASES, releaseId);
   }
   const from = fromPinnedReleaseId;
   const changed =

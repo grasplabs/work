@@ -60,7 +60,12 @@ const liveClient = async (
     signIn: null,
   });
   core.admin = emptyAdminSnapshot(name);
-  core.ai = { ...aiStatusOf([], spend), graspAi };
+  // `unreported`: as a core of an earlier release answers, its spend left out.
+  const { platformSpend: _left, ...unreported } = aiStatusOf([]);
+  core.ai =
+    spend === "unreported"
+      ? { ...unreported, graspAi }
+      : { ...aiStatusOf([], spend), graspAi };
   return clientId;
 };
 
@@ -248,7 +253,7 @@ describe("what Grasp's own AI features cost", () => {
     });
   });
 
-  it("still reads the AI status of a core on an earlier release, which reports no spend, and says its release doesn't report it, leaving it out of the sums", async () => {
+  it("reads the AI status of a core on an earlier release, which reports no spend, as not answered, leaving it out of the sums", async () => {
     const before = await liveClient("Oudegracht", "unreported");
     await liveClient("Acme", { thisMonth: [conversion(1_250_000)] });
 
@@ -257,18 +262,18 @@ describe("what Grasp's own AI features cost", () => {
     const platform = { html: await platformPage() };
 
     expect({
-      saysUnreported: own.html.includes("Not reported by this release"),
+      saysUnavailable: own.html.includes(
+        "Core unreachable, so platform AI spend is currently unavailable."
+      ),
       sum: spend.thisMonth.micros,
       unread: spend.unread.map(({ name }) => name),
-      unreported: spend.unreported.map(({ name }) => name),
       platformSays: platform.html.includes(
-        "Excluded because the running release does not report platform AI spend: Oudegracht."
+        "Excluded because core is unreachable: Oudegracht."
       ),
     }).toStrictEqual({
-      saysUnreported: true,
+      saysUnavailable: true,
       sum: 1_250_000,
-      unread: [],
-      unreported: ["Oudegracht"],
+      unread: ["Oudegracht"],
       platformSays: true,
     });
   });
@@ -318,7 +323,6 @@ describe("what Grasp's own AI features cost", () => {
       ),
       organizations: spend.organizations,
       unread: spend.unread.map(({ name }) => name),
-      unreported: spend.unreported.map(({ name }) => name),
       shown: organizationRows(html),
     }).toStrictEqual({
       thisMonth: {
@@ -361,7 +365,6 @@ describe("what Grasp's own AI features cost", () => {
       ],
       organizations: 4,
       unread: [],
-      unreported: [],
       shown: [
         `/organizations/${calder}/ai-use Calder $5.00 in ${thisMonth} · $0.00 in ${lastMonth}`,
         `/organizations/${acme}/ai-use Acme $3.55 in ${thisMonth} · $0.50 in ${lastMonth}`,

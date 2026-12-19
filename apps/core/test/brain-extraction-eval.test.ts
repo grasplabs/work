@@ -4,9 +4,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   checkInstructions,
   proposeInstructions,
-} from "../../../packages/brain-next/src/extraction.ts";
+} from "../../../packages/brain/src/extraction.ts";
 // oxlint-disable-next-line no-restricted-imports -- the version of extraction's own prompts, as its memories record them
-import { promptVersionOf } from "../../../packages/brain-next/src/extractors.ts";
+import { promptVersionOf } from "../../../packages/brain/src/extractors.ts";
 import {
   exportedExtractors,
   labelledExtractionReply,
@@ -71,6 +71,7 @@ describe("the evaluation of extraction", { timeout: 180_000 }, () => {
       replaced: score.probes.replaced.count,
       notDrawnAgain: score.probes.notDrawnAgain.count,
       changeMissed: score.probes.changeMissed,
+      notStanding: score.probes.notStanding.count,
       wronglyContested: score.probes.wronglyContested.count,
       contestMissed: score.probes.contestMissed,
       parked: score.parked,
@@ -93,6 +94,7 @@ describe("the evaluation of extraction", { timeout: 180_000 }, () => {
       notDrawnAgain: 0,
       // The two changes: a renewal date and a team's lead.
       changeMissed: { count: 0, of: 2 },
+      notStanding: 0,
       wronglyContested: 0,
       // The two disagreements, each a pair.
       contestMissed: { count: 0, of: 4 },

@@ -10,6 +10,7 @@ import type {
 } from "@grasp-os/shared/deployer/hosting";
 import type { StaffEvent } from "@grasp-os/shared/deployer/platform";
 import type { ClientProgress } from "@grasp-os/shared/deployer/rollout";
+import { targetRefusalWords } from "@grasp-os/shared/deployer/stop-words";
 import { Badge } from "@grasp-os/ui/components/badge";
 
 import type { PlatformNeed, Standing } from "./platform.ts";
@@ -49,6 +50,7 @@ const notStartedLine: Record<NotStarted | "ready", string> = {
   no_release:
     "Not started: promote a release to this organization's channel first.",
   on_prem: "On-premises: on-prem setup is not yet available (GRA-1291).",
+  ...targetRefusalWords,
   ready: "Not started: provision this organization from its Setup page.",
 };
 

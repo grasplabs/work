@@ -5,6 +5,7 @@ import {
   act,
   answeredSummary,
   gridRow,
+  notLinked,
   openAdmin,
   settle,
 } from "../../test/app.tsx";
@@ -147,7 +148,7 @@ describe("Inbox", () => {
     const page = await openAdmin("/inbox", {
       fetchClientGrid: [north, south],
       fetchClientSummaries: [
-        { client: north, state: "unreachable" },
+        { client: north, state: "unreachable", billing: notLinked },
         answeredSummary({
           client: south,
           billing: { state: "unread", error: "no_answer" },

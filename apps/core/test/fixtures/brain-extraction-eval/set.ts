@@ -1,5 +1,5 @@
-import { attributeRuleOf, entityKinds } from "@grasp-os/brain-next/contract";
-import type { EntityKind } from "@grasp-os/brain-next/contract";
+import { attributeRuleOf, entityKinds } from "@grasp-os/brain/contract";
+import type { EntityKind } from "@grasp-os/brain/contract";
 
 import { deDocuments, deProbes } from "./de.ts";
 import { enDocuments, enProbes } from "./en.ts";

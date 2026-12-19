@@ -568,9 +568,9 @@ const draftAnswer = obj(
       })
     ),
     outdated: opt(
-      oneOf(["live", "starter"], {
+      oneOf(["starter"], {
         description:
-          "Set when an older Grasp wrote the draft, in a format this one no longer reads: `source` is then the live version's definition (`live`) or a starting one (`starter`), and the older draft is gone once you save over it.",
+          "Set when nobody saved the draft yet and its live version is in a format this Grasp no longer reads: `source` is then a starting one (`starter`).",
       })
     ),
   },
@@ -648,7 +648,7 @@ export const workflowBuildApi: AgentApi = {
       reads: true,
       callers: ["code"],
       description:
-        "The draft every builder shares; revision 0 is the live version's definition, or a starting one, nobody saved over yet. Its `source` is kept as canonical JSON (keys sorted, no whitespace) whenever it is JSON, so read it back as that, not as you wrote it; `outdated` says an older Grasp wrote it.",
+        "The draft every builder shares; revision 0 is the live version's definition, or a starting one, nobody saved over yet. Its `source` is kept as canonical JSON (keys sorted, no whitespace) whenever it is JSON, so read it back as that, not as you wrote it; `outdated` says it starts from a starting one because its live version is outdated.",
       parameters: obj({ workflow: workflowParameter }),
       returns: draftAnswer,
       run: async ({ env, scope }, { workflow }) =>

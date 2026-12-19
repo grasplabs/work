@@ -1,12 +1,9 @@
-import {
-  eventsPerAddMax,
-  wellFormedString,
-} from "@grasp-os/brain-next/contract";
+import { eventsPerAddMax, wellFormedString } from "@grasp-os/brain/contract";
 import type {
   NewEvent,
   ObservedRoutine,
   PersonEvents,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { toHex } from "@grasp-os/shared/encoding";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
@@ -27,7 +24,7 @@ import type { BrainEnv } from "./stores.ts";
 import { checked, idSchema, teamPrefix } from "./validation.ts";
 
 // Events (GRA-1763): what happened in people's work, kept by the Brain to
-// find routines in, never read back by anyone (@grasp-os/brain-next's
+// find routines in, never read back by anyone (@grasp-os/brain's
 // events.ts). A producer names the person who did a step; core turns them
 // into their teams here, from its own records read now, and hands the
 // Brain only those teams' groups, never the person. The ways an event
@@ -242,7 +239,7 @@ export const expireEvents = async (env: BrainEnv): Promise<void> => {
  * The routines seen in the teams' activity now (GRA-1764), each team by
  * its id: every move in one made by at least `minTeamShown` distinct
  * people of that team, as the Brain holds it in its read (@grasp-os/
- * brain-next's routines-observed.ts). Worked out at each call, never
+ * brain's routines-observed.ts). Worked out at each call, never
  * kept. For admins' opportunities (opportunities.ts).
  */
 export const observedRoutinesOf = async (

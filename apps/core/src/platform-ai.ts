@@ -1,5 +1,4 @@
 import { productionInterviewAgent } from "@grasp-os/shared/interview-context";
-import type { Speaker } from "@grasp-os/shared/voice";
 
 // Grasp's own AI features, the ones Grasp pays for, fixed in code:
 // changing a provider, a model or a voice is a change here, released as
@@ -11,33 +10,13 @@ import type { Speaker } from "@grasp-os/shared/voice";
 // feature unavailable, never served by another.
 
 /**
- * Each speaker's voice in the admin's onboarding, by its ElevenLabs ID.
- * Stephen's is the interview agent's own voice, so he sounds the same to
- * the admin as to whoever he interviews (the owner's ask, 2026-11-27);
- * it is read from the agent when it can be (speech.ts), and this one is
- * kept for when it can't. Claire's is "Jessica": playful, bright and
- * warm. The sample speakers are ElevenLabs's own voices, each clearly
- * not Stephen. As before Grasp moved its speech to KugelAudio, then
- * Mistral.
+ * Stephen's voice, by its ElevenLabs ID: the interview agent's own, so
+ * the guide before an interview, anything said outside its conversation
+ * and the admin's onboarding sound like the one who talks with them (the
+ * owner's ask, 2026-11-26 and 2026-11-27). It is read from the agent when
+ * it can be (onboarding/speech.ts), and this one is kept for when it can't.
  */
-const onboardingVoices = {
-  stephen: "3svOJAOhuPHXwQC2H5eq",
-  claire: "r1KmysJdVYZjJCm4mL3b",
-  lisa: "EXAVITQu4vr4xnSDxMaL",
-  mark: "cjVigY5qzO86Huf0OWal",
-  tim: "TX3LPaxmHKxFdv7VOQHJ",
-} as const satisfies Record<Speaker, string>;
-
-/**
- * Stephen's voice in an interview held with the ElevenLabs agent: the
- * agent's own voice, so the guide before it and anything said outside the
- * conversation sound like the one who talks with them (the owner's ask,
- * 2026-11-26). The sample speakers keep the admin's onboarding's.
- */
-const agentVoices = {
-  ...onboardingVoices,
-  stephen: "3svOJAOhuPHXwQC2H5eq",
-} as const satisfies Record<Speaker, string>;
+const stephenVoice = "3svOJAOhuPHXwQC2H5eq";
 
 /**
  * The longest one conversation with the interview agent (`platformAi.agent`)
@@ -65,8 +44,8 @@ const deploymentConversations = 10;
  * down a recording, and Mistral's Voxtral realtime transcription speech as
  * it is said, live (`liveTranscription`: a dictation, the words over the
  * box in an interview); ElevenLabs's Eleven v4 says an interview's lines
- * outside its conversation (`speech`) and the admin's onboarding
- * (`onboardingSpeech`), each with its own voices. A live interview is a
+ * outside its conversation and the admin's onboarding lines in
+ * Stephen's voice (`speech`). A live interview is a
  * conversation with Grasp's ElevenLabs agent (`agent`), which also writes
  * down what was said, as it talks.
  */
@@ -76,16 +55,11 @@ export const platformAi = {
     provider: "mistral",
     model: "voxtral-mini-transcribe-realtime-3",
   },
-  /** An interview's lines: in the voice of the agent that holds it live. */
+  /** Stephen's lines throughout onboarding and interviews. */
   speech: {
     provider: "elevenlabs",
     model: "eleven_v4",
-    voices: agentVoices,
-  },
-  onboardingSpeech: {
-    provider: "elevenlabs",
-    model: "eleven_v4",
-    voices: onboardingVoices,
+    voice: stephenVoice,
   },
   /**
    * The opportunity map (onboarding/opportunity-map.ts), the audit's

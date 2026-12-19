@@ -23,16 +23,11 @@ import {
   stillOpen,
 } from "./brain-hand-overs.ts";
 import type { HandOverProducer, TakenHandOver } from "./brain-hand-overs.ts";
-import { chatSource, runSource } from "./brain-next-origins.ts";
-import { queueHandOvers } from "./brain-next.ts";
-import type {
-  Handed,
-  HandOverOutcome,
-  Producers,
-  SourceRef,
-} from "./brain-next.ts";
+import { chatSource, runSource } from "./brain-origins.ts";
 import { holdsRunSql } from "./brain-run-access.ts";
 import { runSourceInUse } from "./brain-run-sources.ts";
+import { queueHandOvers } from "./brain.ts";
+import type { Handed, HandOverOutcome, Producers, SourceRef } from "./brain.ts";
 import {
   chatsOf,
   chatTurnOf,
@@ -45,7 +40,6 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { channelConversation, workspace } from "./durable-objects.ts";
-import { opinionSource } from "./onboarding/company-opinions.ts";
 import {
   claimOf,
   drawingOf,
@@ -55,7 +49,8 @@ import {
   opinionOf,
   rosterOf,
   rosterSource,
-} from "./onboarding/new-brain.ts";
+} from "./onboarding/brain-bridge.ts";
+import { opinionSource } from "./onboarding/company-opinions.ts";
 import { claimSource } from "./onboarding/team-claims.ts";
 import {
   channelWorkspaceId,
@@ -69,7 +64,7 @@ import { readAnythingOf } from "./workflows/run-evidence.ts";
 
 // What core hands over to the new Brain (GRA-1727), each source with who
 // may read it, read from core's own records when the Brain's work queue
-// runs its hand-over (brain-next.ts `workBrain`), never from what a caller
+// runs its hand-over (brain.ts `workBrain`), never from what a caller
 // said or what waited in a queue. Each producer registers its source's
 // key and how it is read here (`producers`), and the audit events that
 // note it in brain-hand-overs.ts:
@@ -104,7 +99,7 @@ import { readAnythingOf } from "./workflows/run-evidence.ts";
 //   data (code-mode.ts `describeRun`).
 //
 // - A turn of a person's own chat (`chat:<person>/<chat>/<answer>`), in
-//   their own store alone, in its chat's group (brain-next-origins.ts):
+//   their own store alone, in its chat's group (brain-origins.ts):
 //   once, change `answer`: what they asked, their words alone. Never what
 //   was answered: an answer can quote anything its prompt held (a step's
 //   result, an earlier turn's, the recall, instruction files, memories,
@@ -123,7 +118,7 @@ import { readAnythingOf } from "./workflows/run-evidence.ts";
 // (`HandOverSkip`, a fixed set), and nothing is added.
 //
 // Each hand-over is audited without content, ids only, the same for every
-// producer (brain-next.ts `handOver`): `brain.source.handover_started`
+// producer (brain.ts `handOver`): `brain.source.handover_started`
 // before its text leaves core, then exactly one outcome:
 // `brain.source.handed_over` with the Brain's version,
 // `brain.source.handover_refused` when it was refused for good (what it
@@ -463,7 +458,7 @@ const channelTurns: OwnTurns = {
 
 /**
  * Every producer (brain-hand-overs.ts `handOverProducers`): its source
- * for an id it noted (brain-next-origins.ts), how a page of its sources is
+ * for an id it noted (brain-origins.ts), how a page of its sources is
  * read as their records hold them now, in order, and what the ids of its
  * sources that name a person start with (`ofPerson`), for that person's
  * erasure (`endHandOversOf`): null when its ids name nobody.
@@ -494,7 +489,7 @@ const producers: Record<
   },
   // A team claim's id is minted by the onboarding and names nobody. A
   // person's interview is no producer here: core adds it itself
-  // (onboarding/new-brain.ts), as the hand-over's audit events would tell
+  // (onboarding/brain-bridge.ts), as the hand-over's audit events would tell
   // the company about it.
   claim: { source: claimSource, read: eachAlone(claimOf), ofPerson: null },
   // A drawing's id is minted by the onboarding too, and names nobody.
@@ -593,7 +588,7 @@ const startedEntry = (
  * leave core, in one batch before any does, and their outcomes, in one
  * batch, each only while its noted hand-over is still open as the page
  * read it (brain-hand-overs.ts). The clock gives them to the Brain's tick
- * (brain-next.ts `workBrain`).
+ * (brain.ts `workBrain`).
  */
 export const producersOf = (env: Env): Producers => ({
   attempt: async (sources) => {
@@ -762,7 +757,7 @@ const relayPagesMax = 10;
 
 /**
  * Puts what core noted to hand over (brain-hand-overs.ts) on the Brain's
- * work queue (brain-next.ts `queueHandOvers`), the oldest first, then
+ * work queue (brain.ts `queueHandOvers`), the oldest first, then
  * marks what it put on as relayed, each only as noted when taken: one
  * noted anew meanwhile stays, for the next relay. A page that fails stays
  * noted, for the next. A row whose producer core doesn't know (none

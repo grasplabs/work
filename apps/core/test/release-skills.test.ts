@@ -1,8 +1,8 @@
-import { skillBodyOf, skillCardOf } from "@grasp-os/brain-next/skills";
+import { skillBodyOf, skillCardOf } from "@grasp-os/brain/skills";
 import { isNeverTool } from "@grasp-os/runtime/connector";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ownSkillTextOf } from "../src/brain-next.ts";
+import { ownSkillTextOf } from "../src/brain.ts";
 import releaseSkills from "../src/release-skills.ts";
 import { skillNeedsOf } from "../src/skill-needs.ts";
 import { recordedTools } from "./fixtures/connector-tools.ts";

@@ -1,7 +1,7 @@
 import { defineErrorFamily } from "./errors.ts";
 
 // Exports of the Brain and their restore, over core's own site (core's
-// src/brain-next-exports.ts).
+// src/brain-exports.ts).
 
 /** Where exports are started, followed and downloaded. */
 export const brainExportsPath = "/api/brain/exports";
@@ -14,7 +14,7 @@ export const brainRestorePath = "/api/brain/restore";
 
 /**
  * Why the Brain's exports and restores refused a call (core's
- * src/brain-next.ts and src/brain-next-exports.ts): refusals for the state
+ * src/brain.ts and src/brain-exports.ts): refusals for the state
  * the Brain is in, which nothing about the request changes, answered as a
  * conflict.
  */
@@ -33,4 +33,16 @@ export const brainExportErrors = defineErrorFamily({
    */
   "brain.restore_refused":
     "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way.",
+});
+
+/**
+ * Why the Brain's exports and restores failed for its storage (core's
+ * src/brain-host/exports.ts): a store that failed its check as it opened
+ * (the Brain's `storeUnsupported`), which no call of a person mends, so
+ * neither retrying nor resetting anything is the way forward. Its own
+ * family: core's English is what a person reads.
+ */
+export const brainStoreErrors = defineErrorFamily({
+  "brain.store_unsupported":
+    "The Brain's storage needs repair by Grasp before it can be exported or restored. Nothing was changed. Contact Grasp support.",
 });

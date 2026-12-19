@@ -231,7 +231,7 @@ export interface Plan {
   told: string;
   /**
    * The moment the first links go out, as an ISO time, as whoever sends them set it: a day and an
-   * hour of their own clock. None is the morning of the start day, as it was before there was a choice.
+   * hour of their own clock. None is the morning of the start day.
    */
   at?: string;
   /**
@@ -503,7 +503,7 @@ export interface Told {
   own: boolean;
   ai: boolean;
   volume: [number, number] | null;
-  /** Whose count `volume` is: theirs alone, the whole team's, or not said. Missing on a drawing from before it was asked. */
+  /** Whose count `volume` is: theirs alone, the whole team's, or not said. None when they gave no count. */
   volumeOf?: "me" | "team" | "unknown";
   takes: [number, number, number] | null;
   wrong: number | null;
@@ -518,19 +518,19 @@ export interface Told {
    * normal, longest, filled in from each other; and the normal one only
    * as they gave it themselves, none when they didn't (`normal`).
    */
-  stepMinutes?: {
+  stepMinutes: {
     step: number;
     minutes: [number, number, number];
-    normal?: number | null;
+    normal: number | null;
   }[];
   /** Their own share out of ten of each case off the normal path they gave one for, by case. */
-  caseShares?: { case: number; outOfTen: number }[];
+  caseShares: { case: number; outOfTen: number }[];
   /**
    * Their numbers as they gave them themselves, each part on its own and
    * never filled in from another (GRA-1084): what a median over five or
-   * more is taken from. Missing on a drawing from before it was kept.
+   * more is taken from.
    */
-  gave?: GivenNumbers;
+  gave: GivenNumbers;
 }
 
 /** One person's own numbers for a piece of work, each part only as they gave it (`Told.gave`). */
@@ -559,7 +559,10 @@ export interface DrawnStep {
  * admin's record shows, and who told which. Numbers are never averaged: each person's are kept.
  */
 export interface DrawnWork {
-  /** When it was drawn, as an ISO time, and from whose interviews. */
+  /**
+   * When it was drawn, as an ISO time: as its drawing began, before what
+   * it was drawn from was read. And from whose interviews.
+   */
   at: string;
   from: string[];
   starts: string;
@@ -595,9 +598,9 @@ export interface DrawnWork {
   /**
    * Who said each one-line answer as it stands (`decides` to `next`): the
    * brain shows one only when five or more who aren't the lead did
-   * (GRA-1084). Missing on a drawing from before it was counted.
+   * (GRA-1084).
    */
-  heard?: Partial<Record<HeardAnswer, string[]>>;
+  heard: Partial<Record<HeardAnswer, string[]>>;
 }
 
 /** The one-line answers of a drawing whose tellers are counted (`DrawnWork.heard`). */

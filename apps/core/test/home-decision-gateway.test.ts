@@ -11,7 +11,7 @@ import { env } from "cloudflare:workers";
 import { describe, beforeEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { removeSource } from "../src/brain-next.ts";
+import { removeSource } from "../src/brain.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { homeBriefThreadDecisionSchema } from "../src/home-brief-cache.ts";
@@ -720,15 +720,14 @@ describe("Home decision gateway", () => {
     );
     const cap = homeSpendLimits.background;
     const reserve = async (amount: number) =>
-      await own.reserveHomeSpend(person.userId, day, amount, {
-        under: cap,
-        within: cap,
-      });
+      await own.reserveHomeSpend(person.userId, day, amount, cap);
     await reserve(cap - 1);
-    await own.reserveHomeSpend(person.userId, lane, shadowSpendLimit - hold, {
-      under: shadowSpendLimit,
-      within: shadowSpendLimit,
-    });
+    await own.reserveHomeSpend(
+      person.userId,
+      lane,
+      shadowSpendLimit - hold,
+      shadowSpendLimit
+    );
     const score = async () =>
       await shadowModelCall(deployment, me, day, {
         items: [item],

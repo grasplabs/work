@@ -171,9 +171,9 @@ export const workflowResourceErrors = defineErrorFamily({
     "Someone else changed these settings since you opened them. Reload the page, then try again.",
   "workflow.state_invalid":
     "That isn't state a step may keep: name each value with letters, digits and underscores, starting with a letter, and keep each value JSON.",
-  // A run's recall evidence (core's workflows/run-evidence.ts): the codes
-  // and words the old Brain's contract has for them, which runs keep
-  // until the cutover (GRA-1735) drops that contract.
+  // A run's recall evidence (core's workflows/run-evidence.ts): what a
+  // run is told once evidence it recalled is no longer readable, or a
+  // request is over the Brain's limits.
   "brain.revoked":
     "Evidence this run recalled can no longer be read. Recall again before using it.",
   "brain.budget_exceeded": "This request is over the Brain's limits for it.",
@@ -1052,11 +1052,11 @@ export interface WorkflowItemTest {
 }
 
 /**
- * What a draft written by an older Grasp reads as, since its text is of
- * a format this one no longer reads: the live version's definition, or,
- * with none this Grasp reads, the starting one.
+ * What a draft nobody wrote yet reads as when its live version is of a
+ * format this Grasp no longer reads (`version.outdated`): the starting
+ * one.
  */
-export type WorkflowDraftOutdated = "live" | "starter";
+export type WorkflowDraftOutdated = "starter";
 
 /**
  * A workflow's draft as its editor shows it (the definition of its
@@ -1072,8 +1072,9 @@ export interface WorkflowDraft {
   /** Null while the text has problems: there is nothing sound to draw. */
   diagram: WorkflowDiagram | null;
   /**
-   * Set when the draft was written by an older Grasp: what its text
-   * starts from instead (`WorkflowDraftOutdated`). Absent otherwise.
+   * Set when the draft starts from the starting one because its live
+   * version is of a format this Grasp no longer reads
+   * (`WorkflowDraftOutdated`). Absent otherwise.
    */
   outdated?: WorkflowDraftOutdated;
 }

@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import { v } from "@grasp-os/runtime/app";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { teamIdSchema } from "@grasp-os/shared/ids";
@@ -21,14 +21,14 @@ import { appFor } from "../src/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
+import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import {
   erasePersonShared,
   eraseSource,
   readSourceVersionAs,
   workBrain,
-} from "../src/brain-next.ts";
-import type { SourceRef } from "../src/brain-next.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+} from "../src/brain.ts";
+import type { SourceRef } from "../src/brain.ts";
 import {
   answerDecision,
   confirmDecision,
@@ -53,11 +53,7 @@ import { runFilesFor } from "../src/workflows/run-file-downloads.ts";
 import { workflowsToday } from "../src/workflows/today.ts";
 import { testApp } from "./app-definitions.ts";
 import { allEvents } from "./audit-events.ts";
-import {
-  copyOfStore,
-  killStore,
-  restoreStore,
-} from "./brain-next-store-copy.ts";
+import { copyOfStore, killStore, restoreStore } from "./brain-store-copy.ts";
 import { mockIdp } from "./idp.ts";
 import { askedModel, jsonWorkflowAppsOf } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
@@ -86,7 +82,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 //    is erased.
 // 4. The audit log carries what was read: one event per read, by ids and
 //    counts only.
-// The leak harness (brain-next-leaks.test.ts) probes the same calls with
+// The leak harness (brain-leaks.test.ts) probes the same calls with
 // marked memories, every way they answer.
 
 /** Signing people in, sealing and granting can be slow on CI. */

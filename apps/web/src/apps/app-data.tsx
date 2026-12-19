@@ -265,10 +265,6 @@ const actorText = (
         i18n._(msg`someone in the organization`);
       return i18n._(msg`Agent for ${person}`);
     }
-    case "workflow": {
-      const workflow = actor.workflowId;
-      return i18n._(msg`Workflow ${workflow}`);
-    }
     case "app": {
       const app = actor.appId;
       return i18n._(msg`App ${app}`);

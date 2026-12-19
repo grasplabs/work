@@ -28,8 +28,8 @@ import { adminSigned } from "./console-signed.ts";
 import { adminCommands } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
 import { setGraspAiLimit, setGraspAiModel } from "./grasp-ai.ts";
+import { eraseOwedOfPersonQuietly } from "./onboarding/brain-bridge.ts";
 import { closeGate, openGate, setGateThreshold } from "./onboarding/gate.ts";
-import { eraseOwedOfPersonQuietly } from "./onboarding/new-brain.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import { staffAccessOn } from "./staff-access.ts";
 

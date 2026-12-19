@@ -32,6 +32,7 @@ import type {
 } from "@grasp-os/shared/admin/admin-usage";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
 import type { AiStatusReport } from "@grasp-os/shared/ai-status-report";
+import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   ChartBar,
@@ -975,12 +976,24 @@ export const AiUse = ({
   aiStatus: Promise<AiStatusReport | null>;
 }) => {
   const { admin, view } = useOrganization();
+  // Use a newer core counts under purposes this admin doesn't know: read,
+  // and left out of every figure here, which says so.
+  const leftOut = [
+    ...new Set(admin.snapshot.usage.flatMap((day) => day.leftOut ?? [])),
+  ];
   return (
     <div {...stylex.props(styles.parts)}>
       <GraspAiSettings
         clientId={admin.client.id}
         graspAi={admin.snapshot.graspAi}
       />
+      {leftOut.length === 0 ? null : (
+        <Alert variant="warning">
+          <AlertDescription>
+            {`This organization’s release counts AI use for purposes this admin doesn’t know yet (${leftOut.join(", ")}), so the figures below leave that use out. Deploy the current admin to see it.`}
+          </AlertDescription>
+        </Alert>
+      )}
       {/* Nothing used is nothing counted: a model without a price adds tokens but no spend, and its use still shows. */}
       {taken(view.usage.total) ? <Used /> : <NothingUsed />}
       <OrganizationPlatformSpend status={aiStatus} />

@@ -21,8 +21,8 @@ import { nameOfDomain } from "@grasp-os/shared/organization";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
-import { ownSyncedReaderAs } from "./brain-next.ts";
-import type { OwnSyncedReader } from "./brain-next.ts";
+import { ownSyncedReaderAs } from "./brain.ts";
+import type { OwnSyncedReader } from "./brain.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HomeCard } from "./home-brief-cache.ts";
 import {
@@ -39,6 +39,7 @@ import {
   homeCall,
   homeReachOf,
   inputCheckOf,
+  isThreadsOwn,
   isTaken,
   latestOf,
   lookupInputOf,
@@ -106,8 +107,13 @@ import { personalWorkspaceId } from "./personal-workspace.ts";
 //   calendars left free as it was made (`isOffered`).
 // - Two runs at once: a claim on each card (workspace.ts
 //   `claimHomeCards`). One that dies leaves a claim that lapses.
+// - A card that can't be prepared, time after time: each run by itself that
+//   fails says when (`failed_at`), and the next takes the others first
+//   (home-auto-refresh.ts).
 // - A mailbox that can't be read for a moment: the card isn't prepared, and
-//   is tried again. Nothing is kept that says less than it should.
+//   is tried again. Nothing is kept that says less than it should. While
+//   the mailbox itself is out of reach, its cards say so (`unavailable`),
+//   so nobody asks for each of the rest only to hear the same.
 
 /** The longest one call may take: well inside a claim (`homeCardClaimMs`). */
 const draftTimeoutMs = 75_000;
@@ -424,16 +430,19 @@ const relatedOf = async (
   return messages.filter((message) => message !== null);
 };
 
+/** Why a card can't be prepared from its thread now (`latestFor`). */
+type Unprepared = "moved" | "unread" | "unreachable";
+
 /**
  * The latest message of a card's thread as its mailbox has it: `moved` when
  * that isn't the one the card weighed, or is the person's own; `unread`
- * when the mailbox couldn't be read now; null for a thread no reply can go
- * in from here.
+ * when it couldn't be read now, `unreachable` when its whole mailbox
+ * couldn't; null for a thread no reply can go in from here.
  */
 const latestFor = async (
   { env, person, reach }: Run,
   entry: ReplyBriefEntry
-): Promise<LatestMessage | "moved" | "unread" | null> => {
+): Promise<LatestMessage | Unprepared | null> => {
   const suite = reach.suites.find(
     ({ connectionId }) => connectionId === entry.cites[0]?.connectionId
   );
@@ -458,15 +467,15 @@ const latestFor = async (
       : latest;
   } catch (error) {
     log.warn("home.thread_unread", errorFields(error));
-    return "unread";
+    return isThreadsOwn(error) ? "unread" : "unreachable";
   }
 };
 
-/** All that `card` is prepared from; `moved` once its thread went on or is gone, `unread` when it can't be read now. */
+/** All that `card` is prepared from, or why it can't be now; `moved` also once its message is gone. */
 const materialOf = async (
   run: Run,
   card: HomeCard
-): Promise<Material | "moved" | "unread"> => {
+): Promise<Material | Unprepared> => {
   const { entry } = card;
   const { env, person, reach, routed, inputs } = run;
   const spokes = routed.filter(({ card: { name } }) =>
@@ -480,7 +489,7 @@ const materialOf = async (
   if (message === null || latest === "moved") {
     return "moved";
   }
-  if (latest === "unread") {
+  if (latest === "unread" || latest === "unreachable") {
     return latest;
   }
   const people = [
@@ -863,13 +872,41 @@ const freeTimeOf = async (
   };
 };
 
+/** What a run made, by card key; how many of its threads went on; and the keys of those whose mailbox is out of reach. */
+interface Drafted {
+  made: Record<string, HomePrepared>;
+  moved: number;
+  unreachable: ReadonlySet<string>;
+}
+
+const mailboxOf = ({ entry }: HomeCard) => entry.cites[0]?.connectionId;
+
+/**
+ * The keys of those of `cards` whose mailbox is out of reach, as `read`
+ * says in their order: one it failed once while it answered for another
+ * card isn't, and may be read the next time.
+ */
+const unreachableAmong = (
+  cards: readonly HomeCard[],
+  read: readonly (Material | Unprepared)[]
+): ReadonlySet<string> => {
+  const answering = new Set(
+    cards.filter((_, at) => read[at] !== "unreachable").map(mailboxOf)
+  );
+  return new Set(
+    cards
+      .filter((card) => !answering.has(mailboxOf(card)))
+      .map(({ entry }) => entry.key)
+  );
+};
+
 const draftCards = async (
   env: Env,
   person: Identity,
   cards: readonly HomeCard[],
   connections: HomeConnections,
   { now, ahead }: { now: Date; ahead: boolean }
-): Promise<{ made: Record<string, HomePrepared>; moved: number }> => {
+): Promise<Drafted> => {
   const [reach, reader, { timeZone }] = await Promise.all([
     homeReachOf(env, person, connections),
     ownSyncedReaderAs(env, person.userId),
@@ -907,8 +944,9 @@ const draftCards = async (
   ]);
   const materials = all.filter((material) => typeof material !== "string");
   const moved = all.filter((material) => material === "moved").length;
+  const unreachable = unreachableAmong(cards, all);
   if (materials.length === 0) {
-    return { made: {}, moved };
+    return { made: {}, moved, unreachable };
   }
   const writeTools = new Set(routed.flatMap(({ home }) => home.writeTools));
   const prompt = buildHomeDraftPrompt({
@@ -970,25 +1008,41 @@ const draftCards = async (
       timeoutMs: draftTimeoutMs,
     }
   );
-  return { made: await preparedOf(materials, answer, free, run), moved };
+  return {
+    made: await preparedOf(materials, answer, free, run),
+    moved,
+    unreachable,
+  };
 };
 
-/** Where each of `cards` stands: one neither prepared nor on its way is `otherwise`. */
+/**
+ * Where each of `cards` stands: one neither prepared nor on its way is
+ * `otherwise`, or `unavailable` when its key is among `unreachable`.
+ */
 const standingOf = (
   cards: readonly HomeCard[],
   enabled: ReadonlySet<string>,
-  otherwise: "retryable" | "paused"
+  otherwise: "retryable" | "paused",
+  unreachable: ReadonlySet<string> = new Set()
 ): PreparedCards => ({
   cards: Object.fromEntries(
-    cards.map(({ itemId, prepared, claimed }): [string, PreparedCard] => {
-      if (prepared !== null) {
+    cards.map(
+      ({ itemId, entry, prepared, claimed }): [string, PreparedCard] => {
+        if (prepared !== null) {
+          return [
+            itemId,
+            { status: "ready", prepared: shownPrepared(prepared, enabled) },
+          ];
+        }
+        if (claimed) {
+          return [itemId, { status: "preparing" }];
+        }
         return [
           itemId,
-          { status: "ready", prepared: shownPrepared(prepared, enabled) },
+          { status: unreachable.has(entry.key) ? "unavailable" : otherwise },
         ];
       }
-      return [itemId, { status: claimed ? "preparing" : otherwise }];
-    })
+    )
   ),
 });
 
@@ -1060,13 +1114,17 @@ export const prepareCards = async (
   const mine = open.filter(({ entry: { key } }) => claimed.has(key));
   let made: Record<string, HomePrepared> = {};
   let moved = 0;
+  let unreachable: ReadonlySet<string> = new Set();
   let spent = false;
   if (mine.length > 0) {
     try {
-      ({ made, moved } = await draftCards(env, person, mine, connections, {
-        now,
-        ahead,
-      }));
+      ({ made, moved, unreachable } = await draftCards(
+        env,
+        person,
+        mine,
+        connections,
+        { now, ahead }
+      ));
     } catch (error) {
       if (error instanceof HomeSpentError) {
         spent = true;
@@ -1077,8 +1135,14 @@ export const prepareCards = async (
         throw homePreferencesErrors.create("home.prepare_failed");
       }
     } finally {
-      // Keeps what was made, and lets go of the rest of the claim either way.
-      await own.keepHomeCards(userId, claim, made);
+      // Keeps what was made, and lets go of the rest of the claim either way:
+      // a day's share that is spent is no failure of theirs.
+      await own.keepHomeCards(
+        userId,
+        claim,
+        made,
+        ahead && !spent ? now : undefined
+      );
     }
     if (!ahead && Object.keys(made).length === 0) {
       throw homePreferencesErrors.create(
@@ -1096,6 +1160,7 @@ export const prepareCards = async (
       )
     ),
     enabled,
-    spent ? "paused" : "retryable"
+    spent ? "paused" : "retryable",
+    unreachable
   );
 };

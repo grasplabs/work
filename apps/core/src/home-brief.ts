@@ -1,4 +1,4 @@
-import { selectSkills } from "@grasp-os/brain-next/skills";
+import { selectSkills } from "@grasp-os/brain/skills";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   homeBriefFormat,
@@ -33,9 +33,9 @@ import { z } from "zod";
 
 import { signInConfig } from "./auth/config.ts";
 import { activeMember } from "./auth/membership-sql.ts";
-import { ownSyncedReaderAs } from "./brain-next.ts";
-import type { AboutAfter, AboutSource, OwnSyncedReader } from "./brain-next.ts";
 import type { HomeSkillCard } from "./brain-skills.ts";
+import { ownSyncedReaderAs } from "./brain.ts";
+import type { AboutAfter, AboutSource, OwnSyncedReader } from "./brain.ts";
 import { companyMidnightsBetween } from "./company-day.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { homeItemState, personErasures, users } from "./db/core/schema.ts";
@@ -147,9 +147,8 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   badly, for the person who received it, as their own calendar or
 //   mailbox shows it to them.
 // - A connection they chose and can no longer use (disconnected, hidden by
-//   an admin, or a shared one kept before Home was theirs alone) is
-//   checked at each run, not when they chose it: only one of their own
-//   they can use now is read.
+//   an admin, or no longer their own) is checked at each run, not when
+//   they chose it: only one of their own they can use now is read.
 // - Another person's items, or the company's: Home is offered only the
 //   connections the person connected themself (home-rpc.ts), and every
 //   read is of their own store alone (`ownSyncedReaderAs`), never the

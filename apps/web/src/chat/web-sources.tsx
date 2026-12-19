@@ -44,7 +44,7 @@ import { useMediaQuery } from "../use-media-query.ts";
 import { useToday } from "../use-minute.ts";
 import { daysAgo } from "./chat-history.ts";
 import { domainMarkOf } from "./link-mark.tsx";
-import { siteOf, titleOf } from "./web-citations.ts";
+import { excerptOf, siteOf, titleOf } from "./web-citations.ts";
 import type { Citation, WebPage } from "./web-citations.ts";
 
 // The web pages an answer stands on: a small number in its words for each
@@ -332,7 +332,7 @@ const SiteMark = ({ page }: { page: WebPage }) => {
 /** What a cited page says: its title, when and where it stands, and the passage found. Nothing to press. */
 const PageCard = ({ page, title }: { page: WebPage; title: ReactNode }) => {
   const published = publishedOf(page.publishedAt);
-  const excerpt = page.excerpt?.trim() ?? "";
+  const excerpt = excerptOf(page);
   return (
     <div data-slot="citation-card" {...stylex.props(styles.card)}>
       <div {...stylex.props(styles.about)}>

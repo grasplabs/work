@@ -1,4 +1,4 @@
-import { brainOf, recallBudgetMax } from "@grasp-os/brain-next/contract";
+import { brainOf, recallBudgetMax } from "@grasp-os/brain/contract";
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { env } from "cloudflare:workers";
@@ -10,8 +10,8 @@ import {
   readableConnectionsOf,
   recallAs,
   workBrain,
-} from "../src/brain-next.ts";
-import type { SourceRef } from "../src/brain-next.ts";
+} from "../src/brain.ts";
+import type { SourceRef } from "../src/brain.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { ConnectionsRpc } from "../src/connections.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -29,8 +29,8 @@ import {
   erasuresFailingFor,
   erasuresHeld,
 } from "./brain-erasures-failing.ts";
-import { newTeam } from "./brain-next-leaks-harness.ts";
-import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
+import { newTeam } from "./brain-leaks-harness.ts";
+import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import { afterFirstRead, refusingWrites } from "./d1-after-first-read.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";

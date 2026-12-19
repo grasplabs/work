@@ -4,8 +4,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { withheldResponse, withheldResult } from "../src/agent.ts";
-import { addSource } from "../src/brain-next.ts";
-import type { SourceReaders } from "../src/brain-next.ts";
+import { addSource } from "../src/brain.ts";
+import type { SourceReaders } from "../src/brain.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   chatObjectOf,
@@ -93,11 +93,11 @@ describe("a chat's history", setUpTime, () => {
     ).toStrictEqual([[]]);
   });
 
-  // A run an earlier release kept as having read a Knowledge collection,
-  // or a document version it was handed there: nothing checks either now,
-  // so it can never be shown readable again. Withheld, as any pin no check
-  // confirms (history-access.ts), never sent.
-  it("withholds a run whose history pins a Knowledge collection or document from every later request, and audits it once", async () => {
+  // A run whose history pins a source no check names (a bare name, a
+  // document key of no current form): nothing can show it readable, so it
+  // is withheld, as any pin no check confirms (history-access.ts), never
+  // sent.
+  it("withholds a run whose history pins a source no check names from every later request, and audits it once", async () => {
     const person = await newPerson();
     const suffix = unique();
     const secret = `CANARY-${suffix}`;

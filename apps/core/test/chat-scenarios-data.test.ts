@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import { chatFilePath } from "@grasp-os/shared/chat";
 import { guestRole } from "@grasp-os/shared/roles";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
@@ -9,9 +9,9 @@ import { z } from "zod";
 import { withheldResult } from "../src/agent.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
-import { captureGroupOf } from "../src/brain-next-origins.ts";
-import { addSource, eraseSource } from "../src/brain-next.ts";
-import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
+import { captureGroupOf } from "../src/brain-origins.ts";
+import { addSource, eraseSource } from "../src/brain.ts";
+import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {

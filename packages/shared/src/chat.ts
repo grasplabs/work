@@ -333,7 +333,7 @@ export interface ChatSearchHit {
 }
 
 // Files attached to a question: the person attaches each to the chat
-// (`ChatsApi.attachFile`), core reads its text then, with Knowledge's
+// (`ChatsApi.attachFile`), core reads its text then, with the Brain's
 // extractor, and the question that names it (`ChatQuestion.files`) carries
 // it. Its agent reads the text as data (`tools.chatReadFile`), never as its
 // instructions. Only the text is kept, with the chat, and goes with it.
@@ -342,7 +342,7 @@ export interface ChatSearchHit {
 // takes pictures, and the page shows it again from `chatFilePath`.
 
 /**
- * The file types a chat file may be, by extension: what Knowledge reads
+ * The file types a chat file may be, by extension: what the Brain reads
  * an upload of, and plain text.
  */
 export const chatFileTypes = {
@@ -1720,15 +1720,15 @@ export interface ChatUpdate {
   /**
    * Whether the turn checks the drafts it wrote now, past its answer
    * (core's agent-builds.ts, `turnCheck`): a question sent meanwhile
-   * joins the turn (`ChatsApi.send`). Left out by an earlier release.
+   * joins the turn (`ChatsApi.send`).
    */
-  checking?: boolean;
+  checking: boolean;
   /**
    * What the turn's model request waits on now, if anything: its AI
    * provider's rate limit, or another model answering instead (the model
-   * gateway's `ModelWait`). Left out by an earlier release.
+   * gateway's `ModelWait`).
    */
-  waiting?: ModelWait | null;
+  waiting: ModelWait | null;
 }
 
 /**

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { withheldResponse, withheldResult } from "../src/agent.ts";
-import { addSource } from "../src/brain-next.ts";
+import { addSource } from "../src/brain.ts";
 import { withheldSummary } from "../src/chat-agent.ts";
 import {
   appRead,
@@ -548,7 +548,14 @@ describe("a check of what the chat read that fails", setUpTime, () => {
         brainMemoryRead({
           store: "own",
           memory: crypto.randomUUID(),
-          basis: null,
+          basis: {
+            source: null,
+            writer: "app:crm",
+            learnedAt: 0,
+            speaker: { kind: "system" },
+            about: crypto.randomUUID(),
+            object: null,
+          },
         }),
       away: { BRAIN_STORE: ownStoresFailing("readableMemories") },
     },

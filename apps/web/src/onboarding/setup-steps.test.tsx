@@ -18,9 +18,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { SetupStepBody, directoryProblemOf } from "./setup-steps.tsx";
-import type { SetupData, ShownStep } from "./setup-steps.tsx";
+import type { SetupData } from "./setup-steps.tsx";
 import { steps } from "./setup.ts";
-import type { AiReadiness } from "./setup.ts";
+import type { AiReadiness, SetupStep } from "./setup.ts";
 
 // What the setup's steps tell the company's admin, from what they render.
 
@@ -138,7 +138,7 @@ const aiOf = ({ ready }: { ready: boolean }): AiReadiness => {
 
 /** A step as it is drawn as it arrives, its markup and all. */
 const drawn = (
-  step: ShownStep,
+  step: SetupStep,
   {
     paused = false,
     settled = [],
@@ -195,7 +195,7 @@ const drawn = (
 };
 
 /** What a step says, as text without its markup. */
-const said = (step: ShownStep, shown: Shown): string =>
+const said = (step: SetupStep, shown: Shown): string =>
   drawn(step, shown)
     .replaceAll(/<[^>]+>/gu, " ")
     .replaceAll(/\s+/gu, " ");

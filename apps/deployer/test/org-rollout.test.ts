@@ -35,7 +35,7 @@ import { releaseToEdge } from "./edge.ts";
 import { db } from "./hosting.ts";
 import { livePlacedClient, placedRelease, scriptsOf } from "./placed.ts";
 import type { PlacedClient } from "./placed.ts";
-import { onPi } from "./releases.ts";
+import { onPi, retireRelease } from "./releases.ts";
 import {
   deliverAlarm,
   ended,
@@ -894,6 +894,44 @@ describe("an organization's rollout", () => {
     }
   });
 
+  it("leaves an organization as its failed deploy left it, telling staff at once, when the release before was retired as it deployed", async () => {
+    const { client, from, to } = await clientAndRelease(connectChanged);
+    const { connect } = await scriptsOf(client.clientId);
+    // The release's core finds a bucket that doesn't answer: it goes back.
+    client.core.coreProbe = { down: ["AUDIT_ARCHIVE"] };
+    // A deployer updated past the release before as the release goes out:
+    // from its connect upload on, that release reads as retired.
+    cloudflare.beforeAnswering(uploading(connect), async () => {
+      await retireRelease(from);
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      await ended(rollouts, runId);
+
+      expect({
+        ...(await deployOf(client.clientId)),
+        releases: await releasesOf(client.clientId),
+        uploads: await uploadsOf(client),
+        restoredTo: await auditedOf(client.clientId, "release.rollback"),
+        audited: await auditedOf(client.clientId, "deploy.fail", ["error"]),
+        alert: await alertOf(client.clientId),
+      }).toStrictEqual({
+        deploy: { releaseId: to, status: "failed", error: "restore_refused" },
+        runner: null,
+        // Nothing confirms the release before reads what this one stored.
+        releases: on(to),
+        uploads: { connect: 1, core: 1 },
+        restoredTo: [],
+        audited: [{ error: "restore_refused" }],
+        alert: { failing: true, kind: "restore_refused" },
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("tries a probe again that got no answer, and calls the release done once it passes", async () => {
     const { client, to } = await clientAndRelease();
     // Core doesn't answer the signed probe until the step's first try
@@ -1535,8 +1573,8 @@ describe("an organization's rollout", () => {
   });
 
   it("keeps a release whose restore is refused, as the release before reads an older config than the admin writes, and tells staff at once", async () => {
-    const older = await placedRelease("feat(core): before shapes", {
-      coreConfigShape: "unnamed",
+    const older = await placedRelease("feat(core): an older shape", {
+      coreConfigShape: coreConfigShape - 1,
     });
     const { client, to } = await clientAndRelease();
     await runsOlder(client.clientId, older);
@@ -1568,8 +1606,8 @@ describe("an organization's rollout", () => {
   });
 
   it("deploys an organization on a release whose core reads an older config nothing of it again, telling staff it needs a current release", async () => {
-    const older = await placedRelease("feat(core): before shapes", {
-      coreConfigShape: "unnamed",
+    const older = await placedRelease("feat(core): an older shape", {
+      coreConfigShape: coreConfigShape - 1,
     });
     const client = await live(await placedRelease("feat(core): current"));
     await runsOlder(client.clientId, older);

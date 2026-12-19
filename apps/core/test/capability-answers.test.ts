@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import { v } from "@grasp-os/runtime/app";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
@@ -9,7 +9,7 @@ import { agentApis } from "../src/agent-apis.ts";
 import { definitionAnswer } from "../src/agent-builds.ts";
 import { callableBy } from "../src/agent-capabilities.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { addOwnSkill } from "../src/brain-next.ts";
+import { addOwnSkill } from "../src/brain.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";

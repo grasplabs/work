@@ -207,6 +207,24 @@ const requestJson = async (
   }
 };
 
+const publicId = z
+  .string()
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/u)
+  .refine((id) => id !== "unspecified");
+
+// Use only the provider's revision for both inspection and token issuance.
+// Unversioned agents have local fingerprints that must never go on the URL.
+const setRevision = (url: URL, versionId?: string) => {
+  if (versionId === undefined) {
+    return true;
+  }
+  if (!publicId.safeParse(versionId).success) {
+    return false;
+  }
+  url.searchParams.set("version_id", versionId);
+  return true;
+};
+
 /**
  * Asks ElevenLabs for a conversation token for `agent`, the interview's
  * pinned agent, and the context it is told. The store checks the version
@@ -219,7 +237,7 @@ export const joinInterview = async (
   agent: string,
   open: VoiceOpen,
   pass: string,
-  signal?: AbortSignal
+  versionId?: string
 ): Promise<VoiceSessionJoin> => {
   const key = env.LAB_ELEVENLABS_KEY?.trim() ?? "";
   const asked = voiceOpenSchema.parse(open);
@@ -229,12 +247,12 @@ export const joinInterview = async (
   }
   const url = new URL(path, `https://${elevenHost}`);
   url.searchParams.set("agent_id", agent);
+  if (!setRevision(url, versionId)) {
+    throw new ProviderError("elevenlabs", "unconfigured");
+  }
   const body = await requestJson("elevenlabs", url, {
     headers: { "xi-api-key": key },
-    signal: AbortSignal.any([
-      AbortSignal.timeout(10_000),
-      ...(signal ? [signal] : []),
-    ]),
+    signal: AbortSignal.timeout(10_000),
   });
   const token = tokenSchema.safeParse(body);
   if (!token.success) {
@@ -273,7 +291,9 @@ type AgentCommand = Extract<
   LabCommand,
   { action: "listAgents" | "inspectAgent" }
 >;
-type AgentResult = Extract<LabResult, { type: "agent" | "agents" | "error" }>;
+type AgentResult =
+  | Extract<LabResult, { type: "agents" | "error" }>
+  | (Extract<LabResult, { type: "agent" }> & { versionId: string | undefined });
 
 const pageSchema = z.object({
   agents: z
@@ -324,10 +344,6 @@ const agentPage = (
 
 // Preserve the full conversation configuration only for fingerprinting
 // agents without a version ID. Never return the prompt or raw settings.
-const publicId = z
-  .string()
-  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/u)
-  .refine((id) => id !== "unspecified");
 const agentSchema = z.object({
   agent_id: z.string(),
   version_id: publicId.nullish(),
@@ -382,6 +398,7 @@ const agentDetails = async (
   }
   return {
     type: "agent",
+    versionId: version ?? undefined,
     agent: {
       agentId,
       model,
@@ -426,7 +443,8 @@ const classifyAgentBadRequest = async (
  * provider outages both block saving, with different recovery steps. */
 export const readElevenLabsAgents = async (
   env: Pick<Settings, "LAB_ELEVENLABS_KEY">,
-  command: AgentCommand
+  command: AgentCommand,
+  versionId?: string
 ): Promise<AgentResult> => {
   const url = new URL(`https://${elevenHost}/v1/convai/agents`);
   if (command.action === "inspectAgent") {
@@ -434,6 +452,9 @@ export const readElevenLabsAgents = async (
       return { type: "error", message: "Select a Research agent." };
     }
     url.pathname += `/${command.agentId}`;
+    if (!setRevision(url, versionId)) {
+      return { type: "error", message: "Select a valid interviewer revision." };
+    }
   } else if (command.cursor !== undefined) {
     url.searchParams.set("cursor", command.cursor);
   }

@@ -6,6 +6,10 @@ import { graspAiLine } from "../src/admin/ai-status-words.ts";
 /** A core's report with `graspAi` as given, and nothing else to say. */
 const reportOf = (graspAi?: AiStatusReport["graspAi"]): AiStatusReport => ({
   providers: [],
+  platformSpend: {
+    thisMonth: { period: "2026-12", rows: [] },
+    lastMonth: { period: "2026-11", rows: [] },
+  },
   ...(graspAi === undefined ? {} : { graspAi }),
 });
 

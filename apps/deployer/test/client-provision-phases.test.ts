@@ -595,17 +595,16 @@ describe("an operation's phases, its restore point and its probe", () => {
     });
   });
 
-  it("publishes a core from before the probe named its release and schema, as it is", async () => {
+  it("refuses a core whose probe names neither its release nor its schema, as one of an older release answers, publishing nothing", async () => {
     const manifest = await importRelease();
     const { clientId, held } = await setUp(manifest);
     cloudflare.coreOf(clientId).coreProbe = { beforeRelease: true };
-    await runClientProvision(context, held);
     expect({
-      operation: await operationOf(clientId),
+      failed: await failing(held),
       routed: await routed(clientId),
     }).toMatchObject({
-      operation: { status: "done", error: null },
-      routed: true,
+      failed: { code: "probe_unanswered" },
+      routed: false,
     });
   });
 

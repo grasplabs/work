@@ -199,60 +199,53 @@ describe("applying a client's settings", () => {
     });
   });
 
-  it.each([
-    // A release from before shapes were named.
-    ["named no shape", "unnamed" as const],
+  it("refuses a client on a release whose core reads the shape before, an older config, uploading nothing, and a deploy of a current release cures it", async () => {
     // A release built before the platform's domain moved, whose core
     // refuses the new domain's sign-in origins.
-    ["reads the shape before", coreConfigShape - 1],
-  ])(
-    "refuses a client on a release whose core %s, an older config, uploading nothing, and a deploy of a current release cures it",
-    async (_, shape) => {
-      const older = await placedRelease("feat(core): before this config", {
-        coreConfigShape: shape,
-      });
-      const current = await placedRelease("feat(core): runs");
-      const client = await live(current);
-      // As a client still on it reads: its Workers and its operation on it.
-      await db
-        .update(clientWorkers)
-        .set({ releaseId: older })
-        .where(eq(clientWorkers.clientId, client.clientId));
-      await db
-        .update(clientProvisions)
-        .set({ releaseId: older })
-        .where(eq(clientProvisions.clientId, client.clientId));
-      const uploads = uploadsOf(client);
-      // As Setup's Apply asks it: the refusal comes back for Setup to word.
-      const answer = await actors.applySettings(env, staff, {
-        kind: "applySettings",
-        clientId: client.clientId,
-      });
-      const applied = {
-        answer,
-        uploaded: uploadsOf(client) - uploads,
-        runner: await runnerOf(client.clientId),
-      };
+    const older = await placedRelease("feat(core): before this config", {
+      coreConfigShape: coreConfigShape - 1,
+    });
+    const current = await placedRelease("feat(core): runs");
+    const client = await live(current);
+    // As a client still on it reads: its Workers and its operation on it.
+    await db
+      .update(clientWorkers)
+      .set({ releaseId: older })
+      .where(eq(clientWorkers.clientId, client.clientId));
+    await db
+      .update(clientProvisions)
+      .set({ releaseId: older })
+      .where(eq(clientProvisions.clientId, client.clientId));
+    const uploads = uploadsOf(client);
+    // As Setup's Apply asks it: the refusal comes back for Setup to word.
+    const answer = await actors.applySettings(env, staff, {
+      kind: "applySettings",
+      clientId: client.clientId,
+    });
+    const applied = {
+      answer,
+      uploaded: uploadsOf(client) - uploads,
+      runner: await runnerOf(client.clientId),
+    };
 
-      const held = await attemptOf(client.clientId);
-      await startClientRelease(db, env.RELEASES, staff, held, {
-        releaseId: current,
-      });
-      await runClientProvision(await deployContext(env), held);
+    const held = await attemptOf(client.clientId);
+    await startClientRelease(db, env.RELEASES, staff, held, {
+      releaseId: current,
+    });
+    await runClientProvision(await deployContext(env), held);
 
-      expect({
-        applied,
-        after: await releasesOf(client.clientId),
-      }).toStrictEqual({
-        applied: {
-          answer: { changed: null, refused: "release_older_than_config" },
-          uploaded: 0,
-          runner: null,
-        },
-        after: on(current),
-      });
-    }
-  );
+    expect({
+      applied,
+      after: await releasesOf(client.clientId),
+    }).toStrictEqual({
+      applied: {
+        answer: { changed: null, refused: "release_older_than_config" },
+        uploaded: 0,
+        runner: null,
+      },
+      after: on(current),
+    });
+  });
 
   it("tries a step a 429 refused again only past Cloudflare's five-minute block, then applies", async () => {
     const release = await placedRelease("feat(core): runs");

@@ -41,7 +41,7 @@ import { detailsRemoved } from "./retention.ts";
 //   calls nothing: every call it makes, a read as much as a write, is
 //   answered from the start's fixtures before any binding, authority or
 //   receipt is looked at (resource-calls.ts, `makeCall`), so none reaches
-//   connect, a model, an App, a store or Knowledge. Nothing of the source
+//   connect, a model, an App, a store or the Brain. Nothing of the source
 //   run is touched: its input is read, never its bindings or parameters.
 // - Reading an input the tester may not see. Only runs whose details the
 //   tester sees are taken, as `resourceRunFor` decides it: their own runs,

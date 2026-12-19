@@ -13,7 +13,7 @@ import { teamNameKey } from "@grasp-os/shared/onboarding";
 // The onboarding's store keeps the kickoff (onboarding/store.ts); this is
 // the one definition of the part every member reads, for the Brain page
 // (brain-rpc.ts) and for the new Brain, which holds it as a source
-// readable by everyone (onboarding/new-brain.ts `kickoffOf`).
+// readable by everyone (onboarding/brain-bridge.ts `kickoffOf`).
 
 /** What the kickoff said about `field` and what the sponsor answered, each on its own line; empty if neither. */
 export const kickoffSaid = (

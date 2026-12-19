@@ -41,7 +41,7 @@ import { invocationFor } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
-import { addSource, changeSourceReaders } from "../src/brain-next.ts";
+import { addSource, changeSourceReaders } from "../src/brain.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { openStore } from "../src/data-stores.ts";
 import type { OpenStore } from "../src/data-stores.ts";

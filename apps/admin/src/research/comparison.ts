@@ -153,7 +153,7 @@ export interface VersionFigures {
   interruptionsPer10Min: number | null;
   /** Measured interviews with a failed voice join or microphone. */
   troubled: number;
-  /** Completed interviews in which the participant corrected at least one fact. */
+  /** Completed interviews with at least one revised note. */
   corrected: number;
   corrections: number;
   /**
@@ -292,7 +292,7 @@ export const groupAbout = {
     "AI grades Stephen from the transcript. Only reviewed interviews count. Participants give their own rating separately.",
   sample: `${completionAbout} Audio kept counts current started interviews with saved audio. Small groups vary a lot by chance. Audio excludes pauses and muted participant speech, expires with the interview, and requires checking training permission before use.`,
   outcomes: (persona: boolean) =>
-    `${persona ? `${scoresAbout} ` : ""}Participant ratings (1–5), active time, and corrections count completed interviews only, even if an unfinished interview was rated. Corrections include edits, removals, and additions to read-back notes.`,
+    `${persona ? `${scoresAbout} ` : ""}Participant ratings (1–5), active time, and revised notes count completed interviews only. Revisions include edits, removals and read-back additions. Either Stephen or the participant may have changed a note.`,
   timing:
     "Estimated in the browser during voice interviews, not from audio. Typed and some older interviews have no timing, and filtering by screen size excludes them. Noise and delays can affect estimates. Response gap measures the wait for Stephen’s reply. Stephen’s share counts time speaking alone. Screen size means browser width.",
 } as const;
@@ -709,12 +709,12 @@ export const measuresOf = (
         ...(persona && showWeighted ? [of(weightedFigure)] : []),
         of(ratingFigure),
         of(activeTimeFigure),
-        row("Facts corrected by participant", (figures) =>
+        row("Interviews with revised notes", (figures) =>
           figures.summary.finished === 0
             ? { value: "None completed" }
             : {
                 value: `${figures.corrected} of ${figures.summary.finished}`,
-                basis: `${figures.corrections} ${plural(figures.corrections, "correction", "corrections")}`,
+                basis: `${figures.corrections} ${plural(figures.corrections, "revision", "revisions")}`,
               }
         ),
       ],
@@ -805,6 +805,11 @@ export const limitsOf = (
     )
   );
   return [
+    ...(versions.length > 1
+      ? [
+          "Staff choose interviewers for invitations. Public sign-ups are randomized. Differences between groups can affect scores, so these results alone can’t establish which interviewer performed better.",
+        ]
+      : []),
     ...(unmeasured > 0
       ? [
           `Timing figures exclude ${unmeasured} ${plural(unmeasured, "interview", "interviews")} without voice timing.`,

@@ -3,6 +3,7 @@ import type {
   ThinkingGround,
   Workspace,
 } from "@grasp-os/shared/brain";
+import { speakerOf } from "@grasp-os/shared/brain";
 import { hoursPerWeek } from "@grasp-os/shared/thinking";
 
 import type { NeuronState } from "../atlas-map.ts";
@@ -38,14 +39,6 @@ export interface ShapeGround {
   works: readonly FigureWork[];
 }
 
-/** Who said a statement: the team its source speaks for, else its own first. */
-const speakerOf =
-  (ws: Workspace) =>
-  (statement: Statement): string =>
-    ws.sources.find(({ id }) => id === statement.sourceId)?.teamIds?.[0] ??
-    statement.teamIds[0] ??
-    "";
-
 /** What the brain page draws a thinking from: its brain, as built, and its atlas. */
 export const groundOf = (
   ws: Workspace,
@@ -69,10 +62,16 @@ export const groundOf = (
     .filter((team) => notes.get(team.id)?.kind === "team")
     .map(({ id, name }) => ({ id, name, state: stateOf(id) }));
   const inBrain = new Set(teams.map(({ id }) => id));
-  const speaker = speakerOf(ws);
+  // Who said it, as core's `brain.thinking` reads it (`speakerOf`): their
+  // own source's team, never one it names, and their role where it may be
+  // named.
   const statements = ws.statements.flatMap((statement): GroundStatement[] => {
-    const teamId = speaker(statement);
-    const who = ws.sources.find(({ id }) => id === statement.sourceId)?.who;
+    const speaker = speakerOf(
+      ws.teams,
+      ws.sources.find(({ id }) => id === statement.sourceId)
+    );
+    const teamId = speaker?.team.id ?? "";
+    const who = speaker?.role ?? undefined;
     return inBrain.has(teamId)
       ? [
           {

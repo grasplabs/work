@@ -1,4 +1,4 @@
-import { selectSkills } from "@grasp-os/brain-next/skills";
+import { selectSkills } from "@grasp-os/brain/skills";
 import { brainCatalog } from "@grasp-os/runtime/brain";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -19,7 +19,7 @@ import {
   listSkillsAs,
   readListedSkillsAs,
   readSkillAs,
-} from "./brain-next.ts";
+} from "./brain.ts";
 import type {
   SkillAt,
   SkillCardAt,
@@ -27,7 +27,7 @@ import type {
   SkillScope,
   SkillsReach,
   SkillVersion,
-} from "./brain-next.ts";
+} from "./brain.ts";
 import { shippedSkills } from "./shipped-skills.ts";
 import type { ShippedSkill } from "./shipped-skills.ts";
 import {
@@ -45,12 +45,12 @@ export type {
   SkillCardAt,
   SkillsReach,
   SkillVersion,
-} from "./brain-next.ts";
+} from "./brain.ts";
 
 // Skills in the Brain (GRA-1826, GRA-1754, GRA-1844), as chats, Apps and
 // workflows read them: Grasp's own, which each release ships and installs
 // here, the company's shared ones, each team's, and a person's own. This
-// file holds the rules; brain-next.ts names them for the Brain.
+// file holds the rules; brain.ts names them for the Brain.
 //
 // - Who reads: the person the code acts for, while a member, through the
 //   Brain's own reader check, with their teams as core counts them at
@@ -327,7 +327,7 @@ export const connectorSkillsFor = async (
 
 /**
  * The skills the code `by` acts with may use, by name, as far as `reach`
- * goes (brain-next.ts `listSkillsAs`): only those `audience` reads,
+ * goes (brain.ts `listSkillsAs`): only those `audience` reads,
  * then only those whose needs `held` meets, asked only when one declares
  * a need; then, of one name, those of the highest scope alone, a person's
  * own over their team's, a team's over the company's, the company's over
@@ -491,7 +491,7 @@ const readUsableSkill = async (
   const { skill } = skillErrors.parse("skills.invalid", skillAtSchema, input);
   const wanted: SkillAt = skill;
   // Read first, so the person's membership is checked alike for every
-  // skill named; brain-next.ts checks the rest of its shape.
+  // skill named; brain.ts checks the rest of its shape.
   const read = await readSkillAs(env, personOf(by), wanted, { reach });
   if (
     read === null ||

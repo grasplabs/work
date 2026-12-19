@@ -5,13 +5,13 @@ import { brainOwnStores } from "./db/core/schema.ts";
 
 // How people's own stores of the new Brain are doing, for Grasp's staff
 // (brain-report.ts), without reading any of them: each store tells core
-// its own numbers as its alarm's tick ends (brain-next.ts `alarmHostOf`),
+// its own numbers as its alarm's tick ends (brain.ts `alarmHostOf`),
 // kept here as one row per store, and staff read only their sums. So a
 // read of the report costs one query, whatever the number of people, and
 // wakes no one's store. A row holds numbers and flags alone, keyed by the
 // SHA-256 of the person's id: nothing of what the store holds, no id, no
 // size (only whether it is near its limit). Erasing the person removes it
-// (brain-next.ts `erasePerson`), and so does a tick that finds the store
+// (brain.ts `erasePerson`), and so does a tick that finds the store
 // holding nothing any more, so the count is of stores that hold anything.
 
 /** What one person's own store last told core of itself: numbers and flags. */

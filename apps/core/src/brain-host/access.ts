@@ -3,17 +3,20 @@ import {
   memoryIdSchema,
   readableCheckMax,
   speakerSchema,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   Brain,
+  EntityId,
   ErasedMemory,
+  ReadableMemory,
   Reader,
   Speaker,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { errorName, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
 import { withheldRunsOf } from "../brain-run-access.ts";
+import { owedForgetsOf } from "../capture-generations.ts";
 import { connectionOwnersOf } from "../connection-owners.ts";
 import { refusedOr } from "../refused.ts";
 import { connectionOfSource } from "../source-connections.ts";
@@ -67,6 +70,30 @@ const readableCapturesOf = async (
   );
 };
 
+// A forget recorded before its erasure (capture-forgetting.ts): its key
+// alone is withheld until both of the Brain's stores erased it, as the
+// erasure may fail or be cut off and be finished later by the clock. Only
+// the erasures owed are read, by an index that holds them alone. One that
+// can't be read withholds every capture of the read, as a connection
+// whose owner can't be told does.
+const owedCapturesOf = async (
+  env: ReaderEnv,
+  person: string,
+  connections: string[],
+  failure: "deny" | "retry"
+): Promise<Set<string> | undefined> => {
+  try {
+    const keys = await owedForgetsOf(env, person, connections);
+    return new Set(keys.map((id) => sourceKeyOf({ producer: "capture", id })));
+  } catch (error) {
+    if (failure === "retry") {
+      throw error;
+    }
+    log.warn("brain.capture_forgets_failed", { errorName: errorName(error) });
+    return undefined;
+  }
+};
+
 /** The same live check for searches, individual reads, pins and exports. */
 export const personalSourceAccess = (env: ReaderEnv) => ({
   prefixes: [{ prefix: runPrefix }, { prefix: capturePrefix, grouped: true }],
@@ -95,16 +122,28 @@ export const personalSourceAccess = (env: ReaderEnv) => ({
         captures.set(connection, group);
       }
     }
-    const [lost, readable] = await Promise.all([
+    const connections = [...captures.keys()];
+    const [lost, readable, owed] = await Promise.all([
       withheldRunsOf(env, person, runs),
-      readableCapturesOf(env, person, [...captures.keys()], failure),
+      readableCapturesOf(env, person, connections, failure),
+      owedCapturesOf(env, person, connections, failure),
     ]);
     for (const run of lost) {
       withheld.add(runPrefix + run);
     }
     for (const [connection, sources] of captures) {
-      if (!readable.has(connection)) {
-        for (const source of sources) {
+      for (const source of sources) {
+        if (!readable.has(connection) || owed === undefined) {
+          withheld.add(source);
+        } else if (source.endsWith("/")) {
+          // A search's whole group of the connection: each key of it whose
+          // erasure is owed.
+          for (const key of owed) {
+            if (key.startsWith(source)) {
+              withheld.add(key);
+            }
+          }
+        } else if (owed.has(source)) {
           withheld.add(source);
         }
       }
@@ -151,15 +190,25 @@ export const readableIn = async (
     async (part) => await store.readableVersions({ versions: part, reader })
   );
 
-/** Of `memories` (ids), those `reader` may read in `store` now, not retired. */
+/**
+ * Of `memories` (ids), those `reader` may read in `store` now, not
+ * retired, each with the entities it is on now; with `about`, those
+ * about that entity now, as the store answers it (`readableMemories`).
+ */
 export const readableMemoriesIn = async (
   store: Brain,
   reader: Reader,
-  memories: readonly string[]
-): Promise<string[]> =>
+  memories: readonly string[],
+  about?: EntityId
+): Promise<ReadableMemory[]> =>
   await checkedInParts(
     memories,
-    async (part) => await store.readableMemories({ memories: part, reader })
+    async (part) =>
+      await store.readableMemories({
+        memories: part,
+        reader,
+        ...(about === undefined ? {} : { about }),
+      })
   );
 
 /** Only a pin, never a producer writing a source, may name a skill. */
@@ -255,13 +304,16 @@ const memoryPlacesSchema = z.array(
  * person must still belong to the relevant teams. The chat's own-store
  * reads have a different rule (personal confirmation). Only a personal
  * recall can have such a version, and only the owner's store can prove it.
+ * A memory with `about` (one a linked correction stands on, history-access.ts
+ * `brainStandingMemoryRead`) is asked about that entity, a read per entity,
+ * as its replay asks it: retired or not, while it is still about it.
  */
 export const coversBrainReads = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   teams: readonly string[],
   versions: readonly (PinnedVersionRef & { personal: boolean })[],
-  memories: readonly string[]
+  memories: readonly { memory: string; about?: EntityId }[]
 ): Promise<boolean> => {
   if (versions.length === 0 && memories.length === 0) {
     return true;
@@ -269,12 +321,29 @@ export const coversBrainReads = async (
   const reader = await readerOf(env, personId, "company", teams);
   const keys = versions.map(keyOfPin);
   const shared = brain(env);
-  const [visible, readable] = await Promise.all([
+  const byEntity = Map.groupBy(memories, ({ about }) => about);
+  const [visible, ...readable] = await Promise.all([
     readableIn(shared, reader, keys.filter(mayBeShared)),
-    readableMemoriesIn(shared, reader, memories),
+    ...[...byEntity].map(
+      async ([about, those]) =>
+        await readableMemoriesIn(
+          shared,
+          reader,
+          those.map(({ memory }) => memory),
+          about
+        )
+    ),
   ]);
-  const allowed = new Set(readable);
-  if (!memories.every((id) => allowed.has(id))) {
+  const allowed = new Set(
+    [...byEntity.keys()].flatMap((about, at) =>
+      (readable[at] ?? []).map(({ memory }) => JSON.stringify([memory, about]))
+    )
+  );
+  if (
+    !memories.every(({ memory, about }) =>
+      allowed.has(JSON.stringify([memory, about]))
+    )
+  ) {
     return false;
   }
   const seen = new Set(visible.map(versionKeyOf));
@@ -299,26 +368,36 @@ export const coversBrainReads = async (
   return missing.every((key) => privateKeys.has(versionKeyOf(key)));
 };
 
+/** A memory of a store, with the entities it is about and relates to now (`ReadableMemory`). */
+export interface PlacedMemory extends StoredMemoryPlace {
+  about: string;
+  object: string | null;
+}
+
 /**
  * Of `memories`, those the member `personId` may read now and their
  * writer has not retired, as the store judges it (`readableMemories`):
  * read with the teams core counts them in now, in the order given and
- * each once. One a newer memory ended, or whose time is over, stays, as
- * an older version of a source does. As far as `reach` goes, as the recall
- * that handed them read: below `person`, no memory of their own store is
- * readable, as that store is never asked. For core to check what a chat
- * once handed over before it sends it again (history-access.ts). Each is asked of the store it names, and of
- * no other: the shared one, or their own. Their own store refusing
- * answers none of its own; failing, it throws (`refusedOr`), as what can't
- * be checked is never taken as unreadable. Refused once they are no longer
- * a member. For the server only, as `addSource`.
+ * each once, with the entities each is on now, which a recount of links
+ * may have moved since it was handed over. One a newer memory ended, or
+ * whose time is over, stays, as an older version of a source does. As
+ * far as `reach` goes, as the recall that handed them read: below
+ * `person`, no memory of their own store is readable, as that store is
+ * never asked. For core to check what a chat once handed over before it
+ * sends it again (history-access.ts). Each is asked of the store it
+ * names, and of no other: the shared one, or their own. Their own store
+ * refusing answers none of its own; failing, it throws (`refusedOr`), as
+ * what can't be checked is never taken as unreadable. Refused once they
+ * are no longer a member. With `about`, of each store those about that
+ * entity now, retired or not where the store links them on evidence
+ * (`readableMemories`). For the server only, as `addSource`.
  */
 export const readableMemoriesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   memories: readonly StoredMemoryPlace[],
-  { reach = "person" }: { reach?: Reach } = {}
-): Promise<StoredMemoryPlace[]> => {
+  { reach = "person", about }: { reach?: Reach; about?: EntityId } = {}
+): Promise<PlacedMemory[]> => {
   const asked = checked(memoryPlacesSchema, memories);
   if (asked.length === 0) {
     return [];
@@ -333,26 +412,31 @@ export const readableMemoriesAs = async (
   const shared = idsIn("shared");
   const ownIds = idsIn("own");
   const [inShared, inOwn] = await Promise.all([
-    shared.length === 0 ? [] : readableMemoriesIn(brain(env), reader, shared),
+    shared.length === 0
+      ? []
+      : readableMemoriesIn(brain(env), reader, shared, about),
     ownIds.length === 0 || own === undefined
       ? []
       : refusedOr(
-          async () => await readableMemoriesIn(own, reader, ownIds),
+          async () => await readableMemoriesIn(own, reader, ownIds, about),
           []
         ),
   ]);
-  const kept = new Set([
-    ...inShared.map((memory) => memoryKeyOf({ store: "shared", memory })),
-    ...inOwn.map((memory) => memoryKeyOf({ store: "own", memory })),
-  ]);
+  const placed = new Map<string, PlacedMemory>(
+    [
+      ...inShared.map((found) => ({ store: "shared" as const, ...found })),
+      ...inOwn.map((found) => ({ store: "own" as const, ...found })),
+    ].map((found) => [memoryKeyOf(found), found])
+  );
   const seen = new Set<string>();
-  return asked.filter((ref) => {
+  return asked.flatMap((ref) => {
     const key = memoryKeyOf(ref);
-    if (!kept.has(key) || seen.has(key)) {
-      return false;
+    const found = placed.get(key);
+    if (found === undefined || seen.has(key)) {
+      return [];
     }
     seen.add(key);
-    return true;
+    return [found];
   });
 };
 
@@ -445,9 +529,10 @@ const sourceRefsSchema = z.array(z.union([sourceRefSchema, skillSourceSchema]));
  * keeps showing those. Skills are checked only in their own store. Other
  * sources and the shared memories are asked of the
  * shared store, whose ledger an erasure from a person's own store closes
- * too, in one call; then, in one more, their own store: the sources it
- * didn't call erased (a key under an erased group of theirs: a deleted
- * chat's turns) and the memories of their own. Refused once they are no
+ * too, in one call, beside core's record of the captures they forgot
+ * whose erasure is still owed; then, in one more, their own store: the
+ * sources it didn't call erased (a key under an erased group of theirs: a
+ * deleted chat's turns) and the memories of their own. Refused once they are no
  * longer a member, as their own store is named for them alone. Throws
  * what a store throws (one restoring an export refuses): the caller then
  * shows none of what it would replace. For the server only, as
@@ -493,12 +578,33 @@ export const erasedForGoodAs = async (
           ]
         : []
     );
-  const shared = await erasedIn(
-    brain(env),
-    keys.filter((key) => !key.startsWith(ownSkillPrefix)),
-    askedIn("shared")
-  );
-  const closed = new Set(shared.sources);
+  // A capture whose forget is recorded and its erasure still owed
+  // (capture-forgetting.ts) is erased for good once that erasure is
+  // finished, which nothing undoes: told so from the record on, as every
+  // read of their store withholds it (`personalSourceAccess`). A record
+  // that can't be read throws, as a store does.
+  const captureConnections = [
+    ...new Set(
+      refs.flatMap((ref) => {
+        const connection = connectionOfSource(ref);
+        return ref.producer === "capture" && typeof connection === "string"
+          ? [connection]
+          : [];
+      })
+    ),
+  ];
+  const [shared, owed] = await Promise.all([
+    erasedIn(
+      brain(env),
+      keys.filter((key) => !key.startsWith(ownSkillPrefix)),
+      askedIn("shared")
+    ),
+    owedForgetsOf(env, personId, captureConnections),
+  ]);
+  const closed = new Set([
+    ...shared.sources,
+    ...owed.map((id) => sourceKeyOf({ producer: "capture", id })),
+  ]);
   const inOwn = await erasedIn(
     own,
     keys.filter((key) => mayBeOwn(key) && !closed.has(key)),

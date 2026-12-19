@@ -74,7 +74,10 @@ describe("interviewer versions", () => {
       const versions = new InterviewerVersions(drizzle(state.storage));
       for (const agentId of [productionInterviewAgent, "agent_x&agent_id=y"]) {
         expect(() =>
-          versions.add({ ...pilot, agentId }, "a@grasp.test", 1)
+          versions.add({ ...pilot, agentId }, "a@grasp.test", 1, {
+            providerVersionId: null,
+            zeroRetentionMode: false,
+          })
         ).toThrow(ZodError);
       }
       return versions.list();
@@ -211,6 +214,7 @@ describe("interviewer versions", () => {
       if (result.type !== "agent") {
         throw new Error("Expected an agent");
       }
+      expect(result).toStrictEqual({ type: "agent", agent: result.agent });
       const version = agentVersionInput(label, result.agent);
       if (!version) {
         throw new Error("Expected an eligible agent");

@@ -1,3 +1,4 @@
+import type { Source } from "@grasp-os/shared/brain";
 import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
 import {
   brainRecordsMaxPerCall,
@@ -23,6 +24,20 @@ import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 // same record sent again.
 
 const idp = mockIdp();
+
+/** A pool of conversations' id (brain-conversations.ts): a hash, never a conversation's. */
+const poolId: unknown = expect.stringMatching(
+  /^src\.conversations\.[0-9a-f]{32}$/u
+);
+
+/**
+ * Whether `source` is the pool a member reads the stakeholders' interviews
+ * of Finance as (brain-conversations.ts), never one of them by its id.
+ */
+const pooled = ({ kind, interviewee, teamIds }: Source): boolean =>
+  kind === "interview" &&
+  interviewee === "employee" &&
+  teamIds?.includes("finance") === true;
 
 /**
  * Who works where: what makes the staff list a source the brain has. Five
@@ -137,6 +152,7 @@ describe("the brain's records", { timeout: 120_000 }, () => {
     // An admin reads the staff list's roles, so the role of one of five
     // shows; a member reads the counts only as records give them.
     const asAdmin = await admin.api.brain.read();
+    const finance = workspace.sources.find(pooled)?.id;
 
     expect({
       added,
@@ -147,7 +163,9 @@ describe("the brain's records", { timeout: 120_000 }, () => {
           provenance,
           detail,
         })),
-      source: workspace.sources.find(({ id }) => id === ids.source),
+      source: workspace.sources.find(pooled),
+      sourceToMember: workspace.sources.some(({ id }) => id === ids.source),
+      sourceToAdmin: asAdmin.sources.find(({ id }) => id === ids.source),
       byAnAccountant: asAdmin.sources.find(({ id }) => id === accountants.id)
         ?.who,
       headOfFinanceToAdmin: asAdmin.sources.find(({ id }) => id === ids.source)
@@ -157,8 +175,8 @@ describe("the brain's records", { timeout: 120_000 }, () => {
       staffList: workspace.sources.find(({ id }) => id === "src-roster"),
       tool: workspace.tools.find(({ id }) => id === ids.tool),
       candidate: workspace.candidates.find(({ id }) => id === ids.candidate),
-      statements: workspace.statements.filter(({ sourceId }) =>
-        [ids.source, "src-roster"].includes(sourceId)
+      statements: workspace.statements.filter(({ id }) =>
+        [ids.blocker, ids.followUp, ids.wish].includes(id)
       ),
     }).toStrictEqual({
       added: { added: 7, unchanged: 0 },
@@ -179,9 +197,22 @@ describe("the brain's records", { timeout: 120_000 }, () => {
         date: new Date().toISOString().slice(0, 10),
         step: 2,
       },
+      // Its pool: the week of the first, never who, how or how many,
+      // nor that it holds the team's one stakeholder.
+      source: {
+        id: poolId,
+        kind: "interview",
+        // A member reads no Finance team before the admin confirms it.
+        title: "Interviews",
+        date: "2026-10-19",
+        step: 2,
+        interviewee: "employee",
+        teamIds: ["finance"],
+      },
+      sourceToMember: false,
       // The one head of finance's role would point at them: it stays out,
       // for every reader.
-      source: {
+      sourceToAdmin: {
         id: ids.source,
         kind: "interview",
         title: "Finance interview",
@@ -197,7 +228,9 @@ describe("the brain's records", { timeout: 120_000 }, () => {
         id: ids.tool,
         name: "Exact Online",
         teamIds: ["finance"],
-        sourceId: ids.source,
+        sourceId: finance,
+        // The week its own interview came in.
+        date: "2026-10-19",
         ai: "none",
       },
       candidate: { id: ids.candidate, name: "Invoice entry" },
@@ -207,7 +240,8 @@ describe("the brain's records", { timeout: 120_000 }, () => {
           id: ids.blocker,
           kind: "blocker",
           text: "Invoices are typed over by hand.",
-          sourceId: ids.source,
+          sourceId: finance,
+          date: "2026-10-19",
           teamIds: ["finance"],
           toolIds: [ids.tool],
           candidateId: ids.candidate,
@@ -217,7 +251,8 @@ describe("the brain's records", { timeout: 120_000 }, () => {
           id: ids.followUp,
           kind: "blocker",
           text: "Typing invoices over still takes a day a week.",
-          sourceId: ids.source,
+          sourceId: finance,
+          date: "2026-10-19",
           teamIds: ["finance"],
           toolIds: [ids.tool],
           candidateId: ids.candidate,

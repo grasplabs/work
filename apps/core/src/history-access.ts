@@ -25,14 +25,14 @@ import {
   skillVersionRefOf,
   speakerSchema,
   versionRefSchema,
-} from "./brain-next.ts";
+} from "./brain.ts";
 import type {
   MemoryBasis,
   PinnedVersionRef,
   RecalledMemory,
   SkillAt,
   StoredMemoryPlace,
-} from "./brain-next.ts";
+} from "./brain.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import type { OutsideRead } from "./code-mode.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
@@ -56,8 +56,7 @@ import {
 // one it may not (`withheld` in chat-agent.ts, then `withhold`): a person
 // who left a team or an App, an agent whose grant was revoked (the one a
 // connection call was made under, whatever other grant on that connection
-// stays), an App deleted. A source no check here names (one an earlier
-// release recorded, a Knowledge collection or document say) is never
+// stays), an App deleted. A source no check here names is never
 // readable: its run is withheld.
 
 /** Public pages remain readable. Only this pin belongs to the run. */
@@ -191,6 +190,16 @@ const brainProfileMemoryPrefix = "brain-profile-memory:";
  * it (GRA-1982).
  */
 const brainRestingMemoryPrefix = "brain-resting-memory:";
+/**
+ * A shared memory a correction on the person's own card corrected, which
+ * a recall that linked that card to the shared one rests on but didn't
+ * hand over (recall.ts `linkPins`): the card stands for it only while
+ * that memory is about the entity it was corrected on
+ * (memory-listing.ts `standingMemoriesOf`), so it is read again about
+ * that entity (`readableMemoriesAt`), retired or not, as there. Otherwise
+ * read again as a resting memory is.
+ */
+const brainStandingMemoryPrefix = "brain-standing-memory:";
 
 /** Whether `source` is a pin of a recall as the company. */
 const isCompanyPin = (source: string): boolean =>
@@ -298,22 +307,30 @@ const readableBrainCompanyVersions = async (
 // reach. It is withheld, as a passage is, once that reach may no longer
 // read it (erased, its source narrowed, the person out of the team, or,
 // as the company, anyone unnamed in the chat), or its writer retired it
-// (`readableMemoriesAs`). A newer
+// (`readableMemoriesAs`), or it is on another entity than the pin says
+// (below). A newer
 // memory that replaced it withholds nothing: the next recall brings that.
 
 // A pin carries what its memory rests on as the recall read it
 // (`MemoryBasis`): the source it was drawn from, its writer, and when the
 // store learned it; whose word it is, and the entity it is about and the
 // one it relates to, which a person's erasure takes it by (GRA-1981). None
-// of them ever changes for a memory. That is what an erasure of it is told by
+// of them changes for a memory but those entities: a recount of links may
+// move it onto another (brain links.ts), so a person's erasure takes
+// every memory on a card of theirs by its id too, wherever a pin or a copy
+// of the store puts it. That is what an erasure of it is told by
 // (`erasedSources`): the erasure ledger names those, and outlives a lost
-// storage, which a memory's row doesn't. A pin of a memory handed over
-// without them (what names an entity a chat's code read rests on) holds
-// `null`, and is never told erased.
+// storage, which a memory's row doesn't. What the run was told rests on
+// those entities too (whose fact it is, who it relates to, what names a
+// card): a pin whose memory is about or relates to another entity now is
+// withheld from the model, each pin by its own, though the memory stays
+// readable, and never told erased for it, as the move erased nothing.
+// Every producer pins what a memory rests on (`recalledMemoryPin`,
+// brain-host access.ts `memoryPin`); a pin without it is no pin.
 
-/** What a pinned memory rests on, and none when it was handed over without it. */
+/** A pinned memory, with what it rests on as it was handed over. */
 export interface MemoryPin extends StoredMemoryPlace {
-  basis: MemoryBasis | null;
+  basis: MemoryBasis;
 }
 
 /** The pin of `memory` as a recall handed it over, with what it rests on. */
@@ -335,18 +352,14 @@ export const brainMemoryRead = ({ store, memory, basis }: MemoryPin): string =>
   `${brainMemoryPrefix}${JSON.stringify([
     store,
     memory,
-    basis === null
-      ? null
-      : [
-          basis.source === null
-            ? null
-            : [basis.source.producer, basis.source.id],
-          basis.writer,
-          basis.learnedAt,
-          basis.speaker,
-          basis.about,
-          basis.object,
-        ],
+    [
+      basis.source === null ? null : [basis.source.producer, basis.source.id],
+      basis.writer,
+      basis.learnedAt,
+      basis.speaker,
+      basis.about,
+      basis.object,
+    ],
   ])}`;
 
 /** The source a memory of the person's profile handed a run is recorded as. */
@@ -356,6 +369,10 @@ export const brainProfileMemoryRead = (pin: MemoryPin): string =>
 /** The source a memory code's read rests on but didn't hand over is recorded as, in its person's own chat. */
 export const brainRestingMemoryRead = (pin: MemoryPin): string =>
   `${brainRestingMemoryPrefix}${brainMemoryRead(pin).slice(brainMemoryPrefix.length)}`;
+
+/** The source a shared memory a linked correction stands on is recorded as, in its person's own chat (`brainStandingMemoryPrefix`). */
+export const brainStandingMemoryRead = (pin: MemoryPin): string =>
+  `${brainStandingMemoryPrefix}${brainMemoryRead(pin).slice(brainMemoryPrefix.length)}`;
 
 /** The source a memory a recall as the company handed a run is recorded as. */
 export const brainCompanyMemoryRead = (pin: MemoryPin): string =>
@@ -390,11 +407,11 @@ const memoryBasisSchema = z
     return { source: ref.data, ...rest };
   });
 
-/** A memory's pin: its place, and what it rests on, or none. */
+/** A memory's pin: its place, and what it rests on. */
 const memoryPinSchema = z.tuple([
   z.enum(["own", "shared"]),
   z.uuid(),
-  memoryBasisSchema.nullable(),
+  memoryBasisSchema,
 ]);
 
 /** The memory `source`, pinned under `prefix`, names, if it is one. */
@@ -421,15 +438,19 @@ export const brainMemoryOf = (
 
 /**
  * Of the memories in `sources` pinned under `prefix`, those `reach` may
- * still read (`readableMemoriesAs`), in one read of each store per 500. A
- * pin that names no memory's place is read by no one: its run is withheld.
+ * still read (`readableMemoriesAs`) about and relating to the entities
+ * the pin names, each pin by its own, in one read of each store per 500;
+ * with `about`, asked about the entity each pin names
+ * (`brainStandingMemoryPrefix`), a read per entity. A pin that names no
+ * memory's place is read by no one: its run is withheld.
  */
 const readableMemoriesAt = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
   sources: readonly string[],
   prefix: string,
-  reach: "person" | "company"
+  reach: "person" | "company",
+  { about = false }: { about?: boolean } = {}
 ): Promise<string[]> => {
   const pins = sources.flatMap((source) => {
     const pin = brainMemoryOf(source, prefix);
@@ -438,16 +459,29 @@ const readableMemoriesAt = async (
   if (pins.length === 0) {
     return [];
   }
-  const memories = await readableMemoriesAs(
-    env,
-    scope.personId,
-    pins.map(({ pin: { store, memory } }) => ({ store, memory })),
-    { reach }
+  const byEntity = Map.groupBy(pins, ({ pin }) =>
+    about ? pin.basis.about : undefined
   );
-  const readable = new Set(memories.map((place) => memoryKeyOf(place)));
-  return pins.flatMap(({ source, pin }) =>
-    readable.has(memoryKeyOf(pin)) ? [source] : []
+  const read = await Promise.all(
+    [...byEntity].map(
+      async ([entity, those]) =>
+        await readableMemoriesAs(
+          env,
+          scope.personId,
+          those.map(({ pin: { store, memory } }) => ({ store, memory })),
+          { reach, ...(entity === undefined ? {} : { about: entity }) }
+        )
+    )
   );
+  const placed = new Map(
+    read.flat().map((found) => [memoryKeyOf(found), found])
+  );
+  return pins.flatMap(({ source, pin }) => {
+    const now = placed.get(memoryKeyOf(pin));
+    return now?.about === pin.basis.about && now.object === pin.basis.object
+      ? [source]
+      : [];
+  });
 };
 
 /**
@@ -459,12 +493,26 @@ const readableBrainMemories = async (
   scope: Omit<AgentScope, "runId">,
   sources: readonly string[]
 ): Promise<string[]> => {
-  const read = await Promise.all(
-    [brainMemoryPrefix, brainProfileMemoryPrefix, brainRestingMemoryPrefix].map(
+  const read = await Promise.all([
+    ...[
+      brainMemoryPrefix,
+      brainProfileMemoryPrefix,
+      brainRestingMemoryPrefix,
+    ].map(
       async (prefix) =>
         await readableMemoriesAt(env, scope, sources, prefix, "person")
-    )
-  );
+    ),
+    readableMemoriesAt(
+      env,
+      scope,
+      sources,
+      brainStandingMemoryPrefix,
+      "person",
+      {
+        about: true,
+      }
+    ),
+  ]);
   return read.flat();
 };
 
@@ -617,6 +665,7 @@ const withheldKindOf = (source: string): WithheldKind => {
     source.startsWith(brainMemoryPrefix) ||
     source.startsWith(brainProfileMemoryPrefix) ||
     source.startsWith(brainRestingMemoryPrefix) ||
+    source.startsWith(brainStandingMemoryPrefix) ||
     source.startsWith(brainCompanyMemoryPrefix)
   ) {
     return "memories";
@@ -906,6 +955,7 @@ const memoryPinOf = (source: string): MemoryPin | undefined =>
   brainMemoryOf(source, brainMemoryPrefix) ??
   brainMemoryOf(source, brainProfileMemoryPrefix) ??
   brainMemoryOf(source, brainRestingMemoryPrefix) ??
+  brainMemoryOf(source, brainStandingMemoryPrefix) ??
   brainMemoryOf(source, brainCompanyMemoryPrefix);
 
 /**
@@ -946,7 +996,13 @@ export const brainReadsFit = async (
         return false;
       }
       if (pin.store === "shared") {
-        memories.push(pin.memory);
+        // One a linked correction stands on, as its replay asks it: about
+        // the entity it was corrected on, retired or not.
+        memories.push(
+          source.startsWith(brainStandingMemoryPrefix)
+            ? { memory: pin.memory, about: pin.basis.about }
+            : { memory: pin.memory }
+        );
       }
     } else if (kind === "apps") {
       const pin = appReadOf(source);
@@ -987,7 +1043,8 @@ export const requireBrainAccess = async (
  * outside (code-mode.ts `describeRun`'s `readFrom`), from the run's own
  * record, never from anything it read: with no connection for a source
  * kept from one under a key that names none. A memory a read rests on
- * but didn't hand over (`brainRestingMemoryRead`) hands over nothing.
+ * but didn't hand over (`brainRestingMemoryRead`,
+ * `brainStandingMemoryRead`) hands over nothing.
  */
 export const outsideReadOf = (source: string): OutsideRead | undefined => {
   if (source === webRead) {
@@ -1003,9 +1060,10 @@ export const outsideReadOf = (source: string): OutsideRead | undefined => {
   }
   const kept =
     versionPinOf(source)?.source ??
-    (source.startsWith(brainRestingMemoryPrefix)
+    (source.startsWith(brainRestingMemoryPrefix) ||
+    source.startsWith(brainStandingMemoryPrefix)
       ? undefined
-      : memoryPinOf(source)?.basis?.source);
+      : memoryPinOf(source)?.basis.source);
   const connectionId =
     kept === undefined || kept === null || kept.producer === "skill"
       ? undefined
@@ -1040,12 +1098,9 @@ export const erasedSources = async (
     const pin = versionPinOf(source);
     return pin === undefined ? [] : [{ source, pin }];
   });
-  // A memory pinned without what it rests on is never told erased.
   const memories = sourceIds.flatMap((source) => {
     const pin = memoryPinOf(source);
-    return pin?.basis === undefined || pin.basis === null
-      ? []
-      : [{ source, pin: { ...pin, basis: pin.basis } }];
+    return pin === undefined ? [] : [{ source, pin }];
   });
   const people = await pinnedPeople(env, sourceIds, true);
   if (versions.length === 0 && memories.length === 0) {

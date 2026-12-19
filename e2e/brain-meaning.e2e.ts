@@ -9,7 +9,7 @@ import { apiOf, peopleIn } from "./people.ts";
 // is found by a search that shares no word with it. Without the model the
 // search goes by words alone and finds nothing. How recall by meaning
 // works, and what it may never show, is core's test
-// (apps/core/test/brain-next-meaning.test.ts, the leak tests).
+// (apps/core/test/brain-meaning.test.ts, the leak tests).
 
 /**
  * How long the upload may take to be embedded: the person's own store

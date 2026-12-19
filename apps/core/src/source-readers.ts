@@ -239,7 +239,7 @@ export const keepSignInAddress = async (
 /**
  * The Brain's groups of `readers`, each once: each account's token,
  * minted now where it has none, and each group's and tenant's name. For
- * the producer of a list (brain-next.ts `addSource`, `changeSourceReaders`):
+ * the producer of a list (brain.ts `addSource`, `changeSourceReaders`):
  * one batch however long the list, each statement binding the list as one
  * value, as D1 binds at most 100 a query ("Maximum bound parameters per
  * query", Cloudflare's D1 limits).
@@ -307,7 +307,7 @@ export const readerPrincipalsOf = async (
 
 /**
  * The read of the accounts the person `userId` signs in with, for one
- * batch with their membership (brain-next.ts `memberGroupsOf`): the
+ * batch with their membership (brain.ts `memberGroupsOf`): the
  * Microsoft and Google ones the sign-in made from a verified ID token.
  */
 export const signInAccountsRead = (db: DrizzleD1Database, userId: string) =>
@@ -432,7 +432,7 @@ const readingAccountsOf = (
 /**
  * The read of the Entra groups the company's directory lists the member
  * `userId` in (`directory_group_members`), for one batch with their
- * membership (brain-next.ts `memberGroupsOf`): through the person the
+ * membership (brain.ts `memberGroupsOf`): through the person the
  * daily read tied to them (`directory_people.user_id`), while their
  * directory account is on, each with when the read that listed them
  * started.

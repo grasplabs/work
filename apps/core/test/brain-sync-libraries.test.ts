@@ -13,7 +13,7 @@ import { z } from "zod";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { completeOwedErasures } from "../src/shared-reads.ts";
 import { chooseAudience } from "./brain-audiences.ts";
-import { newTeam } from "./brain-next-leaks-harness.ts";
+import { newTeam } from "./brain-leaks-harness.ts";
 import {
   appliedOf,
   asNativeKeptIt,

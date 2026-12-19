@@ -265,6 +265,25 @@ describe("the web pages an answer stands on", () => {
       }).toStrictEqual({ quote: markup, loads: 0 });
     });
 
+    it("strips Markdown headings, formatting and link syntax from the excerpt", async () => {
+      await cite({
+        ...talks,
+        excerpt: [
+          "The lineup includes **Carlsberg India** and [Svatantra Microfin](https://example.org/svatantra), and Ujin Pharma.",
+          "",
+          "## Mainboard issues",
+          "- Next week's _openings_ include ~~old~~ `new` listings.",
+          "",
+          "## ",
+        ].join("\n"),
+      });
+      await tap(pill(1));
+
+      expect(card()?.querySelector("blockquote")?.textContent).toBe(
+        "The lineup includes Carlsberg India and Svatantra Microfin, and Ujin Pharma. Mainboard issues Next week's openings include old new listings."
+      );
+    });
+
     it.each([
       ["2026-12-17", "Today"],
       [new Date(2026, 11, 17, 1).toISOString(), "Today"],

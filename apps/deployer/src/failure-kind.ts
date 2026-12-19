@@ -89,6 +89,7 @@ const fixedKinds = {
   resource_outside_jurisdiction: "person",
   // A deploy's.
   release_blob_mismatch: "release",
+  release_format_retired: "release",
   migration_lists_differ: "release",
   database_outside_eu: "person",
   bucket_outside_eu: "person",

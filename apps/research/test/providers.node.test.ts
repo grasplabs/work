@@ -205,6 +205,7 @@ describe("lab providers", () => {
     const request = respond(agent);
     await expect(readElevenLabsAgents(env, inspect)).resolves.toStrictEqual({
       type: "agent",
+      versionId: agent.version_id,
       agent: {
         agentId: agent.agent_id,
         model: "gpt-4o-mini",
@@ -287,6 +288,7 @@ describe("lab providers", () => {
     if (result.type !== "agent") {
       throw new Error("Expected an agent");
     }
+    expect(result.versionId).toBeUndefined();
     return result.agent;
   };
 
@@ -536,6 +538,23 @@ describe("lab providers", () => {
     }
   );
 
+  it.each(["", "unspecified", "id&branch_id=other"])(
+    "rejects an invalid provider revision %j before asking for a token",
+    async (id) => {
+      const request = respond({
+        token: "joined",
+        conversation_id: "conv_trial",
+      });
+      await expect(
+        readElevenLabsAgents(env, inspect, id)
+      ).resolves.toMatchObject({ type: "error" });
+      await expect(
+        joinInterview(env, invite, "agent_saved", open, "pass", id)
+      ).rejects.toThrow(ProviderError);
+      expect(request).not.toHaveBeenCalled();
+    }
+  );
+
   it("opens the pinned Research agent and briefs it in the chosen language on resume", async () => {
     const request = respond({ token: "joined", conversation_id: "conv_trial" });
     const joined = await joinInterview(
@@ -546,7 +565,8 @@ describe("lab providers", () => {
       },
       "agent_saved",
       open,
-      "pass"
+      "pass",
+      "agtvrsn_saved"
     );
     expect(joined).toMatchObject({
       conversationToken: "joined",
@@ -558,7 +578,7 @@ describe("lab providers", () => {
     expect(joined.context).not.toContain("Smith");
     expect(request).toHaveBeenCalledWith(
       new URL(
-        "https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=agent_saved"
+        "https://api.elevenlabs.io/v1/convai/conversation/token?agent_id=agent_saved&version_id=agtvrsn_saved"
       ),
       expect.objectContaining({
         headers: { "xi-api-key": "voice-key" },

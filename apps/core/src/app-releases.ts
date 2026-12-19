@@ -524,20 +524,9 @@ const sealedChunksDir = "page-chunks/";
  */
 const kitArtifactPath = (file: string): string => `kit/${file}.js`;
 
-/**
- * Where releases sealed before kept their pages, in a format this release
- * doesn't run, refused as such (`version.outdated`): every
- * module in one artifact, unbundled (`addressed-pages/<artifact>.json`),
- * and older ones still. The App's builders publish it again, which seals
- * its pages as they are now. Its server code still runs.
- */
-const olderPagesPattern =
-  /^(?:pages\.json|pages\/[0-9a-f]{64}\.json|addressed-pages\/[0-9a-f]{64}\.json)$/u;
-
 /** Whether `path` is of a release's sealed pages: their build, its modules, or its kit files. */
 const isPagesPath = (path: string): boolean =>
   sealedPagesPattern.test(path) ||
-  olderPagesPattern.test(path) ||
   path.startsWith(sealedChunksDir) ||
   path.startsWith("kit/");
 
@@ -1047,9 +1036,9 @@ export const sealedTests = async (
  * back and checked against the manifest's hash of them, the build against
  * its name too, never built; `version.artifact_corrupt` when their bytes
  * are missing or changed. Undefined when the release seals no pages;
- * `version.outdated` for pages sealed in an older format
- * (`olderPagesPattern`), and the refusals of a release that can't load or
- * is out of force (`requireInForceIn`), read now. A page's open reads
+ * `version.outdated` for a release sealed in another format (`manifestOf`),
+ * and the refusals of a release that can't load or is out of force
+ * (`requireInForceIn`), read now. A page's open reads
  * this, and its frame's document reads the build
  * (`publishedFrameResponse`).
  */
@@ -1062,9 +1051,6 @@ export const sealedPages = async (
   // Out of force, none of its pages is opened.
   requireInForceIn(rows[0]);
   const { manifest } = await manifestFrom({ app, version }, rows);
-  if (manifest.artifacts.some(({ path }) => olderPagesPattern.test(path))) {
-    throw versionErrors.create("version.outdated");
-  }
   const entry = manifest.artifacts.find(({ path }) =>
     sealedPagesPattern.test(path)
   );

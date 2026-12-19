@@ -68,8 +68,8 @@ import {
   principalMaxLength,
   recordEvents,
   sourceTextProblem,
-} from "./brain-next.ts";
-import type { ObservedStep, SourceReaders, SourceRef } from "./brain-next.ts";
+} from "./brain.ts";
+import type { ObservedStep, SourceReaders, SourceRef } from "./brain.ts";
 import {
   brainSyncDisconnects,
   brainSyncItems,
@@ -114,7 +114,7 @@ import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
 //   readers say (none are read), so never to whoever connected it. Core
 //   puts a reader in the place's group only beside the connection's own,
 //   which its audience holds (GRA-1831), and only while the place
-//   is picked (brain-next.ts `withConnections`). So an un-pick hides the
+//   is picked (brain.ts `withConnections`). So an un-pick hides the
 //   place in one statement (`hideUnpickedPlaces`), before the admin's
 //   save answers; the clock then erases it (`completeDroppedPlaces`), as
 //   it erases every place of a connection whose records an admin erases
@@ -610,7 +610,10 @@ interface Applying {
   env: Env;
   /** Reads, and batches of statements `write` made: never a write of its own. */
   db: Reads;
-  /** The audit outbox's own statements alone, each after a fenced write (`changes()`). */
+  /**
+   * The audit outbox's own statements and Home's mark (`marksHomeDue`)
+   * alone, each after a fenced write (`changes()`).
+   */
   outbox: Database;
   /** Every write of the page, fenced by the source's lease (`writesOf`). */
   write: Writes;
@@ -625,8 +628,11 @@ interface Applying {
   priority: "archive" | "recent";
   kind: Kind;
   routes: Routes;
-  /** Private facts can change without adding another text version. */
-  onPersonalHomeChanged: ((personId: string) => void) | undefined;
+  /**
+   * Whether this run marks Home due (`marksHomeDue`): the clock's run does,
+   * a Home brief's own delta sync (`syncPersonalHomeDelta`) doesn't.
+   */
+  marksHome: boolean;
   /**
    * The page's counters as stored, this read's included: as the claimed
    * row had them, each one up as this read counts it, so the commit needs
@@ -648,8 +654,14 @@ interface Applying {
   replay: boolean;
 }
 
-/** That a disconnect closed `connectionId` for the sync, as SQL. */
-const closed = (connectionId: SQL | string): SQL =>
+/**
+ * That a disconnect closed `connectionId` for the sync, as SQL: written by
+ * the drain of connect's disconnect event before the connection's captures
+ * are erased (capture-erasures.ts), and kept for good, so a write that
+ * checks it in its own statement never lands after that drain (also
+ * capture-forgetting.ts).
+ */
+export const closed = (connectionId: SQL | string): SQL =>
   sql`EXISTS (SELECT 1 FROM ${brainSyncDisconnects} WHERE ${brainSyncDisconnects.connectionId} = ${connectionId})`;
 
 /**
@@ -1200,8 +1212,22 @@ const isPrivateFactContent = (item: PresentItem): boolean =>
     item.content.contentType === "text/html" &&
     item.content.headers !== undefined);
 
-// Only a primary message or event of a personal mail or calendar sync. The kind
-// comes from the declared feed, independently of what the item says.
+/**
+ * Whether `item` is a primary message or event of a personal mail or
+ * calendar sync, kept in its owner's own store: the only items with
+ * facts. The kind comes from the declared feed, independently of what the
+ * item says.
+ */
+const isOwnPrimary = (
+  applying: Applying,
+  item: PresentItem,
+  plan: Plan
+): boolean =>
+  plan.store === "own" &&
+  applying.routes === "owner" &&
+  item.partOf === null &&
+  item.kind === applying.kind;
+
 const privateFacts = (
   applying: Applying,
   item: PresentItem,
@@ -1209,11 +1235,8 @@ const privateFacts = (
   { text, contentLength }: SourceText
 ): SyncAbout | undefined => {
   if (
-    plan.store !== "own" ||
-    applying.routes !== "owner" ||
-    item.partOf !== null ||
+    !isOwnPrimary(applying, item, plan) ||
     !isPrivateFactContent(item) ||
-    item.kind !== applying.kind ||
     item.about === undefined ||
     item.kind !== ("pending" in item.about ? "event" : "mail")
   ) {
@@ -1227,6 +1250,43 @@ const privateFacts = (
     text.slice(text.length - bodyLength).isWellFormed()
     ? item.about
     : undefined;
+};
+
+/**
+ * Home's mark for the person whose own mail or calendar changed
+ * (`home_brief_due`, which the clock's `home.auto_refresh` drains), as the
+ * statement after the write that records the change, in its batch: the
+ * page's commit (`settle`), or an item's facts alone (`add`). Written
+ * with it or not at all, only if the run still held its source (the
+ * statement before it changed a row), and never for someone whose
+ * erasure began. A repeat keeps the row's due time, so its place in the
+ * queue and any cooldown, and moves `marked_at` on, by a millisecond at
+ * the same clock time: a refresh that read the row before clears only the
+ * mark it read (`drainDueHomeBriefs`).
+ */
+const marksHomeDue = (applying: Applying, now: number) => {
+  const { outbox, source, kind } = applying;
+  if (
+    !applying.marksHome ||
+    source.personId === null ||
+    (kind !== "mail" && kind !== "event")
+  ) {
+    return [];
+  }
+  const at = new Date(now);
+  return [
+    insertWhere(
+      outbox,
+      homeBriefDue,
+      { userId: source.personId, dueAt: at, markedAt: at },
+      sql`changes() > 0 AND EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${source.personId}) AND NOT EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = ${source.personId})`
+    ).onConflictDoUpdate({
+      target: homeBriefDue.userId,
+      set: {
+        markedAt: sql`max(${homeBriefDue.markedAt} + 1, excluded.marked_at)`,
+      },
+    }),
+  ];
 };
 
 /**
@@ -1265,7 +1325,7 @@ const add = async (
     plan
   );
   // An item's own store's add asks the shared store about its key before
-  // and after (brain-next.ts `keptIn`); every add reads the time zone, and
+  // and after (brain.ts `keptIn`); every add reads the time zone, and
   // a shared one resolves its readers.
   spend(budget, plan.store === "own" ? 4 : 2 + readerCalls(plan.readers));
   let version: number;
@@ -1329,10 +1389,18 @@ const add = async (
   // changed it; the current one again (its readers given this page
   // already) nothing.
   if (version === claimed.version) {
-    heldAfter(await recorded);
-    if (about !== undefined) {
-      applying.onPersonalHomeChanged?.(ownerOf(source));
-    }
+    // Private facts change without another version of the text, and with
+    // no count for the page's commit to mark Home by: marked here, with
+    // the row that records them. Facts read no more (a message whose
+    // provider left out its time) clear those stored before: as much a
+    // change.
+    const [held] = await db.batch([
+      recorded,
+      ...(isOwnPrimary(applying, item, plan)
+        ? marksHomeDue(applying, Date.now())
+        : []),
+    ]);
+    heldAfter(held);
     return;
   }
   const counter =
@@ -1729,7 +1797,8 @@ const sequenceWrite = (
 
 /**
  * Record the sequence while the lease still holds, release it and reset
- * the counters in one batch with the page's audit event, if it did work.
+ * the counters in one batch with the page's audit event, if it did work,
+ * and Home's mark, if it changed someone's own mail or calendar.
  */
 const settle = async (
   applying: Applying,
@@ -1768,10 +1837,16 @@ const settle = async (
   // keeps the next page from being read is still this read's.
   await replayedSteps(applying, page);
   spend(budget, 1);
+  // Home's mark last, on the one before it: the release, or the event
+  // that stores one row only after it (`changes()`).
+  const due =
+    counts.added + counts.changed + counts.removed > 0
+      ? marksHomeDue(applying, now)
+      : [];
   const [, committed] =
     did === 0
-      ? await db.batch([sequence, moved])
-      : await auditedBatch(env, outbox, [sequence, moved, event]);
+      ? await db.batch([sequence, moved, ...due])
+      : await auditedBatch(env, outbox, [sequence, moved, event, ...due]);
   heldAfter(committed);
   await recordSteps(applying);
 };
@@ -2195,7 +2270,7 @@ const refreshPersonal = async (
  * of a person's own connection's sync of `listed` places that connect's
  * last whole listing of them no longer names (`syncAtConnect`), in
  * one batch: from the next read on nobody is in an
- * un-picked place's group (brain-next.ts `withConnections`), and nothing
+ * un-picked place's group (brain.ts `withConnections`), and nothing
  * more is kept of it (a page's fence holds only while its place is not
  * dropped: `writesOf`); its copies are erased by the clock
  * (`completeDroppedPlaces`). Only for picks newer than the
@@ -2520,6 +2595,8 @@ export const closeSyncOfDisconnect = async (
         });
   const db = drizzle(env.DB);
   await db.batch([
+    // Over the stand-in a disconnect wrote as it answered (`fenceDisconnect`)
+    // alone: a repeat of a disconnect already closed changes nothing.
     db
       .insert(brainSyncDisconnects)
       .values({
@@ -2530,7 +2607,17 @@ export const closeSyncOfDisconnect = async (
         erasing: true,
         erased,
       })
-      .onConflictDoNothing(),
+      .onConflictDoUpdate({
+        target: brainSyncDisconnects.connectionId,
+        set: {
+          request,
+          actor: JSON.stringify(actor),
+          requestedAt: at,
+          erasing: true,
+          erased,
+        },
+        setWhere: sql`${brainSyncDisconnects.request} = ''`,
+      }),
     db
       .delete(brainSyncSources)
       .where(eq(brainSyncSources.connectionId, connectionId)),
@@ -2552,6 +2639,32 @@ export const closeSyncOfDisconnect = async (
         )
       ),
   ]);
+};
+
+/**
+ * Closes a person's own native connection `connectionId` here as its
+ * disconnect answers (connections.ts `disconnect`), before connect's
+ * event of it is drained: a stand-in of the row that drain writes
+ * (`closeSyncOfDisconnect`, which takes its place), naming no disconnect
+ * and owing nothing, so every write fenced by `closed` (sync's, and the
+ * forgetting of single captures: capture-forgetting.ts) stops at once,
+ * while the Brain's erasures still wait for the drain. Safe to repeat.
+ */
+export const fenceDisconnect = async (
+  env: Pick<Env, "DB">,
+  connectionId: string
+): Promise<void> => {
+  await drizzle(env.DB)
+    .insert(brainSyncDisconnects)
+    .values({
+      connectionId,
+      request: "",
+      actor: null,
+      requestedAt: new Date(),
+      erasing: false,
+      erased: 0,
+    })
+    .onConflictDoNothing();
 };
 
 /** The event that ends a disconnect's erasure: by who disconnected, when they did. */
@@ -2781,7 +2894,7 @@ const completeSyncErasures = async (
 //   applies to their own store, in the connection's group (`planOf`,
 //   `syncGroupOf`), whatever its kind or the readers its items name, for
 //   every sync core takes as its owner's (`routes`: mail, calendars); the
-//   shared store refuses an owner's source besides (brain-next's store).
+//   shared store refuses an owner's source besides (brain's store).
 //   Only their own drive's files go by who may open each (`readers`):
 //   one shared with others to the shared store for
 //   exactly those its connector names, one only its owner may open, whose
@@ -2870,10 +2983,8 @@ const completeSyncErasures = async (
 //   no records), one given up and started again (its
 //   count starts again with it), or a relist that left out a record it
 //   couldn't name: each leaves the listing open for the next complete
-//   one, whatever pages of changes named meanwhile. The cut-over is that
-//   case: a place the native sync kept, with no source recorded. The
-//   sweep takes only what is stamped with an older listing than its
-//   row's.
+//   one, whatever pages of changes named meanwhile. The sweep takes only
+//   what is stamped with an older listing than its row's.
 // - An item kept past its removal otherwise: a page's deletions are
 //   erased with the page that names them, each item's parts with it
 //   (`unnamedParts`). A message moved
@@ -3531,8 +3642,7 @@ type PageOutcome = "applied" | "waits" | "refused";
 /**
  * Connect sends the last page even if no record changed. Track its
  * schedule independently of permission to sweep. Only a whole listing
- * refreshes the deadline. Older pages already queued at cutover
- * keep the deadline set by the migration.
+ * refreshes the deadline.
  */
 const listingAfter = async (
   { source, db, budget }: Applying,
@@ -3583,8 +3693,8 @@ const listingAfter = async (
  * took (`taken`). A page of the sequence applied last or older is one
  * applied already, of the same source, or of a source connect replaced
  * since, refused. The first page of a source core hasn't applied a page
- * of opens a listing of the place: connect's index of it is new (the
- * cut-over, a place read again from nothing), so its first listing names
+ * of opens a listing of the place: connect's index of it is new (a
+ * place read again from nothing), so its first listing names
  * all the place holds, and the end of a listing connect tells complete
  * takes out what it did not name. An unconfirmed empty listing or
  * a relist cut short leaves the
@@ -3603,7 +3713,7 @@ const applyBrainPage = async (
   { kind, routes, versions }: Taken,
   taken: Source,
   leaseId: string,
-  onPersonalHomeChanged?: (personId: string) => void
+  marksHome: boolean
 ): Promise<PageOutcome> => {
   const write = pageWritesOf(db, taken, leaseId);
   spend(budget, 1);
@@ -3655,7 +3765,7 @@ const applyBrainPage = async (
     priority: page.stream === "listing" ? "archive" : "recent",
     kind,
     routes,
-    onPersonalHomeChanged,
+    marksHome,
     counts: {
       added: source.added,
       changed: source.changed,
@@ -3681,15 +3791,6 @@ const applyBrainPage = async (
     ],
   };
   await settle(applying, applicable, listing, sequenceWrite(write, page));
-  if (
-    onPersonalHomeChanged !== undefined &&
-    source.personId !== null &&
-    (kind === "mail" || kind === "event") &&
-    applying.counts.added + applying.counts.changed + applying.counts.removed >
-      0
-  ) {
-    onPersonalHomeChanged(source.personId);
-  }
   return "applied";
 };
 
@@ -3708,7 +3809,7 @@ const applyTaken = async (
   taken: Taken,
   { named, personal }: AtConnect,
   leaseId: string,
-  onPersonalHomeChanged?: (personId: string) => void
+  marksHome: boolean
 ): Promise<PageOutcome> => {
   if (!named.has(page.connectionId)) {
     return "waits";
@@ -3735,7 +3836,7 @@ const applyTaken = async (
       taken,
       source,
       leaseId,
-      onPersonalHomeChanged
+      marksHome
     );
     if (outcome === "waits") {
       await pageWritesOf(db, source, leaseId).update(
@@ -4054,7 +4155,7 @@ const applyOutboxedBrainPages = async (
   leaseId: string,
   atConnect: AtConnect,
   outboxed: readonly OutboxedConnectorEvent[],
-  onPersonalHomeChanged?: (personId: string) => void
+  marksHome: boolean
 ): Promise<{
   settled: number;
   appliedWithMore: boolean;
@@ -4091,7 +4192,7 @@ const applyOutboxedBrainPages = async (
         taken,
         atConnect,
         leaseId,
-        onPersonalHomeChanged
+        marksHome
       );
       if (outcome === "applied") {
         applied.add(page);
@@ -4152,8 +4253,7 @@ const applyBrainPages = async (
   db: Database,
   budget: Budget,
   leaseId: string,
-  atConnect: AtConnect,
-  onPersonalHomeChanged?: (personId: string) => void
+  atConnect: AtConnect
 ): Promise<void> => {
   for (;;) {
     spend(budget, 1);
@@ -4167,7 +4267,7 @@ const applyBrainPages = async (
       leaseId,
       atConnect,
       outboxed,
-      onPersonalHomeChanged
+      true
     );
     if (settled === 0 || outboxed.length < connectorEventsTakeMax) {
       return;
@@ -4227,7 +4327,9 @@ export const syncPersonalHomeDelta = async (
         budget,
         leaseId,
         atConnect,
-        pages
+        pages,
+        // The brief this sync is for is the refresh: no mark for another.
+        false
       );
       for (const id of taken.behind) {
         notApplied.add(id);
@@ -4251,48 +4353,15 @@ export const syncPersonalHomeDelta = async (
 };
 
 /**
- * Records durably in `home_brief_due` that each person in `people` received
- * new or changed personal mail/calendar items during `brain.sync`, so the
- * dedicated `home.auto_refresh` clock task refreshes their Home brief on its
- * own lease without stalling `brain.sync` or dropping mail arriving during
- * the 5-minute cooldown. On conflict, `due_at` stays untouched (preserving
- * FIFO queue order and any active cooldown/busy reschedule) while `marked_at`
- * advances so mail arriving mid-refresh prevents the finishing run from
- * deleting the row. Strictly non-fatal.
- */
-const markHomeBriefsDue = async (
-  db: Database,
-  people: ReadonlySet<string>
-): Promise<void> => {
-  if (people.size === 0) {
-    return;
-  }
-  const now = Date.now();
-  try {
-    await db.run(
-      sql`INSERT INTO ${homeBriefDue} (user_id, due_at, marked_at)
-        SELECT value, ${now}, ${now} FROM json_each(${JSON.stringify([...people])})
-        WHERE EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = value)
-          AND NOT EXISTS (SELECT 1 FROM ${personErasures} WHERE ${personErasures.userId} = value)
-        ON CONFLICT (user_id) DO UPDATE SET marked_at = max(marked_at, excluded.marked_at)`
-    );
-  } catch (error) {
-    log.warn("home.mark_due_failed", errorFields(error));
-  }
-};
-
-/**
  * One run on core's clock. Finish owed erasures, reconcile sources and
- * picks with connect, then apply and acknowledge pages. Any person whose
- * personal mail or calendar received new/changed items is marked in
- * `home_brief_due` in `finally` (even if the tick stopped on budget) for the
- * dedicated `home.auto_refresh` clock task.
+ * picks with connect, then apply and acknowledge pages, each page that
+ * changes a person's own mail or calendar marking their Home due as it
+ * commits (`marksHomeDue`).
  */
 export const runSync = async (env: Env, given?: Budget): Promise<void> => {
   const budget = given ?? { left: syncCallsPerTick };
   const db = drizzle(env.DB);
   const leaseId = crypto.randomUUID();
-  const homeRefreshPeople = new Set<string>();
   try {
     await completeSyncErasures(env, budget, leaseId);
     const personal = await refreshPersonal(env, db, budget);
@@ -4308,9 +4377,7 @@ export const runSync = async (env: Env, given?: Budget): Promise<void> => {
           atConnect.erasable
         );
       }
-      await applyBrainPages(env, db, budget, leaseId, atConnect, (personId) => {
-        homeRefreshPeople.add(personId);
-      });
+      await applyBrainPages(env, db, budget, leaseId, atConnect);
     }
   } catch (error) {
     if (!stoppedFor(error, "budget")) {
@@ -4318,7 +4385,5 @@ export const runSync = async (env: Env, given?: Budget): Promise<void> => {
     }
     // The next run resumes unfinished work from the last committed page.
     log.info("brain.sync.budget_spent", {});
-  } finally {
-    await markHomeBriefsDue(db, homeRefreshPeople);
   }
 };

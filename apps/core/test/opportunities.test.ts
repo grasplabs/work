@@ -4,8 +4,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { recordEvents } from "../src/brain-next.ts";
-import { eraseOwedOnboardingSources } from "../src/onboarding/new-brain.ts";
+import { recordEvents } from "../src/brain.ts";
+import { eraseOwedOnboardingSources } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
 import { proposerOf } from "../src/opportunities.ts";
@@ -1886,59 +1886,6 @@ describe("opportunities", { timeout: 120_000 }, () => {
         },
       ],
     });
-  });
-
-  it("pair a routine described for a staff-list team an earlier release saved, under an id no members' team has, with the one seen in the Settings team of its name", async () => {
-    const { ids } = await drawnTeam("Send the answer from the Excel sheet.");
-    const admin = await signedInApi(idp, "admin");
-    const tag = crypto.randomUUID().slice(0, 8);
-    // The list's team keeps the id an earlier release gave it; the members'
-    // team of its name is another (GRA-2055): they pair by the name.
-    await onboardingStore(env).renameTeam(ids.team, `Ops ${tag}`);
-    const ops = await membersOf(5);
-    await namedTeam(`ops ${tag.toUpperCase()}`, ...ops);
-    await recordEvents(
-      env,
-      eachTook(
-        ops,
-        { step: "tickets.read", system: "zendesk", writes: false },
-        { step: "tickets.update", system: "zendesk", writes: true }
-      )
-    );
-    const { tickets } = await ticketsOf(admin.api, ids);
-    // What was seen goes with its people, so no later test meets it.
-    for (const person of ops) {
-      // oxlint-disable-next-line no-await-in-loop -- one person at a time
-      await erasedBy(admin, person);
-    }
-
-    expect(tickets?.basis).toBe("both");
-  });
-
-  it("pair no routine by a name two Settings teams share, for a staff-list team an earlier release saved under an id no members' team has", async () => {
-    const { ids } = await drawnTeam("Send the answer from the Excel sheet.");
-    const admin = await signedInApi(idp, "admin");
-    const tag = crypto.randomUUID().slice(0, 8);
-    await onboardingStore(env).renameTeam(ids.team, `Ops ${tag}`);
-    // Two members' teams of the list team's name: neither is it.
-    const ops = await membersOf(5);
-    await namedTeam(`Ops ${tag}`, ...ops);
-    await namedTeam(`Ops ${tag}`);
-    await recordEvents(
-      env,
-      eachTook(
-        ops,
-        { step: "tickets.read", system: "zendesk", writes: false },
-        { step: "tickets.update", system: "zendesk", writes: true }
-      )
-    );
-    const { tickets } = await ticketsOf(admin.api, ids);
-    for (const person of ops) {
-      // oxlint-disable-next-line no-await-in-loop -- one person at a time
-      await erasedBy(admin, person);
-    }
-
-    expect(tickets?.basis).toBe("described");
   });
 
   it("pair a routine with the staff-list team it is by id, never with another Settings team of the same name seen doing it", async () => {

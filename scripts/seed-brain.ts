@@ -320,6 +320,11 @@ const writeInterviews = async (
         person.lead ? teamId(person.team) : null
       );
     }
+    // The team told as the first of those links went out: core reads
+    // told from it alone (`#told`).
+    db.prepare(
+      "INSERT INTO onboarding (id, told_at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET told_at = coalesce(onboarding.told_at, excluded.told_at)"
+    ).run(at(Math.max(leadsAskedDaysAgo, othersAskedDaysAgo), 9));
 
     // Each interview finished, agreed to, and drawn from as it stands, so
     // nothing waits for a model to draw it.

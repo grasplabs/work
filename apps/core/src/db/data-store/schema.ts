@@ -518,6 +518,11 @@ export const cascadeJobs = sqliteTable(
      */
     attempts: integer().notNull().default(0),
     createdAt: integer("created_at").notNull(),
+    /**
+     * When the job ended: with its last member, or set aside for good
+     * (its commit's actor in a format no longer read, store-host.ts), its
+     * members left, still deleting.
+     */
     finishedAt: integer("finished_at"),
     failedAt: integer("failed_at"),
   },

@@ -1,13 +1,13 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { readListedSkillsAs } from "../src/brain-next.ts";
 import {
   homeSkillsFor,
   readHomeSkillFor,
   readSkillFor,
   skillsFor,
 } from "../src/brain-skills.ts";
+import { readListedSkillsAs } from "../src/brain.ts";
 import releaseSkills from "../src/release-skills.ts";
 import {
   chatOf,
@@ -18,7 +18,7 @@ import {
   returnedText,
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
-import { breakOwnStore } from "./brain-next-own-store.ts";
+import { breakOwnStore } from "./brain-own-store.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import {

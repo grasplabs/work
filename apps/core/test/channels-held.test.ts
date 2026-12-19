@@ -1761,12 +1761,14 @@ const sendThenSearch = async (
 };
 
 /**
- * Connect as everything core reaches it by: each call of its `method`
- * kept until `release` (`asked` counts them as they reach it), as one
- * slow to answer is; every other call as it is. Connect again as it was
- * at the test's end.
+ * Hold Connect's calls for this person until `release`. A delivery still
+ * finishing for someone else must neither signal `asked` nor wait here.
  */
-const connectHolding = (method: string) => {
+const connectHolding = (
+  method: "listPendingActions" | "heldCall",
+  userId: string
+) => {
+  const personKey = method === "listPendingActions" ? "userId" : "onBehalfOf";
   const read = { asked: 0, open: false };
   const { CONNECT: connect } = env;
   Reflect.set(
@@ -1779,7 +1781,13 @@ const connectHolding = (method: string) => {
           return value;
         }
         return async (...args: unknown[]): Promise<unknown> => {
-          if (name === method) {
+          const [request] = args;
+          if (
+            name === method &&
+            typeof request === "object" &&
+            request !== null &&
+            Reflect.get(request, personKey) === userId
+          ) {
             read.asked += 1;
             while (!read.open) {
               // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
@@ -1902,6 +1910,7 @@ describe(
         },
         { timeout: 20_000, interval: 50 }
       );
+      await deliverySettled(object);
 
       expect({
         decided: await postedWith(conversation, "The mail was not sent."),
@@ -1927,7 +1936,10 @@ describe(
       ]);
       const { conversation } = person.teams;
       // Delivery reads what waits for the person only once the test lets it.
-      const { read, release } = connectHolding("listPendingActions");
+      const { read, release } = connectHolding(
+        "listPendingActions",
+        person.userId
+      );
       await handOver(messageFrom(person.teams, { text: "Anything to send?" }));
       await vi.waitFor(
         () => {
@@ -1995,7 +2007,7 @@ describe(
       await refusedIn(conversation, subject);
       // Set up again after a restart, its step asks connect after the
       // change, which answers only once the test lets it.
-      const { read, release } = connectHolding("heldCall");
+      const { read, release } = connectHolding("heldCall", person.userId);
       await restart(await conversationObject(person));
       // A stub of its own: one to an object that restarted stays broken.
       const object = await conversationObject(person);

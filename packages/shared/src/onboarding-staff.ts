@@ -90,6 +90,25 @@ export interface StaffWorks {
 
 const triple = z.tuple([z.number(), z.number(), z.number()]);
 
+/**
+ * A record kept by roster id, with every entry it owns checked and kept.
+ * A roster id may be `__proto__` (`[A-Za-z0-9_-]{1,60}`), and Zod's own
+ * record leaves that key out without checking it: so the entries are
+ * checked as pairs, and the record made again from them, which keeps
+ * `__proto__` as an entry of its own.
+ */
+export const byIdSchema = <Value>(
+  value: z.ZodType<Value>
+): z.ZodType<Record<string, Value>> =>
+  z
+    .custom<object>(
+      (input) =>
+        typeof input === "object" && input !== null && !Array.isArray(input)
+    )
+    .transform((input) => Object.entries(input))
+    .pipe(z.array(z.tuple([z.string(), value])))
+    .transform((entries) => Object.fromEntries(entries));
+
 /** A drawing as the store keeps it, read back. */
 export const drawnWorkSchema = z.object({
   at: z.string(),
@@ -130,9 +149,8 @@ export const drawnWorkSchema = z.object({
     .nullable(),
   per: z.enum(["week", "month"]),
   unit: z.enum(["minutes", "hours"]),
-  heard: z.partialRecord(z.enum(heardAnswers), z.array(z.string())).optional(),
-  told: z.record(
-    z.string(),
+  heard: z.partialRecord(z.enum(heardAnswers), z.array(z.string())),
+  told: byIdSchema(
     z.object({
       start: z.boolean(),
       steps: z.array(z.number()),
@@ -153,30 +171,24 @@ export const drawnWorkSchema = z.object({
       example: z.string().nullable(),
       term: z.boolean(),
       out: z.array(z.string()),
-      stepMinutes: z
-        .array(
-          z.object({
-            step: z.number(),
-            minutes: triple,
-            normal: z.number().nullable().optional(),
-          })
-        )
-        .optional(),
-      gave: z
-        .object({
-          quiet: z.number().nullable(),
-          busy: z.number().nullable(),
-          per: z.enum(["week", "month"]).nullable(),
-          takes: z.tuple([
-            z.number().nullable(),
-            z.number().nullable(),
-            z.number().nullable(),
-          ]),
+      stepMinutes: z.array(
+        z.object({
+          step: z.number(),
+          minutes: triple,
+          normal: z.number().nullable(),
         })
-        .optional(),
-      caseShares: z
-        .array(z.object({ case: z.number(), outOfTen: z.number() }))
-        .optional(),
+      ),
+      gave: z.object({
+        quiet: z.number().nullable(),
+        busy: z.number().nullable(),
+        per: z.enum(["week", "month"]).nullable(),
+        takes: z.tuple([
+          z.number().nullable(),
+          z.number().nullable(),
+          z.number().nullable(),
+        ]),
+      }),
+      caseShares: z.array(z.object({ case: z.number(), outOfTen: z.number() })),
     })
   ),
   open: z.array(z.string()),

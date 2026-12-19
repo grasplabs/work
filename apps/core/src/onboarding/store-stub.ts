@@ -3,7 +3,7 @@ import { objectNamed } from "../durable-objects.ts";
 // The onboarding's one Durable Object (store.ts), by its name: apart from
 // its class, so what only reaches it (sign-in's checks, a session's gate)
 // doesn't load the store's code, which reaches most of core's (the Brain
-// through new-brain.ts, documents, the directory).
+// through brain-bridge.ts, documents, the directory).
 
 /** The name of the onboarding's one Durable Object. */
 export const onboardingStoreName = "onboarding";

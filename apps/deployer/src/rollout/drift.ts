@@ -138,8 +138,8 @@ export const coreOriginOf = async (
  *   in a namespace likewise: never the superseded one, and its health and
  *   its probe naming the same.
  * - No answer: no version metadata (plain workerd), connect down, core
- *   down, too slow, or an older core without the request. `unknown`, which
- *   holds every secret the Worker holds.
+ *   down, or too slow. `unknown`, which holds every secret the Worker
+ *   holds.
  */
 
 /**

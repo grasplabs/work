@@ -114,7 +114,7 @@ describe("a line said in pieces", () => {
 
   it("asks for its first piece at once and the rest in turn, never all its sentences at the same time", async () => {
     const line = "One. Two. Three. Four. Five.";
-    sayInPieces(line, { speaker: "stephen", tone: null }, { done: true });
+    sayInPieces(line, { tone: null }, { done: true });
     await settled();
     const atOnce = asked.map(({ text }) => text);
     // The first one comes: the next waiting its turn goes.

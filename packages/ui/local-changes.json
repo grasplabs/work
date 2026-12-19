@@ -211,6 +211,11 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
+    "reason": "Voice-only conversations omit onClose to keep the voice field and mute without offering a text editor via the button or Escape.",
+    "since": "2026-12-18"
+  },
+  {
+    "path": "src/components/prompt-input.tsx",
     "reason": "PromptInput can hand files to the caller with a selection-aware token inserter. Inline attachment tokens use the same keyboard-accessible remove action as the tray.",
     "since": "2026-12-16"
   },

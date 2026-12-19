@@ -51,7 +51,7 @@ import {
 } from "../db/schema.ts";
 import { deploySecrets } from "../deploy/context.ts";
 import { sharedSecretPrints } from "../deploy/secrets.ts";
-import type { DeploySecrets } from "../deploy/secrets.ts";
+import type { DeploySecrets, SharedSecretSource } from "../deploy/secrets.ts";
 import { isSecretsBehind } from "./desired.ts";
 import type { SharedByWorker } from "./desired.ts";
 import { driftOf } from "./drift.ts";
@@ -71,7 +71,7 @@ const byId = (a: string, b: string): number => a.localeCompare(b);
  * two apps share has one value, so one fingerprint.
  */
 export const storePrints = async (
-  secrets: Pick<DeploySecrets, "clientKey" | "shared">
+  secrets: SharedSecretSource
 ): Promise<SharedPrints> => {
   const byApp = await Promise.all(
     Object.keys(secrets.shared).map(
@@ -201,7 +201,7 @@ export interface StoreCheck {
 
 /** What `secrets`' store holds, to check clients against (`sharedSecretsStatus`). */
 export const storeCheck = async (
-  secrets: Pick<DeploySecrets, "clientKey" | "shared">
+  secrets: SharedSecretSource
 ): Promise<StoreCheck> => ({
   holders: holdersOf(secrets),
   expected: await storePrints(secrets),

@@ -70,7 +70,10 @@ const doers = [
   "Vic Vos",
 ] as const;
 
-/** Ops, led by Lea, with ten who do its tickets, in an onboarding that started yesterday. */
+/**
+ * Ops, led by Lea, with ten who do its tickets and Ada, who doesn't, in an
+ * onboarding that started yesterday.
+ */
 const team = async () => {
   const store = onboardingStore(env);
   const id = unique();
@@ -78,6 +81,7 @@ const team = async () => {
     team: `ops-${id}`,
     lea: `lea-${id}`,
     doers: doers.map((_, index) => `p${index}-${id}`),
+    ada: `ada-${id}`,
   };
   const person = (personId: string, name: string, title: string) => ({
     id: personId,
@@ -94,6 +98,7 @@ const team = async () => {
       ...ids.doers.map((personId, index) =>
         person(personId, doers[index] ?? "", "Agent")
       ),
+      person(ids.ada, "Ada West", "Assistant"),
     ],
   };
   const by = { type: "system" } as const;
@@ -402,6 +407,48 @@ describe("what needs the admin", { timeout: 120_000 }, () => {
       withdrawn: await erasedWhileChecked("withdraw"),
       deleted: await erasedWhileChecked("delete"),
     }).toStrictEqual({ withdrawn: [], deleted: [] });
+  });
+
+  it("keeps a checked difference as it was while someone it doesn't rest on withdraws during the team's intake, and checks it again at the next", async () => {
+    const ids = await team();
+    const { tickets } = await drawn(ids);
+    const store = onboardingStore(env);
+    const { api } = await signedInApi(idp, "admin");
+    const shown = async () => {
+      const { differences } = await api.onboarding.review();
+      return differences.filter(({ work }) => work === tickets).length;
+    };
+    const before = await shown();
+    // Ada tells her own work: the team is due again.
+    await agree(ids.ada, "step", ["Files the invoices in a folder."]);
+    // Checked now, nobody tells the Salesforce way; Ada withdraws while
+    // it is checked.
+    const checker = claimsReply([], (part) => !part.includes("Salesforce"));
+    let withdrew = false;
+    await answeringWith(
+      async (requests) => {
+        if (!withdrew) {
+          withdrew = true;
+          await onLinkOf(ids.ada, "withdraw");
+        }
+        return checker(requests);
+      },
+      async () => await store.intakeNext()
+    );
+    const meanwhile = await shown();
+    // Once its wait is over.
+    await intake(
+      ids,
+      [],
+      (part) => !part.includes("Salesforce"),
+      undefined,
+      Date.now() + 30 * 60_000
+    );
+    expect({ before, meanwhile, after: await shown() }).toStrictEqual({
+      before: 1,
+      meanwhile: 1,
+      after: 0,
+    });
   });
 
   it("drops a way as the save that moves everyone who told it to another team commits, before any drawing again", async () => {

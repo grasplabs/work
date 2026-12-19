@@ -280,9 +280,10 @@ export const gateView = async (
   const store = onboardingStore(env);
   const shared = await store.documents();
   // Only what this company's flow asks it for counts: a step that is off
-  // can't hold the percentage down.
-  const { flow } = await store.flow();
-  const asked = knownSourcesOf(flow);
+  // can't hold the percentage down. While the flow kept can't be read,
+  // every part counts, as in the whole onboarding, so staff still read the
+  // gate as they set the flow again (`keptFlow`); it opens nothing.
+  const { flow } = await store.keptFlow();
   const every = knownParts(
     view,
     await store.kickoffKnown(),
@@ -290,7 +291,10 @@ export const gateView = async (
     await store.choices(),
     await store.reviewKnown()
   );
-  const parts = every.filter(({ source }) => asked.includes(source));
+  const parts =
+    flow === null
+      ? every
+      : every.filter(({ source }) => knownSourcesOf(flow).includes(source));
   const known = knownPercent(parts);
   const over = view.plan !== null && dayOf(now) > closesOn(view.plan);
   return {

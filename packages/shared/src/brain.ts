@@ -14,6 +14,7 @@ import type {
   WorkflowVersionRecord,
 } from "./brain-records.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { minTeamShown } from "./onboarding.ts";
 import type { WorkKnowledge } from "./work-knowledge.ts";
 
 /** The standard business processes a workflow belongs to. */
@@ -30,7 +31,27 @@ export interface Dated {
   sourceId: string;
   /** ISO date it came in. */
   date: string;
+  /**
+   * For a member, in a week where a conversation an admin added gave a
+   * value of this history: that week's Monday, which every value of the
+   * week is ordered by, in the order they came in (`inHistoryOrder`), as
+   * that conversation's own `date` says only its week.
+   */
+  week?: string;
 }
+
+/** What a value is ordered by in its history: its week where it has one, else its day. */
+export const historyKey = (value: Pick<Dated, "date" | "week">): string =>
+  value.week ?? value.date;
+
+/**
+ * `history` oldest first, by `historyKey`; of one key, as it stands (a
+ * stable sort): what is newest, and what came before it.
+ */
+export const inHistoryOrder = <T extends Pick<Dated, "date" | "week">>(
+  history: readonly T[]
+): T[] =>
+  history.toSorted((a, b) => historyKey(a).localeCompare(historyKey(b)));
 
 export interface Company {
   name: string;
@@ -142,6 +163,8 @@ export interface Tool {
   name: string;
   teamIds: string[];
   sourceId: string;
+  /** Where its source reads only weeks: the day it was named (`heardOn`). */
+  date?: string;
   /** As the team said it. Empty is unknown. */
   ai?: AiKind;
 }
@@ -190,8 +213,18 @@ export interface Source {
   connection?: "directory" | "signIn" | "pulse";
   /** For an interview: a team's stakeholder, or any other employee. */
   interviewee?: "stakeholder" | "employee";
-  /** The teams this source speaks for: what makes a team interviewed. */
+  /**
+   * The teams this source speaks for. The first is its speaker's own
+   * (`speakerOf`), the one team an interview makes interviewed.
+   */
   teamIds?: string[];
+  /**
+   * The team its speaker spoke for first is no team the brain reads any
+   * more (a replaced kickoff's): `teamIds` keeps the others it speaks
+   * for, none of them its speaker's, so who spoke is no team's. Only as
+   * read, never stored.
+   */
+  speakerTeamMissing?: true;
   /** An interview written up as an article, paragraph by paragraph. */
   article?: string[];
   /** How many turns its transcript has, when it has one. */
@@ -214,6 +247,73 @@ export interface Source {
   removedAt?: string;
 }
 
+/**
+ * The ISO day a statement, tool or gap came in: its own `date` where it
+ * has one (a member's pool of conversations reads it as the Monday of the
+ * week its own conversation came in, not the pool's first), else its
+ * source's.
+ */
+export const heardOn = (
+  record: { date?: string },
+  source: Pick<Source, "date"> | undefined
+): string => record.date ?? source?.date ?? "";
+
+/**
+ * The id of the team `source`'s speaker spoke for: its first, none where
+ * their team is missing (`speakerTeamMissing`). Never another team it
+ * speaks for, which it mentions.
+ */
+export const speakerTeamIdOf = (
+  source: Pick<Source, "teamIds" | "speakerTeamMissing"> | undefined
+): string | undefined =>
+  source?.speakerTeamMissing === true ? undefined : source?.teamIds?.[0];
+
+/**
+ * Whether `source` is the board's interview: of step 1, naming no
+ * interviewee, as the kickoff is. Only step 1 says so: an interview of
+ * another step, or of none, that names no interviewee is a team's,
+ * never guessed the board's from its title or who. A `Source` has no way
+ * to say a later interview is the board's, so a board's check-in in
+ * step 5 reads as a team's until it does.
+ */
+export const isBoardInterview = (
+  source: Pick<Source, "kind" | "step" | "interviewee">
+): boolean =>
+  source.kind === "interview" &&
+  source.step === 1 &&
+  source.interviewee === undefined;
+
+/**
+ * Who gave `source`, as the company may read it: the team it speaks for
+ * (its first), and their role only where five or more of that team hold
+ * it by the team's newest count, so it never points at one person. None
+ * where `teams` has no such team, or their team is missing
+ * (`speakerTeamMissing`): a speaker is only ever placed in their own
+ * source's team, never in another it speaks for or something they said
+ * names.
+ */
+export const speakerOf = (
+  teams: readonly Team[],
+  source: Pick<Source, "teamIds" | "who" | "speakerTeamMissing"> | undefined
+): { team: Team; role: string | null } | undefined => {
+  const speaker = speakerTeamIdOf(source);
+  const team = teams.find(({ id }) => id === speaker);
+  if (team === undefined) {
+    return undefined;
+  }
+  // The newest; of one day (or week), the one added last.
+  const newest = inHistoryOrder(team.counts).at(-1);
+  const who = source?.who;
+  const counts = newest?.roles?.filter(({ name }) => name === who) ?? [];
+  const holders = counts[0]?.people ?? 0;
+  // A contradictory headcount cannot establish who may be named.
+  const safe =
+    holders >= minTeamShown &&
+    holders <= (newest?.people ?? holders) &&
+    counts.every(({ people }) => people === holders);
+  return { team, role: safe && who !== undefined && who !== "" ? who : null };
+};
+
 /** What a statement is about. */
 export type StatementKind =
   | "goal"
@@ -230,6 +330,8 @@ export interface Statement {
   kind: StatementKind;
   text: string;
   sourceId: string;
+  /** Where its source reads only weeks: the day it was said (`heardOn`). */
+  date?: string;
   teamIds: string[];
   toolIds: string[];
   /** The candidate process it is about, if any. */
@@ -260,6 +362,8 @@ export interface Gap {
   owner: string;
   /** Where it was noticed. */
   sourceId: string;
+  /** Where its source reads only weeks: the day it was noticed (`heardOn`). */
+  date?: string;
   /** Brain note ids, statement ids or workflow ids this gap is about. */
   about: string[];
   /** ISO date the owner was last asked. Empty while nobody was asked. */
@@ -315,7 +419,15 @@ export interface Workflow {
 export type WorkflowDrawing = Omit<
   WorkflowVersionRecord,
   "type" | "workflowId"
->;
+> & {
+  /**
+   * The ISO week (`2026-W42`) of the newest approval of the lines checked
+   * to back what it keeps, as its people had approved them when it was
+   * drawn: what says how old it is, never `date`, which is when it was
+   * drawn. None where that is not known. Never a day, never whose.
+   */
+  heard?: string;
+};
 
 /** A connector Grasp has, or could have, for a system. */
 export interface Connection {
@@ -398,9 +510,10 @@ export interface BrainForgetPreview {
 
 /**
  * What a picture of a chat's thinking is drawn from (`brain.thinking`):
- * the brain's teams, what each said with the team that said it (the one
- * its source speaks for) and the role of who did, and its workflows with
- * their hours a week, `null` where they aren't known.
+ * the brain's teams, what each said with whoever gave its source
+ * (`speakerOf`): their team (`""` where none of `teams` is theirs, never
+ * a team the statement names) and their role where it may be named; and
+ * its workflows with their hours a week, `null` where they aren't known.
  */
 export interface ThinkingGround {
   teams: Pick<Team, "id" | "name">[];
