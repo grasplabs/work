@@ -1050,3 +1050,15 @@ export const textOf = (message: AssistantMessage | undefined): string =>
   (message?.content ?? [])
     .flatMap((block) => (block.type === "text" ? [block.text] : []))
     .join("");
+
+/** The last nonempty answer, unless the person spoke again after it. */
+export const lastWordsOf = (
+  history: readonly Message[]
+): string | undefined => {
+  const last = history.findLast(
+    (message) =>
+      message.role === "user" ||
+      (message.role === "assistant" && textOf(message).trim() !== "")
+  );
+  return last?.role === "assistant" ? textOf(last) : undefined;
+};
