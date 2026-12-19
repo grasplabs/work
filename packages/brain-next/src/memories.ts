@@ -29,14 +29,16 @@ import { termsOf } from "./words.ts";
 
 // Memories (contract.ts "Memories and entities"): small dated statements
 // about an entity, each of one lineage (the source it rests on, or its
-// writer), never written over. What is current is read, never stored: a
+// writer), never written over (a recount of links that parts it from
+// the entity it was linked to moves it to another, as it was: links.ts).
+// What is current is read, never stored: a
 // memory is ended by a newer one of its lineage about the same entity and
 // one-value attribute (or the same value, for one of many), or, filed
 // under no attribute, by a newer one of its lineage that restates it
 // (remember.ts `valueKeyFor`), counted only when the reader may read the
 // newer one, so a reader is told what a
 // store without the memories hidden from them would tell; or by its
-// writer retiring it, the one change ever written to a memory; or, for a
+// writer retiring it, the one change ever written to what it says; or, for a
 // memory resting on a version before its source's current one, by that
 // version's text no longer holding its quote (quotes.ts). A time-bound
 // one stops being current at its end (`validUntil`).
@@ -998,49 +1000,6 @@ SELECT * FROM (
 WHERE side <= ?11
 ORDER BY fact_first, about, attribute, side`,
 });
-
-/**
- * `?1` the memory ids asked about (JSON), `?2` and `?3` the reader
- * (`readableSql`), `?4` the moment: the ids of those learned by then that
- * the reader may read (`visibleSql`, as every read decides it) and that
- * their writer had not retired by then, a seek by id each. Whether a
- * newer memory ended one, or its time is over, is not asked: a memory
- * once recalled stays as readable as a passage of an older version does.
- */
-const readableMemoriesSql = `
-WITH ${readableSql}
-SELECT m.id AS id FROM json_each(?1) AS asked
-CROSS JOIN memories AS m ON m.id = asked.value
-WHERE m.learned_at <= ?4
-  AND (m.retired_at IS NULL OR m.retired_at > ?4)
-  AND ${visibleSql("m")}`;
-
-/**
- * Of `memories`, those the reader may read now and their writer has not
- * retired (contract.ts `readableMemories`), in the order asked, each once.
- */
-export const readableMemories = (
-  sql: SqlStorage,
-  { memories, reader }: { memories: readonly MemoryId[]; reader: Reader }
-): MemoryId[] => {
-  const asked = [...new Set(memories)];
-  if (asked.length === 0) {
-    return [];
-  }
-  const readable = new Set(
-    sql
-      .exec<{ id: string }>(
-        readableMemoriesSql,
-        JSON.stringify(asked),
-        reader.person,
-        JSON.stringify(reader.groups),
-        readMoment(sql)
-      )
-      .toArray()
-      .map(({ id }) => id)
-  );
-  return asked.filter((id) => readable.has(id));
-};
 
 /**
  * A page of the contested facts the reader may read (contract.ts

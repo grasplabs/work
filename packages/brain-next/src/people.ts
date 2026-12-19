@@ -2,6 +2,7 @@ import type { Identifier, Speaker } from "./contract.ts";
 import { erasedConfirmer } from "./contract.ts";
 import { foldIdentifier } from "./entities.ts";
 import { hashOf } from "./files.ts";
+import { relinkLost } from "./links.ts";
 
 // A person's erasure in the shared store (contract.ts
 // `erasePersonShared`; erasure.ts runs it through the ledger): erasing a
@@ -65,6 +66,16 @@ export const identifierSubjectOf = async (
 
 /** What a person's erasure closes an entity by: its id. */
 export const entityClosureOf = (id: string): string => `entity:${id}`;
+
+/**
+ * What a person's erasure closes a memory by: its id, a UUID never used
+ * again, for every memory on a card of theirs alone. A recount of links
+ * may move it off the card it was linked to (links.ts), so a copy of the
+ * store from before or after that holds it on another card, which the
+ * erasure doesn't close, as may a host's record of it: by its id, it is
+ * taken there too (contract.ts `erasedOf`, restore.ts `checkPart`).
+ */
+export const memoryClosureOf = (id: string): string => `memory:${id}`;
 
 /** The person whose word `speaker` is, if an internal person's. */
 const personOf = (speaker: Speaker): string | undefined =>
@@ -262,11 +273,15 @@ export interface PersonFound {
  * Applies a person's erasure `key` to what `found` names, in the caller's
  * transaction (above): what it closes recorded; on each entity of theirs
  * alone (holding one of their identifiers, or closed by its id), every
- * memory about it or relating to it hidden and the entity closed; on any other entity, their identifiers' names deleted; the
+ * memory about it or relating to it hidden and the entity closed, and
+ * each of those closed by its id too (`memoryClosureOf`); every memory
+ * closed by its id hidden; on any
+ * other entity, their identifiers' names deleted; the
  * memories in their word hidden; a confirmation made over a memory it
  * hides kept over the rest; their confirmations' confirmer replaced; and, when any of that changed something, every export started
  * before it made stale (exports.ts `namedSql`, by a row naming the
- * erasure's subject). Each statement seeks by an index: the names by
+ * erasure's subject); then the links what it hid or took held recounted
+ * (links.ts `relinkLost`). Each statement seeks by an index: the names by
  * identifier, the memories by entity, by object and by the person whose
  * word they are, the confirmations by person. Answers how many rows it
  * changed; the same again changes none.
@@ -337,6 +352,18 @@ export const applyPerson = (
   }
   const given = JSON.stringify(identifiers);
   for (const { row, alone } of entities) {
+    if (alone) {
+      // Every memory on it by its id as well: a copy of the store from
+      // before a recount of links moved one there or off it, or a host's
+      // record of it on another card, holds it elsewhere.
+      sql.exec(
+        `INSERT OR IGNORE INTO person_erasure_subjects (subject, erasure)
+        SELECT 'memory:' || m.id, ?2 FROM memories AS m WHERE m.entity = ?1
+        UNION SELECT 'memory:' || m.id, ?2 FROM memories AS m WHERE m.object = ?1`,
+        row,
+        key
+      );
+    }
     changed += alone
       ? sql.exec(
           `INSERT OR IGNORE INTO person_erasure_memories (memory, erasure)
@@ -357,6 +384,16 @@ export const applyPerson = (
           given
         ).rowsWritten;
   }
+  // And each memory it closed by its id (a ledger entry's): in a copy of
+  // the store from before a recount moved it, it is on another card.
+  changed += sql.exec(
+    `INSERT OR IGNORE INTO person_erasure_memories (memory, erasure)
+    SELECT m.row, ?2 FROM json_each(?1) AS closed
+    CROSS JOIN memories AS m ON m.id = substr(closed.value, 8)
+    WHERE closed.value LIKE 'memory:%'`,
+    JSON.stringify(closing),
+    key
+  ).rowsWritten;
   const theirs = JSON.stringify(people);
   changed += sql.exec(
     `INSERT OR IGNORE INTO person_erasure_memories (memory, erasure)
@@ -390,7 +427,32 @@ export const applyPerson = (
       subject
     );
   }
+  // What was linked on what it hid or took (links.ts).
+  relinkLost(sql);
   return changed;
+};
+
+/**
+ * Makes the export `restoring` stale (exports.ts `staleSql`) when a
+ * person's erasure closed one of `closures` (`entityClosureOf`,
+ * `memoryClosureOf`: what its lines give, restore.ts `checkPart`), as any
+ * export taken before that erasure is: its lines are passed over, yet its
+ * files still hold them, so none is served. One seek of the closures each.
+ */
+export const staleIfClosed = (
+  sql: SqlStorage,
+  restoring: string,
+  closures: readonly string[]
+): void => {
+  sql.exec(
+    `INSERT OR IGNORE INTO export_sources (export, subject, version, written)
+    SELECT DISTINCT ?1, erasures.subject, 0, 1
+    FROM json_each(?2) AS asked
+    JOIN person_erasure_subjects AS closed ON closed.subject = asked.value
+    JOIN erasures ON erasures.key = closed.erasure`,
+    restoring,
+    JSON.stringify(closures)
+  );
 };
 
 /**

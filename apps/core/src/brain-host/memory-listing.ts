@@ -13,9 +13,11 @@ import type {
   Entity,
   EntityId,
   EntityKind,
+  Identifier,
   MemoriesCursor,
   Memory,
   PersonReader,
+  ReadableMemory,
   Reader,
   VersionChangeCursor,
   VersionChangePart,
@@ -29,10 +31,12 @@ import type {
 } from "@grasp-os/shared/brain-memories";
 import { z } from "zod";
 
+import { checkedInParts } from "./access.ts";
 import {
   entityNamesOf,
   isSharedEntityRef,
   sharedEntityRefPrefix,
+  sharedMemoryOfRef,
 } from "./memories.ts";
 import { personReaderOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
@@ -159,12 +163,70 @@ export interface StoredEntity {
 }
 
 /**
+ * Whether the person's own entity whose identifiers are `identifiers`,
+ * standing for the shared entity `shared`, is that entity's still, as
+ * `reader` may see it: every shared memory a correction of it corrected
+ * (memories.ts `sharedMemoryRefOf`), forgotten since or not, corrected
+ * while it was about that entity, one they may read, about it now,
+ * whether its writer retired it since or not, unless it was the
+ * entity's by its add's own word: retired, that one stays where it is
+ * whomever the entity is now (brain-next `readableMemories`), so the
+ * memory that made Anna's card with Jan's address, retired, names her
+ * correction of it by Jan's never.
+ * Once a recount of links parted one from it (brain-next links.ts), or
+ * they may no longer read one, its own memories may be of two entities,
+ * which nothing of them tells apart: it is named by neither, nor linked
+ * to either (`liveNamed`, recall.ts), its memories still theirs. One read
+ * of the shared store per `readableCheckMax` corrected memories; none for
+ * one no correction made. While it stands, those shared memories, as the
+ * shared store answers them (`ReadableMemory`): what a chat that linked
+ * it pins, to check again as here (recall.ts `linkPins`); undefined once
+ * it stands no more.
+ */
+export const standingMemoriesOf = async (
+  env: BrainEnv,
+  reader: Reader,
+  shared: EntityId,
+  identifiers: readonly Identifier[]
+): Promise<ReadableMemory[] | undefined> => {
+  const refs = identifiers.flatMap((each) => sharedMemoryOfRef(each) ?? []);
+  if (refs.some(({ entity }) => entity !== shared)) {
+    return undefined;
+  }
+  const corrected = [...new Set(refs.map(({ memory }) => memory))];
+  if (corrected.length === 0) {
+    return [];
+  }
+  const kept = await checkedInParts(
+    corrected,
+    async (part) =>
+      await brain(env).readableMemories({
+        memories: part,
+        reader,
+        about: shared,
+      })
+  );
+  return kept.length === corrected.length ? kept : undefined;
+};
+
+/** Whether the card is that shared entity's still (`standingMemoriesOf`). */
+export const standingFor = async (
+  env: BrainEnv,
+  reader: Reader,
+  shared: EntityId,
+  identifiers: readonly Identifier[]
+): Promise<boolean> =>
+  (await standingMemoriesOf(env, reader, shared, identifiers)) !== undefined;
+
+/**
  * `entity` as the page names it, as `reader` may see it now. One of the
  * person's own that a correction made stands for a shared entity
  * (`sharedEntityRefOf`) and holds no name of its own: its name is that
  * shared entity's earliest name the reader may see, read live from the
  * shared store, as the page reads a shared entity, never kept; when they
- * may no longer read it, or it is gone, alike, `unreadable`. Any other
+ * may no longer read it, or it is gone, or a memory a correction of it
+ * corrected is no longer about it (`standingFor`), alike, `unreadable`.
+ * Any other
  * entity as the store gives it. Per entity: the store has no read of
  * several entities at once, so a page of own entities takes at most a
  * page of these, each two reads (its identifiers, the shared entity).
@@ -179,20 +241,24 @@ const liveNamed = async (
   if (store !== "own" || entity.name !== null) {
     return plain;
   }
+  // What its forgotten memories gave too: a correction it holds no more
+  // still corrected what it did, of the card it was on.
   const { identifiers } = await entityNamesOf(
     ownBrain(env, reader.person),
     reader,
-    entity.id
+    entity.id,
+    { forgotten: true }
   );
   const standsFor = identifiers.find(isSharedEntityRef);
   if (standsFor === undefined) {
     return plain;
   }
-  const shared = await brain(env).readEntity({
-    entity: standsFor.value.slice(sharedEntityRefPrefix.length),
-    reader,
-  });
-  return shared === null
+  const id = standsFor.value.slice(sharedEntityRefPrefix.length);
+  const [shared, standing] = await Promise.all([
+    brain(env).readEntity({ entity: id, reader }),
+    standingFor(env, reader, id, identifiers),
+  ]);
+  return shared === null || !standing
     ? { ...plain, unreadable: true, borrowed: true }
     : { ...plain, name: shared.name, borrowed: true, standsFor: shared.id };
 };

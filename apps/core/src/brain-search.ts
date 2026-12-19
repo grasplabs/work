@@ -41,6 +41,7 @@ import {
   brainProfileMemoryRead,
   brainReadsFit,
   brainRestingMemoryRead,
+  brainStandingMemoryRead,
   brainVersionRead,
   recalledMemoryPin,
 } from "./history-access.ts";
@@ -326,10 +327,12 @@ export const handOver = async (
     fromOwn,
     profile,
     resting,
+    standing,
   }: {
     pack: RecalledPack;
     fromOwn: boolean;
     resting: PinnedMemory[];
+    standing: PinnedMemory[];
     profile: ReadonlySet<string>;
   }
 ) => {
@@ -359,7 +362,12 @@ export const handOver = async (
   await recordBrainReads(
     env,
     scope,
-    [...versions, ...memories, ...resting.map(brainRestingMemoryRead)],
+    [
+      ...versions,
+      ...memories,
+      ...resting.map(brainRestingMemoryRead),
+      ...standing.map(brainStandingMemoryRead),
+    ],
     fromOwn
   );
   await appendAuditEvent(env, agentCallEntry(scope, call));
@@ -391,7 +399,7 @@ export const searchBrainFor = async (
   try {
     // Before anything is packed: a read that fails hands nothing.
     const told = toldStanding(env, Date.now());
-    const { pack, fromOwn, resting } = await recallOwnedAs(
+    const { pack, fromOwn, resting, standing } = await recallOwnedAs(
       env,
       scope.personId,
       { question: asQuestion(question), budget: searchBrainBudget, ...reads },
@@ -402,6 +410,7 @@ export const searchBrainFor = async (
       pack,
       fromOwn,
       resting,
+      standing,
       profile: new Set(),
     });
     await recordToolCall(env, scope, call);

@@ -3039,7 +3039,7 @@ export const coreProbes = {
               ...ref,
               personal: probing.personal && !probing.company,
             })),
-            memories
+            memories.map((memory) => ({ memory }))
           ),
         about
       );

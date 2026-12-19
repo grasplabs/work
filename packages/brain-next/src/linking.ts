@@ -1,13 +1,14 @@
 import type { EntityKind } from "./contract.ts";
-import { coveredSql, foldName } from "./entities.ts";
+import { evidenceSql, foldName } from "./entities.ts";
 
 // Linking entities (contract.ts "Cards and links").
 //
 // An add links an entity on exact evidence: its known id or an exact
 // identifier (remember.ts), or an exact name of two words or more
 // (`linkedByName`) only where one entity of its kind alone holds that
-// name through memories read by exactly the add's readers (entities.ts
-// `coveredSql`), so no link is decided on what other readers hold. A
+// name through memories read by exactly the add's readers that hold a
+// link (entities.ts `evidenceSql`), so no link is decided on what other
+// readers hold, nor on a memory its writer took back. A
 // name of one word ("Jan") is no exact evidence: two people share one
 // easily, and nothing splits an entity again. Short of exact evidence,
 // a likely match is never a link: proposing one is GRA-1857's.
@@ -16,8 +17,9 @@ import { coveredSql, foldName } from "./entities.ts";
  * The entity of `kind` an add's entity links to by an exact name, given
  * no identifier: the one entity of that kind holding one of `names` of
  * two words or more (a one-word name links nothing: above)
- * through a memory read by exactly the add's set of readers (`readers`,
- * its key), or none when none or several do.
+ * through a memory that is evidence for the add's set of readers
+ * (`readers`, its key: entities.ts `evidenceSql`), or none when none or
+ * several do.
  */
 export const linkedByName = (
   sql: SqlStorage,
@@ -43,7 +45,7 @@ export const linkedByName = (
         ON entity_names.type = 'name' AND entity_names.folded = asked.value
       CROSS JOIN memories AS m ON m.row = entity_names.memory
       CROSS JOIN entities ON entities.row = entity_names.entity
-      WHERE entities.kind = ?1 AND ${coveredSql("m")}
+      WHERE entities.kind = ?1 AND ${evidenceSql("m")}
       LIMIT 2`,
       kind,
       JSON.stringify(exact),

@@ -420,7 +420,7 @@ describe("the Memories page's actions", () => {
     });
   });
 
-  it("saves a forgotten memory about one named by a shared entity again about that shared entity, never by its name", async () => {
+  it("saves a forgotten memory about one named by a shared entity again on that one by its id, never about the shared entity nor by its name", async () => {
     const sent: BrainRemembering[] = [];
     let forgotten = false;
     await showPage(
@@ -448,14 +448,10 @@ describe("the Memories page's actions", () => {
           forgotten = true;
           return await Promise.resolve("done");
         },
-        // As core answers: its own id finds nothing once its last memory is forgotten.
+        // As core answers: by its id, once its last memory is forgotten too.
         remember: async (remembering: BrainRemembering) => {
           sent.push(remembering);
-          return await Promise.resolve(
-            remembering.about.store === "shared"
-              ? { memory: "m-again", entity: "e-own" }
-              : null
-          );
+          return await Promise.resolve({ memory: "m-again", entity: "e-own" });
         },
       },
       { at: "/brain/memories?store=own&entity=e-own" }
@@ -463,11 +459,12 @@ describe("the Memories page's actions", () => {
     await pressInLine("Forget");
     await press(buttons("Undo")[0]);
     expect({
-      // Its name is the shared entity's, never copied into their own.
+      // Its name is the shared entity's, never copied into their own; and
+      // by the time of the Undo the card may stand for it no more.
       sent: sent.map(({ about, shown }) => ({ about, shown })),
       offered: buttons("Undo").length,
     }).toStrictEqual({
-      sent: [{ about: { store: "shared", id: "e-shared" }, shown: undefined }],
+      sent: [{ about: { store: "own", id: "e-own" }, shown: undefined }],
       offered: 0,
     });
   });

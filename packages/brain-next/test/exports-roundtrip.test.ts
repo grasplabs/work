@@ -34,9 +34,11 @@ const catchingUp = "The Brain is applying its erasure ledger after a restore";
 /**
  * The seeds the test runs: together they make every feature. Seeds 1 to
  * 40 were each run once when these were chosen, and all passed; of them,
- * only 30 settles a fact sources disagree on (a confirmation).
+ * only 30 settles a fact sources disagree on (a confirmation). 28 relates
+ * a person known by id to themself, with more names than an entity of an
+ * add takes, since two of an add sharing an email no longer make one.
  */
-const seeds = [9, 25, 30];
+const seeds = [9, 25, 28, 30];
 
 /** What a store a seed makes may hold, each checked to be made by some seed. */
 const features = [
@@ -88,6 +90,8 @@ interface Series {
   emails: string[];
   sources: { source: string; versions: number }[];
   known: string[];
+  /** Of those, the people's. */
+  knownPeople: string[];
   memories: { id: string; writer: string | null }[];
   made: Set<Feature>;
 }
@@ -123,6 +127,7 @@ const seriesFor = (seed: number): Series => {
       versions: 1,
     })),
     known: [],
+    knownPeople: [],
     memories: [],
     made: new Set(),
   };
@@ -195,14 +200,19 @@ const memoryOf = (
     };
   }
   if (shape < 0.85) {
-    // Two people of the add sharing an email: one entity, which the
-    // memory names twice, with all their names.
+    // Two people of the add by one known id: one entity, which the memory
+    // names twice, with all their names. With none known yet, two by one
+    // email, the related one a new entity: no add relates an entity to
+    // itself on evidence (remember.ts `entityRowsOf`).
     const email = { type: "email" as const, value: `boss@${tag}.test` };
+    const id =
+      series.knownPeople.length > 0 ? pick(series.knownPeople) : undefined;
     const many = (key: string): NewEntity => ({
       key,
       kind: "person",
       names: Array.from({ length: 20 }, (_, index) => `${key} ${index}`),
       identifiers: [email],
+      ...(id === undefined ? {} : { id }),
     });
     return {
       entities: [many("m"), many("n")],
@@ -264,6 +274,12 @@ const addOne = async (series: Series, operation: number): Promise<void> => {
   for (const id of Object.values(added.entities)) {
     if (!series.known.includes(id)) {
       series.known.push(id);
+    }
+  }
+  for (const { key, kind } of entities) {
+    const id = added.entities[key];
+    if (kind === "person" && id !== undefined) {
+      series.knownPeople.push(id);
     }
   }
   if (entities.some(({ id }) => id !== undefined)) {

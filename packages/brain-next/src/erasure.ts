@@ -586,12 +586,13 @@ type WriterBody = z.infer<typeof writerBodySchema>;
 
 /**
  * The body of a person's entry (`erasePersonShared`): what it closed
- * (people.ts), their identifiers by SHA-256, never a plain value, and
- * their entities by the store's id.
+ * (people.ts), their identifiers by SHA-256, never a plain value, their
+ * entities by the store's id, and the memories a recount of links moved
+ * onto those (links.ts) by theirs.
  */
 const personBodySchema = z.strictObject({
   subjects: z.array(
-    z.string().regex(/^(?:[0-9a-f]{64}|entity:[0-9a-f-]{36})$/u)
+    z.string().regex(/^(?:[0-9a-f]{64}|(?:entity|memory):[0-9a-f-]{36})$/u)
   ),
   /** Their events' tags and the host's key they were made under (events.ts). */
   events: personEventsSchema.optional(),

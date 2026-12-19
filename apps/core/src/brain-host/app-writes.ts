@@ -13,7 +13,7 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { holdsKnownCredential, redact } from "@grasp-os/shared/redact";
 
 import { appUsersGroup, codeReaderOf, refusedAs } from "./code-entities.ts";
-import { keptMemory } from "./memories.ts";
+import { placedMemory } from "./memories.ts";
 import type { ReaderEnv } from "./readers.ts";
 import { changeSchema } from "./source-keys.ts";
 import { brain } from "./stores.ts";
@@ -181,15 +181,20 @@ export const rememberForAppAs = async (
   }
   const [saved] = added.memories;
   const entity = added.entities.about;
-  // When the store learned it, read back as the App's code reads it.
-  const kept =
+  // When the store learned it, read back as the App's code reads it,
+  // where it is now: a recount of links may have parted it since.
+  const placed =
     saved === undefined || entity === undefined
       ? undefined
-      : await keptMemory(brain(env), reader, entity, saved);
-  if (saved === undefined || entity === undefined || kept === undefined) {
+      : await placedMemory(brain(env), reader, entity, saved);
+  if (saved === undefined || placed === undefined) {
     throw new Error("The Brain kept no memory");
   }
-  return { memory: saved, entity, learnedAt: kept.learnedAt };
+  return {
+    memory: saved,
+    entity: placed.entity,
+    learnedAt: placed.kept.learnedAt,
+  };
 };
 
 /**

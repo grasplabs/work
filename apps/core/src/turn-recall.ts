@@ -421,13 +421,14 @@ const rewriteFor = async (
 };
 
 /** A pass's pack, whether the person's own store made it differ, and its pins. */
-type Owned = Pick<TurnPass, "pack" | "fromOwn" | "resting">;
+type Owned = Pick<TurnPass, "pack" | "fromOwn" | "resting" | "standing">;
 
 /** `first` and `second` as one (`mergeRecalled`), marked and pinned as either. */
 const merged = (first: Owned, second: Owned): Owned => ({
   pack: mergeRecalled(first.pack, second.pack),
   fromOwn: first.fromOwn || second.fromOwn,
   resting: [...first.resting, ...second.resting],
+  standing: [...first.standing, ...second.standing],
 });
 
 /**
@@ -449,14 +450,12 @@ const standingNow = async (
   first: TurnPass,
   second: TurnPass | undefined
 ): Promise<Owned> => {
-  const standing = [
-    ...new Set([...first.standing, ...(second?.standing ?? [])]),
-  ];
+  const kept = [...new Set([...first.kept, ...(second?.kept ?? [])])];
   const fallen =
-    standing.length === 0
+    kept.length === 0
       ? new Set<string>()
       : await withinTime(
-          async () => await withhold.of(standing),
+          async () => await withhold.of(kept),
           timeLeftOf(started)
         );
   if (fallen.size === 0) {
@@ -473,6 +472,7 @@ const standingNow = async (
       ...firstNow,
       fromOwn: firstNow.fromOwn || second.fromOwn,
       resting: [...firstNow.resting, ...second.resting],
+      standing: [...firstNow.standing, ...second.standing],
     };
   }
   return merged(firstNow, second.without(fallen, room));
@@ -682,6 +682,7 @@ export const recallForTurn = async (
           pack,
           fromOwn,
           resting: searched.resting,
+          standing: searched.standing,
           profile: ofProfile,
         }),
       timeLeftOf(started)

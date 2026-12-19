@@ -18,6 +18,7 @@ import { fileKeyOf } from "../src/files.ts";
 import { quoteIndexOf } from "../src/quotes.ts";
 import type { BrainStore } from "../src/store.ts";
 import { reindexWords, sequenceOf } from "../src/words.ts";
+import { readableIds } from "./entity-helpers.ts";
 
 type Store = DurableObjectStub<BrainStore>;
 
@@ -589,7 +590,7 @@ describe("what judging against the current version rests on", () => {
     );
     await version(source, `${line}, narrowed.`, narrow);
     const readable = async (reader: PersonReader) =>
-      await shared().readableMemories({ memories: [memory], reader });
+      await readableIds(shared(), { memories: [memory], reader });
 
     expect({
       wideOnly: await endOf(entity, memory, wideOnly),

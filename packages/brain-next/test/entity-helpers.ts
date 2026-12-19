@@ -4,6 +4,7 @@ import type {
   Access,
   NewEntity,
   NewMemory,
+  ReadableMemoriesRequest,
   Reader,
 } from "@grasp-os/brain-next/contract";
 import { env } from "cloudflare:workers";
@@ -13,6 +14,15 @@ import type { BrainStore } from "../src/store.ts";
 export type Store = DurableObjectStub<BrainStore>;
 
 export const shared = (): Store => env.BRAIN_STORE.getByName("brain");
+
+/** The ids of the memories `store`'s `readableMemories` answers `request` with. */
+export const readableIds = async (
+  store: { readableMemories: BrainStore["readableMemories"] },
+  request: ReadableMemoriesRequest
+): Promise<string[]> => {
+  const found = await store.readableMemories(request);
+  return found.map(({ memory }) => memory);
+};
 
 export const unique = (name: string): string =>
   `${name}-${crypto.randomUUID()}`;

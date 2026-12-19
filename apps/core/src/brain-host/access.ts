@@ -6,7 +6,9 @@ import {
 } from "@grasp-os/brain-next/contract";
 import type {
   Brain,
+  EntityId,
   ErasedMemory,
+  ReadableMemory,
   Reader,
   Speaker,
 } from "@grasp-os/brain-next/contract";
@@ -188,15 +190,25 @@ export const readableIn = async (
     async (part) => await store.readableVersions({ versions: part, reader })
   );
 
-/** Of `memories` (ids), those `reader` may read in `store` now, not retired. */
+/**
+ * Of `memories` (ids), those `reader` may read in `store` now, not
+ * retired, each with the entities it is on now; with `about`, those
+ * about that entity now, as the store answers it (`readableMemories`).
+ */
 export const readableMemoriesIn = async (
   store: Brain,
   reader: Reader,
-  memories: readonly string[]
-): Promise<string[]> =>
+  memories: readonly string[],
+  about?: EntityId
+): Promise<ReadableMemory[]> =>
   await checkedInParts(
     memories,
-    async (part) => await store.readableMemories({ memories: part, reader })
+    async (part) =>
+      await store.readableMemories({
+        memories: part,
+        reader,
+        ...(about === undefined ? {} : { about }),
+      })
   );
 
 /** Only a pin, never a producer writing a source, may name a skill. */
@@ -292,13 +304,16 @@ const memoryPlacesSchema = z.array(
  * person must still belong to the relevant teams. The chat's own-store
  * reads have a different rule (personal confirmation). Only a personal
  * recall can have such a version, and only the owner's store can prove it.
+ * A memory with `about` (one a linked correction stands on, history-access.ts
+ * `brainStandingMemoryRead`) is asked about that entity, a read per entity,
+ * as its replay asks it: retired or not, while it is still about it.
  */
 export const coversBrainReads = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   teams: readonly string[],
   versions: readonly (PinnedVersionRef & { personal: boolean })[],
-  memories: readonly string[]
+  memories: readonly { memory: string; about?: EntityId }[]
 ): Promise<boolean> => {
   if (versions.length === 0 && memories.length === 0) {
     return true;
@@ -306,12 +321,29 @@ export const coversBrainReads = async (
   const reader = await readerOf(env, personId, "company", teams);
   const keys = versions.map(keyOfPin);
   const shared = brain(env);
-  const [visible, readable] = await Promise.all([
+  const byEntity = Map.groupBy(memories, ({ about }) => about);
+  const [visible, ...readable] = await Promise.all([
     readableIn(shared, reader, keys.filter(mayBeShared)),
-    readableMemoriesIn(shared, reader, memories),
+    ...[...byEntity].map(
+      async ([about, those]) =>
+        await readableMemoriesIn(
+          shared,
+          reader,
+          those.map(({ memory }) => memory),
+          about
+        )
+    ),
   ]);
-  const allowed = new Set(readable);
-  if (!memories.every((id) => allowed.has(id))) {
+  const allowed = new Set(
+    [...byEntity.keys()].flatMap((about, at) =>
+      (readable[at] ?? []).map(({ memory }) => JSON.stringify([memory, about]))
+    )
+  );
+  if (
+    !memories.every(({ memory, about }) =>
+      allowed.has(JSON.stringify([memory, about]))
+    )
+  ) {
     return false;
   }
   const seen = new Set(visible.map(versionKeyOf));
@@ -336,26 +368,36 @@ export const coversBrainReads = async (
   return missing.every((key) => privateKeys.has(versionKeyOf(key)));
 };
 
+/** A memory of a store, with the entities it is about and relates to now (`ReadableMemory`). */
+export interface PlacedMemory extends StoredMemoryPlace {
+  about: string;
+  object: string | null;
+}
+
 /**
  * Of `memories`, those the member `personId` may read now and their
  * writer has not retired, as the store judges it (`readableMemories`):
  * read with the teams core counts them in now, in the order given and
- * each once. One a newer memory ended, or whose time is over, stays, as
- * an older version of a source does. As far as `reach` goes, as the recall
- * that handed them read: below `person`, no memory of their own store is
- * readable, as that store is never asked. For core to check what a chat
- * once handed over before it sends it again (history-access.ts). Each is asked of the store it names, and of
- * no other: the shared one, or their own. Their own store refusing
- * answers none of its own; failing, it throws (`refusedOr`), as what can't
- * be checked is never taken as unreadable. Refused once they are no longer
- * a member. For the server only, as `addSource`.
+ * each once, with the entities each is on now, which a recount of links
+ * may have moved since it was handed over. One a newer memory ended, or
+ * whose time is over, stays, as an older version of a source does. As
+ * far as `reach` goes, as the recall that handed them read: below
+ * `person`, no memory of their own store is readable, as that store is
+ * never asked. For core to check what a chat once handed over before it
+ * sends it again (history-access.ts). Each is asked of the store it
+ * names, and of no other: the shared one, or their own. Their own store
+ * refusing answers none of its own; failing, it throws (`refusedOr`), as
+ * what can't be checked is never taken as unreadable. Refused once they
+ * are no longer a member. With `about`, of each store those about that
+ * entity now, retired or not where the store links them on evidence
+ * (`readableMemories`). For the server only, as `addSource`.
  */
 export const readableMemoriesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   memories: readonly StoredMemoryPlace[],
-  { reach = "person" }: { reach?: Reach } = {}
-): Promise<StoredMemoryPlace[]> => {
+  { reach = "person", about }: { reach?: Reach; about?: EntityId } = {}
+): Promise<PlacedMemory[]> => {
   const asked = checked(memoryPlacesSchema, memories);
   if (asked.length === 0) {
     return [];
@@ -370,26 +412,31 @@ export const readableMemoriesAs = async (
   const shared = idsIn("shared");
   const ownIds = idsIn("own");
   const [inShared, inOwn] = await Promise.all([
-    shared.length === 0 ? [] : readableMemoriesIn(brain(env), reader, shared),
+    shared.length === 0
+      ? []
+      : readableMemoriesIn(brain(env), reader, shared, about),
     ownIds.length === 0 || own === undefined
       ? []
       : refusedOr(
-          async () => await readableMemoriesIn(own, reader, ownIds),
+          async () => await readableMemoriesIn(own, reader, ownIds, about),
           []
         ),
   ]);
-  const kept = new Set([
-    ...inShared.map((memory) => memoryKeyOf({ store: "shared", memory })),
-    ...inOwn.map((memory) => memoryKeyOf({ store: "own", memory })),
-  ]);
+  const placed = new Map<string, PlacedMemory>(
+    [
+      ...inShared.map((found) => ({ store: "shared" as const, ...found })),
+      ...inOwn.map((found) => ({ store: "own" as const, ...found })),
+    ].map((found) => [memoryKeyOf(found), found])
+  );
   const seen = new Set<string>();
-  return asked.filter((ref) => {
+  return asked.flatMap((ref) => {
     const key = memoryKeyOf(ref);
-    if (!kept.has(key) || seen.has(key)) {
-      return false;
+    const found = placed.get(key);
+    if (found === undefined || seen.has(key)) {
+      return [];
     }
     seen.add(key);
-    return true;
+    return [found];
   });
 };
 

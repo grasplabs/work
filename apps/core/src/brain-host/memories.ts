@@ -81,6 +81,9 @@ export const memoryChoices = {
  */
 const memoryAboutSchema = codeMemoryAboutSchema.extend({
   own: z.literal(true).optional(),
+  // A card of theirs apart from every other (brain-next `NewEntity.apart`):
+  // memory-changes.ts `ownAboutShared`.
+  apart: z.literal(true).optional(),
 });
 
 const rememberedSchema = z.strictObject({
@@ -153,6 +156,34 @@ export const keptMemory = async (
 };
 
 /**
+ * Memory `memory` in `store` as `reader` reads it (`keptMemory`), with
+ * the entity it is on: `entity`, the one an add answered (a retry
+ * answers what its first try saved), or, once a recount of links parted
+ * it from that one (brain-next links.ts), the one it is on now, by its
+ * id (`readableMemories`), as the reader may read it. Undefined when
+ * none holds it.
+ */
+export const placedMemory = async (
+  store: Brain,
+  reader: Reader,
+  entity: EntityId,
+  memory: MemoryId
+): Promise<{ entity: EntityId; kept: Memory } | undefined> => {
+  const kept = await keptMemory(store, reader, entity, memory);
+  if (kept !== undefined) {
+    return { entity, kept };
+  }
+  const [now] = await store.readableMemories({ memories: [memory], reader });
+  const moved =
+    now === undefined || now.about === entity
+      ? undefined
+      : await keptMemory(store, reader, now.about, memory);
+  return now === undefined || moved === undefined
+    ? undefined
+    : { entity: now.about, kept: moved };
+};
+
+/**
  * Saves what the member `personId` said as their own memory, readable by
  * them alone, in their own store: about an entity of theirs (by id, as
  * they may see it), or one found by an exact identifier there, or a new
@@ -197,17 +228,17 @@ export const rememberAs = async (
   }
   const [saved] = added.memories;
   const entity = added.entities.about;
-  const kept =
+  const placed =
     saved === undefined || entity === undefined
       ? undefined
-      : await keptMemory(store, reader, entity, saved);
-  if (saved === undefined || entity === undefined || kept === undefined) {
+      : await placedMemory(store, reader, entity, saved);
+  if (saved === undefined || placed === undefined) {
     throw new Error("The Brain kept no memory");
   }
-  const { type, attribute, value, statement } = kept;
+  const { type, attribute, value, statement } = placed.kept;
   return {
     memory: saved,
-    entity,
+    entity: placed.entity,
     kept: { type, attribute, value, statement },
   };
 };
@@ -255,11 +286,17 @@ export const ownWordAs = async (
   return statements.length === ids.length ? statements : null;
 };
 
-/** The names and identifiers of `entity` that `reader` may see in `store`, each page read. */
+/**
+ * The names and identifiers of `entity` that `reader` may see in `store`,
+ * each page read; with `forgotten`, in their own store, also those only a
+ * memory they forgot gave (what a correction recorded of what it
+ * corrected stays so: memory-listing.ts `standingFor`).
+ */
 export const entityNamesOf = async (
   store: Brain,
   reader: Reader,
-  entity: EntityId
+  entity: EntityId,
+  { forgotten = false }: { forgotten?: boolean } = {}
 ): Promise<{ names: string[]; identifiers: Identifier[] }> => {
   const names: string[] = [];
   const identifiers: Identifier[] = [];
@@ -270,6 +307,7 @@ export const entityNamesOf = async (
       entity,
       reader,
       ...(after === undefined ? {} : { after }),
+      ...(forgotten ? { forgotten } : {}),
     });
     for (const { type, value } of page.names) {
       if (type === "name") {
@@ -285,10 +323,11 @@ export const entityNamesOf = async (
 
 /**
  * The exact identifier a person's own entity carries for the shared
- * entity it stands for (`correctAs`): one form, minted here alone, so
- * every correction of that shared entity links to the same entity of
- * theirs. Kept only in their own store, and never shown as one of the
- * entity's identifiers (`ownEntityAs` leaves it out).
+ * entity it stands for (`correctAs`): one form, minted here alone, by
+ * which their notes and corrections of that shared entity find the card
+ * of theirs that stands for it (memory-changes.ts `ownAboutShared`).
+ * Kept only in their own store, and never shown as one of the entity's
+ * identifiers (`ownEntityAs` leaves it out).
  */
 export const sharedEntityRefPrefix = "grasp:shared-entity:";
 
@@ -298,9 +337,59 @@ export const sharedEntityRefOf = (id: EntityId): Identifier => ({
   value: `${sharedEntityRefPrefix}${id}`,
 });
 
-/** Whether `identifier` is one `sharedEntityRefOf` made. */
+/** Whether `identifier` is one `sharedEntityRefOf` made: an entity's id after its prefix, as `sharedMemoryOfRef` reads one. */
 export const isSharedEntityRef = ({ type, value }: Identifier): boolean =>
-  type === "ref" && value.startsWith(sharedEntityRefPrefix);
+  type === "ref" &&
+  value.startsWith(sharedEntityRefPrefix) &&
+  entityIdSchema.safeParse(value.slice(sharedEntityRefPrefix.length)).success;
+
+/**
+ * The exact identifier a correction gives the person's own entity for the
+ * shared memory it corrects (`correctAs`), beside the shared entity's: the
+ * memory's id, which never changes, while the entity it is about may (a
+ * recount of links parts it onto another: brain-next links.ts), with the
+ * shared entity it was about when corrected. So the own entity is named by
+ * the shared one only while every memory its corrections corrected is
+ * still about it (memory-listing.ts `standingFor`). Never an identity of
+ * its own: a memory gives it only with that shared entity's
+ * (`sharedEntityRefOf`), so it links to no entity that one doesn't, and a
+ * correction of the same memory once it is about another shared entity
+ * names another one. Kept only in their own store, and never shown.
+ */
+export const sharedMemoryRefPrefix = "grasp:shared-memory:";
+
+/** The identifier a correction of shared memory `memory`, about shared entity `entity`, gives (above). */
+export const sharedMemoryRefOf = (
+  entity: EntityId,
+  memory: MemoryId
+): Identifier => ({
+  type: "ref",
+  value: `${sharedMemoryRefPrefix}${entity}:${memory}`,
+});
+
+/** The shared entity and memory `identifier` names, if `sharedMemoryRefOf` made it. */
+export const sharedMemoryOfRef = ({
+  type,
+  value,
+}: Identifier): { entity: EntityId; memory: MemoryId } | undefined => {
+  if (type !== "ref" || !value.startsWith(sharedMemoryRefPrefix)) {
+    return undefined;
+  }
+  const [entity, memory, ...rest] = value
+    .slice(sharedMemoryRefPrefix.length)
+    .split(":");
+  const ids = {
+    entity: entityIdSchema.safeParse(entity),
+    memory: memoryIdSchema.safeParse(memory),
+  };
+  return ids.entity.success && ids.memory.success && rest.length === 0
+    ? { entity: ids.entity.data, memory: ids.memory.data }
+    : undefined;
+};
+
+/** Whether `identifier` is one core gives a person's own card for what it stands for (`sharedEntityRefOf`, `sharedMemoryRefOf`). */
+export const isCoreRef = (identifier: Identifier): boolean =>
+  isSharedEntityRef(identifier) || sharedMemoryOfRef(identifier) !== undefined;
 
 /**
  * An entity of a person's own store, as they may read it: its kind, the
@@ -338,8 +427,9 @@ export const ownEntityAs = async (
     kind: read.kind,
     name: read.name,
     names,
-    // What stands for a shared entity is core's own link, not one of it.
-    identifiers: identifiers.filter((each) => !isSharedEntityRef(each)),
+    // What stands for a shared entity or memory is core's own link, not
+    // one of it.
+    identifiers: identifiers.filter((each) => !isCoreRef(each)),
   };
 };
 

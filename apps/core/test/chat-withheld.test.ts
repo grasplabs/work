@@ -548,7 +548,14 @@ describe("a check of what the chat read that fails", setUpTime, () => {
         brainMemoryRead({
           store: "own",
           memory: crypto.randomUUID(),
-          basis: null,
+          basis: {
+            source: null,
+            writer: "app:crm",
+            learnedAt: 0,
+            speaker: { kind: "system" },
+            about: crypto.randomUUID(),
+            object: null,
+          },
         }),
       away: { BRAIN_STORE: ownStoresFailing("readableMemories") },
     },

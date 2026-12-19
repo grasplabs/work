@@ -10,7 +10,10 @@ import {
 } from "@grasp-os/brain-next/contract";
 import type {
   Brain,
+  EntityId,
+  ErasedMemory,
   Finding,
+  FoundMemory,
   Memory,
   Pack,
   Reader,
@@ -32,7 +35,12 @@ import {
   versionKeyOf,
 } from "./access.ts";
 import type { PinnedMemory } from "./access.ts";
-import { profileFor, sharedEntityRefPrefix } from "./memories.ts";
+import {
+  entityNamesOf,
+  profileFor,
+  sharedEntityRefPrefix,
+} from "./memories.ts";
+import { standingMemoriesOf } from "./memory-listing.ts";
 import { memberGroupsOf, personReaderFor, readerFor } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import { memoryKeyOf, questionSchema, saidOf } from "./recall-contract.ts";
@@ -158,7 +166,16 @@ const recallRequestAs = async (
  */
 type Findings =
   | readonly [shared: Finding]
-  | readonly [shared: Finding, own: Finding];
+  | readonly [shared: Finding, own: OwnFinding];
+
+/**
+ * What the reader's own store found, with, of each subject of it linked
+ * to a shared one, the shared memories its corrections corrected, which
+ * it stands on (`unstandingOf`): pinned with what links it (`linkPins`).
+ */
+type OwnFinding = Finding & {
+  standing: ReadonlyMap<EntityId, readonly ErasedMemory[]>;
+};
 
 /**
  * Which of the sources (`producer:id`) a recall's stores found its caller
@@ -223,7 +240,11 @@ const findingsLeft = (
   if (shared === undefined) {
     throw new Error("A recall found nothing in the shared store");
   }
-  return own === undefined ? [shared] : [shared, own];
+  // What the own store's links stand on is of the subjects, which
+  // withholding leaves as they were.
+  return own === undefined || found[1] === undefined
+    ? [shared]
+    : [shared, { ...own, standing: found[1].standing }];
 };
 
 /** `items` of a pack, each citing its source as its producer named it. */
@@ -391,7 +412,7 @@ const sharedForTurn = async (
   const open = new Set(visible.map(versionKeyOf));
   const restricted = (hit: { source: string; version: number }) =>
     !open.has(versionKeyOf(hit));
-  const allowed = new Set(readable);
+  const allowed = new Set(readable.map(({ memory }) => memory));
   // Count every side when deciding whether a contested fact is restricted.
   // Never show just the company side of a disagreement the person can see.
   const contested = new Set<string>();
@@ -468,6 +489,93 @@ const sharedForTurn = async (
 };
 
 /**
+ * Of the subjects the reader's own store `own` linked to a shared one
+ * (`Finding.subjects`), those that stand for it no more
+ * (memory-listing.ts `standingMemoriesOf`): a memory one of its
+ * corrections corrected is about another entity now, or one the reader
+ * may no longer read; and of each that does, those shared memories,
+ * which the link rests on as it does on the memories naming them. Read
+ * per linked subject (its names, then the shared memories corrected), in
+ * parallel: a find links few.
+ */
+const unstandingOf =
+  (env: BrainEnv, own: Brain, reader: Reader) =>
+  async (
+    finding: Finding
+  ): Promise<{
+    withheld: Set<EntityId>;
+    standing: Map<EntityId, readonly ErasedMemory[]>;
+  }> => {
+    const linked = finding.subjects.flatMap(({ entity, linked: shared }) =>
+      shared === null ? [] : [{ entity, shared }]
+    );
+    const judged = await Promise.all(
+      linked.map(async ({ entity, shared }) => {
+        const { identifiers } = await entityNamesOf(own, reader, entity, {
+          forgotten: true,
+        });
+        return {
+          entity,
+          kept: await standingMemoriesOf(env, reader, shared, identifiers),
+        };
+      })
+    );
+    return {
+      withheld: new Set(
+        judged.flatMap(({ entity, kept }) =>
+          kept === undefined ? [entity] : []
+        )
+      ),
+      standing: new Map(
+        judged.flatMap(({ entity, kept }) =>
+          kept === undefined ? [] : [[entity, kept] as const]
+        )
+      ),
+    };
+  };
+
+/**
+ * `finding`, of the reader's own store, with no subject linked to a shared
+ * one it stands for no more (`unstandingOf`): none of its memories found
+ * along the entities a question names or as a rival, which that link may
+ * have reached, nor linked to the shared subject (`linkedAbout`). Those
+ * its own words find are still found, as theirs, named by no shared
+ * entity. With what each that stands rests on (`OwnFinding`).
+ */
+const withheldLinks = async (
+  finding: Finding,
+  unstanding: ReturnType<typeof unstandingOf>
+): Promise<OwnFinding> => {
+  const { withheld, standing } = await unstanding(finding);
+  if (withheld.size === 0) {
+    return { ...finding, standing };
+  }
+  const unlinked = (memory: FoundMemory): FoundMemory => {
+    if (!withheld.has(memory.about)) {
+      return memory;
+    }
+    const { linkedAbout: _linked, ...rest } = memory;
+    return rest;
+  };
+  return {
+    ...finding,
+    standing,
+    subjects: finding.subjects.map((subject) =>
+      withheld.has(subject.entity) ? { ...subject, linked: null } : subject
+    ),
+    memories: {
+      words: finding.memories.words.map(unlinked),
+      entities: finding.memories.entities.filter(
+        ({ about }) => !withheld.has(about)
+      ),
+      rivals: finding.memories.rivals.filter(
+        ({ about }) => !withheld.has(about)
+      ),
+    },
+  };
+};
+
+/**
  * What every store `request`'s reader may read from finds for it: the shared
  * store, and their own when the reader names them (`ownBrainOf`), the
  * shared store first, as ties go to the store given first. With `used`,
@@ -496,15 +604,18 @@ const findingsOf = async (
   // Only a subject the reader actually named, as visible in this search.
   // Never send a name to the personal store or resolve a link by spelling.
   const { otherSubjects } = shared;
-  const personal = await own.find({
-    ...request,
-    ...(used && { used: used.own }),
-    links: {
-      prefix: sharedEntityRefPrefix,
-      ranked: shared.subjects.map(({ entity }) => entity),
-      others: otherSubjects ? [...otherSubjects.witnesses.keys()] : [],
-    },
-  });
+  const personal = await withheldLinks(
+    await own.find({
+      ...request,
+      ...(used && { used: used.own }),
+      links: {
+        prefix: sharedEntityRefPrefix,
+        ranked: shared.subjects.map(({ entity }) => entity),
+        others: otherSubjects ? [...otherSubjects.witnesses.keys()] : [],
+      },
+    }),
+    unstandingOf(env, own, request.reader)
+  );
   if (!otherSubjects) {
     return [shared, personal];
   }
@@ -644,16 +755,28 @@ const packedAs = async (
   return packedFrom(personId, { request, found, checks, withheld });
 };
 
+/** Of `pins`, each first of its memory, none of those in `seen`. */
+const once = (pins: PinnedMemory[], seen = new Set<string>()) =>
+  pins.filter((pin) => {
+    const key = memoryKeyOf(pin);
+    const fresh = !seen.has(key);
+    seen.add(key);
+    return fresh;
+  });
+
 /** Older memories can supply both the shared name and the personal
- * identifier linking a correction to it. Recheck both on replay. */
+ * identifier linking a correction to it. Recheck both on replay
+ * (`resting`), and the shared memories its corrections corrected, about
+ * the entity they were corrected on (`standing`), as the link stands only
+ * while each is still about it (`unstandingOf`). */
 const linkPins = (
   [shared, own]: Findings,
   pack: RecalledPack
-): PinnedMemory[] => {
+): { resting: PinnedMemory[]; standing: PinnedMemory[] } => {
   if (!own) {
-    return [];
+    return { resting: [], standing: [] };
   }
-  const handed = new Set(pack.memories.map(memoryKeyOf));
+  const handed = pack.memories.map(memoryKeyOf);
   const personal = new Set(
     pack.memories
       .filter(({ store }) => store === "own")
@@ -663,13 +786,44 @@ const linkPins = (
     ({ entity, linked }) => linked !== null && personal.has(entity)
   );
   const sharedIds = new Set(linkedSubjects.map(({ linked }) => linked));
-  return [
-    ...linkedSubjects.map(({ evidence }) => memoryPin("own", evidence)),
-    ...shared.subjects
-      .filter(({ entity }) => sharedIds.has(entity))
-      .map(({ evidence }) => memoryPin("shared", evidence)),
-  ].filter((pin) => !handed.has(memoryKeyOf(pin)));
+  return {
+    resting: once(
+      [
+        ...linkedSubjects.map(({ evidence }) => memoryPin("own", evidence)),
+        ...shared.subjects
+          .filter(({ entity }) => sharedIds.has(entity))
+          .map(({ evidence }) => memoryPin("shared", evidence)),
+      ],
+      new Set(handed)
+    ),
+    // Pinned even when handed over too: a memory handed over is rechecked
+    // as readable, while one a correction stands on must still be about
+    // the entity it was corrected on (`readableMemoriesAt`, `about`).
+    standing: once(
+      linkedSubjects.flatMap(({ entity }) =>
+        (own.standing.get(entity) ?? []).map((memory) =>
+          memoryPin("shared", memory)
+        )
+      )
+    ),
+  };
 };
+
+/**
+ * The pins of `each` (`linkPins`) as one for `pack`: each memory's first,
+ * resting ones only where `pack` doesn't hand that memory over, standing
+ * ones even where it does.
+ */
+const joinedPins = (
+  pack: RecalledPack,
+  ...each: ReturnType<typeof linkPins>[]
+): ReturnType<typeof linkPins> => ({
+  resting: once(
+    each.flatMap(({ resting }) => resting),
+    new Set(pack.memories.map(memoryKeyOf))
+  ),
+  standing: once(each.flatMap(({ standing }) => standing)),
+});
 
 /**
  * `packedAs`'s pack, whether the person's own store made it differ
@@ -683,25 +837,16 @@ const withOwnership = (
   personId: string
 ) => {
   const fromOwn = differsByOwn(request, findings, packed);
-  const resting = linkPins(findings, pack);
+  const pins = linkPins(findings, pack);
   if (found === findings) {
-    return { pack, fromOwn, resting };
+    return { pack, fromOwn, ...pins };
   }
   const whole = packAcross(request.question, request.budget.tokens, found);
-  const handed = new Set(pack.memories.map(memoryKeyOf));
-  const pins = new Map(
-    [
-      ...resting,
-      ...linkPins(found, recalledOf(whole, found, personId)),
-    ].flatMap((pin) => {
-      const key = memoryKeyOf(pin);
-      return handed.has(key) ? [] : [[key, pin] as const];
-    })
-  );
+  const wholePins = linkPins(found, recalledOf(whole, found, personId));
   return {
     pack,
     fromOwn: fromOwn || differsByOwn(request, found, whole),
-    resting: [...pins.values()],
+    ...joinedPins(pack, pins, wholePins),
   };
 };
 
@@ -711,7 +856,7 @@ type Owned = ReturnType<typeof withOwnership>;
 /**
  * A pass of a turn's recall (`startTurnRecallAs`), as `withOwnership`
  * gives it, with the sources under its `Withhold`'s prefixes it found
- * and didn't withhold (`standing`), and `without`: the pass packed again
+ * and didn't withhold (`kept`), and `without`: the pass packed again
  * from what it found, within `tokens`, without `fallen` too, as though
  * the stores had found it so. Only in memory, with no read: so what fell
  * after the pass read what stands, while the analysis or the second pass
@@ -721,7 +866,7 @@ type Owned = ReturnType<typeof withOwnership>;
  * drops a pin.
  */
 export interface TurnPass extends Owned {
-  standing: readonly string[];
+  kept: readonly string[];
   without: (fallen: ReadonlySet<string>, tokens: number) => Owned;
 }
 
@@ -730,7 +875,7 @@ const turnPassOf = (packed: Packed, personId: string): TurnPass => {
   const owned = withOwnership(packed, personId);
   return {
     ...owned,
-    standing: packed.checks.filter((source) => !packed.withheld.has(source)),
+    kept: packed.checks.filter((source) => !packed.withheld.has(source)),
     without: (fallen, tokens) => {
       const again = withOwnership(
         packedFrom(personId, {
@@ -741,17 +886,10 @@ const turnPassOf = (packed: Packed, personId: string): TurnPass => {
         }),
         personId
       );
-      const handed = new Set(again.pack.memories.map(memoryKeyOf));
-      const pins = new Map(
-        [...again.resting, ...owned.resting].flatMap((pin) => {
-          const key = memoryKeyOf(pin);
-          return handed.has(key) ? [] : [[key, pin] as const];
-        })
-      );
       return {
         pack: again.pack,
         fromOwn: owned.fromOwn || again.fromOwn,
-        resting: [...pins.values()],
+        ...joinedPins(again.pack, again, owned),
       };
     },
   };
@@ -826,6 +964,7 @@ export const recallOwnedAs = async (
   pack: RecalledPack;
   fromOwn: boolean;
   resting: PinnedMemory[];
+  standing: PinnedMemory[];
 }> =>
   withOwnership(
     await packedAs(env, personId, recall, { mode, withhold }),

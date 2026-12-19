@@ -352,6 +352,31 @@ describe("a person's own export", () => {
     });
   });
 
+  it("fails in the run that finds a recount of links took its snapshot while the host was asked of a page of versions it withholds whole", async () => {
+    const person = unique();
+    await add(person, "Withheld words, mine alone", `run:${unique()}`);
+    const id = await start(person);
+    await runInDurableObject(own(person), (instance, state) => {
+      Reflect.set(instance, "personalAccess", {
+        prefixes: [{ prefix: "run:" }],
+        withheld: async (_person: string, sources: Iterable<string>) => {
+          await Promise.resolve();
+          // A recount of links that moved a memory, meanwhile, takes the
+          // export's snapshot (links.ts).
+          state.storage.sql.exec("UPDATE exports SET stamp = NULL");
+          return new Set(sources);
+        },
+      });
+    });
+    // The run that reads the page says so: none is left to run it.
+    await tick(own(person));
+    const status = await own(person).ownExport({ person });
+    expect({ started: id.length > 0, state: status?.state }).toStrictEqual({
+      started: true,
+      state: "failed",
+    });
+  });
+
   // Threats 1 and 2: only they start or read it; anyone else, and the
   // shared store, are refused, and what isn't theirs answers as absent.
   it("leaves out a source removed from their store, and what was drawn from it, as no one reads it, them included", async () => {

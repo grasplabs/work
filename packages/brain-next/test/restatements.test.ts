@@ -16,6 +16,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { BrainStore } from "../src/store.ts";
+import { readableIds } from "./entity-helpers.ts";
 
 type Store = DurableObjectStub<BrainStore>;
 
@@ -221,7 +222,7 @@ describe("merging what one lineage says twice", () => {
       entity: second.entity,
       now: statesOf(now, ids),
       asOfBetween: statesOf(then, ids),
-      readable: await shared().readableMemories({ memories: ids, reader }),
+      readable: await readableIds(shared(), { memories: ids, reader }),
     }).toStrictEqual({
       entity: first.entity,
       // The earlier renewal and warehouse ended by their restatements; the
@@ -530,10 +531,7 @@ describe("merging what one lineage says twice", () => {
         await read(after.entity, reader, { history: true }),
         afterIds
       ),
-      readable: await shared().readableMemories({
-        memories: afterIds,
-        reader,
-      }),
+      readable: await readableIds(shared(), { memories: afterIds, reader }),
     }).toStrictEqual({
       merged: ["ended", "current"],
       erased: ["unread", "unread"],
