@@ -1,3 +1,11 @@
+import canvaBrandCheck from "../skills/canva-brand-check/SKILL.md";
+import canvaBrandedPresentation from "../skills/canva-branded-presentation/SKILL.md";
+import canvaBulkCreate from "../skills/canva-bulk-create/SKILL.md";
+import canvaDesignFeedback from "../skills/canva-design-feedback/SKILL.md";
+import canvaEditDesign from "../skills/canva-edit-design/SKILL.md";
+import canvaImplementFeedback from "../skills/canva-implement-feedback/SKILL.md";
+import canvaResizeForSocialMedia from "../skills/canva-resize-for-social-media/SKILL.md";
+import canvaTranslateDesign from "../skills/canva-translate-design/SKILL.md";
 import chatMeeting from "../skills/chat-meeting/SKILL.md";
 import chatMessages from "../skills/chat-messages/SKILL.md";
 import chatResearch from "../skills/chat-research/SKILL.md";
@@ -11,6 +19,7 @@ import notionKnowledgeCapture from "../skills/notion-knowledge-capture/SKILL.md"
 import notionMeetingIntelligence from "../skills/notion-meeting-intelligence/SKILL.md";
 import notionResearchDocumentation from "../skills/notion-research-documentation/SKILL.md";
 import notionSpecToImplementation from "../skills/notion-spec-to-implementation/SKILL.md";
+import sentryIssues from "../skills/sentry-issues/SKILL.md";
 import type { ShippedSkill } from "./shipped-skills.ts";
 
 /**
@@ -31,9 +40,21 @@ import type { ShippedSkill } from "./shipped-skills.ts";
  * beside it) and needs a CircleCI connection the same way. The Mixpanel
  * ones are adapted from skills for its Python library (MIT too, each with
  * its LICENSE.txt) to the tools of Mixpanel's own MCP server, and need its
- * queries the same way.
+ * queries the same way. The `canva-*` ones are adapted from Canva's own,
+ * which state no licence: none is claimed for them. `sentry-issues` is
+ * adapted from a skill under the Apache License 2.0 (its licence and what
+ * Grasp changed are in its LICENSE.txt), rewritten for Sentry's own MCP
+ * server. Each needs its connection and the tools it can't work without.
  */
 const skills: readonly ShippedSkill[] = [
+  { name: "canva-brand-check", text: canvaBrandCheck },
+  { name: "canva-branded-presentation", text: canvaBrandedPresentation },
+  { name: "canva-bulk-create", text: canvaBulkCreate },
+  { name: "canva-design-feedback", text: canvaDesignFeedback },
+  { name: "canva-edit-design", text: canvaEditDesign },
+  { name: "canva-implement-feedback", text: canvaImplementFeedback },
+  { name: "canva-resize-for-social-media", text: canvaResizeForSocialMedia },
+  { name: "canva-translate-design", text: canvaTranslateDesign },
   { name: "chat-meeting", text: chatMeeting },
   { name: "chat-messages", text: chatMessages },
   { name: "chat-research", text: chatResearch },
@@ -47,5 +68,6 @@ const skills: readonly ShippedSkill[] = [
   { name: "notion-meeting-intelligence", text: notionMeetingIntelligence },
   { name: "notion-research-documentation", text: notionResearchDocumentation },
   { name: "notion-spec-to-implementation", text: notionSpecToImplementation },
+  { name: "sentry-issues", text: sentryIssues },
 ];
 export default skills;
