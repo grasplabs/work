@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { BrainBucket } from "./bucket.ts";
 import {
   accessSchema,
+  changeKeySchema,
   entityIdSchema,
   entityKinds,
   exportPartNameOf,
@@ -271,8 +272,16 @@ export const exportLineSchema = z.strictObject({
   indexed: z.boolean(),
   /** Its source is a thread (`NewSource.thread`): left out for one that isn't. */
   thread: z.literal(true).optional(),
-  /** The change keys its producer added it with. */
-  changes: z.array(z.string()),
+  /** Only keys that opted in to extraction carry the upload consent time. */
+  changes: z.array(
+    z.union([
+      changeKeySchema,
+      z.strictObject({
+        change: changeKeySchema,
+        uploadConsentAt: z.int().nonnegative(),
+      }),
+    ])
+  ),
   text: z.string(),
 });
 export type ExportLine = z.infer<typeof exportLineSchema>;
@@ -638,7 +647,9 @@ SELECT source_versions.row AS row, source_versions.source AS source,
     0
   ) AS removed,
   EXISTS (SELECT 1 FROM chunks WHERE chunks.version_row = source_versions.row) AS indexed,
-  (SELECT json_group_array(change) FROM source_changes
+  (SELECT json_group_array(CASE WHEN upload_consent_at IS NULL THEN change
+      ELSE json_object('change', change, 'uploadConsentAt', upload_consent_at) END)
+    FROM source_changes
     WHERE source_changes.version_row = source_versions.row) AS changes,
   (SELECT group_subject FROM source_subjects
     WHERE source_subjects.source = source_versions.source) AS group_subject,
@@ -1690,7 +1701,9 @@ const linesOf = async (
         removed: version.removed === 1,
         indexed: version.indexed === 1,
         ...(version.thread === 1 ? { thread: true as const } : {}),
-        changes: z.array(z.string()).parse(JSON.parse(version.changes)),
+        changes: exportLineSchema.shape.changes.parse(
+          JSON.parse(version.changes)
+        ),
         text,
       };
       const encoded = encoder.encode(`${JSON.stringify(line)}\n`);

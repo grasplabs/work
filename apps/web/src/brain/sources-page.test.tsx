@@ -10,6 +10,7 @@ import type {
   BrainSourceListed,
   BrainSourceRef,
   BrainSourcesAfter,
+  BrainUploadFile,
   BrainUploadReaders,
 } from "@grasp-os/shared/brain-sources";
 import { uploadMaxBytes, uploadTypes } from "@grasp-os/shared/uploads";
@@ -562,7 +563,7 @@ const shown = async (
         : [];
     },
     upload: async (
-      file: { name: string; bytes: Uint8Array },
+      file: BrainUploadFile,
       readers: BrainUploadReaders,
       uploadId: string
     ) => {
@@ -578,13 +579,13 @@ const shown = async (
       }
       const team = readers.kind === "team" ? ` ${readers.teamId}` : "";
       calls.push(
-        `upload ${file.name} (${file.bytes.byteLength} bytes) for ${readers.kind}${team}`
+        `upload ${file.name} (${file.bytes.byteLength} bytes) for ${readers.kind}${team}${file.extractMemories === true ? " with memories" : ""}`
       );
       return { source: uploaded, version: 1 };
     },
     uploadVersion: async (
       uploadId: string,
-      file: { name: string; bytes: Uint8Array },
+      file: BrainUploadFile,
       versionId: string
     ) => {
       versionIds.push(versionId);
@@ -592,7 +593,9 @@ const shown = async (
       if (firstVersionRefused !== undefined && versionIds.length === 1) {
         throw new Error(firstVersionRefused);
       }
-      calls.push(`uploadVersion ${uploadId} ${file.name}`);
+      calls.push(
+        `uploadVersion ${uploadId} ${file.name}${file.extractMemories === true ? " with memories" : ""}`
+      );
       return { source: handbook, version: 3 };
     },
     // The handbook is the person's upload, for a team of theirs.
@@ -1645,6 +1648,10 @@ describe(SourcesPage, () => {
       picker,
       new File(["WEBVTT"], "handbook.vtt", { type: "text/vtt" })
     );
+    await act(async () => {
+      form.querySelector<HTMLElement>('[role="checkbox"]')?.click();
+      await Promise.resolve();
+    });
     await submitted(form);
     await resizedTo(...DOCKED);
     const docked = { placed: placed(), busy: uploading() };
@@ -1664,7 +1671,7 @@ describe(SourcesPage, () => {
       docked: { placed: "card", busy: "true" },
       phone: { placed: "sheet", busy: "true" },
       undocked: { placed: "beside", busy: "true" },
-      calls: ["uploadVersion u-1 handbook.vtt"],
+      calls: ["uploadVersion u-1 handbook.vtt with memories"],
     });
   });
 
@@ -2320,6 +2327,13 @@ describe(SourcesPage, () => {
     await settle();
     const left = queuedFiles().map(({ name }) => name);
     await chooseReaders("Everyone");
+    const consent =
+      uploadDialog()?.querySelector<HTMLElement>('[role="checkbox"]');
+    expect(consent?.getAttribute("aria-checked")).toBe("false");
+    await act(async () => {
+      consent?.click();
+      await Promise.resolve();
+    });
     await uploadPressed();
 
     expect({
@@ -2341,8 +2355,8 @@ describe(SourcesPage, () => {
       closed: true,
       ids: 2,
       calls: [
-        "upload Plan.pdf (4 bytes) for everyone",
-        "upload Pitch.pptx (4 bytes) for everyone",
+        "upload Plan.pdf (4 bytes) for everyone with memories",
+        "upload Pitch.pptx (4 bytes) for everyone with memories",
       ],
     });
   });
@@ -2536,6 +2550,30 @@ describe(SourcesPage, () => {
       newForAnotherFile: true,
       ids: 3,
     });
+  });
+
+  it("starts a fresh upload when extraction is allowed after a failed attempt", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { uploadIds, calls } = await shown([], {
+      firstUploadRefused: {
+        code: "internal.unexpected",
+        message: "Lost reply",
+      },
+    });
+    await choose("policy.vtt");
+    await submit();
+    act(() => {
+      vi.advanceTimersByTime(durations.hold);
+    });
+    await act(async () => {
+      uploadDialog()?.querySelector<HTMLElement>('[role="checkbox"]')?.click();
+      await Promise.resolve();
+    });
+    await submit();
+    expect(new Set(uploadIds).size).toBe(2);
+    expect(calls.filter((call) => call.startsWith("upload"))).toStrictEqual([
+      "upload policy.vtt (6 bytes) for me with memories",
+    ]);
   });
 
   it("keeps the file picker out of reach while a file uploads, so the next file chosen isn't lost", async () => {
@@ -2905,6 +2943,30 @@ describe(SourcesPage, () => {
       newForAnotherFile: true,
       ids: 3,
     });
+  });
+
+  it("starts a fresh version change when extraction is unchecked after a lost reply", async () => {
+    const { versionIds, calls } = await shown([], {
+      firstVersionRefused: "Lost reply",
+    });
+    await press("Handbook");
+    await settle();
+    const { picker, form } = versionFormOf();
+    await pick(picker, new File(["WEBVTT"], "v2.vtt", { type: "text/vtt" }));
+    const toggle = async () => {
+      await act(async () => {
+        form.querySelector<HTMLElement>('[role="checkbox"]')?.click();
+        await Promise.resolve();
+      });
+    };
+    await toggle();
+    await submitted(form);
+    await toggle();
+    await submitted(form);
+    expect(new Set(versionIds).size).toBe(2);
+    expect(
+      calls.filter((call) => call.startsWith("uploadVersion"))
+    ).toStrictEqual(["uploadVersion u-1 v2.vtt"]);
   });
 
   it("reads again what is there after a delete answered as not found, done before or no longer theirs, with no refusal shown", async () => {

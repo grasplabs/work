@@ -1,3 +1,4 @@
+import { changeTaken } from "@grasp-os/brain/contract";
 import type { Access, Reader } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -117,10 +118,21 @@ describe("giving a source other readers", () => {
 
   it("answers a repeat with the version it made, refuses that change with other readers, and writes nothing for readers it has", async () => {
     const [one, two] = [`group:${unique()}`, `group:${unique()}`];
-    const source = await added(
-      { kind: "readers", groups: [one, two] },
-      "Supplier contract"
-    );
+    // The change inherits queued upload work. Its retry carries no
+    // extraction request of its own.
+    const source = `test:${unique()}`;
+    await store().addSource({
+      source,
+      change: unique(),
+      text: "Supplier contract",
+      access: { kind: "readers", groups: [one, two] },
+      extract: {
+        priority: "upload",
+        speaker: { kind: "outside" },
+        saidAt: null,
+        timeZone: "UTC",
+      },
+    });
     const change = unique();
     const narrowed: Access = { kind: "readers", groups: [one] };
     const first = await store().changeReaders({
@@ -164,8 +176,7 @@ describe("giving a source other readers", () => {
     }).toStrictEqual({
       first: { source, version: 2 },
       again: { source, version: 2 },
-      otherReaders:
-        "The Brain refused it: this change was added before with other text or readers",
+      otherReaders: changeTaken,
       same: { source, version: 3 },
       never: null,
       current: "Supplier contract, signed",

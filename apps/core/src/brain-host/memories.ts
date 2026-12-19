@@ -1,4 +1,5 @@
 import {
+  changeReused,
   entityIdSchema,
   entityKinds,
   erasedSource,
@@ -6,6 +7,7 @@ import {
   memoryIdSchema,
   memoryTypes,
   quoteMaxLength,
+  refusalPrefix,
   statementMaxLength,
   storeErased,
   tokensOf,
@@ -28,18 +30,20 @@ import {
   memoryText,
   valueRules,
 } from "@grasp-os/runtime/brain";
+import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { z } from "zod";
 
 import type { Member } from "../auth/identity.ts";
+import { landed } from "../brain-audited.ts";
 import { quotedPromptText } from "../prompt-text.ts";
 import { personReaderOf, readerMemberOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
 import { changeSchema } from "./source-keys.ts";
 import { ownBrain } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
-import { checked } from "./validation.ts";
+import { checked, whileNotRestoring } from "./validation.ts";
 
 // Memories, for a person core verified (GRA-1743): what a person's own
 // chat saves of what they said (agent-remember.ts, through
@@ -110,6 +114,8 @@ export type Remembered = z.input<typeof rememberedSchema>;
 export interface RememberedMemory {
   memory: MemoryId;
   entity: EntityId;
+  /** The original placement and time, stable even when a recount moves the memory. */
+  receipt: { entity: EntityId; change: string; at: Date };
   kept: Pick<Memory, "type" | "attribute" | "value" | "statement">;
 }
 
@@ -123,6 +129,29 @@ export const erasedAs = (error: unknown): unknown =>
   (error.message === erasedSource || error.message === storeErased)
     ? brainSourceErrors.create("brain.source_erased")
     : error;
+
+/** Translate store refusals before deciding whether a reply was lost. */
+export const landedMemory = async <T>(
+  write: () => Promise<T>,
+  reused: "brain.memory_reused" | "brain.share_reused" = "brain.memory_reused"
+): Promise<T> =>
+  await landed(async () => {
+    try {
+      return await whileNotRestoring(write);
+    } catch (error) {
+      if (error instanceof Error && error.message === changeReused) {
+        throw brainMemoryErrors.create(reused);
+      }
+      const refusal = erasedAs(error);
+      if (
+        refusal instanceof Error &&
+        refusal.message.startsWith(refusalPrefix)
+      ) {
+        throw brainSourceErrors.create("brain.request_invalid");
+      }
+      throw refusal;
+    }
+  });
 
 /**
  * Memory `memory` about `entity` in `store`, as `reader` reads it, history
@@ -204,40 +233,47 @@ export const rememberAs = async (
   );
   const reader = await personReaderOf(env, personId);
   const { person } = reader;
-  const store = ownBrain(env, person);
-  let added: Awaited<ReturnType<Brain["addMemories"]>>;
-  try {
-    added = await store.addMemories({
-      change,
-      access: { kind: "owner", person },
-      // An entity's id is taken only as they may see it.
-      reader,
-      entities: [{ key: "about", ...about }],
-      memories: [
-        {
-          about: "about",
-          ...memory,
-          speaker: { kind: "internal", person },
-          basis: { kind: "writer", writer: person, quote },
-        },
-      ],
-    });
-  } catch (error) {
-    throw erasedAs(error);
-  }
+  const added = await landedMemory(
+    async () =>
+      await ownBrain(env, person).addMemories({
+        change,
+        access: { kind: "owner", person },
+        // An entity's id is taken only as they may see it.
+        reader,
+        entities: [{ key: "about", ...about }],
+        memories: [
+          {
+            about: "about",
+            ...memory,
+            speaker: { kind: "internal", person },
+            basis: { kind: "writer", writer: person, quote },
+          },
+        ],
+      })
+  );
   const [saved] = added.memories;
   const entity = added.entities.about;
-  const placed =
-    saved === undefined || entity === undefined
-      ? undefined
-      : await placedMemory(store, reader, entity, saved);
-  if (saved === undefined || placed === undefined) {
+  if (saved === undefined || entity === undefined) {
+    throw new Error("The Brain kept no memory");
+  }
+  const placed = await placedMemory(
+    ownBrain(env, person),
+    reader,
+    entity,
+    saved
+  );
+  if (placed === undefined) {
     throw new Error("The Brain kept no memory");
   }
   const { type, attribute, value, statement } = placed.kept;
   return {
     memory: saved,
     entity: placed.entity,
+    receipt: {
+      entity,
+      change: JSON.stringify(["own", person, change]),
+      at: placed.kept.learnedAt,
+    },
     kept: { type, attribute, value, statement },
   };
 };
@@ -506,18 +542,17 @@ export const forgetAs = async (
 ): Promise<MemoryChangeOutcome> => {
   const id = checked(memoryIdSchema, memory);
   const reader = await personReaderOf(env, personId);
-  try {
-    const retired = await ownBrain(env, reader.person).retireMemory({
-      memory: id,
-      reader,
-      writer: reader.person,
-      // Their own store holds only their own word, so one forget of a
-      // memory is theirs: a retry is the same change.
-      change: `forget:${id}`,
-      undo: true,
-    });
-    return retired === null ? "nothing" : "done";
-  } catch (error) {
-    throw erasedAs(error);
-  }
+  const retired = await landedMemory(
+    async () =>
+      await ownBrain(env, reader.person).retireMemory({
+        memory: id,
+        reader,
+        writer: reader.person,
+        // Their own store holds only their own word, so one forget of a
+        // memory is theirs: a retry is the same change.
+        change: `forget:${id}`,
+        undo: true,
+      })
+  );
+  return retired === null ? "nothing" : "done";
 };

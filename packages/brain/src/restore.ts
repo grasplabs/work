@@ -6,7 +6,6 @@ import type { BrainBucket } from "./bucket.ts";
 import { prepareChunks, writeChunks } from "./chunk-index.ts";
 import {
   attributeRuleOf,
-  changeKeySchema,
   erasedConfirmer,
   isWholeKey,
   newInstructionsSchema,
@@ -350,7 +349,6 @@ const versionLineSchema = exportLineSchema.superRefine((line, context) => {
   if (
     !asAdd.success ||
     !sourceIdSchema.safeParse(line.source).success ||
-    !z.array(changeKeySchema).safeParse(line.changes).success ||
     !readByGroups(line.access) ||
     line.source.startsWith(shippedSkillsPrefix) ||
     isWholeKey(line.source) === line.indexed
@@ -590,16 +588,17 @@ const restoreVersion = async (
       )
       .one();
     writeChunks(sql, row, readerSet, chunks);
-    for (const change of line.changes) {
+    for (const key of line.changes) {
       sql.exec(
-        `INSERT OR IGNORE INTO source_changes (source, change, version_row, read_at)
-        VALUES (?, ?, ?, ?)`,
+        `INSERT OR IGNORE INTO source_changes (source, change, version_row, read_at, upload_consent_at)
+        VALUES (?, ?, ?, ?, ?)`,
         line.source,
-        change,
+        typeof key === "string" ? key : key.change,
         row,
         // When the version's text was last read, on each of its changes:
         // the latest is what an add of an earlier read is held against.
-        line.readAt ?? null
+        line.readAt ?? null,
+        typeof key === "string" ? null : key.uploadConsentAt
       );
     }
     keepSubject(sql, line.source, subject, null, line.thread === true);

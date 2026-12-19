@@ -1,6 +1,6 @@
 import { log } from "@grasp-os/shared/log";
 import { syncAboutSchema } from "@grasp-os/shared/sync";
-import { and, eq, max } from "drizzle-orm";
+import { and, eq, isNotNull, max } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 import type { BrainBucket } from "./bucket.ts";
@@ -81,8 +81,8 @@ import { forgetUnembeddable, removeVectorsOf } from "./vectors.ts";
 //
 // 1. By its change key: the same key answers with the version it made,
 //    whatever was added since, so a late retry never brings back what a
-//    later version replaced. The same key with other text or readers is
-//    refused.
+//    later version replaced. The same key with other text, readers or
+//    upload consent is refused.
 // 2. A new key with the same text and readers matches the current version.
 //    Keep its key and refresh the source's facts on current_versions unless
 //    it would replace facts from a later read. Then answer newer and write nothing.
@@ -175,14 +175,48 @@ const factsOf = (about: NewSource["about"]) => {
   };
 };
 
-/** When `added`'s text was read, as a change row keeps it, if it said. */
-const readAtOf = (added: NewSource): { readAt?: Date } =>
-  added.readAt === undefined ? {} : { readAt: new Date(added.readAt) };
+/** A change of readers (`after`) can inherit queued work without a new opt-in. */
+const requestsUploadExtraction = (added?: Adding["added"]) =>
+  added?.extract?.priority === "upload" && added.after === undefined;
+
+/** Every opted-in change of a version keeps the same first consent time. */
+const uploadConsentAt = (db: DrizzleSqliteDODatabase, versionRow: number) =>
+  db
+    .select({ at: sourceChanges.uploadConsentAt })
+    .from(sourceChanges)
+    .where(
+      and(
+        eq(sourceChanges.versionRow, versionRow),
+        isNotNull(sourceChanges.uploadConsentAt)
+      )
+    )
+    .limit(1)
+    .get()?.at;
+
+/** Bind the key to its choice in the same transaction that queues extraction. */
+const recordChange = (
+  db: DrizzleSqliteDODatabase,
+  added: Adding["added"],
+  versionRow: number,
+  addedAt?: Date
+): void => {
+  db.insert(sourceChanges)
+    .values({
+      source: added.source,
+      change: added.change,
+      versionRow,
+      readAt: added.readAt === undefined ? null : new Date(added.readAt),
+      uploadConsentAt: requestsUploadExtraction(added)
+        ? (addedAt ?? uploadConsentAt(db, versionRow) ?? new Date())
+        : null,
+    })
+    .run();
+};
 
 /**
  * The source's current version when its text was last read later than
  * `added`'s (each says when it was read: the latest `read_at` among the
- * current version's changes, `readAtOf`), marked `newer`: then `added` is
+ * current version's changes), marked `newer`: then `added` is
  * written nowhere. A later read of the current text is a change of the
  * current version (`madeBefore`), so it counts too.
  */
@@ -222,7 +256,7 @@ const newerThan = (
  * The version `adding` already made or matches, by the order above,
  * keeping a new change's key for the current version it matches; or
  * `undefined` when it is a new version. Throws when its change was added
- * before with other text or readers.
+ * before with other text, readers or upload consent.
  *
  * A same-text read with different facts can answer `newer` when a later
  * read is already current. Then neither the facts nor the key are written.
@@ -239,7 +273,10 @@ const madeBefore = (
   { added, hash, readers }: Adding
 ): AddedVersion | undefined => {
   const byChange = db
-    .select(versionFields)
+    .select({
+      ...versionFields,
+      uploadConsentAt: sourceChanges.uploadConsentAt,
+    })
     .from(sourceChanges)
     .innerJoin(sourceVersions, eq(sourceVersions.row, sourceChanges.versionRow))
     .innerJoin(readerSets, eq(readerSets.id, sourceVersions.readerSet))
@@ -251,7 +288,11 @@ const madeBefore = (
     )
     .get();
   if (byChange !== undefined) {
-    if (byChange.file !== hash || byChange.readers !== readers) {
+    if (
+      byChange.file !== hash ||
+      byChange.readers !== readers ||
+      (byChange.uploadConsentAt !== null) !== requestsUploadExtraction(added)
+    ) {
       throw new Error(changeTaken);
     }
     // Sent over a version at or past the one it made: no repeat of that
@@ -309,14 +350,7 @@ const madeBefore = (
       )
       .run();
   }
-  db.insert(sourceChanges)
-    .values({
-      source: added.source,
-      change: added.change,
-      versionRow: current.row,
-      ...readAtOf(added),
-    })
-    .run();
+  recordChange(db, added, current.row);
   // A new change asking for memories of a version an earlier add kept
   // without: drawn now, unless drawn already or under way.
   if (added.extract !== undefined) {
@@ -388,6 +422,7 @@ const record = (
   // an erasure deletes a version, and it closes the source's key.
   const version = (last?.version ?? 0) + 1;
   const readerSet = readerSetOf(db, added.access);
+  const addedAt = new Date();
   const { row } = db
     .insert(sourceVersions)
     .values({
@@ -395,7 +430,7 @@ const record = (
       version,
       file: hash,
       readerSet,
-      addedAt: new Date(),
+      addedAt,
     })
     .returning({ row: sourceVersions.row })
     .get();
@@ -410,14 +445,7 @@ const record = (
       enqueueExtraction(storage, added.source, version, added.extract);
     }
   }
-  db.insert(sourceChanges)
-    .values({
-      source: added.source,
-      change: added.change,
-      versionRow: row,
-      ...readAtOf(added),
-    })
-    .run();
+  recordChange(db, added, row, addedAt);
   keepSubject(
     storage.sql,
     added.source,
@@ -482,16 +510,16 @@ const record = (
   return { source: added.source, version };
 };
 /**
- * When the version `ref` was added: what an add answers beside it, the
- * same however often its change is repeated. Refused once that version is
- * gone (erased meanwhile).
+ * The version's time, or the first consent time for an opted-in upload.
+ * Both survive extraction and retries, and go with the version on erasure.
  */
-export const versionAddedAt = (
+export const receiptAt = (
   db: DrizzleSqliteDODatabase,
-  { source, version }: SourceVersionRef
+  { source, version }: SourceVersionRef,
+  added?: NewSource
 ): Date => {
   const found = db
-    .select({ addedAt: sourceVersions.addedAt })
+    .select({ row: sourceVersions.row, addedAt: sourceVersions.addedAt })
     .from(sourceVersions)
     .where(
       and(
@@ -500,10 +528,14 @@ export const versionAddedAt = (
       )
     )
     .get();
-  if (found === undefined) {
-    throw new Error("The Brain no longer holds that version");
+  const at =
+    found !== undefined && requestsUploadExtraction(added)
+      ? uploadConsentAt(db, found.row)
+      : found?.addedAt;
+  if (at === undefined || at === null) {
+    throw new Error("The Brain no longer holds that receipt");
   }
-  return found.addedAt;
+  return at;
 };
 
 /** What an add that must be made again says: the same words as a lost file's. */

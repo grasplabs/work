@@ -58,16 +58,22 @@ export const dayOf = (at: Date, timeZone: string): Temporal.PlainDate =>
 const daysInWeek = 7;
 
 /** `when` as a date counted from `said` (below); throws past Temporal's range. */
-const dateOf = (when: When, said: Temporal.PlainDate): Resolved => {
+const dateOf = (when: When, said: Temporal.PlainDate | null): Resolved => {
   switch (when.kind) {
     case "date": {
       return { date: Temporal.PlainDate.from(when.date).toString() };
     }
     case "offset": {
+      if (said === null) {
+        return null;
+      }
       const { days = 0, weeks = 0, months = 0, years = 0 } = when;
       return { date: said.add({ days, weeks, months, years }).toString() };
     }
     case "weekday": {
+      if (said === null) {
+        return null;
+      }
       // 1 to 7 days on: the first such weekday strictly after the day said;
       // or 1 to 7 days back: the last one strictly before it.
       const after =
@@ -93,9 +99,12 @@ const dateOf = (when: When, said: Temporal.PlainDate): Resolved => {
  * `when` as a date, counted from `said`, the day the words were said: by
  * Temporal's ISO calendar (a month on from 31 January is the last of
  * February). A date written out is taken as written. None when it falls
- * outside the dates Temporal holds.
+ * outside the dates Temporal holds or needs a day the source lacks.
  */
-export const resolveWhen = (when: When, said: Temporal.PlainDate): Resolved => {
+export const resolveWhen = (
+  when: When,
+  said: Temporal.PlainDate | null
+): Resolved => {
   try {
     return dateOf(when, said);
   } catch (error) {

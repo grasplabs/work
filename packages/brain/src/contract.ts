@@ -71,12 +71,12 @@ export const erasedSource = "The Brain refused it: what this adds was erased";
 export const removedSource = "The Brain refused it: what this adds was removed";
 
 /**
- * What an add says whose change was added before with other text or
- * readers: nothing changed, and the version that change made stays. Said
- * only to the producer that adds it, which compares it whole.
+ * What an add says whose change was added before with other text, readers
+ * or upload consent. The original version stays. Only the producer sees
+ * this message and compares it whole.
  */
 export const changeTaken =
-  "The Brain refused it: this change was added before with other text or readers";
+  "The Brain refused it: this change was added before with other text, readers or upload consent";
 
 /**
  * What `addMemories` answers a change added before with other memories:
@@ -261,7 +261,8 @@ const isTimeZone = (timeZone: string): boolean => {
 export const extractSchema = z.strictObject({
   speaker: speakerSchema,
   // From 1970 on: the queue keeps it as milliseconds since then.
-  saidAt: z.date().min(new Date(0)),
+  // Null for an undated document. Its upload time says nothing about authorship.
+  saidAt: z.date().min(new Date(0)).nullable(),
   timeZone: z.string().min(1).max(64).refine(isTimeZone, {
     message: "Is no time zone",
   }),
@@ -3360,11 +3361,17 @@ export interface Brain {
    * this text, readable as its access says, and makes it the source's
    * current one. In this order: a change added before answers with the
    * version it made, whatever was added since, and is refused with other
-   * text or readers; a new change with the same text and readers as the
-   * current version is that version. So an add is safe to repeat, late
-   * or at once, after a lost reply or a crash.
+   * text, readers or upload consent. A new change with the same text and
+   * readers as the current version is that version. An add is safe to repeat
+   * after a lost reply or a crash. With receipt, include
+   * the version's stored time, or its first consent time for an upload
+   * requesting extraction, for a repeatable audit event. A plain
+   * version reference can be passed directly to a read.
    */
-  addSource: (source: NewSource) => Promise<AddedVersion>;
+  addSource: (
+    source: NewSource,
+    options?: { receipt: true }
+  ) => Promise<AddedVersion & { addedAt?: Date }>;
   /**
    * Gives `source` other readers (`change.access`): a new version with the
    * text of its current one, added as `addSource` adds one, in one
