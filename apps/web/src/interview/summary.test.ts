@@ -264,6 +264,27 @@ describe(pointsAfterNote, () => {
       ]);
     }
   );
+
+  it.each([true, false])(
+    "keeps the first point only until the next note when all of it is out (adding: %s)",
+    (adding) => {
+      const left = pointsAfterNote(points, facts, [], adding);
+      expect(left.map(({ id }) => id)).toStrictEqual(["1-0"]);
+      const bank = fact("f4", "You call the bank on Fridays.");
+      expect(
+        pointsAfterNote(left, [], [bank], adding).map(({ id }) => id)
+      ).toStrictEqual(["f4"]);
+    }
+  );
+
+  it("puts a fact no point stood for in the place of points whose facts are all out", () => {
+    const bank = fact("f4", "You call the bank on Fridays.");
+    expect(
+      pointsAfterNote(points, [...facts, bank], [bank], false).map(
+        ({ id }) => id
+      )
+    ).toStrictEqual(["f4"]);
+  });
 });
 
 describe(summaryArt, () => {

@@ -910,8 +910,10 @@ const cardsFollow = (was: readonly InterviewFact[]): void => {
   const moved =
     points.length !== summary.points.length ||
     summary.points.some(({ id, text }) => !same.has(`${id} ${text}`));
+  // A pick goes with what its card stood for, also when the card itself stays for want of another.
+  const gone = new Set(points.flatMap((each) => (each.gone ? each.id : [])));
   for (const point of summary.points) {
-    if (!same.has(`${point.id} ${point.text}`)) {
+    if (gone.has(point.id) || !same.has(`${point.id} ${point.text}`)) {
       update((progress) => withoutPointChoices(progress, point));
     }
   }
@@ -920,8 +922,8 @@ const cardsFollow = (was: readonly InterviewFact[]): void => {
       ...standing,
       points,
       rewritten: moved ? { was: summary.points } : summary.rewritten,
-      picks: summary.picks?.filter(({ id }) =>
-        points.some((point) => point.id === id)
+      picks: summary.picks?.filter(
+        ({ id }) => !gone.has(id) && points.some((point) => point.id === id)
       ),
     },
   });
@@ -2255,13 +2257,14 @@ export const editSummaryPoint = (id: string, text: string): void => {
     return;
   }
   const { summary, points, at, point } = found;
+  const { art } = point;
   keepPointChange(
     point,
     pointChange(points, at, kept, factsNow()),
     `They put your summary right on the page. Instead of "${point.text}" it now says "${kept}".`
   );
   set({
-    summary: { ...summary, points: points.with(at, { ...point, text: kept }) },
+    summary: { ...summary, points: points.with(at, { id, art, text: kept }) },
   });
 };
 

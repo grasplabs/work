@@ -93,6 +93,11 @@ interface PointWords {
 
 export interface SummaryPoint extends PointWords {
   art: SummaryArt;
+  /**
+   * Every fact is out, and this one stays only so the summary is never empty: it stands for
+   * nothing, and goes as soon as something is written down.
+   */
+  gone?: true;
 }
 
 /** The points of the summary in `line`, as they stand once he has said it; `round` tells this saying's apart. */
@@ -243,8 +248,8 @@ const reworded = (
  * The points once he changed what he wrote down, from the facts `was` to `now`: the point a
  * changed fact is under says it as it is now, and one that stood for nothing else than what is out
  * goes. A fact under none of them that is new, or says something else now, is a point of its own at
- * the end, if `adding` or if no other point is left: the first one stays only when nothing takes its
- * place.
+ * the end, if `adding`. With no point left, every fact still in is one; with no fact left either,
+ * the first point stays, as `gone`, until the next note has something to put in its place.
  */
 export const pointsAfterNote = (
   points: readonly SummaryPoint[],
@@ -253,8 +258,9 @@ export const pointsAfterNote = (
   adding: boolean
 ): SummaryPoint[] => {
   const textNow = new Map(now.map(({ id, text }) => [id, text]));
-  const under = factsByPoint(points, was);
-  const kept = points.flatMap((point, at) => {
+  const standing = points.filter(({ gone }) => gone !== true);
+  const under = factsByPoint(standing, was);
+  const kept = standing.flatMap((point, at) => {
     const held = under[at] ?? [];
     const changed = held.filter(({ id, text }) => textNow.get(id) !== text);
     const left = held.flatMap(({ id }) => textNow.get(id) ?? []);
@@ -275,12 +281,15 @@ export const pointsAfterNote = (
   const shown = new Set(under.flat().map(({ id }) => id));
   const before = new Map(was.map(({ id, text }) => [id, text]));
   const next = [...kept];
-  if (adding || kept.length === 0) {
-    for (const { id, text } of now) {
-      if (!shown.has(id) && before.get(id) !== text) {
-        next.push(...summaryArt([...next, { id, text }]).slice(-1));
-      }
+  for (const { id, text } of now) {
+    if (
+      kept.length === 0 ||
+      (adding && !shown.has(id) && before.get(id) !== text)
+    ) {
+      next.push(...summaryArt([...next, { id, text }]).slice(-1));
     }
   }
-  return next.length === 0 ? points.slice(0, 1) : next;
+  return next.length === 0
+    ? points.slice(0, 1).map((point) => ({ ...point, gone: true }))
+    : next;
 };

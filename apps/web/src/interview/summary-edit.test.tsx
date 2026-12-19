@@ -432,6 +432,37 @@ const kim = [
   "On Fridays you call the bank.",
 ].map(onCard);
 
+/** They ask him to forget all of it, and his note takes every fact out. */
+const takeAllOut = async () => {
+  await press("Change something");
+  await doing(() => {
+    sendTyped("Forget all of that. On Fridays I call the bank.");
+  });
+  await doing(() => {
+    agents.at(-1)?.calls(noteFunction, {
+      facts: [],
+      changes: ["f1", "f2", "f3"].map((id) => ({ id, text: "", record: "" })),
+    });
+  }, 2800);
+};
+
+/** His next note has what they do on Fridays. */
+const noteBank = async () => {
+  await doing(() => {
+    agents.at(-1)?.calls(noteFunction, {
+      facts: [
+        {
+          tag: "step",
+          text: "On Fridays you call the bank.",
+          record: "Calls the bank on Fridays.",
+          quote: "On Fridays I call the bank",
+        },
+      ],
+      changes: [],
+    });
+  }, 2800);
+};
+
 /** What of his snap is on the page. */
 const playing = () => ({
   turning: document.querySelectorAll("[data-turning]").length,
@@ -1375,6 +1406,37 @@ describe("the summary they put right", () => {
     await press("Yes, that's right", 5000);
     await approval.promise;
     expect(approved).toStrictEqual(["f4"]);
+  });
+
+  it("leaves no card and no pick of before when he takes all of it out first, and writes down what replaces it next", async () => {
+    await overview();
+    await toggle(0, "Most frustrating");
+    await takeAllOut();
+    expect({ cards: shown(), picked: selected() }).toStrictEqual({
+      cards: [onCard(cards[0])],
+      picked: [null],
+    });
+    await noteBank();
+    expect({ cards: shown(), picked: selected() }).toStrictEqual({
+      cards: [onCard("On Fridays you call the bank.")],
+      picked: [null],
+    });
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(approved).toStrictEqual(["f4"]);
+  });
+
+  it("keeps the card left when all of it is out once they write on it themselves", async () => {
+    await overview();
+    await takeAllOut();
+    await press("Edit point 1");
+    await write("You plan the week on Mondays.", "Enter");
+    await noteBank();
+    expect(shown()).toStrictEqual(
+      ["You plan the week on Mondays.", "On Fridays you call the bank."].map(
+        onCard
+      )
+    );
   });
 
   it.each([
