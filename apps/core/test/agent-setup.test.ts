@@ -434,6 +434,7 @@ describe("making an agent by talking", slow, () => {
     const sent = JSON.stringify(requests);
     expect(sent).not.toContain("<connected today=");
     expect(sent).not.toContain("<profile>");
+    expect(sent).not.toContain(statement);
     expect(results[0]?.returned).toStrictEqual({
       names: [
         "brainFindEntities",

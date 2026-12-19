@@ -1,6 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { addSource, rememberAs } from "../src/brain.ts";
 import { chatMessageOf } from "../src/chat-messages.ts";
@@ -16,6 +17,7 @@ import {
   restartObject,
   says,
   setObjectEnv,
+  steeredObjects,
   toolStep,
   toolResults,
   transcriptIn,
@@ -45,14 +47,33 @@ const searchWeather = () =>
 const isConnect = (value: unknown): value is Env["CONNECT"] =>
   typeof value === "object" && value !== null && "webIcon" in value;
 
-const enableWebSearch = async (object: ReturnType<typeof chatObjectOf>) =>
+const enableWebSearch = async (
+  object: ReturnType<typeof chatObjectOf>,
+  overrides: { BRAIN_STORE?: object } = {}
+) =>
   await setObjectEnv(object, {
     RUNTIME_PROFILE: "cloudflare",
     CONNECT: testBinding("DECISION_CONNECT"),
+    ...overrides,
   });
 
 const publicOnly =
   "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain.";
+
+const rememberProfileFact = async (userId: string, statement: string) =>
+  await rememberAs(env, userId, {
+    change: crypto.randomUUID(),
+    about: { kind: "person", own: true },
+    type: "fact",
+    statement,
+    quote: statement,
+  });
+
+const modelRequest = z.object({
+  system: z.array(z.object({ text: z.string() })),
+  messages: z.array(z.unknown()),
+});
+
 const financeSource = async (
   userId: string,
   producer: "roster" | "upload" | "channel" = "roster"
@@ -196,13 +217,7 @@ describe("web search in a personal chat", () => {
   it("refuses a search that copies rare terms from the profile alone", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const statement = "Leads the Quillstone depot";
-    await rememberAs(env, userId, {
-      change: crypto.randomUUID(),
-      about: { kind: "person", own: true },
-      type: "fact",
-      statement,
-      quote: statement,
-    });
+    await rememberProfileFact(userId, statement);
     const chat = await chatOf(
       userId,
       toolStep("webSearch", { queries: ["Quillstone pricing"] }),
@@ -224,6 +239,82 @@ describe("web search in a personal chat", () => {
       await restore();
     }
   });
+
+  it.each(["full", "unavailable"] as const)(
+    "protects a fact from an earlier profile when the next profile is %s",
+    async (state) => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const statement = "Leads the Quillstone depot";
+      await rememberProfileFact(userId, statement);
+      const { ask, chat, stub, provider } = await chatOf(
+        userId,
+        says("You run the Quillstone depot."),
+        toolStep("webSearch", { queries: ["Quillstone pricing"] }),
+        says("Done.")
+      );
+      provider.analysisReplies.push(recallDecision("skip"));
+      await ask("What is my role?");
+      const first = modelRequest.parse(provider.requests.at(-1)?.body);
+      const object = chatObjectOf(stub, chat.id);
+      expect(JSON.stringify(first.system)).toContain(statement);
+      expect(JSON.stringify(first.messages)).not.toContain("Quillstone");
+      expect(JSON.stringify(await transcriptIn(object))).not.toContain(
+        statement
+      );
+      await restartObject(object);
+      const reopened = chatObjectOf(stub, chat.id);
+      if (state === "full") {
+        // Each newer fact fits alone, but together they exhaust the budget.
+        await rememberProfileFact(
+          userId,
+          `Plans ${"regional deliveries ".repeat(28).trim()}`
+        );
+        await rememberProfileFact(
+          userId,
+          `Tracks ${"warehouse inventory ".repeat(28).trim()}`
+        );
+      }
+      const restore = await enableWebSearch(
+        reopened,
+        state === "unavailable"
+          ? {
+              BRAIN_STORE: steeredObjects(env.BRAIN_STORE, {
+                readProfile: () => () => {
+                  throw new Error("Store unavailable");
+                },
+              }),
+            }
+          : {}
+      );
+      try {
+        provider.analysisReplies.push(recallDecision("skip"));
+        const next = provider.requests.length;
+        await ask("Check current prices.");
+        const second = modelRequest.parse(provider.requests[next]?.body);
+        const system = JSON.stringify(second.system);
+        const messages = JSON.stringify(second.messages);
+        expect({
+          oldFact: system.includes("Quillstone"),
+          profile: system.includes("<profile>"),
+          earlierAnswer: messages.includes("You run the Quillstone depot."),
+          replayedFact: messages.includes(statement),
+        }).toStrictEqual({
+          oldFact: false,
+          profile: state === "full",
+          earlierAnswer: true,
+          replayedFact: false,
+        });
+        const [search] = await toolResults(stub, chat.id);
+        expect({
+          error: readResult(search?.text).error,
+          sent: await searchCount(),
+          privateRead: await reopened.isPrivateRead(),
+        }).toStrictEqual({ error: publicOnly, sent: 0, privateRead: false });
+      } finally {
+        await restore();
+      }
+    }
+  );
 
   // A query can copy a team secret directly, or an outside instruction
   // can encode one in new terms. A previous question must never authorize

@@ -109,7 +109,12 @@ import {
 import type { Audience } from "./chat-audiences.ts";
 import { sameSubject } from "./chat-binding.ts";
 import type { ChatCodeRuns, CodeRunOpening } from "./chat-code-runs.ts";
-import { isSecretAnswer, questionKind, ShownDoc } from "./chat-entries.ts";
+import {
+  isSecretAnswer,
+  ProfileEntry,
+  questionKind,
+  ShownDoc,
+} from "./chat-entries.ts";
 import { guidesFor } from "./chat-guides.ts";
 import type { HeldOutcome } from "./chat-held-calls.ts";
 import {
@@ -2454,10 +2459,8 @@ export class ChatHarness {
   ): Promise<Submission> {
     const placed = await this.submissionFor(request.turnId);
     try {
-      const submission =
-        placed === undefined
-          ? await this.#submit(request, admitted)
-          : await this.#harness.submission(placed.id, context);
+      const id = placed?.id ?? (await this.#submit(request, admitted));
+      const submission = await this.#harness.submission(id, context);
       if (submission === undefined) {
         throw new Error(`Turn ${request.turnId} has no submission`);
       }
@@ -2794,7 +2797,7 @@ export class ChatHarness {
   async #submit(
     request: TurnRequest,
     admitted?: AdmittedSession
-  ): Promise<Submission> {
+  ): Promise<SubmissionId> {
     if (this.#running) {
       throw agentErrors.create("agent.busy");
     }
@@ -2914,7 +2917,7 @@ export class ChatHarness {
   async #setUpAndSubmit(
     request: TurnRequest,
     admitted?: AdmittedSession
-  ): Promise<Submission> {
+  ): Promise<SubmissionId> {
     const continues = request.continues !== undefined;
     this.#pace = paceOf(request.turnId, false);
     this.#runningSince = undefined;
@@ -2959,20 +2962,30 @@ export class ChatHarness {
     try {
       // A continue is pi's own: a run on the context as it is, answering
       // the tool results or the question the cut-off turn left.
-      return await this.#conversation.submit(
-        continues
-          ? { type: "continue", requestId: request.turnId }
-          : {
-              ...questionInput(
-                request.question,
-                recall,
-                changedConnections(messages, request.context.connected)
-              ),
-              requestId: request.turnId,
-              whenBusy: "reject",
-            },
-        context
-      );
+      const draft: SubmissionDraft = continues
+        ? { type: "continue", requestId: request.turnId }
+        : {
+            ...questionInput(
+              request.question,
+              recall,
+              changedConnections(messages, request.context.connected)
+            ),
+            requestId: request.turnId,
+            whenBusy: "reject",
+          };
+      // A continue can read a fresh profile without adding a question.
+      // Keep exactly what this turn received beside either submission, so
+      // web search still checks it after the profile changes or disappears.
+      return await this.#conversation.commit(async (tx) => {
+        const id = await this.#conversation.admit(tx, draft);
+        const { profile } = request.context;
+        if (profile !== undefined) {
+          await tx.appendEntry(ProfileEntry, this.#conversation.id, {
+            data: [...profile.statements],
+          });
+        }
+        return id;
+      }, context);
     } catch (error) {
       if (error instanceof ConversationBusy) {
         throw agentErrors.create("agent.busy");
