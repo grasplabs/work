@@ -1,7 +1,8 @@
-import type { FoundMemory } from "./contract.ts";
 // Orders that must agree wherever passages and memories are ranked: in
 // one store's statements or its own cut of their lists, and in a merge of
 // several stores' lists (across.ts).
+
+import type { FoundMemory } from "./contract.ts";
 
 /** What UTF-8 writes for a surrogate with no partner: U+FFFD. */
 const replacement = 0xff_fd;

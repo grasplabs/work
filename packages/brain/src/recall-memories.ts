@@ -1,4 +1,3 @@
-import { commonWords } from "./common-words.ts";
 import {
   attributeAliases,
   entityKinds,
@@ -16,6 +15,7 @@ import type {
 } from "./contract.ts";
 import { foldIdentifier, foldName } from "./entities.ts";
 import {
+  IdentityLimitError,
   identityBatches,
   identityMapping,
   resolveIdentity,
@@ -46,7 +46,8 @@ import { byBytes, byFreshness, foundOrder } from "./order.ts";
 import { readableSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
 import { jsonSlices, sqliteStringMaxBytes } from "./sql-lists.ts";
-import { hasTellingWord, sequenceOf, termsOf } from "./words.ts";
+import { stopWordLists } from "./stop-words.ts";
+import { hasTellingWord, sequenceOf, termsOf, wordsOf } from "./words.ts";
 
 // Memories in recall (GRA-1742): what recall.ts `find` adds to the
 // passages. Two ways, a few statements each, all synchronous, so a recall
@@ -104,7 +105,7 @@ const possessive = /['’]s$/iu;
 // Dropping the ending of “it's” would name IT and bring a restricted
 // team's memories into an unrelated request.
 const contraction =
-  /^(?:it|he|she|that|there|here|what|who|where|when|why|how|let)['’]s$/iu;
+  /^(?:[Ii]t|[Hh]e|[Ss]he|[Tt]hat|[Tt]here|[Hh]ere|[Ww]hat|[Ww]ho|[Ww]here|[Ww]hen|[Ww]hy|[Hh]ow|[Ll]et)['’]s$/u;
 
 const vocabulary = memoryAttributeSchema.options.map((attribute) => ({
   attribute,
@@ -131,38 +132,125 @@ const qualifiers = new Set<string>([
   ),
 ]);
 
-// An ordinary noun or a short Latin abbreviation needs a naming cue.
-// An acronym can disambiguate even a function word ("IT" versus "it").
-// Short personal names and scripts without case need no capital letter.
+const germanStops = new Set(sequenceOf(stopWordLists.german));
+const clauseEnd = /[.!?…,:;][\p{Pe}\p{Pf}"']*$/u;
+const quoted = /^["'“‘«„].+["'”’»“][.!?,;:]*$/u;
+const withoutPossessive = (word: string) =>
+  contraction.test(word) ? word : word.replace(possessive, "");
+
+const nameTokens = (words: string[], bare: string[]) =>
+  bare.flatMap((raw, index) => {
+    const name = withoutPossessive(raw);
+    const written = words[index] ?? "";
+    return name
+      .normalize("NFKC")
+      .split(spaces)
+      .map((part) => ({
+        key: foldName(part),
+        part,
+        written,
+        explicit: name !== raw || quoted.test(written),
+      }));
+  });
+
+type NameTokens = ReturnType<typeof nameTokens>;
+const capitalized = /^\p{Lu}/u;
+const article = /^(?:a|an|the)$/u;
+const possessiveDeterminer = /^(?:my|our|your|their)$/u;
+const germanDeterminer =
+  /^(?:d(?:er|ie|as|em|en)|(?:ein|mein|dein|unser|euer|ihr)(?:e|en|em|er|es)?)$/u;
+
+// In a sparse store there may be no examples to count. Distinguish a
+// verb taking an article, a rate ("ops per …") and a common noun phrase
+// from a name. A kind before a noun is not by itself naming evidence.
+const ordinaryPhrase = (
+  tokens: NameTokens,
+  index: number,
+  before: string,
+  after: string
+) => {
+  const key = tokens[index]?.key ?? "";
+  const earlier = tokens[index - 2]?.key ?? "";
+  if (article.test(after) || /^(?:with|per)$/u.test(after)) {
+    return true;
+  }
+  if (qualifiers.has(before) && !after) {
+    return true;
+  }
+  if (key.length <= 3) {
+    return false;
+  }
+  return (
+    (possessiveDeterminer.test(before) && hasTellingWord(after)) ||
+    (possessiveDeterminer.test(earlier) && before.length > 3) ||
+    (key.endsWith("s") &&
+      !hasTellingWord(earlier) &&
+      hasTellingWord(before) &&
+      hasTellingWord(after))
+  );
+};
+
+// A capital after a full stop is automatic. So is a noun capital in
+// German prose. Possessives, quotes and acronyms remain explicit.
+const cueFor = (
+  tokens: NameTokens,
+  token: NameTokens[number],
+  index: number,
+  german: boolean
+) => {
+  const { key, part, written, explicit } = token;
+  const previous = tokens[index - 1];
+  const before =
+    previous && !clauseEnd.test(previous.written) ? previous.key : "";
+  const after = clauseEnd.test(written) ? "" : (tokens[index + 1]?.key ?? "");
+  if (/^\p{Lu}{2,}$/u.test(part)) {
+    return "acronym";
+  }
+  if (capitalized.test(part)) {
+    if (explicit) {
+      return "capital";
+    }
+    if ((index > 0 && !before) || article.test(after)) {
+      return "prose";
+    }
+    if (german && (germanDeterminer.test(before) || germanStops.has(after))) {
+      return "prose";
+    }
+    if (!german) {
+      return "capital";
+    }
+  }
+  if (
+    !qualifiers.has(key) &&
+    !attributeWords.has(key) &&
+    qualifiers.has(after)
+  ) {
+    return "qualified";
+  }
+  return ordinaryPhrase(tokens, index, before, after) ? "prose" : undefined;
+};
+
 const nameCues = (words: string[], bare: string[]) => {
-  const cues = new Map<string, "acronym" | "capital" | "qualified">();
-  const folded = bare.map(foldName);
-  for (const [index, raw] of bare.entries()) {
-    const name = contraction.test(raw) ? raw : raw.replace(possessive, "");
-    const previous = words[index - 1];
-    const key = foldName(name);
-    if (/^\p{Lu}{2,}$/u.test(name)) {
-      cues.set(key, "acronym");
-    } else if (
-      /^\p{Lu}/u.test(name) &&
-      previous !== undefined &&
-      !/[.!?…][\p{Pe}\p{Pf}"']*$/u.test(previous) &&
-      cues.get(key) !== "acronym"
+  const tokens = nameTokens(words, bare);
+  const german =
+    tokens.filter(
+      ({ key }) => germanStops.has(key) || germanDeterminer.test(key)
+    ).length >= 2;
+  const cues = new Map<string, NonNullable<ReturnType<typeof cueFor>>>();
+  for (const [index, token] of tokens.entries()) {
+    const { key } = token;
+    const cue = cueFor(tokens, token, index, german);
+    if (
+      cue &&
+      cues.get(key) !== "acronym" &&
+      (cue !== "prose" || !cues.has(key))
     ) {
-      cues.set(key, "capital");
-    } else if (
-      !cues.has(key) &&
-      (qualifiers.has(folded[index + 1] ?? "") ||
-        qualifiers.has(folded[index - 1] ?? ""))
-    ) {
-      cues.set(key, "qualified");
+      cues.set(key, cue);
     }
   }
   return cues;
 };
 
-// A short personal name can be a stop word in another language. A
-// deliberate capital names the person ("Who is Will?", "Wie is Ben?").
 const nameWord = (word: string, cues: ReturnType<typeof nameCues>) => {
   const cue = cues.get(word);
   if (!hasTellingWord(word) && cue !== "acronym") {
@@ -171,20 +259,13 @@ const nameWord = (word: string, cues: ReturnType<typeof nameCues>) => {
       cue === "capital" && word.length >= 3 ? "person" : "stop",
     ] as const;
   }
-  if (cue) {
-    return [word, "name"] as const;
-  }
   if (
-    commonWords.has(word) ||
-    qualifiers.has(word) ||
-    attributeWords.has(word)
+    cue === "prose" ||
+    (!cue && (qualifiers.has(word) || attributeWords.has(word)))
   ) {
     return [word, "common"] as const;
   }
-  return [
-    word,
-    /^\p{Script=Latin}{1,3}$/u.test(word) ? "person" : "name",
-  ] as const;
+  return [word, cue ? "name" : "probe"] as const;
 };
 
 /** What the question may name an entity by (`namedBy`). */
@@ -228,11 +309,7 @@ const namedBy = (question: string): Named => {
   const forms = new Map<string, string[]>();
   const variants = [words, bareWords];
   if (bareWords.some((word) => possessive.test(word))) {
-    variants.push(
-      bareWords.map((word) =>
-        contraction.test(word) ? word : word.replace(possessive, "")
-      )
-    );
+    variants.push(bareWords.map(withoutPossessive));
   }
   for (const form of variants) {
     const folded = foldName(form.join(" "));
@@ -293,19 +370,19 @@ runs (form, next, run, cue) AS (
       AND entity_names.folded < runs.run || '!'
   )
 ),
-sought AS MATERIALIZED (SELECT DISTINCT run, cue FROM runs WHERE cue IN ('name','person')),
+sought AS MATERIALIZED (SELECT DISTINCT run, cue FROM runs WHERE cue IN ('name','person','probe')),
 held AS MATERIALIZED (
-  SELECT entity_names.entity AS entity, entity_names.memory AS memory, sought.cue AS cue
+  SELECT entity_names.entity AS entity, entity_names.memory AS memory, sought.cue AS cue, CASE WHEN sought.cue='probe' THEN sought.run END AS probe
   FROM sought CROSS JOIN entity_names
     ON entity_names.type = 'name' AND entity_names.folded = sought.run
   UNION ALL
-  SELECT entity_names.entity, entity_names.memory, 'identifier'
+  SELECT entity_names.entity, entity_names.memory, 'identifier', NULL
   FROM json_each(?5) AS identifier
   CROSS JOIN entity_names
     ON entity_names.type = identifier.value ->> 0
     AND entity_names.folded = identifier.value ->> 1
 )
-SELECT held.entity AS entity, subject.id AS id, NULL AS linked,
+SELECT held.entity AS entity, subject.id AS id, NULL AS linked, held.probe,
   min(m.id) AS memory
 FROM held
 CROSS JOIN entities AS subject ON subject.row = held.entity
@@ -313,7 +390,7 @@ CROSS JOIN memories AS m ON m.row = held.memory
 WHERE (held.cue <> 'person' OR subject.kind='person')
   AND m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
   AND ${visibleSql("m")}
-GROUP BY held.entity`;
+GROUP BY held.entity,held.probe`;
 
 /**
  * `?1` shared entity ids (JSON, at most `linkedPerStatement`), `?4` the
@@ -543,19 +620,37 @@ const isHub = (
   return count + page.length > hubRelationsMax && judge();
 };
 
-const hubsOf = (
-  sql: SqlStorage,
-  frontier: readonly number[],
-  reader: Reader,
-  at: number
-): Set<number> => {
-  const mapping = identityMapping(sql, reader, at, frontier, undefined, false);
-  const groups = Map.groupBy([...mapping.keys()], (row) => mapping.get(row));
-  return new Set(
-    frontier.filter((entity) =>
-      isHub(sql, groups.get(entity) ?? [entity], reader, at)
-    )
-  );
+// A directed probe and the following breadth-first step share a snapshot.
+// Cache both outcomes so neither counts a neighbour's relations twice.
+const hubChecks = (sql: SqlStorage, { reader, at }: MemorySearch) => {
+  const checked = new Map<number, boolean>();
+  const unavailable = new Set<number>();
+  const check = (entity: number, anchors: readonly number[]) => {
+    const hub = checked.get(entity) ?? isHub(sql, anchors, reader, at);
+    checked.set(entity, hub);
+    return hub;
+  };
+  const hubsOf = (frontier: readonly number[]) => {
+    const unknown = frontier.filter((entity) => !checked.has(entity));
+    if (unknown.length) {
+      const mapping = identityMapping(
+        sql,
+        reader,
+        at,
+        unknown,
+        undefined,
+        false
+      );
+      const groups = Map.groupBy([...mapping.keys()], (row) =>
+        mapping.get(row)
+      );
+      for (const entity of unknown) {
+        check(entity, groups.get(entity) ?? [entity]);
+      }
+    }
+    return new Set(frontier.filter((entity) => checked.get(entity) === true));
+  };
+  return { check, hubsOf, unavailable };
 };
 
 interface NamedSubject extends Record<string, SqlStorageValue> {
@@ -568,6 +663,34 @@ interface NamedSubject extends Record<string, SqlStorageValue> {
 /** The lesser of two ids, as SQLite's `min` orders text. */
 const least = (a: string, b: string): string => (byBytes(a, b) <= 0 ? a : b);
 
+const byName = (
+  sql: SqlStorage,
+  question: string,
+  reader: Reader,
+  at: number,
+  inProse: (word: string) => boolean
+) => {
+  const asked = namedBy(question);
+  const subjects = new Map<number, NamedSubject>();
+  for (const subject of sql.exec<NamedSubject & { probe: string | null }>(
+    namedSql,
+    JSON.stringify(asked.forms),
+    reader.person,
+    JSON.stringify(reader.groups),
+    at,
+    JSON.stringify(asked.identifiers)
+  )) {
+    if (subject.probe !== null && inProse(subject.probe)) {
+      continue;
+    }
+    const prior = subjects.get(subject.entity);
+    if (!prior || byBytes(subject.memory, prior.memory) < 0) {
+      subjects.set(subject.entity, subject);
+    }
+  }
+  return subjects;
+};
+
 /**
  * Resolve names before ranking, one row an entity: named by the question
  * or linked to a shared subject. A linked one keeps its least link and,
@@ -578,20 +701,10 @@ const namedSubjects = (
   question: string,
   reader: Reader,
   at: number,
-  links: Exclude<RecallRequest["links"], "shared">
+  links: Exclude<RecallRequest["links"], "shared">,
+  inProse: (word: string) => boolean
 ): NamedSubject[] => {
-  const asked = namedBy(question);
-  const subjects = new Map<number, NamedSubject>();
-  for (const subject of sql.exec<NamedSubject>(
-    namedSql,
-    JSON.stringify(asked.forms),
-    reader.person,
-    JSON.stringify(reader.groups),
-    at,
-    JSON.stringify(asked.identifiers)
-  )) {
-    subjects.set(subject.entity, subject);
-  }
+  const subjects = byName(sql, question, reader, at, inProse);
   const shared = links ? [...new Set([...links.ranked, ...links.others])] : [];
   for (const slice of jsonSlices(shared, linkedPerStatement)) {
     for (const subject of sql.exec<NamedSubject & { linked: string }>(
@@ -749,9 +862,6 @@ const directSubjects = (
   const byRank = new Set(
     ranked.slice(0, recallLimit).map((hit) => hit.entity_row)
   );
-  const incoming = new Set(
-    ranked.slice(0, recallLimit).map((hit) => hit.object)
-  );
   const byShared = new Set(linking === "shared" ? [] : linking.ranked);
   const witnesses = new Map<string, string>();
   const direct: NamedSubject[] = [];
@@ -761,7 +871,6 @@ const directSubjects = (
       (linking === "shared" && named.length <= recallLimit) ||
       byWords.has(id) ||
       byRank.has(entity) ||
-      incoming.has(id) ||
       (linked !== null && byShared.has(linked))
     ) {
       direct.push(subject);
@@ -836,41 +945,96 @@ const answersOf = (
   sql: SqlStorage,
   targets: number[],
   attributes: Set<string>,
-  search: MemorySearch
+  search: MemorySearch,
+  hubs: ReturnType<typeof hubChecks>
 ) => {
   const { reader, at } = search;
-  const mapping = identityMapping(sql, reader, at, targets, undefined, false);
-  const groups = Map.groupBy([...mapping.keys()], (row) => mapping.get(row));
-  const rows = new Set<number>();
+  const answers: Reached[] = [];
   for (const target of targets) {
-    const anchors = groups.get(target) ?? [target];
-    if (isHub(sql, anchors, reader, at)) {
-      continue;
-    }
-    for (const outgoing of [true, false]) {
-      const seek = outgoing
-        ? "m.entity = asked.value"
-        : "m.object = asked.value";
-      for (const { row } of sql.exec<{ row: number }>(
-        `WITH ${readableSql} SELECT m.row FROM json_each(?1) asked
-         CROSS JOIN memories m ON ${seek}
-         WHERE m.attribute IN (SELECT value FROM json_each(?5))
-         AND ${currentRelationSql} LIMIT ${recallLimit}`,
-        JSON.stringify(anchors),
-        reader.person,
-        JSON.stringify(reader.groups),
+    try {
+      const mapping = identityMapping(
+        sql,
+        reader,
         at,
-        JSON.stringify([...attributes]),
-        ...Array.from<null>({ length: 15 }).fill(null)
-      )) {
-        rows.add(row);
+        [target],
+        undefined,
+        false
+      );
+      const anchors = [...mapping].flatMap(([row, card]) =>
+        card === target ? [row] : []
+      );
+      if (!anchors.length) {
+        anchors.push(target);
       }
+      if (hubs.check(target, anchors)) {
+        continue;
+      }
+      // Use the physical order only for paging. Judge each page across
+      // aliases before counting it against the per-attribute allowance.
+      const current: MemoryRow[] = [];
+      for (const outgoing of [true, false]) {
+        const seek = outgoing ? "m.entity=asked.value" : "m.object=asked.value";
+        for (const attribute of attributes) {
+          const rows = sql.exec<{ row: number }>(
+            `WITH ${readableSql} SELECT m.row FROM json_each(?1) asked
+            CROSS JOIN memories m ON ${seek}
+            WHERE m.attribute=?5 AND ${currentRelationSql}
+            ORDER BY m.learned_at DESC, m.row DESC`,
+            JSON.stringify(anchors),
+            reader.person,
+            JSON.stringify(reader.groups),
+            at,
+            attribute,
+            ...Array.from<null>({ length: 15 }).fill(null)
+          );
+          const page: number[] = [];
+          const start = current.length;
+          for (const { row } of rows) {
+            page.push(row);
+            if (page.length === recallLimit) {
+              current.push(...chosenMemories(sql, page, reader, at));
+              page.length = 0;
+              if (current.length - start >= recallLimit) {
+                break;
+              }
+            }
+          }
+          current.push(...chosenMemories(sql, page, reader, at));
+        }
+      }
+      answers.push(...current.map((row) => foundOf(row, search, { step: 1 })));
+    } catch (error) {
+      if (!(error instanceof IdentityLimitError)) {
+        throw error;
+      }
+      // A partial identity can change which facts stand. Do not retry
+      // that same card in the ordinary walk or lose other targets.
+      hubs.unavailable.add(target);
     }
   }
-  return chosenMemories(sql, [...rows], reader, at)
-    .map((row) => foundOf(row, search, { step: 1 }))
-    .toSorted((a, b) => byFreshness(foundOrder(a), foundOrder(b)));
+  return answers.toSorted((a, b) => byFreshness(foundOrder(a), foundOrder(b)));
 };
+
+const kindAliases: Record<(typeof entityKinds)[number], string> = {
+  person: "people persoon mensen Personen personne persona",
+  team: "ploeg équipe equipo",
+  customer: "client klant klanten Kunde Kunden cliente",
+  supplier: "vendor leverancier Lieferant Lieferanten fournisseur proveedor",
+  project: "Projekt projet proyecto",
+  product: "Produkt produit producto",
+  tool: "gereedschap Werkzeug outil herramienta",
+  routine: "task taak taken Aufgabe tâche tarea rutina",
+  app: "application applicatie Anwendung aplicación",
+  workflow: "werkstroom werkstromen Arbeitsablauf Arbeitsabläufe flux flujo",
+  connection: "verbinding Verbindung connexion conexión",
+  term: "begrip Begriff terme término",
+};
+const stemsOf = (text: string) =>
+  wordsOf(text).flatMap(({ word, stems }) => [word, ...stems]);
+const kindTerms = entityKinds.map((kind) => ({
+  kind,
+  forms: stemsOf(`${kind} ${kindAliases[kind]}`),
+}));
 
 const neighboursOf = (
   ranked: StepCandidate[],
@@ -912,45 +1076,75 @@ const directedPaths = (
   ranked: StepCandidate[],
   reached: Set<number>,
   question: string,
-  words: Reached[]
+  words: Reached[],
+  hubs: ReturnType<typeof hubChecks>
 ) => {
-  const terms = new Set(sequenceOf(question));
-  const attributes = requestedAttributes(terms);
-  if (
-    !attributes.size &&
-    (!words.length || termsOf(question).telling.length < 2)
-  ) {
+  const attributes = requestedAttributes(new Set(sequenceOf(question)));
+  const byWords = words.length > 0 && termsOf(question).telling.length >= 2;
+  if (!attributes.size && !byWords) {
     return [];
   }
   for (const hit of ranked) {
     if (hit.attribute !== null && attributes.has(hit.attribute)) {
-      hit.priority = 1;
+      hit.priority = 3;
     }
   }
-  ranked.sort((a, b) => b.priority - a.priority);
-  const { bridges, targets } = neighboursOf(ranked, reached, terms);
-  if (targets.length === 0) {
+  const terms = new Set(stemsOf(question));
+  const kinds = new Set<string>(
+    kindTerms
+      .filter(({ forms }) => forms.some((form) => terms.has(form)))
+      .map(({ kind }) => kind)
+  );
+  const { bridges, targets } = neighboursOf(
+    ranked.toSorted((a, b) => b.priority - a.priority),
+    reached,
+    kinds
+  );
+  if (!targets.length) {
     return [];
   }
   const direct = new Set(ranked.map(({ id }) => id));
-  const answers: Reached[] = [];
-  const matches =
-    attributes.size > 0 ? answersOf(sql, targets, attributes, search) : [];
-  for (const answer of [...matches, ...words]) {
+  const matches = attributes.size
+    ? answersOf(sql, targets, attributes, search, hubs)
+    : [];
+  const paths = [...matches, ...(byWords ? words : [])].flatMap((answer) => {
     const bridge =
       bridges.get(answer.about) ??
       (answer.object === null ? undefined : bridges.get(answer.object));
     if (!bridge || direct.has(answer.id)) {
-      continue;
+      return [];
     }
     direct.add(answer.id);
+    // "Who owns the workflow used by …" asks for the owner before
+    // other uses. Keep freshness order within each preference.
+    return [
+      {
+        answer,
+        bridge,
+        repeated: Number(answer.attribute === bridge.attribute),
+      },
+    ];
+  });
+  const answers: Reached[] = [];
+  const traversed = new Set<string | null>();
+  for (const { answer, bridge } of paths.toSorted(
+    (a, b) => a.repeated - b.repeated
+  )) {
+    traversed.add(bridge.attribute);
     bridge.priority = 2;
     answers.push({ ...answer, step: 1, priority: 2, bridge: bridge.id });
     if (answers.length === answersMax) {
       break;
     }
   }
-  ranked.sort((a, b) => b.priority - a.priority);
+  // Other edges matching the traversal verb ("uses") are less
+  // informative than the one carrying an answer. Keep direct answers
+  // to the requested attribute ("owner") ahead of both.
+  for (const hit of ranked) {
+    if (hit.priority === 3 && traversed.has(hit.attribute)) {
+      hit.priority = 1;
+    }
+  }
   return answers;
 };
 
@@ -997,10 +1191,23 @@ const collectStep = (
     if (priority !== undefined) {
       memory.priority = priority;
     }
+    if (step > 0 && memory.contested) {
+      // Even if only one side made the directed cut, a later walk
+      // reaches its rivals through the very same relation.
+      const directed = entities.find(
+        (hit) =>
+          hit.bridge !== undefined &&
+          hit.about === memory.about &&
+          hit.attribute === memory.attribute
+      );
+      if (directed?.bridge !== undefined) {
+        memory.bridge = directed.bridge;
+      }
+    }
+    paths.record(memory);
     if (priority === 2) {
       paths.follow(row, reached.has(row.entity_row));
     }
-    paths.record(memory);
     const subject = links.get(row.entity_row);
     if (typeof subject === "string" && row.one_value === 1) {
       memory.linkedAbout = subject;
@@ -1041,6 +1248,7 @@ const byEntities = (
   // snapshot, and the second judges them again all the same.
   const links = new Map<number, string | null>();
   const reached = new Set<number>();
+  const checks = hubChecks(sql, search);
   const before: number[] = [];
   let frontier = named.map(({ entity }) => entity);
   for (let step = 0; ; step += 1) {
@@ -1050,7 +1258,7 @@ const byEntities = (
     // The last step is never stepped through: whether one of its entities
     // is a hub doesn't matter there, so it isn't counted.
     const last = step === stepsMax;
-    const hubs = last ? new Set<number>() : hubsOf(sql, frontier, reader, at);
+    const hubs = last ? new Set<number>() : checks.hubsOf(frontier);
     const whole = last ? [] : frontier.filter((entity) => !hubs.has(entity));
     const wholeSet = new Set(whole);
     const ranked = rankedStep(
@@ -1064,7 +1272,7 @@ const byEntities = (
     );
     const answers =
       step === 0
-        ? directedPaths(sql, search, ranked, reached, question, words)
+        ? directedPaths(sql, search, ranked, reached, question, words, checks)
         : [];
 
     if (step === 0 && linking !== undefined) {
@@ -1086,7 +1294,14 @@ const byEntities = (
     collectStep(
       sql,
       search,
-      { step, ranked, answers, links, reached, paths },
+      {
+        step,
+        ranked: ranked.toSorted((a, b) => b.priority - a.priority),
+        answers,
+        links,
+        reached,
+        paths,
+      },
       entities,
       rivals
     );
@@ -1100,7 +1315,7 @@ const byEntities = (
     >(sql, stepSql, JSON.stringify(whole), reader, at, -1)) {
       const { entity_end: from, object_end: to } = row;
       for (const end of [from, to]) {
-        if (!reached.has(end)) {
+        if (!reached.has(end) && !checks.unavailable.has(end)) {
           paths.follow(row, end === to);
           next.add(end);
         }
@@ -1309,12 +1524,14 @@ export const findMemories = (
     words,
     links,
     withPassages,
+    inProse,
     ...scope
   }: MemorySearch & {
     question: string;
     words: Reached[];
     links: RecallRequest["links"];
     withPassages: boolean;
+    inProse: (word: string) => boolean;
   },
   way: WayRunner
 ): Pick<Finding, "subjects" | "otherSubjects" | "memories"> => {
@@ -1327,7 +1544,8 @@ export const findMemories = (
       question,
       reader,
       at,
-      linking === "shared" ? undefined : linking
+      linking === "shared" ? undefined : linking,
+      inProse
     );
     return byEntities(sql, named, words, scope, linking, paths, question);
   };

@@ -3248,7 +3248,7 @@ export interface FoundMemory extends Memory {
   via?: ErasedMemory[];
   /** A directed answer must travel with this relation in the same store. */
   bridge?: MemoryId;
-  /** Complete requested paths, then direct attribute matches, then proximity. */
+  /** Direct answers, then supported paths, then proximity. */
   priority?: number;
   words: number;
   exact: number;

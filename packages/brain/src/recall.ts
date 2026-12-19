@@ -24,7 +24,7 @@ import type { WayRunner } from "./recall-counts.ts";
 import { findMemories, memoriesByTheirWords } from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
 import { nearChunks } from "./vectors.ts";
-import { termsOf } from "./words.ts";
+import { placedOf, termsOf } from "./words.ts";
 import type { Terms } from "./words.ts";
 
 // Recall: several ways at once, fused by rank into a pack (pack.ts). Words,
@@ -185,6 +185,56 @@ const foundBy = (
   JOIN chunks ON chunks.row = ${index}.rowid${scope}
     AND ${index} MATCH asked.value ->> '${query}'
     AND ${index}.rowid BETWEEN blocks.first AND blocks.last`;
+
+// A name can also be ordinary prose for this reader. Probe only an
+// actual readable name, using the very same blocks, versions and source
+// exclusions as word search. Three readable chunks establish frequency.
+// In a small collection, repeated lowercase use within one also counts.
+const proseUsage = (
+  sql: SqlStorage,
+  reader: Reader,
+  search: Search,
+  terms: Terms
+) => {
+  const { scope, bindings } = scopeOf(search, 4);
+  const known = new Map<string, boolean>();
+  const queries = new Map(terms.telling.map((term) => [term.word, term.exact]));
+  return (word: string) => {
+    const query = queries.get(word);
+    if (query === undefined) {
+      return false;
+    }
+    const cached = known.get(word);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const rows = sql
+      .exec<{ text: string }>(
+        `WITH ${readableSql}, ${blocksSql}
+      SELECT chunks.text FROM blocks CROSS JOIN chunk_words
+      JOIN chunks ON chunks.row=chunk_words.rowid${scope}
+      AND chunk_words MATCH ?1
+      AND chunk_words.rowid BETWEEN blocks.first AND blocks.last LIMIT 3`,
+        query,
+        reader.person,
+        JSON.stringify(reader.groups),
+        ...bindings
+      )
+      .toArray();
+    const common =
+      rows.length === 3 ||
+      rows.some(
+        ({ text }) =>
+          placedOf(text).filter(
+            (part) =>
+              part.word === word &&
+              /^\p{Ll}/u.test(text.slice(part.start, part.end))
+          ).length >= 2
+      );
+    known.set(word, common);
+    return common;
+  };
+};
 
 /** What a statement returns of a chunk it found. */
 const chunkColumns = `chunks.row AS row, source_versions.source AS source,
@@ -707,6 +757,7 @@ export const find = (
           ...memorySearch,
           links,
           words: memoryWords,
+          inProse: proseUsage(sql, reader, search, terms),
           withPassages,
         },
         way

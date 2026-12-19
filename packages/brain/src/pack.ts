@@ -374,6 +374,13 @@ export const packOf = (
           ...rivals.map((rival) => ({ ...rival, found: "contested" as const })),
         ]);
         if (skipped.has(key)) {
+          // A later step may have found another side of this dispute.
+          // It cannot reintroduce the group without its evidence.
+          truncated = true;
+          for (const side of [entry, ...entry.rivals]) {
+            skipped.add(side.key);
+            placed.add(side.key);
+          }
           continue;
         }
       }

@@ -3921,6 +3921,68 @@ const unrankedNamesake = async () => {
 // history; the check decides from what it reads now rather than the
 // store and memory pinned.
 describe("memories a recall handed over, read again", setUpTime, () => {
+  it("restricts a private turn using a team owner reached over a company relation", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const outsider = await recallingChat(says("Checked."));
+    const { group } = await teamOf(userId);
+    const question = "Who owns the workflow used by Acme?";
+    const fact = {
+      type: "fact" as const,
+      speaker: { kind: "system" as const },
+      basis: { kind: "writer" as const, writer: userId },
+    };
+    const { entities } = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [
+        { key: "a", kind: "routine", names: ["Acme"] },
+        { key: "w", kind: "workflow", names: ["Billing Workflow"] },
+      ],
+      memories: [
+        {
+          ...fact,
+          about: "a",
+          statement: "Invoicing runs billing",
+          attribute: "uses",
+          object: "w",
+        },
+      ],
+    });
+    await shared().addMemories({
+      change: crypto.randomUUID(),
+      reader: { person: userId, groups: ["company", group] },
+      access: { kind: "audience", group },
+      entities: [
+        { key: "w", kind: "workflow", id: entities.w ?? "" },
+        { key: "b", kind: "person", names: ["Bob"] },
+      ],
+      memories: [
+        {
+          ...fact,
+          about: "w",
+          statement: "Bob handles reconciliation",
+          attribute: "owner",
+          object: "b",
+        },
+      ],
+    });
+    await outsider.ask(question);
+    expect(JSON.stringify(outsider.provider.requests)).not.toContain("Bob");
+    await chatObjectOf(outsider.stub, outsider.chat.id).requireBrainDestination(
+      outsider.personId
+    );
+    const member = await chatOf(userId, says("Checked."));
+    await member.ask(question);
+    expect(recallIn(member.provider.requests.at(-1)?.body)).toContain(
+      "Bob handles reconciliation"
+    );
+    await expect(
+      chatObjectOf(member.stub, member.chat.id)
+        .requireBrainDestination(userId)
+        .catch((error: unknown) => agentErrors.codeOf(error))
+    ).resolves.toBe("agent.brain_destination_denied");
+  });
+
   it("withholds the recalled workflow owner after its team bridge is retired", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const { group } = await teamOf(userId);

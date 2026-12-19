@@ -452,6 +452,23 @@ const memoriesOf = (
   const byKey = new Map(
     entities.map((memory) => [memoryKeyOf(memory), memory])
   );
+  // Cut the merged list by path. A second store's relations cannot
+  // displace every answer before the pack has seen a single pair.
+  const pathStart = (memory: MemoryOf) =>
+    memory.bridge === undefined
+      ? memory
+      : byKey.get(memoryKeyOf({ store: memory.store, id: memory.bridge }));
+  const byPath = (a: MemoryOf, b: MemoryOf) => {
+    const left = pathStart(a) ?? a;
+    const right = pathStart(b) ?? b;
+    return (
+      (right.priority ?? 0) - (left.priority ?? 0) ||
+      left.step - right.step ||
+      byMemory(left, right) ||
+      a.step - b.step ||
+      byMemory(a, b)
+    );
+  };
   const groupOf = (memory: MemoryOf) => {
     const key = memoryKeyOf(memory);
     const sides = facts.get(factKey(memory, memory.linkedAbout)) ?? [];
@@ -470,7 +487,7 @@ const memoriesOf = (
     };
   };
   const entryOf = (memory: MemoryOf, found: "words" | "entities"): Entry => {
-    const bridge = byKey.get(memoryKeyOf(memory))?.bridge;
+    const bridge = found === "entities" ? memory.bridge : undefined;
     const support =
       bridge === undefined
         ? undefined
@@ -494,16 +511,8 @@ const memoriesOf = (
       .slice(0, recallLimit)
       .map((memory) => entryOf(memory, "words")),
     entities: entities
-      .filter(
-        ({ bridge, store }) =>
-          bridge === undefined || byKey.has(memoryKeyOf({ store, id: bridge }))
-      )
-      .toSorted(
-        (a, b) =>
-          (b.priority ?? 0) - (a.priority ?? 0) ||
-          a.step - b.step ||
-          byMemory(a, b)
-      )
+      .filter((memory) => pathStart(memory) !== undefined)
+      .toSorted(byPath)
       .slice(0, recallLimit)
       .map((memory) => entryOf(memory, "entities")),
   };
@@ -704,11 +713,25 @@ export const findingsWithout = (
     const kept = <T extends FoundPassage>(passages: readonly T[]): T[] =>
       passages.filter((passage) => !passageGoes(passage));
     const memoryKept = (memory: FoundMemory): boolean =>
-      !out.has(memoryKeyOf({ ...memory, store })) &&
-      !(
-        memory.bridge !== undefined &&
-        out.has(memoryKeyOf({ store, id: memory.bridge }))
-      );
+      !out.has(memoryKeyOf({ ...memory, store }));
+    const rivals = finding.memories.rivals.filter(memoryKept);
+    const entities = finding.memories.entities
+      .filter(memoryKept)
+      .filter((memory) => {
+        if (
+          memory.bridge === undefined ||
+          !out.has(memoryKeyOf({ store, id: memory.bridge }))
+        ) {
+          return true;
+        }
+        // Only the route fell away. The fact still stands against any
+        // independent match, but can no longer introduce the dispute.
+        if (memory.contested) {
+          const { bridge: _bridge, priority: _priority, ...side } = memory;
+          rivals.push(side);
+        }
+        return false;
+      });
     const remaining = kept(passagesOf(finding));
     const goneParts = new Set(
       finding.exact.filter(passageGoes).flatMap(({ parts }) => parts)
@@ -729,8 +752,8 @@ export const findingsWithout = (
       ),
       memories: {
         words: finding.memories.words.filter(memoryKept),
-        entities: finding.memories.entities.filter(memoryKept),
-        rivals: finding.memories.rivals.filter(memoryKept),
+        entities,
+        rivals,
       },
     };
   });
