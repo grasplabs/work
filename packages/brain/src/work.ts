@@ -268,9 +268,8 @@ export interface WorkContext {
    * shared store. What an export of it may hold (exports.ts `ExportScope`).
    */
   owner?: string;
-  /** Personal sources whose upstream access the host no longer grants. */
+  /** Sources whose upstream access the host no longer grants. */
   withheldSources?: (
-    person: string,
     sources: Iterable<string>,
     failure?: "deny" | "retry"
   ) => Promise<Set<string>>;
@@ -1212,7 +1211,7 @@ const sendCheck = (
     reauthorize: async () => {
       try {
         signal.throwIfAborted();
-        const withheld = await withheldSources(owner, watched);
+        const withheld = await withheldSources(watched);
         if (withheld.size > 0) {
           throw sourcesWithheld;
         }

@@ -21,6 +21,7 @@ import {
 } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { appendAuditEvent } from "./audit-outbox.ts";
+import { recordAccess, recordPrefix } from "./brain-record-access.ts";
 import {
   memoryKeyOf,
   memoryTypes,
@@ -112,16 +113,22 @@ export const toldStanding = (env: Env, now: number) => {
       const source = toldOf(key);
       return source === undefined ? [] : [source];
     });
+    const withheld = await recordAccess(env).withheld(sources);
     if (told.length === 0) {
-      return new Set<string>();
+      return withheld;
     }
     const standing = await onboardingStore(env).heardOf(told);
     for (const [cited, week] of standing) {
       heard.set(cited, week);
     }
-    return new Set(told.map(citedAs).filter((cited) => !standing.has(cited)));
+    for (const cited of told.map(citedAs)) {
+      if (!standing.has(cited)) {
+        withheld.add(cited);
+      }
+    }
+    return withheld;
   };
-  const withhold: Withhold = { prefixes: toldPrefixes, of };
+  const withhold: Withhold = { prefixes: [...toldPrefixes, recordPrefix], of };
   const old = (pack: RecalledPack): ReadonlySet<string> =>
     new Set(
       [

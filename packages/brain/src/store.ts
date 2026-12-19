@@ -913,10 +913,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (
       !this.#schema ||
       source === undefined ||
-      !this.personalAccess ||
-      !this.personalAccess.prefixes.some(({ prefix }) =>
+      this.#sourceAccess()?.prefixes.some(({ prefix }) =>
         source.startsWith(prefix)
-      )
+      ) !== true
     ) {
       return this.#schema;
     }
@@ -1162,15 +1161,36 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   protected readonly personalAccess?: {
     /** Grouped sources share one upstream decision per <prefix><id>/ range. */
     prefixes: readonly { prefix: string; grouped?: boolean }[];
+    withheld: (
+      person: string,
+      sources: Iterable<string>,
+      failure?: "deny" | "retry"
+    ) => Promise<Set<string>>;
+  };
+
+  /** Shared passages whose producer can withdraw them before erasure finishes. */
+  protected readonly sharedAccess?: {
+    prefixes: readonly { prefix: string; grouped?: boolean }[];
     withheld: NonNullable<WorkContext["withheldSources"]>;
   };
 
+  #sourceAccess() {
+    if (this.#kind.kind !== "person") {
+      return this.sharedAccess;
+    }
+    const access = this.personalAccess;
+    const { person } = this.#kind;
+    return access === undefined
+      ? undefined
+      : {
+          prefixes: access.prefixes,
+          withheld: access.withheld.bind(undefined, person),
+        };
+  }
+
   /** Apply the same upstream rule to point reads and pins as to searches. */
   async #withheld(keys: Iterable<string>): Promise<Set<string>> {
-    const access = this.personalAccess;
-    return this.#kind.kind === "person" && access !== undefined
-      ? await access.withheld(this.#kind.person, keys)
-      : new Set();
+    return (await this.#sourceAccess()?.withheld(keys)) ?? new Set();
   }
 
   /** Exclude inaccessible sources before ranking, limits and term counts.
@@ -1180,13 +1200,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     read: (withheld?: ReadonlySet<string>) => T,
     only?: RecallRequest["only"]
   ): Promise<T> {
-    const access = this.personalAccess;
-    // Run and connection captures supply passages only, never memories.
-    if (
-      this.#kind.kind !== "person" ||
-      access === undefined ||
-      only === "memories"
-    ) {
+    const access = this.#sourceAccess();
+    // Revocable producers supply passages only, never memories.
+    if (access === undefined || only === "memories") {
       return read();
     }
     const { sql } = this.ctx.storage;
@@ -1211,7 +1227,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (keys.size === 0) {
       return read();
     }
-    const withheld = await access.withheld(this.#kind.person, keys);
+    const withheld = await access.withheld(keys);
     for (const source of current()) {
       if (!keys.has(source)) {
         withheld.add(source);
@@ -1635,7 +1651,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     requested: readonly string[],
     read: (withheld?: ReadonlySet<string>) => T
   ): Promise<T> {
-    const prefixes = this.personalAccess?.prefixes ?? [];
+    const prefixes = this.#sourceAccess()?.prefixes ?? [];
     return prefixes.some(({ prefix }) =>
       requested.some((key) => key.startsWith(prefix) || prefix.startsWith(key))
     )
@@ -2107,12 +2123,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         embedders,
         bucket: this.#bucket,
         contextTokens,
-        ...(this.#kind.kind === "person"
-          ? {
-              owner: this.#kind.person,
-              withheldSources: this.personalAccess?.withheld,
-            }
-          : {}),
+        withheldSources: this.#sourceAccess()?.withheld,
+        ...(this.#kind.kind === "person" ? { owner: this.#kind.person } : {}),
         ...(proposalSources === undefined || this.#kind.kind !== "person"
           ? {}
           : { proposalSources }),
@@ -2697,7 +2709,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       throw new Error(sharedOnly);
     }
     await this.#ready();
-    return await exportFile(this.ctx.storage.sql, this.#bucket, asked);
+    return await exportFile(
+      this.ctx.storage.sql,
+      this.#bucket,
+      asked,
+      this.#sourceAccess()?.withheld
+    );
   }
 
   /**
@@ -2754,7 +2771,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         this.ctx.storage.sql,
         this.#bucket,
         asked,
-        this.personalAccess?.withheld.bind(undefined, person)
+        this.#sourceAccess()?.withheld
       );
     } catch (error) {
       // Erased whole while the file was read: its storage is gone under

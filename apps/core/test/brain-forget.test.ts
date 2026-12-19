@@ -2,6 +2,7 @@ import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { erasedForGoodAs } from "../src/brain.ts";
 import { racingDb } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
@@ -483,6 +484,48 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
         .map(({ actor, target: record }) => `${actor.type}:${record?.id}`)
         .toSorted()
     ).toStrictEqual(left.statements.map((id) => `person:statement:${id}`));
+  });
+
+  it("withdraws every searchable passage before interrupted statement cleanup", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const source = unique();
+    const statement = unique();
+    await admin.api.brain.addRecords([
+      {
+        type: "source",
+        id: source,
+        kind: "document",
+        title: "Hematite shipments",
+        date: "2026-10-10",
+      },
+      {
+        type: "statement",
+        kind: "rule",
+        id: statement,
+        sourceId: source,
+        text: "Record every cabochon.",
+      },
+      { type: "tool", id: unique(), sourceId: source, name: "Smithsonite" },
+    ]);
+    const question = "hematite cabochon smithsonite";
+    const before = await admin.api.brainSources.search(question);
+    expect(before.items).toHaveLength(3);
+    await interruptForget(admin.session, source);
+    const pending = await admin.api.brain.forgetPreview({ source });
+    const during = await admin.api.brainSources.search(question);
+    // The statement and tool still have live bodies. Their parent's
+    // withdrawal alone must already close every pin.
+    const sources = before.items.map((item) => item.source);
+    await expect(
+      erasedForGoodAs(env, admin.userId, { sources, memories: [] })
+    ).resolves.toStrictEqual({ sources, memories: [] });
+    expect({
+      statements: pending.statements,
+      visible: during.items,
+    }).toStrictEqual({ statements: [statement], visible: [] });
+    await runClockTask("brain.record_forgets");
+    const after = await admin.api.brainSources.search(question);
+    expect(after.items).toHaveLength(0);
   });
 
   it("hides pending statements and lets the clock finish an interrupted source removal", async () => {

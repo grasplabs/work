@@ -72,6 +72,14 @@ export const brainGapTextMaxLength = 2000;
 /** Longest a statement's text may be. */
 export const brainStatementMaxLength = 2000;
 
+/** The company-wide directory import kept by onboarding, outside brain_records. */
+export const staffListSource = {
+  id: "src-roster",
+  kind: "import",
+  connection: "directory",
+  title: "Staff list",
+} as const;
+
 /** Most teams, tools or other ids one record lists. */
 const listMax = 50;
 
@@ -82,7 +90,7 @@ const listMax = 50;
  */
 export const onboardingSourceIds: ReadonlySet<string> = new Set([
   "src-kickoff",
-  "src-roster",
+  staffListSource.id,
 ]);
 
 /** What the onboarding's own record ids start with: nobody else's do. */

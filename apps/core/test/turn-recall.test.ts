@@ -2934,6 +2934,34 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     expect(answer).not.toContain(team);
   });
 
+  it("answers searchBrain with an agreed organization fact and its document title", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const question = word();
+    const sourceId = unique();
+    const title = "Dispatch handbook";
+    const text = `Send ${question} by courier.`;
+    await admin.api.brain.addRecords([
+      {
+        type: "source",
+        kind: "document",
+        id: sourceId,
+        title,
+        date: "2026-10-12",
+      },
+      { type: "statement", kind: "rule", id: unique(), sourceId, text },
+    ]);
+    const chat = await recallingChat(
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    await chat.ask("Look up the procedure.");
+    expect(JSON.stringify(chat.provider.requests[0]?.body)).not.toContain(text);
+    const answer = JSON.stringify(chat.provider.requests.at(-1)?.body);
+    expect(answer).toContain(title);
+    expect(answer).toContain(text);
+    expect(answer).toContain("record:");
+  });
+
   it("leaves incidental team memories for explicit search while keeping company and personal answers", async () => {
     const question = "Which Amsterdam weather forecast?";
     const chat = await recallingChat(
