@@ -29,8 +29,8 @@ import {
   sequenceOf,
   termsOf,
   wordsOf,
-  hasTellingWord,
-  holdsTerm,
+  isTelling,
+  matchesAny,
 } from "./words.ts";
 import type { Terms, Word, WordMemo } from "./words.ts";
 
@@ -640,6 +640,7 @@ const automaticMemories = (
   { memories, subjects }: Finding,
   company: Reader,
   minimum: number,
+  at: number,
   companyEntities: () => FoundMemory[]
 ): Finding["memories"] => {
   const { words, entities, rivals } = memories;
@@ -648,10 +649,14 @@ const automaticMemories = (
   }
   const all = [...words, ...entities, ...rivals];
   const open = new Set(
-    readableMemories(sql, {
-      reader: company,
-      memories: all.map(({ id }) => id),
-    }).map(({ memory }) => memory)
+    readableMemories(
+      sql,
+      {
+        reader: company,
+        memories: all.map(({ id }) => id),
+      },
+      at
+    ).map(({ memory }) => memory)
   );
   const disputed = new Set(
     all.filter((hit) => hit.contested && !open.has(hit.id)).map(factKeyOf)
@@ -721,21 +726,19 @@ const literalTerms = (text: string, terms: Terms) => {
   return terms.telling.filter(({ word }) => words.has(word));
 };
 
-/**
- * A pair of stems can be accidental in a multilingual index. For a
- * partial pair look for a visible root too: e.g. "weekend" and "weken"
- * share the stem "week", which is absent from the spelling "weken".
- */
-const supportedPair = (words: readonly Word[], terms: Terms) =>
-  terms.telling.filter((term) =>
-    words.some(
-      (word) =>
-        holdsTerm([word], term) &&
-        (term.word.includes(word.word) ||
-          word.word.includes(term.word) ||
-          term.stems.some((stem) => word.word.includes(stem)))
-    )
-  ).length >= 2;
+// A direct stem is evidence in either direction, even when inflection
+// changes the spelling. For two derived forms require the same root in
+// both spellings: unrelated stems can coincide across the index.
+const supports = (term: Word, word: Word) =>
+  term.word === word.word ||
+  term.stems.includes(word.word) ||
+  word.stems.includes(term.word) ||
+  term.stems.some(
+    (stem) =>
+      word.stems.includes(stem) &&
+      term.word.includes(stem) &&
+      word.word.includes(stem)
+  );
 
 // Only words outside the query can provide a second signal. Ignore short
 // roots that collide easily across languages and never expand recursively.
@@ -743,29 +746,24 @@ const relatedPassages = (
   found: Finding,
   terms: Terms,
   anchors: Finding["words"],
+  singles: readonly { row: number; text: string }[],
   strong: Set<number>,
   memo: WordMemo
 ) => {
+  // Judge the original word before expanding it. A stop word can produce
+  // a telling stem and a query inflection can have other stems of its own.
+  const asked = matchesAny(terms.telling);
   const context = (text: string) =>
     wordsOf(text, memo)
-      .flatMap(({ word, stems }) => [word, ...stems])
-      .filter((form) => form.length >= 5 && hasTellingWord(form));
+      .filter(
+        (word) => word.word.length >= 5 && isTelling(word.word) && !asked(word)
+      )
+      .flatMap(({ word, stems }) => [
+        word,
+        ...stems.filter((stem) => stem.length >= 5 && isTelling(stem)),
+      ]);
   const related = new Set(anchors.flatMap((hit) => context(hit.text)));
-  for (const { word, stems } of terms.telling) {
-    related.delete(word);
-    for (const stem of stems) {
-      related.delete(stem);
-    }
-  }
-  // The lexical list is capped. A semantic candidate outside it may
-  // still contain one of the question's words as written.
-  const singles = found.words.filter((hit) => hit.words === 1);
-  const others = found.meaning.filter(
-    (hit) =>
-      !found.words.some((word) => word.row === hit.row) &&
-      literalTerms(hit.text, terms).length === 1
-  );
-  for (const hit of [...singles, ...others]) {
+  for (const hit of singles) {
     if (
       !strong.has(hit.row) &&
       context(hit.text).some((word) => related.has(word))
@@ -813,47 +811,71 @@ const strongPassages = (
       strong.add(row);
     }
   }
-  // A single word in a longer phrase shared by company and team
-  // passages needn't pull the team into a public answer.
   const stable = (hit: OrderedPassage) =>
     checked === undefined ||
     !checked.some((prefix) => hit.source.startsWith(prefix));
-  const open = new Set(common.filter(stable).map((hit) => hit.row));
-  if (
-    terms.telling.length === 1 &&
-    terms.stops.length > 0 &&
-    common.some((hit) => stable(hit) && hit.exact > 0) &&
-    new Set(found.words.filter(stable).map((hit) => hit.source)).size > 1
-  ) {
-    return strong;
-  }
+  const open = new Set(common.map((hit) => hit.row));
   const memo: WordMemo = new Map();
-  const [top] = found.words;
-  const leading = top && open.has(top.row) ? literalTerms(top.text, terms) : [];
+  const top = found.words.find(stable);
+  const lead = top && open.has(top.row) ? top : undefined;
+  const leading = lead ? literalTerms(lead.text, terms) : [];
+  const covered = (literal: Terms["telling"]) =>
+    literal.length === 2 &&
+    terms.telling.length > 2 &&
+    literal.every((term) => leading.includes(term));
+  const supported = (hit: Finding["words"][number]) => {
+    // When the company already matches the phrasing, distinguish a
+    // bare mention from an answer that also fits the question.
+    if (hit.words === 1) {
+      return (
+        hit.stops > 0 ||
+        !common.some(
+          (other) => stable(other) && other.stops > 0 && other.exact > 0
+        )
+      );
+    }
+    if (hit.words !== 2 || terms.telling.length <= 2) {
+      return true;
+    }
+    if (hit.exact === 2) {
+      return !covered(literalTerms(hit.text, terms));
+    }
+    const words = wordsOf(hit.text, memo);
+    return (
+      terms.telling.filter((term) => words.some((word) => supports(term, word)))
+        .length >= 2
+    );
+  };
+  const singles: { row: number; text: string }[] = [];
   for (const hit of found.words) {
+    if (open.has(hit.row) || strong.has(hit.row)) {
+      continue;
+    }
     if (hit.words < minimum) {
+      singles.push(hit);
+    } else if (supported(hit)) {
+      strong.add(hit.row);
+    }
+  }
+  // The lexical list is capped. A passage found only by meaning can
+  // still supply several literal terms, or one needing corroboration.
+  for (const hit of found.meaning) {
+    if (strong.has(hit.row) || found.words.some(({ row }) => row === hit.row)) {
       continue;
     }
-    // A partial pair already covered by the leading company result
-    // contributes no new terms. References and close paraphrases stand.
-    if (
-      hit.words === 2 &&
-      terms.telling.length > 2 &&
-      (hit.exact === 2
-        ? leading.length >= 2 &&
-          literalTerms(hit.text, terms).every((term) => leading.includes(term))
-        : !supportedPair(wordsOf(hit.text, memo), terms))
-    ) {
-      continue;
+    const literal = literalTerms(hit.text, terms);
+    if (literal.length >= 2 && !covered(literal)) {
+      strong.add(hit.row);
+    } else if (literal.length === 1) {
+      singles.push(hit);
     }
-    strong.add(hit.row);
   }
   // A source awaiting a host check cannot corroborate another one.
   const anchors = found.words.filter(
     (hit) => stable(hit) && strong.has(hit.row) && !open.has(hit.row)
   );
   if (anchors.length > 0) {
-    relatedPassages(found, terms, anchors, strong, memo);
+    relatedPassages(found, terms, anchors, singles, strong, memo);
   }
   return strong;
 };
@@ -1071,7 +1093,14 @@ export const find = (
       checked,
       minimum
     ),
-    memories: automaticMemories(sql, result, company, minimum, companyEntities),
+    memories: automaticMemories(
+      sql,
+      result,
+      company,
+      minimum,
+      memoriesAt,
+      companyEntities
+    ),
   };
 };
 

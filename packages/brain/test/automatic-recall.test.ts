@@ -3,11 +3,17 @@
 // term, displace company evidence, outlive access or split a disagreement.
 // The company scope itself can never grant a group the reader doesn't hold.
 import { reset } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { findingsWithout, packAcross } from "../src/across.ts";
 import type { FindRequest } from "../src/contract.ts";
-import { recallBudgetMax, vectorModelNameOf } from "../src/contract.ts";
+import {
+  exactCandidatesMax,
+  recallBudgetMax,
+  recallLimit,
+  vectorModelNameOf,
+} from "../src/contract.ts";
 import {
   audience,
   fact,
@@ -15,6 +21,7 @@ import {
   remember,
   shared,
 } from "./entity-helpers.ts";
+import { countRowsRead } from "./rows-read.ts";
 
 const reader = readerOf("reader", "company", "team");
 const budget = { tokens: recallBudgetMax };
@@ -106,6 +113,241 @@ describe("automatic shared recall", () => {
       "drawing:map",
       "manifest",
     ]);
+  });
+
+  it.each([
+    ["because", "Quartz"],
+    ["porque", "Quartz"],
+    ["delivery", "Late"],
+    ["shifts", "Late"],
+  ])(
+    "keeps %s from corroborating an incidental match",
+    async (overlap, subject) => {
+      await add("manifest", `Harbor deliveries shift ${overlap}.`);
+      await add("incidental", `${subject} ${overlap}.`);
+      const pack = await automaticPack({
+        question: "Harbor deliveries shift quartz",
+        reader,
+        budget,
+        companyGroups,
+      });
+      expect(pack.items.map(({ source }) => source)).toStrictEqual([
+        "manifest",
+      ]);
+    }
+  );
+
+  it("compares phrasing per hit when the one telling word appears in company policy", async () => {
+    await add("policy", "The badge expires annually.", "company");
+    await add("answer", "The badge is in reception.");
+    await add("incidental", "Badge artwork approved.");
+    const pack = await automaticPack({
+      question: "Where is the badge?",
+      reader,
+      budget,
+      companyGroups,
+    });
+    expect(pack.items.map(({ source }) => source).toSorted()).toStrictEqual([
+      "answer",
+      "policy",
+    ]);
+  });
+
+  it("keeps the same company lead when the host withdraws a higher match", async () => {
+    const request = {
+      question: "Dover harbor deliveries",
+      reader,
+      budget,
+      companyGroups,
+      checked: ["drawing:"],
+    };
+    await add("guide", "Dover harbor", "company");
+    await add("rota", "Staff meet at Dover harbor.");
+    const before = await automaticPack(request);
+    await add("drawing:map", "Dover harbor deliveries");
+    const found = await shared().find(request);
+    const after = findingsWithout(
+      request,
+      [found],
+      (source) => source === "drawing:map"
+    );
+    expect(packAcross(request.question, budget.tokens, after)).toStrictEqual(
+      before
+    );
+  });
+
+  it.each([
+    ["uur", "uren"],
+    ["straat", "straten"],
+    ["factuur", "facturen"],
+    ["trainer", "getraind"],
+  ])(
+    "recognizes %s and %s in either direction in a partial match",
+    async (one, other) => {
+      await add("first", `Cobalt ${one}`);
+      await add("second", `Garnet ${other}`);
+      for (const [question, source] of [
+        [`Cobalt ${other} quartz`, "first"],
+        [`Garnet ${one} quartz`, "second"],
+      ] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- check each direction independently
+        const pack = await automaticPack({
+          question,
+          reader,
+          budget,
+          companyGroups,
+        });
+        expect(pack.items.map((item) => item.source)).toStrictEqual([source]);
+      }
+    }
+  );
+
+  it("retains company and personal phrase coverage past the restricted candidate limit", async () => {
+    const request = {
+      question: '"cobalt garnet" "marble quartz"',
+      reader,
+      budget: { tokens: 1 },
+    };
+    await add(
+      "team",
+      Array.from({ length: exactCandidatesMax }, (_, index) =>
+        `cobalt garnet marble quartz ${index} `.padEnd(650, "x")
+      ).join("\n\n")
+    );
+    await add("guide", "cobalt garnet ".padEnd(750, "x"), "company");
+    const own = env.BRAIN_STORE.getByName("person:reader");
+    await own.addSource({
+      source: "personal",
+      text: "marble quartz ".padEnd(750, "x"),
+      access: { kind: "owner", person: "reader" },
+      change: "add",
+    });
+    const found = await shared().find({ ...request, companyGroups });
+    expect(packAcross(request.question, 1, [found]).notFound).toStrictEqual([
+      "marble quartz",
+      "marble",
+      "quartz",
+    ]);
+    const pack = packAcross(request.question, 1, [
+      found,
+      await own.find(request),
+    ]);
+    expect(pack.items).toStrictEqual([]);
+    expect(pack.notFound).toStrictEqual([]);
+  });
+
+  it("weighs a vector candidate's literal evidence outside the words list", async () => {
+    const model = { name: "test", build: "1" };
+    await add(
+      "archive",
+      Array.from({ length: recallLimit }, (_, index) =>
+        `cobalt quartz garnet ${index} `.padEnd(650, "x")
+      ).join("\n\n")
+    );
+    const version = await add("current", "Cobalt quartz.");
+    await shared().putVectors({
+      model: { name: vectorModelNameOf(model), centre: [0, 0] },
+      vectors: [{ chunk: { ...version, position: 0 }, vector: [0.4, 0.9] }],
+    });
+    const request = {
+      question: "cobalt quartz garnet",
+      reader,
+      budget,
+      companyGroups,
+      meaning: { model, vector: [1, 0], floor: 0.35 },
+    };
+    const found = await shared().find(request);
+    expect(found.words).toHaveLength(recallLimit);
+    expect(
+      packAcross(request.question, budget.tokens, [found]).items
+    ).toContainEqual(
+      expect.objectContaining({ source: "current", found: "meaning" })
+    );
+  });
+
+  it("reads a weak company memory at the moment asked while respecting later retirement", async () => {
+    const added = await remember(
+      audience("company"),
+      [{ key: "port", kind: "customer", names: ["Linden"] }],
+      [fact("port", "Cobalt arrives tomorrow")]
+    );
+    const request = {
+      question: "cobalt quartz",
+      reader,
+      budget,
+      companyGroups,
+    };
+    const before = await shared().find(request);
+    const asOf = before.memories.words[0]?.learnedAt;
+    await shared().retireMemory({
+      memory: added.memories[0] ?? "",
+      reader: readerOf("writer", "company"),
+      writer: "writer",
+      change: "retire",
+    });
+    const current = await automaticPack(request);
+    const historical = await automaticPack({ ...request, asOf });
+    expect(current.memories).toStrictEqual([]);
+    expect(historical.memories.map(({ statement }) => statement)).toStrictEqual(
+      ["Cobalt arrives tomorrow"]
+    );
+  });
+
+  it("does not rank a company fact through a team alias alone", async () => {
+    const entity = {
+      key: "site",
+      kind: "customer" as const,
+      names: ["Linden"],
+    };
+    const { entities } = await remember(
+      audience("company"),
+      [entity],
+      [fact("site", "Copper closes", { attribute: "status", value: "closed" })]
+    );
+    await remember(
+      audience("team"),
+      [{ ...entity, id: entities.site ?? "", names: ["Redwood"] }],
+      [fact("site", "Delivery tomorrow")],
+      reader
+    );
+    const request = {
+      question: "Redwood",
+      reader,
+      budget,
+      links: "shared" as const,
+    };
+    const pack = await automaticPack({ ...request, companyGroups });
+    const explicit = await shared().recall(request);
+    expect(pack.memories.map(({ statement }) => statement)).toStrictEqual([
+      "Delivery tomorrow",
+    ]);
+    expect(explicit.memories).toHaveLength(2);
+  });
+
+  it("bounds the extra reads for automatic coverage independently of unrelated sources", async () => {
+    await add("manifest", "Cobalt quartz");
+    await add("guide", "Cobalt", "company");
+    const rows = await countRowsRead(shared());
+    const request = { question: "cobalt quartz", reader, budget };
+    const cost = async () => ({
+      explicit: await rows(async () => await shared().find(request)),
+      automatic: await rows(
+        async () => await shared().find({ ...request, companyGroups })
+      ),
+    });
+    const before = await cost();
+    await add(
+      "unrelated",
+      Array.from({ length: 100 }, (_, i) =>
+        `Unrelated ${i} `.padEnd(650, "x")
+      ).join("\n\n")
+    );
+    const after = await cost();
+    expect(before.explicit).toBeGreaterThan(0);
+    expect(after.automatic).toBeLessThanOrEqual(after.explicit * 2);
+    expect(after.automatic - after.explicit).toBeLessThanOrEqual(
+      before.automatic - before.explicit
+    );
   });
 
   it("requires a repeated subject as well as shared phrasing for a paraphrase", async () => {

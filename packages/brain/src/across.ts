@@ -176,14 +176,18 @@ const byExact = (
           Number(b.nearParts.includes(part)) -
             Number(a.nearParts.includes(part)) || byPassage(a, b)
       );
-    if (
-      ranked.length > exactCandidatesMax &&
-      ranked.filter((hit) => hit.restricted !== true).length >
-        exactCandidatesMax
-    ) {
-      capped.add(part);
-    }
-    for (const { row } of ranked.slice(0, exactCandidatesMax)) {
+    // Automatic recall already verified the restricted candidates in
+    // the shared store. They compete for rank, but cannot spend the
+    // company and personal stores' allowance for verifying coverage.
+    let open = 0;
+    for (const { row, restricted } of ranked) {
+      if (restricted !== true) {
+        open += 1;
+        if (open > exactCandidatesMax) {
+          capped.add(part);
+          continue;
+        }
+      }
       among.set(row, [...(among.get(row) ?? []), part]);
     }
   }

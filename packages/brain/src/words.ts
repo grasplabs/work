@@ -269,7 +269,8 @@ const stopWords: ReadonlySet<string> = new Set(
   )
 );
 
-const isTelling = (word: string): boolean => !stopWords.has(word);
+/** Whether a folded word is outside the shared stop lists. */
+export const isTelling = (word: string): boolean => !stopWords.has(word);
 
 // For the extraction threshold, one unspaced run may be a whole sentence.
 // Keep the word index and its single-word presence check unchanged.
@@ -398,18 +399,20 @@ export const termsOf = (question: string): Terms => {
   };
 };
 
+/** Match any of the terms against many words with one set of forms. */
+export const matchesAny = (terms: readonly Word[]) => {
+  const forms = new Set(terms.flatMap(({ word, stems }) => [word, ...stems]));
+  return ({ word, stems }: Word) =>
+    forms.has(word) || stems.some((stem) => forms.has(stem));
+};
+
 /**
  * Whether `words` (a text's, `wordsOf`) hold `term` in one of its forms,
  * as the word indexes match it: the same word, a word among its stems, a
  * word whose stems hold it, or a shared stem.
  */
-export const holdsTerm = (words: readonly Word[], term: Word): boolean => {
-  const forms = new Set([term.word, ...term.stems]);
-  return words.some(
-    ({ word, stems }) =>
-      forms.has(word) || stems.some((stem) => forms.has(stem))
-  );
-};
+export const holdsTerm = (words: readonly Word[], term: Word): boolean =>
+  words.some(matchesAny([term]));
 
 /**
  * `text`'s words in order, folded, repeats kept: the words `wordsOf` holds,

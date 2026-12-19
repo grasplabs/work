@@ -827,7 +827,7 @@ WHERE m.learned_at <= ?4
  * retired (contract.ts `readableMemories`), or, with `about`, those about
  * that entity now, where their add linked them on evidence or they hold
  * a link, in the order asked, each once, with the entities each is on
- * now.
+ * now. Recall can check learning and retirement at its own read moment.
  */
 export const readableMemories = (
   sql: SqlStorage,
@@ -835,7 +835,8 @@ export const readableMemories = (
     memories,
     reader,
     about,
-  }: { memories: readonly MemoryId[]; reader: Reader; about?: EntityId }
+  }: { memories: readonly MemoryId[]; reader: Reader; about?: EntityId },
+  at?: number
 ): ReadableMemory[] => {
   const asked = [...new Set(memories)];
   if (asked.length === 0) {
@@ -856,7 +857,7 @@ export const readableMemories = (
         JSON.stringify(asked),
         reader.person,
         JSON.stringify(reader.groups),
-        readMoment(sql),
+        at ?? readMoment(sql),
         about ?? null
       )
       .toArray()
