@@ -15,7 +15,7 @@ import { layout, prose, surface } from "../home/home-mail-styles.ts";
 import { mailTime } from "../home/home-mail-words.ts";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
-import { Checking, useAsk } from "./checking.tsx";
+import { Checking, clipboardHolds, useAsk } from "./checking.tsx";
 import type { Checked, Writer } from "./checking.tsx";
 import { useCopied } from "./draft-words.ts";
 import { Folded } from "./folded.tsx";
@@ -24,7 +24,12 @@ import { look } from "./look-styles.ts";
 import { Failed } from "./parts.tsx";
 import { Sources } from "./sources.tsx";
 import { TeammateAvatar } from "./teammate-avatar.tsx";
-import { settledWords, undoDraft, wordsIn } from "./undo-draft.ts";
+import {
+  settledWords,
+  undoDraft,
+  wordsIn,
+  wordsSettled,
+} from "./undo-draft.ts";
 import type { Words } from "./undo-draft.ts";
 import type { DraftRead } from "./use-draft.ts";
 
@@ -67,6 +72,7 @@ export const Writing = ({ writer }: { writer: Writer }) => {
 const Left = ({ why, text }: { why: string; text: string | undefined }) => {
   const { t } = useLingui();
   const [copied, setCopied] = useState(false);
+  const [, setClipboard] = useKept<string>(clipboardHolds);
   return (
     <div {...stylex.props(look.stack, layout.edge, styles.alone)}>
       <Text as="p" size="sm">
@@ -81,7 +87,12 @@ const Left = ({ why, text }: { why: string; text: string | undefined }) => {
           <span>
             <Button
               onClick={async () => {
-                setCopied(await copyText(text));
+                const wrote = await copyText(text);
+                setCopied(wrote);
+                if (wrote) {
+                  // No draft's reply is on the clipboard any more.
+                  setClipboard(undefined);
+                }
               }}
               size="sm"
               variant="outline"
@@ -103,7 +114,7 @@ const Was = ({ card, you }: { card: Checked["card"]; you: string }) => {
   const [settled] = useKept<Words>(settledWords(card));
   // Theirs still where someone else finished it under them.
   const [kept] = useKept<Words>(wordsIn(card));
-  const own = settled ?? kept;
+  const own = wordsSettled(card, [settled, kept]);
   const text = [own?.text ?? card.body ?? "", card.block]
     .filter((each) => each !== "")
     .join("\n\n");

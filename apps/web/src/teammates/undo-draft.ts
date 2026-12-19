@@ -22,6 +22,16 @@ export const wordsIn = ({ teammateId, draftId }: Which): string =>
 export const settledWords = ({ teammateId, draftId }: Which): string =>
   ofTeammate(teammateId, `settled ${draftId}`);
 
+/**
+ * The person's words a settled draft was settled with: those they wrote in
+ * the revision before it, as finishing or dismissing one moves it on by one.
+ * Words from before it was written again by someone else are none of it.
+ */
+export const wordsSettled = (
+  { revision }: Pick<Card, "revision">,
+  kept: readonly (Words | undefined)[]
+): Words | undefined => kept.find((words) => words?.revision === revision - 1);
+
 const isWords = (value: unknown): value is Words =>
   typeof value === "object" && value !== null && "revision" in value;
 
@@ -37,10 +47,16 @@ export const undoDraft = async (
     draftId,
     revision,
   });
-  // Theirs still where someone else settled it under them.
-  const words = keptAs(core, settledWords(back)) ?? keptAs(core, wordsIn(back));
-  if (isWords(words)) {
-    keep(core, settledWords(back));
+  // Theirs still where someone else settled it under them. Those from before
+  // someone else had it written again stay kept, for the person to put back.
+  const words = wordsSettled(
+    { revision },
+    [keptAs(core, settledWords(back)), keptAs(core, wordsIn(back))].filter(
+      isWords
+    )
+  );
+  keep(core, settledWords(back));
+  if (words !== undefined) {
     keep(core, wordsIn(back), { ...words, revision: back.revision });
   }
   void tellDesks();

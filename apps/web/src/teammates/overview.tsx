@@ -16,8 +16,8 @@ import { look } from "./look-styles.ts";
 import type { Mood } from "./look.ts";
 import { PageBar } from "./page-bar.tsx";
 import { page as pageStyles } from "./page-styles.ts";
+import { Unread } from "./pages.tsx";
 import { Heroes, Section, TeammateRows } from "./parts.tsx";
-import { tellDesks } from "./sync.ts";
 import { RequestRows, WaitingRows } from "./work-rows.tsx";
 
 // What Teammates opens on: with none yet, what one is and the three to
@@ -37,7 +37,6 @@ const styles = stylex.create({
     paddingBlockStart: { default: space["12"], [media.maxSm]: space["2"] },
   },
   make: { width: "100%" },
-  unread: { flexWrap: "wrap" },
   lead: {
     margin: 0,
     textAlign: "center",
@@ -85,20 +84,9 @@ const ToCheck = ({
 }) => {
   if (failed && drafts.length === 0) {
     return (
-      <div {...stylex.props(look.row, styles.unread)}>
-        <Text as="p" color="muted" size="sm">
-          <Trans>What waits couldn’t be read just now.</Trans>
-        </Text>
-        <Button
-          onClick={() => {
-            void tellDesks();
-          }}
-          size="sm"
-          variant="outline"
-        >
-          <Trans>Try again</Trans>
-        </Button>
-      </div>
+      <Unread>
+        <Trans>What waits couldn’t be read just now.</Trans>
+      </Unread>
     );
   }
   return drafts.length === 0 ? (
@@ -121,6 +109,7 @@ export const Overview = ({
   mine,
   moreMine,
   others,
+  moreOthers,
   waiting,
   requests,
   moreRequests,
@@ -129,10 +118,12 @@ export const Overview = ({
   moodOf,
 }: {
   mine: readonly Teammate[];
-  /** The way to the rest of them. */
+  /** The way to the rest of them; none where these are all. */
   moreMine: ReactNode;
   /** Colleagues' teammates, which can be given work too. */
   others: readonly Teammate[];
+  /** In place of theirs, where they couldn't be read. */
+  moreOthers: ReactNode;
   waiting: Waits;
   requests: readonly OwnRequest[];
   moreRequests: ReactNode;
@@ -141,7 +132,8 @@ export const Overview = ({
   moodOf: (teammate: Teammate) => Mood;
 }) => {
   const { t } = useLingui();
-  const none = mine.length === 0;
+  const none = mine.length === 0 && moreMine === null;
+  const alone = others.length === 0 && moreOthers === null;
   return (
     <>
       <PageBar
@@ -158,15 +150,15 @@ export const Overview = ({
                   A teammate writes replies for you. You check and send them.
                 </Trans>
               </p>
-              {canCreate && others.length === 0 ? <Heroes /> : null}
-              {canCreate && others.length > 0 ? (
+              {canCreate && alone ? <Heroes /> : null}
+              {canCreate && !alone ? (
                 <div {...stylex.props(styles.make)}>
                   <Section name={t`Make your own`}>
                     <Heroes fresh />
                   </Section>
                 </div>
               ) : null}
-              {!canCreate && others.length === 0 ? (
+              {!canCreate && alone ? (
                 <Text as="p" color="muted" size="sm">
                   <Trans>Nobody here has a teammate yet.</Trans>
                 </Text>
@@ -189,9 +181,10 @@ export const Overview = ({
               {moreRequests}
             </Section>
           )}
-          {others.length === 0 ? null : (
+          {alone ? null : (
             <Section name={t`Colleagues’ teammates`}>
               <TeammateRows moodOf={moodOf} teammates={others} you={you} />
+              {moreOthers}
             </Section>
           )}
         </div>

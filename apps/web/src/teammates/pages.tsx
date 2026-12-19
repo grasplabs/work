@@ -1,15 +1,73 @@
+import { authErrors } from "@grasp-os/shared/errors";
+import { roleErrors } from "@grasp-os/shared/roles";
 import type { List, TeammatesApi } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
+import { Text } from "@grasp-os/ui/components/text";
 import { Trans } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
+import { isConnectionFailure } from "../core.ts";
+import { codeOf } from "../error-words.ts";
 import { useCoreAction } from "../use-core-action.ts";
+import { look } from "./look-styles.ts";
 import { Failed } from "./parts.tsx";
+import { tellDesks } from "./sync.ts";
+
+const styles = stylex.create({ unread: { flexWrap: "wrap" } });
+
+/** The first page of a list as the route read it. */
+export interface Listed<T> extends List<T> {
+  /** Core couldn't give it just now: none in it doesn't mean none. */
+  unread?: true;
+}
+
+/**
+ * A list a page can stand without: where core fails it alone, the rest of
+ * the page is shown, and in its place that it couldn't be read. What says
+ * something of the whole page is thrown on: core out of reach, the session
+ * or the role changed, its teammate gone.
+ */
+export const listed = async <T,>(
+  read: Promise<List<T>>
+): Promise<Listed<T>> => {
+  try {
+    return await read;
+  } catch (error) {
+    if (
+      isConnectionFailure(error) ||
+      authErrors.codeOf(error) !== undefined ||
+      roleErrors.codeOf(error) !== undefined ||
+      codeOf(error) === "teammate.not_found"
+    ) {
+      throw error;
+    }
+    return { items: [], next: null, unread: true };
+  }
+};
+
+/** In the place of a list that couldn't be read, and the way to read it after all. */
+export const Unread = ({ children }: { children?: ReactNode }) => (
+  <div {...stylex.props(look.row, styles.unread)}>
+    <Text as="p" color="muted" size="sm">
+      {children ?? <Trans>This couldn’t be read just now.</Trans>}
+    </Text>
+    <Button
+      onClick={() => {
+        void tellDesks();
+      }}
+      size="sm"
+      variant="outline"
+    >
+      <Trans>Try again</Trans>
+    </Button>
+  </div>
+);
 
 interface More<T> {
   /** The first page these follow. */
-  after: List<T>;
+  after: Listed<T>;
   pages: List<T>[];
 }
 
@@ -19,7 +77,7 @@ interface More<T> {
  * are read again behind it, so a refresh never folds the list up again.
  */
 export const usePages = <T,>(
-  first: List<T>,
+  first: Listed<T>,
   idOf: (item: T) => string,
   load: (api: TeammatesApi, cursor: string) => Promise<List<T>>,
   /** What the button for the next page says, where more isn't further down. */
@@ -61,7 +119,8 @@ export const usePages = <T,>(
       }),
   ];
   const last = more.pages.at(-1) ?? first;
-  const button =
+  const unread = first.unread === true;
+  const further =
     last.next === null ? null : (
       <>
         <Button
@@ -78,5 +137,11 @@ export const usePages = <T,>(
         <Failed why={failure} />
       </>
     );
-  return { items, button, whole: last.next === null };
+  return {
+    items,
+    /** The way to the rest: the next page, or the list itself where it couldn't be read. */
+    button: unread ? <Unread /> : further,
+    unread,
+    whole: !unread && last.next === null,
+  };
 };

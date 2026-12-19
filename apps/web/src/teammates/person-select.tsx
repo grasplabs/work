@@ -1,4 +1,3 @@
-import type { List } from "@grasp-os/shared/teammates";
 import {
   NativeSelect,
   NativeSelectOption,
@@ -7,10 +6,11 @@ import {
 import { usePeopleApart } from "../people/people-apart.ts";
 import type { Person } from "./company.tsx";
 import { usePages } from "./pages.tsx";
+import type { Listed } from "./pages.tsx";
 import type { Whom } from "./whom.ts";
 
 /** Everyone who can be chosen, read a page at a time. */
-export const usePeople = (people: List<Person>) =>
+export const usePeople = (people: Listed<Person>) =>
   usePages(
     people,
     ({ userId }) => userId,
@@ -44,7 +44,7 @@ export const PersonSelect = ({
   id?: string;
   /** Its name, where no label stands beside it. */
   label?: string;
-  people: List<Person>;
+  people: Listed<Person>;
   chosen: Whom | null;
   /** What choosing nobody is called; left out, somebody is always chosen. */
   none?: string;

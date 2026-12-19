@@ -92,11 +92,12 @@ export const Directory = ({
                   <Heroes fresh />
                 </Section>
               ) : null}
-              {found.length === 0 ? (
+              {found.length === 0 && (whole || teammates.length > 0) ? (
                 <Text as="p" color="muted" size="sm">
                   <NoneFound front={front} whole={whole} />
                 </Text>
-              ) : (
+              ) : null}
+              {found.length === 0 ? null : (
                 <Section name={t`Everyone’s teammates`}>
                   <TeammateRows moodOf={moodOf} teammates={found} you={you} />
                 </Section>

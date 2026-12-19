@@ -55,6 +55,7 @@ import type { Thread } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles, withFiles } from "./files.ts";
 import { keep, keptAs, ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
+import { PriceColumns } from "./parts.tsx";
 import { addressIn, subjectFrom } from "./request-words.ts";
 import { send, useSending } from "./sending.ts";
 import type { Asked } from "./sending.ts";
@@ -70,6 +71,7 @@ const styles = stylex.create({
   // The group is as wide as what holds it: it has no width of its own to grow from.
   files: { width: "100%" },
   root: { gap: space["3"] },
+  needs: { gap: space["2"] },
   card: { width: "100%", marginInline: "auto" },
   lines: {
     display: "flex",
@@ -305,7 +307,8 @@ const Needs = ({
   const prices =
     last === undefined ? t`Add a price list` : t`Add another price list`;
   return (
-    <div {...stylex.props(fadeIn)}>
+    <div {...stylex.props(look.stack, styles.needs, fadeIn)}>
+      {starter === "quotes" ? <PriceColumns /> : null}
       {starter === "quotes" ? (
         <Suggestions aria-label={t`Price list`}>
           {last === undefined ? null : (

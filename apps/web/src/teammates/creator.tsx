@@ -1,4 +1,4 @@
-import type { Input, List } from "@grasp-os/shared/teammates";
+import type { Input } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
@@ -34,6 +34,7 @@ import { look } from "./look-styles.ts";
 import type { Look } from "./look.ts";
 import { PageBar } from "./page-bar.tsx";
 import { page as pageStyles } from "./page-styles.ts";
+import type { Listed } from "./pages.tsx";
 import { Failed, Heroes } from "./parts.tsx";
 import { PersonSelect } from "./person-select.tsx";
 import { tellDesks } from "./sync.ts";
@@ -228,7 +229,7 @@ const Meet = ({
   owner: first,
 }: {
   job: Job;
-  people: List<Person>;
+  people: Listed<Person>;
   admin: boolean;
   you: string;
   owner: Whom;
@@ -318,7 +319,7 @@ const Meet = ({
                 value={name}
               />
             </Field>
-            {admin && people.items.length > 1 ? (
+            {admin && (people.unread === true || people.items.length > 1) ? (
               <Field>
                 <FieldLabel>
                   <Trans>Works for</Trans>
@@ -365,7 +366,7 @@ export const Creator = ({
   from: Job["starter"] | undefined;
   /** Whom it is made for. */
   owner: Whom | undefined;
-  people: List<Person>;
+  people: Listed<Person>;
   admin: boolean;
   you: string;
 }) => {

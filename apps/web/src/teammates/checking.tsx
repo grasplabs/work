@@ -23,7 +23,7 @@ import { fileKinds, problemWithFiles, readFiles } from "./files.ts";
 import { ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import type { Look } from "./look.ts";
-import { Failed } from "./parts.tsx";
+import { Failed, PriceColumns } from "./parts.tsx";
 import { ReplyField } from "./reply-field.tsx";
 import { Sources } from "./sources.tsx";
 import { tellDesks } from "./sync.ts";
@@ -58,6 +58,13 @@ const styles = stylex.create({
   },
   change: { paddingBlockStart: space["3"] },
 });
+
+/**
+ * The name the draft whose words this tab last put on the clipboard is kept
+ * under: one for the whole tab, as there is one clipboard. Only that draft
+ * may say that pasting gives its reply.
+ */
+export const clipboardHolds = "clipboard";
 
 /** Who wrote it, for how it is spoken of. */
 export interface Writer {
@@ -236,10 +243,11 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
   const [kept, setKept] = useKept<Words>(wordsIn(card));
   const [, setAside] = useKept<Words>(settledWords(card));
   const { teammateId, generation, draftId, revision, body, block, to } = card;
-  /** What this tab put on the clipboard. */
+  /** What this tab last copied of it. */
   const [copied, setCopied] = useKept<
     Pick<DraftCard, "block" | "to"> & { text: string }
   >(ofTeammate(teammateId, `copied ${draftId}`));
+  const [clipboard, setClipboard] = useKept<string>(clipboardHolds);
   /** What should change, while that is asked: none when it isn't. */
   const [asks, setAsks] = useKept<string>(
     ofTeammate(teammateId, `redraft ${draftId}`)
@@ -248,7 +256,8 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
   const own = kept?.revision === revision ? kept.text : undefined;
   const text = own ?? body ?? "";
   const held = useHeld(card, text, writer);
-  const onClipboard = copied?.text === text && copied.block === block;
+  const wasCopied = copied?.text === text && copied.block === block;
+  const onClipboard = wasCopied && clipboard === draftId;
   const copy = async () => {
     if (held !== undefined || busy) {
       return;
@@ -275,6 +284,7 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
       return;
     }
     setCopied({ text, block, to }, true);
+    setClipboard(draftId, true);
     if (own !== undefined) {
       setKept({ text: own, revision, to }, true);
     }
@@ -342,11 +352,14 @@ const useChecking = ({ card, writer, put, onSettled }: Checked) => {
     say,
     text,
     held,
+    /** What stands here was copied here, now or before. */
+    wasCopied,
+    /** And it is what would be pasted: nothing of another draft was copied since. */
     onClipboard,
     /** What was copied, here or by someone else, isn't what stands here. */
     isBehind:
       own !== undefined &&
-      !onClipboard &&
+      !wasCopied &&
       (copied !== undefined || card.copied !== null),
     copy,
     settle,
@@ -376,11 +389,11 @@ type Doing = ReturnType<typeof useChecking>;
 /** What stands here now was copied, here or by someone else, and can be sent as it is: what is left is to say so. */
 const isUsed = (
   card: DraftCard,
-  { onClipboard, text, held }: Pick<Doing, "held" | "onClipboard" | "text">
+  { wasCopied, text, held }: Pick<Doing, "held" | "text" | "wasCopied">
 ): boolean => {
   const { copied, reasons, body } = card;
   const same =
-    onClipboard || (copied !== null && !copied.edited && text === body);
+    wasCopied || (copied !== null && !copied.edited && text === body);
   return (
     same &&
     held === undefined &&
@@ -394,7 +407,7 @@ const Notes = ({
   card,
   name,
   you,
-  doing: { onClipboard, isBehind },
+  doing: { wasCopied, onClipboard, isBehind },
 }: {
   card: DraftCard;
   name: string;
@@ -405,7 +418,13 @@ const Notes = ({
   const now = useMinute();
   const copiedBy = useCopied();
   const notes = useNotes(card, name);
-  const who = onClipboard ? undefined : copiedBy(card, you, now);
+  const { copied } = card;
+  // Copied before another draft was: said as past, as pasting now would paste that one.
+  const earlier =
+    wasCopied && (copied === null || copied.by.userId === you)
+      ? t`You copied this earlier.`
+      : copiedBy(card, you, now);
+  const who = onClipboard ? undefined : earlier;
   return notes.length === 0 && who === undefined && !isBehind ? null : (
     <div {...stylex.props(look.stack, layout.edge, styles.notes)}>
       {who === undefined ? null : (
@@ -599,7 +618,7 @@ const CopyWords = ({
   again,
 }: {
   card: DraftCard;
-  /** It is there already. */
+  /** It was copied here before. */
   again: boolean;
 }) => {
   if (hasNoPrices(card)) {
@@ -610,9 +629,9 @@ const CopyWords = ({
 
 const Answers = ({ card, doing }: { card: DraftCard; doing: Doing }) => {
   const { actions, body, copied, failure } = card;
-  const { busy, held, onClipboard, copy, restore, ask } = doing;
+  const { busy, held, wasCopied, copy, restore, ask } = doing;
   const finishes =
-    (onClipboard || copied !== null) && actions.includes("finishDraft");
+    (wasCopied || copied !== null) && actions.includes("finishDraft");
   const used = isUsed(card, doing);
   const redrafts = actions.includes("redraft");
   // Only a price list helps there, and adding one has it written again.
@@ -635,7 +654,7 @@ const Answers = ({ card, doing }: { card: DraftCard; doing: Doing }) => {
                 (finishes && used) || pricesFirst ? "outline" : "default"
               }
             >
-              <CopyWords again={onClipboard} card={card} />
+              <CopyWords again={wasCopied} card={card} />
             </Button>
           </Why>
         )}
@@ -672,6 +691,11 @@ const Under = ({ card, doing }: { card: DraftCard; doing: Doing }) => {
           </Text>
         </span>
       )}
+      {card.failure === "prices" && card.actions.includes("redraft") ? (
+        <div {...stylex.props(styles.under)}>
+          <PriceColumns />
+        </div>
+      ) : null}
       <output>
         {onClipboard && failed === undefined ? (
           <div {...stylex.props(styles.under)}>

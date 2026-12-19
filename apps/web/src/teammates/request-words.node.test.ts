@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { addressIn, subjectFrom } from "./request-words.ts";
+import { addressIn, subjectFrom, withoutGaps } from "./request-words.ts";
 
 describe("the address in a pasted message", () => {
   it.each([
@@ -53,5 +53,15 @@ describe("what a pasted message is about", () => {
 
     expect(subject).toMatch(/^(?:move our subscription )+.*\w…$/u);
     expect(subject.length).toBeLessThanOrEqual(81);
+  });
+});
+
+describe("a pasted message as it is read", () => {
+  it("has one blank line where its mail program left more", () => {
+    expect(
+      withoutGaps(
+        "From: Noa\nSubject: Desks\n\n\nHi,\r\n\r\n\u00A0\r\n\r\nTwo\nlines\n\nBye\n\n"
+      )
+    ).toBe("From: Noa\nSubject: Desks\n\nHi,\n\nTwo\nlines\n\nBye");
   });
 });

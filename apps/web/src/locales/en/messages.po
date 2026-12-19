@@ -2514,6 +2514,10 @@ msgctxt "what a workflow input takes"
 msgid "A person or team, optional"
 msgstr "A person or team, optional"
 
+#: src/teammates/parts.tsx
+msgid "A price list has three columns, in this order: product, currency, price. Such as: Oak desk, EUR, 450."
+msgstr "A price list has three columns, in this order: product, currency, price. Such as: Oak desk, EUR, 450."
+
 #: ../research/client/interview.tsx
 msgid "A private link, just for you, by email."
 msgstr "A private link, just for you, by email."
@@ -25679,6 +25683,10 @@ msgstr "This costs your company money."
 msgid "This couldn't be exported. Try again."
 msgstr "This couldn't be exported. Try again."
 
+#: src/teammates/pages.tsx
+msgid "This couldn’t be read just now."
+msgstr "This couldn’t be read just now."
+
 #: src/error-words.ts
 msgid "This customer’s data was removed here. Ask another teammate."
 msgstr "This customer’s data was removed here. Ask another teammate."
@@ -27198,7 +27206,7 @@ msgstr "Try a sample"
 #: src/settings/sign-in-settings.tsx
 #: src/teammates/checking.tsx
 #: src/teammates/on-its-way.tsx
-#: src/teammates/overview.tsx
+#: src/teammates/pages.tsx
 #: src/workflows/run-detail.tsx
 #: src/workflows/workflow-flow.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -30154,6 +30162,10 @@ msgstr "You changed the times in this reply, so they weren't checked in your cal
 #: src/teammates/draft-words.ts
 msgid "You copied an edited version, {when}"
 msgstr "You copied an edited version, {when}"
+
+#: src/teammates/checking.tsx
+msgid "You copied this earlier."
+msgstr "You copied this earlier."
 
 #: src/teammates/draft-words.ts
 msgid "You copied this, {when}"

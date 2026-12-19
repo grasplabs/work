@@ -27,6 +27,7 @@ import type { Thread } from "./draft-words.ts";
 import { Folded } from "./folded.tsx";
 import { look } from "./look-styles.ts";
 import { Face } from "./parts.tsx";
+import { withoutGaps } from "./request-words.ts";
 import { useDraft } from "./use-draft.ts";
 
 // One piece of a teammate's work in its conversation: what was asked, and
@@ -82,7 +83,7 @@ export const Asked = ({
         <span>{who}</span>
         <time dateTime={at}>{mailTime(at, now)}</time>
       </span>
-      <Folded text={text} />
+      <Folded text={withoutGaps(text)} />
     </section>
   );
 };

@@ -1,0 +1,423 @@
+// @vitest-environment happy-dom
+import { internalErrors } from "@grasp-os/shared/errors";
+import type {
+  Card,
+  List,
+  Profile,
+  Public,
+  TeammatesApi,
+} from "@grasp-os/shared/teammates";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import type { AnyRoute } from "@tanstack/react-router";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
+
+import { person } from "../home/home-fixtures.ts";
+import { Route as teammatesRoute } from "../routes/_shell.teammates.tsx";
+import { tabOn } from "../test-core.ts";
+
+// Teammates at its address, over the tab's connection to a fake core at its
+// RPC session, which keeps two drafts as core does: what a draft says of
+// the clipboard once another was copied, whose words an undo brings back,
+// and what each page reads, one of its lists failing.
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+const teammateId =
+  // SAFETY: an ID of the form core gives them, which only core makes.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  "tm_0b5d2bd2-7b07-402d-8000-000000000001" as Public["teammateId"];
+const idOf = (n: number) => `tmdraft_0b5d2bd2-7b07-402d-8000-00000000000${n}`;
+const at = "2026-12-19T20:00:00.000Z";
+const anna = { userId: person.userId, name: person.name };
+const olga = { userId: "user-2", name: "Olga Park" };
+
+const ada: Public = {
+  teammateId,
+  name: "Ada",
+  role: "Customer questions",
+  hue: "leaf",
+  shape: "oval",
+  starter: "answers",
+  ownerId: anna.userId,
+  ownerName: anna.name,
+  offersTimes: false,
+  state: "active",
+};
+/** A colleague's, beside the person's own. */
+const finn: Public = {
+  ...ada,
+  // SAFETY: an ID of the form core gives them, which only core makes.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  teammateId: "tm_0b5d2bd2-7b07-402d-8000-000000000002" as Public["teammateId"],
+  name: "Finn",
+  ownerId: olga.userId,
+  ownerName: olga.name,
+};
+const profile: Profile = {
+  ...ada,
+  generation: 1,
+  rights: ["threads", "playbook", "assign", "erase"],
+  calendar: null,
+  management: { backupId: null, backupName: null, outsideMail: "review" },
+};
+
+const draftOf = (n: number, who: string): Card => ({
+  teammateId,
+  generation: 1,
+  draftId: idOf(n),
+  revision: 3,
+  threadId: `thread-${n}`,
+  state: "review",
+  to: `${who.toLowerCase()}@client.example`,
+  subject: `${who}’s question`,
+  task: `${who} asks`,
+  body: `Hello ${who}`,
+  block: "",
+  lines: [],
+  unmatched: [],
+  missing: null,
+  noReplyReason: null,
+  reviewReason: "missing",
+  reasons: [],
+  failure: null,
+  sources: [],
+  slots: [],
+  actions: ["dismissDraft", "finishDraft", "redraft", "copyDraft"],
+  updatedAt: at,
+  requester: anna,
+  requestedAt: at,
+  copied: null,
+  settled: null,
+});
+
+const listOf = <T,>(items: T[]): List<T> => ({ items, next: null });
+
+type Call = keyof TeammatesApi;
+
+/** Core's teammates, with Jess's draft and Liv's, and what was asked of it. */
+const fakeCore = () => {
+  const cards = new Map(
+    [draftOf(1, "Jess"), draftOf(2, "Liv")].map((card) => [card.draftId, card])
+  );
+  const asked: Call[] = [];
+  const failing = new Set<Call>();
+  const called = async (call: Call) => {
+    asked.push(call);
+    await Promise.resolve();
+    if (failing.has(call)) {
+      throw internalErrors.create("internal.unexpected");
+    }
+  };
+  const cardOf = (draftId: Card["draftId"]): Card => {
+    const card = cards.get(draftId);
+    if (card === undefined) {
+      throw new Error("No such draft");
+    }
+    return card;
+  };
+  const change = (draftId: Card["draftId"], changed: Partial<Card>): Card => {
+    const card = { ...cardOf(draftId), ...changed };
+    cards.set(draftId, card);
+    return card;
+  };
+  /** Finished by `by`, or opened again: a revision on, either way. */
+  const settle = (draftId: Card["draftId"], by: typeof anna | null): Card => {
+    const { revision } = cardOf(draftId);
+    return change(draftId, {
+      revision: revision + 1,
+      state: by === null ? "review" : "done",
+      settled: by === null ? null : { by, at },
+      actions: by === null ? draftOf(1, "").actions : ["undoDraft"],
+    });
+  };
+  const teammates: Partial<TeammatesApi> = {
+    capabilities: async () => {
+      await called("capabilities");
+      return { available: true, canCreate: true };
+    },
+    list: async ({ view }) => {
+      await called("list");
+      return listOf(view === "mine" ? [ada] : [ada, finn]);
+    },
+    people: async () => {
+      await called("people");
+      return listOf([]);
+    },
+    requests: async () => {
+      await called("requests");
+      return listOf([]);
+    },
+    get: async () => {
+      await called("get");
+      return profile;
+    },
+    threads: async ({ state }) => {
+      await called("threads");
+      return listOf(
+        [...cards.values()]
+          .filter((card) => (card.state === "done") === (state === "closed"))
+          .map(({ to, ...card }) => ({ ...card, contact: to }))
+      );
+    },
+    playbook: async () => {
+      await called("playbook");
+      return listOf([{ version: 1, body: "Be kind.", createdAt: at }]);
+    },
+    draft: async ({ draftId }) => {
+      await called("draft");
+      return cardOf(draftId);
+    },
+    copyDraft: async ({ body }) => {
+      await called("copyDraft");
+      return body;
+    },
+    confirmCopy: async ({ draftId, edited }) => {
+      await called("confirmCopy");
+      return change(draftId, { copied: { by: anna, at, edited } });
+    },
+    finishDraft: async ({ draftId }) => {
+      await called("finishDraft");
+      return settle(draftId, anna);
+    },
+    undoDraft: async ({ draftId }) => {
+      await called("undoDraft");
+      return settle(draftId, null);
+    },
+  };
+  return { teammates, asked, failing, change, settle, cardOf };
+};
+
+let root: Root | undefined;
+const pageText = (): string => document.body.textContent;
+/** Once `shown` holds: React shows what came in as each `act` ends. */
+const until = async (shown: () => void): Promise<void> => {
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    shown();
+  });
+};
+const buttonsNamed = (name: string): HTMLButtonElement[] =>
+  [...document.querySelectorAll("button")].filter(
+    (button) => button.textContent.trim() === name
+  );
+const press = async (name: string): Promise<void> => {
+  await act(async () => {
+    buttonsNamed(name)[0]?.click();
+    await Promise.resolve();
+  });
+};
+const field = (): HTMLTextAreaElement | null =>
+  document.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="The reply"]'
+  );
+const write = async (text: string): Promise<void> => {
+  await act(async () => {
+    const into = field();
+    if (into !== null) {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )?.set?.call(into, text);
+      into.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    await Promise.resolve();
+  });
+};
+
+/** Teammates at `search`, over `core`. */
+const open = async (
+  { teammates }: Pick<ReturnType<typeof fakeCore>, "teammates">,
+  search: string
+) => {
+  const core = tabOn({ teammates });
+  const top = createRootRoute({ component: Outlet });
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    beforeLoad: () => ({ identity: person }),
+    component: Outlet,
+  });
+  // SAFETY: Teammates' place in the tree, as routeTree.gen.ts gives it.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const page = teammatesRoute.update({
+    id: "/teammates",
+    path: "/teammates",
+    getParentRoute: () => shell,
+  } as never) as AnyRoute;
+  const router = createRouter({
+    routeTree: top.addChildren([shell.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: [`/teammates${search}`] }),
+    context: { core },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <SidebarProvider>
+          <RouterProvider router={router} />
+        </SidebarProvider>
+      </I18nProvider>
+    );
+    await router.load();
+  });
+  return {
+    go: async (to: string) => {
+      await act(async () => {
+        await router.navigate({ href: `/teammates${to}` });
+      });
+    },
+    readAgain: async () => {
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await Promise.resolve();
+      });
+    },
+  };
+};
+const at1 = `?item=${teammateId}&draft=${idOf(1)}`;
+const at2 = `?item=${teammateId}&draft=${idOf(2)}`;
+
+describe("teammates", () => {
+  beforeEach(() => {
+    vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+    vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  });
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+  });
+
+  it("invites to paste only the reply that is on the clipboard now", async () => {
+    const { go } = await open(fakeCore(), at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    await press("Copy");
+    await until(() => {
+      expect(pageText()).toContain("Copied. Paste it in your mail.");
+    });
+
+    await go(at2);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Liv");
+    });
+    expect(pageText()).not.toContain("Paste it in your mail.");
+    await press("Copy");
+    await until(() => {
+      expect(pageText()).toContain("Copied. Paste it in your mail.");
+    });
+
+    // Liv's is what would be pasted now: Jess's only was copied, and can be again.
+    await go(at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    expect(pageText()).toContain("You copied this earlier.");
+    expect(pageText()).not.toContain("Paste it in your mail.");
+    await press("Copy again");
+    await until(() => {
+      expect(pageText()).toContain("Copied. Paste it in your mail.");
+    });
+  });
+
+  it("brings the person's words back with an undo only in the version they wrote them in", async () => {
+    const core = fakeCore();
+    const { readAgain } = await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    await write("Dear Jess");
+
+    // Finished by someone else as it was: the words belong to it still.
+    core.settle(idOf(1), olga);
+    await readAgain();
+    await until(() => {
+      expect(buttonsNamed("Undo")).toHaveLength(1);
+    });
+    await press("Undo");
+    await until(() => {
+      expect(field()?.value).toBe("Dear Jess");
+    });
+
+    // Written again and finished by someone else: theirs comes back, and the person's is a press away.
+    const { revision } = core.cardOf(idOf(1));
+    core.change(idOf(1), { body: "Good day Jess", revision: revision + 2 });
+    core.settle(idOf(1), olga);
+    await readAgain();
+    await until(() => {
+      expect(buttonsNamed("Undo")).toHaveLength(1);
+    });
+    expect(pageText()).toContain("Good day Jess");
+    expect(pageText()).not.toContain("Dear Jess");
+    await press("Undo");
+    await until(() => {
+      expect(field()?.value).toBe("Good day Jess");
+    });
+    await press("Put my text back");
+    expect(field()?.value).toBe("Dear Jess");
+  });
+
+  it("reads for a page only what that page shows", async () => {
+    const core = fakeCore();
+    const { go } = await open(core, "?view=directory");
+    await until(() => {
+      expect(pageText()).toContain("Finn");
+    });
+    expect(core.asked.toSorted()).toStrictEqual([
+      "capabilities",
+      "list",
+      "list",
+    ]);
+
+    core.asked.length = 0;
+    await go(at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    expect(core.asked).not.toContain("requests");
+  });
+
+  it("shows the rest of a page where one of its lists can't be read", async () => {
+    const core = fakeCore();
+    core.failing.add("requests");
+    await open(core, "");
+    await until(() => {
+      expect(pageText()).toContain("Finn");
+    });
+    expect(pageText()).toContain("This couldn’t be read just now.");
+
+    core.failing.delete("requests");
+    await press("Try again");
+    await until(() => {
+      expect(pageText()).not.toContain("This couldn’t be read just now.");
+    });
+  });
+});

@@ -94,3 +94,7 @@ export const subjectFrom = (text: string): string => {
   const end = cut.lastIndexOf(" ");
   return `${(end > 20 ? cut.slice(0, end) : cut).trimEnd()}…`;
 };
+
+/** A message to read here: the blank lines its mail program doubled are one again. */
+export const withoutGaps = (text: string): string =>
+  text.replaceAll(/(?:[^\S\n]*\n){3,}/gu, "\n\n").trim();

@@ -1,5 +1,4 @@
 import type {
-  List,
   Profile as OpenTeammate,
   Public as Teammate,
 } from "@grasp-os/shared/teammates";
@@ -31,6 +30,7 @@ import { look } from "./look-styles.ts";
 import { OnItsWay, useUnder } from "./on-its-way.tsx";
 import { DetailsToggle, PageBar } from "./page-bar.tsx";
 import { usePages } from "./pages.tsx";
+import type { Listed } from "./pages.tsx";
 import { useSending } from "./sending.ts";
 import type { Sending } from "./sending.ts";
 import { TeammateAvatar } from "./teammate-avatar.tsx";
@@ -192,9 +192,9 @@ export const Desk = ({
 }: {
   teammate: OpenTeammate;
   /** What waits to be checked or is being written, the newest first. */
-  threads: List<Thread>;
+  threads: Listed<Thread>;
   /** What was finished or dismissed, the newest first. */
-  closed: List<Thread>;
+  closed: Listed<Thread>;
   you: string;
   /** The piece of work the address names. */
   draft: string | undefined;
@@ -252,7 +252,8 @@ export const Desk = ({
       (each) => each.state === "review" || each.state === "writing"
     ) ?? threads.at(-1);
   const open = named ?? (linked || under.length > 0 ? undefined : latest);
-  const empty = threads.length === 0 && under.length === 0 && !linked;
+  const empty =
+    threads.length === 0 && under.length === 0 && !linked && earlier === null;
   return (
     <>
       <PageBar

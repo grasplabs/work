@@ -14,6 +14,7 @@ import { LoadingLines } from "../frame/page-states.tsx";
 import { DraftBody } from "../teammates/draft-body.tsx";
 import { useWhoAsked } from "../teammates/draft-words.ts";
 import { Folded } from "../teammates/folded.tsx";
+import { withoutGaps } from "../teammates/request-words.ts";
 import { useDraft } from "../teammates/use-draft.ts";
 import { cardStyles } from "./home-card-styles.ts";
 import { layout } from "./home-mail-styles.ts";
@@ -67,7 +68,7 @@ export const HomeDraftBody = ({
                     {whoAsked(requester, you)}
                   </Text>
                 )}
-                <Folded text={card.task} />
+                <Folded text={withoutGaps(card.task)} />
               </div>
             </CollapsibleContent>
           </Collapsible>

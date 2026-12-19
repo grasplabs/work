@@ -269,6 +269,16 @@ export const Face = ({ name }: { name: string }) => (
   </Avatar>
 );
 
+/** What a price list has to look like for its prices to be found, beside where one is added. */
+export const PriceColumns = () => (
+  <Text as="p" color="muted" size="sm">
+    <Trans>
+      A price list has three columns, in this order: product, currency, price.
+      Such as: Oak desk, EUR, 450.
+    </Trans>
+  </Text>
+);
+
 /** Says that what was looked through is the first part of a longer list. */
 export const NotAll = ({ count }: { count: number }) => (
   <Text as="p" color="muted" size="sm">

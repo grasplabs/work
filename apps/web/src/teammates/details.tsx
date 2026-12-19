@@ -1,10 +1,5 @@
 import { connectionIdSchema } from "@grasp-os/shared/ids";
-import type {
-  Input,
-  List,
-  Profile,
-  TeammatesApi,
-} from "@grasp-os/shared/teammates";
+import type { Input, Profile, TeammatesApi } from "@grasp-os/shared/teammates";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -54,6 +49,7 @@ import { LookPicker } from "./look-picker.tsx";
 import { look } from "./look-styles.ts";
 import type { Look } from "./look.ts";
 import { usePages } from "./pages.tsx";
+import type { Listed } from "./pages.tsx";
 import { Failed } from "./parts.tsx";
 import { PersonSelect } from "./person-select.tsx";
 import { Running } from "./running.tsx";
@@ -78,8 +74,8 @@ const styles = stylex.create({
 });
 
 /** The pages of how it works, the newest first. */
-export type Books = Awaited<ReturnType<TeammatesApi["playbook"]>>;
-type Book = Books["items"][number];
+type Book = Awaited<ReturnType<TeammatesApi["playbook"]>>["items"][number];
+export type Books = Listed<Book>;
 
 /** Asks before something that can't be taken back. */
 const Asks = ({
@@ -203,7 +199,7 @@ const Backup = ({
   people,
 }: {
   teammate: Profile;
-  people: List<Person>;
+  people: Listed<Person>;
 }) => {
   const { t } = useLingui();
   const { busy, failure, change } = useChange();
@@ -288,7 +284,7 @@ const Checks = ({
   owns,
 }: {
   teammate: Profile;
-  people: List<Person>;
+  people: Listed<Person>;
   /** The person is its owner, who alone chooses the backup. */
   owns: boolean;
 }) => {
@@ -334,7 +330,11 @@ const Works = ({ teammate, books }: { teammate: Profile; books: Books }) => {
   const [editing, setEditing] = useState(begun !== undefined);
   const [current, ...earlier] = pages.items;
   if (current === undefined) {
-    return null;
+    return pages.unread ? (
+      <SidePanelSection title={t`How it works`}>
+        <div {...stylex.props(look.stack, styles.box)}>{pages.button}</div>
+      </SidePanelSection>
+    ) : null;
   }
   const text = begun ?? current.body;
   const same = text.trim() === current.body.trim();
@@ -769,7 +769,7 @@ const Owner = ({
   people,
 }: {
   teammate: Profile;
-  people: List<Person>;
+  people: Listed<Person>;
 }) => {
   const { t } = useLingui();
   const [next, setNext] = useState<Whom | null>(null);
@@ -898,7 +898,7 @@ export const Details = ({
   onOpen,
 }: {
   teammate: Profile;
-  people: List<Person>;
+  people: Listed<Person>;
   /** How it works, for its owner. */
   books: Books | null;
   you: string;

@@ -273,7 +273,9 @@ export const Company = ({
               {`${persons} · ${working}`}
             </Text>
           ) : null}
-          {found.length === 0 && unowned.length === 0 ? (
+          {found.length === 0 &&
+          unowned.length === 0 &&
+          (whole || all.length > 0) ? (
             <Text as="p" color="muted" size="sm">
               {whole ? (
                 <Trans>Nobody fits. Try other words.</Trans>

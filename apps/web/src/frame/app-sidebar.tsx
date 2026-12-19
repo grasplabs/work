@@ -267,7 +267,7 @@ const useTeammateSection = (
         id: "mine",
         label: t`Your teammates`,
         rows: [
-          ...(own.length === 0
+          ...(own.length === 0 && data?.mine.unread !== true
             ? []
             : [
                 {
