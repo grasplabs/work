@@ -1,10 +1,10 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
-import { cardStyles } from "./home-card-styles.ts";
 import type { HomeItem } from "./home-items.ts";
 import { layout, surface } from "./home-mail-styles.ts";
 import { useAddressChange } from "./use-address-change.ts";
@@ -12,6 +12,15 @@ import { useAddressChange } from "./use-address-change.ts";
 // A link to something that doesn't wait any more: it says so, and never
 // opens something else in its place, which a person in a hurry would take
 // for what they came for. What they settle themselves leads on as always.
+
+const styles = stylex.create({
+  line: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space["3"],
+    paddingBlock: space["3"],
+  },
+});
 
 /**
  * Whether what Home's address names is gone, until the person moves on
@@ -71,8 +80,10 @@ export const HomeGone = ({
   onList: () => void;
 }) => (
   <div {...stylex.props(surface.tray)}>
-    <div {...stylex.props(surface.block, surface.raised)}>
-      <div {...stylex.props(cardStyles.parts, layout.edge)}>
+    <div
+      {...stylex.props(surface.block, surface.raised, layout.edge, styles.line)}
+    >
+      <span {...stylex.props(layout.grow)}>
         <Text as="p" size="sm">
           {unread ? (
             <Trans>This can’t be shown right now.</Trans>
@@ -80,12 +91,10 @@ export const HomeGone = ({
             <Trans>This isn’t waiting for you any more.</Trans>
           )}
         </Text>
-      </div>
-      <div {...stylex.props(layout.foot)}>
-        <Button onClick={onList} size="sm" variant="outline">
-          <Trans>See what waits</Trans>
-        </Button>
-      </div>
+      </span>
+      <Button onClick={onList} size="sm" variant="outline">
+        <Trans>See what waits</Trans>
+      </Button>
     </div>
   </div>
 );
