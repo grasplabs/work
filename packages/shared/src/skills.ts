@@ -271,6 +271,8 @@ export interface SkillsApi {
    * from then on; its versions stay as history.
    */
   retire: (name: string, audience: SkillAudienceAsked) => Promise<void>;
+  /** A review key for a live proposal, optionally for this private web chat. */
+  suggestedSkill: (chatId?: string) => Promise<string | null>;
   /** Open proposals for their private skills. */
   proposals: () => Promise<SkillProposal[]>;
   /** Saves the exact proposal as a new skill or the next private version. */

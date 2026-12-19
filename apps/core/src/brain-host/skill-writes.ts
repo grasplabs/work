@@ -1,5 +1,6 @@
 import {
   instructionsTextSchema,
+  sourceIdSchema,
   staleProposal,
   staleVersion,
 } from "@grasp-os/brain/contract";
@@ -312,18 +313,8 @@ export const proposeOwnSkill = async (
   await ownBrain(env, person).proposeSkill({ person, key, about, subject });
 };
 
-/**
- * The member `personId`'s open proposals, each only while every source
- * version it rests on is still current and theirs to read, as their own
- * store lists them. Refused once they are no longer a member.
- */
-export const ownSkillProposalsAs = async (
-  env: BrainEnv & ReaderEnv,
-  personId: string
-): Promise<OwnSkillProposal[]> => {
-  const reader = await skillReaderOf(env, personId, "person");
-  const listed = await ownBrain(env, reader.person).skillProposals({ reader });
-  return listed.flatMap((draft) => {
+const proposalCards = (listed: SkillProposal[]): OwnSkillProposal[] =>
+  listed.flatMap((draft) => {
     const card = skillCardOf(draft.text);
     if (card === null) {
       return [];
@@ -343,6 +334,46 @@ export const ownSkillProposalsAs = async (
       },
     ];
   });
+
+/** The member's open proposals while their sources remain current and readable. */
+export const ownSkillProposalsAs = async (
+  env: BrainEnv & ReaderEnv,
+  personId: string
+): Promise<OwnSkillProposal[]> => {
+  const reader = await skillReaderOf(env, personId, "person");
+  return proposalCards(
+    await ownBrain(env, reader.person).skillProposals({ reader })
+  );
+};
+
+/** Discovery stops at the first actionable page. Advance by the store's key
+ * even if none of its drafts can be read as a skill card.
+ * @yields {OwnSkillProposal[]} A bounded page of the member's readable proposal cards.
+ */
+export const ownSkillProposalPages = async function* ownSkillProposalPages(
+  env: BrainEnv & ReaderEnv,
+  personId: string,
+  chat?: string
+) {
+  if (chat !== undefined && !sourceIdSchema.safeParse(chat).success) {
+    return;
+  }
+  const reader = await skillReaderOf(env, personId, "person");
+  const store = ownBrain(env, reader.person);
+  let after: string | undefined;
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- the previous page supplies the cursor
+    const drafts = await store.skillProposals({
+      reader,
+      discovery: { after, chat },
+    });
+    const last = drafts.at(-1);
+    if (!last) {
+      return;
+    }
+    after = last.key;
+    yield proposalCards(drafts);
+  }
 };
 
 /** Dismisses the exact draft shown to this member, only while still open. */

@@ -5756,12 +5756,16 @@ export const opportunityProposals = sqliteTable(
 export const opportunityDismissals = sqliteTable(
   "opportunity_dismissals",
   {
+    id: text("id").notNull(),
     routine: text().notNull(),
     reason: text().$type<NonNullable<OpportunityDismissal["reason"]>>(),
     evidence: text().notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
-  (table) => [primaryKey({ columns: [table.routine, table.evidence] })]
+  (table) => [
+    primaryKey({ columns: [table.routine, table.evidence] }),
+    uniqueIndex("opportunity_dismissals_id_idx").on(table.id),
+  ]
 );
 
 /**

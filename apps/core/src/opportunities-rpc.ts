@@ -4,7 +4,7 @@ import {
   assessmentWithdrawalSchema,
   opportunityDismissalSchema,
   opportunityLinkSchema,
-  opportunityReferenceSchema,
+  opportunityRestoreSchema,
   runAssessmentSchema,
   versionTrackingSchema,
   workflowProposalSchema,
@@ -13,12 +13,15 @@ import type {
   AssessableRuns,
   OpportunitiesApi,
   Opportunity,
+  OpportunityDecision,
+  OpportunityDiscovery,
   WorkflowOutcome,
 } from "@grasp-os/shared/opportunities";
-import type { z } from "zod";
+import { z } from "zod";
 
 import {
   dismissOpportunity,
+  discoverOpportunities,
   listOpportunities,
   restoreOpportunity,
 } from "./opportunities.ts";
@@ -57,6 +60,18 @@ export class OpportunitiesRpc
     super();
     this.#env = env;
     this.#check = check;
+  }
+
+  async discovery(mode: unknown): Promise<OpportunityDiscovery> {
+    return await withPerson(
+      this.#check,
+      async (person) =>
+        await discoverOpportunities(
+          this.#env,
+          person,
+          parsed(z.enum(["pending", "highlight"]), mode)
+        )
+    );
   }
 
   async list(): Promise<Opportunity[]> {
@@ -130,14 +145,16 @@ export class OpportunitiesRpc
     });
   }
 
-  async dismiss(dismissal: unknown): Promise<void> {
-    await withPerson(this.#check, async (person) => {
-      await dismissOpportunity(
-        this.#env,
-        person,
-        parsed(opportunityDismissalSchema, dismissal)
-      );
-    });
+  async dismiss(dismissal: unknown): Promise<OpportunityDecision> {
+    return await withPerson(
+      this.#check,
+      async (person) =>
+        await dismissOpportunity(
+          this.#env,
+          person,
+          parsed(opportunityDismissalSchema, dismissal)
+        )
+    );
   }
 
   async restore(dismissal: unknown): Promise<void> {
@@ -145,7 +162,7 @@ export class OpportunitiesRpc
       await restoreOpportunity(
         this.#env,
         person,
-        parsed(opportunityReferenceSchema, dismissal)
+        parsed(opportunityRestoreSchema, dismissal)
       );
     });
   }

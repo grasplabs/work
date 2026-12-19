@@ -425,6 +425,7 @@ export const rpcParamNames: ParamNames = {
   "OpportunitiesRpc": {
     "assessRun": ["assessment"],
     "assessableRuns": ["page"],
+    "discovery": ["mode"],
     "dismiss": ["dismissal"],
     "linkWorkflow": ["link"],
     "list": [],
@@ -505,6 +506,7 @@ export const rpcParamNames: ParamNames = {
     "retire": ["name","audience"],
     "save": ["text"],
     "share": ["name","version","audience"],
+    "suggestedSkill": ["chatId"],
     "waiting": [],
   },
   "StephenRequestsRpc": {

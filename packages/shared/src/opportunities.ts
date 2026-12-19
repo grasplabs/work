@@ -109,6 +109,15 @@ export interface Opportunity {
   personApproves: number[];
   /** Whether an admin dismissed it at this evidence: hidden for every admin until it changes, or until one restores it. */
   dismissed: boolean;
+  /** The exact decision a company admin can undo on a hidden card. */
+  dismissal?: OpportunityDecision;
+  /** On changed evidence, the most recent solved decision still suppressing Home. */
+  previouslySolved?: {
+    id: string;
+    evidence: string;
+    solvedAt: number;
+    count: number;
+  };
 }
 
 /** An opportunity to dismiss or restore, at the evidence it was shown with. */
@@ -117,6 +126,15 @@ export const opportunityReferenceSchema = z.strictObject({
   evidence: z.string().min(1).max(200),
 });
 export type OpportunityReference = z.infer<typeof opportunityReferenceSchema>;
+const decisionSchema = z.strictObject({
+  id: identifierSchema,
+  reason: z.literal("solved").nullable(),
+});
+export type OpportunityDecision = z.infer<typeof decisionSchema>;
+export const opportunityRestoreSchema = opportunityReferenceSchema.extend(
+  decisionSchema.shape
+);
+export type OpportunityRestore = z.infer<typeof opportunityRestoreSchema>;
 export const opportunityDismissalSchema = opportunityReferenceSchema.extend({
   reason: z.literal("solved").optional(),
 });
@@ -243,8 +261,24 @@ export interface AssessableRuns {
   next: string | null;
 }
 
+export interface OpportunityHighlight extends Pick<
+  Opportunity,
+  "routine" | "name" | "local"
+> {
+  key: string;
+  /** Only the reason to surface this routine. Hours measure work, never savings. */
+  reason: "repeated" | "shared-system" | { hoursPerWeek: number };
+}
+
+export interface OpportunityDiscovery {
+  pending: boolean;
+  /** At most one workflow worth bringing to Home, keyed by its exact evidence. */
+  highlight: OpportunityHighlight | null;
+}
+
 /** Opportunities over `/rpc` (`session.opportunities`): for admins alone. */
 export interface OpportunitiesApi {
+  discovery: (mode: "pending" | "highlight") => Promise<OpportunityDiscovery>;
   /** Every opportunity the admin may read, prioritized for action, the dismissed ones marked. */
   list: () => Promise<Opportunity[]>;
   /** Pins the version live now to a standing interview proposal, once. */
@@ -262,7 +296,7 @@ export interface OpportunitiesApi {
   /** Tracks the version live now apart from the one linked, once. */
   trackVersion: (tracking: VersionTracking) => Promise<void>;
   /** Hides an opportunity for every admin until its evidence changes. */
-  dismiss: (dismissal: OpportunityDismissal) => Promise<void>;
+  dismiss: (dismissal: OpportunityDismissal) => Promise<OpportunityDecision>;
   /** Shows a dismissed opportunity again, for every admin. */
-  restore: (reference: OpportunityReference) => Promise<void>;
+  restore: (reference: OpportunityRestore) => Promise<void>;
 }

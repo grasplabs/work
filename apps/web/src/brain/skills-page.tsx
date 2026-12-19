@@ -31,7 +31,7 @@ import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
@@ -690,8 +690,12 @@ const useInstructions = (entry: LibrarySkill | undefined) => {
 /** The skills page: the library of every skill the person may read, and the dialog a skill opens in. */
 export const SkillsPage = ({
   opportunity,
+  proposal: requestedProposal,
+  onProposalDone,
   onTryInChat,
 }: {
+  proposal?: string | undefined;
+  onProposalDone?: () => void;
   /** The opportunity whose skill the composer starts with, once read. */
   opportunity?: Promise<Loaded<Opportunity | undefined>> | undefined;
   /**
@@ -737,7 +741,31 @@ export const SkillsPage = ({
 
   // The opportunity's skill, once read, opens in the composer.
   useStartFrom(opportunity, (read) => {
-    show({ kind: "compose", composer: composerOf(skillOf(read, i18n), null) });
+    if (!open) {
+      show({
+        kind: "compose",
+        composer: composerOf(skillOf(read, i18n), null),
+      });
+    }
+  });
+
+  const finishReview = () => {
+    if (requestedProposal !== undefined) {
+      onProposalDone?.();
+    }
+  };
+  const reviewed = useRef<CoreConnection | undefined>(undefined);
+  const review = useEffectEvent((live: SkillProposal[]) => {
+    if (requestedProposal === undefined) {
+      return;
+    }
+    reviewed.current = core;
+    // A late response cannot replace a dialog the person chose meanwhile.
+    if (open || !live.some(({ key }) => key === requestedProposal)) {
+      finishReview();
+      return;
+    }
+    show({ kind: "read", key: `proposal:${requestedProposal}` });
   });
 
   useEffect(() => {
@@ -755,14 +783,18 @@ export const SkillsPage = ({
         // The proposals are the person's alone: the rest of the page doesn't depend on them.
         if (proposed.state === "ready") {
           setProposals(proposed.data);
+          review(proposed.data);
         }
       }
     };
-    void read();
+    // Removing the link after review must not reload the library or reset its editor.
+    if (requestedProposal !== undefined || reviewed.current !== core) {
+      void read();
+    }
     return () => {
       left = true;
     };
-  }, [core]);
+  }, [core, requestedProposal]);
 
   const data = overview.state === "ready" ? overview.data : undefined;
   const shelves = shelvesOf(data, proposals);
@@ -911,6 +943,7 @@ export const SkillsPage = ({
       act(
         async (skills) => await skills.acceptProposal(proposal.key),
         (added: ListedSkill) => {
+          finishReview();
           setOpened({ kind: "read", key: `own:${added.name}` });
         }
       );
@@ -921,6 +954,7 @@ export const SkillsPage = ({
           await skills.dismissProposal(proposal.key);
         },
         () => {
+          finishReview();
           setOpen(false);
         }
       );
@@ -955,6 +989,7 @@ export const SkillsPage = ({
       );
     },
     onClose: () => {
+      finishReview();
       lastRead.current = null;
       setOpen(false);
     },

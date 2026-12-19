@@ -11,7 +11,13 @@ import { recordEvents } from "../src/brain.ts";
 import { eraseOwedOnboardingSources } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
-import { proposerOf } from "../src/opportunities.ts";
+import {
+  discoverOpportunities,
+  dismissOpportunity,
+  listOpportunities,
+  restoreOpportunity,
+  proposerOf,
+} from "../src/opportunities.ts";
 import { publishApp } from "./app-definitions.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -42,6 +48,7 @@ import {
 } from "./onboarding-team.ts";
 import type { Ids, Key } from "./onboarding-team.ts";
 import type { ProviderReply } from "./provider-streams.ts";
+import { racingDb } from "./racing-db.ts";
 import { seedResourceRun } from "./runs.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
@@ -64,7 +71,9 @@ import { publishAs } from "./workflow-publishing.ts";
 //   erased proposals, or unrelated runs changing the figures.
 // - List order revealing an adoption to staff, a made-up dismissal
 //   lowering priority, or activity naming a tool that no longer exists.
-// - Anyone but an admin reading the list or dismissing one.
+// - Staff or a demoted admin changing a company decision. An old Undo
+//   removing a replacement at identical evidence, even in one millisecond.
+// - A competing plain hide silently overriding a solved decision.
 // - A model's answer taken on trust: an App it wasn't given, a system the
 //   routine never names (or names only as part of a word), a step it hasn't.
 // - A page's request that waits for a model: listing asks nothing, also
@@ -538,6 +547,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     };
     const read = async () => await api.opportunities.workflowOutcome(proposal);
     const before = await read();
+    const offered = await api.opportunities.discovery("highlight");
     const draft = await outcome(api.opportunities.linkWorkflow(link));
     const published = await publishAs(admin, workflow.id, greetingOf());
     const stale = await outcome(
@@ -552,11 +562,17 @@ describe("opportunities", { timeout: 120_000 }, () => {
     ]);
     expect({
       before,
+      offered: offered.highlight?.routine,
+      reason: offered.highlight?.reason,
+      adopted: await api.opportunities.discovery("highlight"),
       draft,
       stale,
       attempts: attempts.toSorted(),
     }).toStrictEqual({
       before: null,
+      offered: tickets.routine,
+      reason: { hoursPerWeek: 16.8 },
+      adopted: { pending: false, highlight: null },
       draft: "brain.opportunity_changed",
       stale: "brain.opportunity_changed",
       attempts: ["brain.opportunity_changed", "ok"],
@@ -733,10 +749,12 @@ describe("opportunities", { timeout: 120_000 }, () => {
       )
     );
     expect({
+      discovery: await staff.opportunities.discovery("highlight"),
       source: staffList.find(({ routine }) => routine === tickets.routine)
         ?.drawingSource,
       refusedLinks,
     }).toStrictEqual({
+      discovery: { pending: false, highlight: null },
       source: undefined,
       refusedLinks: ["role.forbidden", "role.forbidden"],
     });
@@ -1315,6 +1333,21 @@ describe("opportunities", { timeout: 120_000 }, () => {
       // oxlint-disable-next-line no-await-in-loop -- one try after another
       await proposed([], tried);
     }
+    // A Home or Library read must leave the abandoned work asleep.
+    await expect(
+      api.opportunities.discovery("highlight")
+    ).resolves.toStrictEqual({
+      pending: false,
+      highlight: null,
+    });
+    const other = await signedInApi(idp, "admin");
+    const cached = await other.api.whoami();
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+      .bind(cached.userId)
+      .run();
+    await expect(outcome(listOpportunities(env, cached))).resolves.toBe(
+      "role.forbidden"
+    );
     const givenUp = await proposed(
       [proposing({ form: "skill", systems: [] })],
       tried + 24 * 60 * 60 * 1000
@@ -1531,20 +1564,385 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
+  it("shows new evidence in the Library but only recommends solved work again after restoration", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "workflow", systems: ["Zendesk"] })]);
+    const admin = await signedInApi(idp, "admin");
+    const { api } = admin;
+    const { tickets } = await ticketsOf(api, ids);
+    if (!tickets) {
+      throw new Error("Missing ticket proposal.");
+    }
+    const { routine, evidence } = tickets;
+    const before = await api.opportunities.discovery("highlight");
+    expect(before.highlight?.routine).toBe(routine);
+    await api.opportunities.dismiss({ routine, evidence, reason: "solved" });
+    const people = await membersOf(5);
+    await teamAs(ids.team, "Ops", ...people);
+    await recordEvents(
+      env,
+      eachTook(
+        people,
+        { step: "tickets.read", system: "zendesk", writes: false },
+        { step: "mail.send", system: "microsoft", writes: true }
+      )
+    );
+    const fresh = await signedInApi(idp, "admin");
+    const changed = await ticketsOf(fresh.api, ids);
+    expect(changed.tickets).toMatchObject({
+      routine,
+      basis: "both",
+      dismissed: false,
+      form: "workflow",
+    });
+    await expect(api.opportunities.discovery("pending")).resolves.toStrictEqual(
+      { pending: true, highlight: null }
+    );
+    await expect(
+      api.opportunities.discovery("highlight")
+    ).resolves.toStrictEqual({ pending: true, highlight: null });
+    const current = changed.tickets;
+    if (!current?.previouslySolved) {
+      throw new Error("Missing earlier solved decision.");
+    }
+    const staff = await intakesWith(idp).asStaff();
+    const staffCards = await staff.opportunities.list();
+    const staffView = staffCards.find((card) => card.routine === routine);
+    const previous = current.previouslySolved;
+    const undo = {
+      routine: current.routine,
+      evidence: previous.evidence,
+      id: previous.id,
+      reason: "solved" as const,
+    };
+    await fresh.api.opportunities.restore(undo);
+    // A lost reply can be retried without a second event.
+    await fresh.api.opportunities.restore(undo);
+    const events = await allEvents();
+    const audit = events.find(
+      (event) =>
+        event.action === "opportunity.restored" && event.target?.id === routine
+    );
+    const restored = await api.opportunities.discovery("highlight");
+    await erasedBy(admin, people[0] ?? "");
+    const at = { routine, evidence };
+    const reverted = await ticketsOf(api, ids);
+    const plain = await api.opportunities.dismiss(at);
+    const staleSolved = await outcome(fresh.api.opportunities.restore(undo));
+    const stillPlain = await ticketsOf(api, ids);
+    await api.opportunities.restore({ ...at, ...plain });
+    const newer = await api.opportunities.dismiss({ ...at, reason: "solved" });
+    // Force a clock collision with the first decision.
+    await env.DB.prepare(
+      "UPDATE opportunity_dismissals SET created_at = ? WHERE id = ?"
+    )
+      .bind(previous.solvedAt, newer.id)
+      .run();
+    const sameTimestamp = await outcome(fresh.api.opportunities.restore(undo));
+    const staleHide = await outcome(
+      fresh.api.opportunities.restore({ ...at, ...plain })
+    );
+    const stillSolved = await ticketsOf(api, ids);
+    const finalEvents = await allEvents();
+    const restores = finalEvents.filter(
+      (event) =>
+        event.action === "opportunity.restored" && event.target?.id === routine
+    );
+    expect({
+      routine: restored.highlight?.routine,
+      changed: restored.highlight?.key !== before.highlight?.key,
+      staff: staffView?.previouslySolved,
+      audit: audit?.detail,
+      reverted: reverted.tickets?.evidence,
+      staleSolved,
+      sameTimestamp,
+      staleHide,
+      plain: stillPlain.tickets?.dismissal,
+      newer: stillSolved.tickets?.dismissal,
+      restores: restores.length,
+      plainAudit: restores.find((event) => event.detail?.id === plain.id)
+        ?.detail,
+    }).toStrictEqual({
+      routine,
+      changed: true,
+      staff: undefined,
+      audit: { evidence, id: previous.id, reason: "solved" },
+      reverted: evidence,
+      staleSolved: "brain.opportunity_changed",
+      sameTimestamp: "brain.opportunity_changed",
+      staleHide: "brain.opportunity_changed",
+      plain,
+      newer,
+      restores: 2,
+      plainAudit: { ...plain, evidence },
+    });
+  });
+
+  it("undoes only the exact solved decision a fresh card identified, preserving later hides", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "workflow", systems: ["Zendesk"] })]);
+    const admin = await signedInApi(idp, "admin");
+    const { api } = admin;
+    const read = async () => {
+      const { tickets } = await ticketsOf(api, ids);
+      if (!tickets) {
+        throw new Error("Missing ticket proposal.");
+      }
+      return tickets;
+    };
+    const solve = async ({ routine, evidence }: Opportunity) => {
+      await api.opportunities.dismiss({ routine, evidence, reason: "solved" });
+    };
+    const original = await read();
+    await solve(original);
+    const people = await membersOf(10);
+    await teamAs(ids.team, "Ops", ...people);
+    const first = { step: "tickets.read", system: "zendesk", writes: false };
+    const last = { step: "mail.send", system: "microsoft", writes: false };
+    await recordEvents(env, eachTook(people.slice(0, 5), first, last));
+    const paired = await read();
+    await solve(paired);
+    await recordEvents(
+      env,
+      eachTook(people.slice(5), first, { ...last, writes: true })
+    );
+    const changed = await read();
+    const previous = changed.previouslySolved;
+    if (!previous) {
+      throw new Error("Missing solved decisions.");
+    }
+    expect(previous).toMatchObject({ count: 2, evidence: paired.evidence });
+    const { routine, evidence } = changed;
+    const undo = {
+      routine,
+      evidence: previous.evidence,
+      id: previous.id,
+      reason: "solved" as const,
+    };
+    const stale = await outcome(
+      api.opportunities.restore({ ...undo, id: crypto.randomUUID() })
+    );
+    const unchanged = await read();
+    expect({ stale, previous: unchanged.previouslySolved }).toStrictEqual({
+      stale: "brain.opportunity_changed",
+      previous,
+    });
+    await api.opportunities.restore(undo);
+    const earlier = await read();
+    expect(earlier.previouslySolved).toMatchObject({
+      count: 1,
+      evidence: original.evidence,
+    });
+    await expect(
+      api.opportunities.discovery("highlight")
+    ).resolves.toMatchObject({ highlight: null });
+    if (!earlier.previouslySolved) {
+      throw new Error("Missing initial decision.");
+    }
+    await api.opportunities.dismiss({ routine, evidence });
+    await api.opportunities.restore({
+      routine,
+      evidence: earlier.previouslySolved.evidence,
+      id: earlier.previouslySolved.id,
+      reason: "solved",
+    });
+    await expect(read()).resolves.toMatchObject({
+      routine,
+      evidence,
+      dismissed: true,
+    });
+    for (const person of people.slice(0, 6)) {
+      // oxlint-disable-next-line no-await-in-loop -- one member erasure at a time
+      await erasedBy(admin, person);
+    }
+  });
+
+  it("keeps a connection-only recommendation in the list without offering a disabled action", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "connection" })]);
+    const { api } = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    expect(tickets?.form).toBe("connection");
+    await expect(api.opportunities.discovery("pending")).resolves.toStrictEqual(
+      { pending: false, highlight: null }
+    );
+  });
+
+  it("keeps a solved decision over a competing hide and audits each change once", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "workflow" })]);
+    const { api } = await signedInApi(idp, "admin");
+    const other = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    if (!tickets) {
+      throw new Error("Missing ticket proposal.");
+    }
+    const at = { routine: tickets.routine, evidence: tickets.evidence };
+    const solve = { ...at, reason: "solved" as const };
+    const plain = await api.opportunities.dismiss(at);
+    await expect(other.api.opportunities.dismiss(at)).resolves.toStrictEqual(
+      plain
+    );
+    const solved = await other.api.opportunities.dismiss(solve);
+    expect(solved.id).not.toBe(plain.id);
+    const staleHide = await outcome(
+      api.opportunities.restore({ ...at, ...plain })
+    );
+    await expect(api.opportunities.dismiss(solve)).resolves.toStrictEqual(
+      solved
+    );
+    await expect(outcome(api.opportunities.dismiss(at))).resolves.toBe(
+      "brain.opportunity_changed"
+    );
+    const events = await allEvents();
+    const writes = events.filter(
+      (event) =>
+        event.action === "opportunity.dismissed" &&
+        event.target?.id === at.routine
+    );
+    const wrongReason = await outcome(
+      api.opportunities.restore({ ...at, ...solved, reason: null })
+    );
+    await api.opportunities.restore({ ...at, ...solved });
+    const [hide, winner] = await Promise.all([
+      outcome(api.opportunities.dismiss(at)),
+      other.api.opportunities.dismiss(solve),
+    ]);
+    const after = await ticketsOf(api, ids);
+    expect({
+      staleHide,
+      wrongReason,
+      expectedHide: ["ok", "brain.opportunity_changed"].includes(hide),
+      writes: writes.map((event) => event.detail),
+      decision: after.tickets?.dismissal,
+    }).toStrictEqual({
+      staleHide: "brain.opportunity_changed",
+      wrongReason: "brain.opportunity_changed",
+      expectedHide: true,
+      writes: [
+        { evidence: at.evidence, ...plain },
+        { evidence: at.evidence, ...solved },
+      ],
+      decision: { ...winner, reason: "solved" },
+    });
+  });
+
+  it("refuses a dismissal when the admin loses access between listing and the write", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "workflow" })]);
+    const { api } = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    if (!tickets) {
+      throw new Error("Missing ticket proposal.");
+    }
+    const { routine, evidence } = tickets;
+    const other = await signedInApi(idp, "admin");
+    const cached = await other.api.whoami();
+    const db = racingDb(async (database) => {
+      await database
+        .prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+        .bind(cached.userId)
+        .run();
+    });
+    await expect(
+      outcome(
+        dismissOpportunity({ ...env, DB: db }, cached, { routine, evidence })
+      )
+    ).resolves.toBe("role.forbidden");
+    const after = await ticketsOf(api, ids);
+    expect(after.tickets).toMatchObject({
+      routine,
+      evidence,
+      dismissed: false,
+    });
+    const events = await allEvents();
+    expect(
+      events.filter(
+        (event) =>
+          event.action === "opportunity.dismissed" &&
+          event.target?.id === routine
+      )
+    ).toHaveLength(0);
+  });
+
+  it("refuses staff and a cached admin after demotion without changing decisions or their audit trail", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "workflow" })]);
+    const { api } = await signedInApi(idp, "admin");
+    const staff = await intakesWith(idp).asStaff();
+    const other = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    if (!tickets) {
+      throw new Error("Missing ticket proposal.");
+    }
+    const at = { routine: tickets.routine, evidence: tickets.evidence };
+    const solve = { ...at, reason: "solved" as const };
+    const decision = await api.opportunities.dismiss(at);
+    const undo = { ...at, ...decision };
+    const cached = await other.api.whoami();
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+      .bind(cached.userId)
+      .run();
+    const changes = async () => {
+      const events = await allEvents();
+      return events.filter(
+        (event) =>
+          event.target?.id === at.routine &&
+          event.action.startsWith("opportunity.")
+      );
+    };
+    const before = await changes();
+    await expect(
+      Promise.all([
+        outcome(staff.opportunities.dismiss(solve)),
+        outcome(staff.opportunities.restore(undo)),
+        outcome(dismissOpportunity(env, cached, solve)),
+        outcome(restoreOpportunity(env, cached, undo)),
+      ])
+    ).resolves.toStrictEqual([
+      "role.forbidden",
+      "role.forbidden",
+      "role.forbidden",
+      "role.forbidden",
+    ]);
+    const after = await ticketsOf(api, ids);
+    expect(after.tickets?.dismissal).toStrictEqual(decision);
+    await expect(changes()).resolves.toStrictEqual(before);
+  });
+
   it("mark a dismissed opportunity for every admin until its evidence changes or an admin restores it", async () => {
     const { ids, sam } = await drawnTeam();
+    await proposed([proposing({ form: "workflow" })]);
     const { api } = await signedInApi(idp, "admin");
+    const initial = await api.opportunities.discovery("highlight");
+    const demoted = await signedInApi(idp, "admin");
+    await demoted.api.opportunities.discovery("highlight");
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+      .bind(demoted.userId)
+      .run();
+    const lost = await demoted.api.opportunities
+      .discovery("highlight")
+      .catch(refusalCode);
     const other = await signedInApi(idp, "admin");
     const { tickets } = await ticketsOf(api, ids);
     if (tickets === undefined) {
       throw new Error("The tickets were never listed.");
     }
     const at = { routine: tickets.routine, evidence: tickets.evidence };
-    await api.opportunities.dismiss(at);
+    const decision = await api.opportunities.dismiss(at);
     const dismissed = await ticketsOf(other.api, ids);
+    await expect(
+      other.api.opportunities.discovery("highlight")
+    ).resolves.toStrictEqual({
+      pending: false,
+      highlight: null,
+    });
     // The other admin restores it, and dismisses it again.
-    await other.api.opportunities.restore(at);
+    await other.api.opportunities.restore({ ...at, ...decision });
     const restored = await ticketsOf(api, ids);
+    await expect(
+      api.opportunities.discovery("highlight")
+    ).resolves.toStrictEqual(initial);
     await other.api.opportunities.dismiss(at);
     // Sam adds to his interview, and the tickets are drawn anew, their
     // last step told otherwise: new evidence.
@@ -1557,13 +1955,24 @@ describe("opportunities", { timeout: 120_000 }, () => {
       sam
     );
     await drawTickets(ids, "Close the ticket once answered.");
+    await proposed([proposing({ form: "workflow" })]);
     const redrawn = await ticketsOf(api, ids);
+    const changed = await api.opportunities.discovery("highlight");
+    expect([
+      initial.highlight?.routine,
+      changed.highlight?.routine,
+    ]).toStrictEqual([tickets.routine, tickets.routine]);
+    expect(changed.highlight?.key).not.toBe(initial.highlight?.key);
     expect({
+      withheld:
+        lost === "role.forbidden" ||
+        (typeof lost === "object" && !lost.pending && lost.highlight === null),
       dismissed: dismissed.tickets?.dismissed,
       restored: restored.tickets?.dismissed,
       redrawn: redrawn.tickets?.dismissed,
       newEvidence: redrawn.tickets?.evidence !== tickets.evidence,
     }).toStrictEqual({
+      withheld: true,
       dismissed: true,
       restored: false,
       redrawn: false,
@@ -1672,6 +2081,178 @@ describe("opportunities", { timeout: 120_000 }, () => {
     }).toStrictEqual({ written: 1, swept: 0, kept: 0 });
   });
 
+  it("only checks shared tools for undismissed activity when descriptions cannot establish a pending suggestion", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "skill" })]);
+    const { admin, cards, people } = await observedMail();
+    const google = await connectedAccount(
+      admin,
+      "google",
+      `mail-${crypto.randomUUID()}`
+    );
+    const microsoft = await connectedAccount(
+      admin,
+      "microsoft",
+      `office-${crypto.randomUUID()}`
+    );
+    const me = await admin.api.whoami();
+    const check = async (mode: "pending" | "highlight" = "pending") => {
+      const calls: string[] = [];
+      const discovery = await discoverOpportunities(
+        {
+          ...env,
+          CONNECT: new Proxy(env.CONNECT, {
+            get(target, property): unknown {
+              if (property === "listConnections") {
+                return async (
+                  ...args: Parameters<typeof target.listConnections>
+                ) => {
+                  calls.push("list");
+                  return await target.listConnections(...args);
+                };
+              }
+              if (property === "connectionToolChoices") {
+                return async (
+                  ...args: Parameters<typeof target.connectionToolChoices>
+                ) => {
+                  calls.push(
+                    z.object({ connectionId: z.string() }).parse(args[0])
+                      .connectionId
+                  );
+                  return await target.connectionToolChoices(...args);
+                };
+              }
+              return Reflect.get(target, property);
+            },
+          }),
+        },
+        me,
+        mode
+      );
+      return { pending: discovery.pending, calls };
+    };
+    const { tickets } = await ticketsOf(admin.api, ids);
+    const [mail] = await cards();
+    if (!tickets || !mail) {
+      throw new Error("Missing routines.");
+    }
+    const described = await check();
+    await admin.api.opportunities.dismiss({
+      routine: tickets.routine,
+      evidence: tickets.evidence,
+    });
+    const unhandled = await check();
+    await admin.api.opportunities.dismiss({
+      routine: mail.routine,
+      evidence: mail.evidence,
+    });
+    const hidden = await check();
+    await expect(check("highlight")).resolves.toStrictEqual({
+      pending: false,
+      calls: [],
+    });
+    const office = await membersOf(5);
+    await namedTeam("Office", ...office);
+    await recordEvents(
+      env,
+      eachTook(
+        office,
+        { system: "microsoft", step: "one.read", writes: false },
+        { system: "microsoft", step: "two.read", writes: false }
+      )
+    );
+    const relevant = await check();
+    await admin.api.connections.disconnect(google);
+    await admin.api.connections.disconnect(microsoft);
+    await erasedBy(admin, people[0] ?? "");
+    await erasedBy(admin, office[0] ?? "");
+    expect({ described, unhandled, hidden, relevant }).toStrictEqual({
+      described: { pending: true, calls: [] },
+      unhandled: { pending: true, calls: ["list", google] },
+      hidden: { pending: false, calls: [] },
+      relevant: { pending: false, calls: ["list", microsoft] },
+    });
+  });
+
+  it.each(["pending", "highlight"] as const)(
+    "respects a dismissal or demotion that lands while Connect is listing shared systems for %s",
+    async (mode) => {
+      const { admin, people, read, get, cards } = await observedMail();
+      const connection = await connectedAccount(
+        admin,
+        "google",
+        `mail-${crypto.randomUUID()}`
+      );
+      const yesterday = new Date(Date.now() - 24 * 3_600_000);
+      await recordEvents(
+        env,
+        eachTook(people, read, get, 0).map((event) => ({
+          ...event,
+          at: yesterday,
+        }))
+      );
+      const [card] = await cards();
+      if (!card) {
+        throw new Error("Missing observed routine.");
+      }
+      const { routine, evidence } = card;
+      const other = await signedInApi(idp, "admin");
+      const me = await other.api.whoami();
+      const competing = async (change: () => Promise<void>) =>
+        await discoverOpportunities(
+          {
+            ...env,
+            CONNECT: new Proxy(env.CONNECT, {
+              get(target, property): unknown {
+                if (property !== "listConnections") {
+                  return Reflect.get(target, property);
+                }
+                return async (
+                  ...args: Parameters<typeof target.listConnections>
+                ) => {
+                  const result = await target.listConnections(...args);
+                  await change();
+                  return result;
+                };
+              },
+            }),
+          },
+          me,
+          mode
+        );
+      await expect(
+        admin.api.opportunities.discovery("highlight")
+      ).resolves.toMatchObject({ highlight: { routine } });
+      const dismissed = await competing(async () => {
+        await admin.api.opportunities.dismiss({ routine, evidence });
+      });
+      const decision = await admin.api.opportunities.dismiss({
+        routine,
+        evidence,
+      });
+      await admin.api.opportunities.restore({ routine, evidence, ...decision });
+      const demoted = await competing(async () => {
+        await env.DB.prepare(
+          "UPDATE members SET role = 'user' WHERE user_id = ?"
+        )
+          .bind(me.userId)
+          .run();
+      });
+      const none = { pending: false, highlight: null };
+      expect({ dismissed, demoted }).toStrictEqual({
+        dismissed: none,
+        demoted: none,
+      });
+      await expect(
+        competing(() => {
+          throw new Error("A demoted reader reached Connect.");
+        })
+      ).resolves.toStrictEqual(none);
+      await admin.api.connections.disconnect(connection);
+      await erasedBy(admin, people[0] ?? "");
+    }
+  );
+
   it("suggests exploring only observed actions offered by active shared connections", async () => {
     const { admin, people, read, get, cards } = await observedMail();
     await expect(cards()).resolves.toMatchObject([
@@ -1686,7 +2267,12 @@ describe("opportunities", { timeout: 120_000 }, () => {
     expect({
       calls: requests.length,
       source: result[0]?.drawingSource,
-    }).toStrictEqual({ calls: 0, source: undefined });
+      discovery: await admin.api.opportunities.discovery("highlight"),
+    }).toStrictEqual({
+      calls: 0,
+      source: undefined,
+      discovery: { pending: true, highlight: null },
+    });
     expect(result).toMatchObject([
       {
         basis: "observed",
@@ -1702,6 +2288,15 @@ describe("opportunities", { timeout: 120_000 }, () => {
         covers: null,
       },
     ]);
+    const yesterday = new Date(Date.now() - 24 * 3_600_000);
+    await recordEvents(
+      env,
+      eachTook(people, read, get, 0).map((event) => ({
+        ...event,
+        at: yesterday,
+      }))
+    );
+    const repeated = await admin.api.opportunities.discovery("highlight");
     const workflow = await admin.api.workflowResources.create(
       `mail-${unique()}`
     );
@@ -1713,13 +2308,16 @@ describe("opportunities", { timeout: 120_000 }, () => {
       binding: "MAIL",
     });
     const [related] = await cards();
+    const covered = await admin.api.opportunities.discovery("highlight");
     await admin.api.permissions.revoke(grant);
     const [revoked] = await cards();
     expect([
       result[0]?.relatedAutomation,
+      repeated.highlight?.reason,
       related?.relatedAutomation,
+      covered.highlight,
       revoked?.relatedAutomation,
-    ]).toStrictEqual([undefined, true, undefined]);
+    ]).toStrictEqual([undefined, "repeated", true, null, undefined]);
 
     await recordEvents(
       env,
@@ -1882,9 +2480,9 @@ describe("opportunities", { timeout: 120_000 }, () => {
       throw new Error("Missing repeated routine");
     }
     const at = { routine: top.routine, evidence: top.evidence };
-    await admin.api.opportunities.dismiss(at);
+    const decision = await admin.api.opportunities.dismiss(at);
     const hidden = await cards();
-    await admin.api.opportunities.restore(at);
+    await admin.api.opportunities.restore({ ...at, ...decision });
     const restored = await cards();
     expect(
       [tied, repeated, hidden, restored].map((list) =>
@@ -2030,7 +2628,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
         admin.api.opportunities.dismiss({ routine, evidence: "invented" })
       )
     ).resolves.toBe("brain.opportunity_changed");
-    await admin.api.opportunities.dismiss({
+    const decision = await admin.api.opportunities.dismiss({
       routine,
       evidence,
       reason: "solved",
@@ -2042,7 +2640,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
           event.action === "opportunity.dismissed" &&
           event.target?.id === routine
       )?.detail
-    ).toStrictEqual({ evidence, reason: "solved" });
+    ).toStrictEqual({ evidence, id: decision.id, reason: "solved" });
     const hidden = await order();
     await recordEvents(
       env,
@@ -2154,8 +2752,24 @@ describe("opportunities", { timeout: 120_000 }, () => {
       ],
       sam
     );
-    await drawTickets(ids);
+    // A routine described without counts can qualify on a shared system
+    // alone. Do not invent a time estimate or infer repeated activity.
+    const reply = fiveToldReply(ids);
+    const details = drawnSchema.parse(
+      JSON.parse("text" in reply ? reply.text : "{}")
+    );
+    await answering(
+      [proposing({ ...details, numbers: [] })],
+      async () => await store.drawNext()
+    );
+    await intake(ids, [zendeskClaim]);
+    await proposed([proposing({ form: "workflow" })]);
     const paired = await listed();
+    await expect(
+      admin.api.opportunities.discovery("highlight")
+    ).resolves.toMatchObject({
+      highlight: { routine: paired[0]?.routine, reason: "shared-system" },
+    });
     await erasedBy(admin, ops[0] ?? "");
 
     expect(observed).toMatchObject([
@@ -2472,10 +3086,14 @@ describe("opportunities", { timeout: 120_000 }, () => {
     const { api } = await signedInApi(idp, "user");
     const at = { routine: "a", evidence: "b" };
     expect({
+      discovery: await outcome(api.opportunities.discovery("highlight")),
       list: await outcome(api.opportunities.list()),
       dismiss: await outcome(api.opportunities.dismiss(at)),
-      restore: await outcome(api.opportunities.restore(at)),
+      restore: await outcome(
+        api.opportunities.restore({ ...at, id: "absent", reason: null })
+      ),
     }).toStrictEqual({
+      discovery: "role.forbidden",
       list: "role.forbidden",
       dismiss: "role.forbidden",
       restore: "role.forbidden",
