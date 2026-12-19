@@ -1,4 +1,5 @@
 import { connectorManifestSchema } from "@grasp-os/runtime/connector";
+import { calendarInputHash } from "@grasp-os/shared/capability";
 import type { CapabilityScope } from "@grasp-os/shared/capability";
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -1529,6 +1530,54 @@ describe("the Google Workspace connector's Gmail tools", () => {
 });
 
 describe("the Google Workspace connector's Calendar tools", () => {
+  it("keeps titles, places and people inside Connect on an existing personal calendar grant", async () => {
+    const { id: connectionId, person } = await connected();
+    const teammateId = "tm_78aa2446-832b-43c7-8fa4-bfab4ca198be";
+    const authority = authoritySchema.parse({
+      subject: { type: "teammate", teammateId },
+      mode: "teammate",
+      onBehalfOf: person.userId,
+    });
+    const read = {
+      connectionId,
+      action: "calendar.calendars.primary.events.list",
+      input: {
+        timeMin: "2026-09-28T00:00:00Z",
+        timeMax: "2026-10-05T00:00:00Z",
+        maxResults: 1,
+      },
+    };
+    const context = {
+      type: "teammate",
+      actor: {
+        type: "teammate",
+        ownerId: person.userId,
+        teammateId,
+        generation: 1,
+      },
+      inputHash: await calendarInputHash(read),
+    } as const;
+    const capability = await signedAs(authority, {
+      ...read,
+      context,
+      origin: { context, permissionId: "consent-1" },
+      readOnly: true,
+      classesOn: ["read-own"],
+    });
+    const result = await exports.default.call({ ...read, capability });
+    expect(result.provenance).toStrictEqual([]);
+    expect(JSON.parse(result.output)).toStrictEqual({
+      busy: [
+        { start: "2026-09-29T09:00:00.000Z", end: "2026-09-29T10:00:00.000Z" },
+      ],
+      next: eventPageToken,
+      complete: false,
+    });
+    expect(requests()).toMatchObject([
+      { method: "GET", path: "/calendar/v3/calendars/primary/events" },
+    ]);
+  });
+
   it("list a range of events in UTC, page by page", async () => {
     const connection = await connected();
     const range = {
