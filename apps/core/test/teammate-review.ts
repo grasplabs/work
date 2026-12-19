@@ -104,6 +104,10 @@ export const reviewAssignment = async (idp: ReturnType<typeof mockIdp>) => {
     home: home.items.find((item) => item.kind === "teammateDraft")?.id,
   }).toStrictEqual({ copy: body, home: `teammateDraft:${draftId}` });
   const receipt = await api.eraseContact({ ...key, address: work.to });
+  await expect(api.requests({})).resolves.toStrictEqual({
+    items: [],
+    next: null,
+  });
   await cleanupTeammates(env, new Date());
   const erased = await api.threads(key);
   const again = await api.eraseContact({ ...key, address: work.to });

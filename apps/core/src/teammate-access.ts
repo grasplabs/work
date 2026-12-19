@@ -197,6 +197,22 @@ export const permitted = (id: string, edges: Edge[], active = true) =>
     }),
     sql` and `
   );
+// An address erased from a Desk stays excluded even if hired later.
+// Only explain the refusal to the caller, never return the matching address.
+export const checkAddresses = async (env: Env, id: string, edges: Edge[]) => {
+  const keys = edges
+    .filter((edge) => edge.kind === "address")
+    .map((edge) => edge.lookup);
+  if (
+    await env.DB.prepare(
+      "select 1 from teammate_erasures where teammate_id=? and kind='address' and lookup in (select value from json_each(?)) and phase!='touched'"
+    )
+      .bind(id, JSON.stringify(keys))
+      .first()
+  ) {
+    refuse("excluded");
+  }
+};
 export const touch = (env: Env, id: string, edges: Edge[], guard: SQL) =>
   edges.map(({ kind, lookup }) =>
     insertWhere(
@@ -359,6 +375,7 @@ export const changeProfile = async (
     ...(ownerId === null ? [] : await personEdges(env, ownerId)),
     ...(backupId === null ? [] : await personEdges(env, backupId)),
   ];
+  await checkAddresses(env, row.id, edges);
   const event = eventFor(
     actorOf(by),
     { ...input, generation: input.generation + 1 },

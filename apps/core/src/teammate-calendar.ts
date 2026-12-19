@@ -29,6 +29,7 @@ import { isTaken } from "./draft-validation.ts";
 import type { TimeSpan } from "./draft-validation.ts";
 import { busySpans } from "./home-calls.ts";
 import {
+  checkAddresses,
   eligible,
   eventFor,
   live,
@@ -206,6 +207,9 @@ export const changeCalendar = async (env: Env, by: Identity, key: Change) => {
   const db = drizzle(env.DB);
   const now = new Date();
   const edges = ending ? [] : await personEdges(env, member);
+  if (!ending) {
+    await checkAddresses(env, key.teammateId, edges);
+  }
   const binding = await bindingFor(id);
   const guard = sql`exists(select 1 from teammates where id=${key.teammateId} and generation=${key.generation} and owner_id=${owner} and state!='erased' and ${eligible(user)} and ${eligible(owner)} and ${ending ? sql`1` : sql`${permitted(key.teammateId, edges)} and ${sharesTeam(owner, member)}`})`;
   const write = prior

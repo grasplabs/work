@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { chatFilesPerQuestionMax } from "@grasp-os/shared/chat";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -70,7 +71,7 @@ export interface Reference {
   origin: "reference";
   status: "read";
 }
-export type Proof = Omit<Answer, "usedSlots" | "needsSlots"> & {
+export type Proof = Omit<Answer, "usedSlots" | "needsSlots" | "lines"> & {
   matches: Card["lines"];
   unmatched: string[];
   pins: Pin[];
@@ -108,7 +109,12 @@ const readReferences = async (
 
   for (const file of files) {
     // oxlint-disable-next-line no-await-in-loop -- never expand two documents at once
-    const parsed = await readChatFile(env, file);
+    const parsed = await readChatFile(env, file).catch((error: unknown) => {
+      if (agentErrors.codeOf(error) === "agent.file_too_large") {
+        throw teammateErrors.create("teammate.file_limit", { name: file.name });
+      }
+      throw error;
+    });
     // oxlint-disable-next-line no-await-in-loop -- revocation takes effect between documents
     await check();
 
@@ -163,19 +169,41 @@ for (const words of [
     numbers.set(word, index + 1);
   }
 }
+for (const word of ["één", "ein", "eine", "einen", "une", "una"]) {
+  numbers.set(word, 1);
+}
+for (const [i, tens] of [
+  "twenty",
+  "thirty",
+  "forty",
+  "fifty",
+  "sixty",
+  "seventy",
+  "eighty",
+  "ninety",
+].entries()) {
+  const base = (i + 2) * 10;
+  numbers.set(tens, base);
+  for (const [units, word] of "one two three four five six seven eight nine"
+    .split(" ")
+    .entries()) {
+    numbers.set(`${tens}-${word}`, base + units + 1);
+  }
+}
 const wishes = (task: string) => {
   const found: { asked: string; quantity: number; product: string }[] = [];
   for (const token of task.matchAll(
-    /(?<![\p{L}\p{N}.,+-])(?:\d+|[\p{L}-]+)(?=\s)/gu
+    /(?<![\p{L}\p{N}.,+-])(?:\d+|(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety) (?:one|two|three|four|five|six|seven|eight|nine)|[\p{L}-]+)(?=\s)/giu
   )) {
-    const quantity = numbers.get(token[0].toLowerCase()) ?? Number(token[0]);
+    const quantity =
+      numbers.get(token[0].toLowerCase().replace(" ", "-")) ?? Number(token[0]);
     if (!Number.isSafeInteger(quantity) || quantity <= 0) {
       continue;
     }
     const tail = task.slice(token.index + token[0].length).trimStart();
     const product = tail
       .split(
-        /[,;:!?\n.]|\s+(?:and|or|for|please|with|at|en|of|voor|met|und|oder|für|mit|et|ou|pour|avec|y|o|para|con)\b/iu,
+        /[,;:!?\n.]|\s+(?:and|or|for|please|with|at|by|to|cost|delivered|shipped|are|is|en|of|voor|met|kosten|und|oder|für|mit|et|ou|pour|avec|y|o|para|con)\b/iu,
         1
       )[0]
       ?.trim();
@@ -199,8 +227,9 @@ const wishes = (task: string) => {
   }
   return found;
 };
+const currencies = new Set(Intl.supportedValuesOf("currency"));
 const prices = (files: Reference[]) =>
-  files.flatMap((file) => {
+  files.flatMap((file, fileIndex) => {
     const rows =
       file.type === "csv"
         ? z.array(z.array(z.string())).parse(
@@ -229,7 +258,7 @@ const prices = (files: Reference[]) =>
         value === undefined ||
         value === "" ||
         !teammateText(120).safeParse(item).success ||
-        !Intl.supportedValuesOf("currency").includes(currency) ||
+        !currencies.has(currency) ||
         !/^\d+(?:[.,]\d+)?$/u.test(value)
       ) {
         return [];
@@ -244,7 +273,7 @@ const prices = (files: Reference[]) =>
       if (fraction.length > digits || !Number.isSafeInteger(minor)) {
         return [];
       }
-      return [{ item, currency, minor, scale: 10 ** digits }];
+      return [{ item, currency, minor, scale: 10 ** digits, fileIndex }];
     });
   });
 const productKey = (name: string) => name.toLowerCase().replace(/s$/u, "");
@@ -255,7 +284,8 @@ const quote = (
   conflict: boolean
 ) => {
   const matches: Card["lines"] = [];
-  const unmatched: string[] = [];
+  const unmatched = new Set<string>();
+  const usedFiles = new Set<number>();
   let ambiguous = conflict;
   const rows: string[] = [];
   let total = 0;
@@ -266,7 +296,7 @@ const quote = (
   try {
     table = prices(files);
   } catch {
-    unmatched.push(task);
+    unmatched.add(task);
   }
   for (const { product, quantity, asked } of requested) {
     const key = productKey(product);
@@ -281,13 +311,11 @@ const quote = (
       conflict ||
       (currency !== undefined && entry.currency !== currency)
     ) {
-      unmatched.push(
-        asked,
-        ...candidates.map(
-          ({ item, currency: unit, minor, scale }) =>
-            `${item} ${unit} ${minor / scale}`
-        )
-      );
+      unmatched.add(asked);
+      for (const candidate of candidates) {
+        const { item, currency: unit, minor, scale } = candidate;
+        unmatched.add(`${item} ${unit} ${minor / scale}`);
+      }
       ambiguous ||= candidates.length > 1 || !!entry;
       continue;
     }
@@ -296,13 +324,14 @@ const quote = (
     const amount = minor * quantity;
     total += amount;
     if (!Number.isSafeInteger(total)) {
-      unmatched.push(asked);
+      unmatched.add(asked);
       continue;
     }
     const format = new Intl.NumberFormat(output.language, {
       style: "currency",
       currency,
     });
+    usedFiles.add(entry.fileIndex);
     if (asked !== `${quantity} ${item}`) {
       matches.push({ asked, item, quantity });
     }
@@ -314,7 +343,7 @@ const quote = (
     formatted = format.format(total / scale);
   }
   if (!requested.length || output.lines.length > requested.length) {
-    unmatched.push(task);
+    unmatched.add(task);
   }
   const label = {
     en: "Total",
@@ -323,10 +352,10 @@ const quote = (
     de: "Gesamt",
     nl: "Totaal",
   }[output.language];
-  const block = unmatched.length
+  const block = unmatched.size
     ? ""
     : [...rows, `${label} ${formatted}`].join("\n");
-  return { matches, unmatched, block, ambiguous };
+  return { matches, unmatched: [...unmatched], block, ambiguous, usedFiles };
 };
 
 const examples = (zone: string, now: Date): Slot[] => {
@@ -354,7 +383,7 @@ export interface Writing {
   reader: string;
   initiator?: string;
   instruction?: string;
-  previous?: string;
+  previous?: Proof;
   trigger: AuditActor;
   provenance: string[];
   setup: Setup;
@@ -460,7 +489,15 @@ export const writeDraft = async (env: Env, work: Writing) => {
     question: `${subject}\n${task}`,
     nowMs: Date.now(),
   });
-  const pins = found.map((item) => item.pin);
+  // A redraft can repeat facts from the previous answer. Keep those
+  // pins even if the latest recall ranks other sources higher.
+  const inputs = [
+    ...found.map((item) => item.pin),
+    ...(work.previous?.pins ?? []),
+  ];
+  const pins = [
+    ...new Map(inputs.map((pin) => [JSON.stringify(pin), pin])).values(),
+  ];
   const { availability, offered, actor, stillCovered } = await suggestions(
     env,
     work,
@@ -504,7 +541,7 @@ export const writeDraft = async (env: Env, work: Writing) => {
     },
     data: {
       subject,
-      previous: work.previous,
+      previous: work.previous?.body,
       history: [],
       evidence: evidence.map(({ text, pin }, i) => ({
         index: i + 1,
@@ -536,12 +573,11 @@ export const writeDraft = async (env: Env, work: Writing) => {
     },
   });
   await verify();
-  const sources = previews(evidence, files, output.cited);
-  const { cited, usedSlots, lines, noReplyReason, missing, language } = output;
+  const { cited, usedSlots, noReplyReason, missing, language } = output;
   validateAnswer(
     output,
     truncated,
-    sources.length,
+    evidence.length + files.length,
     offered.length,
     setup.starter
   );
@@ -562,6 +598,14 @@ export const writeDraft = async (env: Env, work: Writing) => {
     setup.starter === "quotes" && noReplyReason === null
       ? quote(output, task, files, conflict)
       : null;
+  // A verified row supports the quote even if the writer omitted its citation.
+  for (const index of pricing?.usedFiles ?? []) {
+    const source = evidence.length + index + 1;
+    if (!cited.includes(source)) {
+      cited.push(source);
+    }
+  }
+  const sources = previews(evidence, files, cited);
   const block = pricing
     ? pricing.block
     : readableSlots(slots, zone)
@@ -577,7 +621,6 @@ export const writeDraft = async (env: Env, work: Writing) => {
     unmatched: pricing?.unmatched ?? [],
     body,
     cited,
-    lines,
     noReplyReason,
     missing,
     pins,

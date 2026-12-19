@@ -1,6 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { teammateInputs } from "@grasp-os/shared/teammates";
+import { teammateErrors, teammateInputs } from "@grasp-os/shared/teammates";
 import type {
   Input,
   Key,
@@ -348,9 +348,17 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
         item.draftId,
       ]);
       const results = await Promise.all(
-        items.map(
-          async (item) => await this.#desk(item).request(by.userId, item)
-        )
+        items.map(async (item) => {
+          try {
+            return await this.#desk(item).request(by.userId, item);
+          } catch (error) {
+            // Contact erasure hides the receipt before the Home index drains.
+            if (teammateErrors.codeOf(error) === "teammate.not_found") {
+              return null;
+            }
+            throw error;
+          }
+        })
       );
       await rightsOf(this.#env, by.userId);
       return { items: results.filter((item) => item !== null), next };

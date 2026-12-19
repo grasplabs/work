@@ -111,7 +111,7 @@ export const spendMonth = (
 export interface SpendKeys {
   personId: string | null;
   triggerType: string;
-  /** The agent that asked; null when no agent did. */
+  /** The agent or teammate that asked, identified by trigger type. */
   agentId: string | null;
   workflowAppId: string | null;
   workflowId: string | null;

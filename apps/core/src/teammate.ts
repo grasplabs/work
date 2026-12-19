@@ -23,6 +23,7 @@ import migrations from "./db/teammate/migrations/migrations.js";
 import { CoreObject } from "./durable-objects.ts";
 import { ObjectOutbox } from "./object-outbox.ts";
 import {
+  checkAddresses,
   changeProfile,
   eligible,
   digest,
@@ -356,6 +357,7 @@ export class Teammate extends CoreObject {
         return refuse("excluded");
       }
       const db = drizzle(this.env.DB);
+      await checkAddresses(this.env, teammateId, edges);
       const guard = permitted(teammateId, edges);
       const [first, ...rest] = touch(this.env, teammateId, edges, guard);
       if (!first) {
@@ -461,6 +463,7 @@ export class Teammate extends CoreObject {
         draft.attempt === null ||
         current.attempt !== draft.attempt ||
         current.epoch !== draft.epoch ||
+        current.revision !== draft.revision ||
         (current.lease_until ?? 0) <= Date.now() ||
         this.#book().version !== book.version
       ) {
@@ -489,7 +492,12 @@ export class Teammate extends CoreObject {
         reader,
         initiator,
         instruction,
-        previous: previous?.body ?? undefined,
+        previous:
+          previous?.body !== undefined &&
+          previous.body !== null &&
+          draft.proof !== null
+            ? stored<Proof>(draft.proof, "object")
+            : undefined,
         trigger,
         provenance: [row.id, id],
         setup: {
@@ -756,7 +764,7 @@ export class Teammate extends CoreObject {
         const now = Date.now();
         this.ctx.storage.transactionSync(() => {
           this.#sql.exec(
-            "update drafts set body=null,proof=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
+            "update drafts set body=null,proof=null,state=case when state='writing' then 'review' else state end,attempt=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
             this.#version(),
             now,
             now,
@@ -970,7 +978,7 @@ export class Teammate extends CoreObject {
     });
     await this.#project(key.draftId);
     const card = await this.draft(by.userId, key);
-    if (redraft) {
+    if (redraft && card.state === "writing") {
       this.ctx.waitUntil(
         this.#write(row, key.draftId, by.userId, key.instruction, previous)
       );
@@ -1284,6 +1292,15 @@ export class Teammate extends CoreObject {
             "update teammates set erasure_floor=max(erasure_floor,?) where id=?"
           )
           .bind(floor, id),
+        ...(person
+          ? [
+              db
+                .prepare(
+                  "update teammate_drafts set requester_key=null where teammate_id=? and requester_key=?"
+                )
+                .bind(id, await digest(this.env, ["requests", lookup])),
+            ]
+          : []),
         db
           .prepare(
             "delete from teammate_drafts where teammate_id=? and sync_version<=? and draft_id in (select value from json_each(?))"

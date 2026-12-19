@@ -5311,8 +5311,8 @@ export const modelUsage = sqliteTable(
     /** What asked: its trigger's type (`person`, `agent`, `workflow`, `system`). */
     triggerType: text("trigger_type").notNull(),
     /**
-     * The agent that asked, when an agent did: what each of the company's
-     * agents used is counted by it. Null for every other trigger, and for
+     * The agent or teammate that asked, distinguished by trigger type.
+     * Null for every other trigger, and for
      * rows written before agents were told apart, which were all the
      * organization's one agent's.
      */
