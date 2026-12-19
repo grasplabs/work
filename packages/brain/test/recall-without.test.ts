@@ -1,7 +1,7 @@
 import type { RecallRequest } from "@grasp-os/brain/contract";
 import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { findingsWithout, packAcross } from "../src/across.ts";
 import {
@@ -205,8 +205,13 @@ describe("recall without what the host withholds", () => {
       checked,
     };
     const before = await store().recall(request);
-    // One more, longer: the first past the cap.
-    await add("drawing:past", "tickets of the zendesk ".padEnd(700, "x"));
+    // One older version ranks just past the cap, even with shorter text.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(0) });
+    try {
+      await add("drawing:past", "tickets of the zendesk");
+    } finally {
+      vi.useRealTimers();
+    }
     const standing = await packedWith(request);
     expect({
       before: before.notFound,

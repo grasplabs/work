@@ -422,9 +422,10 @@ export const indexWords = (
   sql: SqlStorage,
   row: number,
   text: string,
-  memo: WordMemo
+  memo: WordMemo,
+  context = ""
 ): void => {
-  const { words, stems } = indexedOf(text, memo);
+  const { words, stems } = indexedOf(context + text, memo);
   sql.exec("INSERT INTO chunk_words (rowid, text) VALUES (?, ?)", row, words);
   sql.exec("INSERT INTO chunk_stems (rowid, stems) VALUES (?, ?)", row, stems);
   indexDays(sql, row, text);
@@ -571,18 +572,18 @@ export const reindexWords = (
   }
   if (cursor >= 0) {
     const batch = sql
-      .exec<{ row: number; text: string }>(
-        "SELECT row, text FROM chunks WHERE row > ? ORDER BY row LIMIT ?",
+      .exec<{ row: number; text: string; context: string }>(
+        "SELECT row, text, context FROM chunks WHERE row > ? ORDER BY row LIMIT ?",
         cursor,
         limit
       )
       .toArray();
     const memo: WordMemo = new Map();
-    for (const { row, text } of batch) {
+    for (const { row, text, context } of batch) {
       sql.exec("DELETE FROM chunk_words WHERE rowid = ?", row);
       sql.exec("DELETE FROM chunk_stems WHERE rowid = ?", row);
       sql.exec("DELETE FROM chunk_days WHERE chunk = ?", row);
-      indexWords(sql, row, text, memo);
+      indexWords(sql, row, text, memo, context);
     }
     const last = batch.at(-1);
     if (last !== undefined && batch.length === limit) {

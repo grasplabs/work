@@ -31,7 +31,7 @@ import type { Word, WordMemo } from "./words.ts";
 //
 // - Words: the passages the question's telling words find, by how many of
 //   them, of its stop words and of its telling words as written each
-//   holds, then shorter, newer, by source and place; the first
+//   holds, then newer, shorter, by source and place; the first
 //   `recallLimit` of all. Then, when those are fewer, as many of the
 //   passages only its stop words find as are missing: a store asked for
 //   them when its own were fewer, and asked for at least as many as all
@@ -39,7 +39,7 @@ import type { Word, WordMemo } from "./words.ts";
 //   store found.
 // - Exact: for each part, a store gives its first `exactCandidatesMax`
 //   candidates in the statement's order (held as a phrase in the word
-//   index first, then shorter, newer, by source and place), and says when
+//   index first, then newer, shorter, by source and place), and says when
 //   it had more (`capped`). The first `exactCandidatesMax` of all are
 //   among those; a part is capped when a store capped it or all together
 //   give more. Only then is each candidate checked to hold the part as
@@ -77,10 +77,10 @@ export const foundNothing = ({
 /** A passage of the store `store` (its index in `findings`). */
 type Of<T extends FoundPassage> = T & { store: number };
 
-/** After a way's counts: shorter, newer, by source and place, then store. */
+/** After a way's counts: newer, shorter, by source and place, then store. */
 const byPassage = (a: Of<OrderedPassage>, b: Of<OrderedPassage>): number =>
-  a.length - b.length ||
   b.addedAt - a.addedAt ||
+  a.length - b.length ||
   byBytes(a.source, b.source) ||
   a.position - b.position ||
   a.store - b.store;
@@ -100,7 +100,7 @@ const allOf = <T extends FoundPassage>(
 
 /** `passage` as an entry of a way's list (pack.ts), found by `how`. */
 const foundAs = (
-  { row, source, version, position, text, readAt }: FoundPassage,
+  { row, source, version, position, text, addedAt, readAt }: FoundPassage,
   how: FoundBy
 ): Entry => ({
   kind: "passage",
@@ -111,6 +111,7 @@ const foundAs = (
     version,
     position,
     text,
+    addedAt,
     found: how,
     ...(readAt === undefined ? {} : { readAt }),
   },

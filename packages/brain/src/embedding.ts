@@ -166,7 +166,7 @@ interface Passage {
  * model and not passed over by it, first first.
  */
 const lackingSql = `
-SELECT chunks.position AS position, chunks.text AS text, chunks.hash AS hash
+SELECT chunks.position AS position, chunks.context || chunks.text AS text, chunks.hash AS hash
 FROM source_versions
 JOIN current_versions ON current_versions.version_row = source_versions.row
 JOIN chunks ON chunks.version_row = source_versions.row

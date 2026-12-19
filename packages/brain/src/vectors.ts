@@ -743,7 +743,7 @@ interface Closest {
  * at most `limit`: the `rescoreCandidates` nearest by Hamming distance
  * over every such
  * code, block by block, then re-scored by the cosine of their 8-bit
- * codes. Ties go to the older version, then by source and place
+ * codes. Ties go to the newer version, then by source and place
  * (order.ts `byNearness`). Memory stays at one block and the candidates.
  */
 const closestOf = (

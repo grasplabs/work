@@ -3,8 +3,7 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import type { BrainBucket } from "./bucket.ts";
-import { placeChunks } from "./chunk-blocks.ts";
-import { chunksOf } from "./chunks.ts";
+import { prepareChunks, writeChunks } from "./chunk-index.ts";
 import {
   attributeRuleOf,
   changeKeySchema,
@@ -90,8 +89,7 @@ import type { Naming } from "./people.ts";
 import { readerSetKeyOf, readerSetOf } from "./reader-sets.ts";
 import { planOf, restatementOf, valueKeyFor } from "./remember.ts";
 import { memoriesWrittenSinceSql, restoreFailedSql } from "./restoring.ts";
-import { indexMemoryWords, indexWords } from "./words.ts";
-import type { WordMemo } from "./words.ts";
+import { indexMemoryWords } from "./words.ts";
 import { WorkError, defineWork, enqueueWork } from "./work.ts";
 import type { WorkContext } from "./work.ts";
 
@@ -556,12 +554,7 @@ const restoreVersion = async (
   }
   const body = encoder.encode(line.text);
   const hash = await hashOf(body);
-  const chunks = await Promise.all(
-    (line.indexed ? chunksOf(line.text) : []).map(async (text) => ({
-      text,
-      hash: await hashOf(encoder.encode(text)),
-    }))
-  );
+  const chunks = line.indexed ? await prepareChunks(line.text) : [];
   if (isInDoubt(db, hash)) {
     throw new WorkError("failed");
   }
@@ -597,23 +590,7 @@ const restoreVersion = async (
         line.addedAt
       )
       .one();
-    const memo: WordMemo = new Map();
-    // In its set of readers' own block, as an add places them.
-    const first = placeChunks(sql, readerSet, chunks.length);
-    for (const [position, chunk] of chunks.entries()) {
-      const written = sql
-        .exec<{ row: number }>(
-          `INSERT INTO chunks (row, version_row, position, text, hash)
-          VALUES (?, ?, ?, ?, ?) RETURNING row`,
-          first + position,
-          row,
-          position,
-          chunk.text,
-          chunk.hash
-        )
-        .one();
-      indexWords(sql, written.row, chunk.text, memo);
-    }
+    writeChunks(sql, row, readerSet, chunks);
     for (const change of line.changes) {
       sql.exec(
         `INSERT OR IGNORE INTO source_changes (source, change, version_row, read_at)
