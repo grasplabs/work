@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { indexDays } from "./dates.ts";
 import DutchStemmer from "./snowball/dutch-stemmer.js";
 import EnglishStemmer from "./snowball/english-stemmer.js";
@@ -486,18 +488,47 @@ export const indexMemoryWords = (
   sql.exec("INSERT INTO memory_stems (rowid, stems) VALUES (?, ?)", row, stems);
 };
 
+const skillTerms = z.array(z.string());
+
+/** Both a new card and a word rebuild use the same stored metadata. */
+export const indexSkillWords = (sql: SqlStorage, row: number): void => {
+  const card = sql
+    .exec<{
+      title: string;
+      summary: string;
+      triggers: string;
+      tags: string;
+      tools: string;
+    }>(
+      "SELECT title, summary, triggers, tags, tools FROM skill_cards WHERE version_row = ?",
+      row
+    )
+    .one();
+  const fields = [card.triggers, card.tags, card.tools].flatMap((field) =>
+    skillTerms.parse(JSON.parse(field))
+  );
+  const { words, stems } = indexedOf(
+    [card.title, card.summary, ...fields].join(" ")
+  );
+  sql.exec(
+    "INSERT INTO skill_words (rowid, terms) VALUES (?, ?)",
+    row,
+    `${words} ${stems}`
+  );
+};
+
 /**
  * Marks the store's word indexes as built by the current rules when it
- * holds no chunks and no memories: nothing to rebuild. Run as the store
+ * holds no chunks, memories or skill cards: nothing to rebuild. Run as the store
  * starts: a new store's migrations leave its rules number 0 (migration
  * 0006), and an empty store has nothing to rebuild after a change of
  * `wordsVersion` either.
  */
 export const markWordsCurrentIfEmpty = (sql: SqlStorage): void => {
   sql.exec(
-    `UPDATE word_index SET version = ?1, target = ?1, cursor = 0, memory_cursor = 0
+    `UPDATE word_index SET version = ?1, target = ?1, cursor = 0, memory_cursor = 0, skill_cursor = 0
     WHERE id = 1 AND version <> ?1 AND NOT EXISTS (SELECT 1 FROM chunks)
-      AND NOT EXISTS (SELECT 1 FROM memories)`,
+      AND NOT EXISTS (SELECT 1 FROM memories) AND NOT EXISTS (SELECT 1 FROM skill_cards)`,
     wordsVersion
   );
 };
@@ -536,7 +567,7 @@ const reindexMemories = (
  * transaction, so a stop at any point leaves each chunk's rows whole, by
  * the old rules or the new, and the next batch starts after the last one
  * written. Past the last chunk, the memories' word indexes the same way
- * (`memory_words`, `memory_stems`), then the store is marked current.
+ * (`memory_words`, `memory_stems`), then the skill cards, before marking the store current.
  * Answers whether more are left.
  *
  * Recall goes on meanwhile: a chunk not yet rebuilt answers by the rules
@@ -559,8 +590,9 @@ export const reindexWords = (
       target: number;
       cursor: number;
       memory_cursor: number;
+      skill_cursor: number;
     }>(
-      "SELECT version, target, cursor, memory_cursor FROM word_index WHERE id = 1"
+      "SELECT version, target, cursor, memory_cursor, skill_cursor FROM word_index WHERE id = 1"
     )
     .one();
   if (state.version === wordsVersion) {
@@ -598,24 +630,45 @@ export const reindexWords = (
     const last = batch.at(-1);
     if (last !== undefined && batch.length === limit) {
       sql.exec(
-        "UPDATE word_index SET target = ?, cursor = ?, memory_cursor = 0 WHERE id = 1",
+        "UPDATE word_index SET target = ?, cursor = ?, memory_cursor = 0, skill_cursor = 0 WHERE id = 1",
         wordsVersion,
         last.row
       );
       return true;
     }
   }
-  const reached = reindexMemories(sql, memoryCursor, limit);
+  const reached =
+    memoryCursor < 0 ? null : reindexMemories(sql, memoryCursor, limit);
   if (reached !== null) {
     sql.exec(
-      "UPDATE word_index SET target = ?, cursor = -1, memory_cursor = ? WHERE id = 1",
+      "UPDATE word_index SET target = ?, cursor = -1, memory_cursor = ?, skill_cursor = 0 WHERE id = 1",
       wordsVersion,
       reached
     );
     return true;
   }
+  const cards = sql
+    .exec<{ version_row: number }>(
+      "SELECT version_row FROM skill_cards WHERE title IS NOT NULL AND version_row > ? ORDER BY version_row LIMIT ?",
+      again ? state.skill_cursor : 0,
+      limit
+    )
+    .toArray();
+  for (const { version_row: row } of cards) {
+    sql.exec("DELETE FROM skill_words WHERE rowid = ?", row);
+    indexSkillWords(sql, row);
+  }
+  const last = cards.at(-1);
+  if (last && cards.length === limit) {
+    sql.exec(
+      "UPDATE word_index SET target = ?, cursor = -1, memory_cursor = -1, skill_cursor = ? WHERE id = 1",
+      wordsVersion,
+      last.version_row
+    );
+    return true;
+  }
   sql.exec(
-    `UPDATE word_index SET version = ?1, target = ?1, cursor = 0, memory_cursor = 0
+    `UPDATE word_index SET version = ?1, target = ?1, cursor = 0, memory_cursor = 0, skill_cursor = 0
     WHERE id = 1`,
     wordsVersion
   );
@@ -640,7 +693,7 @@ export const wordsRebuilding = (sql: SqlStorage): boolean =>
  */
 export const startWordsRebuild = (sql: SqlStorage): boolean => {
   const started = sql.exec(
-    "UPDATE word_index SET version = 0, target = 0, cursor = 0, memory_cursor = 0 WHERE id = 1 AND version = ?",
+    "UPDATE word_index SET version = 0, target = 0, cursor = 0, memory_cursor = 0, skill_cursor = 0 WHERE id = 1 AND version = ?",
     wordsVersion
   );
   started.toArray();

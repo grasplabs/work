@@ -888,12 +888,12 @@ const currentOf = (
 const unavailableSource = new Error("The source is no longer readable");
 
 const withheldOf = async (
-  { owner, withheldSources }: WorkContext,
+  { withheldSources }: WorkContext,
   sources: string[]
 ): Promise<Set<string>> =>
-  owner === undefined || withheldSources === undefined
+  withheldSources === undefined
     ? new Set()
-    : await withheldSources(owner, sources, "retry");
+    : await withheldSources(sources, "retry");
 
 /** Recheck the whole read after the bucket wait and again at handoff.
  * A lost member invalidates that read. Its neighbours can still read alone. */

@@ -2313,7 +2313,8 @@ describe("a person's Home brief", slow, () => {
       triage: asked().length,
     }).toStrictEqual({ pages: 48, versions: 98, triage: 2 });
     expect({ brain: brain.length, connect: connect.length }).toStrictEqual({
-      brain: 150,
+      // 48 listAbout + 98 readVersion + 2 listSkillCards (shared and personal).
+      brain: 148,
       connect: 7,
     });
 

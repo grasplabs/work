@@ -163,6 +163,7 @@ import { inList } from "../db/d1.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { migrateOnWake } from "../db/migrate.ts";
 import migrations from "../db/onboarding/migrations/migrations.js";
+import type { Verification } from "../db/onboarding/schema.ts";
 import {
   approvals,
   askedAbout,
@@ -1064,6 +1065,13 @@ interface WorkToDraw {
   after: number;
   tries: number;
 }
+
+// Bulk reads of drawings never need every team's cached verdicts.
+const drawingColumns = {
+  work: drawnWorks.work,
+  drawn: drawnWorks.drawn,
+  agreed: drawnWorks.agreed,
+};
 
 const agreedSchema = byIdSchema(z.string());
 
@@ -2245,6 +2253,7 @@ export class Onboarding extends CoreObject {
     // A piece of work goes with its team, and who is asked about it goes
     // with them, or when they move to another team.
     const teamOf = new Map(roster.people.map(({ id, team }) => [id, team]));
+    this.#pruneVerifications(before, roster, teamOf);
     const teamIds = new Set(roster.teams.map(({ id }) => id));
     const workTeam = new Map(
       this.#db
@@ -2294,6 +2303,69 @@ export class Onboarding extends CoreObject {
     // transaction commits (`#recountStanding`).
     this.#recountStanding("all");
     return { removed: gone.length, erased, forgetting };
+  }
+
+  /** A move or change of role can take evidence out without deleting the drawing. */
+  #pruneVerifications(
+    before: Roster | null,
+    roster: Roster,
+    teamOf: ReadonlyMap<string, string>
+  ): void {
+    if (before === null) {
+      return;
+    }
+    const now = new Map(roster.teams.map((team) => [team.id, team]));
+    const changed = new Set(
+      before.people.flatMap(({ id, team }) =>
+        teamOf.get(id) === team ? [] : [id]
+      )
+    );
+    const teamsChanged = new Set<string>();
+    for (const team of before.teams) {
+      const current = now.get(team.id);
+      if (current === undefined || current.off || current.lead !== team.lead) {
+        teamsChanged.add(team.id);
+      } else {
+        const was = leadsOfTeam(team);
+        const leading = leadsOfTeam(current);
+        for (const person of [...was, ...leading]) {
+          if (was.includes(person) !== leading.includes(person)) {
+            changed.add(person);
+          }
+        }
+      }
+    }
+    if (changed.size === 0 && teamsChanged.size === 0) {
+      return;
+    }
+    this.#db
+      .update(drawnWorks)
+      .set({ verification: null })
+      .where(
+        or(
+          inArray(
+            drawnWorks.work,
+            this.#db
+              .select({ id: works.id })
+              .from(works)
+              .where(inList(works.team, [...teamsChanged]))
+          ),
+          sql`exists (select 1 from json_each(${drawnWorks.agreed}) where ${inList(sql`key`, [...changed])})`
+        )
+      )
+      .run();
+    // A claim batch may include lines from any teller, even when the
+    // checker rejected them. Invalidate the previous team's batch too.
+    for (const { id, team } of before.people) {
+      if (changed.has(id)) {
+        teamsChanged.add(team);
+      }
+    }
+    this.#db
+      .update(brainTeams)
+      .set({ verification: null })
+      .where(inList(brainTeams.team, [...teamsChanged]))
+      .run();
   }
 
   /**
@@ -4673,7 +4745,7 @@ export class Onboarding extends CoreObject {
     );
     const drawings = new Map(
       this.#db
-        .select()
+        .select(drawingColumns)
         .from(drawnWorks)
         .all()
         .map((row) => [row.work, row])
@@ -5000,14 +5072,17 @@ export class Onboarding extends CoreObject {
         return "no_work";
       }
       const [row] = this.#db
-        .select({ agreed: drawnWorks.agreed })
+        .select({
+          agreed: drawnWorks.agreed,
+          verification: drawnWorks.verification,
+        })
         .from(drawnWorks)
         .where(eq(drawnWorks.work, work))
         .all();
       if (row !== undefined) {
         this.#db
           .update(drawnWorks)
-          .set({ agreed: "{}" })
+          .set({ agreed: "{}", verification: null })
           .where(eq(drawnWorks.work, work))
           .run();
       }
@@ -5021,7 +5096,7 @@ export class Onboarding extends CoreObject {
         if (row !== undefined) {
           this.#db
             .update(drawnWorks)
-            .set({ agreed: row.agreed })
+            .set(row)
             .where(eq(drawnWorks.work, work))
             .run();
         }
@@ -9766,6 +9841,7 @@ export class Onboarding extends CoreObject {
       .onConflictDoUpdate({
         target: drawnWorks.work,
         set: {
+          verification: null,
           // Drawn anew: its counts wait for the next check.
           ...(kept === null
             ? {}
@@ -9880,12 +9956,19 @@ export class Onboarding extends CoreObject {
   }
 
   /** Notes a team given to the brain as it was at `dueAt`: unless something new came since. */
-  #brainSettled(team: string, dueAt: string): void {
-    this.#db
-      .update(brainTeams)
-      .set({ dueAt: null })
-      .where(and(eq(brainTeams.team, team), eq(brainTeams.dueAt, dueAt)))
-      .run();
+  #brainSettled(
+    team: string,
+    dueAt: string,
+    verification: Verification | null = null
+  ): boolean {
+    return (
+      this.#db
+        .update(brainTeams)
+        .set({ dueAt: null, verification })
+        .where(and(eq(brainTeams.team, team), eq(brainTeams.dueAt, dueAt)))
+        .returning({ team: brainTeams.team })
+        .all().length > 0
+    );
   }
 
   /** The teams waiting to be given to the brain, the longest first, with when each may be and how often it failed. */
@@ -10023,8 +10106,12 @@ export class Onboarding extends CoreObject {
   #stillTell(teamId: string, told: readonly string[]): boolean {
     const roster = this.#roster();
     const team = roster?.teams.find(({ id }) => id === teamId);
-    if (team === undefined) {
-      return told.length === 0;
+    if (
+      team === undefined ||
+      team.off ||
+      this.#unconfirmed().teams.has(teamId)
+    ) {
+      return false;
     }
     const toldHere = this.#toldHere(roster);
     const leading = leadsOfTeam(team);
@@ -10117,7 +10204,32 @@ export class Onboarding extends CoreObject {
     const checks = checksFor(this.env, (took) => {
       this.meter(took, at);
     });
-    const claims = await teamClaims(intake, checks);
+    const [previous] = this.#db
+      .select({ verification: brainTeams.verification })
+      .from(brainTeams)
+      .where(eq(brainTeams.team, teamId))
+      .all();
+    const cached = new Map(
+      this.#db
+        .select({
+          work: drawnWorks.work,
+          verification: drawnWorks.verification,
+        })
+        .from(drawnWorks)
+        .where(
+          inList(
+            drawnWorks.work,
+            intake.works.map(({ id }) => id)
+          )
+        )
+        .all()
+        .map(({ work, verification }) => [work, verification])
+    );
+    const { claims, verification } = await teamClaims(
+      intake,
+      checks,
+      previous?.verification ?? null
+    );
     // Who told each part of each drawing, checked, never the drawing
     // model's word (drawing-support.ts).
     const clean = withoutNames(intake.names);
@@ -10131,9 +10243,28 @@ export class Onboarding extends CoreObject {
       ])
     );
     const supports = new Map<string, Support>();
+    const updates: {
+      work: TeamIntake["works"][number];
+      support: Support;
+      verification: Verification | null;
+    }[] = [];
     for (const work of intake.works) {
       // oxlint-disable-next-line no-await-in-loop -- one drawing at a time
-      supports.set(work.id, await checkedSupport(checks, work, factsOf, clean));
+      const checked = await checkedSupport(
+        checks,
+        work,
+        factsOf,
+        clean,
+        cached.get(work.id) ?? null
+      );
+      supports.set(work.id, checked.support);
+      // A hit already has counts and verdicts committed together.
+      if (
+        checked.verification === null ||
+        checked.verification !== cached.get(work.id)
+      ) {
+        updates.push({ work, ...checked });
+      }
     }
     const {
       claims: made,
@@ -10330,24 +10461,32 @@ export class Onboarding extends CoreObject {
             people: restingOn(drawing.record),
           }))
         );
+        const settled = this.#brainSettled(teamId, dueAt, verification);
         // Each drawing's own counts as checked, never as drawn: what an
         // opportunity is sized by (`ownCountsOfWorkflows`), while that
         // drawing stands.
-        for (const work of intake.works) {
-          const support = supports.get(work.id);
+        for (const update of updates) {
+          const { work, support } = update;
           this.#db
             .update(drawnWorks)
             .set({
-              counts:
-                support === undefined
-                  ? null
-                  : JSON.stringify(
-                      checkedOwnCounts(work.drawn, support.numbers)
-                    ),
+              // An approval during this check made the team due again.
+              // Never restore a difference's invalidated verdict over it.
+              verification:
+                settled || work.drawn.differs === null
+                  ? update.verification
+                  : null,
+              counts: JSON.stringify(
+                checkedOwnCounts(work.drawn, support.numbers)
+              ),
             })
             .where(
               and(
                 eq(drawnWorks.work, work.id),
+                eq(
+                  drawnWorks.agreed,
+                  JSON.stringify(Object.fromEntries(work.agreed))
+                ),
                 sql`json_extract(${drawnWorks.drawn}, '$.at') = ${work.drawn.at}`
               )
             )
@@ -10356,7 +10495,6 @@ export class Onboarding extends CoreObject {
         // What it noted no longer stands for its team, or what no longer
         // is the team's, is out of use before this commits.
         this.#recountStanding([teamId]);
-        this.#brainSettled(teamId, dueAt);
         return { given: true, fell: stale.length > 0 };
       })
     );
@@ -13434,6 +13572,39 @@ export class Onboarding extends CoreObject {
   }
 
   /**
+   * A new approval can leave the synthesized claims and their citations
+   * unchanged. Check them and both sides of any standing difference again
+   * on the next intake. Keep the review itself until that intake commits.
+   * Other drawings depend only on their own evidence.
+   */
+  #invalidateTeamChecks(person: string): void {
+    // The interview knows its original team even after a move or removal.
+    const team = this.#db
+      .select({ team: interviewStates.toldIn })
+      .from(interviewStates)
+      .where(eq(interviewStates.person, person));
+    this.#db
+      .update(brainTeams)
+      .set({ verification: null })
+      .where(inArray(brainTeams.team, team))
+      .run();
+    this.#db
+      .update(drawnWorks)
+      .set({ verification: null })
+      .where(
+        inArray(
+          drawnWorks.work,
+          this.#db
+            .select({ work: checkedDifferences.work })
+            .from(checkedDifferences)
+            .innerJoin(works, eq(works.id, checkedDifferences.work))
+            .where(inArray(works.team, team))
+        )
+      )
+      .run();
+  }
+
+  /**
    * What follows what counts of someone's interview changing, in the
    * transaction it changed in. Something they had approved that stopped
    * counting (`lost`) makes every record the brain has resting on them
@@ -13451,6 +13622,7 @@ export class Onboarding extends CoreObject {
     now: string
   ): void {
     this.#forgetReview(person.id);
+    this.#invalidateTeamChecks(person.id);
     if (lost) {
       // Every drawing it was in goes, whatever still counts: one drawn
       // from what no longer does never comes back, even when drawing it
@@ -13549,6 +13721,7 @@ export class Onboarding extends CoreObject {
     this.#forgetDeck();
     const forgetting = this.#queueSpokenOf(person);
     this.#forgetMapOf(person);
+    this.#invalidateTeamChecks(person);
     this.#forgetDrawings(person, at);
     this.#forgetOpinionsOf(person);
     this.#db.delete(interviews).where(eq(interviews.person, person)).run();
@@ -13717,7 +13890,7 @@ export class Onboarding extends CoreObject {
         .map(({ id, team }) => [id, team])
     );
     const lost = new Set<string>();
-    for (const row of this.#db.select().from(drawnWorks).all()) {
+    for (const row of this.#db.select(drawingColumns).from(drawnWorks).all()) {
       const drawn = drawingOf(row.drawn);
       // A drawing that no longer reads as one may still hold them: matched
       // by their id as JSON writes it, which may also take one they aren't

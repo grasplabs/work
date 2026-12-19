@@ -125,7 +125,7 @@ interface Copy {
 }
 
 /** Tables a table of the store makes itself (the word indexes' pages). */
-const madeByAnother = /^(?:sqlite_|(?:chunk|memory)_(?:words|stems)_)/u;
+const madeByAnother = /^(?:sqlite_|(?:chunk|memory|skill)_(?:words|stems)_)/u;
 
 /** A copy of all `store` holds, as a backup taken now. */
 const copyOf = async (store: Store): Promise<Copy> =>
@@ -1681,6 +1681,18 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
   },
   // A recall by meaning naming a model the store's tick never embedded
   // for: the host's model changed, and nothing else would tell it.
+  selectSkillCards: async (who) => {
+    const { reader, question, meaning } = byMeaningOf(splitModel, who);
+    await own(who).selectSkillCards({
+      held: [],
+      overrides: [],
+      shipped: [],
+      reader,
+      task: question,
+      meaning,
+      prefixes: ["skill:person:"],
+    });
+  },
   find: async (who) => {
     await own(who).find(byMeaningOf(splitModel, who));
   },
@@ -1741,6 +1753,7 @@ const leavingNone = [
   "handOver",
   "keyState",
   "listContested",
+  "listSkillCards",
   "listSources",
   // Read alone, as listSources (listing.ts).
   "listAbout",

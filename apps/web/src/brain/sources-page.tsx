@@ -264,6 +264,7 @@ const producerKind: Record<BrainSourceProducer, SourceKind> = {
   opinion: "person",
   kickoff: "meeting",
   roster: "table",
+  record: "record",
   connected: "record",
   sync: "record",
 };
@@ -367,6 +368,10 @@ const useProducerLabel = () => {
       }),
       kickoff: t({
         message: "The company's vision",
+        context: "a source of the Brain",
+      }),
+      record: t({
+        message: "Organization record",
         context: "a source of the Brain",
       }),
       roster: t({
@@ -1982,6 +1987,7 @@ const originOf: Readonly<Record<BrainSourceProducer, SourceOrigin>> = {
   opinion: "foundation",
   kickoff: "foundation",
   roster: "directory",
+  record: "foundation",
   connected: "document",
   sync: "document",
 };

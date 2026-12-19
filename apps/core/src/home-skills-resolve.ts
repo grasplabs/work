@@ -1,3 +1,4 @@
+import type { HeldCapabilities } from "@grasp-os/brain/skill-needs";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { skillErrors } from "@grasp-os/shared/skills";
 
@@ -5,7 +6,6 @@ import { homeSkillsFor, readHomeSkillFor } from "./brain-skills.ts";
 import type { HeldNow, HomeSkillCard } from "./brain-skills.ts";
 import { homeSuitePlanOf } from "./home-skills.ts";
 import type { HomeSkill, HomeSkills } from "./home-skills.ts";
-import type { HeldCapabilities } from "./skill-needs.ts";
 
 /** `held`, asked once at most however often it is called. */
 const once = (held: HeldNow): HeldNow => {

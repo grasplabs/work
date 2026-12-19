@@ -423,7 +423,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // `erasePerson`).
   "core.brain_own_stores": { erased: "brain_sources" },
   "core.brain_records": {
-    company: "agreed facts naming roles; a gap's answer names who gave it",
+    company:
+      "agreed facts and their shared source keys, independent of who added them; a gap's answer names who gave it",
   },
   "core.run_mail_stamp_claims": { company: "mail a run sent (D3), hashed" },
   "core.workflow_run_file_chunks": { company: "files of runs (D3)" },
@@ -608,7 +609,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.audit_outbox": {
     kept: "audit events on their way to the log (D2)",
   },
-  "onboarding.brain_teams": noPerson,
+  // #invalidateTeamChecks clears the team's claim digest and #forgetDrawings
+  // deletes the drawings with their own verification digests.
+  "onboarding.brain_teams": { erased: "interview" },
+  "onboarding.drawn_works": { erased: "interview" },
   "onboarding.brain_claims": {
     company: "how a team works, as its people shared it, names out",
   },
@@ -621,7 +625,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "onboarding.checked_differences": {
     company: "a team's difference as its people told each way, names out",
   },
-  "onboarding.drawn_works": noPerson,
   "onboarding.forget_lines": noPerson,
   "onboarding.onboarding": noPerson,
   "onboarding.settled_works": noPerson,
@@ -820,8 +823,12 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "brainStore.proposal_sources": {
     none: "the sources a person's skill proposals name (skill-proposals.ts): only in their own store, erased whole; the shared store holds none",
   },
+  "brainStore.skill_cards": {
+    company:
+      "shared skill metadata follows the current source, personal cards are erased with their store",
+  },
   "brainStore.skill_proposals": {
-    none: "drafts of a person's own skills (skill-proposals.ts): only in their own store, erased whole; the shared store holds none",
+    none: "drafts and declines of a person's own skills (skill-proposals.ts): only in their own store, erased whole; the shared store holds none",
   },
   "brainStore.own_entity": {
     none: "a person's own store's entity for its person (own-entity.ts): the shared store holds none, and their own store is erased whole",

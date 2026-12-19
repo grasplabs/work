@@ -27,6 +27,12 @@ import { isKeyPart } from "./chat-source-keys.ts";
 // hand-over still under way for an erased origin is refused rather than
 // landing after.
 
+/** Record ids are chosen by admins. Never cite their words or a row number. */
+export const recordSource = async (id: string): Promise<SourceRef> => ({
+  producer: "record",
+  id: await sha256Hex(id),
+});
+
 /** The source of an upload handed to the Brain: the upload's own id. */
 export const uploadSource = (uploadId: string): SourceRef => ({
   producer: "upload",

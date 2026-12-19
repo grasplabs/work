@@ -15,6 +15,7 @@ import type {
 import { errorName, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
+import { owedRecordErasures } from "../brain-record-access.ts";
 import { withheldRunsOf } from "../brain-run-access.ts";
 import { owedForgetsOf } from "../capture-generations.ts";
 import { connectionOwnersOf } from "../connection-owners.ts";
@@ -549,12 +550,11 @@ const sourceRefsSchema = z.array(z.union([sourceRefSchema, skillSourceSchema]));
  * `erasedSources`). Never one whose readers only changed, a retired
  * memory, an older version, nor a memory a lost storage lacks: the chat
  * keeps showing those. Skills are checked only in their own store. Other
- * sources and the shared memories are asked of the
- * shared store, whose ledger an erasure from a person's own store closes
- * too, in one call, beside core's record of the captures they forgot
- * whose erasure is still owed; then, in one more, their own store: the
- * sources it didn't call erased (a key under an erased group of theirs: a
- * deleted chat's turns) and the memories of their own. Refused once they are no
+ * sources and shared memories are checked against the shared ledger,
+ * which personal erasures also close. D1 covers forgotten captures and
+ * organizational records while the store still owes their erasure.
+ * Their own store checks their memories and remaining personal sources
+ * (such as turns under a deleted chat's key). Refused once they are no
  * longer a member, as their own store is named for them alone. Throws
  * what a store throws (one restoring an export refuses): the caller then
  * shows none of what it would replace. For the server only, as
@@ -615,6 +615,9 @@ export const erasedForGoodAs = async (
       })
     ),
   ];
+  // Read D1 first. The clock may clear a pending key as soon as the
+  // ledger closes it, so reading the ledger first could miss both.
+  const records = await owedRecordErasures(env, keys);
   const [shared, owed] = await Promise.all([
     erasedIn(
       brain(env),
@@ -625,6 +628,7 @@ export const erasedForGoodAs = async (
   ]);
   const closed = new Set([
     ...shared.sources,
+    ...records,
     ...owed.map((id) => sourceKeyOf({ producer: "capture", id })),
   ]);
   const inOwn = await erasedIn(

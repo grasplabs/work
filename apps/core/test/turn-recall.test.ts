@@ -1161,13 +1161,9 @@ describe("the recall before a chat's question", setUpTime, () => {
     );
 
     expect({
-      // Every turn checks the skills it offers and reads any missing
-      // cards, recall or none. Nothing else of the Brain or embedder.
+      // Every turn reads instruction files and checks the skill cards it offers.
       calls: calls.filter(
-        (method) =>
-          method !== "listSources" &&
-          method !== "currentVersionRefs" &&
-          method !== "readCurrent"
+        (method) => method !== "listSkillCards" && method !== "readCurrent"
       ),
       analyses: chat.provider.analyses.length - before.analyses,
       // The first question's recall alone, in every later request.
@@ -2936,6 +2932,34 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     const answer = JSON.stringify(chat.provider.requests.at(-1)?.body);
     expect(answer).toContain(customer);
     expect(answer).not.toContain(team);
+  });
+
+  it("answers searchBrain with an agreed organization fact and its document title", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const question = word();
+    const sourceId = unique();
+    const title = "Dispatch handbook";
+    const text = `Send ${question} by courier.`;
+    await admin.api.brain.addRecords([
+      {
+        type: "source",
+        kind: "document",
+        id: sourceId,
+        title,
+        date: "2026-10-12",
+      },
+      { type: "statement", kind: "rule", id: unique(), sourceId, text },
+    ]);
+    const chat = await recallingChat(
+      toolStep("searchBrain", { question }),
+      says("Found it.")
+    );
+    await chat.ask("Look up the procedure.");
+    expect(JSON.stringify(chat.provider.requests[0]?.body)).not.toContain(text);
+    const answer = JSON.stringify(chat.provider.requests.at(-1)?.body);
+    expect(answer).toContain(title);
+    expect(answer).toContain(text);
+    expect(answer).toContain("record:");
   });
 
   it("leaves incidental team memories for explicit search while keeping company and personal answers", async () => {

@@ -1,4 +1,16 @@
-import { selectSkills } from "@grasp-os/brain/skills";
+import {
+  heldNothing,
+  homeSkillMetaOf,
+  meets,
+  needsAnything,
+  skillNeedsOf,
+  skillProviderSchema,
+} from "@grasp-os/brain/skill-needs";
+import type {
+  HeldCapabilities,
+  HomeSkillMeta,
+} from "@grasp-os/brain/skill-needs";
+import { bestSkills } from "@grasp-os/brain/skills";
 import { brainCatalog } from "@grasp-os/runtime/brain";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -30,15 +42,6 @@ import type {
 } from "./brain.ts";
 import { shippedSkills } from "./shipped-skills.ts";
 import type { ShippedSkill } from "./shipped-skills.ts";
-import {
-  heldNothing,
-  homeSkillMetaOf,
-  meets,
-  needsAnything,
-  skillNeedsOf,
-  skillProviderSchema,
-} from "./skill-needs.ts";
-import type { HeldCapabilities, HomeSkillMeta } from "./skill-needs.ts";
 
 export type {
   SkillAt,
@@ -198,9 +201,9 @@ export const skillsReachOf = (
 };
 
 /**
- * What the caller holds now, asked only when a skill it might be given
- * declares a need (skill-needs.ts): a failure is the caller's to take as
- * holding nothing.
+ * What the caller holds now. Selection passes it into the store to filter
+ * before ranking. A listing or pinned read asks only when a skill declares
+ * a need. A failure is the caller's to take as holding nothing.
  */
 export type HeldNow = () => Promise<HeldCapabilities>;
 
@@ -418,7 +421,7 @@ export const homeSkillsFor = async (
 /**
  * The skills of `skillsFor` that apply to `input.task`, best first, a few
  * at most, each at its current version: keep it for the task, and read
- * that version. None when no skill shares a telling word with the task.
+ * that version. Words, meaning and explicit tool names all count.
  * Refused with `skills.invalid` for input that isn't a task.
  */
 export const selectSkillsFor = async (
@@ -433,7 +436,13 @@ export const selectSkillsFor = async (
     brainCatalog["skills.select"].input,
     input
   );
-  return selectSkills(task, await skillsFor(env, by, reach, held));
+  const usable = await listSkillsAs(env, personOf(by), shippedNames, {
+    reach,
+    search: { task, held },
+  });
+  return bestSkills(
+    usable.map((card) => ({ card, score: card.score ?? 0 }))
+  ).map(cardOf);
 };
 
 const versionSchema = z.int().positive();

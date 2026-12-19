@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { homeSkillMetaOf, skillNeedsOf } from "@grasp-os/brain/skill-needs";
 import { skillCardOf } from "@grasp-os/brain/skills";
 import { instructionsMaxLength } from "@grasp-os/shared/instruction-files";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
@@ -19,7 +20,6 @@ import {
   runBoundedSpokeReads,
 } from "../src/home-skills.ts";
 import type { HomeSkill } from "../src/home-skills.ts";
-import { homeSkillMetaOf, skillNeedsOf } from "../src/skill-needs.ts";
 
 // Home's skills from their threat model: a skill past what the Brain
 // takes, or whose frontmatter doesn't read, never installs; material in

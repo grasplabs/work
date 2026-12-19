@@ -1,13 +1,21 @@
 import type { Workspace } from "@grasp-os/shared/brain";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { mockIdp } from "./idp.ts";
-import { answering, eachAloneInTheStore } from "./interview-link.ts";
+import {
+  accountOf,
+  answering,
+  eachAloneInTheStore,
+  interviewOf,
+} from "./interview-link.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import {
   agree,
+  backingAsked,
+  openLink,
   fact,
   fiveToldReply,
   intake,
@@ -133,6 +141,136 @@ describe("what a drawing gives the brain", { timeout: 120_000 }, () => {
   // The test draws and gives the brain each team itself, with a model
   // faked: the store's own alarm would try first, and take its replies.
   eachAloneInTheStore();
+
+  it.each([
+    "moves a teller",
+    "changes the lead",
+    "promotes a teller to co-lead",
+    "switches the team off",
+  ])("clears both verifications as the roster save %s", async (change) => {
+    const ids = await givenWith(ticketsReply);
+    const store = onboardingStore(env);
+    const { roster } = await store.view();
+    const ops = roster?.teams.find(({ id }) => id === ids.team);
+    const max = roster?.people.find(({ id }) => id === ids.max);
+    if (roster === null || ops === undefined || max === undefined) {
+      throw new Error("Expected Max on the Ops roster.");
+    }
+    const verifications = async () =>
+      await runInDurableObject(store, (_instance, state) =>
+        state.storage.sql
+          .exec<{ drawing: number; claims: number }>(
+            `SELECT drawn_works.verification IS NOT NULL AS drawing,
+                    brain_teams.verification IS NOT NULL AS claims
+             FROM works JOIN drawn_works ON drawn_works.work = works.id
+             JOIN brain_teams ON brain_teams.team = works.team
+             WHERE works.team = ? AND works.name = 'handling new tickets'`,
+            ids.team
+          )
+          .one()
+      );
+    await expect(verifications()).resolves.toStrictEqual({
+      drawing: 1,
+      claims: 1,
+    });
+    if (change === "moves a teller") {
+      max.team = `${ids.team}-billing`;
+      roster.teams.push({
+        id: max.team,
+        name: "Billing",
+        lead: null,
+        does: "",
+        off: false,
+      });
+    } else if (change === "changes the lead") {
+      ops.lead = ids.max;
+    } else if (change === "promotes a teller to co-lead") {
+      ops.coLeads = [ids.max];
+    } else {
+      ops.off = true;
+    }
+    await store.saveRoster(roster, { type: "system" });
+    await expect(verifications()).resolves.toStrictEqual({
+      drawing: 0,
+      claims: 0,
+    });
+  });
+
+  it("checks only the drawing whose tellers changed, even when its words stay the same", async () => {
+    const ids = await sevenTeam();
+    await mapped(ids, {
+      map: drawingReply({
+        does: "Answers customers' questions",
+        works: [
+          mappedWork("handling tickets", "tickets", [ids.max, ids.mo]),
+          mappedWork("paying refunds", "refunds", [ids.mia]),
+        ],
+      }),
+    });
+    const store = onboardingStore(env);
+    const draw = async () => {
+      await answering(
+        [
+          drawingReply({
+            steps: [
+              { text: "Check the request.", by: [ids.max, ids.mo, ids.mia] },
+            ],
+          }),
+        ],
+        async () => await store.drawNext()
+      );
+    };
+    const check = async () => {
+      const { gave, requests } = await intake(ids, []);
+      expect(gave).toBe(`brain:${ids.team}`);
+      return {
+        calls: requests.length,
+        works: requests
+          .flatMap((request) => backingAsked(request)?.about ?? [])
+          .toSorted(),
+      };
+    };
+    const cached = async () =>
+      await runInDurableObject(store, (_instance, state) =>
+        state.storage.sql
+          .exec<{ name: string }>(
+            "SELECT name FROM works JOIN drawn_works ON work = id WHERE team = ? AND verification IS NOT NULL ORDER BY name",
+            ids.team
+          )
+          .toArray()
+          .map(({ name }) => name)
+      );
+    await agree(ids.max, [fact("m1", "step", "Checks the ticket.")]);
+    await agree(ids.mia, [fact("i1", "step", "Checks the refund.")]);
+    await draw();
+    await draw();
+    const tickets = "handling tickets (tickets)";
+    const refunds = "paying refunds (refunds)";
+    const first = await check();
+    await agree(ids.mo, [fact("o1", "step", "Checks the ticket.")]);
+    await draw();
+    const added = await check();
+    await agree(ids.max, [fact("m1", "step", "Checks the ticket amount.")], 1);
+    await draw();
+    const edited = await check();
+    await expect(cached()).resolves.toStrictEqual([
+      "handling tickets",
+      "paying refunds",
+    ]);
+    await interviewOf(await openLink(ids.max)).withdraw();
+    await expect(cached()).resolves.toStrictEqual(["paying refunds"]);
+    await draw();
+    const withdrawn = await check();
+    const onlyTickets = { calls: 2, works: [tickets] };
+    expect({ first, added, edited, withdrawn }).toStrictEqual({
+      first: { calls: 4, works: [tickets, refunds] },
+      added: onlyTickets,
+      edited: onlyTickets,
+      withdrawn: onlyTickets,
+    });
+    await store.eraseEntries(await accountOf(await openLink(ids.mia)), null);
+    await expect(cached()).resolves.toStrictEqual(["handling tickets"]);
+  });
 
   it("counts a number only for the work it is about: one a person gave for other work never backs this one", async () => {
     // Each of the six gave numbers, but for the rota, not for tickets.

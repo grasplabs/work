@@ -19,6 +19,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { tagged, taggedShown } from "../../shared/test/tagged-text.ts";
 import type { BrainStore } from "../src/store.ts";
+import { kill } from "./store-copy.ts";
 
 /** A store, as its namespace gives it. */
 type Store = DurableObjectStub<BrainStore>;
@@ -288,6 +289,11 @@ describe("skill proposals", () => {
     const weak = await exampleRun("OK");
     const decline = draftingModel("NO_SKILL");
     await propose(key, [weak], decline.ask);
+    await kill(own());
+    await propose(key, [weak], decline.ask);
+    await propose(key, [await exampleRun("OK")], decline.ask);
+    await propose(key, [await exampleRun("Still unclear")], decline.ask);
+    await propose(key, [weak], decline.ask);
     const { waiting, parkedCount } = await own().workOverview();
     const model = draftingModel();
     await propose(key, [weak, await exampleRun()], model.ask);
@@ -296,7 +302,65 @@ describe("skill proposals", () => {
       waiting,
       parkedCount,
       later: model.asked.length,
-    }).toStrictEqual({ declined: 1, waiting: [], parkedCount: 0, later: 1 });
+    }).toStrictEqual({ declined: 2, waiting: [], parkedCount: 0, later: 1 });
+  });
+
+  it("settles the queue when another attempt records the same decline during the model call", async () => {
+    const key = await keyOf();
+    const run = await exampleRun();
+    const decline = draftingModel("NO_SKILL");
+    await propose(key, [run], decline.ask);
+    // Replay the first verdict at the point where a late attempt finishes.
+    const verdict = await runInDurableObject(own(), (_store, state) =>
+      state.storage.sql
+        .exec<{ key: string; rests_on: string; drafted_at: number }>(
+          "DELETE FROM skill_proposals WHERE state = 'declined' RETURNING key, rests_on, drafted_at"
+        )
+        .one()
+    );
+    await propose(key, [run], async (request) => {
+      await runInDurableObject(own(), (_store, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO skill_proposals (key, state, rests_on, drafted_at) VALUES (?, 'declined', ?, ?)",
+          verdict.key,
+          verdict.rests_on,
+          verdict.drafted_at
+        );
+      });
+      return await decline.ask(request);
+    });
+    const { waiting, parkedCount } = await own().workOverview();
+    expect({
+      attempts: decline.asked.length,
+      waiting,
+      parkedCount,
+    }).toStrictEqual({ attempts: 2, waiting: [], parkedCount: 0 });
+    await own().eraseSource({ source: run, reason: "deleted" });
+    await expect(naming(run)).resolves.toBe(0);
+  });
+
+  it("reconsiders a decline from a previous prompt and forgets the verdict with its run", async () => {
+    const key = await keyOf();
+    const run = await exampleRun();
+    const model = draftingModel("NO_SKILL");
+    await propose(key, [run], model.ask);
+    await runInDurableObject(own(), (_store, state) => {
+      // Restore a verdict whose final key component names the old prompt.
+      const { sql } = state.storage;
+      sql.exec(
+        "UPDATE skill_proposals SET key = substr(key,1,length(key)-64) || 'previous' WHERE state = 'declined'"
+      );
+      sql.exec(
+        "UPDATE proposal_sources SET proposal = substr(proposal,1,length(proposal)-64) || 'previous'"
+      );
+    });
+    await propose(key, [run], model.ask);
+    await propose(key, [run], model.ask);
+    expect(model.asked).toHaveLength(2);
+    await own().eraseSource({ source: run, reason: "deleted" });
+    await expect(naming(run)).resolves.toBe(0);
+    await propose(key, [await exampleRun()], model.ask);
+    expect(model.asked).toHaveLength(3);
   });
 
   it("drafts nothing from a source its person can't read now, and asks no model", async () => {

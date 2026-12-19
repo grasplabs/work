@@ -1,3 +1,4 @@
+import { heldNothing } from "@grasp-os/brain/skill-needs";
 import type {
   BrainCard,
   BrainEntity,
@@ -44,7 +45,6 @@ import type {
 } from "./brain.ts";
 import { permissions } from "./db/core/schema.ts";
 import { authorize } from "./permissions.ts";
-import { heldNothing } from "./skill-needs.ts";
 
 // The Brain's recall for code: an App's action (resource-brain.ts), a
 // workflow's step (workflows/brain-calls.ts) and a chat's code

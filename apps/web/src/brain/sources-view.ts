@@ -26,6 +26,7 @@ const producers: readonly BrainSourceProducer[] = [
   "opinion",
   "kickoff",
   "roster",
+  "record",
   "connected",
   "sync",
 ];

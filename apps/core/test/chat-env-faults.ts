@@ -15,11 +15,11 @@ export type Call = (...args: unknown[]) => Promise<unknown>;
  * answered by `instead`, given the object's own: a fault where the chat
  * meets one of core's objects, as `failingAuditLog` puts one.
  */
-export const answering = (
-  namespace: object,
+export const answering = <T extends object>(
+  namespace: T,
   method: string,
   instead: (own: Call, ...args: unknown[]) => Promise<unknown>
-): object =>
+): T =>
   new Proxy(namespace, {
     get: (target, name): unknown => {
       const value: unknown = Reflect.get(target, name);

@@ -1,8 +1,10 @@
 import type { StatementKind } from "@grasp-os/shared/brain";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { FactTag } from "@grasp-os/shared/interview-turn";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { z } from "zod";
 
+import type { Verification } from "../db/onboarding/schema.ts";
 import { parseModelRef } from "../model-catalog.ts";
 import {
   estimatedTokens,
@@ -324,14 +326,22 @@ const candidatesOf = (
  */
 export interface Checks {
   env: Env;
+  model: () => Promise<string>;
   count: (took: Took) => void;
 }
 
 /** An intake's checks. */
-export const checksFor = (env: Env, count: (took: Took) => void): Checks => ({
-  env,
-  count,
-});
+export const checksFor = (env: Env, count: (took: Took) => void): Checks => {
+  let model: string | undefined;
+  return {
+    env,
+    count,
+    model: async () => {
+      model ??= defaultModelOf(await modelSettings(env));
+      return model;
+    },
+  };
+};
 
 /**
  * A line a check may be shown: its neutral label (`L3`, `F3`), never who
@@ -497,7 +507,11 @@ const ask = async <Output>(
   schema: z.ZodType<Output>
 ): Promise<Output> => {
   const { env, count } = checks;
-  const { output, usage } = await models(env).call({
+  const {
+    output,
+    usage,
+    model: used,
+  } = await models(env).call({
     model,
     purpose: "onboarding.claims",
     trigger: { type: "system" },
@@ -509,7 +523,7 @@ const ask = async <Output>(
   });
   count({
     purpose: "drawing",
-    model,
+    model: used,
     tokensIn: usage.inputTokens,
     tokensCached: usage.cacheRead,
     tokensOut: usage.outputTokens,
@@ -544,7 +558,7 @@ export const backingOf = async (
   if (asked.length === 0) {
     return backing;
   }
-  const model = defaultModelOf(await modelSettings(checks.env));
+  const model = await checks.model();
   const limits = limitsOf(model);
   const dataOf = (run: readonly CheckItem[]) => {
     const shown = new Set(run.flatMap(({ lines: own }) => own));
@@ -642,7 +656,7 @@ export const verdictsOf = async <Entry extends { id: string }>(
   if (items.length === 0) {
     return verdicts;
   }
-  const model = defaultModelOf(await modelSettings(checks.env));
+  const model = await checks.model();
   const limits = limitsOf(model);
   for (const run of runsOf(
     items,
@@ -689,6 +703,82 @@ export const howItRunsOf = async (
     items
   );
 
+// Bump for changes to framing, schemas, splitting or verdict interpretation.
+// The prompt words themselves are part of the digest.
+const verificationVersion = 1;
+
+/**
+ * Cache a whole checker batch: another item in the same prompt can change
+ * the answer. The key includes the ordered, cleaned input and the private
+ * speaker and approval behind each label. Only neutral labels survive.
+ * Current evidence always supplies the people and dates, even on a hit.
+ */
+export const verifySupport = async (
+  checks: Checks,
+  previous: Verification | null,
+  about: string,
+  items: readonly CheckItem[],
+  lines: readonly (CheckLine & { person: string; at: string | undefined })[],
+  drawing?: {
+    among: readonly (readonly string[])[];
+    agreed: ReadonlyMap<string, string>;
+    at: string;
+  }
+) => {
+  if (!items.some((item) => item.lines.length > 0)) {
+    return { backing: new Map<string, string[]>(), verification: null };
+  }
+  const model = await checks.model();
+  const drawn = drawing !== undefined;
+  const digest = await sha256Hex(
+    JSON.stringify([
+      drawn ? drawnBackingSystem : backingSystem,
+      howItRunsSystem,
+      limitsOf(model),
+      about,
+      items,
+      lines,
+      drawn ? [drawing.among, [...drawing.agreed], drawing.at] : null,
+    ])
+  );
+  if (
+    previous?.version === verificationVersion &&
+    previous.model === model &&
+    previous.digest === digest
+  ) {
+    return { backing: new Map(previous.backing), verification: previous };
+  }
+  // The gateway can fall back mid-batch. Never attribute those answers
+  // to the requested model on a later intake.
+  let cacheable = true;
+  const batch = {
+    ...checks,
+    count(took: Took) {
+      cacheable &&= took.model === model;
+      checks.count(took);
+    },
+  };
+  const backing = await backingOf(batch, about, items, lines, drawn);
+  // Numbers have no kind and need only backing. Judge the remaining
+  // backed descriptions on their own words, with no evidence in the call.
+  const judged = items.filter(
+    ({ label, kind }) =>
+      kind !== undefined && (backing.get(label)?.length ?? 0) > 0
+  );
+  const verdicts = await howItRunsOf(batch, judged);
+  for (const { label } of judged) {
+    if (verdicts.get(label) !== true) {
+      backing.delete(label);
+    }
+  }
+  return {
+    backing,
+    verification: cacheable
+      ? { version: verificationVersion, model, digest, backing: [...backing] }
+      : null,
+  };
+};
+
 /** What a team's claims are checked as being of: named to the checker. */
 export const claimsAbout = "the team's claims of how it works";
 
@@ -700,8 +790,9 @@ export const claimsAbout = "the team's claims of how it works";
  */
 const supported = async (
   checks: Checks,
-  claims: readonly Candidate[]
-): Promise<TeamClaim[]> => {
+  claims: readonly Candidate[],
+  previous: Verification | null
+) => {
   const labelled = claims.map((claim, index) => ({
     claim,
     label: `C${index + 1}`,
@@ -709,8 +800,9 @@ const supported = async (
   const factsByLabel = new Map(
     claims.flatMap(({ facts: of }) => of.map((fact) => [fact.label, fact]))
   );
-  const backing = await backingOf(
+  const { backing, verification } = await verifySupport(
     checks,
+    previous,
     claimsAbout,
     labelled.map(({ claim, label }) => ({
       label,
@@ -718,7 +810,7 @@ const supported = async (
       kind: claim.kind,
       lines: claim.facts.map((fact) => fact.label),
     })),
-    [...factsByLabel.values()].map(({ label, text }) => ({ label, text }))
+    [...factsByLabel.values()]
   );
   const backed = labelled.flatMap(({ claim, label }) => {
     const says = (backing.get(label) ?? []).flatMap((each) => {
@@ -728,17 +820,11 @@ const supported = async (
     const people = newestFirst(says).slice(0, checkedEnough);
     // As old as the newest fact checked to say it: one of a person it rests on.
     const at = newestOf(says.map((fact) => fact.at));
-    return people.length === 0 ? [] : [{ claim, label, people, at }];
+    return people.length === 0
+      ? []
+      : [{ kind: claim.kind, text: claim.text, people, at }];
   });
-  const verdicts = await howItRunsOf(
-    checks,
-    backed.map(({ claim, label }) => ({ label, text: claim.text }))
-  );
-  return backed.flatMap(({ claim, label, people, at }) =>
-    verdicts.get(label) === true
-      ? [{ kind: claim.kind, text: claim.text, people, at }]
-      : []
-  );
+  return { claims: backed, verification };
 };
 
 /**
@@ -752,15 +838,20 @@ const supported = async (
  */
 export const teamClaims = async (
   brief: ClaimBrief,
-  checks: Checks
-): Promise<TeamClaim[]> => {
+  checks: Checks,
+  previous: Verification | null
+): Promise<{ claims: TeamClaim[]; verification: Verification | null }> => {
   const { env, count } = checks;
   const facts = labelledOf(brief);
   if (facts.length === 0) {
-    return [];
+    return { claims: [], verification: null };
   }
-  const model = defaultModelOf(await modelSettings(env));
-  const { output, usage } = await models(env).call({
+  const model = await checks.model();
+  const {
+    output,
+    usage,
+    model: used,
+  } = await models(env).call({
     model,
     purpose: "onboarding.claims",
     trigger: { type: "system" },
@@ -772,7 +863,7 @@ export const teamClaims = async (
   });
   count({
     purpose: "drawing",
-    model,
+    model: used,
     tokensIn: usage.inputTokens,
     tokensCached: usage.cacheRead,
     tokensOut: usage.outputTokens,
@@ -783,6 +874,7 @@ export const teamClaims = async (
   // withheld, nothing else.
   return await supported(
     checks,
-    candidatesOf(output, facts, brief.names).slice(0, facts.length)
+    candidatesOf(output, facts, brief.names).slice(0, facts.length),
+    previous
   );
 };

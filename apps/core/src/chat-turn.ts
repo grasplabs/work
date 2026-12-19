@@ -1,3 +1,4 @@
+import { heldNothing } from "@grasp-os/brain/skill-needs";
 import { agentErrors } from "@grasp-os/shared/agent";
 import {
   chatFilesPerQuestionMax,
@@ -37,7 +38,6 @@ import { companyDayZone } from "./company-day.ts";
 import { allInOrder } from "./in-order.ts";
 import { instructionFilesFor } from "./instruction-files.ts";
 import type { InstructionContext } from "./instruction-files.ts";
-import { heldNothing } from "./skill-needs.ts";
 
 // A chat's turn as its own object takes it (chat-session.ts): the question
 // checked, what the model reads besides it, and the record of the turn

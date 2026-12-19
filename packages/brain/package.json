@@ -10,6 +10,7 @@
     "./contract": "./src/contract.ts",
     "./exact": "./src/exact.ts",
     "./schema": "./src/db/schema.ts",
+    "./skill-needs": "./src/skill-needs.ts",
     "./skills": "./src/skills.ts",
     "./store": "./src/store.ts",
     "./words": "./src/words.ts",

@@ -115,6 +115,7 @@ import * as skillShares from "../src/skill-shares.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { appOf as writingAppOf } from "./brain-writing-app.ts";
 import { noProducers } from "./no-producers.ts";
+import { withFixedMeaning } from "./question-embedder.ts";
 import { person as orgMember } from "./sealed-apps.ts";
 import { holding, holdsNothing } from "./stored-skills.ts";
 import { newTeam } from "./teams.ts";
@@ -5857,8 +5858,10 @@ export const skillProbes = {
         )
     ),
   ],
-  // A task of the markers finds what one of their twins does: nothing.
+  // Marker words and their twins would embed differently. Compare the
+  // same semantic query, so only a visible lexical hit can change the order.
   selectSkillsFor: async ({ personId, personal, markers, sharedWord }) => {
+    const paired = await withFixedMeaning(env, sharedWord);
     const select = async (
       name: string,
       task: unknown,
@@ -5869,7 +5872,7 @@ export const skillProbes = {
         name,
         async () =>
           await brainSkills.selectSkillsFor(
-            env,
+            like === undefined ? env : paired,
             readersAgent(personId),
             skillsReach(personal),
             holdsNothing,
@@ -6844,6 +6847,7 @@ export const recallProbes = {
     sharedWord,
     hiddenTeamSkills,
   }) => {
+    const paired = await withFixedMeaning(env, sharedWord);
     const { authority, permissionId } = await appWithBrain(personId);
     await brainSkills.installShippedSkills(env);
     const call = async (
@@ -6858,7 +6862,7 @@ export const recallProbes = {
         name,
         async () =>
           await codeRecall.skillsCallFor(
-            env,
+            like === undefined ? env : paired,
             skillsCallerOf(as, grant),
             operation,
             input
@@ -10992,6 +10996,50 @@ export const storeProbes = {
       });
       return await sources.next();
     }),
+  ],
+  listSkillCards: async ({ reader, personId }) => [
+    await answer(
+      "readable team and company cards",
+      async () =>
+        await store().listSkillCards({
+          reader,
+          prefixes: ["skill:"],
+        })
+    ),
+    await answer(
+      "another person's private cards",
+      async () =>
+        await personalStore(stranger()).listSkillCards({
+          reader: { person: personId, groups: [] },
+          prefixes: ["skill:person:"],
+        })
+    ),
+  ],
+  selectSkillCards: async ({ reader, personId, sharedWord }) => [
+    await answer(
+      "readable team and company cards",
+      async () =>
+        await store().selectSkillCards({
+          reader,
+          prefixes: ["skill:"],
+          task: sharedWord,
+          held: [],
+          overrides: [],
+          shipped: [],
+        })
+    ),
+    await answer(
+      "another person's private cards",
+      async () =>
+        await personalStore(stranger()).selectSkillCards({
+          reader: { person: personId, groups: [] },
+          prefixes: ["skill:person:"],
+          task: sharedWord,
+          held: [],
+          overrides: [],
+          shipped: [],
+        })
+    ),
   ],
   listSources: async ({ reader, hiddenVersions, markers }) => {
     const list = async (

@@ -451,6 +451,32 @@ describe("what needs the admin", { timeout: 120_000 }, () => {
     });
   });
 
+  it("checks a difference again when someone approves more work during its first check", async () => {
+    const ids = await team();
+    const { tickets } = await drawn(ids, undefined, [salesforceWay], {
+      given: false,
+    });
+    const checker = claimsReply([]);
+    let approved = false;
+    await answeringWith(
+      async (requests) => {
+        if (!approved) {
+          approved = true;
+          await agree(ids.ada, "step", ["Files the invoices in a folder."]);
+        }
+        return checker(requests);
+      },
+      async () => await onboardingStore(env).intakeNext()
+    );
+    const first = await checkedOf(tickets);
+    await intake(ids, [], (part) => !part.includes("Salesforce"));
+    expect({
+      approved,
+      first: first.length,
+      next: await checkedOf(tickets),
+    }).toStrictEqual({ approved: true, first: 1, next: [] });
+  });
+
   it("drops a way as the save that moves everyone who told it to another team commits, before any drawing again", async () => {
     const ids = await team();
     await drawn(ids);
