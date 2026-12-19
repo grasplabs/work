@@ -2245,7 +2245,7 @@ export class Onboarding extends CoreObject {
       const was = before?.people.find(({ id }) => id === person);
       this.#keepLeftAddresses(person, was?.email, hashes);
       this.#bumpDueIfPending(was?.team, now);
-      forgetting.push(...this.#erase(person));
+      forgetting.push(...this.#erase(person, now));
       erased.push(person);
       // Off the list, they take part in nothing: no mark of theirs stays,
       // their withdrawal's neither.
@@ -13397,7 +13397,7 @@ export class Onboarding extends CoreObject {
       // again fails. So does what their map says a team does, and the
       // deck, which may hold any of it.
       this.#forgetMapOf(person.id);
-      this.#forgetDrawings(person.id);
+      this.#forgetDrawings(person.id, now);
       this.#forgetDeck();
       this.#db
         .update(interviewStates)
@@ -13463,7 +13463,7 @@ export class Onboarding extends CoreObject {
    * drawing it was in (`#erase`), and notes why.
    */
   #forget(person: string, now: string, what: string, by: string): string[] {
-    const forgetting = this.#erase(person);
+    const forgetting = this.#erase(person, now);
     const team = this.#teamOfPerson(person);
     // A claim or drawing resting on them, or a team it left with nobody
     // who told its work, is out of use in the Brain before this transaction
@@ -13484,12 +13484,12 @@ export class Onboarding extends CoreObject {
    * `#toForget`). Everything the voice
    * was asked to say in it goes from the cache (`#queueSpokenOf`).
    */
-  #erase(person: string): string[] {
+  #erase(person: string, at: string): string[] {
     // The deck may hold what they told: put together again without them.
     this.#forgetDeck();
     const forgetting = this.#queueSpokenOf(person);
     this.#forgetMapOf(person);
-    this.#forgetDrawings(person);
+    this.#forgetDrawings(person, at);
     this.#forgetOpinionsOf(person);
     this.#db.delete(interviews).where(eq(interviews.person, person)).run();
     this.#db
@@ -13642,9 +13642,12 @@ export class Onboarding extends CoreObject {
    * one drawn from them or from whose agreements, and, when they lead a
    * team or gave its lead's interview, every one of that team, whose
    * drawings had their facts for context. A drawing under way is thrown
-   * away as it ends (`#drawWork`).
+   * away as it ends (`#drawWork`). Each team that lost one and waits to be
+   * given to the brain is due again (`#bumpDueIfPending`): its intake under
+   * way may have been made from it, and someone who moved away since is
+   * not of that team.
    */
-  #forgetDrawings(person: string): void {
+  #forgetDrawings(person: string, at: string): void {
     const led = this.#ledBy(person);
     const teamOf = new Map(
       this.#db
@@ -13653,6 +13656,7 @@ export class Onboarding extends CoreObject {
         .all()
         .map(({ id, team }) => [id, team])
     );
+    const lost = new Set<string>();
     for (const row of this.#db.select().from(drawnWorks).all()) {
       const drawn = drawingOf(row.drawn);
       const rests =
@@ -13662,6 +13666,10 @@ export class Onboarding extends CoreObject {
         person in agreedOf(row.agreed) ||
         led.has(teamOf.get(row.work) ?? "");
       if (rests) {
+        const team = teamOf.get(row.work);
+        if (team !== undefined) {
+          lost.add(team);
+        }
         this.#db.delete(drawnWorks).where(eq(drawnWorks.work, row.work)).run();
         // The ways of a difference checked in it hold their words too.
         this.#db
@@ -13673,6 +13681,9 @@ export class Onboarding extends CoreObject {
           .where(eq(drawFailures.item, `work:${row.work}`))
           .run();
       }
+    }
+    for (const team of lost) {
+      this.#bumpDueIfPending(team, at);
     }
   }
 

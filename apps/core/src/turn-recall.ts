@@ -498,6 +498,9 @@ const recalled = async (
   started: number,
   mayRewrite: boolean
 ): Promise<Owned> => {
+  // Handled before the deadline is read, which may fail the recall: a
+  // search it lets go of never rejects unheard.
+  void Promise.allSettled([search.first]);
   const first = await withinTime(
     async () => await search.first,
     timeLeftOf(started)
@@ -631,7 +634,9 @@ export const recallForTurn = async (
     // stands, read before anything is packed of it, within the pass's own
     // time: a read that answers late fails the pass (`recalled`). Read
     // again before either is handed over once an analysis was asked for
-    // (`standingNow`), within the recall's time.
+    // (`standingNow`), within the recall's time. No search begins once
+    // that time is gone (an accepted offer's analysis can spend it).
+    timeLeftOf(started);
     const told = toldStanding(env, Date.now());
     const search = startTurnRecallAs(env, turn.scope.personId, {
       question: query,

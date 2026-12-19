@@ -284,6 +284,12 @@ const claimed = async (text: string): Promise<SourceRef> => {
       readers: { kind: "members" },
       reason: "deleted",
     });
+    await runInDurableObject(onboardingStore(env), (_instance, state) => {
+      state.storage.sql.exec(
+        "DELETE FROM brain_claims WHERE source = ?",
+        source.id
+      );
+    });
   });
   return source;
 };

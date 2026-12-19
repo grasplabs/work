@@ -84,9 +84,10 @@ import { signedInApi } from "./sign-in.ts";
 //   noted before, or its team never given again; or a withdrawal of
 //   someone the intake isn't made from (in another team) keeping it from
 //   being given, its model asked again; or its last try, made from
-//   someone taken off the list, withdrawn or deleted meanwhile, or due
-//   again in the very millisecond it was due at, settling the team with
-//   what the others told unnoted.
+//   someone taken off the list, withdrawn or deleted meanwhile (one who
+//   moved to another team since, whose drawing it still holds, too), or
+//   due again in the very millisecond it was due at, settling the team
+//   with what the others told unnoted.
 // - A claim or drawing that no longer stands, as while a withdrawal waits
 //   on a Brain being restored, handed to the model, or said to be old; or
 //   another side of a contested fact handed over without it, still
@@ -465,6 +466,124 @@ const lastTryWhile = async (
   } finally {
     vi.useRealTimers();
   }
+};
+
+/**
+ * Ops' tickets drawn from Ada too and given, then Ada moved to Billing,
+ * drawing them again without her given up so the drawing from her stays,
+ * and Ops due again on its last intake try (`#intakeDue`) while
+ * `meanwhile` happens, once, as its claims are put together: whether its
+ * drawing still rests on her as that try begins, what the try gave, and
+ * what the next intake gave once drawing the tickets again is given up
+ * too (a drawing that gives nothing makes no team due).
+ */
+const formerTeamLastTryWhile = async (
+  meanwhile: (ids: Ids) => Promise<void>
+) => {
+  const store = onboardingStore(env);
+  const ids: Ids = await eightTeam();
+  await mapped(ids);
+  await sevenTold(ids);
+  await agree(ids.ada, [fact("a1", "step", "Answers the chat.")]);
+  const tellers = [
+    ids.max,
+    ids.mia,
+    ids.mo,
+    ids.noor,
+    ids.pim,
+    ids.rik,
+    ids.ada,
+  ];
+  await answeringWith(
+    () => ticketsFrom(tellers),
+    async () => {
+      for (let round = 0; round < 5; round += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one at a time, as the alarm draws them
+        if ((await store.drawNext()) === null) {
+          return;
+        }
+      }
+    }
+  );
+  await intake(ids);
+  const { roster } = await store.view();
+  if (roster === null) {
+    throw new Error("There is no list");
+  }
+  const billing = `${ids.team}-billing`;
+  await store.saveRoster(
+    {
+      teams: [
+        ...roster.teams,
+        { id: billing, name: "Billing", lead: null, does: "", off: false },
+      ],
+      people: roster.people.map((person) =>
+        person.id === ids.ada ? { ...person, team: billing } : person
+      ),
+    },
+    { type: "system" }
+  );
+  /** Drawing the tickets again fails, every try, until it is given up. */
+  const givenUp = async () => {
+    await answeringWith(
+      () => ({ status: 400, errorType: "invalid_request_error" }),
+      async () => {
+        for (let index = 0; index < 16; index += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- one try at a time, a day apart
+          if ((await store.drawNext(Date.now() + index * dayMs)) === null) {
+            return;
+          }
+        }
+      }
+    );
+  };
+  // Drawn again without her, given up: the drawing from her stays, and
+  // Ops is given to the Brain.
+  await givenUp();
+  await intake(ids);
+  const works = await store.teamWorks(ids.team);
+  const fromHer = works.some(
+    ({ drawn }) => drawn?.from.includes(ids.ada) === true
+  );
+  await runInDurableObject(store, (_instance, state) => {
+    state.storage.sql.exec(
+      "INSERT INTO brain_teams (team, due_at) VALUES (?, ?) ON CONFLICT (team) DO UPDATE SET due_at = excluded.due_at",
+      ids.team,
+      new Date().toISOString()
+    );
+    state.storage.sql.exec(
+      "INSERT INTO draw_failures (item, tries, after) VALUES (?, 11, ?) ON CONFLICT (item) DO UPDATE SET tries = 11, after = excluded.after",
+      `brain:${ids.team}`,
+      new Date(0).toISOString()
+    );
+  });
+  const reply = claimsReply([zendeskClaim]);
+  let happened = false;
+  const { result: last } = await answeringWith(
+    async (requests) => {
+      if (!happened) {
+        happened = true;
+        await meanwhile(ids);
+      }
+      return reply(requests);
+    },
+    async () => {
+      // Billing, should it be due, first: it gives nothing.
+      for (let round = 0; round < 3; round += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one team at a time, as the alarm gives them
+        const item = await store.intakeNext();
+        if (item === null || item === `brain:${ids.team}`) {
+          return item;
+        }
+      }
+      return null;
+    }
+  );
+  // Her drawing went with her: drawn again, given up too, so drawing
+  // makes Ops due for nothing new.
+  await givenUp();
+  const { gave: next } = await intake(ids);
+  return { team: ids.team, fromHer, last, next };
 };
 
 describe(
@@ -1629,6 +1748,40 @@ describe(
           last: `brain:${team}`,
           next: `brain:${team}`,
           weeks: [rikWeek],
+        }))
+      );
+    });
+
+    it("gives a team again what the others told though its last intake try was made from a drawing of someone who moved to another team and then withdrew, deleted their interview or left the list meanwhile", async () => {
+      const withdrawn = await formerTeamLastTryWhile(async (ids) => {
+        await interviewOf(await openLink(ids.ada)).withdraw();
+      });
+      const deleted = await formerTeamLastTryWhile(async (ids) => {
+        await interviewOf(await openLink(ids.ada)).delete();
+      });
+      const offList = await formerTeamLastTryWhile(async (ids) => {
+        const store = onboardingStore(env);
+        const { roster } = await store.view();
+        if (roster === null) {
+          throw new Error("There is no list");
+        }
+        await store.saveRoster(
+          {
+            ...roster,
+            people: roster.people.filter(({ id }) => id !== ids.ada),
+          },
+          { type: "system" }
+        );
+      });
+      const runs = [withdrawn, deleted, offList];
+      expect(
+        runs.map(({ fromHer, last, next }) => ({ fromHer, last, next }))
+      ).toStrictEqual(
+        runs.map(({ team }) => ({
+          fromHer: true,
+          last: `brain:${team}`,
+          // Never settled with what the others told unnoted: given at once.
+          next: `brain:${team}`,
         }))
       );
     });
