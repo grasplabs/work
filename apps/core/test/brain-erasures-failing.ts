@@ -1,4 +1,30 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+
+import { inJurisdiction } from "../src/durable-objects.ts";
+
+/**
+ * Fail the shared store's removal transaction while leaving recall available.
+ * A running restore would also refuse reads that resolve entity identity.
+ */
+export const withRemovalsRefused = async <T>(
+  run: () => Promise<T>
+): Promise<T> => {
+  const shared = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
+  await runInDurableObject(shared, (_, state) => {
+    state.storage.sql.exec(
+      `CREATE TRIGGER test_refuse_removals BEFORE INSERT ON removed_sources
+       BEGIN SELECT RAISE(ABORT, 'Removal refused for the test'); END`
+    );
+  });
+  try {
+    return await run();
+  } finally {
+    await runInDurableObject(shared, (_, state) => {
+      state.storage.sql.exec("DROP TRIGGER test_refuse_removals");
+    });
+  }
+};
 
 // Core's env with a call of the Brain's stores failing, as when the Brain
 // is out of reach: what an inline erasure, or the clock's, leaves; or a

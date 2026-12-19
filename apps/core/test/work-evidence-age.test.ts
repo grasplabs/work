@@ -18,6 +18,7 @@ import {
   toolStep,
   transcript,
 } from "./agent-chat.ts";
+import { withRemovalsRefused } from "./brain-erasures-failing.ts";
 import { handOverNow } from "./brain-interviews-harness.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { answering as objectAnswering, withEnv } from "./chat-env-faults.ts";
@@ -48,7 +49,7 @@ import {
   zendeskSaid,
 } from "./onboarding-team.ts";
 import type { Ids, PartJudge } from "./onboarding-team.ts";
-import { signedInApi } from "./sign-in.ts";
+import { outcome, signedInApi } from "./sign-in.ts";
 
 // How old what a piece of work rests on is (packages/shared/src/
 // work-knowledge.ts, the week the onboarding notes with each claim and
@@ -89,7 +90,7 @@ import { signedInApi } from "./sign-in.ts";
 //   due again in the very millisecond it was due at, settling the team
 //   with what the others told unnoted.
 // - A claim or drawing that no longer stands, as while a withdrawal waits
-//   on a Brain being restored, handed to the model, or said to be old; or
+//   on the Brain, handed to the model, or said to be old; or
 //   another side of a contested fact handed over without it, still
 //   marked contested.
 // - New evidence of a sixth person not counting, though only five are
@@ -1977,49 +1978,26 @@ describe(
       const fresh = await handed();
       const disputedFresh = await disputed();
       const missingFresh = await missing();
-      // Rik withdraws while the Brain is being restored: it can't take
-      // what rests on him out of use, so his withdrawal fails, and what
-      // fell with it stands no more in the onboarding.
-      const brain = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
-      const restore = crypto.randomUUID();
-      await runInDurableObject(brain, (_instance, state) => {
-        state.storage.sql.exec(
-          "INSERT INTO restores (export, checked, part, restored, state, started_at) VALUES (?, 0, 0, 0, 'running', ?)",
-          restore,
-          Date.now()
-        );
-      });
+      // The drawing falls in onboarding, but the Brain still holds it.
       const device = await openLink(ids.rik);
-      let refused = false;
-      let falling: Awaited<ReturnType<typeof handed>>;
-      let disputedFalling: Awaited<ReturnType<typeof disputed>>;
-      let missingFalling: Awaited<ReturnType<typeof missing>>;
-      let stands: { claims: number; drawings: number };
-      try {
-        await interviewOf(device)
-          .withdraw()
-          .catch(() => {
-            refused = true;
-          });
-        const [claims, drawings] = await Promise.all([
-          store.standingClaims(),
-          store.standingDrawings(),
-        ]);
-        stands = {
-          claims: claims.filter(({ team }) => team === ids.team).length,
-          drawings: drawings.filter(({ team }) => team === ids.team).length,
-        };
-        falling = await handed();
-        disputedFalling = await disputed();
-        missingFalling = await missing();
-      } finally {
-        await runInDurableObject(brain, (_instance, state) => {
-          state.storage.sql.exec(
-            "DELETE FROM restores WHERE export = ?",
-            restore
-          );
+      const { refused, stands, falling, disputedFalling, missingFalling } =
+        await withRemovalsRefused(async () => {
+          const withdrawal = await outcome(interviewOf(device).withdraw());
+          const [claims, drawings] = await Promise.all([
+            store.standingClaims(),
+            store.standingDrawings(),
+          ]);
+          return {
+            refused: withdrawal !== "ok",
+            stands: {
+              claims: claims.filter(({ team }) => team === ids.team).length,
+              drawings: drawings.filter(({ team }) => team === ids.team).length,
+            },
+            falling: await handed(),
+            disputedFalling: await disputed(),
+            missingFalling: await missing(),
+          };
         });
-      }
       // The claim, the drawing and its routine, none old; and the
       // document, never marked.
       const standing = {
