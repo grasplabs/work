@@ -194,6 +194,8 @@ interface __BaseEnv_Env {
    * parks it (`restartLimit`, src/chat-harness.ts).
    */
   CHAT_RESTART_LIMIT?: string;
+  /** Tests only. Hold time during automatic recall in a scripted turn. */
+  TEST_RECALL_CLOCK?: () => Disposable;
   /**
    * Tests only: a shorter time a chat's turn may go without progress
    * before it is stopped as overdue (`turnIdleMs`, src/chat-harness.ts).

@@ -468,12 +468,13 @@ export const requestsSettled = async (
     stopIfEnded();
     // oxlint-disable-next-line no-await-in-loop -- check again only while still answering
     const { results } = await requests.all<{ outcome: string }>();
+    stopIfEnded();
     if (results.every(({ outcome }) => outcome !== "stopped")) {
       return;
     }
-    stopIfEnded();
     // oxlint-disable-next-line no-await-in-loop -- a held step can already have its card
     const shown = JSON.stringify(await shownSince());
+    stopIfEnded();
     if (
       shown.includes(cancelAction) ||
       stoppedLines.some((line) => shown.includes(line))
@@ -485,33 +486,6 @@ export const requestsSettled = async (
     }
     // oxlint-disable-next-line no-await-in-loop -- give the conversation time to answer
     await scheduler.wait(20);
-  }
-};
-
-/**
- * Freeze the clock for one scripted turn only. All of core's timers
- * share it, so the turn must settle without waiting for a timer.
- * turn-recall.test.ts exercises the deadlines.
- */
-export const withRecallClock = async (
-  send: () => Promise<void>
-): Promise<void> => {
-  stopIfEnded();
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-  // A test can time out before send settles. Restore once so its late
-  // finally cannot turn off the next test's clock.
-  let restored = false;
-  const restore = () => {
-    if (!restored) {
-      restored = true;
-      vi.useRealTimers();
-    }
-  };
-  onTestFinished(restore);
-  try {
-    await send();
-  } finally {
-    restore();
   }
 };
 

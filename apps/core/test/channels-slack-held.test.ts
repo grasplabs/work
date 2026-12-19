@@ -21,6 +21,7 @@ import {
   ownSource,
   writesNote,
 } from "./notes-app.ts";
+import { withRecallClock } from "./recall-clock.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import {
   slackSawIn,
@@ -30,7 +31,7 @@ import {
   linkedPerson,
   marker,
 } from "./slack-door.ts";
-import { watched, withRecallClock } from "./teams-door.ts";
+import { watched } from "./teams-door.ts";
 
 const idp = mockIdp();
 

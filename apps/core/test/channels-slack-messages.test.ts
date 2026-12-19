@@ -22,6 +22,7 @@ import { attacks, ordinary } from "./inert-answers.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { anyNamesOf, greetingOf } from "./json-workflow-apps.ts";
 import { fakeProvider } from "./model-provider.ts";
+import { withRecallClock } from "./recall-clock.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import {
   slackSawIn,
@@ -552,7 +553,7 @@ describe("a linked person's direct message in Slack", () => {
         channelType: "mpim",
       }),
     ];
-    const direct = await sentFor({});
+    const direct = await withRecallClock(async () => await sentFor({}));
 
     // Told it answers only in a direct message, and nothing else.
     const none = {

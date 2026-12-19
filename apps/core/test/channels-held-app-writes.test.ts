@@ -42,6 +42,7 @@ import {
   word,
   writesNote,
 } from "./notes-app.ts";
+import { withRecallClock } from "./recall-clock.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
@@ -239,7 +240,9 @@ const heldInTeams = async (
   /** Asks in the direct message: the cards of held writes that turn sent. */
   const ask = async (): Promise<PostedCard[]> => {
     const { sent } = await reached(person.teams.conversation);
-    await post(messageFrom(person.teams, { text: question }));
+    await withRecallClock(async () => {
+      await post(messageFrom(person.teams, { text: question }));
+    });
     return await cardsIn(person.teams.conversation, sent.length);
   };
   const cards = await ask();

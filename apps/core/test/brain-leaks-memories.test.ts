@@ -85,6 +85,7 @@ import { addedSharedFile } from "./instruction-saves.ts";
 import { answeringProvider, recallDecision } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { carrying } from "./platform-providers.ts";
+import { withRecallClock } from "./recall-clock.ts";
 import { clientOrigin } from "./sign-in-config.ts";
 import { routed, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import {
@@ -92,7 +93,6 @@ import {
   messageFrom,
   post,
   watched as teamsWatched,
-  withRecallClock,
 } from "./teams-door.ts";
 
 // The marker test (brain-leaks.test.ts), for memories: what a model
@@ -1234,7 +1234,7 @@ describe(
           chats.provider.requests.length,
           chats.provider.analyses.length,
         ];
-        await direct.ask(each.depot);
+        await withRecallClock(async () => await direct.ask(each.depot));
         const greeting = chats.provider.requests.length;
         chats.provider.analysisReplies.push(recallDecision("skip"));
         await followUp.ask("Hello!");
@@ -1242,7 +1242,9 @@ describe(
         chats.provider.analysisReplies.push(
           recallDecision("search", each.depot)
         );
-        await followUp.ask("And what is it at now?");
+        await withRecallClock(
+          async () => await followUp.ask("And what is it at now?")
+        );
         return {
           "the chat's model": sentIn(
             chats.provider.requests.slice(requests, greeting)

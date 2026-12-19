@@ -433,6 +433,7 @@ export const recallForTurn = async (
     return undefined;
   }
   const { env, turn } = recalling;
+  using _clock = env.TEST_RECALL_CLOCK?.();
   const started = Date.now();
   const plan = await planFor(recalling, question, started);
   if (
