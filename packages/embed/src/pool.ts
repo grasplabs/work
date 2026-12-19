@@ -3,11 +3,11 @@
  * passages at once, apart from the question embedder (`questionEmbedder`),
  * so a first load never slows a question.
  *
- * A batch goes to one object of the pool, picked at random, so batches
- * sent at once mostly land on different objects, in calls of the
- * embedder's own size (`embedMany`: at most `maxTextsPerCall` texts; the
- * embedder defers what passes its tokens a call, and the next call takes
- * it). Each text gets:
+ * Each hosted batch asks the objects in order. A busy object sends it
+ * on to the next, across caller isolates. The last queues it. Once one
+ * accepts, keep the batch there so kernel retries use a distinct object.
+ * Each call takes at most `maxTextsPerCall` texts and defers those past
+ * its token budget to the next call. Each text gets:
  * - its vector;
  * - `unembeddable`: the embedder's own answer that it can't embed that
  *   text: it is too long, or not text; or its module failed on it
@@ -17,16 +17,12 @@
  *   embedded all the same;
  * - null: not embedded this time: its call broke whole (the object
  *   ended, ran out of memory, couldn't load its model, or took the time
- *   left), or the time was up. That blames no text: the caller tries
- *   again later, as it tries any failed work.
+ *   left), or the time was up. A hosted batch retries unfinished work
+ *   once elsewhere if time remains. That blames no text.
  * Every call, a second object's included, carries the batch's deadline
- * (`embedMany`'s `giveUpAt`). The object sees it pass only as a call
- * arrives or after waiting on I/O (its clock stands still while it
- * embeds): a call that arrives late starts no load, and one that waited
- * for a load defers what is left, which ends the batch. A call already
- * embedding runs to its token bound, and the pool stops waiting for it
- * at the deadline. Only what calls returned before then is kept; the rest
- * is null.
+ * (`embedMany`'s `giveUpAt`). The object yields before each text so it
+ * can answer busy probes and see the clock advance. A late call starts
+ * no load. The pool keeps only answers returned before the deadline.
  * A batch where nothing came back at all is `unavailable`. Nothing of a
  * text or of an embedder's error is kept or logged.
  *
@@ -50,6 +46,7 @@ import type { ModelIdentity } from "./model-files.ts";
 
 /** How many bulk embedders there are: as many as the Brain's queue runs items at once. */
 export const bulkEmbedders = 4;
+const bulkSlots = Array.from({ length: bulkEmbedders }, (_, index) => index);
 
 /** What the pool gave a text (above). */
 export type PoolResult = number[] | "unembeddable" | null;
@@ -76,7 +73,6 @@ export const embedWithPool = async (
   { timeoutMs, sharedThread }: { timeoutMs: number; sharedThread: boolean }
 ): Promise<PoolReply> => {
   const deadline = Date.now() + timeoutMs;
-  const first = sharedThread ? 0 : Math.floor(Math.random() * bulkEmbedders);
   const results: PoolResult[] = texts.map(() => null);
   const models: ModelIdentity[] = [];
   /**
@@ -84,30 +80,41 @@ export const embedWithPool = async (
    * is left, a call breaks, or the time is up: each answer kept, and the
    * texts its module failed on (`kernel`) given back, unanswered.
    */
-  const embedOn = async (
-    object: number,
-    indexes: readonly number[]
-  ): Promise<number[]> => {
-    const embedder = namespace.getByName(`bulk-${object % bulkEmbedders}`);
+  const embedOn = async (candidates: number[], indexes: readonly number[]) => {
+    const [first = 0, ...remaining] = candidates;
+    let object = first;
     const kernel: number[] = [];
     let pending = [...indexes];
     while (pending.length > 0 && Date.now() < deadline) {
       const call = pending.slice(0, maxTextsPerCall);
       let answered: EmbedResult[];
       try {
+        const embedder = namespace.getByName(`bulk-${object}`);
+        const next = remaining.shift();
         // oxlint-disable-next-line no-await-in-loop -- the next call takes what this one deferred
-        answered = await withinTime(
+        const reply = await withinTime(
           async () =>
-            await embedder.embedMany(
+            await embedder.embedBulk(
               call.map((index) => texts[index] ?? ""),
               deadline,
-              { giveWay: sharedThread }
+              next !== undefined
             ),
           deadline - Date.now()
         );
-      } catch {
-        // Broken whole: what it held is not done this time.
-        break;
+        if (!Array.isArray(reply)) {
+          if (next === undefined) {
+            break;
+          }
+          object = next;
+          continue;
+        }
+        remaining.length = 0;
+        answered = reply;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "TimeoutError") {
+          break;
+        }
+        return { object, kernel, broken: pending };
       }
       const deferred: number[] = [];
       for (const [at, index] of call.entries()) {
@@ -133,16 +140,25 @@ export const embedWithPool = async (
       }
       pending = [...deferred, ...pending.slice(call.length)];
     }
-    return kernel;
+    return { object, kernel, broken: [] };
   };
-  const kernel = await embedOn(first, [...texts.keys()]);
-  if (kernel.length > 0) {
-    // The module failed on these twice in one object: once more in
-    // another, which doesn't share that object's memory or state. Failed
-    // there too, a text is the model's to refuse.
-    const again = await embedOn(first + 1, kernel);
-    for (const index of again) {
-      results[index] = "unembeddable";
+  const batch = [...texts.keys()];
+  const first = await embedOn(sharedThread ? [0] : bulkSlots, batch);
+  // Retry a broken hosted call once elsewhere under the same deadline.
+  // Only a kernel verdict from two distinct objects can condemn a text.
+  const retry = sharedThread
+    ? first.kernel
+    : [...first.kernel, ...first.broken];
+  if (retry.length > 0 && Date.now() < deadline) {
+    const again = await embedOn(
+      sharedThread ? [1] : bulkSlots.filter((slot) => slot !== first.object),
+      retry
+    );
+    const failed = new Set(first.kernel);
+    for (const index of again.kernel) {
+      if (failed.has(index)) {
+        results[index] = "unembeddable";
+      }
     }
   }
   const [model] = models;

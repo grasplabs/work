@@ -387,24 +387,19 @@ export class Clock extends ClockObject<Env> {
     return [...(await super.tasks()), ...queues.flat()];
   }
 
-  /** Whether this start of the clock warmed the question embedder. */
+  /** Whether this start of the on-prem clock prepared the model files. */
   #warmed = false;
 
   /**
-   * Before the tasks: the version this isolate runs recorded, if nothing
-   * in it has (src/platform-updates.ts), as on a deployment nobody uses
-   * the clock's alarm may be the first thing an isolate does; and, once
-   * each time the clock starts (a deploy restarts it), the question
-   * embedder warmed, its model's files copied first on-prem, so neither
-   * the first question nor the Brain's work it runs waits for them
-   * (src/embedder.ts). A warm-up that fails is logged; the clock's next
-   * start tries again.
+   * The alarm can be the first event after a deploy. Record the version
+   * and, on-prem, prepare the model files once per clock start. Hosted
+   * questions keep their own embedder warm only while in use.
    */
   override async alarm(): Promise<void> {
     // A quiet deployment may upgrade via its already armed alarm alone.
     this.ctx.waitUntil(this.#repairQueues());
     recordPlatformUpdateOnce(this.env, this.ctx);
-    if (!this.#warmed) {
+    if (this.env.RUNTIME_PROFILE !== "cloudflare" && !this.#warmed) {
       this.#warmed = true;
       this.ctx.waitUntil(warmed(this.env));
     }

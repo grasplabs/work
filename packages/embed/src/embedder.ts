@@ -121,6 +121,10 @@ export const maxTextsPerCall = 16;
  */
 export const maxTokensPerCall = 8192;
 
+// An idle object can hibernate after ten seconds. An alarm arriving after
+// hibernation sees no model and stops, without paying for a reload.
+const warmPingMs = 8000;
+
 /** The short text embedded once after each load. */
 const warmUpText =
   "Warm-up: a short sentence so every kernel runs once before the first text.";
@@ -179,6 +183,8 @@ export class Embedder extends DurableObject<EmbedderEnv> {
    */
   protected readonly partBytes: number = 2 ** 20;
   private loading: Promise<Loaded> | undefined;
+  private warmUntil = 0;
+  private activeBatches = 0;
   /** The last call that gives way (`embedMany`) this object took. */
   private lastGivingWay: Promise<null> = Promise.resolve(null);
 
@@ -212,9 +218,54 @@ export class Embedder extends DurableObject<EmbedderEnv> {
     }
   }
 
-  /** Loading already embeds the warm-up text. Callers need no vector back. */
-  async warm(): Promise<void> {
+  private async keepWarm(ms: number): Promise<void> {
+    const now = Date.now();
+    this.warmUntil = ms > 0 ? now + ms : 0;
+    const armed = await this.ctx.storage.getAlarm();
+    if (this.warmUntil === 0) {
+      if (armed !== null) {
+        await this.ctx.storage.deleteAlarm();
+      }
+      return;
+    }
+    const next = Math.min(this.warmUntil, now + warmPingMs);
+    if (armed === null || armed > next) {
+      await this.ctx.storage.setAlarm(next);
+    }
+  }
+
+  override async alarm(): Promise<void> {
+    const now = Date.now();
+    if (this.loading === undefined || now >= this.warmUntil) {
+      this.warmUntil = 0;
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
+    await this.ctx.storage.setAlarm(Math.min(this.warmUntil, now + warmPingMs));
+  }
+
+  /** Loading already embeds the warm-up text. Zero releases any previous hold. */
+  async warm(keepWarmMs = 0): Promise<void> {
+    await this.keepWarm(keepWarmMs);
     await this.loaded();
+  }
+
+  /** All callers see this object's load. Yield between texts so other
+   * isolates can ask while a warm batch runs synchronous Wasm. */
+  async embedBulk(
+    texts: readonly string[],
+    giveUpAt: number,
+    spillIfBusy: boolean
+  ): Promise<EmbedResult[] | { kind: "busy" }> {
+    if (spillIfBusy && this.activeBatches > 0) {
+      return { kind: "busy" };
+    }
+    this.activeBatches += 1;
+    try {
+      return await this.embedMany(texts, giveUpAt, { giveWay: true });
+    } finally {
+      this.activeBatches -= 1;
+    }
   }
 
   /** The embedding of `text`, cut at the most tokens the model reads; throws when it can't be made. */
@@ -254,12 +305,20 @@ export class Embedder extends DurableObject<EmbedderEnv> {
   async embedMany(
     texts: readonly string[],
     giveUpAt?: number,
-    { giveWay = false }: { giveWay?: boolean } = {}
+    {
+      giveWay = false,
+      keepWarmMs = 0,
+    }: { giveWay?: boolean; keepWarmMs?: number } = {}
   ): Promise<EmbedResult[]> {
     if (texts.length > maxTextsPerCall) {
       throw new RangeError(
         `An embedder call takes at most ${maxTextsPerCall} texts: send more as several calls.`
       );
+    }
+    // Start the idle window with the question, even if a cold load
+    // outlasts its caller. A failed load releases the alarm in loadOnce.
+    if (keepWarmMs > 0 && (giveUpAt === undefined || Date.now() < giveUpAt)) {
+      await this.keepWarm(keepWarmMs);
     }
     if (!giveWay) {
       return await this.embedEach(texts, giveUpAt, false);
@@ -397,6 +456,9 @@ export class Embedder extends DurableObject<EmbedderEnv> {
       return await this.load();
     } catch (error) {
       this.loading = undefined;
+      if (this.warmUntil > 0) {
+        await this.keepWarm(0);
+      }
       throw error;
     }
   }

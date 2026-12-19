@@ -6,7 +6,14 @@
 // before then; every call is told when the batch gives up; and where the
 // objects share the caller's thread, every batch goes to one object.
 import { env } from "cloudflare:workers";
-import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { maxTextsPerCall } from "../src/embedder.ts";
 import { modelIdentity } from "../src/model-files.ts";
@@ -49,6 +56,12 @@ const alone = async (batch: readonly string[] = texts): Promise<number[][]> => {
   return vectors;
 };
 
+const send = async (text: string) =>
+  await embedWithPool(env.BREAKABLE, [text], {
+    timeoutMs: 60_000,
+    sharedThread: false,
+  });
+
 describe("the bulk embedders", () => {
   beforeAll(async () => {
     await putTestModel(env.MODEL_FILES, int8Model);
@@ -56,6 +69,90 @@ describe("the bulk embedders", () => {
 
   beforeEach(async () => {
     await breakBulk(null);
+  });
+
+  it("spills when another caller has occupied the primary outside this pool", async () => {
+    const primary = env.BREAKABLE.getByName("bulk-0");
+    await primary.breakAs("held");
+    calls.length = 0;
+    const external = primary.embedBulk(
+      ["external"],
+      Date.now() + 60_000,
+      false
+    );
+    try {
+      await vi.waitFor(() => {
+        expect(calls[0]?.object).toBe(primary.id.toString());
+      });
+      await expect(send("second")).resolves.toMatchObject({ kind: "vectors" });
+      expect(calls[1]?.object).toBe(
+        env.BREAKABLE.idFromName("bulk-1").toString()
+      );
+    } finally {
+      await primary.breakAs(null);
+      await external;
+    }
+    await send("alone");
+    expect(calls[2]?.object).toBe(primary.id.toString());
+  });
+
+  it("uses the first idle object across independent callers, queuing on the last", async () => {
+    calls.length = 0;
+    await send("before");
+    const slots = Array.from({ length: bulkEmbedders }, (_, index) =>
+      env.BREAKABLE.getByName(`bulk-${index}`)
+    );
+    await breakBulk("held");
+    const pending = [];
+    try {
+      for (const [index, slot] of slots.entries()) {
+        pending.push(send(String(index)));
+        // oxlint-disable-next-line no-await-in-loop -- hold each accepted call before starting the next
+        await vi.waitFor(() => {
+          expect(calls.at(index + 1)?.object).toBe(slot.id.toString());
+        });
+      }
+      pending.push(send("queued"));
+      await vi.waitFor(() => {
+        expect(calls.at(bulkEmbedders + 1)?.object).toBe(
+          slots.at(-1)?.id.toString()
+        );
+      });
+    } finally {
+      await breakBulk(null);
+      const replies = await Promise.all(pending);
+      expect(replies.every(({ kind }) => kind === "vectors")).toBeTruthy();
+    }
+    await send("after");
+    expect(calls.map(({ object }) => object)).toStrictEqual([
+      slots[0]?.id.toString(),
+      ...slots.map((slot) => slot.id.toString()),
+      slots.at(-1)?.id.toString(),
+      slots[0]?.id.toString(),
+    ]);
+  });
+
+  it("moves only unfinished texts to another hosted object after a broken call", async () => {
+    await env.BREAKABLE.getByName("bulk-0").breakAs("poison");
+    const batch = [...texts, poisonWord];
+    calls.length = 0;
+    const pooled = await embedWithPool(env.BREAKABLE, batch, {
+      timeoutMs: 60_000,
+      sharedThread: false,
+    });
+    expect(pooled).toStrictEqual({
+      kind: "vectors",
+      model: await modelIdentity(int8Model),
+      results: await alone(batch),
+    });
+    expect(
+      calls.map(({ object, texts: sent }) => [object, sent])
+    ).toStrictEqual([
+      [env.BREAKABLE.idFromName("bulk-0").toString(), texts],
+      [env.BREAKABLE.idFromName("bulk-0").toString(), [poisonWord]],
+      [env.BREAKABLE.idFromName("bulk-1").toString(), [poisonWord]],
+    ]);
+    expect(new Set(calls.map(({ giveUpAt }) => giveUpAt)).size).toBe(1);
   });
 
   it("embeds a batch as one embedder alone would, in order, with the build that made it", async () => {
@@ -107,7 +204,7 @@ describe("the bulk embedders", () => {
     const objects = calls
       .filter((call) => call.texts.includes(trapped))
       .map(({ object }) => object);
-    expect(calls.some((call) => call.giveWay)).toBeFalsy();
+    expect(calls.every((call) => call.giveWay)).toBeTruthy();
     // Every call, including the retry on another object, shares one deadline.
     expect([...new Set(calls.map(({ giveUpAt }) => giveUpAt))]).toStrictEqual([
       expect.any(Number),
@@ -259,14 +356,23 @@ describe("the bulk embedders", () => {
     ).resolves.toStrictEqual({ kind: "unavailable" });
   });
 
-  it("gives nothing once the batch's time is up", async () => {
+  it("ends the batch when its timer fires even if the clock still shows time left", async () => {
     await breakBulk("slow");
-
-    await expect(
-      embedWithPool(env.BREAKABLE, texts, {
-        timeoutMs: slowMs / 5,
-        sharedThread: false,
-      })
-    ).resolves.toStrictEqual({ kind: "unavailable" });
+    calls.length = 0;
+    // Keep Date behind the deadline when the timeout fires.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await expect(
+        embedWithPool(env.BREAKABLE, texts, {
+          timeoutMs: slowMs / 5,
+          sharedThread: false,
+        })
+      ).resolves.toStrictEqual({ kind: "unavailable" });
+      expect(calls.map(({ object }) => object)).toStrictEqual([
+        env.BREAKABLE.idFromName("bulk-0").toString(),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

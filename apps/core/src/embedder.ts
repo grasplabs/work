@@ -13,7 +13,7 @@ import type {
 } from "@grasp-os/embed/model-files";
 import { embedWithPool } from "@grasp-os/embed/pool";
 import type { PoolReply } from "@grasp-os/embed/pool";
-import { embedQuestion } from "@grasp-os/embed/question";
+import { embedQuestionWithPool } from "@grasp-os/embed/question";
 import type { QuestionVector } from "@grasp-os/embed/question";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { toHex } from "@grasp-os/shared/encoding";
@@ -38,16 +38,9 @@ import { inJurisdiction } from "./durable-objects.ts";
 // `embedInBulk`), so a first load never slows a question. Every one is got
 // in core's jurisdiction, the EU's.
 //
-// Warming: an object's first load copies the model into its own storage
-// (the token table a row at a time, as many as its files hold: seconds for
-// a real model); after an
-// eviction it reloads from its own storage. The first question after a
-// deploy would wait for that, so the clock has the question embedder load
-// at the first alarm of each start of its own (`warmQuestionEmbedder`,
-// clock.ts): within a minute of a deploy or a restart, never in a
-// question's way, and never from a request: the question embedder is one
-// object, and each isolate that serves requests waking it would wake it
-// for nothing.
+// Hosted questions keep only the primary warm. A second question
+// embedder loads on demand while the primary is busy. On-prem keeps
+// one question embedder and copies the files once per clock start.
 
 /** The question embedder, in core's jurisdiction. */
 export const questionEmbedderOf = (
@@ -63,10 +56,9 @@ export const questionEmbedderOf = (
  * costs 10 to 36 ms of round trip and such a model about 0.61 ms a token,
  * so some 20 to 55 ms for a question of up to 30 tokens. 250 ms is about
  * four times that, and a quarter of recall's p95 target of 1 s: a busy
- * embedder still answers, a broken one costs a recall no more. An
- * embedder evicted since its last question reloads its model from its own
- * storage first (seconds): the first question after that goes without
- * vectors, and the load goes on, so the next one has them.
+ * embedder still answers, a broken one costs a recall no more. A question
+ * after an idle spell or deploy can still go without a vector while the
+ * model reloads.
  */
 export const questionVectorMs = 250;
 
@@ -157,7 +149,13 @@ const knownMissing = async (bucket: R2Bucket, ms: number): Promise<boolean> => {
  * and one that takes all of it leaves the embedder unasked.
  */
 export const questionVectorOf = async (
-  env: Pick<Env, "EMBEDDER" | "MODEL_FILES" | "DURABLE_OBJECT_JURISDICTION">,
+  env: Pick<
+    Env,
+    | "EMBEDDER"
+    | "MODEL_FILES"
+    | "DURABLE_OBJECT_JURISDICTION"
+    | "RUNTIME_PROFILE"
+  >,
   question: string
 ): Promise<QuestionVector | { kind: "files_missing" }> => {
   const endsAt = Date.now() + questionVectorMs;
@@ -173,9 +171,14 @@ export const questionVectorOf = async (
     // the embedder after this recall gave up on it, for nothing.
     return { kind: "none", reason: "timed_out" };
   }
-  const embedded = await embedQuestion(questionEmbedderOf(env), question, {
-    timeoutMs: Math.max(0, left()),
-  });
+  const embedded = await embedQuestionWithPool(
+    inJurisdiction(env, env.EMBEDDER),
+    question,
+    {
+      sharedThread: env.RUNTIME_PROFILE !== "cloudflare",
+      timeoutMs: Math.max(0, left()),
+    }
+  );
   if (
     embedded.kind === "none" &&
     embedded.reason === "failed" &&
@@ -244,12 +247,7 @@ export const ensureModelFilesFrom = async (
 };
 
 /**
- * Has the question embedder load its model: the clock does, once each
- * time it starts, whether that works or not (clock.ts): a file that
- * doesn't check out fails the load, and loading it again at each alarm
- * would copy and clear the whole token table for nothing. The clock's
- * next start tries again. On-prem it
- * first copies the model's files from the release directory
+ * On-prem the clock first copies the model's files from the release directory
  * (`MODEL_SOURCE`). Without the model's files (a local stack started
  * before they were on the machine, scripts/local-model-files.ts; an
  * on-prem release directory that lacks them) it says so and does nothing

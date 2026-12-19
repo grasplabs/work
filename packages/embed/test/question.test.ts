@@ -4,12 +4,26 @@
 // breaks, can't load its model, refuses the text or answers late, no
 // vector and why, in time, never an error; and the embedder skips a
 // text whose caller gave up before it got to it.
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
+import type { Embedder } from "../src/embedder.ts";
 import { modelIdentity } from "../src/model-files.ts";
-import { embedQuestion } from "../src/question.ts";
-import { poisonWord, putTestModel } from "./test-models.ts";
+import {
+  embedQuestion,
+  embedQuestionWithPool,
+  questionSpillName,
+} from "../src/question.ts";
+import { calls, poisonWord, putTestModel } from "./test-models.ts";
 import { int8Model } from "./worker.ts";
 
 const question = "Wanneer moet de factuur van de leverancier betaald zijn?";
@@ -19,6 +33,18 @@ const ample = { timeoutMs: 60_000 };
 
 const embedder = () => env.BREAKABLE.getByName("questions");
 
+const alarmAt = async (stub: DurableObjectStub<Embedder>) =>
+  await runInDurableObject(
+    stub,
+    async (_, state) => await state.storage.getAlarm()
+  );
+
+const ask = async (text: string, sharedThread = false) =>
+  await embedQuestionWithPool(env.BREAKABLE, text, {
+    ...ample,
+    sharedThread,
+  });
+
 describe("a question's vector", () => {
   beforeAll(async () => {
     await putTestModel(env.MODEL_FILES, int8Model);
@@ -26,6 +52,127 @@ describe("a question's vector", () => {
 
   beforeEach(async () => {
     await embedder().breakAs(null);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("renews the hosted alarm without delaying a ping and releases it on warm(0)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = Date.now();
+    const primary = embedder();
+    await ask(question);
+    await expect(alarmAt(primary)).resolves.toBe(start + 8000);
+    vi.setSystemTime(start + 4000);
+    await ask(question);
+    await expect(alarmAt(primary)).resolves.toBe(start + 8000);
+    vi.setSystemTime(start + 8000);
+    await runDurableObjectAlarm(primary);
+    await expect(alarmAt(primary)).resolves.toBe(start + 16_000);
+    await primary.warm(0);
+    await expect(alarmAt(primary)).resolves.toBeNull();
+  });
+
+  it("stops a surviving alarm without loading the model after eviction", async () => {
+    await ask(question);
+    await runInDurableObject(embedder(), (_, state) => {
+      state.abort("evicted");
+    }).catch(() => "evicted");
+    await expect(runDurableObjectAlarm(embedder())).resolves.toBeTruthy();
+    await expect(alarmAt(embedder())).resolves.toBeNull();
+  });
+
+  it.each([-1, 0])(
+    "dispatches no question with %i ms left",
+    async (timeoutMs) => {
+      calls.length = 0;
+      const expired = { kind: "none", reason: "timed_out" };
+      await expect(
+        embedQuestion(embedder(), question, { timeoutMs })
+      ).resolves.toStrictEqual(expired);
+      await expect(
+        embedQuestionWithPool(env.BREAKABLE, question, {
+          timeoutMs,
+          sharedThread: false,
+        })
+      ).resolves.toStrictEqual(expired);
+      expect(calls).toStrictEqual([]);
+    }
+  );
+
+  it.each([1, 2])(
+    "keeps an overlapping question with %i ms left on the primary",
+    async (timeoutMs) => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      calls.length = 0;
+      const answers = await Promise.all([
+        ask("first"),
+        embedQuestionWithPool(env.BREAKABLE, "second", {
+          timeoutMs,
+          sharedThread: false,
+        }),
+      ]);
+      expect(answers.map(({ kind }) => kind)).toStrictEqual([
+        "vector",
+        "vector",
+      ]);
+      expect(calls.map(({ object }) => object)).toStrictEqual([
+        embedder().id.toString(),
+        embedder().id.toString(),
+      ]);
+      await embedder().warm(0);
+    }
+  );
+
+  it("spills overlapping hosted questions to just one other object and returns to the primary", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    calls.length = 0;
+    await Promise.all([ask("one"), ask("two"), ask("three"), ask("four")]);
+    await ask("alone");
+    await expect(alarmAt(embedder())).resolves.not.toBeNull();
+    await expect(
+      alarmAt(env.BREAKABLE.getByName(questionSpillName))
+    ).resolves.toBeNull();
+    await embedder().warm(0);
+    await Promise.all([ask("local", true), ask("also local", true)]);
+
+    await expect(alarmAt(embedder())).resolves.toBeNull();
+    const primary = embedder().id.toString();
+    const spill = env.BREAKABLE.idFromName(questionSpillName).toString();
+    expect(
+      Object.fromEntries(calls.map(({ object, texts }) => [texts[0], object]))
+    ).toStrictEqual({
+      one: primary,
+      two: spill,
+      three: primary,
+      four: spill,
+      alone: primary,
+      local: primary,
+      "also local": primary,
+    });
+  });
+
+  it("uses the time left on the primary when the other object defers a question", async () => {
+    const spill = env.BREAKABLE.getByName(questionSpillName);
+    await spill.breakAs("late");
+    calls.length = 0;
+    try {
+      const answers = await Promise.all([ask(question), ask(poisonWord)]);
+      expect(answers.map(({ kind }) => kind)).toStrictEqual([
+        "vector",
+        "vector",
+      ]);
+      const attempts = calls.filter(({ texts }) => texts[0] === poisonWord);
+      expect(attempts.map(({ object }) => object)).toStrictEqual([
+        spill.id.toString(),
+        embedder().id.toString(),
+      ]);
+      expect(attempts[0]?.giveUpAt).toBeLessThan(attempts[1]?.giveUpAt ?? 0);
+    } finally {
+      await spill.breakAs(null);
+      await embedder().warm(0);
+    }
   });
 
   it("is the vector one embedder alone gives the question, with the build that made it", async () => {
@@ -56,8 +203,9 @@ describe("a question's vector", () => {
     });
 
     await expect(
-      embedQuestion(missing, question, ample)
+      embedQuestion(missing, question, { ...ample, keepWarmMs: 60_000 })
     ).resolves.toStrictEqual({ kind: "none", reason: "failed" });
+    await expect(alarmAt(missing)).resolves.toBeNull();
   });
 
   it("is none, as refused, for a text the model fails on", async () => {

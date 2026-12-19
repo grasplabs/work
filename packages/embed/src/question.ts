@@ -12,8 +12,10 @@
  */
 import { withinTime } from "@grasp-os/shared/deadline";
 
+import { questionEmbedder } from "./embedder.ts";
 import type { Embedder } from "./embedder.ts";
 import type { ModelIdentity } from "./model-files.ts";
+import { EmbedderSlots } from "./slots.ts";
 
 /**
  * A question's vector and the model and build that made it; or why there
@@ -25,12 +27,17 @@ export type QuestionVector =
   | { kind: "vector"; model: ModelIdentity; vector: number[] }
   | { kind: "none"; reason: "timed_out" | "failed" | "refused" };
 
+const timedOut: QuestionVector = { kind: "none", reason: "timed_out" };
+
 /** `question`'s vector by `embedder`, within `timeoutMs` (above). */
 export const embedQuestion = async (
   embedder: DurableObjectStub<Embedder>,
   question: string,
-  { timeoutMs }: { timeoutMs: number }
+  { timeoutMs, keepWarmMs = 0 }: { timeoutMs: number; keepWarmMs?: number }
 ): Promise<QuestionVector> => {
+  if (timeoutMs <= 0) {
+    return timedOut;
+  }
   // The embedder skips the text once this caller has given up, so a
   // question abandoned behind others or behind a load costs it nothing
   // more. By this isolate's clock: a skew of a few milliseconds between
@@ -38,7 +45,8 @@ export const embedQuestion = async (
   const giveUpAt = Date.now() + timeoutMs;
   try {
     const [result] = await withinTime(
-      async () => await embedder.embedMany([question], giveUpAt),
+      async () =>
+        await embedder.embedMany([question], giveUpAt, { keepWarmMs }),
       timeoutMs
     );
     if (result?.kind === "embedded") {
@@ -62,4 +70,66 @@ export const embedQuestion = async (
           : "failed",
     };
   }
+};
+
+const questions = new EmbedderSlots(2);
+export const questionSpillName = "questions-1";
+// Only actual questions renew the hosted primary, with no clock RPCs
+// or persistent activity records. The spill object can sleep immediately.
+const questionIdleMs = 15 * 60_000;
+
+/**
+ * Only overlapping hosted questions try a second object. Allow a third
+ * of the budget for it (a warm call normally takes 20 to 55 ms). If it
+ * is cold, let its load continue and use the remaining time on the warm
+ * primary. Neither a request nor its stub lives in the pool.
+ */
+export const embedQuestionWithPool = async (
+  namespace: DurableObjectNamespace<Embedder>,
+  question: string,
+  { timeoutMs, sharedThread }: { timeoutMs: number; sharedThread: boolean }
+): Promise<QuestionVector> => {
+  if (timeoutMs <= 0) {
+    return timedOut;
+  }
+  const deadline = Date.now() + timeoutMs;
+  const primary = async () => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      return timedOut;
+    }
+    return await embedQuestion(questionEmbedder(namespace), question, {
+      timeoutMs: remaining,
+      keepWarmMs: sharedThread ? 0 : questionIdleMs,
+    });
+  };
+  if (sharedThread) {
+    return await primary();
+  }
+  const spillMs = Math.floor(timeoutMs / 3);
+  if (spillMs <= 0) {
+    return await questions.run(primary, 1);
+  }
+  const answer = await questions.run(async (slot) => {
+    if (slot === 0) {
+      return await primary();
+    }
+    const result = await embedQuestion(
+      namespace.getByName(questionSpillName),
+      question,
+      {
+        timeoutMs: spillMs,
+      }
+    );
+    if (
+      result.kind === "vector" ||
+      result.reason === "refused" ||
+      Date.now() >= deadline
+    ) {
+      return result;
+    }
+    return null;
+  });
+  // Release the spill slot and count the fallback against the primary.
+  return answer ?? (await questions.run(primary, 1));
 };
