@@ -2,7 +2,11 @@ import type { Access, Identifier, Reader, Speaker } from "./contract.ts";
 import { erasedConfirmer } from "./contract.ts";
 import { foldIdentifier } from "./entities.ts";
 import { hashOf } from "./files.ts";
-import { checkIdentitySize, resolveIdentity } from "./identity.ts";
+import {
+  checkIdentitySize,
+  maxIdentityRows,
+  resolveIdentity,
+} from "./identity.ts";
 import { accessOfKey } from "./reader-sets.ts";
 
 // A person's erasure in the shared store (contract.ts
@@ -297,8 +301,12 @@ const includingAudience = function* includingAudience(
 interface ErasureView {
   reader: Reader;
   followed: Set<string>;
-  parent: Set<number>;
+  parent: ReadonlyMap<number, number>;
 }
+
+// A directory shared across groups can require the same evidence in
+// many views. Each view still has the limit of a single read.
+const maxErasureResolvedRows = maxIdentityRows * 16;
 
 // A name can be unique for A+B even when a namesake in C would veto it
 // for A+B+C. Start with each audience of the exact anchors. Follow each
@@ -313,7 +321,7 @@ const erasureMembers = (sql: SqlStorage, cards: number[]) => {
   const extend = (
     reader: Reader,
     followed: Set<string>,
-    parent: Set<number>,
+    parent: ReadonlyMap<number, number>,
     mentions: string,
     values: readonly (string | number)[]
   ) => {
@@ -359,7 +367,7 @@ const erasureMembers = (sql: SqlStorage, cards: number[]) => {
   extend(
     { person: null, groups: [] },
     new Set(),
-    new Set(),
+    new Map(),
     "SELECT n.memory FROM json_each(?1) a CROSS JOIN entity_names n ON n.entity=a.value",
     cards
   );
@@ -374,22 +382,28 @@ const erasureMembers = (sql: SqlStorage, cards: number[]) => {
       cards
     );
     resolved += Math.max(identity.mapping.length, identity.evidenceRows);
-    checkIdentitySize(resolved);
+    checkIdentitySize(resolved, maxErasureResolvedRows);
     const members = new Set(identity.membersOf(cards));
+    const roots = new Map<number, number>();
+    let changed = false;
     for (const row of members) {
       closed.add(row);
+      const root = identity.canonical(row);
+      roots.set(row, root);
+      changed ||= parent.get(row) !== root;
     }
-    // Joining two holders can make a previously ambiguous name unique.
-    // Revisit its audiences even if the smaller view followed it already.
-    const grew = [...members].some((row) => !parent.has(row));
+    // Joining two existing holders can make a name unique without
+    // adding a member. Revisit its audiences when their roots change.
     const keys = new Set(
-      identity.liveKeysOf(members).filter((key) => grew || !followed.has(key))
+      identity
+        .liveKeysOf(members)
+        .filter((key) => changed || !followed.has(key))
     );
     if (keys.size) {
       extend(
         reader,
-        grew ? keys : new Set([...followed, ...keys]),
-        members,
+        changed ? keys : new Set([...followed, ...keys]),
+        roots,
         `SELECT n.memory FROM json_each(?1) k CROSS JOIN entity_names n
          ON n.type=k.value ->> 0 AND n.folded=k.value ->> 1
          CROSS JOIN entities e ON e.row=n.entity AND e.kind='person' AND e.apart=0`,

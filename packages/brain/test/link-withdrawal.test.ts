@@ -691,11 +691,11 @@ const people = () => {
   };
 };
 
-/** Erases the person whose address `value` is. */
-const erasePerson = async (value: string): Promise<void> => {
+/** Erases the person with the given addresses. */
+const erasePerson = async (...emails: string[]): Promise<void> => {
   await shared().erasePersonShared({
     person: unique("person"),
-    identifiers: [{ type: "email", value }],
+    identifiers: emails.map((value) => ({ type: "email" as const, value })),
     reason: "person_erased",
   });
 };
@@ -840,36 +840,78 @@ describe("a link whose evidence is erased", () => {
     ]);
   });
 
-  it("revisits a third team's name when a bridge unites both holders", async () => {
-    const { anna, email, reader, access } = people();
-    const alias = `${unique("alias")}@example.test`;
-    const bridge = unique("bridge");
-    const sales = unique("sales");
-    await add(access, [person(anna, email)], [byWriter("First holder")]);
-    await add(access, [person(anna, alias)], [byWriter("Second holder")]);
+  it.each([
+    { both: false, named: false, bridgeFirst: false },
+    { both: true, named: false, bridgeFirst: false },
+    { both: true, named: false, bridgeFirst: true },
+    { both: true, named: true, bridgeFirst: false },
+    { both: true, named: true, bridgeFirst: true },
+  ])(
+    "revisits a third team's name when a bridge unites both holders (both addresses $both, named bridge $named, bridge first $bridgeFirst)",
+    async ({ both, named, bridgeFirst }) => {
+      const { anna, email, reader, access } = people();
+      const alias = `${unique("alias")}@example.test`;
+      const bridge = unique("bridge");
+      const sales = unique("sales");
+      const addBridge = async () =>
+        await add(
+          audience(bridge),
+          [mailed(named ? anna : "Directory record", email, alias)],
+          [byWriter("Same person")]
+        );
+      if (bridgeFirst) {
+        await addBridge();
+      }
+      await add(access, [person(anna, email)], [byWriter("First holder")]);
+      await add(access, [person(anna, alias)], [byWriter("Second holder")]);
+      if (!bridgeFirst) {
+        await addBridge();
+      }
+      const loose = await add(
+        audience(sales),
+        [person(anna)],
+        [byWriter("Leads sales")]
+      );
+      await expect(
+        foundBy(anna, readerOf("member", ...reader.groups, sales))
+      ).resolves.toHaveLength(3);
+      await expect(
+        foundBy(anna, readerOf("member", ...reader.groups, bridge, sales))
+      ).resolves.toHaveLength(1);
+      await erasePerson(...(both ? [email, alias] : [email]));
+      await expect(
+        readableIds(shared(), {
+          reader: readerOf("member", sales),
+          memories: loose.memories,
+        })
+      ).resolves.toStrictEqual([]);
+    }
+  );
+
+  it("separates single-word customers when their shared contact is erased", async () => {
+    const { access, reader, email } = people();
     await add(
-      audience(bridge),
-      [mailed("Directory record", email, alias)],
-      [byWriter("Same person")]
+      access,
+      [customerOf("Acme", email)],
+      [byWriter("Orders monthly")]
     );
-    const loose = await add(
-      audience(sales),
-      [person(anna)],
-      [byWriter("Leads sales")]
+    await add(
+      access,
+      [customerOf("Globex", email)],
+      [byWriter("Orders weekly")]
     );
-    await expect(
-      foundBy(anna, readerOf("member", ...reader.groups, sales))
-    ).resolves.toHaveLength(3);
-    await expect(
-      foundBy(anna, readerOf("member", ...reader.groups, bridge, sales))
-    ).resolves.toHaveLength(1);
+    const joined = await foundBy("Acme", reader);
+    expect(joined).toHaveLength(1);
+    await expect(foundBy("Globex", reader)).resolves.toStrictEqual(joined);
     await erasePerson(email);
-    await expect(
-      readableIds(shared(), {
-        reader: readerOf("member", sales),
-        memories: loose.memories,
-      })
-    ).resolves.toStrictEqual([]);
+    const [acme] = await foundBy("Acme", reader);
+    const [globex] = await foundBy("Globex", reader);
+    await expect(statementsOf(acme, reader)).resolves.toStrictEqual([
+      "Orders monthly",
+    ]);
+    await expect(statementsOf(globex, reader)).resolves.toStrictEqual([
+      "Orders weekly",
+    ]);
   });
 
   it("closes a name joined across two groups despite a namesake in a third", async () => {
