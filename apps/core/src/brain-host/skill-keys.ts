@@ -1,8 +1,8 @@
 import type { SourceId } from "@grasp-os/brain/contract";
+import type { HomeSkillMeta, SkillNeeds } from "@grasp-os/brain/skill-needs";
 import { skillNameSchema } from "@grasp-os/brain/skills";
 import { z } from "zod";
 
-import type { HomeSkillMeta, SkillNeeds } from "../skill-needs.ts";
 import { skillsKind } from "./source-keys.ts";
 import type { SkillVersionRef } from "./source-keys.ts";
 import { checked, idSchema } from "./validation.ts";

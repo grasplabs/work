@@ -289,6 +289,7 @@ const proposeWork = defineWork({
     const written = storage.transactionSync(() => {
       if (
         hasVerdict(storage.sql, payload.key) ||
+        (drafted.key !== payload.key && hasVerdict(storage.sql, drafted.key)) ||
         !currentBasis(storage.sql, owner, drafted.restsOn)
       ) {
         return false;

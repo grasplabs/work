@@ -1,3 +1,15 @@
+import {
+  heldNothing,
+  homeSkillMetaOf,
+  meets,
+  needsAnything,
+  skillNeedsOf,
+  skillProviderSchema,
+} from "@grasp-os/brain/skill-needs";
+import type {
+  HeldCapabilities,
+  HomeSkillMeta,
+} from "@grasp-os/brain/skill-needs";
 import { bestSkills } from "@grasp-os/brain/skills";
 import { brainCatalog } from "@grasp-os/runtime/brain";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
@@ -30,15 +42,6 @@ import type {
 } from "./brain.ts";
 import { shippedSkills } from "./shipped-skills.ts";
 import type { ShippedSkill } from "./shipped-skills.ts";
-import {
-  heldNothing,
-  homeSkillMetaOf,
-  meets,
-  needsAnything,
-  skillNeedsOf,
-  skillProviderSchema,
-} from "./skill-needs.ts";
-import type { HeldCapabilities, HomeSkillMeta } from "./skill-needs.ts";
 
 export type {
   SkillAt,
@@ -198,9 +201,9 @@ export const skillsReachOf = (
 };
 
 /**
- * What the caller holds now, asked only when a skill it might be given
- * declares a need (skill-needs.ts): a failure is the caller's to take as
- * holding nothing.
+ * What the caller holds now. Selection passes it into the store to filter
+ * before ranking. A listing or pinned read asks only when a skill declares
+ * a need. A failure is the caller's to take as holding nothing.
  */
 export type HeldNow = () => Promise<HeldCapabilities>;
 
@@ -343,13 +346,11 @@ const usableSkills = async (
   reach: SkillsReach,
   held: HeldNow,
   audience: SkillsAudience,
-  member?: Member,
-  task?: string
+  member?: Member
 ): Promise<SkillListed[]> => {
   const all = await listSkillsAs(env, personOf(by), shippedNames, {
     reach,
     ...(member === undefined ? {} : { member }),
-    ...(task === undefined ? {} : { task }),
   });
   const listed = all.filter(({ home }) =>
     audience === "home" ? !home.exclude : !home.only
@@ -435,15 +436,10 @@ export const selectSkillsFor = async (
     brainCatalog["skills.select"].input,
     input
   );
-  const usable = await usableSkills(
-    env,
-    by,
+  const usable = await listSkillsAs(env, personOf(by), shippedNames, {
     reach,
-    held,
-    "everywhere",
-    undefined,
-    task
-  );
+    search: { task, held },
+  });
   return bestSkills(
     usable.map((card) => ({ card, score: card.score ?? 0 }))
   ).map(cardOf);

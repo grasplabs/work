@@ -25,6 +25,7 @@ import {
   instructionsMaxLength,
   isOverInstructionsLimit,
 } from "@grasp-os/shared/instruction-files";
+import { skillNameSchema } from "@grasp-os/shared/skills";
 import { syncAboutSchema } from "@grasp-os/shared/sync";
 import type { SyncAbout } from "@grasp-os/shared/sync";
 import { z } from "zod";
@@ -930,19 +931,33 @@ export const sourceListRequestSchema = z.strictObject({
 });
 export type SourceListRequest = z.infer<typeof sourceListRequestSchema>;
 
-export const skillListRequestSchema = sourceListRequestSchema
-  .pick({
-    reader: true,
-    prefixes: true,
-    after: true,
-  })
-  .extend({
-    task: recallQuestionSchema.optional(),
-    meaning: recallRequestSchema.shape.meaning,
-  });
+export const skillListRequestSchema = sourceListRequestSchema.pick({
+  reader: true,
+  prefixes: true,
+  after: true,
+});
 export type SkillListRequest = z.infer<typeof skillListRequestSchema>;
 
-/** Only the host interprets requirements and Home eligibility. */
+/** Prefixes in descending override order. Only a personal store returns
+ * override names, so shared results can exclude them before truncation. */
+export const skillSelectionRequestSchema = skillListRequestSchema
+  .omit({ after: true })
+  .extend({
+    task: recallQuestionSchema,
+    meaning: recallRequestSchema.shape.meaning,
+    shipped: z.array(skillNameSchema),
+    overrides: z.array(skillNameSchema),
+    held: z.array(
+      z.strictObject({ provider: z.string(), tools: z.array(z.string()) })
+    ),
+  });
+export type SkillSelectionRequest = z.infer<typeof skillSelectionRequestSchema>;
+
+export interface SkillSelection {
+  skills: (IndexedSkill & { score: number })[];
+  overrides: string[];
+}
+
 export interface IndexedSkill {
   source: SourceId;
   version: number;
@@ -951,7 +966,6 @@ export interface IndexedSkill {
   summary: string;
   requirements: string | null;
   home: string | null;
-  score: number;
 }
 export interface SkillList {
   skills: IndexedSkill[];
@@ -3485,8 +3499,10 @@ export interface Brain {
    * nothing: `free`.
    */
   keyState: (source: SourceId) => Promise<KeyState>;
-  /** Readable, current skill metadata and task scores, without fetching files. */
+  /** Readable current skill metadata, newest first. */
   listSkillCards: (request: SkillListRequest) => Promise<SkillList>;
+  /** Highest scoring eligible skills, after same-name overrides. */
+  selectSkillCards: (request: SkillSelectionRequest) => Promise<SkillSelection>;
   /**
    * The sources whose current version the reader may read, among those
    * whose key starts with one of the prefixes asked: newest first by when

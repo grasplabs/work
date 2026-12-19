@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e8e34349-c695-4a54-b9a8-f076c44510e8",
+  "id": "4b609ad5-43f9-4a41-94da-e122e0af4c49",
   "prevId": "ca0678f8-9e6f-4377-82eb-6ca7563bcc95",
   "tables": {
     "chunk_blocks": {
@@ -2768,39 +2768,46 @@
           "notNull": true,
           "autoincrement": false
         },
+        "added_at": {
+          "name": "added_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "title": {
           "name": "title",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "summary": {
           "name": "summary",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "triggers": {
           "name": "triggers",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "tools": {
           "name": "tools",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "tags": {
           "name": "tags",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "requirements": {
@@ -2846,6 +2853,21 @@
             "source"
           ],
           "isUnique": true
+        },
+        "skill_cards_page_idx": {
+          "name": "skill_cards_page_idx",
+          "columns": [
+            "added_at",
+            "source"
+          ],
+          "isUnique": false
+        },
+        "skill_cards_title_idx": {
+          "name": "skill_cards_title_idx",
+          "columns": [
+            "title"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -3634,6 +3656,14 @@
         },
         "memory_cursor": {
           "name": "memory_cursor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "skill_cursor": {
+          "name": "skill_cursor",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

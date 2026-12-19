@@ -9,8 +9,8 @@ import { holdsTerm, termsOf, wordsOf } from "./words.ts";
 // `description`, then the instructions). The store keeps each as a
 // source of its own, whole, like an instruction file (contract.ts
 // `addInstructions`): never cut into chunks, so recall never returns one.
-// The store scores metadata in skill-index.ts. The host resolves
-// audience, requirements and overrides before taking the best matches.
+// The store scores metadata in skill-index.ts after checking the reader.
+// The host supplies capabilities and the order of scopes for selection.
 
 export { skillNameSchema } from "@grasp-os/shared/skills";
 

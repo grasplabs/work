@@ -8,9 +8,18 @@ import type {
   Brain,
   PersonReader,
   Reader,
+  IndexedSkill,
   SkillListRequest,
+  SkillSelectionRequest,
   SourceId,
 } from "@grasp-os/brain/contract";
+import type { HeldCapabilities } from "@grasp-os/brain/skill-needs";
+import {
+  homeSkillMetaOf,
+  skillNeedsOf,
+  skillNeedsFrom,
+  homeMetaFrom,
+} from "@grasp-os/brain/skill-needs";
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain/skills";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { skillErrors } from "@grasp-os/shared/skills";
@@ -20,12 +29,6 @@ import { memberOf } from "../auth/identity.ts";
 import type { Member } from "../auth/identity.ts";
 import { allInOrder } from "../in-order.ts";
 import { shippedSkills } from "../shipped-skills.ts";
-import {
-  homeSkillMetaOf,
-  skillNeedsOf,
-  skillNeedsFrom,
-  homeMetaFrom,
-} from "../skill-needs.ts";
 import { ownSkillPrefix } from "./access.ts";
 import { companyGroup, teamGroup } from "./readers.ts";
 import type { ReaderEnv, SkillsReach } from "./readers.ts";
@@ -219,42 +222,47 @@ const readEachCurrent = async (
   return read;
 };
 
-/** Current cards only. Read full files on a pinned read or preview. */
+const listedSkills = (
+  cards: (IndexedSkill & { score?: number })[],
+  teamNames: ReadonlyMap<string, string>
+): SkillListed[] => {
+  const listed: SkillListed[] = [];
+  for (const card of cards) {
+    const skill = skillOfKey(card.source);
+    const needs = skillNeedsFrom(
+      card.requirements === null ? undefined : JSON.parse(card.requirements)
+    );
+    const home = homeMetaFrom(
+      card.home === null ? undefined : JSON.parse(card.home)
+    );
+    if (skill?.name === card.title && needs && home) {
+      listed.push({
+        ...skill,
+        version: card.version,
+        description: card.summary,
+        needs,
+        home,
+        ...(skill.scope === "team"
+          ? { teamName: teamNames.get(skill.team) ?? skill.team }
+          : {}),
+        ...(card.score === undefined ? {} : { score: card.score }),
+      });
+    }
+  }
+  return listed;
+};
+
 const indexedSkills = async (
   store: Brain,
   reader: PersonReader,
-  prefix: string,
-  search?: Pick<SkillListRequest, "task" | "meaning">
-): Promise<SkillListed[]> => {
-  const listed: SkillListed[] = [];
+  prefixes: string[]
+): Promise<IndexedSkill[]> => {
+  const listed: IndexedSkill[] = [];
   let after: SkillListRequest["after"];
   do {
-    // oxlint-disable-next-line no-await-in-loop -- each page starts where the previous one ended
-    const page = await store.listSkillCards({
-      reader,
-      prefixes: [prefix],
-      after,
-      ...search,
-    });
-    for (const card of page.skills) {
-      const skill = skillOfKey(card.source);
-      const needs = skillNeedsFrom(
-        card.requirements === null ? undefined : JSON.parse(card.requirements)
-      );
-      const home = homeMetaFrom(
-        card.home === null ? undefined : JSON.parse(card.home)
-      );
-      if (skill?.name === card.title && needs && home) {
-        listed.push({
-          ...skill,
-          version: card.version,
-          description: card.summary,
-          needs,
-          home,
-          ...(search ? { score: card.score } : {}),
-        });
-      }
-    }
+    // oxlint-disable-next-line no-await-in-loop -- keyset pages for a full listing
+    const page = await store.listSkillCards({ reader, prefixes, after });
+    listed.push(...page.skills);
     const last = page.skills.at(-1);
     after =
       page.more && last
@@ -272,9 +280,9 @@ const indexedSkills = async (
  * them in now), newest first; and, at the person's reach alone, from
  * their own store, which is otherwise never addressed (only where what
  * the skills shape reaches the person alone: their own chat, their own
- * page). Those that declare their own name only. Every one, whatever
- * else has its name: which of one name takes the place of another, and
- * whose needs are met, is brain-skills.ts's to decide. Refused with
+ * page). A full listing keeps every scope for brain-skills.ts to filter.
+ * A task search instead asks each store for its best eligible matches,
+ * resolving overrides before the limit applies. Refused with
  * `permission.person_inactive` once they are no longer a member.
  */
 export const listSkillsAs = async (
@@ -284,7 +292,7 @@ export const listSkillsAs = async (
   {
     reach,
     member,
-    task,
+    search,
   }: {
     reach: SkillsReach;
     /**
@@ -292,7 +300,7 @@ export const listSkillsAs = async (
      * (chat-turn.ts `memberTakingTurn`): taken in place of reading them again.
      */
     member?: Member;
-    task?: string;
+    search?: { task: string; held: () => Promise<HeldCapabilities> };
   }
 ): Promise<SkillListed[]> => {
   const { reader, teamNames } = await skillReaderWithTeamsOf(
@@ -301,43 +309,70 @@ export const listSkillsAs = async (
     reach,
     member
   );
-  const { meaning } = task === undefined ? {} : await meaningOf(env, task);
-  const search = task === undefined ? undefined : { task, meaning };
-  // Open the shared store before starting any reads. If that throws while
-  // building the array, allInOrder never sees the reads already started.
   const store = brain(env);
-  // Four reads of their own, none reading another's, so all at once, and
-  // refused as one after the other would be. Their own part may go
-  // missing when their store fails, never the shared part (`ownOr`).
-  const [company, listedTeams, grasp, own] = await allInOrder([
-    reach === "grasp"
-      ? []
-      : indexedSkills(store, reader, `${skillsKind}:company:`, search),
-    reach === "teams" || reach === "person"
-      ? indexedSkills(store, reader, teamSkillPrefix, search)
-      : [],
-    shipped.size === 0
-      ? []
-      : indexedSkills(store, reader, shippedSkillsPrefix, search),
+  const prefixes = [
+    ...(reach === "teams" || reach === "person" ? [teamSkillPrefix] : []),
+    ...(reach === "grasp" ? [] : [`${skillsKind}:company:`]),
+    ...(shipped.size === 0 ? [] : [shippedSkillsPrefix]),
+  ];
+  if (search) {
+    const { task } = search;
+    const [{ meaning }, held] = await Promise.all([
+      meaningOf(env, task),
+      search.held(),
+    ]);
+    const request: SkillSelectionRequest = {
+      reader,
+      task,
+      meaning,
+      prefixes,
+      shipped: [...shipped],
+      overrides: [],
+      held: held.map(({ provider, tools }) => ({
+        provider,
+        tools: [...tools],
+      })),
+    };
+    // A personal override can suppress a better-scoring shared match even
+    // when it scores zero. Exclude its name before taking the shared five.
+    const empty = { skills: [], overrides: [] };
+    const own =
+      reach === "person"
+        ? await ownOr(
+            async () =>
+              await ownBrain(env, reader.person).selectSkillCards({
+                ...request,
+                prefixes: [ownSkillPrefix],
+              }),
+            empty
+          )
+        : empty;
+    const shared =
+      prefixes.length === 0
+        ? empty
+        : await store.selectSkillCards({
+            ...request,
+            overrides: own.overrides,
+          });
+    return listedSkills([...shared.skills, ...own.skills], teamNames);
+  }
+  const [shared, personal] = await allInOrder([
+    prefixes.length === 0 ? [] : indexedSkills(store, reader, prefixes),
     reach === "person"
       ? ownOr(
           async () =>
-            await indexedSkills(
-              ownBrain(env, reader.person),
-              reader,
+            await indexedSkills(ownBrain(env, reader.person), reader, [
               ownSkillPrefix,
-              search
-            ),
+            ]),
           []
         )
       : [],
   ]);
-  // Each named as the reader's team: only theirs are listed.
-  const teams = listedTeams.map((skill) =>
-    skill.scope === "team"
-      ? { ...skill, teamName: teamNames.get(skill.team) ?? skill.team }
-      : skill
-  );
+  const cards = listedSkills(shared, teamNames);
+  const company = cards.filter(({ scope }) => scope === "company");
+  const teams = cards.filter(({ scope }) => scope === "team");
+  const grasp = cards.filter(({ scope }) => scope === "grasp");
+  const own = listedSkills(personal, teamNames);
   const byName = new Map(grasp.map((skill) => [skill.name, skill]));
   const release = [...shipped].flatMap((name) => byName.get(name) ?? []);
   return [...release, ...company, ...teams, ...own];

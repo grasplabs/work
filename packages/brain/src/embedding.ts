@@ -17,7 +17,7 @@ import type {
   VectorsToPut,
 } from "./contract.ts";
 import { fileKeyOf } from "./files.ts";
-import { indexSkill } from "./skill-index.ts";
+import { finishSkill } from "./skill-index.ts";
 import {
   fineOf,
   currentChunkSql,
@@ -194,13 +194,14 @@ const embedSkill = async (
     sql
       .exec<{
         row: number;
+        source: string;
         file: string;
         title: string | null;
         summary: string;
         triggers: string;
         model: string | null;
       }>(
-        `SELECT v.row, v.file, c.title, c.summary, c.triggers, c.model
+        `SELECT v.row, v.source, v.file, c.title, c.summary, c.triggers, c.model
       FROM current_versions live JOIN source_versions v ON v.row = live.version_row
       LEFT JOIN skill_cards c ON c.version_row = v.row
       WHERE live.source = ? AND v.version = ?`,
@@ -220,13 +221,8 @@ const embedSkill = async (
     if (text === undefined) {
       throw new WorkError("failed");
     }
-    card = storage.transactionSync(() => {
-      const live = current();
-      if (live?.title === null) {
-        indexSkill(sql, live.row, source, text);
-      }
-      return current();
-    });
+    finishSkill(storage, card, text);
+    card = current();
   }
   if (!card || card.title === null || !embedders.model) {
     return;
@@ -463,9 +459,10 @@ SELECT current_versions.version_row AS row, source_versions.source AS source,
       AND NOT EXISTS (
         SELECT 1 FROM unembeddable
         WHERE unembeddable.model = ?2 AND unembeddable.hash = chunks.hash)
-  ) OR EXISTS (
-    SELECT 1 FROM skill_cards WHERE version_row = current_versions.version_row AND model IS NOT ?2
-  ) AS lacking
+  ) OR (current_versions.source GLOB 'skill:*' AND NOT EXISTS (
+    SELECT 1 FROM skill_cards WHERE version_row = current_versions.version_row
+      AND model = ?2 AND vector IS NOT NULL
+  )) AS lacking
 FROM current_versions
 JOIN source_versions ON source_versions.row = current_versions.version_row
 WHERE current_versions.version_row > ?1
@@ -642,6 +639,7 @@ export const reembed = (storage: DurableObjectStorage): boolean =>
     sql.exec(
       "DELETE FROM unembeddable WHERE model = (SELECT model FROM embedding_state)"
     );
+    sql.exec("UPDATE skill_cards SET model = NULL WHERE vector IS NULL");
     return true;
   });
 

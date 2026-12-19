@@ -10993,14 +10993,13 @@ export const storeProbes = {
       return await sources.next();
     }),
   ],
-  listSkillCards: async ({ reader, personId, sharedWord }) => [
+  listSkillCards: async ({ reader, personId }) => [
     await answer(
       "readable team and company cards",
       async () =>
         await store().listSkillCards({
           reader,
           prefixes: ["skill:"],
-          task: sharedWord,
         })
     ),
     await answer(
@@ -11009,7 +11008,32 @@ export const storeProbes = {
         await personalStore(stranger()).listSkillCards({
           reader: { person: personId, groups: [] },
           prefixes: ["skill:person:"],
+        })
+    ),
+  ],
+  selectSkillCards: async ({ reader, personId, sharedWord }) => [
+    await answer(
+      "readable team and company cards",
+      async () =>
+        await store().selectSkillCards({
+          reader,
+          prefixes: ["skill:"],
           task: sharedWord,
+          held: [],
+          overrides: [],
+          shipped: [],
+        })
+    ),
+    await answer(
+      "another person's private cards",
+      async () =>
+        await personalStore(stranger()).selectSkillCards({
+          reader: { person: personId, groups: [] },
+          prefixes: ["skill:person:"],
+          task: sharedWord,
+          held: [],
+          overrides: [],
+          shipped: [],
         })
     ),
   ],

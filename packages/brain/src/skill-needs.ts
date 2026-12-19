@@ -1,4 +1,3 @@
-import { skillFrontmatterOf } from "@grasp-os/brain/skills";
 import {
   appProviderSchema,
   clientConnectorIdSchema,
@@ -6,6 +5,8 @@ import {
 } from "@grasp-os/shared/connect";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { z } from "zod";
+
+import { skillFrontmatterOf } from "./skills.ts";
 
 // What a skill needs to be of use (GRA-1844), as its `SKILL.md` declares
 // it in its frontmatter, by the names the platform already gives a

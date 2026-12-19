@@ -1,5 +1,7 @@
 import { arr, int, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import type { Properties } from "@earendil-works/pi-schema";
+import { heldNothing, heldOn } from "@grasp-os/brain/skill-needs";
+import type { HeldCapabilities } from "@grasp-os/brain/skill-needs";
 import { log } from "@grasp-os/shared/log";
 
 import { defineCapability } from "./agent-capabilities.ts";
@@ -28,8 +30,6 @@ import type {
 } from "./brain-skills.ts";
 import { audienceCut, skillReads } from "./history-access.ts";
 import { markPrivateRead } from "./private-reads.ts";
-import { heldNothing, heldOn } from "./skill-needs.ts";
-import type { HeldCapabilities } from "./skill-needs.ts";
 
 // Skills for a chat's model and code (GRA-1826, GRA-1754, GRA-1844):
 // both select and read from the Brain (brain-skills.ts) as the agent for its

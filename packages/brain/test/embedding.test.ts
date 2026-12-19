@@ -257,6 +257,28 @@ const tickNoting = async (embedders: Embedders): Promise<string> => {
 const trapAsked = () =>
   asked.filter((passage) => passage.includes(poisonWord)).length;
 
+const skillReader = { person: "anna", groups: [groupOf("anna")] };
+const selection = {
+  reader: skillReader,
+  prefixes: ["skill:team:", "skill:company:", "skill:grasp:"],
+  task: "estimates",
+  held: [],
+  overrides: [],
+  shipped: ["budget"],
+};
+
+const writeSkill = async (
+  source: string,
+  description: string,
+  person = "anna"
+) =>
+  await store().addInstructions({
+    source,
+    change: description,
+    access: readBy(person),
+    text: `---\nname: ${source.split(":").at(-1)}\ndescription: ${description}\n---\nPrivate instructions`,
+  });
+
 describe("embedding through the queue", () => {
   beforeAll(async () => {
     [int8, float] = await Promise.all([
@@ -277,38 +299,186 @@ describe("embedding through the queue", () => {
     await breakBulk(null);
   });
 
-  it("indexes current skills already held when the index is installed, even without a model", async () => {
-    const source = "skill:company:budget";
-    for (const change of ["initial", "revised"]) {
-      // oxlint-disable-next-line no-await-in-loop -- order the versions
-      await store().addInstructions({
-        source,
-        change,
-        access: readBy("anna"),
-        text: `---\nname: budget\ndescription: Check ${change} estimates.\n---\nPrivate instructions`,
+  it("lists and selects current overrides from the first read after migration while the queue is paused", async () => {
+    const own = env.BRAIN_STORE.getByName("person:anna");
+    await writeSkill("skill:grasp:budget", "Review estimates");
+    await writeSkill("skill:company:budget", "Initial estimates");
+    await writeSkill("skill:company:budget", "Revised estimates");
+    await writeSkill("skill:team:finance:budget", "Team estimates");
+    await own.addInstructions({
+      source: "skill:person:budget",
+      change: "personal",
+      access: { kind: "owner", person: "anna" },
+      text: "---\nname: budget\ndescription: Personal forecasts\n---\nPrivate instructions",
+    });
+    const migrate = async (target: ReturnType<typeof store>) => {
+      await runInDurableObject(target, (_instance, state) => {
+        const { sql } = state.storage;
+        state.storage.transactionSync(() => {
+          // Leave one waiting key in place to exercise migration with concurrent work.
+          sql.exec("DELETE FROM work_items WHERE key <> 'skill:grasp:budget'");
+          sql.exec(
+            "INSERT OR REPLACE INTO work_model_bucket VALUES (1, 0, 0, ?, 0, 'account')",
+            Number.MAX_SAFE_INTEGER
+          );
+          sql.exec("DROP TABLE skill_cards");
+          sql.exec("ALTER TABLE word_index DROP COLUMN skill_cursor");
+          sql.exec("DROP TABLE skill_words");
+          for (const statement of migrations.migrations.m0040.split(
+            "--> statement-breakpoint"
+          )) {
+            sql.exec(statement);
+          }
+        });
+      });
+    };
+    await Promise.all([migrate(store()), migrate(own)]);
+    const shared = await store().selectSkillCards(selection);
+    expect(shared.skills).toMatchObject([
+      { source: "skill:team:finance:budget", score: 1 },
+    ]);
+    const page = await store().listSkillCards({
+      reader: skillReader,
+      prefixes: selection.prefixes,
+    });
+    expect(page.skills.map(({ summary }) => summary).toSorted()).toStrictEqual([
+      "Review estimates",
+      "Revised estimates",
+      "Team estimates",
+    ]);
+    const person = { ...selection, prefixes: ["skill:person:"] };
+    const personal = await own.listSkillCards({
+      reader: skillReader,
+      prefixes: person.prefixes,
+    });
+    expect(personal.skills).toMatchObject([
+      { title: "budget", summary: "Personal forecasts" },
+    ]);
+    const { overrides, skills } = await own.selectSkillCards(person);
+    const suppressed = await store().selectSkillCards({
+      ...selection,
+      overrides,
+    });
+    const forecasts = await own.selectSkillCards({
+      ...person,
+      task: "forecasts",
+    });
+    expect({
+      skills,
+      overrides,
+      shared: suppressed.skills,
+      personal: forecasts.skills,
+    }).toMatchObject({
+      skills: [],
+      overrides: ["budget"],
+      shared: [],
+      personal: [{ source: "skill:person:budget", score: 1 }],
+    });
+  });
+
+  it("retries skipped skill vectors and recreates missing cards on re-embed", async () => {
+    await writeSkill("skill:company:budget", "Review estimates");
+    const search = async () => {
+      const result = await store().selectSkillCards({
+        ...selection,
+        task: "forecast",
+        meaning: { model: int8, vector: [1, 0], floor: 0.8 },
+      });
+      return result.skills;
+    };
+    await tick({
+      model: int8,
+      embed: async () =>
+        await Promise.resolve({
+          kind: "vectors",
+          model: int8,
+          results: ["unembeddable"],
+        }),
+    });
+    await expect(search()).resolves.toStrictEqual([]);
+    const recover = async () => {
+      await store().reembed();
+      await tick({
+        model: int8,
+        embed: async () =>
+          await Promise.resolve({
+            kind: "vectors",
+            model: int8,
+            results: [[1, 0]],
+          }),
+      });
+      await expect(search()).resolves.toMatchObject([
+        { title: "budget", score: 1 },
+      ]);
+    };
+    await recover();
+    await runInDurableObject(store(), (_instance, state) => {
+      state.storage.sql.exec("DELETE FROM skill_cards");
+    });
+    await recover();
+  });
+
+  it("rebuilds indexed skill words from card metadata", async () => {
+    await writeSkill("skill:company:budget", "Review estimates");
+    await runInDurableObject(store(), (_instance, state) => {
+      state.storage.sql.exec("DELETE FROM skill_words");
+    });
+    const before = await store().selectSkillCards(selection);
+    expect(before.skills).toStrictEqual([]);
+    await store().rebuildWords();
+    await tick(embeddersOf(null));
+    const after = await store().selectSkillCards(selection);
+    expect(after.skills).toMatchObject([{ title: "budget", score: 1 }]);
+  });
+
+  it("keeps a team's scores and order independent of another team's vocabulary", async () => {
+    await writeSkill("skill:team:finance:budget", "Review estimates");
+    await writeSkill("skill:team:finance:ledger", "Review expenses");
+    const task = "review estimates";
+    const search = async () => {
+      const { skills } = await store().selectSkillCards({ ...selection, task });
+      return skills.map(({ title, score }) => ({ title, score }));
+    };
+    const before = await search();
+    await writeSkill("skill:team:sales:budget", "Review estimates", "bert");
+    await writeSkill("skill:team:sales:quotes", "Review estimates", "bert");
+    expect(before).toStrictEqual([
+      { title: "budget", score: 2 },
+      { title: "ledger", score: 1 },
+    ]);
+    await expect(search()).resolves.toStrictEqual(before);
+  });
+
+  it.each(["erase", "remove"])(
+    "clears the skill word index and shadow rows on %s",
+    async (action) => {
+      const source = "skill:company:budget";
+      await writeSkill(source, "Review estimates");
+      const before = await store().selectSkillCards(selection);
+      expect(before.skills).toHaveLength(1);
+      await (action === "erase"
+        ? store().eraseSource({ source, reason: "deleted" })
+        : store().removeSources({ sources: [source] }));
+      // FTS5 reserves data rows 1 and 10 for averages and the index structure.
+      const rows = await runInDurableObject(store(), (_instance, state) =>
+        state.storage.sql
+          .exec(`SELECT
+       (SELECT count(*) FROM skill_words) AS words,
+       (SELECT count(*) FROM skill_words_content) AS content,
+       (SELECT count(*) FROM skill_words_docsize) AS sizes,
+       (SELECT count(*) FROM skill_words_idx) AS segments,
+       (SELECT count(*) FROM skill_words_data WHERE id NOT IN (1,10)) AS blocks`)
+          .one()
+      );
+      expect(rows).toStrictEqual({
+        words: 0,
+        content: 0,
+        sizes: 0,
+        segments: 0,
+        blocks: 0,
       });
     }
-    await runInDurableObject(store(), (_instance, state) => {
-      const { sql } = state.storage;
-      state.storage.transactionSync(() => {
-        sql.exec("DELETE FROM work_items WHERE key = ?", source);
-        sql.exec("DROP TABLE skill_cards");
-        sql.exec("DROP TABLE skill_words");
-        for (const statement of migrations.migrations.m0040.split(
-          "--> statement-breakpoint"
-        )) {
-          sql.exec(statement);
-        }
-      });
-    });
-    await tick(embeddersOf(null));
-    const page = await store().listSkillCards({
-      reader: { person: "anna", groups: [groupOf("anna")] },
-      prefixes: ["skill:"],
-      task: "revised",
-    });
-    expect(page.skills).toMatchObject([{ source, version: 2, score: 1 }]);
-  });
+  );
 
   it("matches skill metadata by meaning only for its audience and current version", async () => {
     const source = "skill:team:finance:ledger";
@@ -320,7 +490,10 @@ describe("embedding through the queue", () => {
         text: `---\nname: ledger\ndescription: Check outstanding invoices.\ntriggers: [${trigger}]\n---\nPrivate instructions`,
       });
     const search = async (person: string, task: string, model = int8) => {
-      const page = await store().listSkillCards({
+      const page = await store().selectSkillCards({
+        held: [],
+        overrides: [],
+        shipped: [],
         reader: { person, groups: [groupOf(person)] },
         prefixes: ["skill:"],
         task,

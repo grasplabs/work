@@ -558,6 +558,8 @@ export const wordIndex = sqliteTable(
      * last chunk: 0 before the first. Added by migration 0008.
      */
     memoryCursor: integer("memory_cursor").notNull().default(0),
+    /** Last card indexed after the chunks and memories. */
+    skillCursor: integer("skill_cursor").notNull().default(0),
   },
   () => [check("word_index_one", sql.raw("id = 1"))]
 );
@@ -1585,23 +1587,31 @@ export const proposalSources = sqliteTable(
   ]
 );
 
-/** Only current cards. Source versions own their timestamp and readers. */
-export const skillCards = sqliteTable("skill_cards", {
-  versionRow: integer("version_row")
-    .primaryKey()
-    .references(() => sourceVersions.row, { onDelete: "cascade" }),
-  source: text()
-    .notNull()
-    .unique()
-    .references(() => currentVersions.source, { onDelete: "cascade" }),
-  title: text().notNull(),
-  summary: text().notNull(),
-  triggers: text().notNull(),
-  tools: text().notNull(),
-  tags: text().notNull(),
-  requirements: text(),
-  home: text(),
-  model: text(),
-  vector: blob(),
-  inverseLength: real("inverse_length"),
-});
+/** Only current cards. A null title awaits its first read from the source file. */
+export const skillCards = sqliteTable(
+  "skill_cards",
+  {
+    versionRow: integer("version_row")
+      .primaryKey()
+      .references(() => sourceVersions.row, { onDelete: "cascade" }),
+    source: text()
+      .notNull()
+      .unique()
+      .references(() => currentVersions.source, { onDelete: "cascade" }),
+    addedAt: integer("added_at").notNull(),
+    title: text(),
+    summary: text(),
+    triggers: text(),
+    tools: text(),
+    tags: text(),
+    requirements: text(),
+    home: text(),
+    model: text(),
+    vector: blob(),
+    inverseLength: real("inverse_length"),
+  },
+  (table) => [
+    index("skill_cards_page_idx").on(table.addedAt, table.source),
+    index("skill_cards_title_idx").on(table.title),
+  ]
+);

@@ -1654,7 +1654,10 @@ describe("exports and restores", () => {
         "restoring an export"
       );
       const status = await restoreSettled(id);
-      const restored = await shared().listSkillCards({
+      const restored = await shared().selectSkillCards({
+        held: [],
+        overrides: [],
+        shipped: [],
         reader: readerOf(unique(), [group]),
         prefixes: ["skill:"],
         task: "spending",

@@ -1,10 +1,10 @@
+import { skillNeedsOf } from "@grasp-os/brain/skill-needs";
 import { skillBodyOf, skillCardOf } from "@grasp-os/brain/skills";
 import { isNeverTool } from "@grasp-os/runtime/connector";
 import { describe, expect, it } from "vite-plus/test";
 
 import { ownSkillTextOf } from "../src/brain.ts";
 import releaseSkills from "../src/release-skills.ts";
-import { skillNeedsOf } from "../src/skill-needs.ts";
 import { recordedTools } from "./fixtures/connector-tools.ts";
 
 // The skills this release ships (src/release-skills.ts), which core's

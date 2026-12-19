@@ -610,6 +610,41 @@ describe("skills in the Brain", setUpTime, () => {
     });
   });
 
+  it("fills all five places after personal overrides and unmet needs suppress stronger matches", async () => {
+    const { agent, userId } = await memberAgent();
+    const topic = `kestrel${unique()}`.toLowerCase();
+    const names = Array.from(
+      { length: skillsSelectedMax },
+      (_, index) => `${topic}-visible-${index}`
+    );
+    for (const [index, name] of names.entries()) {
+      const shadowed = `hidden-${index}`;
+      const gated = `gated-${index}`;
+      // oxlint-disable-next-line no-await-in-loop -- one group of competitors at a time
+      await Promise.all([
+        storeSkill("company", name, skillText(name, topic)),
+        storeSkill(
+          "company",
+          shadowed,
+          skillText(shadowed, `${topic} migration`)
+        ),
+        addOwnSkill(env, userId, {
+          text: skillText(shadowed, "Describe the office."),
+          change: unique(),
+        }),
+        storeSkill(
+          "company",
+          gated,
+          `---\nname: ${gated}\ndescription: ${topic} migration\nrequires:\n  tools: [ledger.write]\n---\nSteps.`
+        ),
+      ]);
+    }
+    const selected = await selectSkillsFor(env, agent, "person", holdsNothing, {
+      task: `${topic} migration`,
+    });
+    expect(selected.map(({ name }) => name)).toStrictEqual(names);
+  });
+
   it("finds an older company skill beyond ten pages", setUpTime, async () => {
     const { agent } = await memberAgent();
     const topic = `wren${unique()}`.toLowerCase();
@@ -631,6 +666,13 @@ describe("skills in the Brain", setUpTime, () => {
       "company",
       "archive",
     ]);
+    const listing = await skillsFor(env, agent, "teams", holdsNothing);
+    expect(
+      listing.filter(({ name }) => name.startsWith("newer-"))
+    ).toHaveLength(500);
+    expect(listing).toContainEqual(
+      expect.objectContaining({ scope: "company", name: "archive" })
+    );
   });
 
   it("refuses a skill this release doesn't ship or whose text isn't one of its own name, and someone who left", async () => {

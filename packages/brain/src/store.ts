@@ -65,6 +65,7 @@ import {
   sourceRemovalSchema,
   sourceIdSchema,
   skillListRequestSchema,
+  skillSelectionRequestSchema,
   sourceListRequestSchema,
   repeatedSourcesSchema,
   aboutListRequestSchema,
@@ -163,6 +164,8 @@ import type {
   SourceList,
   SkillList,
   SkillListRequest,
+  SkillSelection,
+  SkillSelectionRequest,
   SourceListRequest,
   AboutList,
   AboutListRequest,
@@ -277,7 +280,11 @@ import { RepeatedSources } from "./repeated-sources.ts";
 import { checkRestore, restoreStatus, startRestore } from "./restore.ts";
 import { isRestoring } from "./restoring.ts";
 import { observedRoutines } from "./routines-observed.ts";
-import { listSkillCards } from "./skill-index.ts";
+import {
+  listSkillCards,
+  selectSkillCards,
+  prepareSkills,
+} from "./skill-index.ts";
 import {
   enqueueProposal,
   listProposals,
@@ -1579,9 +1586,29 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (!(await this.#readable())) {
       return { skills: [], more: false };
     }
-    await this.#wakeForModel(asked);
+    await prepareSkills(this.ctx.storage, this.#bucket, asked);
     return await this.#readPrefixes(asked.prefixes, (withheld) =>
       listSkillCards(this.ctx.storage.sql, asked, withheld)
+    );
+  }
+
+  async selectSkillCards(
+    request: SkillSelectionRequest
+  ): Promise<SkillSelection> {
+    const asked = checked(skillSelectionRequestSchema, request);
+    this.#mayRead(asked.reader);
+    if (!(await this.#readable())) {
+      return { skills: [], overrides: [] };
+    }
+    await this.#wakeForModel(asked);
+    await prepareSkills(this.ctx.storage, this.#bucket, asked);
+    return await this.#readPrefixes(asked.prefixes, (withheld) =>
+      selectSkillCards(
+        this.ctx.storage.sql,
+        asked,
+        this.#kind.kind === "person",
+        withheld
+      )
     );
   }
 

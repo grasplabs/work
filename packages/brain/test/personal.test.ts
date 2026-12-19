@@ -1681,9 +1681,12 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
   },
   // A recall by meaning naming a model the store's tick never embedded
   // for: the host's model changed, and nothing else would tell it.
-  listSkillCards: async (who) => {
+  selectSkillCards: async (who) => {
     const { reader, question, meaning } = byMeaningOf(splitModel, who);
-    await own(who).listSkillCards({
+    await own(who).selectSkillCards({
+      held: [],
+      overrides: [],
+      shipped: [],
       reader,
       task: question,
       meaning,
@@ -1750,6 +1753,7 @@ const leavingNone = [
   "handOver",
   "keyState",
   "listContested",
+  "listSkillCards",
   "listSources",
   // Read alone, as listSources (listing.ts).
   "listAbout",

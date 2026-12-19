@@ -305,6 +305,40 @@ describe("skill proposals", () => {
     }).toStrictEqual({ declined: 2, waiting: [], parkedCount: 0, later: 1 });
   });
 
+  it("settles the queue when another attempt records the same decline during the model call", async () => {
+    const key = await keyOf();
+    const run = await exampleRun();
+    const decline = draftingModel("NO_SKILL");
+    await propose(key, [run], decline.ask);
+    // Replay the first verdict at the point where a late attempt finishes.
+    const verdict = await runInDurableObject(own(), (_store, state) =>
+      state.storage.sql
+        .exec<{ key: string; rests_on: string; drafted_at: number }>(
+          "DELETE FROM skill_proposals WHERE state = 'declined' RETURNING key, rests_on, drafted_at"
+        )
+        .one()
+    );
+    await propose(key, [run], async (request) => {
+      await runInDurableObject(own(), (_store, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO skill_proposals (key, state, rests_on, drafted_at) VALUES (?, 'declined', ?, ?)",
+          verdict.key,
+          verdict.rests_on,
+          verdict.drafted_at
+        );
+      });
+      return await decline.ask(request);
+    });
+    const { waiting, parkedCount } = await own().workOverview();
+    expect({
+      attempts: decline.asked.length,
+      waiting,
+      parkedCount,
+    }).toStrictEqual({ attempts: 2, waiting: [], parkedCount: 0 });
+    await own().eraseSource({ source: run, reason: "deleted" });
+    await expect(naming(run)).resolves.toBe(0);
+  });
+
   it("reconsiders a decline from a previous prompt and forgets the verdict with its run", async () => {
     const key = await keyOf();
     const run = await exampleRun();
