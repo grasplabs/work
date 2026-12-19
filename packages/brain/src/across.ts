@@ -426,14 +426,19 @@ const factsOf = (
 };
 
 /** Any side can report a dispute, or different stores can disagree on the value. */
-const contestedIn = (memory: MemoryOf, sides: readonly MemoryOf[]): boolean =>
-  memory.contested ||
-  sides.some(
-    (other) =>
-      other.contested ||
-      (other.store !== memory.store &&
-        foldName(other.value ?? "") !== foldName(memory.value ?? ""))
-  );
+const contestedIn = (sides: readonly MemoryOf[]): boolean => {
+  const [first] = sides;
+  if (sides.some((side) => side.contested)) {
+    return true;
+  }
+  // With two stores, any two distinct values imply a cross-store disagreement,
+  // even when one report agrees with the correction linking them.
+  if (!first || !sides.some((side) => side.store !== first.store)) {
+    return false;
+  }
+  const value = foldName(first.value ?? "");
+  return sides.some((side) => foldName(side.value ?? "") !== value);
+};
 
 /**
  * The memory ways' lists, merged over the stores as one store's
@@ -454,7 +459,7 @@ const memoriesOf = (
   const entryOf = (memory: MemoryOf, found: "words" | "entities"): Entry => {
     const key = memoryKeyOf(memory);
     const sides = facts.get(factKey(memory, memory.linkedAbout)) ?? [];
-    const contested = contestedIn(memory, sides);
+    const contested = contestedIn(sides);
     return {
       kind: "memory",
       key,
@@ -669,7 +674,7 @@ export const findingsWithout = (
   for (const sides of factsOf(findings, other).facts.values()) {
     const falling = sides.filter(memoryGoes);
     if (falling.length > 0) {
-      const whole = sides.some((memory) => contestedIn(memory, sides));
+      const whole = contestedIn(sides);
       for (const memory of whole ? sides : falling) {
         out.add(memoryKeyOf(memory));
       }

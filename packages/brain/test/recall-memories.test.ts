@@ -118,8 +118,8 @@ describe("disputes across searches", () => {
   const bob = managerReport("m1", "E_ref", "bob");
   const sales = foundReport("m1", "E_ref", "Sales");
   const support = foundReport("m2", "E_ref", "Support");
-  const correction = (linkedAbout: string) =>
-    memoryFinding({ ...foundReport("p1", "private", "Finance"), linkedAbout });
+  const correction = (linkedAbout: string, value = "Finance") =>
+    memoryFinding({ ...foundReport("p1", "private", value), linkedAbout });
 
   it.each([
     {
@@ -177,11 +177,25 @@ describe("disputes across searches", () => {
       ids: ["m1", "m2", "p1"],
     },
     {
+      scenario: "two reports when the personal correction agrees with one",
+      left: [
+        memoryFinding({ ...sales, about: "A", words: 2 }),
+        correction("A", "Sales"),
+      ],
+      right: [
+        memoryFinding({ ...support, about: "B" }),
+        correction("B", "Sales"),
+      ],
+      about: "A",
+      attribute: "role",
+      ids: ["m1", "m2", "p1"],
+    },
+    {
       scenario:
         "a report and its correction when only one search finds the report",
-      left: [memoryFinding({ ...sales, about: "A" }), correction("A")],
-      right: [memoryFinding(), correction("B")],
-      about: "A",
+      left: [memoryFinding({ ...sales, about: "B" }), correction("B")],
+      right: [memoryFinding(), correction("A")],
+      about: "B",
       attribute: "role",
       ids: ["m1", "p1"],
     },
