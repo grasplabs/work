@@ -92,6 +92,7 @@ import {
   messageFrom,
   post,
   watched as teamsWatched,
+  withRecallClock,
 } from "./teams-door.ts";
 
 // The marker test (brain-leaks.test.ts), for memories: what a model
@@ -1177,9 +1178,11 @@ describe(
       await remember(world, `team:${team}`, 1, { keep: "keep" });
       await version(world, textHolding(world.depot, "keep"), teamReaders);
       const before = ann.provider.requests.length;
-      await post(
-        messageFrom(ann.teams, { text: `What about depot ${world.depot}?` })
-      );
+      await withRecallClock(async () => {
+        await post(
+          messageFrom(ann.teams, { text: `What about depot ${world.depot}?` })
+        );
+      });
       const sent = JSON.stringify(
         ann.provider.requests.slice(before).map(({ body }) => body)
       );

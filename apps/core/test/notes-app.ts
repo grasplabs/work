@@ -18,7 +18,7 @@ import type { signedInApi } from "./sign-in.ts";
 // A Notes App, live, for the tests of what a chat writes to an App once it
 // used something only its person may read (held-app-calls.ts): in Grasp's
 // own chat (chat-private-writes.test.ts) and in a chat app's direct
-// message (channels-held-app-writes.test.ts, channels-slack.test.ts).
+// message (channels-held-app-writes.test.ts, channels-slack-held.test.ts).
 
 export const notesFiles = testApp(
   {
