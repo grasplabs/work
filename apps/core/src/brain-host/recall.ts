@@ -130,7 +130,9 @@ const reachOf = ({ personal, company = false }: Recall): Reach => {
  * `company`, as the company and, of `teams`, those they are in now.
  */
 const recallRequestAs = async (
-  env: BrainEnv & ReaderEnv & Pick<Env, "EMBEDDER" | "MODEL_FILES">,
+  env: BrainEnv &
+    ReaderEnv &
+    Pick<Env, "EMBEDDER" | "MODEL_FILES" | "RUNTIME_PROFILE">,
   personId: string,
   recall: Recall,
   sources: "search" | "automatic" | "sdk",
@@ -1010,7 +1012,9 @@ export const recallAs = async (
  * SDK's `BrainPack`).
  */
 export const recallPassagesAs = async (
-  env: BrainEnv & ReaderEnv & Pick<Env, "EMBEDDER" | "MODEL_FILES">,
+  env: BrainEnv &
+    ReaderEnv &
+    Pick<Env, "EMBEDDER" | "MODEL_FILES" | "RUNTIME_PROFILE">,
   personId: string,
   recall: Recall
 ): Promise<RecalledPassages> => {

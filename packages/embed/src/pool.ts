@@ -3,11 +3,11 @@
  * passages at once, apart from the question embedder (`questionEmbedder`),
  * so a first load never slows a question.
  *
- * A batch uses the least busy object in this isolate, first by number,
- * so a quiet deployment loads just one copy. Calls are of the
- * embedder's own size (`embedMany`: at most `maxTextsPerCall` texts; the
- * embedder defers what passes its tokens a call, and the next call takes
- * it). Each text gets:
+ * Each hosted batch asks the objects in order. A busy object sends it
+ * on to the next, across caller isolates. The last queues it. Once one
+ * accepts, keep the batch there so kernel retries use a distinct object.
+ * Each call takes at most `maxTextsPerCall` texts and defers those past
+ * its token budget to the next call. Each text gets:
  * - its vector;
  * - `unembeddable`: the embedder's own answer that it can't embed that
  *   text: it is too long, or not text; or its module failed on it
@@ -20,13 +20,9 @@
  *   left), or the time was up. A hosted batch retries unfinished work
  *   once elsewhere if time remains. That blames no text.
  * Every call, a second object's included, carries the batch's deadline
- * (`embedMany`'s `giveUpAt`). The object sees it pass only as a call
- * arrives or after waiting on I/O (its clock stands still while it
- * embeds): a call that arrives late starts no load, and one that waited
- * for a load defers what is left, which ends the batch. A call already
- * embedding runs to its token bound, and the pool stops waiting for it
- * at the deadline. Only what calls returned before then is kept; the rest
- * is null.
+ * (`embedMany`'s `giveUpAt`). The object yields before each text so it
+ * can answer busy probes and see the clock advance. A late call starts
+ * no load. The pool keeps only answers returned before the deadline.
  * A batch where nothing came back at all is `unavailable`. Nothing of a
  * text or of an embedder's error is kept or logged.
  *
@@ -47,11 +43,10 @@ import { withinTime } from "@grasp-os/shared/deadline";
 import { maxTextsPerCall } from "./embedder.ts";
 import type { EmbedResult, Embedder } from "./embedder.ts";
 import type { ModelIdentity } from "./model-files.ts";
-import { EmbedderSlots } from "./slots.ts";
 
 /** How many bulk embedders there are: as many as the Brain's queue runs items at once. */
 export const bulkEmbedders = 4;
-const slots = new EmbedderSlots(bulkEmbedders);
+const bulkSlots = Array.from({ length: bulkEmbedders }, (_, index) => index);
 
 /** What the pool gave a text (above). */
 export type PoolResult = number[] | "unembeddable" | null;
@@ -85,24 +80,36 @@ export const embedWithPool = async (
    * is left, a call breaks, or the time is up: each answer kept, and the
    * texts its module failed on (`kernel`) given back, unanswered.
    */
-  const embedOn = async (object: number, indexes: readonly number[]) => {
-    const embedder = namespace.getByName(`bulk-${object}`);
+  const embedOn = async (candidates: number[], indexes: readonly number[]) => {
+    const [first = 0, ...remaining] = candidates;
+    let object = first;
     const kernel: number[] = [];
     let pending = [...indexes];
     while (pending.length > 0 && Date.now() < deadline) {
       const call = pending.slice(0, maxTextsPerCall);
       let answered: EmbedResult[];
       try {
+        const embedder = namespace.getByName(`bulk-${object}`);
+        const next = remaining.shift();
         // oxlint-disable-next-line no-await-in-loop -- the next call takes what this one deferred
-        answered = await withinTime(
+        const reply = await withinTime(
           async () =>
-            await embedder.embedMany(
+            await embedder.embedBulk(
               call.map((index) => texts[index] ?? ""),
               deadline,
-              { giveWay: sharedThread }
+              next !== undefined
             ),
           deadline - Date.now()
         );
+        if (!Array.isArray(reply)) {
+          if (next === undefined) {
+            break;
+          }
+          object = next;
+          continue;
+        }
+        remaining.length = 0;
+        answered = reply;
       } catch (error) {
         if (error instanceof DOMException && error.name === "TimeoutError") {
           break;
@@ -136,21 +143,17 @@ export const embedWithPool = async (
     return { object, kernel, broken: [] };
   };
   const batch = [...texts.keys()];
-  const first = sharedThread
-    ? await embedOn(0, batch)
-    : await slots.run(async (slot) => await embedOn(slot, batch));
+  const first = await embedOn(sharedThread ? [0] : bulkSlots, batch);
   // Retry a broken hosted call once elsewhere under the same deadline.
   // Only a kernel verdict from two distinct objects can condemn a text.
   const retry = sharedThread
     ? first.kernel
     : [...first.kernel, ...first.broken];
   if (retry.length > 0 && Date.now() < deadline) {
-    const again = sharedThread
-      ? await embedOn(1, retry)
-      : await slots.run(
-          async (slot) => await embedOn(slot, retry),
-          first.object
-        );
+    const again = await embedOn(
+      sharedThread ? [1] : bulkSlots.filter((slot) => slot !== first.object),
+      retry
+    );
     const failed = new Set(first.kernel);
     for (const index of again.kernel) {
       if (failed.has(index)) {

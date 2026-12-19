@@ -89,6 +89,9 @@ export const embedQuestionWithPool = async (
   question: string,
   { timeoutMs, sharedThread }: { timeoutMs: number; sharedThread: boolean }
 ): Promise<QuestionVector> => {
+  if (timeoutMs <= 0) {
+    return timedOut;
+  }
   const deadline = Date.now() + timeoutMs;
   const primary = async () => {
     const remaining = deadline - Date.now();

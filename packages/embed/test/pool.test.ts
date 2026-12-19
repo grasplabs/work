@@ -71,34 +71,65 @@ describe("the bulk embedders", () => {
     await breakBulk(null);
   });
 
-  it("uses only the first idle object, spreading overlapping batches before queuing", async () => {
+  it("spills when another caller has occupied the primary outside this pool", async () => {
+    const primary = env.BREAKABLE.getByName("bulk-0");
+    await primary.breakAs("held");
+    calls.length = 0;
+    const external = primary.embedBulk(
+      ["external"],
+      Date.now() + 60_000,
+      false
+    );
+    try {
+      await vi.waitFor(() => {
+        expect(calls[0]?.object).toBe(primary.id.toString());
+      });
+      await expect(send("second")).resolves.toMatchObject({ kind: "vectors" });
+      expect(calls[1]?.object).toBe(
+        env.BREAKABLE.idFromName("bulk-1").toString()
+      );
+    } finally {
+      await primary.breakAs(null);
+      await external;
+    }
+    await send("alone");
+    expect(calls[2]?.object).toBe(primary.id.toString());
+  });
+
+  it("uses the first idle object across independent callers, queuing on the last", async () => {
     calls.length = 0;
     await send("before");
-    const burst = ["one", "two", "three", "four", "five", "six"];
-    await Promise.all(burst.map(send));
-    await send("after");
-
-    const names = new Map(
-      Array.from(
-        { length: bulkEmbedders },
-        (_, index) =>
-          [env.BREAKABLE.idFromName(`bulk-${index}`).toString(), index] as const
-      )
+    const slots = Array.from({ length: bulkEmbedders }, (_, index) =>
+      env.BREAKABLE.getByName(`bulk-${index}`)
     );
-    expect(
-      Object.fromEntries(
-        calls.map(({ object, texts: sent }) => [sent[0], names.get(object)])
-      )
-    ).toStrictEqual({
-      before: 0,
-      one: 0,
-      two: 1,
-      three: 2,
-      four: 3,
-      five: 0,
-      six: 1,
-      after: 0,
-    });
+    await breakBulk("held");
+    const pending = [];
+    try {
+      for (const [index, slot] of slots.entries()) {
+        pending.push(send(String(index)));
+        // oxlint-disable-next-line no-await-in-loop -- hold each accepted call before starting the next
+        await vi.waitFor(() => {
+          expect(calls.at(index + 1)?.object).toBe(slot.id.toString());
+        });
+      }
+      pending.push(send("queued"));
+      await vi.waitFor(() => {
+        expect(calls.at(bulkEmbedders + 1)?.object).toBe(
+          slots.at(-1)?.id.toString()
+        );
+      });
+    } finally {
+      await breakBulk(null);
+      const replies = await Promise.all(pending);
+      expect(replies.every(({ kind }) => kind === "vectors")).toBeTruthy();
+    }
+    await send("after");
+    expect(calls.map(({ object }) => object)).toStrictEqual([
+      slots[0]?.id.toString(),
+      ...slots.map((slot) => slot.id.toString()),
+      slots.at(-1)?.id.toString(),
+      slots[0]?.id.toString(),
+    ]);
   });
 
   it("moves only unfinished texts to another hosted object after a broken call", async () => {
@@ -173,7 +204,7 @@ describe("the bulk embedders", () => {
     const objects = calls
       .filter((call) => call.texts.includes(trapped))
       .map(({ object }) => object);
-    expect(calls.some((call) => call.giveWay)).toBeFalsy();
+    expect(calls.every((call) => call.giveWay)).toBeTruthy();
     // Every call, including the retry on another object, shares one deadline.
     expect([...new Set(calls.map(({ giveUpAt }) => giveUpAt))]).toStrictEqual([
       expect.any(Number),

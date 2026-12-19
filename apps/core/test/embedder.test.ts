@@ -2,7 +2,7 @@ import { Embedder } from "@grasp-os/embed/embedder";
 import { modelFileKey, shippedModel } from "@grasp-os/embed/model-files";
 import type { EmbedModel } from "@grasp-os/embed/model-files";
 import { sha256OfBytes } from "@grasp-os/shared/release";
-import { runInDurableObject } from "cloudflare:test";
+import { runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -103,24 +103,34 @@ describe("core's embedder", () => {
   it("keeps the hosted primary warm for 15 minutes from the last question without waiting for the clock", async () => {
     const hosted = { ...env, RUNTIME_PROFILE: "cloudflare" };
     const minute = 60_000;
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const primary = questionEmbedderOf(hosted);
+    const alarmAt = async () =>
+      await runInDurableObject(
+        primary,
+        async (_, state) => await state.storage.getAlarm()
+      );
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = Date.now();
     try {
       await expect(
         questionVectorOf(hosted, "Een vraag")
       ).resolves.toMatchObject({
         kind: "vector",
       });
-      expect(vi.getTimerCount()).toBe(1);
-      vi.advanceTimersByTime(14 * minute);
+      await expect(alarmAt()).resolves.not.toBeNull();
+      vi.setSystemTime(start + 14 * minute);
       await expect(
         questionVectorOf(hosted, "Nog een vraag")
       ).resolves.toMatchObject({
         kind: "vector",
       });
-      vi.advanceTimersByTime(15 * minute - 1);
-      expect(vi.getTimerCount()).toBe(1);
-      vi.advanceTimersByTime(1);
-      expect(vi.getTimerCount()).toBe(0);
+      const end = start + 29 * minute;
+      vi.setSystemTime(end - 1);
+      await runDurableObjectAlarm(primary);
+      await expect(alarmAt()).resolves.toBe(end);
+      vi.setSystemTime(end);
+      await runDurableObjectAlarm(primary);
+      await expect(alarmAt()).resolves.toBeNull();
     } finally {
       vi.useRealTimers();
     }

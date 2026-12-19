@@ -4,6 +4,7 @@
 // breaks, can't load its model, refuses the text or answers late, no
 // vector and why, in time, never an error; and the embedder skips a
 // text whose caller gave up before it got to it.
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
   afterEach,
@@ -15,6 +16,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import type { Embedder } from "../src/embedder.ts";
 import { modelIdentity } from "../src/model-files.ts";
 import {
   embedQuestion,
@@ -30,6 +32,12 @@ const question = "Wanneer moet de factuur van de leverancier betaald zijn?";
 const ample = { timeoutMs: 60_000 };
 
 const embedder = () => env.BREAKABLE.getByName("questions");
+
+const alarmAt = async (stub: DurableObjectStub<Embedder>) =>
+  await runInDurableObject(
+    stub,
+    async (_, state) => await state.storage.getAlarm()
+  );
 
 const ask = async (text: string, sharedThread = false) =>
   await embedQuestionWithPool(env.BREAKABLE, text, {
@@ -50,16 +58,29 @@ describe("a question's vector", () => {
     vi.useRealTimers();
   });
 
-  it("renews one timer and releases it immediately on warm(0)", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    await embedder().warm(100);
-    vi.advanceTimersByTime(90);
-    await embedder().warm(100);
-    expect(vi.getTimerCount()).toBe(1);
-    vi.advanceTimersByTime(10);
-    expect(vi.getTimerCount()).toBe(1);
-    await embedder().warm(0);
-    expect(vi.getTimerCount()).toBe(0);
+  it("renews the hosted alarm without delaying a ping and releases it on warm(0)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const start = Date.now();
+    const primary = embedder();
+    await ask(question);
+    await expect(alarmAt(primary)).resolves.toBe(start + 8000);
+    vi.setSystemTime(start + 4000);
+    await ask(question);
+    await expect(alarmAt(primary)).resolves.toBe(start + 8000);
+    vi.setSystemTime(start + 8000);
+    await runDurableObjectAlarm(primary);
+    await expect(alarmAt(primary)).resolves.toBe(start + 16_000);
+    await primary.warm(0);
+    await expect(alarmAt(primary)).resolves.toBeNull();
+  });
+
+  it("stops a surviving alarm without loading the model after eviction", async () => {
+    await ask(question);
+    await runInDurableObject(embedder(), (_, state) => {
+      state.abort("evicted");
+    }).catch(() => "evicted");
+    await expect(runDurableObjectAlarm(embedder())).resolves.toBeTruthy();
+    await expect(alarmAt(embedder())).resolves.toBeNull();
   });
 
   it.each([-1, 0])(
@@ -109,11 +130,14 @@ describe("a question's vector", () => {
     calls.length = 0;
     await Promise.all([ask("one"), ask("two"), ask("three"), ask("four")]);
     await ask("alone");
-    expect(vi.getTimerCount()).toBe(1);
+    await expect(alarmAt(embedder())).resolves.not.toBeNull();
+    await expect(
+      alarmAt(env.BREAKABLE.getByName(questionSpillName))
+    ).resolves.toBeNull();
     await embedder().warm(0);
     await Promise.all([ask("local", true), ask("also local", true)]);
 
-    expect(vi.getTimerCount()).toBe(0);
+    await expect(alarmAt(embedder())).resolves.toBeNull();
     const primary = embedder().id.toString();
     const spill = env.BREAKABLE.idFromName(questionSpillName).toString();
     expect(
@@ -178,11 +202,10 @@ describe("a question's vector", () => {
       tokens: { sha256: "0".repeat(64), size: 1 },
     });
 
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await expect(
-      embedQuestion(missing, question, { ...ample, keepWarmMs: 100 })
+      embedQuestion(missing, question, { ...ample, keepWarmMs: 60_000 })
     ).resolves.toStrictEqual({ kind: "none", reason: "failed" });
-    expect(vi.getTimerCount()).toBe(0);
+    await expect(alarmAt(missing)).resolves.toBeNull();
   });
 
   it("is none, as refused, for a text the model fails on", async () => {

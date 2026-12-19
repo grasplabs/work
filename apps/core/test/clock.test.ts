@@ -724,6 +724,7 @@ describe("the client's clock", () => {
     const profile = env.RUNTIME_PROFILE;
     const now = freshTime();
     at(now);
+    await evictQuestionEmbedder();
     const lookups = vi.spyOn(env.EMBEDDER, "getByName");
     try {
       env.RUNTIME_PROFILE = "cloudflare";
@@ -734,6 +735,7 @@ describe("the client's clock", () => {
       at(nextSlot("minute", now));
       await runArmed();
       expect(lookups).not.toHaveBeenCalledWith("questions");
+      await expect(loaded()).resolves.toBeFalsy();
     } finally {
       lookups.mockRestore();
       Reflect.set(env, "RUNTIME_PROFILE", profile);
