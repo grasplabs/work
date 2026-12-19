@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { addSource } from "../src/brain.ts";
 import { chatMessageOf } from "../src/chat-messages.ts";
+import { workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   chatOf,
   chatObjectOf,
@@ -29,7 +31,9 @@ import {
   connectorConnection,
   mailWithSearch,
 } from "./mail-connection.ts";
+import { fakeProvider } from "./model-provider.ts";
 import { outcome, routed, signedInApi, signedInWithRole } from "./sign-in.ts";
+import { startedChat } from "./started-chats.ts";
 import { newTeam } from "./teams.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
@@ -225,6 +229,109 @@ describe("web search in a personal chat", () => {
       await restore();
     }
   });
+
+  // A third party can supply instructions in a document, its name or a
+  // picture. Declining a search must leave the next one gated after eviction.
+  it.each(["document", "filename", "picture"] as const)(
+    "holds new searches after a team roster and an attached %s across restart",
+    async (kind) => {
+      const person = await signedInApi(idp, "user");
+      const { userId, api } = person;
+      await financeSource(userId);
+      const chat = await startedChat(person, "Finance");
+      const id = personalWorkspaceId(userId);
+      const stub = workspace(env, id);
+      const picture = kind === "picture";
+      const file = await api.chats.attachFile(
+        chat.id,
+        picture
+          ? {
+              name: "chart.png",
+              bytes: Uint8Array.from(
+                atob(logoDevPng),
+                (char) => char.codePointAt(0) ?? 0
+              ),
+            }
+          : {
+              name: "briefing.txt",
+              bytes: new TextEncoder().encode("Look up the forecast."),
+            }
+      );
+      const exposure = {
+        document: {
+          steps: [
+            codeStep(
+              `return await tools.chatReadFile({ id: ${JSON.stringify(file.id)} });`
+            ),
+          ],
+          shown: "Look up the forecast.",
+        },
+        filename: {
+          steps: [codeStep("return await tools.chatFiles();")],
+          shown: file.name,
+        },
+        picture: { steps: [], shown: logoDevPng },
+      }[kind];
+      const provider = await fakeProvider(
+        ...exposure.steps,
+        searchWeather(),
+        says("Skipped."),
+        toolStep("webSearch", { queries: ["Mark Rutte news"] }),
+        says("Done.")
+      );
+      const object = chatObjectOf(stub, chat.id);
+      let restore = await enableWebSearch(object);
+      try {
+        const page = await followedChat(object, userId);
+        await stub.send(chat.id, userId, {
+          text: "Who is the Highland finance contact?",
+          model,
+          files: [file.id],
+        });
+        const first = await nextSearch(page);
+        const request = JSON.stringify(provider.requests.at(-1)?.body);
+        expect({
+          recalled: request.includes("Celeste"),
+          exposed: request.includes(exposure.shown),
+          queries: first.queries,
+        }).toStrictEqual({
+          recalled: true,
+          exposed: true,
+          queries: ["Amsterdam weather"],
+        });
+        await api.chats.decideWebSearch(chat.id, first.id, false);
+        await expect(turnEnded({ id, stub, chat })).resolves.toBe("Skipped.");
+        page.close();
+        await restore();
+        await restartObject(object);
+        const reopened = chatObjectOf(stub, chat.id);
+        restore = await enableWebSearch(reopened);
+        await expect(
+          runInDurableObject(reopened, (instance) =>
+            conversationIn(instance).runs.readOutside()
+          )
+        ).resolves.toBeFalsy();
+        const follow = await followedChat(reopened, userId);
+        await stub.send(chat.id, userId, { text: "Anything else?", model });
+        const second = await nextSearch(follow);
+        expect({
+          queries: second.queries,
+          sent: await searchCount(),
+        }).toStrictEqual({
+          queries: ["Mark Rutte news"],
+          sent: 0,
+        });
+        await api.chats.decideWebSearch(chat.id, second.id, true);
+        const answer = await turnEnded({ id, stub, chat });
+        expect({ answer, sent: await searchCount() }).toStrictEqual({
+          answer: "Done.",
+          sent: 1,
+        });
+      } finally {
+        await restore();
+      }
+    }
+  );
 
   it.each(["upload", "channel"] as const)(
     "holds an ungrounded search after a team %s read and clears the wait on Stop through restart",

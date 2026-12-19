@@ -1140,7 +1140,11 @@ export class ChatSession extends ConversationObject {
     personId: string
   ): Promise<(ChatFile & { question: number | null })[]> {
     await this.conversation.ownedBy(personId);
-    return this.#files.list();
+    const files = this.#files.list();
+    if (files.length > 0) {
+      this.conversation.runs.noteAttachmentRead();
+    }
+    return files;
   }
 
   /**
@@ -1153,17 +1157,23 @@ export class ChatSession extends ConversationObject {
   ): Promise<(ChatFile & { text: string }) | undefined> {
     await this.conversation.ownedBy(personId);
     const card = this.#files.card(fileId);
-    if (card === undefined || isChatPictureType(card.type)) {
-      return card === undefined ? undefined : { ...card, text: "" };
+    if (card === undefined) {
+      return undefined;
     }
-    const bytes = await readChatFile(
-      this.ownEnv,
-      this.conversation.ref(),
-      fileId
-    );
-    return bytes === null
-      ? undefined
-      : { ...card, text: new TextDecoder().decode(bytes) };
+    let text = "";
+    if (!isChatPictureType(card.type)) {
+      const bytes = await readChatFile(
+        this.ownEnv,
+        this.conversation.ref(),
+        fileId
+      );
+      if (bytes === null) {
+        return undefined;
+      }
+      text = new TextDecoder().decode(bytes);
+    }
+    this.conversation.runs.noteAttachmentRead();
+    return { ...card, text };
   }
 
   /**
@@ -1188,7 +1198,11 @@ export class ChatSession extends ConversationObject {
       this.conversation.ref(),
       fileId
     );
-    return bytes === null ? undefined : { type, bytes };
+    if (bytes === null) {
+      return undefined;
+    }
+    this.conversation.runs.noteAttachmentRead();
+    return { type, bytes };
   }
 
   /**

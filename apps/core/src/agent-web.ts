@@ -270,6 +270,7 @@ export const webFor = async (
           !held &&
           !groundedQueries(checked.queries, latest) &&
           (reads.readOutside() ||
+            reads.readAttachment() ||
             reads.heldSources().some(untrustedBrainTextForWeb)) &&
           !(await brainReadsFit(env, scope.personId, reads.heldSources()))
         ) {

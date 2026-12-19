@@ -264,7 +264,10 @@ export interface ChatHost {
  */
 export interface ChatOwn {
   keepEvent: (event: AuditEvent) => void;
-  webReads: Pick<ChatCodeRuns, "readOutside" | "heldSources">;
+  webReads: Pick<
+    ChatCodeRuns,
+    "readOutside" | "readAttachment" | "heldSources"
+  >;
   /** Opens a code run of turn `turnId` (`ChatCodeRuns.open`): its ID. */
   openRun: (turnId: string, opening: CodeRunOpening) => string;
   /** The run of tool call `toolCallId`, whatever its record says (`ChatCodeRuns.of`). */

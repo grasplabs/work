@@ -142,6 +142,11 @@ const mailedSchema = z.array(z.string());
  */
 const outsideReadKey = "outside-read";
 
+// An attachment's name, text or picture can carry third-party instructions.
+// Only web search needs this distinction. Attachments have no readFrom
+// source and don't change the rules for other destinations.
+const attachmentReadKey = "attachment-read";
+
 /** A held input depends on exactly the sources known when it was checked.
  * Run records age out and a single run may read more after asking. The
  * source rows only grow. Bind their distinct prefix by digest too, so a
@@ -768,6 +773,16 @@ export class ChatCodeRuns {
    */
   readOutside(): boolean {
     return this.#storage.kv.get(outsideReadKey) === true;
+  }
+
+  readAttachment(): boolean {
+    return this.#storage.kv.get(attachmentReadKey) === true;
+  }
+
+  noteAttachmentRead(): void {
+    if (!this.readAttachment()) {
+      this.#storage.kv.put(attachmentReadKey, true);
+    }
   }
 
   #markOutside(): void {
