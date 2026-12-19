@@ -934,7 +934,7 @@ type Owned = ReturnType<typeof withOwnership>;
  * and didn't withhold (`kept`), and `without`: the pass packed again
  * from what it found, within `tokens`, without `fallen` too, as though
  * the stores had found it so. Only in memory, with no read: so what fell
- * after the pass read what stands, while the analysis or the second pass
+ * after the pass read what stands, while the second pass
  * ran, is never handed over (turn-recall.ts `recalled`). What it
  * withheld before stays withheld; and its mark and pins are joined with
  * the pass's own, so packing it again never lowers the chat's mark nor
@@ -973,8 +973,7 @@ const turnPassOf = (packed: Packed, personId: string): TurnPass => {
 
 /**
  * Start a turn's search and profile together, from the same membership.
- * A rewrite can reuse the person's ranking hints, never their access:
- * it resolves membership again after the model answers.
+ * The follow-up search resolves membership again before reading.
  */
 export const startTurnRecallAs = (
   env: RecallEnv,

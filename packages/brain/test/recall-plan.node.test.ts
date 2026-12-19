@@ -1,0 +1,185 @@
+import { planRecall } from "@grasp-os/brain";
+import type { RecallModel } from "@grasp-os/brain";
+import { describe, expect, it } from "vite-plus/test";
+
+describe("planning recall with a host's model", () => {
+  it("passes the same words with different history and respects both model decisions", async () => {
+    const question = "How long?";
+    const previous = "What did we agree with the supplier?";
+    const subject = "Delivery period in the supplier agreement";
+    const requests: unknown[] = [];
+    // Script the provider, capturing what a host outside the chat receives.
+    const answers = [
+      { action: "skip", query: null },
+      { action: "subject", query: subject },
+    ];
+    const model: RecallModel = async ({ input }) => {
+      requests.push(input);
+      return await Promise.resolve(answers.shift());
+    };
+    const planAfter = async (content: string) =>
+      await planRecall(
+        { question, history: [{ role: "user", content }] },
+        model
+      );
+
+    const science = "Explain a solar eclipse.";
+    await expect(planAfter(science)).resolves.toStrictEqual({ action: "skip" });
+    await expect(planAfter(previous)).resolves.toStrictEqual({
+      action: "search",
+      query: subject,
+    });
+    expect(requests).toMatchObject(
+      [science, previous].map((content) => ({
+        latest: question,
+        chat: [{ role: "user", content }],
+      }))
+    );
+  });
+
+  it("keeps the original question alongside a contextual search", async () => {
+    const question = "Et si on change de matière ?";
+    const resolved = "Comparer les matières du prototype 07";
+    const plan = await planRecall(
+      {
+        question,
+        history: [
+          { role: "assistant", content: "Le prototype 07 utilise du liège." },
+        ],
+      },
+      async () => await Promise.resolve({ action: "search", query: resolved })
+    );
+    expect(plan).toStrictEqual({ action: "search", query: question, resolved });
+  });
+
+  it("defers when a missing suffix might change the request", async () => {
+    const question = "a".repeat(2000);
+    const plan = await planRecall(
+      { question: `${question} Compare with my notes.` },
+      async () => await Promise.resolve({ action: "skip", query: null })
+    );
+    expect(plan).toStrictEqual({
+      action: "defer",
+      reason: "truncated",
+    });
+  });
+
+  it("defers to explicit retrieval if the model fails before deciding", async () => {
+    await expect(
+      planRecall(
+        { question: "Thanks!" },
+        async () => await Promise.reject(new Error("offline"))
+      )
+    ).resolves.toStrictEqual({ action: "defer", reason: "unavailable" });
+  });
+
+  it("bounds the visible request even when showing hidden characters expands it", async () => {
+    const question = `Thanks! ${"\u{E0041}".repeat(250)}`;
+    const plan = await planRecall(
+      { question },
+      async () => await Promise.resolve({ action: "skip", query: null })
+    );
+    expect(plan).toStrictEqual({
+      action: "defer",
+      reason: "truncated",
+    });
+  });
+
+  it("preserves exact phrases and identifiers across changes of case and quotation marks", async () => {
+    const question = "What about “early delivery” for inv-2231?";
+    const history = [
+      { role: "assistant" as const, content: "Check the supplier agreement?" },
+    ];
+    const resolved = 'Supplier agreement "Early Delivery" INV-2231';
+    const plan = await planRecall(
+      { question, history },
+      async () => await Promise.resolve({ action: "search", query: resolved })
+    );
+    expect(plan).toStrictEqual({ action: "search", query: question, resolved });
+  });
+
+  it("keeps a phrase search when a proposed subject drops its quotes", async () => {
+    const question = "What about “early delivery”?";
+    const plan = await planRecall(
+      {
+        question,
+        history: [
+          { role: "assistant", content: "Check the supplier agreement?" },
+        ],
+      },
+      async () =>
+        await Promise.resolve({
+          action: "subject",
+          query: "supplier agreement early delivery",
+        })
+    );
+    expect(plan).toStrictEqual({ action: "search", query: question });
+  });
+
+  it.each([
+    "And on 15 March?",
+    "Yes, and INV-2231?",
+    "What about “early delivery”?",
+  ])(
+    "retains a reference missing from the proposed subject of %s",
+    async (question) => {
+      const plan = await planRecall(
+        {
+          question,
+          history: [{ role: "assistant", content: "Check opening times?" }],
+        },
+        async () =>
+          await Promise.resolve({
+            action: "subject",
+            query: "opening times for INV-22310",
+          })
+      );
+      expect(plan).toStrictEqual({ action: "search", query: question });
+    }
+  );
+
+  it.each([
+    { content: "   ", query: "invented" },
+    { content: "Look up the order?", query: "Yes, PLEASE" },
+  ])(
+    "cannot resolve a reply from blank history or a subject echo ($query)",
+    async ({ content, query }) => {
+      await expect(
+        planRecall(
+          {
+            question: "Yes please!",
+            history: [{ role: "assistant", content }],
+          },
+          async () => await Promise.resolve({ action: "subject", query })
+        )
+      ).resolves.toStrictEqual({ action: "defer", reason: "invalid" });
+    }
+  );
+
+  it("refuses a decision carrying a reader or dropping the original subject without context", async () => {
+    const question = "この記録の期限は？";
+    const plan = await planRecall(
+      { question },
+      async () =>
+        await Promise.resolve({
+          action: "skip",
+          query: null,
+          reader: "someone else",
+        })
+    );
+    expect(plan).toStrictEqual({
+      action: "defer",
+      reason: "invalid",
+    });
+    await expect(
+      planRecall(
+        { question },
+        async () =>
+          await Promise.resolve({
+            action: "subject",
+            query: "invented",
+          })
+      )
+    ).resolves.toStrictEqual({ action: "defer", reason: "invalid" });
+  });
+});

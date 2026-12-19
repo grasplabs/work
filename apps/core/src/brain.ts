@@ -25,8 +25,12 @@
 // callable export. Inside brain-host, readers.ts verifies membership,
 // source-keys.ts scopes keys to producers and stores.ts opens stores.
 
-/** The most characters of a question `recallAs` takes, as the Brain's contract says. */
-export { questionMaxLength as recallQuestionMaxLength } from "@grasp-os/brain/contract";
+export { asQuestion, planRecall, recallHistoryLimit } from "@grasp-os/brain";
+export type {
+  PlanRecallInput,
+  RecallMessage,
+  RecallPlan,
+} from "@grasp-os/brain";
 export { removalsMax } from "@grasp-os/brain/contract";
 /** The kinds of memory, as a pack names each (`PackMemory.type`). */
 export { memoryTypes } from "@grasp-os/brain/contract";

@@ -29,7 +29,7 @@ import {
   interviewOf,
 } from "./interview-link.ts";
 import { meantAs } from "./meaning-vectors.ts";
-import { answeringProvider } from "./model-provider.ts";
+import { answeringProvider, recallDecision } from "./model-provider.ts";
 import type { Answer, ProviderReply } from "./model-provider.ts";
 import {
   agree,
@@ -290,13 +290,6 @@ const weighs = (work: string): Answer[] => [
   },
   says("Here is where the hours go."),
 ];
-
-/** The analysis's answer: `query`, or nothing to look up. */
-const analysed = (query: string | null): ProviderReply => ({
-  text: JSON.stringify({ query }),
-  inputTokens: 40,
-  outputTokens: 10,
-});
 
 /**
  * A follow-up none of whose words the team's claim or drawing holds,
@@ -2080,27 +2073,42 @@ describe(
     // The first pass finds the drawing's passage by meaning, never its
     // memories (its routine); a second pass, for words of the analysis's
     // own, finds them too.
+    const resolved = "How are new tickets opened in Xenocobalt?";
+
     it.each([
-      { analysis: "nothing to look up", reply: analysed(null), routine: [] },
+      {
+        analysis: "the literal question",
+        reply: recallDecision("search", null),
+        routine: [],
+      },
       {
         analysis: "the same words",
-        reply: analysed(thinQuestion),
+        reply: recallDecision("search", thinQuestion),
         routine: [],
       },
       {
         analysis: "a search of its own",
-        reply: analysed("How are new tickets opened in Xenocobalt?"),
+        reply: recallDecision("search", resolved),
+        routine: [false],
+      },
+      {
+        analysis: "a second pass already in progress",
+        duringSearch: true,
+        reply: recallDecision("search", resolved),
         routine: [false],
       },
       { analysis: "a failure", reply: { status: 500 }, routine: [] },
       { analysis: "no answer in time", reply: { hang: true }, routine: [] },
     ] satisfies {
       analysis: string;
+      duringSearch?: boolean;
       reply: ProviderReply;
       routine: boolean[];
     }[])(
-      "hands over nothing of a drawing that falls while the analysis of a thin question runs, whatever it answers ($analysis)",
-      async ({ reply, routine }) => {
+      "withholds a drawing withdrawn during planning or the resolved search ($analysis)",
+      async (scenario) => {
+        const { reply, routine } = scenario;
+        const duringSearch = "duringSearch" in scenario;
         const store = onboardingStore(env);
         const ids: Ids = await sevenTeam();
         await mapped(ids);
@@ -2127,34 +2135,37 @@ describe(
             );
           });
         };
+        const defers = "status" in reply || "hang" in reply;
         let analyses = 0;
         let refused = false;
-        // The first analysis answers as the second does, with nothing
-        // falling: what the thin question's recall holds while the
-        // drawing stands. During the second, after its first pass found
-        // the drawing, Rik withdraws while the Brain is being restored:
-        // the drawing falls in the onboarding, and the Brain still holds
-        // it, as his withdrawal failed there.
+        // A failed store removal leaves a drawing visible to the index
+        // after the onboarding has withdrawn it.
+        const withdraw = async () => {
+          await runInDurableObject(brain, (_instance, state) => {
+            state.storage.sql.exec(
+              "INSERT INTO restores (export, checked, part, restored, state, started_at) VALUES (?, 0, 0, 0, 'running', ?)",
+              restore,
+              Date.now()
+            );
+          });
+          try {
+            await interviewOf(device)
+              .withdraw()
+              .catch(() => {
+                refused = true;
+              });
+          } finally {
+            await restored();
+          }
+        };
         await answeringProvider(() => says("Noted."), {
           answerAnalysis: async () => {
             analyses += 1;
-            if (analyses === 2) {
-              await runInDurableObject(brain, (_instance, state) => {
-                state.storage.sql.exec(
-                  "INSERT INTO restores (export, checked, part, restored, state, started_at) VALUES (?, 0, 0, 0, 'running', ?)",
-                  restore,
-                  Date.now()
-                );
-              });
-              try {
-                await interviewOf(device)
-                  .withdraw()
-                  .catch(() => {
-                    refused = true;
-                  });
-              } finally {
-                await restored();
-              }
+            if (analyses === 1 || (defers && analyses !== 3)) {
+              return recallDecision("search", null);
+            }
+            if (analyses === 3 && !duringSearch) {
+              await withdraw();
             }
             return reply;
           },
@@ -2164,7 +2175,55 @@ describe(
         try {
           await ask("How are new tickets handled in Zendesk?");
           await ask(thinQuestion);
-          await ask(thinQuestion);
+          if (duringSearch) {
+            const pause = { reached: false, released: false };
+            await withEnv(
+              chats,
+              {
+                BRAIN_STORE: objectAnswering(
+                  env.BRAIN_STORE,
+                  "find",
+                  async (own, req) => {
+                    if (
+                      !pause.reached &&
+                      typeof req === "object" &&
+                      req !== null &&
+                      "question" in req &&
+                      req.question === resolved
+                    ) {
+                      pause.reached = true;
+                      while (!pause.released) {
+                        // oxlint-disable-next-line no-await-in-loop -- resume when the withdrawal completes in its own request
+                        await scheduler.wait(1);
+                      }
+                    }
+                    return await own(req);
+                  }
+                ),
+              },
+              async () => {
+                const turn = ask(thinQuestion);
+                try {
+                  await vi.waitFor(() => {
+                    if (!pause.reached) {
+                      throw new Error("The resolved search hasn't started");
+                    }
+                  });
+                  await withdraw();
+                } finally {
+                  pause.released = true;
+                  await turn;
+                }
+              }
+            );
+          } else {
+            await ask(thinQuestion);
+          }
+          if (defers) {
+            // Search again once the planner recovers. The withdrawn drawing
+            // must still stay out, even though its store removal failed.
+            await ask(thinQuestion);
+          }
           const drawings = await store.standingDrawings();
           stands = drawings.filter(({ team }) => team === ids.team).length;
         } finally {
@@ -2173,13 +2232,14 @@ describe(
         const recalls = await toolResults(chats.stub, chat.id, {
           recalls: true,
         });
+        expect(recalls).toHaveLength(3);
         const people = [...tellers, ids.lea, ids.sam];
         const [, standing, falling] = recalls.map(({ text }) => {
           const marked = markedIn(text, people);
           return { drawing: marked.drawing, routine: marked.routine };
         });
         expect({ analyses, refused, stands, standing, falling }).toStrictEqual({
-          analyses: 2,
+          analyses: defers ? 4 : 3,
           refused: true,
           stands: 0,
           standing: { drawing: [false], routine },
@@ -2188,7 +2248,7 @@ describe(
       }
     );
 
-    it("reads what stands once for a chat's first question that finds only the team's claim by its meaning: no analysis is asked, so nothing is read again", async () => {
+    it("reads what stands once for a chat's first question that finds only the team's claim by its meaning: the decision precedes the search", async () => {
       const store = onboardingStore(env);
       const ids: Ids = await sevenTeam();
       await mapped(ids);
@@ -2318,6 +2378,7 @@ describe(
       await runInDurableObject(object, () => {
         held.resolve(true);
       });
+      chats.provider.analysisReplies.push(recallDecision("skip"));
       await ask("Thanks!");
       const [recall] = await toolResults(chats.stub, chat.id, {
         recalls: true,

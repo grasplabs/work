@@ -13,7 +13,7 @@ import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   analyse,
-  analysisBudgetMs,
+  analysisWaitMs,
   analysisPurpose,
 } from "../src/turn-recall.ts";
 import {
@@ -138,6 +138,7 @@ interface Arm extends Metered<Task> {
   }[];
   searches: {
     id: string;
+    mode: "search" | "subject" | "skip" | "defer";
     query: string | null | undefined;
     correct: boolean;
     ms?: number;
@@ -345,6 +346,25 @@ const verifyFacts = async (
   });
 };
 
+const searchOf = (
+  decision: Awaited<ReturnType<typeof analyse>>,
+  latest: string
+) => {
+  let query: string | null | undefined;
+  if (decision.action === "skip") {
+    query = null;
+  } else if (decision.action === "search") {
+    query = decision.resolved ?? decision.query;
+  }
+  // A replacement omits the original words. It can hit the same anchors
+  // as a two-pass search while reading entirely different evidence.
+  const mode =
+    decision.action === "search" && decision.query !== latest
+      ? "subject"
+      : decision.action;
+  return { mode, query } as const;
+};
+
 const verifyChat = async (result: Arm, charges: Meter, live: boolean) => {
   const personId = crypto.randomUUID();
   const workspaceId = personalWorkspaceId(personId);
@@ -406,30 +426,43 @@ const verifyChat = async (result: Arm, charges: Meter, live: boolean) => {
       correct: accepted === item.theirs,
     });
   }
-  for (const { id, previous, latest, anchors } of recallCases) {
+  for (const { id, history, latest, anchors, mode: expected } of recallCases) {
     // oxlint-disable-next-line no-await-in-loop -- settle the previous case before changing the answer
     if (!(await charges.mayStart(id))) {
       return;
     }
-    reply = JSON.stringify({ query: anchors?.join(" ") ?? null });
+    reply = JSON.stringify({
+      action: anchors === null ? "skip" : (expected ?? "search"),
+      query:
+        anchors && anchors.length > 0
+          ? anchors
+              .map((anchor) =>
+                anchor.includes(" ") ? JSON.stringify(anchor) : anchor
+              )
+              .join(" ")
+          : null,
+    });
     const started = performance.now();
-    // Isolated analysis retains its own 3 s timeout. The largest possible
-    // production wait ignores first-pass time, eligibility and cancellation.
+    // The isolated call can finish after the production wait has expired.
     // oxlint-disable-next-line no-await-in-loop -- the provider answers this case alone
-    const query = await analyse(
+    const decision = await analyse(
       { env, turn: { scope }, provenance: [] },
-      { chat: [{ from: "assistant", text: previous }], latest },
+      { history, question: latest },
       new AbortController().signal
     );
     const ms = performance.now() - started;
+    const { mode, query } = searchOf(decision, latest);
     result.searches.push({
       id,
+      mode,
       query,
-      correct: matchesQuery(query, anchors),
+      correct:
+        (expected === undefined || mode === expected) &&
+        matchesQuery(query, anchors),
       ...(live ? { ms } : {}),
       // A failed analysis has no answer to be late.
       ...(live && query !== undefined
-        ? { withinMaxWait: ms <= analysisBudgetMs(0) }
+        ? { withinMaxWait: ms <= analysisWaitMs }
         : {}),
     });
     if (query === undefined) {

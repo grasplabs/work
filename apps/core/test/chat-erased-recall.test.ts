@@ -73,7 +73,11 @@ import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import type { ToolServer } from "./mail-server.ts";
-import { answeringProvider, fakeProvider } from "./model-provider.ts";
+import {
+  answeringProvider,
+  fakeProvider,
+  recallDecision,
+} from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { noProducers } from "./no-producers.ts";
@@ -1771,6 +1775,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         writtenAfter: [],
       });
       const fresh = await chats.newChat();
+      chats.provider.analysisReplies.push(recallDecision("skip"));
       await fresh.ask("Hi!");
       await expect(
         noteTitles(builder.userId, app, release)

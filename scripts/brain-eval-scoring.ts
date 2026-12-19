@@ -468,12 +468,12 @@ export const chatRewriteOf = (
  * the Brain answers or a request for an action; whether the answer's
  * passage reached the model, whether a destination of no team still
  * accepts what the chat read (history-access.ts `brainReadsFit`), and
- * whether the recall asked the analysis for a rewrite: only asked, not
- * that it searched again, as the scripted analysis of a turn without a
- * rewrite answers that there is nothing to look up.
+ * whether this turn requested a decision. Measure the whole scripted
+ * turn, excluding any earlier exchange used to set up a follow-up.
  */
 export const turnResultSchema = z.object({
   id: z.string(),
+  turnMs: z.number().nonnegative(),
   turn: z.enum(["first", "followUp"]),
   kind: z.enum(["answer", "action"]),
   found: z.boolean().optional(),
@@ -490,7 +490,8 @@ export interface TurnCounts {
   actions: number;
   /** Actions after which an outside tool would be refused. */
   refused: number;
-  /** Turns whose recall asked the analysis for a rewrite. */
+  timing: { p50Ms: number; p95Ms: number } | null;
+  /** Turns that requested a decision. */
   analysisRequested: number;
 }
 
@@ -504,9 +505,13 @@ export const turnsOf = (
 ): Record<TurnResult["turn"], TurnCounts> => {
   const countsOf = (which: TurnResult["turn"]): TurnCounts => {
     const of = turns.filter(({ turn }) => turn === which);
+    const times = of.map(({ turnMs }) => turnMs).toSorted((a, b) => a - b);
     const answers = of.filter(({ kind }) => kind === "answer");
     const actions = of.filter(({ kind }) => kind === "action");
     return {
+      timing: times.length
+        ? { p50Ms: percentileOf(times, 50), p95Ms: percentileOf(times, 95) }
+        : null,
       answers: answers.length,
       found: answers.filter((answer) => answer.found === true).length,
       actions: actions.length,
@@ -528,10 +533,13 @@ export const turnsReport = (
       ["First turns", counts.first],
       ["Follow-ups", counts.followUp],
     ] as const
-  ).map(
-    ([name, counted]) =>
-      `  ${name}: evidence for ${counted.found} of ${counted.answers} answers; outside tools refused after ${counted.refused} of ${counted.actions} actions; analysis requested in ${counted.analysisRequested}.`
-  ),
+  ).map(([name, counted]) => {
+    const time = counted.timing;
+    const timing = time
+      ? ` Whole turn p50 ${time.p50Ms} ms, p95 ${time.p95Ms} ms.`
+      : "";
+    return `  ${name}: evidence for ${counted.found} of ${counted.answers} answers; outside tools refused after ${counted.refused} of ${counted.actions} actions; analysis requested in ${counted.analysisRequested}.${timing}`;
+  }),
 ];
 
 /**
