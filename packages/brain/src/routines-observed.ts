@@ -123,7 +123,7 @@ class TeamEvents implements Team {
       return;
     }
     if (size === data.kind.length) {
-      const capacity = Math.max(256, size * 2);
+      const capacity = Math.min(maxActions, Math.max(256, size * 2));
       for (const values of Object.values(data)) {
         values.buffer.resize(capacity * values.BYTES_PER_ELEMENT);
       }
@@ -138,7 +138,9 @@ class TeamEvents implements Team {
 }
 
 /**
- * Ignore passive changes awaiting expiry. Within an hour use insertion order.
+ * Within an hour use insertion order. Remove the passive sync filter in the
+ * first release after every deployment has stopped recording those changes
+ * for a full retention window (eventsKeptMs, 90 days) and expired them.
  * @yields {Team} One team at a time, reusing the columns on the next read.
  */
 const teamsOf = function* teamsOf(sql: SqlStorage): Generator<Team> {
@@ -223,8 +225,8 @@ const extensionsOf = (
     .filter((group) => group.people >= minTeamShown)
     .toSorted(
       (a, b) =>
-        (offset === 0 ? 0 : b.people - a.people) ||
-        a.kind.key.localeCompare(b.kind.key)
+        b.people - a.people ||
+        (a.kind.key < b.kind.key ? -1 : Number(a.kind.key > b.kind.key))
     )
     .slice(0, offset === 0 ? maxExpansions : maxBranches);
   if (offset >= 0 && choices.length > 0) {
@@ -292,8 +294,11 @@ const stepOf = (
   };
 };
 
-/** Grow supported prefixes depth first. A supported predecessor also
- * suppresses a sliding window of a longer task at the length limit. */
+/**
+ * Grow supported prefixes depth first. Any supported predecessor suppresses
+ * a suffix to avoid sliding windows of a longer task. If maxBranches prunes
+ * the longer path, we can therefore omit both.
+ */
 const routinesOf = (team: Team): ObservedRoutine[] => {
   const routines: ObservedRoutine[] = [];
   const endings = new Set<string>();

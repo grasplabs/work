@@ -146,8 +146,8 @@ describe("routines seen in activity", () => {
       remaining: stepsOf(await routinesOf(team)),
     }).toStrictEqual({
       before: [
-        ["deals.read", "mail.send"],
         ["mail.send", "deals.update"],
+        ["deals.read", "mail.send"],
       ],
       remaining: [["deals.read", "mail.send"]],
     });
@@ -181,8 +181,8 @@ describe("routines seen in activity", () => {
     ]);
     await erased(people.slice(0, 1));
     expect(stepsOf(await routinesOf(team))).toStrictEqual([
-      ["deals.read", "mail.send"],
       ["mail.send", "deals.update"],
+      ["deals.read", "mail.send"],
     ]);
   });
 
@@ -301,6 +301,24 @@ describe("routines seen in activity", () => {
     expect(routines[0]?.variants).toStrictEqual([
       { after: 1, system: "crm", step: "update" },
     ]);
+  });
+
+  it("prioritizes starts shared by more teammates when the team reaches 32 routines", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    await peopleTake(team, 5, () =>
+      Array.from({ length: 33 }, (_, index) => [
+        { system: "aaa", step: `open.${index}`, hour: index * 6 },
+        { system: "aaa", step: "finish", hour: index * 6 + 1 },
+      ]).flat()
+    );
+    await peopleTake(team, 150, () => [
+      { system: "zendesk", step: "tickets.read", hour: 0 },
+      { system: "zendesk", step: "tickets.reply", writes: true, hour: 1 },
+    ]);
+
+    const paths = stepsOf(await routinesOf(team));
+    expect(paths).toHaveLength(32);
+    expect(paths[0]).toStrictEqual(["tickets.read", "tickets.reply"]);
   });
 
   it("bounds long paths, alternating calls and wide branches deterministically for a large team", async () => {
