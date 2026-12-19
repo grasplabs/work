@@ -1140,7 +1140,11 @@ export class ChatSession extends ConversationObject {
     personId: string
   ): Promise<(ChatFile & { question: number | null })[]> {
     await this.conversation.ownedBy(personId);
-    return this.#files.list();
+    const files = this.#files.list();
+    if (files.length > 0) {
+      this.conversation.runs.noteAttachmentRead();
+    }
+    return files;
   }
 
   /**
@@ -1153,17 +1157,24 @@ export class ChatSession extends ConversationObject {
   ): Promise<(ChatFile & { text: string }) | undefined> {
     await this.conversation.ownedBy(personId);
     const card = this.#files.card(fileId);
-    if (card === undefined || isChatPictureType(card.type)) {
-      return card === undefined ? undefined : { ...card, text: "" };
+    if (card === undefined) {
+      return undefined;
     }
-    const bytes = await readChatFile(
-      this.ownEnv,
-      this.conversation.ref(),
-      fileId
-    );
-    return bytes === null
-      ? undefined
-      : { ...card, text: new TextDecoder().decode(bytes) };
+    let text = "";
+    if (!isChatPictureType(card.type)) {
+      const bytes = await readChatFile(
+        this.ownEnv,
+        this.conversation.ref(),
+        fileId
+      );
+      if (bytes === null) {
+        return undefined;
+      }
+      text = new TextDecoder().decode(bytes);
+    }
+    this.conversation.stillHere();
+    this.conversation.runs.noteAttachmentRead();
+    return { ...card, text };
   }
 
   /**
@@ -1188,7 +1199,11 @@ export class ChatSession extends ConversationObject {
       this.conversation.ref(),
       fileId
     );
-    return bytes === null ? undefined : { type, bytes };
+    if (bytes === null || this.conversation.erased()) {
+      return undefined;
+    }
+    this.conversation.runs.noteAttachmentRead();
+    return { type, bytes };
   }
 
   /**
@@ -1359,7 +1374,7 @@ export class ChatSession extends ConversationObject {
   /**
    * The chat's turn as its person's list shows it: whether one runs, from
    * under way (`#turn`) to its end in pi, but for while its run only waits
-   * on its person's decision (`AgentConversation.waitsOnPerson`); and,
+   * on its person's decision (`AgentConversation.runningForList`); and,
    * while none runs, whether the chat holds a change that waits on its
    * person (`conversation.write`), as the Inbox lists it. Its page's card
    * also needs the run that waits on it, so the mark can outlast the card
@@ -1372,12 +1387,13 @@ export class ChatSession extends ConversationObject {
     if (conversation.transcript.facts === undefined) {
       return undefined;
     }
-    const running =
-      (conversation.live?.started === true && !conversation.waitsOnPerson()) ||
-      conversation.shown.running;
+    const running = conversation.runningForList();
     return {
       running,
-      waiting: !running && conversation.write.get() !== undefined,
+      waiting:
+        !running &&
+        (conversation.write.get() !== undefined ||
+          conversation.waitsOnWebSearch()),
       about: conversation.binding.about() ?? null,
       planMode: conversation.binding.mode() === "plan",
     };
@@ -1981,6 +1997,15 @@ export class ChatSession extends ConversationObject {
     // Of a kind with no bound, its first page is sent, and how many more wait.
     const more: ChatWaits["more"] = {};
     const readers: Record<ChatWaitingKind, () => Promise<ChatWaiting[]>> = {
+      webSearch: async () => {
+        if (!conversation.waitsOnWebSearch()) {
+          return [];
+        }
+        const item = await conversation.work(
+          async (harness) => await harness.heldWebSearch(userId)
+        );
+        return item ? [{ kind: "webSearch", item }] : [];
+      },
       step: async () => {
         const step = await held;
         return step === null ? [] : [{ kind: "step", item: step }];
@@ -2034,6 +2059,7 @@ export class ChatSession extends ConversationObject {
       },
     };
     const kinds: readonly ChatWaitingKind[] = [
+      "webSearch",
       "step",
       "action",
       "appWrite",
@@ -2244,6 +2270,17 @@ export class ChatSession extends ConversationObject {
 
   async note(...args: Parameters<AgentConversation["note"]>) {
     await this.conversation.note(...args);
+  }
+
+  async decideWebSearch(
+    personId: string,
+    id: string,
+    approve: boolean
+  ): Promise<void> {
+    await this.conversation.ownChat(personId);
+    await this.conversation.work(async (harness) => {
+      await harness.decideWebSearch(personId, id, approve);
+    });
   }
 
   async heldAt(...args: Parameters<AgentConversation["heldAt"]>) {

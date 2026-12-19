@@ -4,10 +4,13 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useAnswersPause } from "../answer-pause.tsx";
+import { failureText } from "../error-words.ts";
 import { useApprovals } from "./approvals.tsx";
 import { ConnectionRequests } from "./connection-requests.tsx";
+import { FailureLine } from "./failure-line.tsx";
 import { PackageRequests } from "./package-requests.tsx";
 import type { SourceName } from "./sources.tsx";
+import { WebSearchRequest } from "./web-search-request.tsx";
 
 // What waits on the person under the chat's last answer: the calls held
 // for their OK, and the workflow starts, on one card each (approvals.tsx), then the connections and
@@ -53,6 +56,7 @@ export const useWaitingForYou = ({
     pause,
     onConfirmed,
   });
+  const searches = waits && waitingOf(waits, "webSearch");
   const connections = waits && waitingOf(waits, "connection");
   const packages = waits && waitingOf(waits, "packages");
   // What reads otherwise holds every answer from the render that draws it:
@@ -60,7 +64,7 @@ export const useWaitingForYou = ({
   const listed =
     waits === undefined
       ? undefined
-      : JSON.stringify([approvals.shape, connections, packages]);
+      : JSON.stringify([approvals.shape, connections, packages, searches]);
   const [drawn, setDrawn] = useState(listed);
   if (listed !== drawn) {
     setDrawn(listed);
@@ -71,6 +75,19 @@ export const useWaitingForYou = ({
   return (
     <>
       {approvals.view}
+      {searches &&
+        ("refused" in searches ? (
+          <FailureLine>{failureText(searches.refused, "own")}</FailureLine>
+        ) : (
+          searches.found.map((search) => (
+            <WebSearchRequest
+              key={search.id}
+              search={search}
+              chatId={chatId}
+              pause={pause}
+            />
+          ))
+        ))}
       <ConnectionRequests
         chatId={chatId}
         pause={pause}

@@ -13,7 +13,7 @@ import {
   readChatFile,
 } from "../src/chat-file-store.ts";
 import { chatSession } from "../src/durable-objects.ts";
-import { chatOf, setObjectEnv } from "./agent-chat.ts";
+import { chatOf, conversationIn, setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInWithRole } from "./sign-in.ts";
@@ -496,15 +496,39 @@ describe("a chat's files in its own object", () => {
     });
   });
 
-  it("go with their chat, also bytes whose record was never kept", async () => {
+  it("go with their chat, including a file being read and bytes whose record was never kept", async () => {
     const chat = await chatFor();
-    await attach(chat, "notes.txt", "txt", utf8("Going."));
+    const notes = await attach(chat, "notes.txt", "txt", utf8("Going."));
     // Bytes stored by an attach whose record never was.
     await env.FILES.put(
       chatFileKey(chat.ref, crypto.randomUUID()),
       utf8("Orphan.")
     );
-    await chat.object.erase();
+    // The bucket has the bytes, but the chat is gone before they arrive.
+    const files = env.FILES;
+    const restore = await setObjectEnv(chat.object, {
+      FILES: {
+        list: files.list.bind(files),
+        delete: files.delete.bind(files),
+        get: async (key: string) => {
+          const stored = await files.get(key);
+          await chatSession(env, chat.ref).erase();
+          return stored;
+        },
+      },
+    });
+    try {
+      await expect(
+        outcome(chat.object.file(chat.userId, notes.id))
+      ).resolves.toBe("agent.chat_not_found");
+    } finally {
+      await restore();
+    }
+    await expect(
+      runInDurableObject(chat.object, (instance) =>
+        conversationIn(instance).runs.readAttachment()
+      )
+    ).resolves.toBeFalsy();
     await expect(keysOf(chat.ref)).resolves.toStrictEqual([]);
   });
 

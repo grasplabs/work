@@ -1034,6 +1034,21 @@ export const requireBrainAccess = async (
   }
 };
 
+// A resting or standing memory is a dependency, not text shown to the model.
+const handedBrainSource = (source: string) =>
+  versionPinOf(source)?.source ??
+  (source.startsWith(brainRestingMemoryPrefix) ||
+  source.startsWith(brainStandingMemoryPrefix)
+    ? undefined
+    : memoryPinOf(source)?.basis.source);
+
+// Uploads and channel posts can carry third-party instructions without
+// a connection to attribute in a tool result's readFrom.
+export const untrustedBrainTextForWeb = (source: string): boolean => {
+  const producer = handedBrainSource(source)?.producer;
+  return producer === "upload" || producer === "channel";
+};
+
 /**
  * The outside system a run's source names, if it hands over what a
  * connection gave: a connection call's read, granted (`connectionRead`)
@@ -1058,12 +1073,7 @@ export const outsideReadOf = (source: string): OutsideRead | undefined => {
   if (ungranted !== undefined) {
     return { connectionId: ungranted, action: null };
   }
-  const kept =
-    versionPinOf(source)?.source ??
-    (source.startsWith(brainRestingMemoryPrefix) ||
-    source.startsWith(brainStandingMemoryPrefix)
-      ? undefined
-      : memoryPinOf(source)?.basis.source);
+  const kept = handedBrainSource(source);
   const connectionId =
     kept === undefined || kept === null || kept.producer === "skill"
       ? undefined

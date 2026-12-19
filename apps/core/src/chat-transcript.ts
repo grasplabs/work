@@ -307,6 +307,7 @@ interface Folded {
   through: number;
   /** What the people wrote, a part each (`said`), and whether the last response asked. */
   said: string[];
+  latest?: string;
   asked: boolean;
   /** The IDs of each run's shown results (`resultsOf`). */
   results: Map<string, number[]>;
@@ -352,6 +353,7 @@ const foldAnswer = (
 const fold = (folded: Folded, { id, shown }: Shown): void => {
   const { message } = shown;
   if (isSecretAnswer(shown.key)) {
+    folded.latest = "";
     folded.through = id;
     return;
   }
@@ -369,6 +371,7 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
             ))
       );
     }
+    folded.latest = folded.asked ? "" : questionText(message);
     folded.asked = false;
   }
   const run = runOf(message);
@@ -767,6 +770,12 @@ export class ChatTranscript {
   async said(): Promise<string> {
     const { said } = await this.#folded();
     return said.join("\n");
+  }
+
+  /** A search may rely only on the latest question, excluding generated answers just as said does. */
+  async latestSaid(): Promise<string> {
+    const { latest } = await this.#folded();
+    return latest ?? "";
   }
 
   /**

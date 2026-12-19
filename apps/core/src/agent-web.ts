@@ -4,6 +4,7 @@ import type {
   Cursor,
   EntryRecord,
   ToolRegistration,
+  Tx,
 } from "@earendil-works/pi-durable";
 import { defineTool } from "@earendil-works/pi-durable";
 import { arr, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
@@ -19,18 +20,29 @@ import type { WebSource } from "@grasp-os/shared/chat";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
-import { admitEffect, requireOpenRun, recordSources } from "./agent-scope.ts";
+import {
+  admitEffect,
+  auditAgentCall,
+  requireOpenRun,
+  recordSources,
+} from "./agent-scope.ts";
 import { callAs } from "./agent-tools.ts";
 import type { CodeTurn } from "./agent.ts";
 import { noteKind } from "./chat-agent.ts";
 import { questionKind } from "./chat-entries.ts";
-import type { TurnRequest } from "./chat-harness.ts";
+import type { ChatOwn, TurnRequest } from "./chat-harness.ts";
 import { resultLimits } from "./code-mode.ts";
-import { webRead } from "./history-access.ts";
+import { WebSearchDecided, webCheckpoint } from "./held-web-search.ts";
+import {
+  brainReadsFit,
+  untrustedBrainTextForWeb,
+  webRead,
+} from "./history-access.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
   batchQueryGuard,
   connectedLabelsOf,
+  groundedQueries,
   offersWebSearch,
   webSourcesProgress,
 } from "./web-query.ts";
@@ -180,6 +192,8 @@ export const webFor = async (
   turn: CodeTurn,
   request: TurnRequest,
   conversation: Conversation,
+  reads: ChatOwn["webReads"],
+  waited: (tx: Tx, ms: number) => Promise<void>,
   said: () => Promise<string>
 ): Promise<{ tool: ToolRegistration; prompt: string } | undefined> => {
   const { scope, env } = turn;
@@ -231,7 +245,50 @@ export const webFor = async (
       description:
         "Search public web pages (1 concise keyword query by default, up to 3 in parallel for bilingual news or comparisons, optional freshness for news). Use this for ordinary searches. Use the You.com connector only when specifically requested, never repeat a search through both.",
       outputLimits: resultLimits,
-      execute: async ({ queries, freshness }, { callId }, context) => {
+      execute: async (args, api, context) => {
+        // pi resumes this exact tool with its own checkpoint. The decision
+        // carries no input, and only the task that slept can consume it.
+        const held =
+          api.checkpoint === undefined
+            ? undefined
+            : webCheckpoint.parse(api.checkpoint);
+        if (held) {
+          const elapsed = Math.max(0, api.now() - held.since);
+          await api.commit(async (tx) => {
+            await waited(tx, elapsed);
+          }, context);
+        }
+        const { queries, freshness } = held?.search ?? args;
+        const latest = await said();
+        const checked = batchQueryGuard(queries, latest);
+        const refused =
+          checked === "refuse" ||
+          (checked.matches !== "allow" &&
+            (await readMatches(conversation, request, checked.matches)));
+        if (
+          !refused &&
+          !held &&
+          !groundedQueries(checked.queries, latest) &&
+          (reads.readOutside() ||
+            reads.readAttachment() ||
+            reads.heldSources().some(untrustedBrainTextForWeb)) &&
+          !(await brainReadsFit(env, scope.personId, reads.heldSources()))
+        ) {
+          const id = crypto.randomUUID();
+          return {
+            kind: "sleep" as const,
+            signals: [WebSearchDecided.key(id)],
+            checkpoint: {
+              since: api.now(),
+              search: {
+                id,
+                queries: checked.queries,
+                ...(freshness === undefined ? {} : { freshness }),
+              },
+            },
+          };
+        }
+        const { callId } = api;
         const pages: WebSource[] = [];
         const callInput = {
           queries,
@@ -245,15 +302,31 @@ export const webFor = async (
           context.abortSignal,
           async (call, guard) => {
             await requireOpenRun(env, call.scope, "web.search");
-            const checked = batchQueryGuard(queries, await said());
-            if (
-              checked === "refuse" ||
-              (checked.matches !== "allow" &&
-                (await readMatches(conversation, request, checked.matches)))
-            ) {
+            if (refused) {
+              await auditAgentCall(
+                env,
+                call.scope,
+                {
+                  method: "web.search",
+                  detail: { queries: queries.length },
+                },
+                { outcome: "refused", reason: "agent.brain_destination_denied" }
+              );
               throw new Error(
                 "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain."
               );
+            }
+            if (held) {
+              const decision = await api.readSignal(
+                WebSearchDecided,
+                held.search.id,
+                context
+              );
+              if (decision?.kind !== "value" || !decision.value.approve) {
+                throw new Error(
+                  "The person declined this web search. Do not retry it."
+                );
+              }
             }
             const input = {
               actor: scope.personId,
@@ -264,7 +337,12 @@ export const webFor = async (
               queries: checked.queries,
               ...(freshness === undefined ? {} : { freshness }),
             };
-            await admitEffect(env, call.scope, { method: "web.search" });
+            // The search has its own destination check above. Still enforce
+            // plan mode, revocation and the live run lease at dispatch.
+            await admitEffect(env, call.scope, {
+              method: "web.search",
+              destination: "internal",
+            });
             const grant = await signWebGrant(env.CAPABILITY_SIGNING_KEY, input);
             guard();
             const hits = await env.CONNECT.webSearch({ ...input, grant }).catch(

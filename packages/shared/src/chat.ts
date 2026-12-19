@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { ChatSavedMemory } from "./brain-memories.ts";
+import type { WebSearchRequest } from "./capability.ts";
 import { companyToolClassSchema } from "./company-tool-classes.ts";
 import type {
   ChatConnectionProposal,
@@ -1577,6 +1578,7 @@ export interface ChatStop {
  * page (waiting-for-you.tsx).
  */
 export interface ChatWaitingKinds {
+  webSearch: Pick<WebSearchRequest, "queries" | "freshness"> & { id: string };
   connection: ChatConnectionRequest;
   packages: DependencyRequest;
   step: ChatHeldStep;
@@ -2131,6 +2133,12 @@ export interface ChatsApi {
    * queued meanwhile at once (`ChatUpdate.queued`); nothing when none is.
    */
   sendNow: (chatId: string) => Promise<void>;
+  /** Decide the exact batch held in this chat. No query text comes from the client. */
+  decideWebSearch: (
+    chatId: string,
+    id: string,
+    approve: boolean
+  ) => Promise<void>;
   /**
    * Decides the write the chat waits on (`ChatWaits.step`), as the Inbox
    * decides one: with connect, which takes it once whoever decides it,

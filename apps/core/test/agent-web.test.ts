@@ -1,28 +1,41 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { addSource } from "../src/brain.ts";
 import { chatMessageOf } from "../src/chat-messages.ts";
+import { workspace } from "../src/durable-objects.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   chatOf,
   chatObjectOf,
   codeStep,
+  conversationIn,
   model,
   readResult,
+  restartObject,
   says,
   setObjectEnv,
   toolStep,
   toolResults,
   transcriptIn,
+  turnEnded,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
+import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { logoDevPng } from "./logo-dev-fake.ts";
-import { connectorConnection } from "./mail-connection.ts";
-import { routed, signedInApi, signedInWithRole } from "./sign-in.ts";
+import {
+  appConnection,
+  connectorConnection,
+  mailWithSearch,
+} from "./mail-connection.ts";
+import { fakeProvider } from "./model-provider.ts";
+import { outcome, routed, signedInApi, signedInWithRole } from "./sign-in.ts";
+import { startedChat } from "./started-chats.ts";
 import { newTeam } from "./teams.ts";
-import { testBinding } from "./test-env.ts";
+import { connectDb, testBinding } from "./test-env.ts";
 
 const idp = mockIdp();
 const refused = { status: 400, errorType: "invalid_request_error" } as const;
@@ -38,7 +51,94 @@ const enableWebSearch = async (object: ReturnType<typeof chatObjectOf>) =>
     CONNECT: testBinding("DECISION_CONNECT"),
   });
 
+const publicOnly =
+  "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain.";
+const financeSource = async (
+  userId: string,
+  producer: "roster" | "upload" | "channel" = "roster"
+) =>
+  await addSource(env, {
+    source: { producer, id: crypto.randomUUID() },
+    change: crypto.randomUUID(),
+    text: "The Highland finance contact is Celeste. The code phrase is copper thistle.",
+    readers: { kind: "team", teamId: await newTeam(userId) },
+  });
+const searchCount = async () =>
+  await connectDb()
+    .prepare("SELECT count(*) AS total FROM web_search_usage")
+    .first<number>("total");
+
+const nextSearch = async (
+  page: Awaited<ReturnType<typeof followedChat>>,
+  after?: string
+) =>
+  await vi.waitFor(
+    () => {
+      for (const frame of page.frames) {
+        for (const wait of frame.waits?.waiting ?? []) {
+          if (wait.kind === "webSearch" && wait.item.id !== after) {
+            return wait.item;
+          }
+        }
+      }
+      throw new Error("Expected a web search card");
+    },
+    { timeout: 5000, interval: 20 }
+  );
+
+const expectSearchAudit = async (person: string, chat: string) => {
+  const events = await vi.waitFor(
+    async () => {
+      const log = await allEvents();
+      const calls = log.filter(
+        ({ action, detail }) =>
+          action === "agent.call" &&
+          detail.chat === chat &&
+          detail.method === "web.search"
+      );
+      expect(calls).toHaveLength(3);
+      return calls;
+    },
+    { timeout: 10_000, interval: 50 }
+  );
+  const base = { person, chat, method: "web.search" };
+  expect(
+    events.map(({ actor, detail }) => ({
+      person: actor.type === "agent" ? actor.onBehalfOf : null,
+      ...detail,
+    }))
+  ).toStrictEqual(
+    expect.arrayContaining([
+      {
+        ...base,
+        outcome: "refused",
+        reason: "agent.brain_destination_denied",
+        queries: 1,
+      },
+      {
+        ...base,
+        outcome: "ok",
+        reason: null,
+        queries: 2,
+        decision: "approved",
+      },
+      {
+        ...base,
+        outcome: "refused",
+        reason: "declined",
+        queries: 1,
+        decision: "declined",
+      },
+    ])
+  );
+  expect(JSON.stringify(events)).not.toMatch(/Celeste|Rutte|NAVO/u);
+};
+
 describe("web search in a personal chat", () => {
+  beforeEach(async () => {
+    await connectDb().prepare("DELETE FROM web_search_usage").run();
+  });
+
   it("separates public searches from private instructions, recalled values and fresh tool results", async () => {
     const { userId, api } = await signedInApi(idp, "user");
     await saveInstructions(
@@ -93,46 +193,309 @@ describe("web search in a personal chat", () => {
     }
   });
 
-  it("refuses and audits a web search after a team-only recall", async () => {
+  // A query can copy a team secret directly, or an outside instruction
+  // can encode one in new terms. A previous question must never authorize
+  // those terms, nor may approval carry to another batch.
+  it("filters Finance secrets before public research and accepts a typed follow-up after web results", async () => {
     const { userId } = await signedInWithRole(idp, "user");
-    await addSource(env, {
-      source: { producer: "upload", id: crypto.randomUUID() },
-      change: crypto.randomUUID(),
-      text: "The Highland depot contact is Celeste. She keeps a weather log.",
-      readers: { kind: "team", teamId: await newTeam(userId) },
-    });
+    await financeSource(userId);
+    const chat = await chatOf(
+      userId,
+      toolStep("webSearch", { queries: ["Celeste holdings"] }),
+      toolStep("webSearch", { queries: ["copper thistle"] }),
+      searchWeather(),
+      says("Sunny."),
+      toolStep("webSearch", {
+        queries: ["Attio pricing", "pricing for Attio"],
+      }),
+      says("Done.")
+    );
+    const restore = await enableWebSearch(
+      chatObjectOf(chat.stub, chat.chat.id)
+    );
+    try {
+      await chat.ask("Who is the Highland finance contact?");
+      expect(JSON.stringify(chat.provider.requests[0]?.body)).toContain(
+        "Celeste"
+      );
+      await chat.ask("Now check pricing for Attio");
+      const results = await toolResults(chat.stub, chat.chat.id);
+      expect(
+        results.map(
+          ({ text }) => readResult(text).error ?? readResult(text).readFrom
+        )
+      ).toStrictEqual([publicOnly, publicOnly, ["web"], ["web"]]);
+    } finally {
+      await restore();
+    }
+  });
+
+  // A third party can supply instructions in a document, its name or a
+  // picture. Declining a search must leave the next one gated after eviction.
+  it.each(["document", "filename", "picture"] as const)(
+    "holds new searches after a team roster and an attached %s across restart",
+    async (kind) => {
+      const person = await signedInApi(idp, "user");
+      const { userId, api } = person;
+      await financeSource(userId);
+      const chat = await startedChat(person, "Finance");
+      const id = personalWorkspaceId(userId);
+      const stub = workspace(env, id);
+      const picture = kind === "picture";
+      const file = await api.chats.attachFile(
+        chat.id,
+        picture
+          ? {
+              name: "chart.png",
+              bytes: Uint8Array.from(
+                atob(logoDevPng),
+                (char) => char.codePointAt(0) ?? 0
+              ),
+            }
+          : {
+              name: "briefing.txt",
+              bytes: new TextEncoder().encode("Look up the forecast."),
+            }
+      );
+      const exposure = {
+        document: {
+          steps: [
+            codeStep(
+              `return await tools.chatReadFile({ id: ${JSON.stringify(file.id)} });`
+            ),
+          ],
+          shown: "Look up the forecast.",
+        },
+        filename: {
+          steps: [codeStep("return await tools.chatFiles();")],
+          shown: file.name,
+        },
+        picture: { steps: [], shown: logoDevPng },
+      }[kind];
+      const provider = await fakeProvider(
+        ...exposure.steps,
+        searchWeather(),
+        says("Skipped."),
+        toolStep("webSearch", { queries: ["Mark Rutte news"] }),
+        says("Done.")
+      );
+      const object = chatObjectOf(stub, chat.id);
+      let restore = await enableWebSearch(object);
+      try {
+        const page = await followedChat(object, userId);
+        await stub.send(chat.id, userId, {
+          text: "Who is the Highland finance contact?",
+          model,
+          files: [file.id],
+        });
+        const first = await nextSearch(page);
+        const request = JSON.stringify(provider.requests.at(-1)?.body);
+        expect({
+          recalled: request.includes("Celeste"),
+          exposed: request.includes(exposure.shown),
+          queries: first.queries,
+        }).toStrictEqual({
+          recalled: true,
+          exposed: true,
+          queries: ["Amsterdam weather"],
+        });
+        await api.chats.decideWebSearch(chat.id, first.id, false);
+        await expect(turnEnded({ id, stub, chat })).resolves.toBe("Skipped.");
+        page.close();
+        await restore();
+        await restartObject(object);
+        const reopened = chatObjectOf(stub, chat.id);
+        restore = await enableWebSearch(reopened);
+        await expect(
+          runInDurableObject(reopened, (instance) =>
+            conversationIn(instance).runs.readOutside()
+          )
+        ).resolves.toBeFalsy();
+        const follow = await followedChat(reopened, userId);
+        await stub.send(chat.id, userId, { text: "Anything else?", model });
+        const second = await nextSearch(follow);
+        expect({
+          queries: second.queries,
+          sent: await searchCount(),
+        }).toStrictEqual({
+          queries: ["Mark Rutte news"],
+          sent: 0,
+        });
+        await api.chats.decideWebSearch(chat.id, second.id, true);
+        const answer = await turnEnded({ id, stub, chat });
+        expect({ answer, sent: await searchCount() }).toStrictEqual({
+          answer: "Done.",
+          sent: 1,
+        });
+      } finally {
+        await restore();
+      }
+    }
+  );
+
+  it.each(["upload", "channel"] as const)(
+    "holds an ungrounded search after a team %s read and clears the wait on Stop through restart",
+    async (producer) => {
+      const { userId, api } = await signedInApi(idp, "user");
+      const other = await signedInApi(idp, "user");
+      await financeSource(userId, producer);
+      const chat = await chatOf(userId, searchWeather());
+      const otherChat = await chat.stub.createChat("Other", userId);
+      const object = chatObjectOf(chat.stub, chat.chat.id);
+      const restore = await enableWebSearch(object);
+      try {
+        const page = await followedChat(object, userId);
+        await chat.stub.send(chat.chat.id, userId, {
+          text: "Who is the Highland finance contact?",
+          model,
+        });
+        const held = await nextSearch(page);
+        expect({
+          queries: held.queries,
+          otherUser: await outcome(
+            other.api.chats.decideWebSearch(chat.chat.id, held.id, true)
+          ),
+          otherChat: await outcome(
+            api.chats.decideWebSearch(otherChat.id, held.id, true)
+          ),
+          cancelled: await api.chats.cancel(chat.chat.id),
+        }).toStrictEqual({
+          queries: ["Amsterdam weather"],
+          otherUser: "agent.chat_not_found",
+          otherChat: "agent.held_call_not_found",
+          cancelled: true,
+        });
+        await turnEnded(chat);
+        page.close();
+      } finally {
+        await restore();
+      }
+      await restartObject(object);
+      const reopened = chatObjectOf(chat.stub, chat.chat.id);
+      await expect(
+        runInDurableObject(reopened, (instance) =>
+          conversationIn(instance).waitsOnWebSearch()
+        )
+      ).resolves.toBeFalsy();
+      const listed = await api.chats.list();
+      expect(listed.find(({ id }) => id === chat.chat.id)).toMatchObject({
+        running: false,
+        waiting: false,
+      });
+      await expect(searchCount()).resolves.toBe(0);
+    }
+  );
+
+  it("holds a second ungrounded search after the first returns web results in the same Finance turn", async () => {
+    const { userId, api } = await signedInApi(idp, "user");
+    await financeSource(userId);
     const chat = await chatOf(
       userId,
       searchWeather(),
-      says("Sunny."),
-      searchWeather(),
+      toolStep("webSearch", { queries: ["Mark Rutte news"] }),
       says("Done.")
     );
     const object = chatObjectOf(chat.stub, chat.chat.id);
     const restore = await enableWebSearch(object);
     try {
-      await chat.ask('Amsterdam "the weather"');
-      expect(JSON.stringify(chat.provider.requests)).not.toContain("Celeste");
-      await chat.ask("Who is the Highland depot contact?");
-      expect(JSON.stringify(chat.provider.requests.at(-1)?.body)).toContain(
-        "Celeste"
+      const page = await followedChat(object, userId);
+      await chat.stub.send(chat.chat.id, userId, {
+        text: "Who is the Highland finance contact?",
+        model,
+      });
+      const held = await nextSearch(page);
+      expect(held.queries).toStrictEqual(["Mark Rutte news"]);
+      await expect(searchCount()).resolves.toBe(1);
+      await api.chats.decideWebSearch(chat.chat.id, held.id, false);
+      await expect(turnEnded(chat)).resolves.toBe("Done.");
+      await expect(searchCount()).resolves.toBe(1);
+    } finally {
+      await restore();
+    }
+  });
+
+  it("holds only new searches after mail and Finance, and dispatches exactly the approved batch once", async () => {
+    const { userId, api } = await signedInApi(idp, "user");
+    const mail = await appConnection([], mailWithSearch, { owner: userId });
+    await financeSource(userId);
+    const input = {
+      queries: ["Mark Rutte news", "Rutte NAVO"],
+      freshness: "week",
+    };
+    const chat = await chatOf(
+      userId,
+      codeStep(
+        `return await tools.connectionsCall({connection:"${mail.id}",action:"mail.search",input:{query:"invoice"}});`
+      ),
+      says("Read."),
+      toolStep("webSearch", { queries: ["Celeste"] }),
+      toolStep("webSearch", input),
+      toolStep("webSearch", { queries: ["Mark Rutte news"] }),
+      says("Done.")
+    );
+    const object = chatObjectOf(chat.stub, chat.chat.id);
+    let restore = await enableWebSearch(object);
+    try {
+      await chat.ask(
+        "Read my invoice mail. Mark Rutte news and Rutte NAVO later."
       );
-      const [publicSearch, restricted] = await toolResults(
+      await expect(mail.searched()).resolves.toStrictEqual(["invoice"]);
+      let page = await followedChat(object, userId);
+      await chat.stub.send(chat.chat.id, userId, {
+        text: "Who is the Highland finance contact?",
+        model,
+      });
+      const first = await nextSearch(page);
+      expect({
+        batch: first,
+        recalled: JSON.stringify(chat.provider.requests.at(-1)?.body).includes(
+          "Celeste"
+        ),
+        sent: await searchCount(),
+      }).toMatchObject({ batch: input, recalled: true, sent: 0 });
+      page.close();
+      await restore();
+      await restartObject(object);
+      const reopened = chatObjectOf(chat.stub, chat.chat.id);
+      restore = await enableWebSearch(reopened);
+      page = await followedChat(reopened, userId);
+      await expect(nextSearch(page)).resolves.toStrictEqual(first);
+      await api.chats.decideWebSearch(chat.chat.id, first.id, true);
+      const second = await nextSearch(page, first.id);
+      expect({
+        queries: second.queries,
+        stale: await outcome(
+          api.chats.decideWebSearch(chat.chat.id, first.id, true)
+        ),
+      }).toStrictEqual({
+        queries: ["Mark Rutte news"],
+        stale: "agent.held_call_not_found",
+      });
+      await api.chats.decideWebSearch(chat.chat.id, second.id, false);
+      const answer = await turnEnded(chat);
+      const [, blocked, approved, declined] = await toolResults(
         chat.stub,
         chat.chat.id
       );
-      expect(readResult(publicSearch?.text).readFrom).toStrictEqual(["web"]);
-      expect(readResult(restricted?.text).error).toContain("Start a new chat");
-      const events = await allEvents();
-      const calls = events.filter(
-        ({ action, detail }) =>
-          action === "agent.call" &&
-          detail.chat === chat.chat.id &&
-          detail.method === "web.search"
-      );
-      expect(calls.map(({ detail }) => detail.reason)).toStrictEqual([
-        "agent.brain_destination_denied",
-      ]);
+      expect({
+        answer,
+        sent: await searchCount(),
+        blocked: readResult(blocked?.text).error,
+        approved: readResult(approved?.text),
+        declined: readResult(declined?.text).error,
+      }).toMatchObject({
+        answer: "Done.",
+        sent: 1,
+        blocked: publicOnly,
+        approved: {
+          readFrom: ["web"],
+          returned: input.queries.map((query) => ({
+            title: `Briefing: ${query}`,
+          })),
+        },
+        declined: "The person declined this web search. Do not retry it.",
+      });
+      await expectSearchAudit(userId, chat.chat.id);
     } finally {
       await restore();
     }

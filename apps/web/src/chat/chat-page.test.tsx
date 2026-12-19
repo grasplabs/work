@@ -210,6 +210,10 @@ const opened = async (
       asked.push(`cancel ${chatId}`);
       return await Promise.resolve(true);
     },
+    decideWebSearch: async (chatId: string, id: string, approve: boolean) => {
+      asked.push(`search ${chatId} ${id} ${approve}`);
+      await Promise.resolve();
+    },
     sendNow: async (chatId: string) => {
       asked.push(`sendNow ${chatId}`);
       await Promise.resolve();
@@ -2036,6 +2040,46 @@ describe("a chat's own page", () => {
     });
   });
 
+  it("shows each public query verbatim and approves only the waiting search by ID", async () => {
+    const queries = ["Attio  pricing", "NAVO news"];
+    const { asked } = await opened(
+      "chat-a",
+      undefined,
+      async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        onUpdate({
+          ...answering([]),
+          partial: null,
+          running: false,
+          waits: {
+            at: 1,
+            waiting: [
+              {
+                kind: "webSearch",
+                item: { id: "search-1", queries, freshness: "week" },
+              },
+            ],
+            more: {},
+            refused: [],
+          },
+        });
+        return await Promise.withResolvers<never>().promise;
+      }
+    );
+    await settled();
+    const card = document.querySelector('[aria-label="Review web search"]');
+    expect({
+      queries: Array.from(
+        card?.querySelectorAll("bdi") ?? [],
+        (node) => node.textContent
+      ),
+      week: card?.textContent.includes("Past week"),
+      stop: offered().stop,
+    }).toStrictEqual({ queries, week: true, stop: true });
+    await press(buttonNamed("Search the web"));
+    expect(asked).toStrictEqual(["search chat-a search-1 true"]);
+  });
+
   it("offers Stop while the answer waits on the person's decision on a change, in an empty box, Send in its place while something is typed: pressed, the answer ends and the change reads declined", async () => {
     const id = crypto.randomUUID();
     // The answer's run waits on the change its step holds: not working,
@@ -2208,7 +2252,7 @@ describe("a chat's own page", () => {
      */
     const shownFor = async (
       code: string | null,
-      state: "waiting" | "done" | null | "unread" | "refused"
+      state: "waiting" | "done" | null | "unread" | "refused" | "searchRefused"
     ) => {
       const { asked } = await opened(
         "chat-a",
@@ -2224,7 +2268,7 @@ describe("a chat's own page", () => {
               onUpdate(state === null ? update : unread);
               return;
             }
-            if (state === "refused") {
+            if (state === "refused" || state === "searchRefused") {
               onUpdate({
                 ...update,
                 waits: {
@@ -2233,7 +2277,7 @@ describe("a chat's own page", () => {
                   more: {},
                   refused: [
                     {
-                      kind: "step",
+                      kind: state === "refused" ? "step" : "webSearch",
                       stop: {
                         code: "agent.erasure_unchecked",
                         message: "Core's English.",
@@ -2311,6 +2355,7 @@ describe("a chat's own page", () => {
       unread: await shownFor("agent.turn_unchecked", "unread"),
       // The step couldn't be read (connect out of reach): one may wait.
       refused: await shownFor("agent.turn_unchecked", "refused"),
+      searchRefused: await shownFor("agent.turn_unchecked", "searchRefused"),
     }).toStrictEqual({
       unheard: { said: [heldUnheard], ...neither },
       notCancelled: { said: [notCancelled], ...neither },
@@ -2319,6 +2364,7 @@ describe("a chat's own page", () => {
       other: { said: [unchecked], ...both },
       unread: { said: [unchecked], ...neither },
       refused: { said: [unchecked], ...neither },
+      searchRefused: { said: [unchecked], ...neither },
     });
   });
 

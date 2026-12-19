@@ -625,7 +625,12 @@ export class AgentConversation {
         this.#surface.changed();
         // Whether a turn runs is what its person's list shows too.
         if (now.running !== undefined) {
-          this.#ctx.storage.kv.put(runningKey, now.running);
+          this.#ctx.storage.kv.put(
+            runningKey,
+            !now.running && this.#current?.waitsOnWebSearch() === true
+              ? "webSearch"
+              : now.running
+          );
           void this.#surface.tellList?.();
         }
         if (now.cutOff !== undefined) {
@@ -646,6 +651,14 @@ export class AgentConversation {
         void this.#surface.tellList?.();
       },
       heldChanged: () => {
+        // Stop can settle a parked turn without ever showing it running again.
+        const { kv } = this.#ctx.storage;
+        if (
+          kv.get(runningKey) === "webSearch" &&
+          this.#current?.waitsOnWebSearch() !== true
+        ) {
+          kv.put(runningKey, this.shown.running);
+        }
         this.#bump("held");
         // Whether it waits on its person is what its list shows too.
         void this.#surface.tellList?.();
@@ -659,6 +672,10 @@ export class AgentConversation {
       // The chat's own turn: its person is the chat's, so nothing here
       // waits on the facts, as a turn set up while pi opens can't.
       own: {
+        keepEvent: (event) => {
+          this.keepEvent(event);
+        },
+        webReads: this.runs,
         openRun: (turnId, opening) => this.#openRun(turnId, opening),
         runOf: (toolCallId) => this.runs.of(toolCallId),
         endRun: async (runId, status) => await this.#endRun(runId, status),
@@ -3892,12 +3909,27 @@ export class AgentConversation {
   }
 
   /**
-   * Whether the chat only waits on its person, as pi open now has it
-   * (`ChatHarness.waitsOnPerson`): its run parked on their decision. Not
-   * while pi isn't open, which no run is then.
+   * After a restart a resumed turn has no live caller. Pi can clear the
+   * held write before its next sync shows the turn running again, so the
+   * list counts the active turn as soon as it stops waiting. Keep showing
+   * it running until the sync has shown the last message.
    */
-  waitsOnPerson(): boolean {
-    return this.#current?.waitsOnPerson() === true;
+  runningForList(): boolean {
+    return (
+      this.shown.running ||
+      ((this.live?.started === true ||
+        this.#current?.activeTurn() !== undefined) &&
+        this.#current?.waitsOnPerson() !== true)
+    );
+  }
+
+  // The same display state that restores the spinner tells an idle chat
+  // whether to reopen pi to read a search card. Only pi decides the call.
+  waitsOnWebSearch(): boolean {
+    return (
+      this.#current?.waitsOnWebSearch() ??
+      this.#ctx.storage.kv.get(runningKey) === "webSearch"
+    );
   }
 
   /** The chat's turn not yet settled, if there is one (`ChatHarness.run`). */

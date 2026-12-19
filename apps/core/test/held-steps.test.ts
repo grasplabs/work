@@ -16,6 +16,7 @@ import { z } from "zod";
 import { withheldResult } from "../src/agent.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
+  activeTurnIn,
   chatOf,
   codeResults,
   conversationIn,
@@ -1023,6 +1024,97 @@ describe("a step that held calls", setUpTime, () => {
       ],
       searched: [],
       waiting: [],
+    });
+  });
+
+  it("returns the chat to idle when the guard stops a waiting turn after a restart", async () => {
+    const { person, chat } = await setUp(
+      says("Hello."),
+      sendStep(mails.slice(0, 1))
+    );
+    const chatId = chat.chat.id;
+    const listed = async () => {
+      const chats = await person.api.chats.list();
+      return chats.find(({ id }) => id === chatId);
+    };
+    // Leave the first answer's capture due. After restart its delivery holds
+    // the sync that showed the turn parked until the guard has stopped it.
+    const capture = {
+      attempted: false,
+      restarted: false,
+      held: false,
+      released: false,
+    };
+    const connect = env.CONNECT;
+    let declineResult: Promise<boolean> | undefined;
+    const restore = await setObjectEnv(chat.stub, {
+      WORKSPACES: steeredObjects(env.WORKSPACES, {
+        captureTurn:
+          (own) =>
+          async (...args) => {
+            capture.attempted = true;
+            if (!capture.restarted) {
+              throw new Error("Workspace unavailable");
+            }
+            capture.held = true;
+            while (!capture.released) {
+              // oxlint-disable-next-line no-await-in-loop -- until the guard stops the turn
+              await scheduler.wait(10);
+            }
+            return await own(...args);
+          },
+      }),
+      // Deliver connect's decline immediately, before pi finishes aborting.
+      CONNECT: new Proxy(connect, {
+        get: (target, name): unknown =>
+          name === "declineUnwaited" && declineResult !== undefined
+            ? async () => await declineResult
+            : Reflect.get(target, name),
+      }),
+    });
+    let before: Awaited<ReturnType<typeof transcript>>;
+    try {
+      await chat.stub.send(chatId, person.userId, { text: "Hello", model });
+      await vi.waitUntil(() => capture.attempted, { timeout: 20_000 });
+      await chat.ask("Send Ben the mail.");
+      await restartObject(sessionOf(chat));
+      capture.restarted = true;
+      const held = await waitingOne(person, chatId);
+      await vi.waitUntil(() => capture.held, { timeout: 20_000 });
+      before = await transcript(chat.stub, chatId);
+      const guard = async () => {
+        declineResult = connect.declineUnwaited({
+          userId: person.userId,
+          id: held.id,
+        });
+        await declineResult;
+        return { withheld: [], sources: [], stop: "person_inactive" as const };
+      };
+      const check = { personId: person.userId, runOpen: false, guard };
+      const checked = await runInDurableObject(
+        sessionOf(chat),
+        async (instance) =>
+          await conversationIn(instance).work(
+            async (harness) => await harness.heldChecked(held.id, check)
+          )
+      );
+      expect(checked).toBe("ended");
+      await vi.waitFor(
+        async () => {
+          await expect(activeTurnIn(sessionOf(chat))).resolves.toBeUndefined();
+          await expect(listed()).resolves.toMatchObject({ running: true });
+        },
+        { timeout: 20_000 }
+      );
+    } finally {
+      capture.released = true;
+      await restore();
+    }
+    await turnEnded(chat);
+    await expect(transcript(chat.stub, chatId)).resolves.toStrictEqual(before);
+    await expect(listed()).resolves.toMatchObject({
+      running: false,
+      waiting: false,
     });
   });
 

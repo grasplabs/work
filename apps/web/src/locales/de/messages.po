@@ -7740,6 +7740,7 @@ msgstr "Entscheidung nicht gefunden"
 #: src/agents/agent-share.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/secret-request-card.tsx
+#: src/chat/web-search-request.tsx
 #: src/home/home-mail-compose.tsx
 #: src/home/home-yes-no.tsx
 msgid "Decline"
@@ -17660,6 +17661,18 @@ msgstr "Passagen"
 msgid "Passing it on"
 msgstr "Weitergabe"
 
+#: src/chat/web-search-request.tsx
+msgid "Past day"
+msgstr "Letzte 24 Stunden"
+
+#: src/chat/web-search-request.tsx
+msgid "Past month"
+msgstr "Letzter Monat"
+
+#: src/chat/web-search-request.tsx
+msgid "Past week"
+msgstr "Letzte Woche"
+
 #: src/settings/add-connection/words.ts
 msgid "Paste"
 msgstr "Einfügen"
@@ -19988,6 +20001,10 @@ msgstr "Prüfe den Plan im Chat."
 msgid "Review the plan: {title}"
 msgstr "Plan prüfen: {title}"
 
+#: src/chat/web-search-request.tsx
+msgid "Review web search"
+msgstr "Websuche prüfen"
+
 #: src/brain/opportunity-figures.tsx
 msgid "Reviewed by a person"
 msgstr "Von einer Person geprüft"
@@ -20974,6 +20991,10 @@ msgstr "Archiv durchsuchen"
 #: src/brain/sources-page.tsx
 msgid "Search the Brain"
 msgstr "Das Gehirn durchsuchen"
+
+#: src/chat/web-search-request.tsx
+msgid "Search the web"
+msgstr "Im Web suchen"
 
 #: src/connections/descriptions.ts
 msgid "Search the web and collect page data, billed by use"
@@ -25397,6 +25418,10 @@ msgstr "Dieser Chat ist zu lang geworden. Starten Sie einen neuen Chat, um weite
 #: src/chat/approval-parts.tsx
 msgid "This chat has read private information, and this could share it with others."
 msgstr "Dieser Chat hat private Informationen gelesen, und dies könnte sie mit anderen teilen."
+
+#: src/chat/web-search-request.tsx
+msgid "This chat includes restricted information and outside content. Check what Grasp will send to the search provider."
+msgstr "Dieser Chat enthält vertrauliche Informationen und externe Inhalte. Prüfen Sie, was Grasp an den Suchanbieter sendet."
 
 #: src/error-words.ts
 msgid "This chat is about something else. Start a new chat to ask about this."

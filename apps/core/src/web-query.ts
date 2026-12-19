@@ -18,6 +18,47 @@ export const offersWebSearch = ({
 const words = (text: string) =>
   text.normalize("NFKC").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
+const stopWords = new Set([
+  "a",
+  "an",
+  "the",
+  "of",
+  "for",
+  "in",
+  "on",
+  "and",
+  "to",
+  "with",
+  "s",
+]);
+
+// Each query can reuse the person's words and punctuation, but cannot
+// add even filler words or repeat a token more often than they did.
+const tokenCounts = (text: string) => {
+  const counts = new Map<string, number>();
+  for (const [part] of text
+    .normalize("NFKC")
+    .matchAll(/[\p{L}\p{M}\p{N}]+|\S/gu)) {
+    const token = part.toLowerCase();
+    counts.set(token, (counts.get(token) ?? 0) + 1);
+  }
+  return counts;
+};
+
+export const groundedQueries = (queries: readonly string[], said: string) => {
+  const typed = tokenCounts(said);
+  return (
+    queries.length > 0 &&
+    queries.every((query) => {
+      const tokens = [...tokenCounts(query)];
+      return (
+        tokens.some(([token]) => /[\p{L}\p{M}\p{N}]/u.test(token)) &&
+        tokens.every(([token, count]) => count <= (typed.get(token) ?? 0))
+      );
+    })
+  );
+};
+
 // Credentials and addresses are never public search terms, even on request.
 // Bare words such as "password" and "token" and package scopes like "@types/node"
 // are ordinary search topics.
@@ -97,6 +138,10 @@ const common = new Set([
   "notion",
 ]);
 
+// Fold accents only for detecting copies, never for granting consent.
+const foldAccents = (text: string) =>
+  text.normalize("NFKD").replaceAll(/\p{M}/gu, "").normalize("NFC");
+
 const wordMatches = (text: string) =>
   text.normalize("NFKC").matchAll(/[\p{L}\p{M}\p{N}]+/gu);
 
@@ -154,26 +199,38 @@ const isDistinctiveWord = (
   );
 };
 
+// Even lowercase words can identify a project when copied together.
+// Match adjacent content words in the same order within a single field.
+const phraseWord = (word: string) =>
+  word.length >= 3 &&
+  !common.has(word) &&
+  !stopWords.has(word) &&
+  /\p{L}/u.test(word);
 const matchesValue = (
-  text: string,
+  value: string,
   unseen: ReadonlySet<string>,
+  pairs: ReadonlySet<string>,
   wholeFieldIsName = false
 ) => {
+  const text = foldAccents(value);
   if (matchesAddress(text, unseen)) {
     return true;
   }
   const allWords = [...wordMatches(text)];
   const singleWord = allWords.length === 1;
   return allWords.some(
-    (match) =>
-      unseen.has(match[0].toLowerCase()) &&
-      isDistinctiveWord(
-        match[0],
-        text,
-        match.index,
-        singleWord,
-        wholeFieldIsName
-      )
+    (match, index) =>
+      (pairs.size > 0 &&
+        index > 0 &&
+        pairs.has(`${allWords[index - 1]?.[0]} ${match[0]}`.toLowerCase())) ||
+      (unseen.has(match[0].toLowerCase()) &&
+        isDistinctiveWord(
+          match[0],
+          text,
+          match.index,
+          singleWord,
+          wholeFieldIsName
+        ))
   );
 };
 
@@ -205,34 +262,70 @@ export const connectedLabelsOf = (note: string): string => {
   return labels.join("\n");
 };
 
+// Brain cards carry names and IDs separately from the evidence. A
+// passage names its source as producer:id. Only the ID is private.
+const matchesIdentity = (
+  parent: object,
+  key: string,
+  value: unknown,
+  unseen: ReadonlySet<string>
+) => {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const source = key === "source" && value.includes(":");
+  const reference =
+    key === "value" && "type" in parent && parent.type === "ref";
+  if (
+    !source &&
+    !reference &&
+    key !== "name" &&
+    key !== "id" &&
+    key !== "identifier"
+  ) {
+    return false;
+  }
+  const identity = source ? value.slice(value.indexOf(":") + 1) : value;
+  return words(foldAccents(identity)).some((word) => {
+    const lower = word.toLowerCase();
+    return (
+      unseen.has(lower) &&
+      (key !== "name" || (!stopWords.has(lower) && !common.has(lower)))
+    );
+  });
+};
+
 // describeRun writes one JSON object per line, including inside the host's
 // recall and decided tags. Examine values only, even in nested results.
 const matchesLine = (
   raw: string,
   unseen: ReadonlySet<string>,
+  pairs: ReadonlySet<string>,
   wholeFieldIsName = false
 ) => {
   const line = raw.trimStart();
   if (!line.startsWith("{") && !line.startsWith("[")) {
-    return matchesValue(line, unseen, wholeFieldIsName);
+    return matchesValue(line, unseen, pairs, wholeFieldIsName);
   }
   const pending: unknown[] = [];
   try {
     pending.push(JSON.parse(line));
   } catch {
-    return matchesValue(line, unseen, wholeFieldIsName);
+    return matchesValue(line, unseen, pairs, wholeFieldIsName);
   }
   while (pending.length > 0) {
     const value = pending.pop();
     if (
       typeof value === "string" &&
-      matchesValue(value, unseen, wholeFieldIsName)
+      matchesValue(value, unseen, pairs, wholeFieldIsName)
     ) {
       return true;
     }
     if (typeof value === "object" && value !== null) {
-      const children: unknown[] = Object.values(value);
-      for (const child of children) {
+      for (const [key, child] of Object.entries(value)) {
+        if (matchesIdentity(value, key, child, unseen)) {
+          return true;
+        }
         pending.push(child);
       }
     }
@@ -260,21 +353,36 @@ export const queryGuard = (query: string, said: string) => {
       if (opaque(term)) {
         return "refuse";
       }
-      unseen.add(lower);
+      unseen.add(foldAccents(lower));
     }
   }
   if (unseen.size === 0) {
     return "allow";
   }
   for (const [id] of normalized.matchAll(identifier)) {
-    if (words(id).some((term) => unseen.has(term.toLowerCase()))) {
+    if (words(id).some((term) => unseen.has(foldAccents(term.toLowerCase())))) {
       return "refuse";
+    }
+  }
+  const pairs = new Set<string>();
+  const lower = terms.map((term) => foldAccents(term.toLowerCase()));
+  for (const [index, term] of lower.entries()) {
+    const next = lower[index + 1];
+    if (
+      next !== undefined &&
+      phraseWord(term) &&
+      phraseWord(next) &&
+      (unseen.has(term) || unseen.has(next))
+    ) {
+      pairs.add(`${term} ${next}`);
     }
   }
   return (text: string, options?: { wholeFieldIsName?: boolean }) =>
     text
       .split("\n")
-      .some((line) => matchesLine(line, unseen, options?.wholeFieldIsName));
+      .some((line) =>
+        matchesLine(line, unseen, pairs, options?.wholeFieldIsName)
+      );
 };
 
 export type QueryMatcher = (
