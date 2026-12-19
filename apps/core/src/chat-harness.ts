@@ -2517,9 +2517,11 @@ export class ChatHarness {
     }, context);
     const request = settled?.request ?? null;
     // A `run` frees its claim however its record stood; the sync only the
-    // turn it settled.
+    // turn it settled. After a restart, clearing a held write can tell the
+    // list the turn runs before a sync sees it. Tell it again on release.
     if (this.#active === turnId && (request !== null || !unwaited)) {
       this.#active = undefined;
+      this.#told.running = undefined;
     }
     this.#syncSoon();
     // Its turn over, however it ended, nothing waits on a write it held:
@@ -2893,6 +2895,7 @@ export class ChatHarness {
     const restored = outcome !== "skipped";
     if (this.#active === turnId && (restored || !unwaited)) {
       this.#active = undefined;
+      this.#told.running = undefined;
     }
     if (outcome === "empty" && this.#told.running !== false) {
       this.#host.show({ running: false });
