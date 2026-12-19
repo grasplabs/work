@@ -1,3 +1,4 @@
+import type { FoundMemory } from "./contract.ts";
 // Orders that must agree wherever passages and memories are ranked: in
 // one store's statements or its own cut of their lists, and in a merge of
 // several stores' lists (across.ts).
@@ -87,3 +88,16 @@ export interface WordsOrder extends MemoryOrder {
  */
 export const byWordsFound = (a: WordsOrder, b: WordsOrder): number =>
   b.words - a.words || b.exact - a.exact || byFreshness(a, b);
+
+/** `memory` as order.ts `byFreshness` orders it. */
+export const foundOrder = ({
+  confirmed,
+  learnedAt,
+  confirmedByReader,
+  id,
+}: FoundMemory): MemoryOrder => ({
+  confirmed: confirmed !== null,
+  learnedAt: learnedAt.getTime(),
+  confirmedByReader,
+  id,
+});

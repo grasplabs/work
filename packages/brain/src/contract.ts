@@ -3245,6 +3245,10 @@ export interface FoundMemory extends Memory {
   /** Relations traversed from a linked personal subject, for replay even
    * when the token budget leaves the relations themselves out. */
   via?: ErasedMemory[];
+  /** A directed answer must travel with this relation in the same store. */
+  bridge?: MemoryId;
+  /** Complete requested paths, then direct attribute matches, then proximity. */
+  priority?: number;
   words: number;
   exact: number;
   step: number;

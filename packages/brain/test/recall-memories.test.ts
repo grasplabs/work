@@ -21,6 +21,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { findingsWithout, packAcross } from "../src/across.ts";
 import { foldName } from "../src/entities.ts";
 import { hubRelationsMax, stepsMax } from "../src/recall-memories.ts";
+import { hasTellingWord } from "../src/words.ts";
 import {
   audience,
   fact,
@@ -249,6 +250,191 @@ describe("disputes across searches", () => {
 });
 
 describe("recall through memories", () => {
+  // A restricted bridge must neither change a public search nor leave a
+  // free-standing answer when the bridge is withheld before packing.
+  it("keeps the complete readable path to a workflow owner ahead of newer direct facts", async () => {
+    const company = unique("company");
+    const finance = unique("finance");
+    const reader = readerOf("ann", company, finance);
+    const question = "Who owns the workflow used by Acme?";
+    const bridge = "Invoicing runs the billing process";
+    const owner = "Bob is responsible";
+    const { entities } = await remember(
+      audience(company),
+      [
+        { key: "a", kind: "routine", names: ["Acme"] },
+        { key: "w", kind: "workflow", names: ["Billing Workflow"] },
+        { key: "b", kind: "person", names: ["Bob"] },
+      ],
+      [
+        fact("w", owner, { attribute: "owner", object: "b" }),
+        fact("a", "Reconciliation", {
+          attribute: "purpose",
+          value: "Reconciliation",
+        }),
+      ]
+    );
+    const routine = {
+      key: "a",
+      kind: "routine" as const,
+      id: entities.a ?? "",
+    };
+    const publicReader = readerOf("pat", company);
+    const before = await recallAs(publicReader, question);
+    const version = await shared().addSource({
+      source: unique("drawing:bridge"),
+      text: bridge,
+      change: crypto.randomUUID(),
+      access: audience(finance),
+    });
+    await remember(
+      audience(finance),
+      [routine, { key: "w", kind: "workflow", id: entities.w ?? "" }],
+      [
+        fact("a", bridge, {
+          attribute: "uses",
+          object: "w",
+          basis: { kind: "source", ...version, quote: bridge },
+        }),
+      ],
+      reader
+    );
+    await expect(recallAs(publicReader, question)).resolves.toStrictEqual(
+      before
+    );
+    await remember(
+      audience(company),
+      [routine],
+      Array.from({ length: 25 }, (_, i) => fact("a", `Unrelated detail ${i}`)),
+      reader
+    );
+    const pack = await recallAs(reader, question);
+    expect({
+      first: statementsOf(pack).slice(0, 2),
+      count: pack.memories.length,
+      publicOwner: statementsOf(
+        await recallAs(publicReader, question)
+      ).includes(owner),
+    }).toStrictEqual({
+      first: [bridge, owner],
+      count: recallLimit,
+      publicOwner: false,
+    });
+    expect(
+      statementsOf(await recallAs(reader, "What is Acme's purpose?"))[0]
+    ).toBe("Reconciliation");
+    const answer = pack.memories.find(({ statement }) => statement === owner);
+    if (!answer) {
+      throw new Error("Missing answer");
+    }
+    const small = await recallAs(reader, question, {
+      tokens: packMemoryTokens(answer),
+    });
+    expect(statementsOf(small)).not.toContain(owner);
+    const finding = await shared().find({
+      reader,
+      question,
+      budget: { tokens: 2000 },
+    });
+    const remaining = findingsWithout(
+      { question, checked: ["drawing:"] },
+      [finding],
+      () => true
+    );
+    expect(
+      remaining[0]?.memories.entities.map(({ statement }) => statement)
+    ).not.toContain(owner);
+  });
+
+  it("follows an incoming customer relation to a project's requested attribute", async () => {
+    const group = unique("team");
+    const reader = readerOf("ann", group);
+    const { entities } = await remember(
+      audience(group),
+      [
+        { key: "c", kind: "customer", names: ["Polaris"] },
+        { key: "p", kind: "project", names: ["Launch"] },
+      ],
+      [
+        fact("p", "Launch is for Polaris", {
+          attribute: "customer",
+          object: "c",
+        }),
+        fact("p", "Due in May", { attribute: "deadline", value: "May" }),
+      ]
+    );
+    await remember(
+      audience(group),
+      [{ key: "c", kind: "customer", id: entities.c ?? "" }],
+      Array.from({ length: 25 }, (_, i) => fact("c", `Detail ${i}`)),
+      reader
+    );
+    await expect(
+      byEntitiesOf(reader, "Project deadline for polaris?")
+    ).resolves.toStrictEqual(
+      expect.arrayContaining(["Launch is for Polaris", "Due in May"])
+    );
+  });
+
+  it("distinguishes ordinary words from explicit names and lowercase proper names", async () => {
+    const group = unique("team");
+    const reader = readerOf("ann", group);
+    const names = [
+      "Support",
+      "Sales",
+      "Notes",
+      "Ops",
+      "IT",
+      "Eva",
+      "Bob",
+      "Ada",
+      "Utrecht",
+      "Amersfoort",
+      "Polaris",
+      "Acme",
+      "The",
+      "Legal",
+      "Customer Service",
+    ];
+    await remember(
+      audience(group),
+      names.map((name, i) => ({
+        key: name,
+        kind: i >= 5 && i <= 7 ? ("person" as const) : ("customer" as const),
+        names: [name],
+        ...(name === "Support" && {
+          identifiers: [{ type: "email" as const, value: "help@example.com" }],
+        }),
+      })),
+      names.map((name) => fact(name, name))
+    );
+    const ask = async (question: string) =>
+      await byEntitiesOf(reader, question);
+    const questions = [
+      "Can you check our sales notes?",
+      "I need support with this. Legal help with it?",
+      "Support the ops per second calculation",
+      "What does Support handle?",
+      "support team",
+      "IT and OPS",
+      "help@example.com",
+      "customer service",
+      "who is eva? bob ada utrecht amersfoort polaris acme",
+    ];
+    const found = await Promise.all(questions.map(ask));
+    expect(found.map((hits) => hits.toSorted())).toStrictEqual([
+      [],
+      [],
+      [],
+      ["Support"],
+      ["Support"],
+      ["IT", "Ops"],
+      ["Support"],
+      ["Customer Service"],
+      ["Acme", "Ada", "Amersfoort", "Bob", "Eva", "Polaris", "Utrecht"],
+    ]);
+  });
+
   // GRA-1742's first criterion: the supplier, without the word.
   it("finds the supplier a named person relates to, without the word in it", async () => {
     const group = unique("team");
@@ -1594,7 +1780,7 @@ const namesPlainly = (question: string, folded: string): boolean => {
   const written = ` ${foldName(words.join(" "))} `;
   const stripped = ` ${foldName(bare.join(" "))} `;
   return (
-    folded !== "" &&
+    hasTellingWord(folded) &&
     (written.includes(` ${folded} `) || stripped.includes(` ${folded} `))
   );
 };
@@ -1688,7 +1874,7 @@ describe("recall through memories, the names a question holds", () => {
   ];
 
   it.each([1, 2, 3, 4, 5])(
-    "finds exactly the names a question holds (seed %i)",
+    "finds exactly the telling personal names a question holds (seed %i)",
     async (seed) => {
       const draw = drawsOf(seed);
       const pick = () => tokens[draw(tokens.length)] ?? "a";
@@ -1724,7 +1910,7 @@ describe("recall through memories, the names a question holds", () => {
           audience(group),
           names.map((name, index) => ({
             key: `n${index}`,
-            kind: "customer" as const,
+            kind: "person" as const,
             names: [name],
           })),
           names.map((_, index) => fact(`n${index}`, `name ${index}`))

@@ -3921,6 +3921,80 @@ const unrankedNamesake = async () => {
 // history; the check decides from what it reads now rather than the
 // store and memory pinned.
 describe("memories a recall handed over, read again", setUpTime, () => {
+  it("withholds the recalled workflow owner after its team bridge is retired", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { group } = await teamOf(userId);
+    const reader = { person: userId, groups: ["company", group] };
+    const name = word();
+    const bridge = "Invoicing runs the billing process";
+    const ownerStatement = "Bob is responsible for reconciliation";
+    const basis = { kind: "writer" as const, writer: userId };
+    const fact = {
+      type: "fact" as const,
+      speaker: { kind: "system" as const },
+      basis,
+    };
+    const { entities } = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [
+        { key: "a", kind: "routine", names: [name] },
+        { key: "w", kind: "workflow", names: ["Billing Workflow"] },
+        { key: "b", kind: "person", names: ["Bob"] },
+      ],
+      memories: [
+        {
+          ...fact,
+          about: "w",
+          statement: ownerStatement,
+          attribute: "owner",
+          object: "b",
+        },
+        ...Array.from({ length: 25 }, (_, index) => ({
+          ...fact,
+          about: "a",
+          statement: `Detail ${index}`,
+        })),
+      ],
+    });
+    const { memories } = await shared().addMemories({
+      change: crypto.randomUUID(),
+      reader,
+      access: { kind: "audience", group },
+      entities: [
+        { key: "a", kind: "routine", id: entities.a ?? "" },
+        { key: "w", kind: "workflow", id: entities.w ?? "" },
+      ],
+      memories: [
+        {
+          ...fact,
+          about: "a",
+          statement: bridge,
+          attribute: "uses",
+          object: "w",
+        },
+      ],
+    });
+    const chat = await recalledMemoryOf(
+      userId,
+      `Who owns the workflow used by ${name}?`,
+      [bridge, ownerStatement]
+    );
+    expect(
+      chat.handed.memories.map(({ statement }) => statement)
+    ).toStrictEqual(expect.arrayContaining([bridge, ownerStatement]));
+    await shared().retireMemory({
+      reader,
+      writer: userId,
+      memory: memories[0] ?? "",
+      change: crypto.randomUUID(),
+    });
+    await expect(chat.next()).resolves.toStrictEqual({
+      sent: [false, false],
+      withheld: true,
+    });
+  });
+
   it.each([false, true])(
     "withholds a private correction after the source that named its subject is narrowed (rewritten: %s)",
     async (rewritten) => {

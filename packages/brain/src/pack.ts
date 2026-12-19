@@ -41,6 +41,11 @@ export type Entry =
       memory: FoundMemory;
       found: MemoryFoundBy;
       rivals: readonly { key: string; memory: FoundMemory }[];
+      support?: {
+        key: string;
+        memory: FoundMemory;
+        rivals: readonly { key: string; memory: FoundMemory }[];
+      };
     };
 
 /**
@@ -362,6 +367,16 @@ export const packOf = (
   };
   for (const entry of fused) {
     if (entry.kind === "memory") {
+      if (entry.support) {
+        const { key, memory, rivals } = entry.support;
+        holdGroup([
+          { key, memory, found: "entities" },
+          ...rivals.map((rival) => ({ ...rival, found: "contested" as const })),
+        ]);
+        if (skipped.has(key)) {
+          continue;
+        }
+      }
       holdGroup([
         { key: entry.key, memory: entry.memory, found: entry.found },
         ...entry.rivals.map((rival) => ({

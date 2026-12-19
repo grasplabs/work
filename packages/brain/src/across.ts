@@ -11,8 +11,13 @@ import type {
 } from "./contract.ts";
 import { foldName } from "./entities.ts";
 import { exactsOf, foundIn } from "./exact.ts";
-import { byBytes, byFreshness, byNearness, byWordsFound } from "./order.ts";
-import type { MemoryOrder } from "./order.ts";
+import {
+  byBytes,
+  byFreshness,
+  byNearness,
+  byWordsFound,
+  foundOrder,
+} from "./order.ts";
 import { fuse, packOf } from "./pack.ts";
 import type { Entry } from "./pack.ts";
 import { hasTellingWord, holdsTerm, termsOf, wordsOf } from "./words.ts";
@@ -219,21 +224,8 @@ const byMeaning = (findings: readonly Finding[]): Entry[] =>
 /** A memory of the store `store`, as merged. */
 type MemoryOf = FoundMemory & { store: number };
 
-/** `memory` as order.ts `byFreshness` orders it. */
-const orderOf = ({
-  confirmed,
-  learnedAt,
-  confirmedByReader,
-  id,
-}: FoundMemory): MemoryOrder => ({
-  confirmed: confirmed !== null,
-  learnedAt: learnedAt.getTime(),
-  confirmedByReader,
-  id,
-});
-
 /** A memory's key in the fused lists: its store's and its id. */
-const memoryKeyOf = ({ store, id }: MemoryOf): string =>
+const memoryKeyOf = ({ store, id }: Pick<MemoryOf, "store" | "id">): string =>
   `memory ${store} ${id}`;
 
 /**
@@ -241,7 +233,7 @@ const memoryKeyOf = ({ store, id }: MemoryOf): string =>
  * cut its own lists in, then by store.
  */
 const byMemory = (a: MemoryOf, b: MemoryOf): number =>
-  byFreshness(orderOf(a), orderOf(b)) || a.store - b.store;
+  byFreshness(foundOrder(a), foundOrder(b)) || a.store - b.store;
 
 /** A fact in its own store, or in the first store when linked to it. */
 const factKey = ({ store, about, attribute }: MemoryOf, linkedAbout?: string) =>
@@ -456,15 +448,16 @@ const memoriesOf = (
   // Grouped before either list is cut so a shared hit can never crowd out
   // its correction.
   const { words, entities, facts } = factsOf(findings, otherFindings);
-  const entryOf = (memory: MemoryOf, found: "words" | "entities"): Entry => {
+  const byKey = new Map(
+    entities.map((memory) => [memoryKeyOf(memory), memory])
+  );
+  const groupOf = (memory: MemoryOf) => {
     const key = memoryKeyOf(memory);
     const sides = facts.get(factKey(memory, memory.linkedAbout)) ?? [];
     const contested = contestedIn(sides);
     return {
-      kind: "memory",
       key,
       memory: { ...memory, contested },
-      found,
       rivals: contested
         ? sides
             .filter((other) => memoryKeyOf(other) !== key)
@@ -475,19 +468,41 @@ const memoriesOf = (
         : [],
     };
   };
+  const entryOf = (memory: MemoryOf, found: "words" | "entities"): Entry => {
+    const bridge = byKey.get(memoryKeyOf(memory))?.bridge;
+    const support =
+      bridge === undefined
+        ? undefined
+        : byKey.get(memoryKeyOf({ store: memory.store, id: bridge }));
+    return {
+      kind: "memory",
+      found,
+      ...groupOf(memory),
+      ...(support && { support: groupOf(support) }),
+    };
+  };
   return {
     words: words
       .toSorted(
         (a, b) =>
           byWordsFound(
-            { ...orderOf(a), words: a.words, exact: a.exact },
-            { ...orderOf(b), words: b.words, exact: b.exact }
+            { ...foundOrder(a), words: a.words, exact: a.exact },
+            { ...foundOrder(b), words: b.words, exact: b.exact }
           ) || a.store - b.store
       )
       .slice(0, recallLimit)
       .map((memory) => entryOf(memory, "words")),
     entities: entities
-      .toSorted((a, b) => a.step - b.step || byMemory(a, b))
+      .filter(
+        ({ bridge, store }) =>
+          bridge === undefined || byKey.has(memoryKeyOf({ store, id: bridge }))
+      )
+      .toSorted(
+        (a, b) =>
+          (b.priority ?? 0) - (a.priority ?? 0) ||
+          a.step - b.step ||
+          byMemory(a, b)
+      )
       .slice(0, recallLimit)
       .map((memory) => entryOf(memory, "entities")),
   };
@@ -688,7 +703,11 @@ export const findingsWithout = (
     const kept = <T extends FoundPassage>(passages: readonly T[]): T[] =>
       passages.filter((passage) => !passageGoes(passage));
     const memoryKept = (memory: FoundMemory): boolean =>
-      !out.has(memoryKeyOf({ ...memory, store }));
+      !out.has(memoryKeyOf({ ...memory, store })) &&
+      !(
+        memory.bridge !== undefined &&
+        out.has(memoryKeyOf({ store, id: memory.bridge }))
+      );
     const remaining = kept(passagesOf(finding));
     const goneParts = new Set(
       finding.exact.filter(passageGoes).flatMap(({ parts }) => parts)

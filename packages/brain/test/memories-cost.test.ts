@@ -1510,7 +1510,8 @@ describe("what reading memories costs", () => {
             ]
       );
       const hub = { id: entities.h ?? "", kind: hubKind } as const;
-      const ask = async () => await finding(stub, reader, name);
+      const ask = async () =>
+        await finding(stub, reader, `Who is the manager of ${name}?`);
       await hubRelations(stub, group, reader, hub, 100, direction);
       const alias = await add(
         stub,
@@ -1537,6 +1538,7 @@ describe("what reading memories costs", () => {
       };
       const small = await rowsReadBy(counterpart);
       const found = await ask();
+      expect(found.memories.entities.length).toBeLessThanOrEqual(recallLimit);
       expect(
         found.memories.entities.map(({ statement }) => statement)
       ).toContain("Another office fact");
