@@ -53,6 +53,35 @@ describe("cutting a text into chunks", () => {
     expect(long?.context.length).toBeLessThanOrEqual(100);
   });
 
+  it("uses a supplied title before a labelled subject and keeps it above a section", () => {
+    const body = "Freight ".repeat(180).trim();
+    const title = "Q3 depot contract – Rotterdam";
+    const chunks = chunksOf(
+      `Subject: Forwarded\n\n${body}\n\n# Terms\n\n${body}`,
+      ` ${title} `
+    );
+    expect(chunks.filter(({ text }) => text === body)).toStrictEqual([
+      { text: body, context: `[${title}]\n` },
+      { text: body, context: `[${title} > Terms]\n` },
+    ]);
+    expect(chunksOf(`Subject: Shipping\n\n${body}`, "  ")[1]?.context).toBe(
+      "[Shipping]\n"
+    );
+  });
+
+  it("fits a long title and heading beside the passage without splitting a character", () => {
+    const title = "😀".repeat(90);
+    const chunks = chunksOf(`${title}\n\n# Terms\n\n${"ﷺ".repeat(200)}`, title);
+    expect(chunks[1]?.context).toBe(`[${"😀".repeat(23)} > Terms]\n`);
+    for (const { context, text } of chunks) {
+      expect(context.length).toBeLessThanOrEqual(100);
+      expect((context + text).length).toBeLessThanOrEqual(chunkMax);
+      expect(foldForSearch(context + text).length).toBeLessThanOrEqual(
+        chunkMax
+      );
+    }
+  });
+
   it("carries only a labelled subject across plain text paragraphs", () => {
     const body = "Freight ".repeat(180).trim();
     const later = (opening: string) => chunksOf(`${opening}\n\n${body}`)[1];

@@ -4,6 +4,7 @@ import {
   fitsSourceText,
   isSourceText,
   removedSource,
+  sourceTitleSchema,
   storeErased,
   wellFormedString,
   workPriorities,
@@ -88,6 +89,7 @@ const newSourceSchema = z.strictObject({
   source: sourceRefSchema,
   change: changeSchema,
   text: wellFormedString(),
+  title: sourceTitleSchema,
   readers: sourceReadersSchema,
   said: saidSchema.optional(),
   group: sourceRefSchema.optional(),
@@ -231,6 +233,7 @@ export const addSource = async (
     source: SourceRef;
     change: string;
     text: string;
+    title?: string;
     readers: SourceReaders;
     said?: Said;
     group?: SourceRef;
@@ -243,10 +246,8 @@ export const addSource = async (
     readAt?: Date;
   }
 ): Promise<SourceVersionRef & { newer?: true }> => {
-  const { source, change, text, readers, said, group, about, readAt } = checked(
-    newSourceSchema,
-    added
-  );
+  const { source, change, text, title, readers, said, group, about, readAt } =
+    checked(newSourceSchema, added);
   if (about !== undefined && group?.producer !== "sync") {
     throw new Error(
       "Refused: only a personal sync can supply mail or calendar facts"
@@ -297,6 +298,7 @@ export const addSource = async (
               source: key,
               change,
               text,
+              ...(title === undefined || title === "" ? {} : { title }),
               access,
               ...extract,
               ...(group === undefined ? {} : { group: sourceKeyOf(group) }),

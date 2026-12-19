@@ -391,6 +391,23 @@ const store = async (statement: string) => {
 };
 
 describe("uploading a file straight into the Brain", () => {
+  it("finds a later passage by the uploaded file name", slow, async () => {
+    const uploader = await signedInApi(idp, "user");
+    const name = word();
+    const { source } = await uploader.api.brainSources.upload(
+      {
+        name: `${name}.txt`,
+        bytes: new TextEncoder().encode("Delivery by rail. ".repeat(90)),
+      },
+      me,
+      crypto.randomUUID()
+    );
+    const { items } = await uploader.api.brainSources.search(name);
+    expect(items).toContainEqual(
+      expect.objectContaining({ source, position: 1, found: "words" })
+    );
+  });
+
   it(
     "keeps an upload for only me to its uploader: nobody else, an admin included, reads, finds or acts on it",
     slow,

@@ -10,10 +10,13 @@ export interface IndexedChunk extends Chunk {
 }
 
 /** Vector reuse is by the exact input the queued embedder will read. */
-export const prepareChunks = async (text: string): Promise<IndexedChunk[]> => {
+export const prepareChunks = async (
+  text: string,
+  title?: string
+): Promise<IndexedChunk[]> => {
   const encoder = new TextEncoder();
   return await Promise.all(
-    chunksOf(text).map(async (chunk) => ({
+    chunksOf(text, title).map(async (chunk) => ({
       ...chunk,
       hash: await hashOf(encoder.encode(chunk.context + chunk.text)),
     }))

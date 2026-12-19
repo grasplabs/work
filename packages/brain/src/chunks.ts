@@ -156,13 +156,18 @@ const headingsOf = function* headingsOf(text: string): Generator<Heading> {
 };
 
 /** Keep consecutive headings with their first paragraph. */
-const sectionsOf = (text: string): Section[] => {
+const sectionsOf = (text: string, sourceTitle = ""): Section[] => {
   const opening = text.split(paragraphBreak, 1)[0] ?? "";
-  const title = titleOf(opening.trim());
+  const supplied = sourceTitle.trim();
+  const title = supplied === "" ? titleOf(opening.trim()) : supplied;
   const stack = [title];
   const sections: Section[] = [];
   let start = 0;
-  let previousEnd = title ? opening.length : 0;
+  // Keep the title with the first heading only if it is the opening paragraph.
+  let previousEnd =
+    title !== "" && (supplied === "" || opening.trim() === title)
+      ? opening.length
+      : 0;
   for (const { start: offset, end, depth, label } of headingsOf(text)) {
     if (text.slice(previousEnd, offset).trim()) {
       sections.push({
@@ -281,5 +286,5 @@ const chunksIn = ({ text, path }: Section): Chunk[] => {
 };
 
 /** A source's passages in citation order. */
-export const chunksOf = (text: string): Chunk[] =>
-  sectionsOf(text).flatMap(chunksIn);
+export const chunksOf = (text: string, title?: string): Chunk[] =>
+  sectionsOf(text, title).flatMap(chunksIn);

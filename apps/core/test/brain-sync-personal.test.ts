@@ -1401,6 +1401,33 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   });
 
   it(
+    "finds later passages by the synced subject without adding it to the quote",
+    setUpTime,
+    async () => {
+      const at = await ownMail();
+      const { id } = at.message;
+      const title = "Q3 depot contract – Rotterdam";
+      const terms = "The notice period is sixty days.";
+      at.box.texts[id] = `${"Shipping details. ".repeat(90)}\n\n${terms}`;
+      at.box.offer(
+        mailPage(at, { sequence: 1 }, [
+          { ...mailRecord(id, at.address), title },
+        ])
+      );
+      await run(at.box);
+
+      const { items } = await recallAs(env, at.owner.userId, {
+        personal: true,
+        question: "Rotterdam depot contract",
+        budget,
+      });
+      expect(items).toContainEqual(
+        expect.objectContaining({ text: terms, found: "words" })
+      );
+    }
+  );
+
+  it(
     "measures queued extractions, provider requests and recall across mixed mail, relabels and a retried edit",
     setUpTime,
     async () => {
