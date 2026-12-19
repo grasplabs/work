@@ -8,6 +8,7 @@ import {
   skillsFor,
 } from "../src/brain-skills.ts";
 import { readListedSkillsAs } from "../src/brain.ts";
+import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
 import releaseSkills from "../src/release-skills.ts";
 import {
   chatOf,
@@ -23,7 +24,10 @@ import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import {
   appConnection,
+  companyReads,
+  companyReadsUnset,
   connectorConnection,
+  googleConnection,
   mailWithSearch,
   toolsChosen,
 } from "./mail-connection.ts";
@@ -88,6 +92,43 @@ const signedOut = async (id: string): Promise<void> => {
     .bind(id)
     .run();
 };
+
+/** The release's own skills `names`, each saved as `author`'s own: core's tests don't install them as Grasp's (they ship fixtures), and a person's own go by the same gate. */
+const savedAsOwn = async (
+  author: Awaited<ReturnType<typeof signedInApi>>,
+  names: readonly string[]
+): Promise<void> => {
+  for (const name of names) {
+    const skill = releaseSkills.find((each) => each.name === name);
+    if (skill === undefined) {
+      throw new Error(`Missing shipped skill: ${name}`);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one save after another
+    await author.api.skills.save(skill.text);
+  }
+};
+
+/** A chat's code: whether each of its person's own skills `names` is read, and which skills are selected for `task`. */
+const readingEach = (names: readonly string[], task: string) =>
+  codeStep(
+    `const reads = {};
+        for (const name of ${JSON.stringify(names)}) {
+          try { await tools.skillsRead({ skill: { scope: "person", name, version: 1 } }); reads[name] = "read"; } catch { reads[name] = "refused"; }
+        }
+        const { skills } = await tools.skillsSelect({ task: ${JSON.stringify(task)} });
+        return { reads, selected: skills.map(({ name }) => name).sort() };`
+  );
+
+/** What `readingEach` returned: how reading each of `names` ended, and which skills were selected. */
+const eachRead = (
+  names: readonly string[],
+  read: string,
+  selected: readonly string[]
+): string =>
+  returnedText({
+    reads: Object.fromEntries(names.map((name) => [name, read])),
+    selected: selected.toSorted(),
+  });
 
 describe("what a skill needs", setUpTime, () => {
   it("keeps chat skills out of Home and Home-only skills out of chat", async () => {
@@ -328,24 +369,13 @@ describe("what a skill needs", setUpTime, () => {
         signedInApi(idp, "user"),
         signedInApi(idp, "user"),
       ]);
-      // The release's own texts, which core's tests don't install as
-      // Grasp's (they ship fixtures): each is saved as the person's own, so
-      // it goes by the same gate a chat lists and reads Grasp's by.
       const names = [
         "notion-knowledge-capture",
         "notion-meeting-intelligence",
         "notion-research-documentation",
         "notion-spec-to-implementation",
       ];
-      const notion = names.map((name) =>
-        releaseSkills.find((skill) => skill.name === name)
-      );
-      for (const skill of notion) {
-        if (skill !== undefined) {
-          // oxlint-disable-next-line no-await-in-loop -- one save after another
-          await author.api.skills.save(skill.text);
-        }
-      }
+      await savedAsOwn(author, names);
       const previews = await author.api.skills.forConnector("notion");
       expect(previews.map(({ name }) => name)).toStrictEqual(names);
       // One that needs a Notion connection and nothing of it: listed once
@@ -364,15 +394,7 @@ describe("what a skill needs", setUpTime, () => {
           "requires:\n  tools: [notion-search, notion-fetch]\n"
         )
       );
-      // The chat's code: whether each of them is read.
-      const step = codeStep(
-        `const reads = {};
-        for (const name of ${JSON.stringify(names)}) {
-          try { await tools.skillsRead({ skill: { scope: "person", name, version: 1 } }); reads[name] = "read"; } catch { reads[name] = "refused"; }
-        }
-        const { skills } = await tools.skillsSelect({ task: "anywhere" });
-        return { reads, selected: skills.map(({ name }) => name).sort() };`
-      );
+      const step = readingEach(names, "anywhere");
       const phases = [
         "none",
         "someone else's",
@@ -419,24 +441,95 @@ describe("what a skill needs", setUpTime, () => {
       await ask();
       const results = await codeResults(chat.stub, chat.chat.id);
       const reads = (read: string, ...selected: string[]) =>
-        returnedText({
-          reads: Object.fromEntries(names.map((name) => [name, read])),
-          selected: selected.toSorted(),
+        eachRead(names, read, selected);
+
+      expect(results.map(({ text }) => text)).toStrictEqual([
+        reads("refused"),
+        reads("refused"),
+        reads("refused"),
+        reads("refused", anySearch),
+        reads("refused", anyNotion),
+        reads("read", anyNotion, anySearch),
+      ]);
+    }
+  );
+
+  it(
+    "gives a chat's agent the Google Workspace skills Grasp ships, selected and read, only once it may call their reads on a Google connection of its person's, and Home none",
+    { timeout: 120_000 },
+    async () => {
+      const [author, other] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const names = ["google-drive", "google-sheets"];
+      await savedAsOwn(author, names);
+      const previews = await author.api.skills.forConnector("google");
+      expect(previews.map(({ name }) => name)).toStrictEqual(names);
+      const step = readingEach(names, "Google");
+      const phases = [
+        "none",
+        "someone else's",
+        "needs signing in",
+        "reading shared drives off for the company",
+        "file reads not allowed",
+        "usable",
+      ];
+      const chat = await chatOf(
+        author.userId,
+        ...phases.flatMap(() => [step, says("Done.")])
+      );
+      const ask = async () => await chat.ask("Find the budget in Drive.");
+      // On from the start, so that each phase is refused for its own reason.
+      await companyReads("everyone");
+      try {
+        await ask();
+        await googleConnection(other.userId);
+        await ask();
+        const waiting = await googleConnection(author.userId);
+        await signedOut(waiting.id);
+        await ask();
+        // Their own, whose every tool is allowed on its page.
+        const { id } = await googleConnection(author.userId);
+        await companyReads("nobody");
+        await ask();
+        await companyReads("everyone");
+        await toolsChosen(id, {
+          "drive.files.get": "never",
+          "spreadsheets.get": "never",
         });
+        await ask();
+        await toolsChosen(id, {
+          "drive.files.get": "read",
+          "spreadsheets.get": "read",
+        });
+        await ask();
+      } finally {
+        await companyReadsUnset();
+      }
+      const results = await codeResults(chat.stub, chat.chat.id);
+      // What Home lists of them for someone who holds all they need, which
+      // only their own word keeps out of it (`home.exclude`).
+      const onHome = await homeSkillsFor(
+        env,
+        agentOf(author.userId),
+        holding({
+          connections: ["google"],
+          tools: Object.keys(nativeToolClasses.google ?? {}),
+        })
+      );
 
       expect({
-        found: notion.map((skill) => skill?.name),
         results: results.map(({ text }) => text),
+        home: onHome
+          .map(({ card }) => card.name)
+          .filter((name) => names.includes(name)),
       }).toStrictEqual({
-        found: names,
         results: [
-          reads("refused"),
-          reads("refused"),
-          reads("refused"),
-          reads("refused", anySearch),
-          reads("refused", anyNotion),
-          reads("read", anyNotion, anySearch),
+          ...phases.slice(0, -1).map(() => eachRead(names, "refused", [])),
+          eachRead(names, "read", names),
         ],
+        home: [],
       });
     }
   );
