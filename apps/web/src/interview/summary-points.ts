@@ -242,8 +242,9 @@ const reworded = (
 /**
  * The points once he changed what he wrote down, from the facts `was` to `now`: the point a
  * changed fact is under says it as it is now, and one that stood for nothing else than what is out
- * goes, never the last. A fact under none of them that is new, or says something else now, is a
- * point of its own at the end, if `adding`.
+ * goes. A fact under none of them that is new, or says something else now, is a point of its own at
+ * the end, if `adding` or if no other point is left: the first one stays only when nothing takes its
+ * place.
  */
 export const pointsAfterNote = (
   points: readonly SummaryPoint[],
@@ -273,13 +274,13 @@ export const pointsAfterNote = (
   });
   const shown = new Set(under.flat().map(({ id }) => id));
   const before = new Map(was.map(({ id, text }) => [id, text]));
-  const next = kept.length === 0 ? points.slice(0, 1) : kept;
-  if (adding) {
+  const next = [...kept];
+  if (adding || kept.length === 0) {
     for (const { id, text } of now) {
       if (!shown.has(id) && before.get(id) !== text) {
         next.push(...summaryArt([...next, { id, text }]).slice(-1));
       }
     }
   }
-  return next;
+  return next.length === 0 ? points.slice(0, 1) : next;
 };

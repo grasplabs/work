@@ -244,6 +244,26 @@ describe(pointsAfterNote, () => {
     ]);
     expect(texts(more, false)).toHaveLength(2);
   });
+
+  it.each([true, false])(
+    "keeps no point of before once others take the place of them all (adding: %s)",
+    (adding) => {
+      expect(
+        pointsAfterNote(
+          points,
+          facts,
+          [
+            fact("f4", "You call the bank on Fridays."),
+            fact("f5", "You plan the week on Mondays."),
+          ],
+          adding
+        ).map(({ id, text }) => `${id} ${text}`)
+      ).toStrictEqual([
+        "f4 You call the bank on Fridays.",
+        "f5 You plan the week on Mondays.",
+      ]);
+    }
+  );
 });
 
 describe(summaryArt, () => {

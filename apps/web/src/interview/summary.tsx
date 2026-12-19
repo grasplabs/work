@@ -1,6 +1,11 @@
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import { Button } from "@grasp-os/ui/components/button";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import {
   Icon,
   PencilIcon,
   TrashIcon,
@@ -546,13 +551,20 @@ const Spotlight = ({
   const [at, setAt] = useState(0);
   const count = points.length;
   const showcase = useRef<HTMLDivElement>(null);
-  const leavingNow = useRef(false);
+  const clearing = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (clearing.current !== null) {
+        window.clearTimeout(clearing.current);
+      }
+    },
+    []
+  );
   // The deck clears before the cards are dealt out below.
   const finish = () => {
-    if (leavingNow.current) {
+    if (clearing.current !== null) {
       return;
     }
-    leavingNow.current = true;
     showcase.current?.animate(
       [
         { opacity: 1, transform: "none" },
@@ -560,7 +572,7 @@ const Spotlight = ({
       ],
       { duration: clearingMs, easing: "ease-in", fill: "forwards" }
     );
-    window.setTimeout(onFinish, clearingMs);
+    clearing.current = window.setTimeout(onFinish, clearingMs);
   };
   const finished = useEffectEvent(finish);
   const following = useRef(false);
@@ -919,20 +931,24 @@ const Replies = ({
     <div {...stylex.props(styles.replies)}>
       {removing ? null : children}
       {removed ? (
-        <Button
-          // One button all along, so the keyboard stays on it as it draws in.
-          key={removed.point.id}
-          aria-label={t`Undo`}
-          autoFocus={focused}
-          onClick={onUndo}
-          size={removing ? "xs" : "icon-xs"}
-          style={!removing && styles.undo}
-          tooltip={removing ? undefined : t`Put back what you removed`}
-          variant={removing ? "outline" : "ghost"}
-        >
-          <Icon icon={UndoIcon} />
-          {removing ? t`Undo` : null}
-        </Button>
+        // One button all along, so it takes the keyboard once and keeps it as it draws in: its own
+        // `tooltip` would make it anew as that comes.
+        <Tooltip key={removed.point.id} disabled={removing}>
+          <TooltipTrigger asChild>
+            <Button
+              aria-label={t`Undo`}
+              autoFocus={focused}
+              onClick={onUndo}
+              size={removing ? "xs" : "icon-xs"}
+              style={!removing && styles.undo}
+              variant={removing ? "outline" : "ghost"}
+            >
+              <Icon icon={UndoIcon} />
+              {removing ? t`Undo` : null}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{t`Put back what you removed`}</TooltipContent>
+        </Tooltip>
       ) : null}
     </div>
   ) : null;
@@ -1004,6 +1020,42 @@ const columns = (count: number) => {
   return count >= 7 && styles.quads;
 };
 
+/** Their yes, and the way to tell him what to change. */
+const Answers = ({
+  summary,
+  answerable,
+  snapping,
+}: {
+  summary: SummaryState;
+  /** He has asked whether it is right. */
+  answerable: boolean;
+  /** The cards are on their way to other words: nobody agrees to what they haven't seen. */
+  snapping: boolean;
+}) => {
+  const { t } = useLingui();
+  return answerable ? (
+    <>
+      <Button
+        disabled={snapping}
+        focusableWhenDisabled
+        onClick={() => {
+          agreeToSummary();
+        }}
+        size="lg"
+        status={summary.agreed ? "loading" : "idle"}
+      >{t`Yes, that's right`}</Button>
+      <Button
+        disabled={summary.agreed}
+        onClick={summary.changing ? closeSummaryChange : changeSummary}
+        size="lg"
+        variant="outline"
+      >
+        {summary.changing ? t`Back` : t`Change something`}
+      </Button>
+    </>
+  ) : null;
+};
+
 const SummaryCards = ({
   summary,
   spoken,
@@ -1013,7 +1065,7 @@ const SummaryCards = ({
   children,
   clock,
   onPause,
-  actions,
+  answerable,
 }: {
   summary: SummaryState;
   spoken: number | null;
@@ -1021,7 +1073,7 @@ const SummaryCards = ({
   /** He is working out what they want changed. */
   thinking: boolean;
   available: CanPick;
-  actions: ReactNode;
+  answerable: boolean;
 } & WhileChanging) => {
   const { t } = useLingui();
   const reduced = useReducedMotion();
@@ -1112,7 +1164,13 @@ const SummaryCards = ({
               </ol>
               <div {...stylex.props(styles.foot)}>
                 <Pages goTo={goTo} page={page} pages={pages} />
-                <div {...stylex.props(styles.actions)}>{actions}</div>
+                <div {...stylex.props(styles.actions)}>
+                  <Answers
+                    answerable={answerable}
+                    snapping={snap !== null}
+                    summary={summary}
+                  />
+                </div>
               </div>
             </>
           ) : null}
@@ -1174,7 +1232,6 @@ export const SpokenSummary = (changing: WhileChanging) => {
   const loop = useLoop();
   const { summary } = loop;
   const { facts } = useProgress();
-  const { t } = useLingui();
   if (summary === null) {
     return null;
   }
@@ -1192,27 +1249,7 @@ export const SpokenSummary = (changing: WhileChanging) => {
         summary.points ?? [],
         summary.picks ?? []
       )}
-      actions={
-        !summary.asked || saying ? null : (
-          <>
-            <Button
-              onClick={() => {
-                agreeToSummary();
-              }}
-              size="lg"
-              status={summary.agreed ? "loading" : "idle"}
-            >{t`Yes, that's right`}</Button>
-            <Button
-              disabled={summary.agreed}
-              onClick={summary.changing ? closeSummaryChange : changeSummary}
-              size="lg"
-              variant="outline"
-            >
-              {summary.changing ? t`Back` : t`Change something`}
-            </Button>
-          </>
-        )
-      }
+      answerable={summary.asked && !saying}
     />
   );
 };

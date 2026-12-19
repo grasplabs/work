@@ -67,7 +67,10 @@ import { useLoopWords } from "./words.ts";
 // - Something he says unasked, or his note of it, taken for the summary
 //   anew: what they put right on the cards gone, or a point put back with
 //   facts as they were before he changed them.
-// - The focus lost as the card or the button they pressed goes.
+// - Their yes pressed while his snap still shows the old words: they agree
+//   to a change they have not seen.
+// - The focus lost as the card or the button they pressed goes, or taken
+//   back once they have moved on.
 // - The conversation over while they read: the summary gone from under
 //   them, or "Change something" leading nowhere.
 
@@ -428,6 +431,13 @@ const kim = [
   cards[2],
   "On Fridays you call the bank.",
 ].map(onCard);
+
+/** What of his snap is on the page. */
+const playing = () => ({
+  turning: document.querySelectorAll("[data-turning]").length,
+  sky: document.querySelectorAll("[data-stephen-room] > canvas").length,
+  hand: document.querySelectorAll("[data-hand]").length,
+});
 
 const savedDrop = "Most frustrating — You send it to Sam.";
 
@@ -1292,6 +1302,125 @@ describe("the summary they put right", () => {
     ]);
   });
 
+  it("takes no yes while the cards are on their way to other words, and takes it once they are there", async () => {
+    await overview();
+    await sayItIsKim();
+    const yes = labelled("Yes, that's right");
+    yes?.focus();
+    await press("Yes, that's right", 1800);
+    expect({
+      cards: shown().slice(0, 3),
+      held: yes?.getAttribute("aria-disabled"),
+      person: progressNow().person,
+      heard: agents
+        .at(-1)
+        ?.heard.some(({ text }) => String(text).startsWith("Yes")),
+    }).toStrictEqual({
+      cards: cards.map(onCard),
+      held: "true",
+      person: "progress",
+      heard: false,
+    });
+    // It has the new words by now, but is still coming round.
+    await press("Yes, that's right", 1000);
+    expect({
+      cards: shown(),
+      person: progressNow().person,
+      approved,
+      focus: document.activeElement === yes,
+    }).toStrictEqual({
+      cards: kim,
+      person: "progress",
+      approved: [],
+      focus: true,
+    });
+
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect({ person: progressNow().person, approved }).toStrictEqual({
+      person: "completed",
+      approved: ["f1", "f2", "f3", "f4"],
+    });
+  });
+
+  it("leaves no card and no pick of before when they replace all of it", async () => {
+    await overview();
+    await toggle(0, "Most frustrating");
+    await toggle(1, "Least relevant");
+    await press("Change something");
+    await doing(() => {
+      sendTyped("Forget all of that. On Fridays I call the bank.");
+    });
+    await doing(() => {
+      agents.at(-1)?.calls(noteFunction, {
+        facts: [
+          {
+            tag: "step",
+            text: "On Fridays you call the bank.",
+            record: "Calls the bank on Fridays.",
+            quote: "On Fridays I call the bank",
+          },
+        ],
+        changes: ["f1", "f2", "f3"].map((id) => ({
+          id,
+          text: "",
+          record: "",
+        })),
+      });
+    }, 2800);
+    expect({ cards: shown(), picked: selected() }).toStrictEqual({
+      cards: [onCard("On Fridays you call the bank.")],
+      picked: [null],
+    });
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(approved).toStrictEqual(["f4"]);
+  });
+
+  it.each([
+    { when: "he says so", ms: 300 },
+    { when: "the spark flies", ms: 1500 },
+    { when: "the card comes round", ms: 2000 },
+  ])(
+    "ends the snap at once when motion is reduced as $when",
+    async ({ ms }) => {
+      const query = "(prefers-reduced-motion: reduce)";
+      const reduce = window.matchMedia(query);
+      let reduced = false;
+      Object.defineProperty(reduce, "matches", { get: () => reduced });
+      const matchMedia = window.matchMedia.bind(window);
+      vi.spyOn(window, "matchMedia").mockImplementation((asked) =>
+        asked === query ? reduce : matchMedia(asked)
+      );
+      await overview();
+      await sayItIsKim();
+      await doing(nothing, ms);
+      expect(playing()).toStrictEqual({
+        turning: 2,
+        sky: ms < 750 ? 0 : 1,
+        hand: 1,
+      });
+      await doing(() => {
+        reduced = true;
+        reduce.dispatchEvent(new Event("change"));
+      });
+      const still = { turning: 0, sky: 0, hand: 0 };
+      expect({ cards: shown(), ...playing() }).toStrictEqual({
+        cards: kim,
+        ...still,
+      });
+      // Nothing of it was left to come.
+      await doing(nothing, 3000);
+      expect({ cards: shown(), ...playing() }).toStrictEqual({
+        cards: kim,
+        ...still,
+      });
+      expect(
+        labelled("Yes, that's right")?.getAttribute("aria-disabled")
+      ).not.toBe("true");
+    }
+  );
+
   it("changes the cards at once when motion is reduced", async () => {
     await overview();
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -1324,6 +1453,29 @@ describe("the summary they put right", () => {
     expect(focused()).toBe("Undo");
     await press("Undo");
     expect(focused()).toBe("Edit point 3");
+  });
+
+  it("keeps the focus on Undo as it draws in, and never takes it back once they have moved on", async () => {
+    await overview();
+    await press("Remove point 3");
+    const undo = labelled("Undo");
+    await heard();
+    expect({
+      same: labelled("Undo") === undo,
+      focus: document.activeElement === undo,
+    }).toStrictEqual({ same: true, focus: true });
+
+    await press("Undo");
+    await press("Remove point 2");
+    expect(focused()).toBe("Undo");
+    await doing(() => {
+      labelled("Change something")?.focus();
+    });
+    await heard();
+    expect({
+      undo: labelled("Undo") !== undefined,
+      focus: focused(),
+    }).toStrictEqual({ undo: true, focus: "Change something" });
   });
 
   it("offers no Undo once the facts moved on: as they tell him what to change, or as he writes something down", async () => {

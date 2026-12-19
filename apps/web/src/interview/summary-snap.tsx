@@ -39,7 +39,7 @@ const doneTo = (was: SummaryPoint[], now: SummaryPoint[]) => {
 /**
  * The snap that plays, if one does. `rewritten` is how the points stood before he changed them, new
  * each time he does; `ready` whether the cards are there to see it on. What he changes while one
- * plays comes along with it.
+ * plays comes along with it. Asked for less motion as it plays, it is over at once.
  */
 export const useSnap = (
   points: SummaryPoint[] | null,
@@ -54,6 +54,9 @@ export const useSnap = (
     if (rewritten !== null && ready && !reduced && snap === null) {
       setSnap({ was: rewritten.was, at: "says" });
     }
+  }
+  if (reduced && snap !== null) {
+    setSnap(null);
   }
   const was = snap?.was;
   useEffect(() => {
