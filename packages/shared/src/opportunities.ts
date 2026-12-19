@@ -33,11 +33,11 @@ export interface SeenStep {
 }
 
 /**
- * At least five teammates made each transition, variants included.
- * They can differ between transitions. Never who, nor how many.
+ * At least five teammates completed the whole sequence. Each variant has
+ * that support from the start through the alternative. Never who or how many.
  */
 export interface SeenRoutine {
-  /** At least five teammates repeated each consecutive pair on the main path. */
+  /** At least five teammates completed the full sequence in two or more episodes each. */
   repeated: boolean;
   steps: SeenStep[];
   /** A step some take instead of the next one: after which step (from 0), and what. */

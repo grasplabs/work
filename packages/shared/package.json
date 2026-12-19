@@ -199,6 +199,7 @@
     "./platform-change": "./src/platform-change.ts",
     "./platform-limits": "./src/platform-limits.ts",
     "./poll-limits": "./src/poll-limits.ts",
+    "./preview-reach": "./src/preview-reach.ts",
     "./private-hosts": "./src/private-hosts.ts",
     "./provision-probe": "./src/provision-probe.ts",
     "./quiet-isolate": "./src/quiet-isolate.ts",

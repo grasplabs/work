@@ -1,9 +1,8 @@
 import { removedSource, restoringNow } from "./contract.ts";
 import { isErased, subjectOf } from "./erasure.ts";
 import { expireRemovedExports } from "./exports.ts";
-import { releaseVectors } from "./files.ts";
 import { isRestoring } from "./restoring.ts";
-import { removeVectorsOf } from "./vectors.ts";
+import { forgetUnembeddable, removeVectorsOf } from "./vectors.ts";
 
 // Removal: a source taken out of use for good, its history kept. Apart
 // from erasure, which leaves nothing: a removal deletes no version, chunk,
@@ -70,20 +69,7 @@ const removedNow = (
   if (current !== null) {
     removeVectorsOf(sql, current);
     sql.exec("DELETE FROM current_versions WHERE source = ?", source);
-    // Their full vectors too, once no current chunk holds their text:
-    // the sweep checks and deletes (files.ts).
-    releaseVectors(
-      sql,
-      JSON.stringify(
-        sql
-          .exec<{ hash: string }>(
-            "SELECT hash FROM chunks WHERE version_row = ? AND hash IS NOT NULL",
-            current
-          )
-          .toArray()
-          .map(({ hash }) => hash)
-      )
-    );
+    forgetUnembeddable(sql, current);
   }
   sql.exec("DELETE FROM work_items WHERE key = ?", source);
   sql.exec(

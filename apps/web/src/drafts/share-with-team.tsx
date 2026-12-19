@@ -344,9 +344,9 @@ export const ShareWithTeam = ({
         canPublish={canPublish}
         failure={failure}
         members={members}
-        onFix={(problems) => {
+        onFix={() => {
           setPublishing(false);
-          publishable.fix(problems);
+          publishable.fix();
         }}
         onLink={() => {
           setPublishing(false);
@@ -487,7 +487,7 @@ export const UnpublishedChanges = ({
           {problems.length > 0 ? (
             <Button
               onClick={() => {
-                publishable.fix(problems);
+                publishable.fix();
               }}
               size="xs"
               variant="outline"

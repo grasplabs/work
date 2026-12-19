@@ -1,3 +1,4 @@
+import { runs } from "./page-host.ts";
 import type { PageState } from "./page-host.ts";
 
 // When the App's preview starts its frame afresh by itself (page-frame.tsx):
@@ -19,11 +20,7 @@ export const afterStart = (
   now: number | undefined,
   startedAt: number | undefined
 ): { startedAt: number | undefined; afresh: boolean } => {
-  if (
-    state.status === "running" ||
-    state.status === "fixing" ||
-    state.status === "behind"
-  ) {
+  if (runs(state)) {
     return { startedAt: undefined, afresh: false };
   }
   if (state.status !== "failed" || now === undefined) {

@@ -76,7 +76,7 @@ import { withClassesOff } from "./tool-classes.ts";
 // (`eraseOpportunitiesOn`).
 //
 // Routines seen in activity (GRA-1764) come from the Brain's read of
-// events, each move in them made by five or more people of a team, held
+// events, each full sequence completed by five or more teammates, held
 // there; nothing of them is kept here either, so one that falls in the
 // Brain is gone from the next list. A seen routine is the same as a
 // described one when they are of the same team, by its id (the staff list

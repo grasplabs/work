@@ -2,6 +2,7 @@ import type { PreviewProblem } from "@grasp-os/shared/chat";
 import { isDraftFault } from "@grasp-os/shared/functions";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import type { ServerLog } from "@grasp-os/shared/pages";
+import { isOutOfReach } from "@grasp-os/shared/preview-reach";
 
 // What an App's preview of its draft ran into (app-preview.ts), for the
 // next check of the draft by any builder's agent (agent-builds.ts): a
@@ -75,10 +76,11 @@ const functionOf = (request: unknown): string => {
  * What a preview's call of a function of a draft of spec 8's layout
  * (draft-runs.ts) failed with, as a problem of the draft: one of its
  * code (`source`) or of a contract a function or its caller broke
- * (`contract`), or code that doesn't seal, all the draft's to fix;
- * nothing for a result that
- * succeeded, an error the App meant (`domain`), or a refusal that isn't
- * the draft's (an out-of-date preview, a person who lost access).
+ * (`contract`), or code that doesn't seal, all the draft's to fix; as a
+ * `warning` where it asked for what a preview can't reach
+ * (`isOutOfReach`); nothing for a result that succeeded, an error the App
+ * meant (`domain`), or a refusal that isn't the draft's (an out-of-date
+ * preview, a person who lost access).
  */
 export const functionProblem = (
   request: unknown,
@@ -98,13 +100,14 @@ export const functionProblem = (
       message: thrown.slice(0, maxMessage),
     };
   }
-  if (!isDraftFault(result.error.code)) {
+  const outOfReach = isOutOfReach(result.error.code);
+  if (!(outOfReach || isDraftFault(result.error.code))) {
     return undefined;
   }
   return {
     source: "server",
     at: functionOf(request),
-    kind: "failed",
+    kind: outOfReach ? "warning" : "failed",
     message: `${result.error.code}: ${result.error.message}`.slice(
       0,
       maxMessage
@@ -176,7 +179,9 @@ export class PreviewReports {
   /**
    * Keeps `problem`, one the preview of the draft at `revision` ran
    * into, while there's room: the first ones, warnings in their own
-   * slots (`maxWarnings`), so no number of them pushes out a problem.
+   * slots (`maxWarnings`), so no number of them pushes out a problem. A
+   * warning kept already isn't kept again: a page asks for the same thing
+   * each time it renders.
    */
   report(revision: number, problem: PreviewProblem): void {
     this.markOpen();
@@ -188,8 +193,16 @@ export class PreviewReports {
     const warning = problem.kind === "warning";
     const kept = reports.problems.filter(
       ({ kind }) => (kind === "warning") === warning
-    ).length;
-    if (kept < (warning ? maxWarnings : maxProblems)) {
+    );
+    const known =
+      warning &&
+      kept.some(
+        ({ source, at, message }) =>
+          source === problem.source &&
+          at === problem.at &&
+          message === problem.message
+      );
+    if (!known && kept.length < (warning ? maxWarnings : maxProblems)) {
       reports.problems.push(problem);
     }
     this.#wake();

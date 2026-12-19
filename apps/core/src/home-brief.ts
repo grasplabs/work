@@ -49,6 +49,7 @@ import {
 import type {
   FilteredDecision,
   HomeBriefThreadDecision,
+  HomeSourceRead,
 } from "./home-brief-cache.ts";
 import { homeReachOf, ownAddressesOf } from "./home-calls.ts";
 import { homeConnectionsOf } from "./home-choices.ts";
@@ -173,6 +174,9 @@ import { ownedBy } from "./ungranted-reads.ts";
 //   counted in UTF-8 bytes, which no script makes more tokens of, and a
 //   thread's text gets what its head leaves. Texts and connections are read
 //   `fewAtATime`. Nothing caps what a person may keep.
+// - A sync deletion races triage, or a restored cache predates it. Keep
+//   every generation an entry, count or decision used. Workspace fences
+//   the claim on deletion and checks restored keys against the ledger.
 // - Two presses at once, or a run that dies: the claim and its lapse
 //   (workspace.ts, `claimHomeBrief`).
 // - Their erasure while a run is under way: home-rpc.ts checks it after
@@ -1093,7 +1097,12 @@ const meetingsOf = async (
   internal: readonly string[],
   calendar: Set<string>,
   budget: Budget
-): Promise<{ entries: MeetingBriefEntry[]; events: number; left: number }> => {
+): Promise<{
+  entries: MeetingBriefEntry[];
+  events: number;
+  left: number;
+  remaining: string[];
+}> => {
   const { listed, more } = await listEvents(reader, connection, day, budget);
   const upcoming: (AboutSource & { about: EventFacts })[] = [];
   // Past and all-day events can establish contacts without spending a
@@ -1177,6 +1186,12 @@ const meetingsOf = async (
   return {
     entries: kept,
     events: listed.length,
+    remaining: [
+      ...entries
+        .slice(kept.length)
+        .flatMap(({ cites }) => cites.map(({ key }) => key)),
+      ...sources.slice(read).map(citeKeyOf),
+    ],
     left:
       entries.length - kept.length + (sources.length - read) + (more ? 1 : 0),
   };
@@ -1187,6 +1202,7 @@ const meetingsOf = async (
  * them: what one of them is now decides what becomes of its card.
  */
 interface MailRead {
+  sources: Map<string, string[]>;
   /** Those that may wait for the person's answer. */
   threads: FingerprintedThread[];
   /** Every thread listed, including automated notices, by key. */
@@ -1355,6 +1371,7 @@ const threadsOf = async (
   contacts: Contacts,
   fingerprintOf: (thread: Thread) => Promise<string>
 ): Promise<MailRead> => {
+  const sources = new Map<string, string[]>();
   const human = new Map<string, Thread>();
   const automatic = new Map<string, Thread>();
   const seen = new Set<string>();
@@ -1372,6 +1389,11 @@ const threadsOf = async (
     const key = await mailThreadKey(connection.id, about.thread, source.source);
     const theirs = sentByOwner(about, connection);
     seen.add(key);
+    // The display citation limit is not a limit on erasure. Even a
+    // notice or an older, uncited message can change a thread's verdict.
+    const keys = sources.get(key) ?? [];
+    keys.push(citeKeyOf(source));
+    sources.set(key, keys);
     if (!theirs && automatedMail(about)) {
       if (!human.has(key) && !answered.has(key)) {
         addNotice(automatic, key, { connection, source, about });
@@ -1414,6 +1436,7 @@ const threadsOf = async (
     human.set(key, thread);
   }
   return {
+    sources,
     threads: await inTurns([...human.values()], async (thread) => ({
       thread,
       fingerprint: await fingerprintOf(thread),
@@ -2157,6 +2180,7 @@ const updatedBy = (
 
 /** The cards and decisions a triage leaves. */
 interface Settled {
+  carried: ReadonlySet<string>;
   replies: { entry: ReplyBriefEntry; fingerprint: string }[];
   /** The threads that wait for nobody, as they are now. */
   ignored: HomeBriefThreadDecision[];
@@ -2296,6 +2320,13 @@ const settledBy = (
   );
   return {
     replies,
+    // These cards kept their wording even when messageOf replaced every
+    // citation. Newly made cards may reuse a key without using its history.
+    carried: new Set(
+      [...cards].flatMap(([id, { entry, item }]) =>
+        item && !gone.has(id) ? [entry.key] : []
+      )
+    ),
     ignored: [
       ...[...cardOfThread].flatMap(([item, id]) =>
         !cards.has(id) && answered.has(item.thread.key) ? [ignored(item)] : []
@@ -3273,6 +3304,7 @@ const triageOf = async (
 
 /** The mail of a brief: its cards, what to remember of its threads, and how much was weighed. */
 interface Replies {
+  carried: ReadonlySet<string>;
   replies: ReplyBriefEntry[];
   decisions: HomeBriefThreadDecision[];
   /** Threads left to weigh after a change or for want of room. */
@@ -3466,6 +3498,7 @@ const repliesOf = async (
   const isAside = ({ key }: ReplyBriefEntry): boolean =>
     aside.has(key) && !byKey.has(key);
   return {
+    carried: settled.carried,
     replies: cards
       .map(({ entry }) => entry)
       .filter((entry) => !expired(entry, context.now.getTime()))
@@ -3570,6 +3603,7 @@ const setAsideOf = async (
 
 /** Result of building a Home brief: the brief itself and the per-thread triage cache entries to persist. */
 export interface MadeHomeBrief {
+  reads: HomeSourceRead[];
   brief: HomeBrief;
   threadDecisions: HomeBriefThreadDecision[];
 }
@@ -3688,8 +3722,9 @@ export const makeHomeBrief = async (
     sent: new Map(),
   };
   const nothing = {
-    meetings: { entries: [], events: 0, left: 0 },
+    meetings: { entries: [], events: 0, left: 0, remaining: [] },
     mail: {
+      sources: new Map<string, string[]>(),
       threads: [],
       seen: new Set<string>(),
       answered: new Set<string>(),
@@ -3783,7 +3818,7 @@ export const makeHomeBrief = async (
     reads.map(({ connection: { id }, mail }) => [String(id), mail] as const)
   );
   const threads = reads.flatMap(({ mail }) => mail.threads);
-  const { replies, decisions, left } = await repliesOf(
+  const { replies, decisions, left, carried } = await repliesOf(
     env,
     person,
     reader,
@@ -3819,6 +3854,7 @@ export const makeHomeBrief = async (
     )
       ? previous
       : null;
+  const sourceReads: HomeSourceRead[] = [];
   return {
     brief: {
       format: homeBriefFormat,
@@ -3827,26 +3863,53 @@ export const makeHomeBrief = async (
       entries: [...meetings, ...replies],
       sources: reads.map(
         ({ connection, meetings: met, mail, synced, cursor }) => {
-          const shownMeetings = met.entries.filter(({ key }) =>
-            listedMeetings.has(key)
-          ).length;
-          const weighed = mail.threads.filter(
-            ({ thread }) => !left.has(thread.key)
-          ).length;
+          const weighed = new Set(
+            mail.threads
+              .map(({ thread }) => thread.key)
+              .filter((key) => !left.has(key))
+          );
+          for (const [item, sources] of mail.sources) {
+            sourceReads.push({
+              item,
+              sources,
+              ...(carried.has(item) ? { carried: true } : {}),
+              count: weighed.has(item) ? "items" : null,
+            });
+          }
+          let shownMeetings = 0;
+          for (const { key, cites } of met.entries) {
+            const listed = listedMeetings.has(key);
+            if (listed) {
+              shownMeetings += 1;
+            }
+            sourceReads.push({
+              item: key,
+              sources: cites.map((cite) => cite.key),
+              count: listed ? "items" : "meetingsLeft",
+            });
+          }
+          for (const source of met.remaining) {
+            sourceReads.push({
+              item: source,
+              sources: [source],
+              count: "meetingsLeft",
+            });
+          }
           return {
             connectionId: connection.id,
             name: connection.name,
-            items: shownMeetings + weighed,
+            items: shownMeetings + weighed.size,
             synced,
             unreadAt: unread.has(connection.id) ? now.toISOString() : null,
             ...(cursor === undefined ? {} : { mailAfter: cursor }),
-            more: mail.more || weighed < mail.threads.length,
+            more: mail.more || weighed.size < mail.threads.length,
             meetingsLeft: met.left + met.entries.length - shownMeetings,
           };
         }
       ),
       unreachable: preferences.enabledConnectionIds.length - chosen.length,
     },
+    reads: sourceReads,
     threadDecisions: decisions,
   };
 };

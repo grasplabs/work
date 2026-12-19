@@ -446,12 +446,15 @@ describe("erasing a source", { timeout: 120_000 }, () => {
     });
   });
 
-  it("takes a source's vectors with it: their objects and rows go with the sweep, its passages' marks with the erasure", async () => {
+  it("takes a source's embedded codes out of the store as soon as it is hidden", async () => {
     const reader = await person();
     const erased = newSource();
     // One passage: one chunk, one vector.
-    const texts = [`Vector passage ${crypto.randomUUID()}`];
-    await add(erased, texts.join(""), await alone(reader));
+    await add(
+      erased,
+      `Vector passage ${crypto.randomUUID()}`,
+      await alone(reader)
+    );
     // The queue embeds it, with the embed package's test model.
     const { model } = await embedInProcess([]);
     const name = vectorModelNameOf(model);
@@ -480,39 +483,24 @@ describe("erasing a source", { timeout: 120_000 }, () => {
       },
       contextTokens: null,
     });
-    const hashes = await Promise.all(texts.map(hashOf));
-    const kept = async () => {
-      const objects = await Promise.all(
-        hashes.map(
-          async (hash) =>
-            await env.BRAIN_OBJECTS.head(
-              `vectors/${encodeURIComponent(name)}/${hash}`
+    const kept = async () =>
+      await runInDurableObject(
+        store(),
+        (_instance, state) =>
+          state.storage.sql
+            .exec(
+              `SELECT 1 FROM vector_codes JOIN vector_models ON vector_models.id = vector_codes.model
+              JOIN chunks ON chunks.row = vector_codes.chunk
+              JOIN source_versions ON source_versions.row = chunks.version_row
+              WHERE vector_models.name = ? AND source_versions.source = ?`,
+              name,
+              keyOf(erased)
             )
-        )
+            .toArray().length
       );
-      const rows = await runInDurableObject(store(), (_instance, state) =>
-        state.storage.sql
-          .exec(
-            "SELECT 1 FROM vector_files WHERE hash IN (SELECT value FROM json_each(?))",
-            JSON.stringify(hashes)
-          )
-          .toArray()
-      );
-      return {
-        objects: objects.filter((object) => object !== null).length,
-        rows: rows.length,
-      };
-    };
-    const before = await kept();
-
+    await expect(kept()).resolves.toBe(1);
     await eraseShared(erased, "deleted");
-    await tickPastGrace();
-    await tickPastGrace();
-
-    expect({ before, after: await kept() }).toStrictEqual({
-      before: { objects: 1, rows: 1 },
-      after: { objects: 0, rows: 0 },
-    });
+    await expect(kept()).resolves.toBe(0);
   });
 
   it("keeps a file two sources share until both are erased", async () => {

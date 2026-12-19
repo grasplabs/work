@@ -83,7 +83,7 @@ describe("erasing a group", () => {
   );
 });
 
-// What a version letting go of its texts costs (files.ts `releaseVectors`,
+// What a version letting go of its texts costs (vectors.ts `forgetUnembeddable`,
 // as a version stops being current or is erased): the passages a model
 // couldn't embed are forgotten by their texts, every model's at once, so
 // the store's `unembeddable` is read by text, not walked whole for each

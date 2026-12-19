@@ -5,6 +5,7 @@ import { unseenShown, unseenShownNote } from "@grasp-os/shared/unseen-shown";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
+import { bucketCallMs } from "./bucket.ts";
 import {
   attributeRuleOf,
   entityAttributes,
@@ -32,7 +33,6 @@ import type {
   SourceId,
   Speaker,
 } from "./contract.ts";
-import { bucketCallMs } from "./embedding.ts";
 import {
   extractionCallSchema,
   extractorSchema,

@@ -13,6 +13,26 @@ import type { RpcStub } from "capnweb";
 export type Theme = "light" | "dark";
 
 /**
+ * How one call, live query or stream of a frame went: never what it asked
+ * with, nor what it was answered, only the function's name and the code it
+ * failed with. The frame runs the App's code, so all of it is the App's word.
+ */
+export interface FrameCall {
+  /** The function it asked, and its kind, as its request names them; null when it names none. */
+  name: string | null;
+  kind: string | null;
+  /**
+   * `lost`: let go of before it was answered, or its answer lost, with no
+   * code to say why.
+   */
+  outcome: "succeeded" | "failed" | "lost";
+  /** The code it failed with, null for any other outcome. */
+  code: string | null;
+  /** How many calls and live queries of the frame still wait for their first answer. */
+  waiting: number;
+}
+
+/**
  * What the page gives the frame over its port, and nothing else. Answers
  * and failures come back as they are; a page reads them as its own data.
  */
@@ -70,11 +90,12 @@ export interface PageBridge {
    */
   words: (code: string, message: string, output?: string) => Promise<string>;
   /**
-   * An App's preview frame alone: a call was answered, failing with
-   * `code` or not (null), which may have written the preview's test data;
-   * or a call, live query or stream was refused with `code`.
+   * How a call, live query or stream the frame asked of its App went
+   * (`FrameCall`): what the page says over an App none of whose calls
+   * worked, and, of an App's preview, when its test data may have changed
+   * or the person lost the App.
    */
-  called: (code: string | null) => void;
+  called: (call: FrameCall) => void;
   /**
    * An App's preview frame alone: it ran into a problem of `kind`;
    * answers the build of the draft's page code it runs now, which its

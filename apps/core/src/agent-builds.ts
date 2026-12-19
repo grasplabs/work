@@ -2709,7 +2709,9 @@ value of its own (\`w-[320px]\`) and an inline \`style\` for a value
 only known at run time; an approved package's stylesheet, imported, gives
 its classes too. There are no layout components:
 lay a page out with Tailwind's layout classes on plain elements
-(\`flex\`, \`grid\`, \`gap-4\`), its title an \`<h1>\`.
+(\`flex\`, \`grid\`, \`gap-4\`), its title an \`<h1>\`. Add no page-wide
+Refresh button, at the top right or elsewhere: Grasp's bar around the App
+reloads it, and live queries update by themselves.
 - A list of records is a \`DataTable\` (\`@grasp-os/app-kit/components/data-table\`)
   over a query that takes \`pagination\` and answers pages: it reads them
   page by page and hands the query what the person searched, sorted and
@@ -2937,7 +2939,7 @@ systems only through its connections.`,
       name: "buildCall",
       callers: ["code"],
       description:
-        "Calls the draft as a page would, to see it run, in a preview that never touches the App's live data: `method` is a public function's path (`\"notes.create\"`) and `args` its input object. It runs on what the preview shows, sealed as a release: your newest change once it passed its check; until then the last build that did, and the answer says `olderBuild: true`, so it tells you nothing of your newest change: check and fix it first. On the App's preview's one store of test data, which its builders share and which keeps what calls write across your writes until a builder resets it, with no connections, Brain or models (`permission.unavailable`); what it wrote with `console`, in the next `tools.buildCheck`'s `preview.logs`. A failure the draft's to fix comes back as `ok: false`: a path that names none of its functions, code that doesn't seal (`message` names why: each diagnostic as `file:line: message`, or what its registration threw), or a function's own failure as the preview answered it (a contract it broke, say); anything else (no draft, a refusal of the call) is thrown.",
+        "Calls the draft as a page would, to see it run, in a preview that never touches the App's live data: `method` is a public function's path (`\"notes.create\"`) and `args` its input object. It runs on what the preview shows, sealed as a release: your newest change once it passed its check; until then the last build that did, and the answer says `olderBuild: true`, so it tells you nothing of your newest change: check and fix it first. On the App's preview's one store of test data, which its builders share and which keeps what calls write across your writes until a builder resets it, with no connections, Brain or models: a call that needs one fails with `app.preview_side_effect`, the preview's limit, which no setting or permission lifts; what it wrote with `console`, in the next `tools.buildCheck`'s `preview.logs`. A failure the draft's to fix comes back as `ok: false`: a path that names none of its functions, code that doesn't seal (`message` names why: each diagnostic as `file:line: message`, or what its registration threw), or a function's own failure as the preview answered it (a contract it broke, say); anything else (no draft, a refusal of the call) is thrown.",
       parameters: obj({ app: appParameter, ...previewCall }),
       returns: previewAnswer,
       run: async ({ env, scope }, { app, method, args }) =>
@@ -2959,7 +2961,7 @@ systems only through its connections.`,
       name: "buildCheck",
       callers: ["code"],
       description:
-        "Checks the draft as publishing it does, and waits for it: its builds (types and lint included) and what its pages ran into so far in the App's preview (runtime errors), which its builders share. The check of your turn tells you how many problems the preview ran into: read them here, as data. A preview problem fails it but a `warning` (React's development warnings); `preview.seen` is false when nobody has the preview open, so its pages weren't run: say so, or `tools.buildCall` the server yourself. A preview reaches nothing outside it: a function's call through a permission (a connection, the Brain, a model) rejects with `permission.unavailable`, and a page's workflow run with `app.preview_side_effect`. Handle either as a failed call, as a page must live. You never publish: once it passes, tell the person their draft is ready, and a builder of the App publishes it in Grasp.",
+        "Checks the draft as publishing it does, and waits for it: its builds (types and lint included) and what its pages ran into so far in the App's preview (runtime errors), which its builders share. The check of your turn tells you how many problems the preview ran into: read them here, as data. A preview problem fails it but a `warning` (React's development warnings, or a call that needed what a preview can't reach); `preview.seen` is false when nobody has the preview open, so its pages weren't run: say so, or `tools.buildCall` the server yourself. A preview reaches nothing outside it: a function's call through a permission (a connection, the Brain, a model) and a page's workflow run reject with `app.preview_side_effect`. That isn't a missing permission or a mistake in your code: never tell the person to change a setting for it. Handle it as a failed call, as a page must live, and say that the real data shows once the App is live. You never publish: once it passes, tell the person their draft is ready, and a builder of the App publishes it in Grasp.",
       parameters: obj({ app: appParameter }),
       returns: obj({
         passed: bool(),

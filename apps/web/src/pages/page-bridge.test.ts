@@ -1,4 +1,4 @@
-import type { PageBridge } from "@grasp-os/runtime/page";
+import type { FrameCall, PageBridge } from "@grasp-os/runtime/page";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import { pageLimits } from "@grasp-os/shared/page-limits";
 import { portTransport } from "@grasp-os/shared/page-port";
@@ -37,6 +37,7 @@ const coreStandIn = (answer: unknown = nullAnswer) => {
   const navigations: { href: string; push: boolean }[] = [];
   const followers: ((href: string) => void)[] = [];
   const guards: boolean[] = [];
+  const calls: FrameCall[] = [];
   const held: string[] = [];
   const drops: (() => void)[] = [];
   const target: FrameTarget = {
@@ -82,6 +83,9 @@ const coreStandIn = (answer: unknown = nullAnswer) => {
     leaveGuard: (guarded) => {
       guards.push(guarded);
     },
+    called: (call) => {
+      calls.push(call);
+    },
   };
   // A method of the target the bridge doesn't serve: what a frame would
   // reach, were the bridge to pass on any name it is sent.
@@ -97,6 +101,7 @@ const coreStandIn = (answer: unknown = nullAnswer) => {
     samples,
     decided,
     guards,
+    calls,
     held,
     drops,
     links,
@@ -370,6 +375,29 @@ describe("the page's bridge to a page", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("passes on how every call went, however many at once: the last may be a query that works again, which its frame says once", async () => {
+    const frame = framed();
+    const failed: FrameCall = {
+      name: "notes.list",
+      kind: "query",
+      outcome: "failed",
+      code: "internal.unexpected",
+      waiting: 0,
+    };
+    const worked: FrameCall = { ...failed, outcome: "succeeded", code: null };
+    const said = [
+      ...Array.from({ length: pageLimits.requests.burst + 5 }, () => failed),
+      worked,
+    ];
+    await Promise.all(
+      said.map(async (call) => {
+        await frame.page.called(call);
+      })
+    );
+    frame.close();
+    expect(frame.calls).toStrictEqual(said);
   });
 
   it("lets a burst of requests through, refuses the rest, and fills again with time", async () => {

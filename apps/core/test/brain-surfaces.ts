@@ -3242,6 +3242,20 @@ export const coreProbes = {
       },
     ];
   },
+  // Home checks only the owner's ledger. Like chat it learns only which
+  // of the keys it supplied were erased, never what any of them held.
+  erasedHomeSources: async ({ personId, hiddenVersions, markers }) => [
+    await answer("Home's sync keys", async () => {
+      const keys = [
+        ...hiddenVersions
+          .filter(({ source }) => source.producer === "sync")
+          .map(({ source }) => coreBrain.sourceKeyOf(source)),
+        ...markers.map((marker) => `sync:${marker}/1/message`),
+      ];
+      const erased = await coreBrain.erasedHomeSources(env, personId, keys);
+      return keys.map((key) => erased.includes(key));
+    }),
+  ],
   // What an erasure took of what a chat once read, for core alone to
   // replace what the chat shows: ids it was given back, never what they
   // held, whoever may read them; refused for someone who isn't a member.
@@ -4880,13 +4894,6 @@ export const coreProbes = {
     await answer(
       "the longest question",
       async () => await Promise.resolve(coreBrain.recallQuestionMaxLength)
-    ),
-  ],
-  // A number, the most events one add takes: the same for everyone.
-  eventsPerAddMax: async () => [
-    await answer(
-      "the most events one add takes",
-      async () => await Promise.resolve(coreBrain.eventsPerAddMax)
     ),
   ],
   // A number, the longest group name the Brain takes: the same for everyone.

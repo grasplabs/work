@@ -23,6 +23,9 @@ import {
   recallBudgetMax,
   vectorModelNameOf,
 } from "../src/contract.ts";
+import { blockSize, compactTails, repackDue } from "../src/vectors.ts";
+import { repackPerTick } from "../src/work.ts";
+import { countRowsRead } from "./rows-read.ts";
 
 /** The floor of the model core ships, which its recalls by meaning carry. */
 const floor = shippedModel.meaningFloor;
@@ -116,10 +119,206 @@ const recall = async (
 const cited = ({ items }: Pack) =>
   items.map(({ source, version, found }) => ({ source, version, found }));
 
+const vectorLayout = async () =>
+  await runInDurableObject(store(), (_instance, state) =>
+    state.storage.sql
+      .exec(`SELECT count(DISTINCT block) AS blocks, count(*) - count(block) AS tail
+        FROM vector_codes`)
+      .one()
+  );
+
+const tick = async (active: EmbedModel | null = model) => {
+  await store().work({
+    at: new Date(),
+    ask: quietAsk,
+    embedders: { ...noEmbedders, model: active },
+    handOvers: noHandOvers,
+    contextTokens: null,
+  });
+};
+
+const addFile = async (index: number, count: number, access: Access = own) => {
+  const text = Array.from({ length: count }, (_, position) =>
+    `Invoice ${position} with the supplier and payment conditions. `
+      .repeat(16)
+      .trimEnd()
+  ).join("\n\n");
+  const { source, version } = await added(text, access, `doc:${index}`);
+  await store().putVectors({
+    model: { name: vectorModelNameOf(model), centre: [0.2, 0.1, -0.3] },
+    vectors: Array.from({ length: count }, (_, position) => ({
+      chunk: { source, version, position },
+      vector: [index - 25, position - 10, 1],
+    })),
+  });
+  return source;
+};
+
+const search = async (groups = reader.groups) =>
+  await store().searchVectors({
+    model: vectorModelNameOf(model),
+    reader: { ...reader, groups },
+    vector: [3, -2, 1],
+    limit: 50,
+  });
+
+const blockSizes = async () =>
+  await runInDurableObject(store(), (_instance, state) =>
+    state.storage.sql
+      .exec<{ size: number }>(
+        "SELECT length(chunks) / 8 AS size FROM vector_blocks ORDER BY size DESC"
+      )
+      .toArray()
+      .map(({ size }) => size)
+  );
+
 describe("recall by meaning", () => {
   // Each test from empty storage: the shared store and the bucket.
   beforeEach(async () => {
     await reset();
+  });
+
+  it("packs file-specific reader sets without changing the nearest passages or their scores", async () => {
+    const groups = Array.from({ length: 50 }, (_, index) => `file:${index}`);
+    for (const [index, group] of groups.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- put each file's codes with its own readers
+      await addFile(index, 20, { kind: "audience", group });
+    }
+    await expect(vectorLayout()).resolves.toStrictEqual({
+      blocks: 0,
+      tail: 1000,
+    });
+    const before = await search(groups);
+    const single = await search(groups.slice(0, 1));
+    expect([before.chunks.length, single.chunks.length]).toStrictEqual([
+      50, 20,
+    ]);
+    await tick();
+    await expect(vectorLayout()).resolves.toMatchObject({
+      blocks: repackPerTick,
+    });
+    for (
+      let done = repackPerTick;
+      done < groups.length;
+      done += repackPerTick
+    ) {
+      // oxlint-disable-next-line no-await-in-loop -- each tick compacts a bounded number of groups
+      await tick();
+    }
+    await expect(vectorLayout()).resolves.toStrictEqual({
+      blocks: 50,
+      tail: 0,
+    });
+    expect([
+      await search(groups),
+      await search(groups.slice(0, 1)),
+    ]).toStrictEqual([before, single]);
+  });
+
+  it("waits for a known build before packing and uses the last known build during an outage", async () => {
+    await addFile(0, 20);
+    await tick(null);
+    await expect(blockSizes()).resolves.toStrictEqual([]);
+    await tick();
+    await expect(blockSizes()).resolves.toStrictEqual([20]);
+    await addFile(1, 20);
+    await tick(null);
+    await expect(blockSizes()).resolves.toStrictEqual([40]);
+  });
+
+  it("fills a partial block across ticks before starting the next one", async () => {
+    await addFile(0, 20);
+    await tick();
+    await expect(blockSizes()).resolves.toStrictEqual([20]);
+    await addFile(1, 20);
+    await tick();
+    await expect(blockSizes()).resolves.toStrictEqual([40]);
+    for (let index = 2; index < 6; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- grow the same block over successive ticks
+      await addFile(index, 250);
+      // oxlint-disable-next-line no-await-in-loop -- one tick per file
+      await tick();
+    }
+    await expect(blockSizes()).resolves.toStrictEqual([blockSize, 16]);
+    await expect(vectorLayout()).resolves.toStrictEqual({ blocks: 2, tail: 0 });
+  });
+
+  it("keeps only surviving slots and scores after erasing part of a shared block", async () => {
+    await addFile(0, 20);
+    await tick();
+    const before = await search();
+    const erased = await addFile(30, 20);
+    await tick();
+    await expect(blockSizes()).resolves.toStrictEqual([40]);
+    await store().eraseSource({ source: erased, reason: "deleted" });
+    await expect(search()).resolves.toStrictEqual(before);
+    await tick();
+    await expect(search()).resolves.toStrictEqual(before);
+    const { packed, live } = await runInDurableObject(
+      store(),
+      (_instance, state) => {
+        const { sql } = state.storage;
+        const block = sql
+          .exec<{ chunks: ArrayBuffer; bits: ArrayBuffer }>(
+            "SELECT chunks, bits FROM vector_blocks"
+          )
+          .one();
+        const codes = sql
+          .exec<{ chunk: number; bits: ArrayBuffer }>(
+            "SELECT chunk, bits FROM vector_codes ORDER BY slot"
+          )
+          .toArray();
+        return { packed: block, live: codes };
+      }
+    );
+    expect([...new Float64Array(packed.chunks)]).toStrictEqual(
+      live.map(({ chunk }) => chunk)
+    );
+    expect([...new Uint32Array(packed.bits)]).toStrictEqual(
+      live.map(({ bits }) => new Uint32Array(bits)[0])
+    );
+  });
+
+  it("cancels pending work when erasure leaves a small tail in a live reader set", async () => {
+    await addFile(0, 15);
+    await tick();
+    const erased = await addFile(1, 1);
+    const due = async () =>
+      await runInDurableObject(store(), (_instance, { storage }) =>
+        repackDue(storage.sql)
+      );
+    await expect(due()).resolves.toBeTruthy();
+    await store().eraseSource({ source: erased, reason: "deleted" });
+    await expect(due()).resolves.toBeFalsy();
+    await addFile(2, 1);
+    await tick();
+    await expect(blockSizes()).resolves.toStrictEqual([16]);
+  });
+
+  it("reads a fixed number of rows on idle ticks across small reader sets", async () => {
+    await addFile(0, 15);
+    await tick();
+    const rowsReadBy = await countRowsRead(store());
+    const idle = async () =>
+      await rowsReadBy(async () => {
+        await runInDurableObject(store(), (_instance, { storage }) => {
+          expect(repackDue(storage.sql)).toBeFalsy();
+          compactTails(storage, null, repackPerTick);
+          compactTails(storage, vectorModelNameOf(model), repackPerTick);
+        });
+      });
+    const few = await idle();
+    for (let index = 1; index <= 32; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each file has its own small reader set
+      await addFile(index, 5, { kind: "audience", group: `file:${index}` });
+    }
+    await tick();
+    await expect(vectorLayout()).resolves.toStrictEqual({
+      blocks: 0,
+      tail: 175,
+    });
+    expect(few).toBeGreaterThan(0);
+    await expect(idle()).resolves.toBe(few);
   });
 
   it("finds a passage that shares no word with the question, quotes its opening, and counts none of the question's words as found", async () => {

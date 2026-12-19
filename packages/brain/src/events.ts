@@ -51,7 +51,7 @@ export const tagSlices = (tags: readonly string[]): string[] =>
   jsonSlices(tags, tagsPerStatement);
 
 /** An hour, in milliseconds: what an event's time is kept to. */
-const hourMs = 60 * 60 * 1000;
+export const eventHourMs = 60 * 60 * 1000;
 
 /**
  * The store under the host's key `keyId`, in the caller's transaction:
@@ -97,7 +97,7 @@ export const addEvents = (
     underKey(storage.sql, keyId);
     for (const { key, team, step, system, writes, item, who, at } of events) {
       const happened =
-        Math.floor(Math.min(Date.parse(at), now) / hourMs) * hourMs;
+        Math.floor(Math.min(Date.parse(at), now) / eventHourMs) * eventHourMs;
       if (happened >= oldest) {
         storage.sql.exec(
           `INSERT INTO events (key, team, step, system, writes, item, who, at)

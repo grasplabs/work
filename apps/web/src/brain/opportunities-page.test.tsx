@@ -1985,7 +1985,7 @@ describe("Opportunities", () => {
       openRowNamed(title);
       await settle();
       expect(sidePanel()?.textContent).toContain(
-        "At least five teammates repeated each pair"
+        "At least five teammates completed this sequence more than once."
       );
       expect(sidePanel()?.textContent).toContain(suggestion);
       press("Explore in chat");
@@ -2016,7 +2016,7 @@ describe("Opportunities", () => {
     openRowNamed(title);
     await settle();
     const evidence =
-      "Team activity shows each pair of consecutive actions for at least five people. Different pairs may involve different people.";
+      "At least five teammates completed this sequence of actions.";
     const panel = sidePanel();
     expect(panel?.textContent).toContain(evidence);
     expect(panel?.textContent).toContain(

@@ -1369,10 +1369,8 @@ export interface ErasuresOverview {
  * the store last saw it at a tick: counts only, never a passage.
  *
  * A replaced build goes in the background once the rebuild's walk is
- * over: its codes 16 blocks a tick (16,384 codes), its full vectors in the
- * bucket by the file sweep, at most 400 a tick (files.ts). So about
- * 300,000 vectors of a replaced build clear in roughly half a day at a
- * tick a minute; meanwhile they are never searched.
+ * over, up to 16 blocks and 1,024 unpacked codes a tick. Recall never
+ * searches the replaced build.
  */
 export interface EmbeddingOverview {
   /** The model and its build (`vectorModelNameOf`); null while the host runs none, so nothing is embedded. */
@@ -1450,6 +1448,8 @@ export type EmbedReply = z.infer<typeof embedReplySchema>;
  * so), and a way to embed passages with it.
  */
 export interface Embedders {
+  /** The build's fixed corpus mean, when measured. Otherwise use the origin. */
+  centre?: number[] | undefined;
   model: EmbedModel | null;
   embed: (request: EmbedRequest) => Promise<EmbedReply>;
 }
@@ -1679,6 +1679,7 @@ export const newEventSchema = z.strictObject({
   system: wellFormedString().min(1).max(identifierMaxLength),
   /** Whether the step changed something in its system. */
   writes: z.boolean(),
+  /** A non-writing event with an item is a passive sync observation. */
   item: macSchema.nullable(),
   who: macSchema,
   at: z.iso.datetime(),
@@ -1708,7 +1709,7 @@ export interface ObservedRoutineStep {
   /**
    * How many hours after the step before it comes: the middle of each
    * person's own middle, so no one person sets it. Null on the first.
-   * Events are kept to the hour, so this is whole hours and halves.
+   * Events are kept to the hour before taking either median.
    */
   hoursAfter: number | null;
   /** A step flagged for possible side effects in a different system than the previous step. */
@@ -1724,12 +1725,11 @@ export interface ObservedVariant {
 }
 
 /**
- * A routine seen in a team's activity (`Brain.observedRoutines`): its
- * transitions, including variants, each involve at least `minTeamShown`
- * distinct teammates. Different transitions may involve different people.
+ * At least `minTeamShown` distinct teammates completed this whole sequence.
+ * For each variant the same floor applies from the start through that choice.
  */
 export interface ObservedRoutine {
-  /** Each main transition was repeated by at least minTeamShown distinct teammates. */
+  /** At least minTeamShown teammates completed the full path in two or more episodes each. */
   repeated: boolean;
   /** The team's group, as the host named it on its events. */
   team: string;
@@ -3625,8 +3625,11 @@ export interface Brain {
   expireEvents: () => Promise<void>;
   /**
    * The routines seen in each team's events now (routines-observed.ts):
-   * which step follows which, by plain counting, each move kept only when
-   * at least `minTeamShown` distinct people of the team made it. Worked
+   * sequences completed in a single task by at least `minTeamShown`
+   * distinct people. A gap over four hours between rounded-down hour
+   * buckets starts a new task, as does a change of known item. Consecutive
+   * repeats collapse into one step. The search limits length, loops and
+   * branches and omits teams exceeding its working memory budget. Worked
    * out at each call from the events there are, never kept: one resting
    * on fewer people since (an erasure, an expiry) is gone at the next.
    * The shared store's alone.

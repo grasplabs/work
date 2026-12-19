@@ -9,8 +9,7 @@ import type { Loaded } from "../load-from-core.tsx";
 import { skillSlugOf } from "./skill-card/skill-name.ts";
 
 // A chat brief or skill draft holds only what the opportunity shows.
-// The store counts each transition separately, including variants.
-export const observedEvidence = msg`Team activity shows each pair of consecutive actions for at least five people. Different pairs may involve different people.`;
+export const observedEvidence = msg`At least five teammates completed this sequence of actions.`;
 
 export const observedProposal = (opportunity: Opportunity) =>
   opportunity.relatedAutomation === true

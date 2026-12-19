@@ -81,7 +81,7 @@ import {
 import { OpportunityFigures } from "./opportunity-figures.tsx";
 
 // Opportunities (GRA-1750): what Grasp could automate or improve, from how
-// the company's teams describe their work and pairs of actions recorded
+// the company's teams describe their work and sequences of actions recorded
 // for at least five teammates (GRA-1764), for admins. Built in the family of Brain ›
 // Sources: pill tabs and search laid out by their own width, calm flat rows
 // with hairlines only (what · for whom, saving, and one clear action at wide
@@ -461,8 +461,7 @@ const SeenDetails = ({ seen }: { seen: SeenRoutine }) => {
       {seen.repeated ? (
         <Text size="sm">
           <Trans>
-            At least five teammates repeated each pair of consecutive actions in
-            this list.
+            At least five teammates completed this sequence more than once.
           </Trans>
         </Text>
       ) : null}

@@ -40,6 +40,18 @@ export interface FollowedChat {
   olderFailed?: boolean;
 }
 
+/**
+ * Whether what the tab has of a chat is what core says of it now: heard on
+ * a watch that still follows it, never a kept view of an earlier visit, nor
+ * one left behind by a connection that dropped or a watch that failed. What
+ * says that something is under way in the chat goes by this first.
+ */
+export const isLive = ({ view, failure }: FollowedChat): boolean =>
+  view.loaded &&
+  view.stale !== true &&
+  view.resuming !== true &&
+  failure === undefined;
+
 interface Watch {
   core: CoreConnection;
   state: FollowedChat;

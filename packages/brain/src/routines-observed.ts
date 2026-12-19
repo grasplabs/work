@@ -5,291 +5,405 @@ import type {
   ObservedRoutineStep,
   ObservedVariant,
 } from "./contract.ts";
+import { eventHourMs } from "./events.ts";
 
-// Routines seen in activity (GRA-1764): the one reader of events
-// (events.ts). Which step usually follows which, worked out by plain
-// counting, the way process mining draws a directly-follows graph: each
-// person's steps in a team, in the order they took them, are their trail,
-// and each step and the one after it on a trail is a move. No model sees
-// any of it. How it keeps to the rule that people are only ever shown
-// what five of them did, and how each way round it is closed:
-//
-// - A move one to four people made: a move counts only when at least
-//   `minTeamShown` distinct people of the team (`who`) made it, held in
-//   the query itself, so no caller can lower it. Steps, timings and
-//   variants are drawn from such moves alone. Five events of one person
-//   are one person.
-// - One person setting a figure: a timing is the middle of each person's
-//   own middle, so someone who made a move a hundred times counts once;
-//   and a step writes only when at least
-//   `minTeamShown` of the people who made its move wrote at it.
-// - Something of a person in the answer: never `who`, an item, a time, or
-//   a count of people or of steps; only steps, hours between them, variants
-//   and whether every main move independently clears the floor twice.
-// - A routine outliving what it rests on: nothing here is kept. Each call
-//   works it out again from the events there are, so after an erasure, an
-//   expiry or an emptied table a routine resting on fewer than five
-//   people is gone at the next call.
+// The only reader of events. A common pair on either side of a step says
+// nothing about who completed both. Keep actual starts through each split.
+// Neither people, items, times nor counts leave this read. Recompute from
+// scratch so erasure and expiry take effect on the next read.
 
-/** An hour, in milliseconds: events are kept to it. */
-const hourMs = 60 * 60 * 1000;
+const taskGapHours = 4;
+const maxSequenceSteps = 12;
+const maxBranches = 4;
+const maxExpansions = 512;
+const maxTeamRoutines = 32;
 
-/** A step as one value: its system and its kind. */
-const keyOf = (system: string, step: string): string =>
-  JSON.stringify([system, step]);
+// Bound the shared Worker's working set independently of retention. Allow
+// 15 MiB of columns per team and bound the dictionary of variable-size names.
+// If a team won't fit, omit it instead of drawing conclusions from a subset.
+const maxActions = 1024 * 1024;
+const maxKinds = 4096;
 
-/** One kept move of one person, at one gap, and how often they made it at that gap. */
-interface MoveRow extends Record<string, SqlStorageValue> {
+interface Action extends Record<string, SqlStorageValue> {
   team: string;
   who: string;
   system: string;
   step: string;
-  next_system: string;
-  next_step: string;
-  hours: number;
-  times: number;
-  /** Whether at least `minTeamShown` people took the move's first step writing. */
-  from_writes: number;
-  /** Whether at least `minTeamShown` people took the move's next step writing. */
-  to_writes: number;
+  writes: number;
+  item: string | null;
+  at: number;
 }
 
-/**
- * Every move at least `minTeamShown` distinct people of its team made, by
- * person and gap: a move is a step and the next step of the same person in
- * the same team (by time, then by when it was kept), the same step twice
- * in a row aside. Whether each of its two steps writes is held to the same
- * floor: at least `minTeamShown` of the people who made the move wrote at
- * it, so one person's write never marks a step the others only read at.
- * Its three parameters are the floor, each time.
- */
-const keptMovesSql = `
-WITH trail AS (
-  SELECT team, who, system, step, at,
-    LEAD(system) OVER w AS next_system,
-    LEAD(step) OVER w AS next_step,
-    LEAD(at) OVER w AS next_at,
-    writes,
-    LEAD(writes) OVER w AS next_writes
-  FROM events
-  WINDOW w AS (PARTITION BY team, who ORDER BY at, row)
-),
-moves AS (
-  SELECT team, who, system, step, next_system, next_step,
-    (next_at - at) / ${hourMs} AS hours, writes, next_writes
-  FROM trail
-  WHERE next_step IS NOT NULL
-    AND NOT (next_system = system AND next_step = step)
-),
-kept AS (
-  SELECT team, system, step, next_system, next_step,
-    COUNT(DISTINCT CASE WHEN writes = 1 THEN who END) >= ? AS from_writes,
-    COUNT(DISTINCT CASE WHEN next_writes = 1 THEN who END) >= ? AS to_writes
-  FROM moves
-  GROUP BY team, system, step, next_system, next_step
-  HAVING COUNT(DISTINCT who) >= ?
-)
-SELECT moves.team, moves.who, moves.system, moves.step,
-  moves.next_system, moves.next_step, moves.hours, COUNT(*) AS times,
-  kept.from_writes, kept.to_writes
-FROM moves
-JOIN kept USING (team, system, step, next_system, next_step)
-GROUP BY moves.team, moves.who, moves.system, moves.step,
-  moves.next_system, moves.next_step, moves.hours`;
+interface Kind {
+  system: string;
+  step: string;
+  key: string;
+}
 
-/** The middle of `values` counted `times` each: the mean of the two middles when even. */
-const middleOf = (counted: ReadonlyMap<number, number>): number => {
-  const sorted = [...counted].toSorted(([one], [other]) => one - other);
-  const total = sorted.reduce((sum, [, times]) => sum + times, 0);
-  /** The value at `place` (from 0) of the sorted whole. */
-  const at = (place: number): number => {
-    let seen = 0;
-    for (const [value, times] of sorted) {
-      seen += times;
-      if (place < seen) {
-        return value;
+const column = (bytes: number) =>
+  new ArrayBuffer(0, { maxByteLength: maxActions * bytes });
+
+const columns = () => ({
+  kind: new Uint16Array(column(2)),
+  person: new Uint32Array(column(4)),
+  episode: new Uint32Array(column(4)),
+  hour: new Uint32Array(column(4)),
+  writes: new Uint8Array(column(1)),
+});
+
+interface Team {
+  team: string;
+  kinds: Kind[];
+  data: ReturnType<typeof columns>;
+  size: number;
+}
+
+// The index puts each person's rows together. Keep only the last tag and
+// current item. Neither is needed once we have marked episode boundaries.
+class TeamEvents implements Team {
+  readonly team: string;
+  readonly data: ReturnType<typeof columns>;
+  readonly kinds: Kind[] = [];
+  size = 0;
+  overflow = false;
+  readonly #ids = new Map<string, number>();
+  #who: string | undefined;
+  #item: string | null = null;
+  #person = 0;
+  #episode = 0;
+
+  constructor(team: string, data: ReturnType<typeof columns>) {
+    this.team = team;
+    this.data = data;
+  }
+
+  #kindOf({ system, step }: Action): number {
+    const key = JSON.stringify([system, step]);
+    const known = this.#ids.get(key);
+    if (known !== undefined) {
+      return known;
+    }
+    const id = this.kinds.length;
+    this.#ids.set(key, id);
+    this.kinds.push({ system, step, key });
+    return id;
+  }
+
+  append(action: Action): void {
+    if (this.overflow) {
+      return;
+    }
+    const id = this.#kindOf(action);
+    const { data, size } = this;
+    const { who, item, writes } = action;
+    const hour = action.at / eventHourMs;
+    const last = size - 1;
+    const boundary =
+      who !== this.#who ||
+      hour - (data.hour[last] ?? 0) > taskGapHours ||
+      (this.#item !== null && item !== null && item !== this.#item);
+    if (who !== this.#who) {
+      this.#who = who;
+      this.#person += 1;
+    }
+    if (boundary) {
+      this.#episode += 1;
+      this.#item = null;
+    }
+    this.#item ??= item;
+    // Consecutive pages of one call count once, at the last hour, with
+    // any write. Never collapse across a task or person boundary.
+    if (!boundary && data.kind[last] === id) {
+      data.hour[last] = hour;
+      data.writes[last] ||= writes;
+      return;
+    }
+    if (size === maxActions || id >= maxKinds) {
+      this.overflow = true;
+      return;
+    }
+    if (size === data.kind.length) {
+      const capacity = Math.min(maxActions, Math.max(256, size * 2));
+      for (const values of Object.values(data)) {
+        values.buffer.resize(capacity * values.BYTES_PER_ELEMENT);
       }
     }
-    return 0;
-  };
-  return total % 2 === 1
-    ? at((total - 1) / 2)
-    : (at(total / 2 - 1) + at(total / 2)) / 2;
-};
-
-/** A move kept in a team: where it goes and each person's gaps on it. */
-interface Move {
-  to: string;
-  /** Each person's gaps, in hours, with how often each. */
-  people: Map<string, Map<number, number>>;
-  /** At least `minTeamShown` of its people wrote at its first step. */
-  fromWrites: boolean;
-  /** At least `minTeamShown` of its people wrote at its next step. */
-  toWrites: boolean;
+    data.kind[size] = id;
+    data.person[size] = this.#person;
+    data.episode[size] = this.#episode;
+    data.hour[size] = hour;
+    data.writes[size] = writes;
+    this.size += 1;
+  }
 }
 
-/** How many hours a move takes: the middle of each person's own middle. */
-const hoursOf = (move: Move): number => {
-  const middles = new Map<number, number>();
-  for (const gaps of move.people.values()) {
-    const middle = middleOf(gaps);
-    middles.set(middle, (middles.get(middle) ?? 0) + 1);
+/**
+ * Within an hour use insertion order. Remove the passive sync filter in the
+ * first release after every deployment has stopped recording those changes
+ * for a full retention window (eventsKeptMs, 90 days) and expired them.
+ * @yields {Team} One team at a time, reusing the columns on the next read.
+ */
+const teamsOf = function* teamsOf(sql: SqlStorage): Generator<Team> {
+  const rows = sql.exec<Action>(`
+    SELECT team, who, system, step, writes, item, at FROM events
+    WHERE item IS NULL OR writes = 1
+    ORDER BY team, who, at, row`);
+  const data = columns();
+  let current: TeamEvents | undefined;
+  for (const action of rows) {
+    if (current?.team !== action.team) {
+      if (current && !current.overflow) {
+        yield current;
+      }
+      current = new TeamEvents(action.team, data);
+    }
+    current.append(action);
   }
-  return middleOf(middles);
+  if (current && !current.overflow) {
+    yield current;
+  }
 };
 
-/** The moves from a step, most people first, then by step. */
-const rankedOf = (moves: ReadonlyMap<string, Move>): Move[] =>
-  [...moves.values()].toSorted(
-    (one, other) =>
-      other.people.size - one.people.size || one.to.localeCompare(other.to)
-  );
+interface Sequence {
+  starts: Uint32Array;
+  path: Kind[];
+  variants: ObservedVariant[];
+}
 
-/** Every step `from` leads to by kept moves, one or more moves on. */
-const reachOf = (
-  graph: ReadonlyMap<string, Map<string, Move>>,
-  from: string
-): Set<string> => {
-  const reached = new Set<string>();
-  const next = [...(graph.get(from)?.keys() ?? [])];
-  for (let step = next.pop(); step !== undefined; step = next.pop()) {
-    if (!reached.has(step)) {
-      reached.add(step);
-      next.push(...(graph.get(step)?.keys() ?? []));
+interface Group {
+  kind: Kind;
+  people: number;
+  lastPerson: number;
+  count: number;
+  starts?: Uint32Array;
+}
+
+/**
+ * Split the starts stably, so both support and timings can count one
+ * person at a time. Siblings hold disjoint starts. Allocate offsets only
+ * for supported branches we will explore. A negative offset just tests
+ * whether a frequent predecessor exists.
+ */
+const extensionsOf = (
+  { data, kinds, size }: Team,
+  { starts, path }: Sequence,
+  offset: number
+) => {
+  const groups = new Map<number, Group>();
+  // Allow one return (read, send, read), never a second loop.
+  const looped = new Set(path).size < path.length;
+  const kindAt = (start: number) => {
+    const index = start + offset;
+    return index >= 0 &&
+      index < size &&
+      data.episode[start] === data.episode[index]
+      ? data.kind[index]
+      : undefined;
+  };
+  for (const start of starts) {
+    const id = kindAt(start);
+    if (id === undefined) {
+      continue;
+    }
+    let group = groups.get(id);
+    if (!group) {
+      const kind = kinds[id];
+      if (!kind || (looped && path.includes(kind))) {
+        continue;
+      }
+      group = { kind, people: 0, lastPerson: 0, count: 0 };
+      groups.set(id, group);
+    }
+    const person = data.person[start] ?? 0;
+    if (group.lastPerson !== person) {
+      group.people += 1;
+      group.lastPerson = person;
+    }
+    group.count += 1;
+  }
+  const choices = [...groups.values()]
+    .filter((group) => group.people >= minTeamShown)
+    .toSorted(
+      (a, b) =>
+        b.people - a.people ||
+        (a.kind.key < b.kind.key ? -1 : Number(a.kind.key > b.kind.key))
+    )
+    .slice(0, offset === 0 ? maxExpansions : maxBranches);
+  if (offset >= 0 && choices.length > 0) {
+    for (const choice of choices) {
+      choice.starts = new Uint32Array(choice.count);
+      choice.count = 0;
+    }
+    for (const start of starts) {
+      const choice = groups.get(kindAt(start) ?? -1);
+      if (choice?.starts) {
+        choice.starts[choice.count] = start;
+        choice.count += 1;
+      }
     }
   }
-  return reached;
+  return choices;
+};
+
+// Full-path starts stay ordered by person and episode. Count each person
+// once, even if a loop matches several times within a single task.
+const repeatedAcrossEpisodes = (
+  { data }: Team,
+  { starts }: Sequence
+): boolean => {
+  let repeaters = 0;
+  let first = 0;
+  for (const [index, start] of starts.entries()) {
+    const next = starts[index + 1];
+    if (next !== undefined && data.person[next] === data.person[start]) {
+      continue;
+    }
+    const initial = starts[first];
+    if (
+      initial !== undefined &&
+      data.episode[initial] !== data.episode[start]
+    ) {
+      repeaters += 1;
+      if (repeaters >= minTeamShown) {
+        return true;
+      }
+    }
+    first = index + 1;
+  }
+  return false;
+};
+
+const median = (values: Float64Array): number => {
+  values.sort();
+  const mid = Math.floor(values.length / 2);
+  const upper = values[mid] ?? 0;
+  return values.length % 2 === 0 ? ((values[mid - 1] ?? 0) + upper) / 2 : upper;
+};
+
+/** Reuse the gap buffer: each person's median replaces their run of gaps. */
+const stepOf = (
+  { data }: Team,
+  { starts, path }: Sequence,
+  { system, step }: Kind,
+  offset: number,
+  gaps: Float64Array
+): ObservedRoutineStep => {
+  let writers = 0;
+  let people = 0;
+  let first = 0;
+  let wrote = false;
+  for (const [index, start] of starts.entries()) {
+    const at = start + offset;
+    wrote ||= data.writes[at] === 1;
+    if (offset > 0) {
+      gaps[index] = (data.hour[at] ?? 0) - (data.hour[at - 1] ?? 0);
+    }
+    const next = starts[index + 1];
+    if (next === undefined || data.person[next] !== data.person[start]) {
+      if (wrote) {
+        writers += 1;
+      }
+      if (offset > 0) {
+        gaps[people] = median(gaps.subarray(first, index + 1));
+      }
+      people += 1;
+      first = index + 1;
+      wrote = false;
+    }
+  }
+  const writes = writers >= minTeamShown;
+  return {
+    system,
+    step,
+    writes,
+    hoursAfter: offset === 0 ? null : median(gaps.subarray(0, people)),
+    possibleCrossSystemEffect:
+      writes && offset > 0 && path[offset - 1]?.system !== system,
+  };
 };
 
 /**
- * The steps a team's routines start at: one for each group of steps that
- * lead to each other (a loop, or a step alone) which no kept move enters
- * from outside it, so every separate part of a team's activity, a loop
- * included, has its routine, and activity elsewhere never takes one away.
- * A group's start is its smallest step by key, so the same events always
- * give the same routine.
+ * Grow supported prefixes depth first. Any supported predecessor suppresses
+ * a suffix to avoid sliding windows of a longer task. If maxBranches prunes
+ * the longer path, we can therefore omit both.
  */
-const startsOf = (graph: ReadonlyMap<string, Map<string, Move>>): string[] => {
-  const steps = [
-    ...new Set([
-      ...graph.keys(),
-      ...[...graph.values()].flatMap((moves) => [...moves.keys()]),
-    ]),
-  ].toSorted();
-  const reach = new Map(steps.map((step) => [step, reachOf(graph, step)]));
-  const starts = new Set<string>();
-  for (const step of steps) {
-    // The steps it leads to that lead back to it, and itself: in key order.
-    const group = steps.filter(
-      (other) =>
-        other === step ||
-        (reach.get(step)?.has(other) === true &&
-          reach.get(other)?.has(step) === true)
-    );
-    const entered = steps.some(
-      (other) =>
-        !group.includes(other) &&
-        group.some((mine) => graph.get(other)?.has(mine) === true)
-    );
-    const [first] = group;
-    if (!entered && first !== undefined && graph.has(first)) {
-      starts.add(first);
-    }
+const routinesOf = (team: Team): ObservedRoutine[] => {
+  const routines: ObservedRoutine[] = [];
+  const endings = new Set<string>();
+  const starts = new Uint32Array(team.size);
+  for (let index = 0; index < team.size; index += 1) {
+    starts[index] = index;
   }
-  return [...starts];
-};
-
-/**
- * The routine starting at `start` in a team's `graph`: each step followed
- * by the one most people take next, until none or one already on it.
- */
-const routineFrom = (
-  team: string,
-  start: string,
-  graph: ReadonlyMap<string, Map<string, Move>>,
-  partsOf: (key: string) => { system: string; step: string }
-): ObservedRoutine => {
-  const path = [start];
-  // The move that leads from each step to the next, in order.
-  const taken: Move[] = [];
-  for (;;) {
-    const [next] = rankedOf(graph.get(path.at(-1) ?? "") ?? new Map());
-    if (next === undefined || path.includes(next.to)) {
+  const pending: Sequence[] = [
+    {
+      starts,
+      path: [],
+      variants: [],
+    },
+  ];
+  const gaps = new Float64Array(team.size);
+  let expanded = 0;
+  while (expanded < maxExpansions && routines.length < maxTeamRoutines) {
+    const sequence = pending.pop();
+    if (!sequence) {
       break;
     }
-    path.push(next.to);
-    taken.push(next);
-  }
-  const steps = path.map((key, at): ObservedRoutineStep => {
-    const { system, step } = partsOf(key);
-    // As the move into it wrote; the first, as the move out of it.
-    const into = at === 0 ? undefined : taken[at - 1];
-    const writes =
-      into === undefined ? (taken[0]?.fromWrites ?? false) : into.toWrites;
-    const before = at === 0 ? undefined : partsOf(path[at - 1] ?? "");
-    return {
-      system,
-      step,
-      writes,
-      hoursAfter: into === undefined ? null : hoursOf(into),
-      possibleCrossSystemEffect:
-        writes && before !== undefined && before.system !== system,
-    };
-  });
-  const variants = path.flatMap((key, at): ObservedVariant[] =>
-    rankedOf(graph.get(key) ?? new Map())
-      .filter(({ to }) => to !== path[at + 1])
-      .map(({ to }) => ({ after: at, ...partsOf(to) }))
-  );
-  // Count each teammate once, even across different gaps. Neither the
-  // group nor the number of repetitions leaves the store.
-  const repeated = taken.every(({ people }) => {
-    let repeaters = 0;
-    for (const gaps of people.values()) {
-      if (gaps.size > 1 || (gaps.values().next().value ?? 0) > 1) {
-        repeaters += 1;
+    expanded += 1;
+    const { path, variants } = sequence;
+    const { length } = path;
+    const next =
+      length === maxSequenceSteps ? [] : extensionsOf(team, sequence, length);
+    for (const choice of next.toReversed()) {
+      if (choice.starts) {
+        const alternatives =
+          length === 0
+            ? []
+            : next.flatMap(({ kind }) =>
+                kind === choice.kind
+                  ? []
+                  : [
+                      {
+                        after: length - 1,
+                        system: kind.system,
+                        step: kind.step,
+                      },
+                    ]
+              );
+        pending.push({
+          starts: choice.starts,
+          path: [...path, choice.kind],
+          variants: [...variants, ...alternatives],
+        });
       }
     }
-    return repeaters >= minTeamShown;
-  });
-  return { team, steps, variants, repeated };
+    if (
+      length < 2 ||
+      next.length > 0 ||
+      extensionsOf(team, sequence, -1).length > 0
+    ) {
+      continue;
+    }
+    // Sibling endings already appear as variants of the strongest one.
+    const prefix = JSON.stringify(path.slice(0, -1).map((kind) => kind.key));
+    if (!endings.has(prefix)) {
+      endings.add(prefix);
+      routines.push({
+        team: team.team,
+        repeated: repeatedAcrossEpisodes(team, sequence),
+        steps: path.map((kind, offset) =>
+          stepOf(team, sequence, kind, offset, gaps)
+        ),
+        variants,
+      });
+    }
+  }
+  return routines;
 };
 
-/**
- * The routines seen in every team's events now: one from each step its
- * kept moves start at (`startsOf`), each with at least two steps.
- */
 export const observedRoutines = (sql: SqlStorage): ObservedRoutine[] => {
-  const rows = sql
-    .exec<MoveRow>(keptMovesSql, minTeamShown, minTeamShown, minTeamShown)
-    .toArray();
-  const teams = new Map<string, Map<string, Map<string, Move>>>();
-  // Each step's system and kind, by its key.
-  const parts = new Map<string, { system: string; step: string }>();
-  const partsOf = (key: string) => parts.get(key) ?? { system: "", step: "" };
-  for (const row of rows) {
-    const graph = teams.get(row.team) ?? new Map<string, Map<string, Move>>();
-    teams.set(row.team, graph);
-    const from = keyOf(row.system, row.step);
-    const to = keyOf(row.next_system, row.next_step);
-    const moves = graph.get(from) ?? new Map<string, Move>();
-    graph.set(from, moves);
-    parts.set(from, { system: row.system, step: row.step });
-    parts.set(to, { system: row.next_system, step: row.next_step });
-    const move: Move = moves.get(to) ?? {
-      to,
-      people: new Map<string, Map<number, number>>(),
-      fromWrites: row.from_writes === 1,
-      toWrites: row.to_writes === 1,
-    };
-    moves.set(to, move);
-    const gaps = move.people.get(row.who) ?? new Map<number, number>();
-    move.people.set(row.who, gaps);
-    gaps.set(row.hours, (gaps.get(row.hours) ?? 0) + row.times);
+  const routines: ObservedRoutine[] = [];
+  for (const team of teamsOf(sql)) {
+    routines.push(...routinesOf(team));
   }
-  return [...teams]
-    .toSorted(([one], [other]) => one.localeCompare(other))
-    .flatMap(([team, graph]) =>
-      startsOf(graph).map((start) => routineFrom(team, start, graph, partsOf))
-    );
+  return routines;
 };

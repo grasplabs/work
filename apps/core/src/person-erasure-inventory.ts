@@ -551,6 +551,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Their Home brief: what the model made of what synced for them, theirs
   // alone, erased with their workspace.
   "workspace.home_briefs": { erased: "workspace" },
+  "workspace.home_sources": { erased: "workspace" },
   // Per-thread triage cache for their Home brief: theirs alone, erased with
   // their workspace.
   "workspace.home_brief_threads": { erased: "workspace" },
@@ -731,8 +732,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "brainStore.vector_models": noPerson,
   "brainStore.vector_blocks": { company: "vector codes of those passages" },
   "brainStore.vector_codes": { company: "vector codes of those passages" },
+  "brainStore.vector_tail_work": noPerson,
   "brainStore.vector_removed": noPerson,
-  "brainStore.vector_files": noPerson,
   "brainStore.embedding_state": noPerson,
   "brainStore.unembeddable": noPerson,
   "brainStore.work_items": {

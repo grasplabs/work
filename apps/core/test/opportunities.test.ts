@@ -1866,7 +1866,14 @@ describe("opportunities", { timeout: 120_000 }, () => {
       const listed = await admin.api.opportunities.list();
       return listed.filter((card) => teams.includes(card.team));
     };
-    await recordEvents(env, eachTook([...west, ...east], first, last, 0));
+    const yesterday = new Date(Date.now() - 24 * 3_600_000);
+    await recordEvents(
+      env,
+      eachTook([...west, ...east], first, last, 0).map((event) => ({
+        ...event,
+        at: yesterday,
+      }))
+    );
     const tied = await cards();
     await recordEvents(env, eachTook(west, first, last, 0));
     const repeated = await cards();
@@ -1885,6 +1892,9 @@ describe("opportunities", { timeout: 120_000 }, () => {
       )
     ).toStrictEqual([teams.toReversed(), teams, teams.toReversed(), teams]);
     expect(top.seen?.repeated).toBeTruthy();
+    expect(tied.find((card) => card.team === top.team)?.evidence).toBe(
+      top.evidence
+    );
     await erasedBy(admin, east[0] ?? "");
     await erasedBy(admin, west[0] ?? "");
   });
@@ -2191,6 +2201,19 @@ describe("opportunities", { timeout: 120_000 }, () => {
       "Finance",
       ...finance
     );
+    // Synced files belong to each owner, but the actor is unknown.
+    await recordEvents(
+      env,
+      eachTook(
+        finance,
+        { step: "file.added", system: "microsoft", writes: false },
+        { step: "file.changed", system: "microsoft", writes: false }
+      ).map((event) => ({ ...event, item: "invoice" }))
+    );
+    const passive = await admin.api.opportunities.list();
+    expect(passive.filter((card) => card.team === financeTeam)).toStrictEqual(
+      []
+    );
     await recordEvents(env, [
       // Read in Zendesk, as described; then mailed from Microsoft 365.
       ...eachTook(
@@ -2406,7 +2429,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     );
     // Hidden again, and only a timing moves: five more take longer.
     await hide(seenFirst);
-    await recordEvents(env, eachTook(ops.slice(5), ticketsRead, answered, 5));
+    await recordEvents(env, eachTook(ops.slice(5), ticketsRead, answered, 3));
     const pairedTiming = await listedWhere(
       ({ name }) => name === "handling new tickets"
     );
@@ -2416,7 +2439,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     await hide(observed);
     await recordEvents(
       env,
-      eachTook(finance.slice(5, 10), invoicesRead, rows, 5)
+      eachTook(finance.slice(5, 10), invoicesRead, rows, 3)
     );
     const observedOf = async () =>
       await listedWhere(({ routine }) => routine === observed?.routine);

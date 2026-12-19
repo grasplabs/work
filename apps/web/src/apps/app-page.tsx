@@ -26,8 +26,10 @@ import { useChatPage } from "../chat/global-chat.tsx";
 import type { LinkedCrumb } from "../frame/crumb.tsx";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { pageHref, useAppAddress } from "../pages/app-address.ts";
-import { dropFrame, FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
-import type { FrameGuard, FrameStatus } from "../pages/page-frame.tsx";
+import { FrameStatusLine } from "../pages/frame-status.tsx";
+import type { FrameStatus } from "../pages/frame-status.tsx";
+import { dropFrame, PageFrame } from "../pages/page-frame.tsx";
+import type { FrameGuard } from "../pages/page-frame.tsx";
 import type {
   AppWorkspace,
   ReadOnlyShown,
@@ -36,6 +38,7 @@ import type {
 } from "./app-workspace.tsx";
 import type { AppSettingsSection } from "./settings-sections.ts";
 import { UnboundResourcesBanner } from "./unbound-resources-banner.tsx";
+import { OpensOn } from "./workspace-search.ts";
 
 // An App at its address (/apps/$app): its workspace for who builds it
 // (app-workspace.tsx); for anyone else the live App, its current version,
@@ -258,6 +261,8 @@ export const OpenedApp = ({
   pages,
   identity,
   handedOver,
+  env,
+  opensOn,
   workspace: Workspace,
   ...at
 }: {
@@ -269,20 +274,33 @@ export const OpenedApp = ({
   /** The chat the address names, to carry on beside the App if it is about it. */
   handedOver: string | undefined;
   view: WorkspaceView;
-  env: WorkspaceEnv;
+  /** Draft or Live, where the address names one. */
+  env: WorkspaceEnv | undefined;
+  /** Which of them it opens on otherwise, as the page was read. */
+  opensOn: WorkspaceEnv;
   shown: ReadOnlyShown | undefined;
   section: AppSettingsSection | undefined;
   /** The workspace, for one who builds the App; none for anyone else. */
   workspace: typeof AppWorkspace | undefined;
-}) =>
-  Workspace === undefined ? (
+}) => {
+  // As the person came: reading the page again, once the draft changed or
+  // was published, never turns it to the other under them.
+  const [opened, setOpened] = useState({ app: app.id, on: opensOn });
+  if (opened.app !== app.id) {
+    setOpened({ app: app.id, on: opensOn });
+  }
+  return Workspace === undefined ? (
     <LiveApp app={app} back={back} identity={identity} pages={pages} />
   ) : (
-    <Workspace
-      app={app}
-      back={back}
-      handedOver={handedOver}
-      identity={identity}
-      {...at}
-    />
+    <OpensOn value={opened.on}>
+      <Workspace
+        app={app}
+        back={back}
+        env={env ?? opened.on}
+        handedOver={handedOver}
+        identity={identity}
+        {...at}
+      />
+    </OpensOn>
   );
+};

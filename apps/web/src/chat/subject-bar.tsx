@@ -88,7 +88,12 @@ const WorkedLink = ({
     search: chatId === undefined ? {} : { chat: chatId },
   };
   return worked.kind === "app" ? (
-    <RouterLink {...link} params={{ app: worked.id }} to="/apps/$app" />
+    <RouterLink
+      {...link}
+      params={{ app: worked.id }}
+      search={{ ...link.search, env: "draft" }}
+      to="/apps/$app"
+    />
   ) : (
     <RouterLink
       {...link}
