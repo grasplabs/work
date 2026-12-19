@@ -1,57 +1,101 @@
-import {
-  CalendarIcon,
-  ClockIcon,
-  FileInvoiceIcon,
-  MailIcon,
-  UsersIcon,
-  WorkflowIcon,
-  SparklesIcon,
-  ClipboardListIcon,
-  ChartLineIcon,
-} from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
+import { workIcons } from "../work-icons/index.ts";
+import type { WorkIcon } from "../work-icons/index.ts";
 
-const topics = [
-  { words: /inbox|mail|postvak|posteingang|correo|courriel/iu, icon: MailIcon },
+const topics: { words: RegExp; icon: WorkIcon }[] = [
+  {
+    words: /inbox|mail|postvak|posteingang|correo|courriel/iu,
+    icon: "envelope",
+  },
   {
     words:
       /hour|minute|schedule|\btime\b|\buur|uren\b|stund|zeit|hora|heure|temps/iu,
-    icon: ClockIcon,
-  },
-  {
-    words: /hand ?over|handoff|automat|overdracht|übergabe|traspaso|relais/iu,
-    icon: WorkflowIcon,
+    icon: "clock",
   },
   {
     words:
-      /invoice|purchase order|\bpos?\b|document|factu|rechnung|bestellung|pedido|commande|\bpdf\b/iu,
-    icon: FileInvoiceIcon,
+      /receipt|invoice|purchase order|\bpos?\b|bestellung|factu|rechnung|pedido|commande/iu,
+    icon: "receipt",
+  },
+  { words: /file|document|bestand|datei|fichier|archivo|pdf/iu, icon: "files" },
+  { words: /report|chart|rapport|bericht|informe/iu, icon: "chart" },
+  {
+    words: /remind|notif|herinner|erinner|rappel|recordatorio/iu,
+    icon: "bell",
+  },
+  { words: /checklist|task|taak|aufgabe|tâche|tarea/iu, icon: "checklist" },
+  { words: /sheet|excel|table|tabel|tabla/iu, icon: "table" },
+  { words: /link|lien|enlace/iu, icon: "link" },
+  { words: /phone|call|telefoon|anruf|appel|llamad/iu, icon: "phone" },
+  { words: /ship|deliver|pakket|paket|colis|paquete/iu, icon: "package" },
+  { words: /draft|writ|schrij|schreib|rédig|escrib/iu, icon: "pen" },
+  { words: /search|zoek|such|recherch|busc/iu, icon: "search" },
+  { words: /secur|compliance|veilig|sicher|sécur|segur/iu, icon: "shield" },
+  { words: /bank|payment|betaling|zahlung|paiement|pago/iu, icon: "bank" },
+  { words: /urgent|spoed|dring/iu, icon: "bolt" },
+  { words: /chat|message|bericht|mensaje/iu, icon: "chat" },
+  {
+    words: /hand ?over|handoff|automat|overdracht|übergabe|traspaso|relais/iu,
+    icon: "workflow",
   },
   {
     words:
       /weekly|monthly|friday|week|maand|vrijdag|woche|monat|freitag|seman|mensual|viernes|semaine|mois|vendredi/iu,
-    icon: CalendarIcon,
+    icon: "calendar",
   },
   {
     words:
       /team|approv|people|colleg|goedkeur|freigabe|equipo|aprob|équipe|validat/iu,
-    icon: UsersIcon,
+    icon: "badge",
   },
 ];
-const other = [ClipboardListIcon, SparklesIcon, ChartLineIcon];
 
-/** Prefer another topic of the same point to repeating the previous emblem. */
-export const summaryArt = (points: readonly { text: string }[]) => {
-  let previous: IconData | undefined;
-  let next = 0;
-  return points.map(({ text }) => {
-    const matches = topics.filter(({ words }) => words.test(text));
-    let icon = matches.find((topic) => topic.icon !== previous)?.icon;
-    if (!icon) {
-      icon = other[next % other.length] ?? SparklesIcon;
-      next += 1;
+const alternatives: WorkIcon[] = [
+  "files",
+  "chart",
+  "chat",
+  "calendar",
+  "badge",
+  "bell",
+];
+const hues = ["amber", "evergreen", "blue", "rose", "iris", "honey"] as const;
+
+export interface SummaryArt {
+  icon: WorkIcon;
+  hue: (typeof hues)[number];
+}
+
+// Deal the artwork once, when Stephen reads the points. Edits and undo
+// keep the point's art, even when its neighbours or its position change.
+export const summaryArt = (points: readonly { id: string; text: string }[]) => {
+  const recent: SummaryArt[] = [];
+  return points.map(({ id, text }) => {
+    let seed = 0;
+    for (const letter of id + text) {
+      seed = (seed * 31 + (letter.codePointAt(0) ?? 0)) % 2_147_483_647;
     }
-    previous = icon;
-    return icon;
+    const start = seed % alternatives.length;
+    const candidates = [
+      ...topics.filter(({ words }) => words.test(text)).map(({ icon }) => icon),
+      ...alternatives.slice(start),
+      ...alternatives.slice(0, start),
+    ];
+    const last = recent.at(-1);
+    const icon =
+      candidates.find(
+        (key) => !last || workIcons[key] !== workIcons[last.icon]
+      ) ?? "files";
+    const choices = hues.filter(
+      (hue) => !recent.some((each) => each.hue === hue)
+    );
+    const hue =
+      choices[Math.floor(seed / alternatives.length) % choices.length] ??
+      "amber";
+    const art = { icon, hue };
+    recent.push(art);
+    // Keep a full row distinct from the card starting the next one.
+    if (recent.length > 3) {
+      recent.shift();
+    }
+    return { id, text, art };
   });
 };

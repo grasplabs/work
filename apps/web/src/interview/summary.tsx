@@ -1,5 +1,6 @@
 import { interviewLimits } from "@grasp-os/shared/interview-links";
 import { Button } from "@grasp-os/ui/components/button";
+import { ControlTooltip } from "@grasp-os/ui/components/tooltip";
 import {
   Icon,
   PencilIcon,
@@ -11,7 +12,6 @@ import {
   PauseIcon,
   PlayIcon,
 } from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
 import { announce, nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -26,9 +26,9 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 
+import { workIcons } from "../work-icons/index.ts";
 import { FrameContext } from "./band.tsx";
 import { useProgress } from "./kept.ts";
-import type { SummaryPick } from "./loop.ts";
 import {
   agreeToSummary,
   changeSummary,
@@ -43,28 +43,18 @@ import {
 } from "./loop.ts";
 import { OrbPress } from "./orb.tsx";
 import { useResearch } from "./research.tsx";
+import { outline } from "./speech-cloud.ts";
 import { StephenSpot } from "./stephen-spot.tsx";
-import { summaryArt } from "./summary-art.ts";
+import type { SummaryArt } from "./summary-art.ts";
+import type { SummaryPick, Choice } from "./summary-picks.ts";
+import { choiceSlots } from "./summary-picks.ts";
 import { pointsOf, summaryIn, summaryPoints } from "./summary-points.ts";
 import type { SummaryPoint } from "./summary-points.ts";
 import { styles, washes, choiceStyles } from "./summary-styles.ts";
 import { lineRow } from "./transcript-looks.stylex.ts";
+import { useChoiceLabels } from "./words.ts";
 
 type SummaryState = NonNullable<ReturnType<typeof useLoop>["summary"]>;
-type Choice = SummaryPick["choice"];
-const palette = [
-  washes.evergreen,
-  washes.amber,
-  washes.blue,
-  washes.rose,
-  washes.teal,
-  washes.iris,
-];
-
-const useLabels = () => {
-  const { t } = useLingui();
-  return { drop: t`Drop first`, keep: t`Keep doing` };
-};
 
 /** How a point's editor was closed: from the keyboard, the card takes the focus back. */
 type Closed = "keyboard" | "pointer";
@@ -178,9 +168,10 @@ const Choices = ({
   available: number;
   picks: SummaryPick[];
 }) => {
-  const labels = useLabels();
+  const labels = useChoiceLabels();
+  const { t } = useLingui();
   return (
-    <div {...stylex.props(styles.tools, choiceStyles.footer)}>
+    <div {...stylex.props(styles.tools)}>
       {(["drop", "keep"] as const).map((choice) => {
         const selected = choice === chosen;
         const icon = choice === "drop" ? ThumbsDownIcon : ThumbsUpIcon;
@@ -189,66 +180,63 @@ const Choices = ({
           !picks.some((pick) => pick.choice === choice) &&
           picks.length >= available;
         return (
-          <button
+          <ControlTooltip
             key={choice}
-            type="button"
-            aria-pressed={selected}
-            disabled={full}
-            onClick={(event) => {
-              event.stopPropagation();
-              pickSummaryPoint({ id, choice });
-            }}
-            {...stylex.props(
-              choiceStyles.option,
-              selected && choiceStyles[choice]
-            )}
+            iconOnly={false}
+            tooltip={
+              full
+                ? t`Your interview is full. You can’t add another preference.`
+                : undefined
+            }
           >
-            <Icon icon={selected ? CheckIcon : icon} />
-            {labels[choice]}
-          </button>
+            <button
+              aria-describedby={`statement-${id}`}
+              type="button"
+              aria-pressed={selected}
+              aria-disabled={full}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (!full) {
+                  pickSummaryPoint({ id, choice });
+                }
+              }}
+              {...stylex.props(
+                choiceStyles.option,
+                selected && choiceStyles.selected,
+                full && choiceStyles.disabled
+              )}
+            >
+              <Icon icon={selected ? CheckIcon : icon} />
+              {labels[choice]}
+            </button>
+          </ControlTooltip>
         );
       })}
-      <span
-        aria-hidden="true"
-        {...stylex.props(choiceStyles.edit, styles.quiet)}
-      >
-        <Icon icon={PencilIcon} />
-      </span>
     </div>
   );
 };
 
-const Art = ({
-  number,
-  icon,
-  hero = false,
-}: {
-  number: number;
-  icon: IconData;
-  hero?: boolean;
-}) => (
-  <div
-    aria-hidden="true"
-    {...stylex.props(
-      styles.band,
-      palette[(number - 1) % palette.length],
-      hero && styles.heroBand
-    )}
-  >
-    <span {...stylex.props(styles.glints)} />
-    <span {...stylex.props(styles.number)}>
-      {String(number).padStart(2, "0")}
-    </span>
-    <div {...stylex.props(styles.emblem, hero && styles.heroEmblem)}>
-      <Icon icon={icon} />
-    </div>
+const Art = ({ art, hero = false }: { art: SummaryArt; hero?: boolean }) => (
+  <div {...stylex.props(styles.band, washes[art.hue], hero && styles.heroBand)}>
+    <img
+      aria-hidden="true"
+      alt=""
+      draggable={false}
+      src={workIcons[art.icon]}
+      {...stylex.props(styles.emblem, hero && styles.heroEmblem)}
+    />
   </div>
 );
 
+const NumberLabel = ({ number }: { number: number }) => (
+  <span aria-hidden="true" {...stylex.props(styles.number)}>
+    {String(number).padStart(2, "0")}
+  </span>
+);
+
 const NoteCard = ({
-  point: { id, text },
+  point: { id, text, art },
   number,
-  icon,
   summary,
   restored,
   onRemoved,
@@ -257,7 +245,6 @@ const NoteCard = ({
 }: {
   point: SummaryPoint;
   number: number;
-  icon: IconData;
   summary: SummaryState;
   restored: boolean;
   onRemoved: (how: Closed) => void;
@@ -268,6 +255,7 @@ const NoteCard = ({
   const [state, setState] = useState<"resting" | "writing" | "back">(
     restored ? "back" : "resting"
   );
+  const research = useResearch();
   const own = summary.points !== null && !summary.agreed;
   const only = summary.points?.length === 1;
   const picks = summary.picks ?? [];
@@ -277,13 +265,13 @@ const NoteCard = ({
     <li
       {...stylex.props(
         styles.point,
+        styles.overview,
         lineRow,
-        chosen === "drop" && choiceStyles.dropped,
-        chosen === "keep" && choiceStyles.kept,
         writing && styles.writing
       )}
     >
-      <Art number={number} icon={icon} />
+      <Art art={art} />
+      <NumberLabel number={number} />
       {writing ? (
         <PointEditor
           id={id}
@@ -296,20 +284,25 @@ const NoteCard = ({
         />
       ) : (
         <div {...stylex.props(styles.body)}>
-          <p {...stylex.props(styles.copy)}>{text}</p>
+          <p id={`statement-${id}`} {...stylex.props(styles.copy)}>
+            {text}
+          </p>
           {own ? (
             <>
               <button
                 aria-label={t`Edit point ${number}`}
                 autoFocus={state === "back"}
-                title={t`Click to edit`}
                 onClick={() => {
                   setState("writing");
                   onWriting(id);
                 }}
                 type="button"
                 {...stylex.props(styles.open)}
-              />
+              >
+                <span {...stylex.props(choiceStyles.edit, styles.quiet)}>
+                  <Icon icon={PencilIcon} />
+                </span>
+              </button>
               <span {...stylex.props(styles.bin, styles.quiet)}>
                 <Button
                   aria-label={t`Remove point ${number}`}
@@ -329,12 +322,14 @@ const NoteCard = ({
                   <Icon icon={TrashIcon} />
                 </Button>
               </span>
-              <Choices
-                id={id}
-                chosen={chosen}
-                available={available}
-                picks={picks}
-              />
+              {research === null ? (
+                <Choices
+                  id={id}
+                  chosen={chosen}
+                  available={available}
+                  picks={picks}
+                />
+              ) : null}
             </>
           ) : null}
         </div>
@@ -348,6 +343,37 @@ interface WhileChanging {
   onPause?: (() => void) | undefined;
   children?: ReactNode;
 }
+
+const SpeechCloud = ({ message }: { message: string }) => {
+  const cloud = useRef<HTMLOutputElement>(null);
+  useLayoutEffect(() => {
+    const card = cloud.current;
+    const path = card?.querySelector("path");
+    if (!card || !path) {
+      return nothing;
+    }
+    const fit = () => {
+      const width = card.offsetWidth;
+      const height = card.offsetHeight;
+      path.setAttribute("d", outline(height, width, "right").path);
+      path.setAttribute("transform", `translate(${width} 0) rotate(90)`);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(card);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+  return (
+    <output ref={cloud} {...stylex.props(styles.cloud)}>
+      <svg aria-hidden="true" {...stylex.props(styles.outline)}>
+        <path />
+      </svg>
+      <span {...stylex.props(styles.message)}>{message}</span>
+    </output>
+  );
+};
 
 const Introduction = ({
   count,
@@ -365,7 +391,7 @@ const Introduction = ({
   const { t } = useLingui();
   const research = useResearch();
   const latest =
-    summary.changing || writing ? undefined : summary.picks?.at(-1)?.choice;
+    research || summary.changing || writing ? undefined : summary.reaction;
   let message =
     summary.update ??
     (research === null
@@ -388,7 +414,7 @@ const Introduction = ({
         >{t`Here’s what I wrote down`}</h1>
       </div>
       <div {...stylex.props(styles.speaker)}>
-        <output {...stylex.props(styles.cloud)}>{message}</output>
+        <SpeechCloud message={message} />
         <OrbPress label={t`Pause`} onPress={onPause}>
           <StephenSpot
             id="summary"
@@ -406,12 +432,10 @@ const Introduction = ({
 // longer interviews give a taste, then leave the whole collection to read.
 const Spotlight = ({
   points,
-  icons,
   spoken,
   onFinish,
 }: {
   points: SummaryPoint[];
-  icons: IconData[];
   spoken: number | null;
   onFinish: () => void;
 }) => {
@@ -427,8 +451,9 @@ const Spotlight = ({
     paused || count > 6 ? at : Math.max(at, spoken ?? 0)
   );
 
+  const [presented, setPresented] = useState(current);
+  const leaving = presented === current ? undefined : points[presented];
   const point = points[current];
-  const icon = icons[current];
   const last = current === count - 1;
   useLayoutEffect(() => {
     if (paused || voiced) {
@@ -450,7 +475,7 @@ const Spotlight = ({
       window.clearTimeout(timer);
     };
   }, [count, current, last, paused, voiced]);
-  if (!point || !icon) {
+  if (!point) {
     return null;
   }
   return (
@@ -483,18 +508,41 @@ const Spotlight = ({
                 {...stylex.props(
                   styles.band,
                   styles.heroBand,
-                  palette[(current + ahead) % palette.length]
+                  washes[points[current + ahead]?.art.hue ?? "amber"]
                 )}
               />
             </div>
           ) : null
         )}
-        <div key={point.id} {...stylex.props(styles.point, styles.hero)}>
-          <Art number={current + 1} icon={icon} hero />
-          <div {...stylex.props(styles.heroBody)}>
-            <p {...stylex.props(styles.heroCopy)}>{point.text}</p>
-          </div>
-        </div>
+        {[point, leaving].map((card) => {
+          if (!card) {
+            return null;
+          }
+          const outgoing = card === leaving;
+          return (
+            <div
+              key={card.id}
+              aria-hidden={outgoing}
+              onAnimationEnd={(event) => {
+                if (outgoing && event.target === event.currentTarget) {
+                  setPresented(current);
+                }
+              }}
+              {...stylex.props(
+                styles.point,
+                styles.hero,
+                current > 0 && styles.advance,
+                outgoing && styles.retire
+              )}
+            >
+              <Art art={card.art} hero />
+              <div {...stylex.props(styles.heroBody)}>
+                <NumberLabel number={(outgoing ? presented : current) + 1} />
+                <p {...stylex.props(styles.heroCopy)}>{card.text}</p>
+              </div>
+            </div>
+          );
+        })}
       </div>
       <div {...stylex.props(styles.controls)}>
         <Button variant="ghost" onClick={onFinish}>{t`Show all`}</Button>
@@ -562,7 +610,15 @@ const SummaryCards = ({
     };
   }, [setCanvas]);
   const points = summary.points ?? pointsOf(summary.line, summary.round);
-  const icons = summaryArt(points);
+  const composer = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (summary.changing) {
+      composer.current?.scrollIntoView({
+        block: "end",
+        behavior: reduced ? "instant" : "smooth",
+      });
+    }
+  }, [summary.changing, reduced]);
   const showAll = () => {
     if (book.current?.contains(document.activeElement) === true) {
       book.current.focus();
@@ -602,23 +658,24 @@ const SummaryCards = ({
         />
         {overview ? (
           <>
-            <ol {...stylex.props(styles.points)}>
-              {points.map((point, index) => {
-                const icon = icons[index];
-                return icon ? (
-                  <NoteCard
-                    key={point.id}
-                    point={point}
-                    number={index + 1}
-                    icon={icon}
-                    restored={point.id === restored}
-                    onRemoved={setRemovedBy}
-                    onWriting={setWriting}
-                    available={available}
-                    summary={summary}
-                  />
-                ) : null;
-              })}
+            <ol
+              {...stylex.props(
+                styles.points,
+                (points.length === 2 || points.length === 4) && styles.pairs
+              )}
+            >
+              {points.map((point, index) => (
+                <NoteCard
+                  key={point.id}
+                  point={point}
+                  number={index + 1}
+                  restored={point.id === restored}
+                  onRemoved={setRemovedBy}
+                  onWriting={setWriting}
+                  available={available}
+                  summary={summary}
+                />
+              ))}
             </ol>
             {removed === null || summary.agreed ? null : (
               <div {...stylex.props(styles.undo)}>
@@ -637,16 +694,13 @@ const SummaryCards = ({
             )}
             <div {...stylex.props(styles.actions)}>{actions}</div>
             {summary.changing ? (
-              <div {...stylex.props(styles.composer)}>{children}</div>
+              <div ref={composer} {...stylex.props(styles.composer)}>
+                {children}
+              </div>
             ) : null}
           </>
         ) : (
-          <Spotlight
-            points={points}
-            icons={icons}
-            spoken={spoken}
-            onFinish={showAll}
-          />
+          <Spotlight points={points} spoken={spoken} onFinish={showAll} />
         )}
       </div>
     </section>
@@ -666,7 +720,6 @@ export const SpokenSummary = (changing: WhileChanging) => {
   const loop = useLoop();
   const { summary } = loop;
   const { facts } = useProgress();
-  const labels = useLabels();
   const { t } = useLingui();
   if (summary === null) {
     return null;
@@ -679,13 +732,13 @@ export const SpokenSummary = (changing: WhileChanging) => {
       summary={summary}
       spoken={spoken}
       speaking={loop.doing === "speaking"}
-      available={interviewLimits.facts - facts.length}
+      available={choiceSlots(facts)}
       actions={
         !summary.asked || saying ? null : (
           <>
             <Button
               onClick={() => {
-                agreeToSummary(labels);
+                agreeToSummary();
               }}
               size="lg"
               status={summary.agreed ? "loading" : "idle"}

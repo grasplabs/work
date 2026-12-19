@@ -6399,10 +6399,6 @@ msgstr "Effacé"
 msgid "Click or drop a picture."
 msgstr "Cliquez ou déposez une image."
 
-#: src/interview/summary.tsx
-msgid "Click to edit"
-msgstr "Cliquez pour modifier"
-
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-form.tsx
 msgid "Client ID"
@@ -8879,7 +8875,7 @@ msgstr "Déposez des fichiers ici ou <0>parcourez</0>"
 msgid "Drop files to import into Sources"
 msgstr "Déposez des fichiers pour les importer dans les sources"
 
-#: src/interview/summary.tsx
+#: src/interview/words.ts
 msgid "Drop first"
 msgstr "Déléguer en premier"
 
@@ -13261,7 +13257,7 @@ msgstr "Répondez brièvement et ne donnez des détails que si on vous les deman
 msgid "Keep deals, meetings, and tasks up to date"
 msgstr "Tenir à jour affaires, réunions et tâches"
 
-#: src/interview/summary.tsx
+#: src/interview/words.ts
 msgid "Keep doing"
 msgstr "Continuer moi-même"
 
@@ -30396,6 +30392,10 @@ msgstr "Votre entretien a changé. Rechargez la page pour continuer."
 #: src/error-words.ts
 msgid "Your interview is already open in another window. Close it there, then try again."
 msgstr "Votre entretien est déjà ouvert dans une autre fenêtre. Fermez-le là-bas, puis réessayez."
+
+#: src/interview/summary.tsx
+msgid "Your interview is full. You can’t add another preference."
+msgstr "Votre entretien est complet. Vous ne pouvez plus ajouter de préférence."
 
 #: ../research/client/results.tsx
 msgid "Your interview is saved. We couldn’t score the interviewer. You can check again later."

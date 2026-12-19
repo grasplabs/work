@@ -229,7 +229,21 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   });
   await expect(summary).toContainText("you send it to Sam");
   await summary.getByRole("button", { name: "Show all" }).click();
+  await page.setViewportSize({ width: 375, height: 667 });
+  const lastCard = summary.getByRole("listitem").last();
+  const artwork = async () =>
+    await lastCard.locator("img").evaluate((image) => ({
+      source: image.getAttribute("src"),
+      banner:
+        image.parentElement &&
+        getComputedStyle(image.parentElement).backgroundImage,
+    }));
+  const before = await artwork();
+  await summary.getByRole("button", { name: "Remove point 1" }).click();
+  expect(await artwork()).toStrictEqual(before);
+  await summary.getByRole("button", { name: "Undo" }).click();
   await page.getByRole("button", { name: "Change something" }).click();
+  await expect(answer).toBeInViewport();
   await answer.fill("Not Sam: I send it to Kim in finance.");
   await answer.press("Enter");
   await expect(summary).toContainText("you send it to Kim in finance");
@@ -238,6 +252,7 @@ test("someone has their interview typed, stops for now and carries on, puts the 
     .filter({ hasText: "Kim in finance" });
   await task.getByRole("button", { name: "Drop first" }).click();
   await expect(summary.getByRole("status")).toContainText("off your plate");
+  await expect(summary.getByRole("status")).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Noor." })

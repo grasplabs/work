@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
-import { interviewProgressSchema } from "@grasp-os/shared/interview-links";
+import {
+  interviewLimits,
+  interviewProgressSchema,
+} from "@grasp-os/shared/interview-links";
 import type {
   InterviewProgress,
   InterviewSave,
@@ -26,7 +29,12 @@ import { agentSockets } from "./agent-socket.ts";
 import { leaveInterview } from "./api.ts";
 import { FrameContext } from "./band.tsx";
 import { Conversation } from "./conversation.tsx";
-import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
+import {
+  holdInterview,
+  progressNow,
+  releaseInterview,
+  update as updateProgress,
+} from "./kept.ts";
 import { noteFunction } from "./live.ts";
 import {
   sendTyped,
@@ -35,6 +43,7 @@ import {
   stopLoop,
   switchToTalk,
 } from "./loop.ts";
+import { ResearchContext } from "./research.tsx";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import { coreFailing, reachFakeInterview } from "./test-interview.ts";
 import { useLoopWords } from "./words.ts";
@@ -117,6 +126,7 @@ const join: VoiceSessionJoin = {
 };
 
 let root: Root;
+let showPage: (research: boolean) => void;
 let agents: ReturnType<typeof agentSockets>;
 let saves: InterviewSave[];
 let approved: string[];
@@ -364,12 +374,19 @@ describe("the summary they put right", () => {
       throw new Error("No page");
     }
     root = createRoot(host);
-    await doing(() => {
+    showPage = (research) => {
       root.render(
         <I18nProvider i18n={i18n}>
-          <Page band={band} under={under} />
+          <ResearchContext
+            value={research ? { locale: "en", expiresAt: 1 } : null}
+          >
+            <Page band={band} under={under} />
+          </ResearchContext>
         </I18nProvider>
       );
+    };
+    await doing(() => {
+      showPage(false);
     });
     await doing(startLoop);
     await joined(1);
@@ -459,6 +476,147 @@ describe("the summary they put right", () => {
       picks: [null, null, null],
       message: true,
     });
+  });
+
+  it("approves picks when their typed yes is followed by the agent hanging up", async () => {
+    await overview();
+    await toggle(1, "Keep doing");
+    await press("Change something");
+    await doing(() => {
+      sendTyped("Yes, that’s right.");
+    });
+    await says("Thanks for your time. Goodbye.");
+    await doing(() => {
+      agents.at(-1)?.finishes();
+    }, 1000);
+    expect(progressNow().person).toBe("completed");
+    await approval.promise;
+    expect(approved).toContain("f4");
+    expect(progressNow().facts.at(-1)).toMatchObject({
+      tag: "wish",
+      record: `Keep doing — ${cards[1]}`,
+      agreed: true,
+    });
+  });
+
+  it("carries a choice to the matching wording in a longer read-back", async () => {
+    await overview();
+    await toggle(1, "Drop first");
+    await press("Change something");
+    await doing(() => {
+      sendTyped("I check the numbers too.");
+    });
+    await says(
+      summary.replace(
+        "Every morning",
+        "You check the numbers in the ledger before sending any invoices. Every morning"
+      )
+    );
+    expect(selected()).toStrictEqual([null, null, "Drop first", null]);
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(progressNow().facts.at(-1)?.record).toBe(`Drop first — ${cards[1]}`);
+  });
+
+  it("replaces a previously approved preference and leaves ordinary wishes alone", async () => {
+    await doing(() => {
+      updateProgress((progress) => ({
+        ...progress,
+        adding: true,
+        facts: [
+          ...progress.facts,
+          {
+            id: "f4",
+            tag: "wish",
+            text: "A new laptop",
+            record: "A new laptop",
+            agreed: true,
+          },
+          {
+            id: "f5",
+            tag: "wish",
+            text: `Keep doing — ${cards[1]}`,
+            record: `Keep doing — ${cards[1]}`,
+            agreed: true,
+          },
+          {
+            id: "f6",
+            tag: "wish",
+            text: `Drop first — ${cards[1]}`,
+            record: `Drop first — ${cards[1]}`,
+            agreed: true,
+          },
+        ],
+      }));
+    });
+    await overview();
+    expect(selected()[1]).toBe("Drop first");
+    await toggle(1, "Keep doing");
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(
+      progressNow()
+        .facts.filter((fact) => fact.tag === "wish")
+        .map((fact) => fact.record)
+    ).toStrictEqual(["A new laptop", `Keep doing — ${cards[1]}`]);
+    expect(approved).toStrictEqual(["f1", "f2", "f3", "f4", "f5"]);
+  });
+
+  it("lets a research participant edit and approve without offering work preferences", async () => {
+    await doing(() => {
+      showPage(true);
+    });
+    await overview();
+    expect(cloud()).toContain("Does this look right");
+    expect(document.querySelectorAll("ol button[aria-pressed]")).toHaveLength(
+      0
+    );
+    await press("Edit point 2");
+    await write("You send it to Kim.", "Enter");
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(approved).toStrictEqual(["f1", "f2", "f3"]);
+  });
+
+  it("restores a removed preference unless someone moved it to another card", async () => {
+    await overview();
+    await toggle(1, "Drop first");
+    await press("Remove point 2");
+    await press("Undo");
+    expect(selected()).toStrictEqual([null, "Drop first", null]);
+    await press("Remove point 2");
+    await toggle(0, "Drop first");
+    await press("Undo");
+    expect(selected()).toStrictEqual(["Drop first", null, null]);
+  });
+
+  it("describes a full choice by its own statement and explains the limit on focus", async () => {
+    await doing(() => {
+      updateProgress((progress) => ({
+        ...progress,
+        facts: Array.from({ length: interviewLimits.facts }, (_, at) => ({
+          id: `f${at + 1}`,
+          tag: "step",
+          text: "A step",
+          record: "A step",
+        })),
+      }));
+    });
+    await overview();
+    const button = document.querySelector<HTMLButtonElement>(
+      "ol button[aria-pressed]"
+    );
+    expect(button?.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      document.querySelector(`#${button?.getAttribute("aria-describedby")}`)
+        ?.textContent
+    ).toBe(cards[0]);
+    await toggle(0, "Drop first");
+    expect(selected()).toStrictEqual([null, null, null]);
+    await doing(() => {
+      button?.focus();
+    }, 1000);
+    expect(document.body.textContent).toContain("Your interview is full");
   });
 
   it("approves only the final choices as private wishes, including a pending edit", async () => {
@@ -592,6 +750,7 @@ describe("the summary they put right", () => {
 
   it("goes on listening when he asks what to change, with the cards and their yes still there", async () => {
     await overview();
+    await toggle(0, "Drop first");
     await press("Change something");
     await doing(() => {
       sendTyped("I want to change something.");
@@ -610,6 +769,7 @@ describe("the summary they put right", () => {
     await press("Edit point 2");
     await write("You send it to Kim.", "Enter");
     await press("Back");
+    expect(cloud()).toContain("Sure, what would you like to change?");
     expect({
       box: answerBox(),
       shown: shown()[1],

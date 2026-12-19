@@ -218,7 +218,7 @@ export const Conversation = ({
   const loop = useLoop();
   // His summary, once he begins it, has the whole tray; not while they pause in it.
   const summary = guiding || paused ? null : loop.summary;
-  // Its answer stands in the foot, all along; the box is there too while they change something in it.
+  // The answer box follows the cards while they tell him what to change.
   const changing = summary?.changing === true;
   const slot = (element: HTMLDivElement | null) =>
     paused || element === null ? undefined : watchHeight(element, setBoxHeight);

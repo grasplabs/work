@@ -1,6 +1,8 @@
 import type { InterviewFact } from "@grasp-os/shared/interview-links";
 import type { StephenTurn } from "@grasp-os/shared/interview-turn";
 
+import { summaryArt } from "./summary-art.ts";
+import type { SummaryArt } from "./summary-art.ts";
 import { introducesSummary } from "./summary-words.ts";
 
 // His summary as points: where each begins and ends in what he said, and
@@ -84,19 +86,25 @@ export const summaryIn = (line: string): { from: number; to: number } => {
 };
 
 /** A point of his summary as it stands on its card: theirs to change once he has said it. */
-export interface SummaryPoint {
+interface PointWords {
   id: string;
   text: string;
+}
+
+export interface SummaryPoint extends PointWords {
+  art: SummaryArt;
 }
 
 /** The points of the summary in `line`, as they stand once he has said it; `round` tells this saying's apart. */
 export const pointsOf = (line: string, round: number): SummaryPoint[] => {
   const { from, to } = summaryIn(line);
   const text = line.slice(from, to).trim();
-  return summaryPoints(text).points.map(({ start, end }) => ({
-    id: `${round}-${start}`,
-    text: text.slice(start, end).trim(),
-  }));
+  return summaryArt(
+    summaryPoints(text).points.map(({ start, end }) => ({
+      id: `${round}-${start}`,
+      text: text.slice(start, end).trim(),
+    }))
+  );
 };
 
 const wordsIn = (text: string): Set<string> =>
@@ -114,7 +122,7 @@ const heldBy = 0.5;
  * many points as facts are those left over taken in order.
  */
 const factsByPoint = (
-  points: readonly SummaryPoint[],
+  points: readonly PointWords[],
   facts: readonly InterviewFact[]
 ): InterviewFact[][] => {
   const inPoints = points.map(({ text }) => wordsIn(text));
@@ -161,7 +169,7 @@ export interface PointChange {
  * so nothing they corrected is agreed to; a fact it still says stays.
  */
 export const pointChange = (
-  points: readonly SummaryPoint[],
+  points: readonly PointWords[],
   at: number,
   text: string | null,
   facts: readonly InterviewFact[]

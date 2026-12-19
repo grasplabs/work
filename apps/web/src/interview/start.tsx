@@ -31,6 +31,7 @@ import { Actions, UnderTray, useShell } from "./band.tsx";
 import { Page, Words } from "./calm.tsx";
 import { ground } from "./interview.stylex.ts";
 import { budgetMinutes } from "./progress.ts";
+import { outline } from "./speech-cloud.ts";
 import { stephenGround, greetingAt } from "./stephen-moves.ts";
 import { StephenSpot } from "./stephen-spot.tsx";
 import { Title } from "./title.tsx";
@@ -206,26 +207,6 @@ const WordsInCloud = ({ text }: { text: string }) =>
     </span>
   ));
 
-/** Draw the tail as part of the same stroked outline, right up to his side. */
-const outline = (w: number, h: number, side: number, phone: boolean) => {
-  const mid = w / 2;
-  const tip = mid + (phone ? 2 : side * 0.56);
-  const base = mid + (phone ? 26 : side * 0.86);
-  const len = phone ? 18 : 9 + side * 0.27;
-  const b = phone ? 20 : 17;
-  const bend = tip + (base - tip) * 0.34;
-  const e = Math.min((phone ? 24 : 13) * 1.28, w / 2, h / 2);
-  const c = e * 0.34;
-  const tail =
-    side === 0
-      ? ""
-      : `H${base - b}C${base - b * 0.36} 0 ${bend - 4.5} ${-len * 0.52} ${tip - 2.1} ${1.8 - len}Q${tip} ${-len - 1.2} ${tip + 2.1} ${1.8 - len}C${bend + 4.5} ${-len * 0.52} ${base + b * 0.36} 0 ${base + b} 0`;
-  return {
-    origin: `${tip}px ${-len}px`,
-    path: `M${e} 0${tail}H${w - e}C${w - c} 0 ${w} ${c} ${w} ${e}V${h - e}C${w} ${h - c} ${w - c} ${h} ${w - e} ${h}H${e}C${c} ${h} 0 ${h - c} 0 ${h - e}V${e}C0 ${c} ${c} 0 ${e} 0Z`,
-  };
-};
-
 const useCloud = () => {
   const [streaming, setStreaming] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -240,14 +221,13 @@ const useCloud = () => {
     }
     const phone = () => getComputedStyle(place).position === "static";
     const fit = () => {
-      const { origin, path } = outline(
-        card.offsetWidth,
-        card.offsetHeight,
-        getComputedStyle(place).position === "fixed"
-          ? 0
-          : place.offsetWidth * 0.69,
-        phone()
-      );
+      const { origin, path } = outline(card.offsetWidth, card.offsetHeight, {
+        side:
+          getComputedStyle(place).position === "fixed"
+            ? 0
+            : place.offsetWidth * 0.69,
+        phone: phone(),
+      });
       card.querySelector("path")?.setAttribute("d", path);
       card.style.transformOrigin = origin;
     };

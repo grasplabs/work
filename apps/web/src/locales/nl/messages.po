@@ -6399,10 +6399,6 @@ msgstr "Gewist"
 msgid "Click or drop a picture."
 msgstr "Klik of sleep een afbeelding hierheen."
 
-#: src/interview/summary.tsx
-msgid "Click to edit"
-msgstr "Klik om te bewerken"
-
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-form.tsx
 msgid "Client ID"
@@ -8879,7 +8875,7 @@ msgstr "Zet bestanden hier neer of <0>blader</0>"
 msgid "Drop files to import into Sources"
 msgstr "Zet bestanden hier neer om ze in Bronnen te importeren"
 
-#: src/interview/summary.tsx
+#: src/interview/words.ts
 msgid "Drop first"
 msgstr "Eerst uitbesteden"
 
@@ -13261,7 +13257,7 @@ msgstr "Houd je antwoorden kort en deel alleen details als erom wordt gevraagd. 
 msgid "Keep deals, meetings, and tasks up to date"
 msgstr "Deals, meetings en taken bijhouden"
 
-#: src/interview/summary.tsx
+#: src/interview/words.ts
 msgid "Keep doing"
 msgstr "Zelf blijven doen"
 
@@ -30396,6 +30392,10 @@ msgstr "Je interview is gewijzigd. Laad de pagina opnieuw om verder te gaan."
 #: src/error-words.ts
 msgid "Your interview is already open in another window. Close it there, then try again."
 msgstr "Je interview staat al open in een ander venster. Sluit het daar en probeer het dan opnieuw."
+
+#: src/interview/summary.tsx
+msgid "Your interview is full. You can’t add another preference."
+msgstr "Je interview is vol. Je kunt geen voorkeur meer toevoegen."
 
 #: ../research/client/results.tsx
 msgid "Your interview is saved. We couldn’t score the interviewer. You can check again later."

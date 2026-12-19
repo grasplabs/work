@@ -66,6 +66,7 @@ await agentSdkLoaded();
 
 const words: LoopWords = {
   locale: "en",
+  choices: { drop: "Drop first", keep: "Keep doing" },
   yes: "Yes, that’s correct.",
   opening: (name) => `${name}, what do you do here?`,
   welcomeBack: "Welcome back. Ready to continue?",

@@ -14,6 +14,7 @@ export interface LoopWords {
   locale: Locale;
   /** Their "Yes, that's correct.", sent to him when they agree with his summary. */
   yes: string;
+  choices: { drop: string; keep: string };
   /**
    * His first line of a conversation (the agent's `{{opening}}`, the one
    * dynamic variable it takes, in its first message only): new, for
@@ -69,11 +70,17 @@ export const useMicHelp = (): Record<MicProblem, string> => {
   };
 };
 
+export const useChoiceLabels = () => {
+  const { t } = useLingui();
+  return { drop: t`Drop first`, keep: t`Keep doing` };
+};
+
 /** The words of the conversation, in `locale`. */
 export const useLoopWords = (locale: Locale): LoopWords => {
   const { t } = useLingui();
   return {
     locale,
+    choices: useChoiceLabels(),
     yes: t`Yes, that’s correct.`,
     notStarted: t`The interview could not start. Try again.`,
     // A short, candid line that he is an AI still learning, so a pause or a miss is forgiven and

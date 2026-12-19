@@ -23,6 +23,8 @@ export interface AgentSide {
   calls: (tool: string, parameters: object) => void;
   /** The connection drops, as a network does: closed by neither side. */
   drops: () => void;
+  /** The agent hangs up normally after saying goodbye. */
+  finishes: () => void;
 }
 
 /** Answers every WebSocket the page opens as the agent: the conversations, in order. */
@@ -64,6 +66,9 @@ export const agentSockets = (onOpening?: () => void): AgentSide[] => {
               expects_response: true,
             },
           });
+        },
+        finishes: () => {
+          this.close();
         },
         drops: () => {
           this.readyState = AgentSocket.CLOSED;

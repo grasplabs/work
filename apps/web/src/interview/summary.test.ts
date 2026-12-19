@@ -1,13 +1,5 @@
 import type { InterviewFact } from "@grasp-os/shared/interview-links";
 import { CLOSING_LINES } from "@grasp-os/shared/interviewers/stephen";
-import {
-  MailIcon,
-  ClockIcon,
-  CalendarIcon,
-  UsersIcon,
-  WorkflowIcon,
-  FileInvoiceIcon,
-} from "@grasp-os/ui/lib/icons";
 import { describe, expect, it } from "vite-plus/test";
 
 import { freshProgress, withPointChange } from "./progress.ts";
@@ -198,16 +190,16 @@ describe(summaryArt, () => {
         "Automatisation",
         "Unclear",
         "Other",
-      ].map((text) => ({ text }))
+      ].map(point)
     );
-    expect(icons.slice(0, 6)).toStrictEqual([
-      MailIcon,
-      ClockIcon,
-      FileInvoiceIcon,
-      CalendarIcon,
-      UsersIcon,
-      WorkflowIcon,
+    expect(icons.slice(0, 6).map(({ art }) => art.icon)).toStrictEqual([
+      "envelope",
+      "clock",
+      "receipt",
+      "calendar",
+      "badge",
+      "workflow",
     ]);
-    expect(icons[6]).not.toBe(icons[7]);
+    expect(icons[6]?.art.icon).not.toBe(icons[7]?.art.icon);
   });
 });

@@ -3,7 +3,7 @@ import {
   checkInNote,
 } from "@grasp-os/shared/interview-check-in";
 import type { CheckInPart } from "@grasp-os/shared/interview-check-in";
-import { interviewLimits, nextFactId } from "@grasp-os/shared/interview-links";
+import { interviewLimits } from "@grasp-os/shared/interview-links";
 import type {
   InterviewFact,
   InterviewProgress,
@@ -71,6 +71,13 @@ import {
 } from "./research-metrics.ts";
 import { onFirstSound, setSound, stopSpeaking, unlockAudio } from "./speech.ts";
 import { questionOf } from "./spoken.tsx";
+import {
+  choiceSlots,
+  preference,
+  readChoices,
+  withChoices,
+} from "./summary-picks.ts";
+import type { SummaryPick, Choice } from "./summary-picks.ts";
 import { pointChange, pointsOf } from "./summary-points.ts";
 import type { PointChange, SummaryPoint } from "./summary-points.ts";
 import { leadsIn, summaryChars } from "./summary-words.ts";
@@ -113,6 +120,7 @@ export interface LoopTrouble {
 /** A point of the summary they took out: where it stood, and the facts that went with it as they were. */
 interface RemovedPoint {
   at: number;
+  pick: SummaryPick | undefined;
   point: SummaryPoint;
   facts: InterviewFact[];
 }
@@ -154,7 +162,10 @@ export interface LoopState {
      */
     points: SummaryPoint[] | null;
     /** In order of selection. A fresh read-back has its own point ids. */
-    picks?: SummaryPick[];
+    picks?: SummaryPick[] | undefined;
+    reaction?: Choice | undefined;
+    // Keep the selected words through partial lines until the full read-back is ready.
+    pending?: { text: string; choice: Choice }[] | undefined;
     /** The point they took out last, to put back. */
     removed: RemovedPoint | null;
     asked: boolean;
@@ -166,7 +177,7 @@ export interface LoopState {
     round: number;
     /**
      * His answer to a change they asked for, when he gave it without the whole summary again
-     * ("I added it: … Is it right now?"): shown under the summary, which still stands.
+     * ("I added it: … Is it right now?"): shown in his cloud while the summary stands.
      */
     update: string | null;
   } | null;
@@ -817,11 +828,21 @@ const summaryAsked = (): void => {
     return;
   }
   liveSumsUp = false;
+  const points = summary.points ?? pointsOf(summary.line, summary.round);
+  const picks =
+    summary.pending?.flatMap(({ text, choice }) => {
+      const match = points.find((point) => point.text === text);
+      return match ? [{ id: match.id, choice }] : [];
+    }) ??
+    summary.picks ??
+    readChoices(progressNow().facts, points);
   set({
     summary: {
       ...summary,
       asked: true,
-      points: summary.points ?? pointsOf(summary.line, summary.round),
+      points,
+      pending: undefined,
+      picks: voiceOnly ? undefined : picks,
     },
   });
   holdForSummary(!summary.changing);
@@ -1044,6 +1065,12 @@ const standSummary = (
   set({
     summary: {
       line: heardText,
+      pending:
+        state.summary?.pending ??
+        state.summary?.picks?.flatMap(({ id, choice }) => {
+          const point = state.summary?.points?.find((each) => each.id === id);
+          return point ? [{ text: point.text, choice }] : [];
+        }),
       points: null,
       removed: null,
       asked: false,
@@ -1095,6 +1122,7 @@ const takeSummary = (heardText: string, final: boolean): void => {
         asked: was.asked && state.doing !== "speaking",
         agreed: false,
         round: was.round + 1,
+        reaction: undefined,
         update: heardText,
       },
     });
@@ -1358,6 +1386,14 @@ export const useStoppedForNow = (): boolean =>
     () => stoppedNow,
     () => false
   );
+const saveChoices = (
+  progress: InterviewProgress,
+  summary: LoopState["summary"]
+) =>
+  !voiceOnly && words && summary?.points && summary.picks
+    ? withChoices(progress, summary.points, summary.picks, words.choices)
+    : progress;
+
 /**
  * Paused with something written down, they say they are done: it is agreed as it stands, as when
  * he hangs up after his summary. A way out when he said goodbye but the page couldn't tell it was
@@ -1372,7 +1408,8 @@ export const doneNow = async (): Promise<void> => {
   toldTimeUp = false;
   sumUpOnJoin = false;
   forgetCheckIns();
-  update(approved);
+  settleEdit?.();
+  update((progress) => approved(saveChoices(progress, state.summary)));
   approveWhenKept();
   setStoppedNow(false);
 };
@@ -1429,6 +1466,8 @@ const toEnd = async (): Promise<void> => {
   endingInterview = true;
   clearSummaryEndTimer();
   try {
+    settleEdit?.();
+    const { summary } = state;
     const count = liveCount;
     show("thinking");
     await leaveLive();
@@ -1450,7 +1489,7 @@ const toEnd = async (): Promise<void> => {
     toldTimeUp = false;
     sumUpOnJoin = false;
     forgetCheckIns();
-    update(approved);
+    update((progress) => approved(saveChoices(progress, summary)));
     approveWhenKept();
   } finally {
     endingInterview = false;
@@ -2026,43 +2065,15 @@ export const onSettleEdit = (settle: () => void): (() => void) => {
   };
 };
 
-export interface SummaryPick {
-  id: string;
-  choice: "drop" | "keep";
-}
-
 /** They agree with the summary as it stands: their yes goes to him, as said. */
-export const agreeToSummary = (
-  labels?: Record<SummaryPick["choice"], string>
-): void => {
+export const agreeToSummary = (): void => {
   settleEdit?.();
   // Once: a second press (a double click) would send him a second yes.
   if (!on || words === null || state.summary === null || summaryAgreed) {
     return;
   }
-  const { points, picks } = state.summary;
-  if (labels && points && picks && picks.length > 0) {
-    // A preference is personal even when the work itself is shared. Keep it
-    // separately, anonymously, at the exact revision they choose to approve.
-    update((progress) => {
-      const facts = [...progress.facts];
-      for (const { id, choice } of picks) {
-        const point = points.find((each) => each.id === id);
-        if (!point || facts.length >= interviewLimits.facts) {
-          continue;
-        }
-        const wish = (label: string) =>
-          `${label} — ${point.text}`.slice(0, interviewLimits.fact).trim();
-        facts.push({
-          id: nextFactId(facts),
-          tag: "wish",
-          text: wish(labels[choice]),
-          record: wish(choice === "drop" ? "Drop first" : "Keep doing"),
-        });
-      }
-      return { ...progress, facts };
-    });
-  }
+  // Keep their choices through a reload during his goodbye as well.
+  update((progress) => saveChoices(progress, state.summary));
   summaryAgreed = true;
   summaryGoodbyeSaid = false;
   set({
@@ -2153,7 +2164,7 @@ const pointNow = (id: string) => {
 
 export const pickSummaryPoint = ({ id, choice }: SummaryPick): void => {
   const found = pointNow(id);
-  if (!found) {
+  if (!found || voiceOnly) {
     return;
   }
   const { summary } = found;
@@ -2162,13 +2173,22 @@ export const pickSummaryPoint = ({ id, choice }: SummaryPick): void => {
     (pick) => pick.id !== id && pick.choice !== choice
   );
   if (!before.some((pick) => pick.id === id && pick.choice === choice)) {
+    if (picks.length >= choiceSlots(progressNow().facts)) {
+      return;
+    }
     picks.push({ id, choice });
   }
-  set({ summary: { ...summary, picks } });
+  set({
+    summary: {
+      ...summary,
+      picks,
+      reaction: picks.find((pick) => pick.id === id)?.choice,
+    },
+  });
 };
 
 const factsNow = (): InterviewFact[] =>
-  progressNow().facts.filter(({ out }) => out !== true);
+  progressNow().facts.filter((fact) => !fact.out && !preference(fact));
 
 /** They put a point of the summary right on its card: it, and what he wrote down of it, say so now. */
 export const editSummaryPoint = (id: string, text: string): void => {
@@ -2204,8 +2224,14 @@ export const removeSummaryPoint = (id: string): void => {
     summary: {
       ...summary,
       points: points.toSpliced(at, 1),
-      picks: summary.picks?.filter((pick) => pick.id !== id) ?? [],
-      removed: { at, point, facts: change.held },
+      picks: summary.picks?.filter((pick) => pick.id !== id),
+      reaction: undefined,
+      removed: {
+        at,
+        point,
+        facts: change.held,
+        pick: summary.picks?.find((each) => each.id === id),
+      },
     },
   });
 };
@@ -2216,7 +2242,11 @@ export const restoreSummaryPoint = (): void => {
   if (!on || !summary?.points || summary.removed === null || summary.agreed) {
     return;
   }
-  const { at, point, facts } = summary.removed;
+  const { at, point, facts, pick } = summary.removed;
+  const picks = summary.picks && [...summary.picks];
+  if (pick && picks && !picks.some((each) => each.choice === pick.choice)) {
+    picks.push(pick);
+  }
   update((progress) => ({
     ...progress,
     facts: progress.facts.map(
@@ -2231,6 +2261,7 @@ export const restoreSummaryPoint = (): void => {
     summary: {
       ...summary,
       points: summary.points.toSpliced(at, 0, point),
+      picks,
       removed: null,
     },
   });

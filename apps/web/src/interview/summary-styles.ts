@@ -23,6 +23,42 @@ const arrive = stylex.keyframes({
   },
   to: { opacity: 1, transform: "none" },
 });
+// The stack opens from one edge. The next card starts at the angle of
+// the right-hand card, with the picture settling just after the paper.
+const fan = stylex.keyframes({
+  from: { opacity: 0, transform: "translateY(14px) scale(.96)" },
+  to: { opacity: 1 },
+});
+const present = stylex.keyframes({
+  from: {
+    opacity: 0,
+    transform:
+      "perspective(900px) translateY(28px) rotateX(-9deg) rotate(-2deg) scale(.925)",
+  },
+  to: { opacity: 1, transform: "none" },
+});
+const advance = stylex.keyframes({
+  from: { opacity: 0, transform: "translate(6%, 3%) rotate(5deg) scale(.97)" },
+  // Cover the outgoing words before the new picture or statement lands.
+  "15%": { opacity: 1 },
+  to: { opacity: 1, transform: "none" },
+});
+const retire = stylex.keyframes({
+  from: { opacity: 1, transform: "none" },
+  to: { opacity: 0, transform: "translate(-9%, 2%) rotate(-5deg) scale(.94)" },
+});
+const lift = stylex.keyframes({
+  from: { opacity: 0, transform: "translateY(16px) rotate(-8deg) scale(.8)" },
+  "66%": {
+    opacity: 1,
+    transform: "translateY(-3px) rotate(1deg) scale(1.025)",
+  },
+  to: { opacity: 1, transform: "none" },
+});
+const read = stylex.keyframes({
+  from: { opacity: 0, transform: "translateY(7px)" },
+  to: { opacity: 1, transform: "none" },
+});
 const pop = stylex.keyframes({
   from: { opacity: 0, transform: "scale(.9)" },
   to: { opacity: 1, transform: "none" },
@@ -35,7 +71,7 @@ const entrance = {
 const edge = {
   borderStyle: "solid",
   borderWidth: size.hairline,
-  borderColor: `color-mix(in oklab, ${colors.foreground} 56%, ${colors.card})`,
+  borderColor: `color-mix(in oklab, ${colors.foreground} 15%, ${colors.card})`,
 } as const;
 const row = {
   display: "flex",
@@ -49,19 +85,21 @@ const copy = {
   lineHeight: font.textBaseLine,
   letterSpacing: font.trackingUi,
   color: colors.foreground,
-  textWrap: "pretty",
+  textAlign: "center",
   overflowWrap: "anywhere",
   whiteSpace: "pre-wrap",
 } as const;
-const orbSide = { default: "76px", [media.sm]: "108px" };
+const orbSide = { default: "68px", [media.sm]: "88px" };
 const gap = space["5"];
 export const styles = stylex.create({
   book: {
     overflowY: "auto",
+    overflowX: "hidden",
     minHeight: 0,
     flexGrow: 1,
     overflowWrap: "anywhere",
-    scrollPaddingBlock: space["5"],
+    scrollPaddingBlockStart: "9rem",
+    scrollPaddingBlockEnd: space["5"],
   },
   page: {
     maxWidth: "66rem",
@@ -70,6 +108,12 @@ export const styles = stylex.create({
     paddingBlockEnd: `max(${space["8"]}, env(safe-area-inset-bottom))`,
   },
   intro: {
+    position: "sticky",
+    insetBlockStart: 0,
+    zIndex: 2,
+    backgroundColor: colors.background,
+    marginInline: "-1rem",
+    paddingInline: "1rem",
     display: "flex",
     alignItems: { default: "stretch", [media.sm]: "center" },
     justifyContent: "space-between",
@@ -77,7 +121,7 @@ export const styles = stylex.create({
     gap: space["3"],
     paddingBlock: {
       default: space["3"],
-      [media.sm]: "clamp(0.75rem, 3vh, 3rem)",
+      [media.sm]: "clamp(0.5rem, 1vh, 1.5rem)",
     },
   },
   heading: {
@@ -106,10 +150,11 @@ export const styles = stylex.create({
   },
   speaker: {
     ...row,
+    gap: space["5"],
     display: "grid",
     gridTemplateColumns: {
-      default: "minmax(0,auto) 76px",
-      [media.sm]: "minmax(0,auto) 108px",
+      default: "minmax(0,auto) 68px",
+      [media.sm]: "minmax(0,auto) 88px",
     },
     justifyContent: "flex-end",
     flexShrink: 0,
@@ -121,7 +166,6 @@ export const styles = stylex.create({
     animationDuration: duration.open,
   },
   cloud: {
-    ...edge,
     ...entrance,
     animationName: { default: pop, [media.reducedMotion]: "none" },
     transformOrigin: "right center",
@@ -129,26 +173,27 @@ export const styles = stylex.create({
     maxWidth: "19rem",
     paddingBlock: space["3"],
     paddingInline: space["4"],
-    backgroundColor: colors.card,
-    borderRadius: radius["2xl"],
-    boxShadow: shadow.sm,
     color: colors.foreground,
     fontSize: font.textSm,
     lineHeight: font.textBaseLine,
     textWrap: "pretty",
-    "::after": {
-      ...edge,
-      content: '""',
-      position: "absolute",
-      insetInlineEnd: "-6px",
-      insetBlockStart: "calc(50% - 6px)",
-      width: "10px",
-      height: "10px",
-      backgroundColor: colors.card,
-      transform: "rotate(-45deg)",
-      borderBlockStartWidth: 0,
-      borderInlineStartWidth: 0,
-    },
+  },
+  outline: {
+    position: "absolute",
+    inset: 0,
+    width: "100%",
+    height: "100%",
+    overflow: "visible",
+    fill: colors.card,
+    stroke: { default: colors.border, [media.forcedColors]: "CanvasText" },
+    pointerEvents: "none",
+    filter: `drop-shadow(0 2px 3px ${colors.shadowColorFaint})`,
+  },
+  message: {
+    position: "relative",
+    display: "block",
+    maxHeight: "25vh",
+    overflowY: "auto",
   },
   points: {
     display: "flex",
@@ -159,9 +204,20 @@ export const styles = stylex.create({
     padding: 0,
     listStyleType: "none",
   },
+  pairs: { maxWidth: "48rem", marginInline: "auto", "--columns": "2" },
+  overview: {
+    ...entrance,
+    animationDuration: duration.mark,
+    animationFillMode: "backwards",
+    animationDelay: {
+      default: duration.stagger,
+      ":first-child": "0s",
+      ":nth-child(2)": `calc(${duration.stagger} / 3)`,
+      ":nth-child(3)": `calc(2 * ${duration.stagger} / 3)`,
+    },
+  },
   point: {
     ...edge,
-    ...entrance,
     position: "relative",
     display: "flex",
     flexDirection: "column",
@@ -170,63 +226,50 @@ export const styles = stylex.create({
     width: {
       default: "100%",
       [medium]: `calc((100% - ${gap}) / 2)`,
-      [wide]: `calc((100% - 2 * ${gap}) / 3)`,
+      [wide]: `calc((100% + ${gap}) / var(--columns, 3) - ${gap})`,
     },
     backgroundColor: colors.card,
-    borderRadius: radius["2xl"],
+    borderRadius: "25px",
     boxShadow: `0 2px 3px ${colors.shadowColorFaint}, 0 8px 20px -8px ${colors.shadowColorSoft}`,
   },
   band: {
     ...row,
     position: "relative",
-    height: "6.25rem",
+    height: "8.5rem",
     flexShrink: 0,
-    overflow: "hidden",
-    borderStartStartRadius: `calc(${radius["2xl"]} - 1px)`,
-    borderStartEndRadius: `calc(${radius["2xl"]} - 1px)`,
+    borderStartStartRadius: "24px",
+    borderStartEndRadius: "24px",
     backgroundColor:
-      "light-dark(oklch(59% .115 var(--hue)), oklch(43% .09 var(--hue)))",
-    backgroundImage: `radial-gradient(ellipse 75% 165% at 15% 130%, transparent 48%, oklch(98% .04 var(--glow) / .32) 48.5%, transparent 64%),
-      radial-gradient(ellipse 70% 150% at 100% -35%, transparent 52%, oklch(99% .05 var(--glow) / .24) 52.5%, transparent 67%),
-      radial-gradient(ellipse 65% 125% at 76% 114%, light-dark(oklch(92% .1 var(--glow)), oklch(75% .12 var(--glow) / .8)), transparent 94%),
-      radial-gradient(ellipse 72% 132% at 6% 0%, oklch(94% .12 var(--glow) / .8), transparent 90%),
-      linear-gradient(125deg, transparent, oklch(33% .095 var(--hue) / .45))`,
+      "light-dark(oklch(76% .102 var(--hue)), oklch(38% .085 var(--hue)))",
+    backgroundImage: `linear-gradient(126deg, transparent 12%, oklch(99% .025 var(--glow) / .16) 31%, transparent 52%),
+      radial-gradient(ellipse 75% 155% at 15% 0%, light-dark(oklch(93% .07 var(--glow)), oklch(62% .116 var(--glow) / .78)),transparent 88%),
+      radial-gradient(ellipse 62% 125% at 88% 110%, light-dark(oklch(89% .084 var(--glow)), oklch(57% .11 var(--glow) / .75)),transparent 92%),
+      linear-gradient(135deg,transparent 25%,oklch(35% .08 var(--hue) / .23) 72%,transparent)`,
   },
   emblem: {
-    ...row,
-    [iconVars.size]: "32px",
-    width: "62px",
-    height: "62px",
-    borderRadius: radius.circle,
-    color: "oklch(99% .01 var(--glow))",
-    backgroundColor: "oklch(34% .085 var(--hue) / .85)",
-    backgroundImage:
-      "linear-gradient(155deg, oklch(72% .14 var(--glow) / .43), transparent 68%)",
-    boxShadow:
-      "inset 0 1px 2px oklch(100% 0 0 / .65), inset 0 -2px 4px oklch(20% .08 var(--hue) / .45), 0 0 0 5px oklch(99% .04 var(--glow) / .16), 0 6px 12px -4px oklch(22% .08 var(--hue) / .54)",
+    width: "86px",
+    height: "86px",
+    objectFit: "contain",
+    filter: "drop-shadow(0 9px 9px oklch(22% .06 var(--hue) / .25))",
   },
   number: {
-    ...row,
-    position: "absolute",
-    insetInlineStart: space["3"],
-    insetBlockStart: space["3"],
-    paddingInline: space["2"],
-    height: "22px",
-    color: colors.foreground,
-    backgroundColor: colors.card,
-    borderRadius: radius.full,
+    display: "block",
+    textAlign: "center",
+    color: colors.mutedForeground,
     fontSize: font.textXs,
+    letterSpacing: ".12em",
     fontVariantNumeric: "tabular-nums",
     fontWeight: font.weightMedium,
+    marginBlockStart: space["3"],
   },
   body: {
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     paddingInline: space["5"],
-    paddingBlockStart: space["4"],
+    paddingBlockStart: space["2"],
     paddingBlockEnd: space["2"],
-    gap: space["3"],
+    gap: space["2"],
   },
   copy: {
     ...copy,
@@ -253,7 +296,7 @@ export const styles = stylex.create({
     inset: 0,
     padding: 0,
     borderWidth: 0,
-    borderRadius: radius["2xl"],
+    borderRadius: "25px",
     backgroundColor: "transparent",
     cursor: "text",
     outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
@@ -261,9 +304,8 @@ export const styles = stylex.create({
   },
   tools: {
     ...row,
-    justifyContent: "flex-end",
     marginBlockStart: "auto",
-    minHeight: "45px",
+    minHeight: "48px",
     paddingBlockStart: space["1"],
     borderBlockStartStyle: "solid",
     borderBlockStartWidth: size.hairline,
@@ -283,8 +325,8 @@ export const styles = stylex.create({
   },
   bin: {
     position: "absolute",
-    insetBlockStart: space["2"],
-    insetInlineEnd: space["2"],
+    insetBlockStart: "8.75rem",
+    insetInlineEnd: space["3"],
     borderRadius: radius.full,
     backgroundColor: colors.card,
     display: "flex",
@@ -298,9 +340,11 @@ export const styles = stylex.create({
   },
   behind: {
     ...edge,
+    ...entrance,
+    animationName: { default: fan, [media.reducedMotion]: "none" },
     position: "absolute",
     inset: "3% 0 0",
-    borderRadius: radius["2xl"],
+    borderRadius: "25px",
     zIndex: -1,
     transform: "rotate(5deg) translateX(5%)",
     backgroundColor: colors.card,
@@ -309,59 +353,52 @@ export const styles = stylex.create({
     display: { default: "none", [media.sm]: "block" },
   },
   left: { transform: "rotate(-5deg) translateX(-5%)" },
-  glints: {
+  advance: {
+    animationName: { default: advance, [media.reducedMotion]: "none" },
+  },
+  retire: {
+    zIndex: 0,
     position: "absolute",
-    inset: 0,
+    insetInline: 0,
+    insetBlockStart: 0,
     pointerEvents: "none",
-    backgroundImage:
-      "radial-gradient(circle at 27% 44%, oklch(100% 0 0 / .7) 1px, transparent 1.8px),radial-gradient(circle at 30% 64%, oklch(100% 0 0 / .45) .7px, transparent 1.4px),radial-gradient(circle at 71% 33%, oklch(100% 0 0 / .8) 1px, transparent 1.8px),radial-gradient(circle at 77% 55%, oklch(100% 0 0 / .55) 1px, transparent 1.6px)",
-    "::before": {
-      content: '""',
-      position: "absolute",
-      width: "10px",
-      height: "14px",
-      insetInlineStart: "32%",
-      insetBlockStart: "29%",
-      backgroundColor: "oklch(100% 0 0 / .85)",
-      clipPath:
-        "polygon(50% 0,60% 35%,100% 50%,60% 65%,50% 100%,40% 65%,0 50%,40% 35%)",
-    },
-    "::after": {
-      content: '""',
-      position: "absolute",
-      width: "8px",
-      height: "11px",
-      insetInlineEnd: "32%",
-      insetBlockStart: "59%",
-      backgroundColor: "oklch(100% 0 0 / .8)",
-      clipPath:
-        "polygon(50% 0,60% 35%,100% 50%,60% 65%,50% 100%,40% 65%,0 50%,40% 35%)",
-    },
+    animationName: { default: retire, [media.reducedMotion]: "none" },
+    animationDuration: duration.mark,
+    animationFillMode: "both",
+    animationTimingFunction: duration.easeInOut,
   },
   hero: {
-    animationName: {
-      default: stylex.keyframes({
-        from: {
-          opacity: 0.76,
-          transform: "translateY(12px) rotate(-2deg) scale(.96)",
-        },
-        to: { opacity: 1, transform: "none" },
-      }),
-      [media.reducedMotion]: "none",
-    },
+    ...entrance,
+    zIndex: 1,
+    animationName: { default: present, [media.reducedMotion]: "none" },
     width: "100%",
     maxWidth: "28rem",
     boxShadow: `0 2px 4px ${colors.shadowColorFaint}, 0 18px 44px -12px ${colors.shadowColorSoft}`,
   },
-  heroBand: { height: "clamp(7.5rem, 17vh, 10rem)" },
-  heroEmblem: { [iconVars.size]: "44px", width: "84px", height: "84px" },
+  heroBand: { height: "clamp(10.5rem, 20vh, 11.5rem)" },
+  heroEmblem: {
+    width: "106px",
+    height: "106px",
+    ...entrance,
+    animationName: { default: lift, [media.reducedMotion]: "none" },
+    animationDuration: duration.ui,
+    animationDelay: `calc(${duration.stagger} / 2)`,
+    animationFillMode: "backwards",
+  },
   heroBody: {
+    ...entrance,
+    animationName: { default: read, [media.reducedMotion]: "none" },
+    animationDuration: duration.mark,
+    animationDelay: duration.stagger,
+    animationFillMode: "backwards",
     display: "flex",
     flexDirection: "column",
     paddingBlock: space["6"],
     paddingInline: { default: space["6"], [media.sm]: space["8"] },
     justifyContent: "center",
-    minHeight: "9.5rem",
+    minHeight: { default: "11.5rem", [media.sm]: "13rem" },
+    gap: space["3"],
+    paddingBlockStart: space["2"],
   },
   heroCopy: {
     ...copy,
@@ -371,17 +408,28 @@ export const styles = stylex.create({
     textWrap: "balance",
     margin: 0,
   },
-  showcase: { paddingBlockStart: "clamp(0.5rem, 6vh - 2rem, 3rem)" },
-  controls: { ...row, flexWrap: "wrap", marginBlockStart: space["8"] },
+  showcase: {
+    paddingBlockStart: {
+      default: 0,
+      [media.sm]: "clamp(0.5rem, 6vh - 2rem, 3rem)",
+    },
+  },
+  controls: { ...row, flexWrap: "wrap", marginBlockStart: space["5"] },
   progress: {
     ...row,
     gap: space["1"],
     fontSize: font.textSm,
     color: colors.foreground,
     fontVariantNumeric: "tabular-nums",
-    marginBlockEnd: space["4"],
+    marginBlockEnd: { default: space["2"], [media.sm]: space["4"] },
   },
   dot: {
+    transitionProperty: {
+      default: "width, background-color",
+      [media.reducedMotion]: "none",
+    },
+    transitionDuration: duration.ui,
+    transitionTimingFunction: duration.ease,
     width: "6px",
     height: "6px",
     borderRadius: radius.full,
@@ -394,7 +442,7 @@ export const styles = stylex.create({
     flexDirection: { default: "column", [media.sm]: "row-reverse" },
     alignItems: { default: "stretch", [media.sm]: "center" },
     gap: space["3"],
-    marginBlockStart: space["6"],
+    marginBlockStart: space["4"],
   },
   composer: {
     maxWidth: "42rem",
@@ -420,19 +468,14 @@ export const styles = stylex.create({
 });
 export const washes = stylex.create({
   evergreen: { "--hue": "166", "--glow": "135" },
-  amber: { "--hue": "55", "--glow": "90" },
-  blue: { "--hue": "263", "--glow": "210" },
+  amber: { "--hue": "39", "--glow": "76" },
+  blue: { "--hue": "250", "--glow": "215" },
   rose: { "--hue": "14", "--glow": "48" },
-  teal: { "--hue": "202", "--glow": "161" },
+  honey: { "--hue": "77", "--glow": "92" },
   iris: { "--hue": "294", "--glow": "332" },
 });
 
 export const choiceStyles = stylex.create({
-  footer: {
-    justifyContent: "flex-start",
-
-    gap: space["1"],
-  },
   option: {
     ...row,
     position: "relative",
@@ -441,9 +484,9 @@ export const choiceStyles = stylex.create({
     lineHeight: "1rem",
     fontWeight: font.weightMedium,
     fontFamily: font.sans,
-    paddingInline: space["2"],
+    paddingInline: space["3"],
     paddingBlock: space["1"],
-    minHeight: "40px",
+    minHeight: "36px",
     borderRadius: radius.full,
     cursor: "pointer",
     color: colors.foreground,
@@ -458,24 +501,20 @@ export const choiceStyles = stylex.create({
     },
     transitionDuration: duration.hover,
   },
-  drop: {
-    backgroundColor: "light-dark(oklch(92% .08 69), oklch(37% .075 55))",
-    color: "light-dark(oklch(35% .09 42), oklch(95% .06 74))",
+  selected: {
+    backgroundColor: colors.foreground,
+    color: colors.background,
   },
-  keep: {
-    backgroundColor: "light-dark(oklch(92% .07 160), oklch(35% .065 161))",
-    color: "light-dark(oklch(33% .07 163), oklch(95% .05 161))",
-  },
-  dropped: {
-    borderColor: "light-dark(oklch(53% .13 50), oklch(78% .12 63))",
-    boxShadow: "0 0 0 1px light-dark(oklch(53% .13 50), oklch(78% .12 63))",
-  },
-  kept: {
-    borderColor: "light-dark(oklch(47% .095 160), oklch(73% .12 160))",
-    boxShadow: "0 0 0 1px light-dark(oklch(47% .095 160), oklch(73% .12 160))",
+  disabled: {
+    opacity: 0.5,
+    cursor: "not-allowed",
+    backgroundColor: "transparent",
   },
   edit: {
-    marginInlineStart: "auto",
+    position: "absolute",
+    insetInlineStart: space["5"],
+    insetBlockStart: "9.25rem",
+    color: colors.mutedForeground,
     display: "flex",
     pointerEvents: "none",
     [iconVars.size]: "16px",
