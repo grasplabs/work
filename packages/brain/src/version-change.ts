@@ -8,6 +8,7 @@ import type {
   VersionChangePart,
 } from "./contract.ts";
 import { namedOf } from "./entities.ts";
+import { resolveIdentity } from "./identity.ts";
 import {
   endedByVersionSql,
   memoriesSql,
@@ -195,6 +196,7 @@ LIMIT ?5`,
  * read that say something else, as `readMemories` orders them.
  */
 const rivalsSql = memoriesSql({
+  seeds: "SELECT ?1,NULL",
   base: `SELECT row FROM memories
     WHERE entity = ?1 AND attribute = ?6 AND value_key IS NOT ?7`,
   filter: "judged.is_current = 1",
@@ -316,8 +318,13 @@ const entitiesOf = (
     )
     .toArray();
   const firstSeen = new Set(
-    sql
-      .exec<{ entity: number }>(
+    resolveIdentity(
+      sql,
+      reader,
+      at,
+      found.map(({ row }) => row)
+    )
+      .query<{ entity: number }>(
         firstSeenSql,
         JSON.stringify(found.map(({ row }) => row)),
         reader.person,

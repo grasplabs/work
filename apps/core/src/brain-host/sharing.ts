@@ -273,8 +273,7 @@ export const publishAs = async (
   // made, which they retired: said so, never answered as shared. One
   // another share of theirs ended since (two at once, or a newer one) is
   // still theirs, and answered as shared: it was. On the entity it is on
-  // now: a recount of links may have parted it from the one it was
-  // linked to by its name (`placedMemory`).
+  // now, as the reader sees it (`placedMemory`).
   const [placed, readable] = await Promise.all([
     placedMemory(store, reader, about, saved),
     store.readableMemories({ memories: [saved], reader }),

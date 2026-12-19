@@ -5,6 +5,7 @@ import type {
   WrittenMemory,
   WrittenPage,
 } from "./contract.ts";
+import { resolveIdentity } from "./identity.ts";
 import {
   lineageOfWriter,
   memoriesSql,
@@ -79,8 +80,22 @@ export const listWritten = (
   }
 ): WrittenPage => {
   const at = readMoment(sql);
-  const rows = sql
-    .exec<{ row: number; id: string; readers: string; learned_at: number }>(
+  const anchors = sql
+    .exec<{ entity: number; object: number | null }>(
+      "SELECT DISTINCT entity,object FROM memories WHERE writer_subject=? AND lineage=? AND retired_at IS NULL",
+      subject,
+      lineageOfWriter(writer)
+    )
+    .toArray();
+  const rows = resolveIdentity(
+    sql,
+    reader,
+    at,
+    anchors.flatMap(({ entity, object }) =>
+      object === null ? [entity] : [entity, object]
+    )
+  )
+    .query<{ row: number; id: string; readers: string; learned_at: number }>(
       writtenSql,
       subject,
       lineageOfWriter(writer),
@@ -137,6 +152,22 @@ export const retireWritten = (
   { id, writer, change }: { id: string; writer: string; change: string }
 ): RetiredMemory | null => {
   const stamp = nextStamp(sql);
+  // Take back the copies this assertion ended in its own audience.
+  // Compute the projected subjects before retiring anything, in this
+  // same transaction. Losing membership does not forfeit authorship.
+  const [target] = sql
+    .exec<{ entity: number; readers: string }>(
+      "SELECT entity,readers FROM memories WHERE id=? AND lineage=? AND retired_at IS NULL",
+      id,
+      lineageOfWriter(writer)
+    )
+    .toArray();
+  const anchors =
+    target === undefined
+      ? []
+      : resolveIdentity(sql, target.readers, stamp, [target.entity]).membersOf([
+          target.entity,
+        ]);
   const retiredRows = sql
     .exec<{ id: string; retired_at: number; retired_change: string | null }>(
       `WITH taken AS MATERIALIZED (
@@ -150,7 +181,7 @@ export const retireWritten = (
       WHERE m.lineage = ?2 AND m.retired_at IS NULL AND ${unerasedSql("m")}
         AND EXISTS (
           SELECT 1 FROM taken WHERE taken.row = m.row
-            OR (taken.entity = m.entity
+            OR (m.entity IN (SELECT value FROM json_each(?5))
               AND (taken.lineage_order > m.lineage_order
                 OR (taken.lineage_order = m.lineage_order AND taken.row > m.row))
               AND ((m.one_value = 1 AND m.attribute = taken.attribute)
@@ -161,7 +192,8 @@ export const retireWritten = (
       id,
       lineageOfWriter(writer),
       stamp,
-      change
+      change,
+      JSON.stringify(anchors)
     )
     .toArray();
   const retired = retiredRows.find((row) => row.id === id);

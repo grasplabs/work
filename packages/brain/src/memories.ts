@@ -23,15 +23,28 @@ import type {
   RetiredMemory,
   SourceVersionRef,
 } from "./contract.ts";
+import { resolveIdentity, identityOfMemories } from "./identity.ts";
+import {
+  readableKeysSql,
+  versionVisibleSql,
+  visibleSql,
+} from "./memory-access.ts";
 import { byWordsFound } from "./order.ts";
 import type { MemoryOrder } from "./order.ts";
 import { readableSql } from "./reader-sets.ts";
 import { termsOf } from "./words.ts";
 
+export {
+  readableKeysSql,
+  versionVisibleSql,
+  visibleSql,
+  unerasedSql,
+  erasedBySql,
+  writerErasedAfterSql,
+} from "./memory-access.ts";
 // Memories (contract.ts "Memories and entities"): small dated statements
 // about an entity, each of one lineage (the source it rests on, or its
-// writer), never written over (a recount of links that parts it from
-// the entity it was linked to moves it to another, as it was: links.ts).
+// writer), never written over. Identity is resolved per reader.
 // What is current is read, never stored: a
 // memory is ended by a newer one of its lineage about the same entity and
 // one-value attribute (or the same value, for one of many), or, filed
@@ -63,88 +76,6 @@ import { termsOf } from "./words.ts";
 // (milliseconds: the read's moment, or an earlier one asked), the moment
 // the dates a fact is true are judged at `?20` (`validSql`: when unbound,
 // `?4`), and the limit at `?5`.
-
-/**
- * Whether the reader may read version `version` of the source `source`
- * (expressions): among its readers and its source's current version's,
- * and no erasure hides it. A version no longer stored is read by no one.
- */
-export const versionVisibleSql = (
-  source: string,
-  version: string
-): string => `EXISTS (
-    SELECT 1 FROM source_versions AS based
-    JOIN current_versions ON current_versions.source = based.source
-    JOIN source_versions AS current ON current.row = current_versions.version_row
-    WHERE based.source = ${source} AND based.version = ${version}
-      AND based.row NOT IN (SELECT version_row FROM erasing_versions)
-      AND based.reader_set IN (SELECT reader_set FROM readable)
-      AND current.reader_set IN (SELECT reader_set FROM readable)
-  )`;
-
-/**
- * The keys of the sets of readers the reader is in (`reader_sets.key`):
- * what memories and extraction marks name their readers by. A key whose
- * set is no longer stored matches no one.
- */
-export const readableKeysSql = `SELECT key FROM reader_sets
-    WHERE id IN (SELECT reader_set FROM readable)`;
-
-/**
- * Whether the row `erasure` of `erasures` is an erasure of the writer
- * whose lineage's SHA-256 is `subject` made after the moment `at` (SQL
- * expressions): one seek of `erasures_writer_idx`, however often the
- * writer was erased. The one rule of what a writer's erasure covers.
- */
-export const writerErasedAfterSql = (
-  erasure: string,
-  subject: string,
-  at: string
-): string =>
-  `(${erasure}.kind = 'writer' AND ${erasure}.subject = ${subject}
-    AND ${erasure}.erased_at > ${at})`;
-
-/** Whether the row `erasure` of `erasures` covers the memory `memory` (`writerErasedAfterSql`). */
-export const erasedBySql = (memory: string, erasure: string): string =>
-  writerErasedAfterSql(
-    erasure,
-    `${memory}.writer_subject`,
-    `${memory}.learned_at`
-  );
-
-/**
- * Whether no erasure of the memory `alias`'s writer came after it was
- * learned (erasure.ts `eraseWriter`), and no person's erasure hides it
- * (erasure.ts `erasePersonShared`, people.ts): a writer's erasure hides,
- * from the statement that records it on, every memory of that writer
- * learned before it, and a person's every memory it covers, until the
- * tick deletes them, also those an older copy of the store comes back
- * with (a restore of an export writes none: restore.ts
- * `passesOverMemory`); what the writer adds afterwards is learned after it.
- * Asked of every memory a statement may read, count, link or export.
- */
-export const unerasedSql = (alias: string): string => `(
-  (${alias}.writer_subject IS NULL OR NOT EXISTS (
-    SELECT 1 FROM erasures AS gone WHERE ${erasedBySql(alias, "gone")}
-  ))
-  AND NOT EXISTS (
-    SELECT 1 FROM person_erasure_memories AS hidden
-    WHERE hidden.memory = ${alias}.row
-  )
-)`;
-
-/**
- * The conditions under which the memory `alias` is visible to the reader:
- * in its set of readers, and, resting on a version, in that version's and
- * its source's current version's, that version not hidden by an erasure;
- * and no erasure of its writer since it was learned (`unerasedSql`).
- */
-export const visibleSql = (alias: string): string => `(
-  ${alias}.readers IN (${readableKeysSql})
-  AND (${alias}.source IS NULL
-    OR ${versionVisibleSql(`${alias}.source`, `${alias}.version`)})
-  AND ${unerasedSql(alias)}
-)`;
 
 /**
  * Whether the memory `alias` was retired by its writer by the moment `at`
@@ -344,8 +275,8 @@ const confirmationSql = `(
   WHERE confirmed.memory = m.row AND confirmed.at <= ?4
     AND NOT EXISTS (
       SELECT 1 FROM memory_confirmed_over AS overruled
-      JOIN memories AS other ON other.row = overruled.memory
-      WHERE overruled.confirmation = confirmed.row AND NOT ${visibleSql("other")}
+      LEFT JOIN memories AS other ON other.row = overruled.memory
+      WHERE overruled.confirmation = confirmed.row AND (other.entity IS NOT m.entity OR NOT ${visibleSql("other")})
     )
     AND NOT EXISTS (${rivalSql}
       AND rival.row NOT IN (
@@ -404,6 +335,8 @@ export interface MemoriesQuery {
    * themselves, by `order`, at most `?5`.
    */
   outer?: string;
+  seeds?: string;
+  preferred?: boolean;
 }
 
 /**
@@ -424,7 +357,9 @@ export const memoriesSql = ({
   joins = "",
   columns = "",
   outer,
-}: MemoriesQuery): string => {
+  seeds,
+  preferred,
+}: MemoriesQuery) => {
   const tables = `
 WITH ${readableSql},${prelude === undefined ? "" : `\n${prelude},`}
 base AS MATERIALIZED (${base}),
@@ -466,9 +401,48 @@ JOIN memories AS m ON m.row = judged.row
 JOIN entities AS about ON about.row = m.entity
 LEFT JOIN entities AS object ON object.row = m.object${joins}
 WHERE judged.row IN (SELECT row FROM base) AND ${filter}`;
-  return outer === undefined
-    ? `${tables}${select}\nORDER BY ${order}\nLIMIT ?5`
-    : `${tables},\nrows AS (${select}\n)\n${outer}`;
+  const statement =
+    outer === undefined
+      ? `${tables}${select}\nORDER BY ${order}\nLIMIT ?5`
+      : `${tables},\nrows AS (${select}\n)\n${outer}`;
+  const anchors = `WITH ${readableSql},${prelude === undefined ? "" : `${prelude},`}
+ initial AS MATERIALIZED (${base})
+ SELECT m.entity,m.object FROM initial CROSS JOIN memories m ON m.row=initial.row
+ WHERE m.learned_at<=?4 AND ${visibleSql("m")} AND ?20 IS ?20
+ ${seeds === undefined ? "" : ` UNION ALL ${seeds}`}`;
+  return { statement, anchors, preferred };
+};
+
+export type MemoryStatement = ReturnType<typeof memoriesSql>;
+
+export const executeMemories = <T extends Record<string, SqlStorageValue>>(
+  sql: SqlStorage,
+  query: MemoryStatement,
+  reader: Reader,
+  at: number,
+  ...bindings: SqlStorageValue[]
+) => {
+  const rows = new Set<number>();
+  for (const { entity, object } of sql.exec<{
+    entity: number | null;
+    object: number | null;
+  }>(query.anchors, ...bindings)) {
+    if (entity !== null) {
+      rows.add(entity);
+    }
+    if (object !== null) {
+      rows.add(object);
+    }
+  }
+  const [first] = bindings;
+  return resolveIdentity(
+    sql,
+    reader,
+    at,
+    [...rows],
+    query.preferred === true && typeof first === "number" ? first : undefined,
+    true
+  ).query<T>(query.statement, ...bindings);
 };
 
 /** The latest stamp a write was given, or 0 before the first. */
@@ -600,7 +574,7 @@ const bindingsBeforeValid = 14;
  */
 const memoryRowsAt = (
   sql: SqlStorage,
-  statement: string,
+  statement: MemoryStatement,
   valid: number | null,
   first: SqlStorageValue,
   reader: Reader,
@@ -608,26 +582,27 @@ const memoryRowsAt = (
   limit: number,
   ...rest: SqlStorageValue[]
 ): MemoryRow[] =>
-  sql
-    .exec<MemoryRow>(
-      statement,
-      first,
-      reader.person,
-      JSON.stringify(reader.groups),
-      at,
-      limit,
-      ...rest,
-      ...Array.from<null>({ length: bindingsBeforeValid - rest.length }).fill(
-        null
-      ),
-      valid
-    )
-    .toArray();
+  executeMemories<MemoryRow>(
+    sql,
+    statement,
+    reader,
+    at,
+    first,
+    reader.person,
+    JSON.stringify(reader.groups),
+    at,
+    limit,
+    ...rest,
+    ...Array.from<null>({ length: bindingsBeforeValid - rest.length }).fill(
+      null
+    ),
+    valid
+  ).toArray();
 
 /** Runs a statement over memories with its bindings, as rows. */
 export const memoryRows = (
   sql: SqlStorage,
-  statement: string,
+  statement: MemoryStatement,
   first: SqlStorageValue,
   reader: Reader,
   at: number,
@@ -663,6 +638,8 @@ const aboutOrder = `m.attribute IS NULL, coalesce(m.attribute, ''),
  * its entity's current memories of it.
  */
 const aboutSql = memoriesSql({
+  seeds: "SELECT ?1,NULL",
+  preferred: true,
   base: `SELECT row FROM memories
     WHERE entity = ?1 AND (?6 IS NULL OR attribute = ?6)
     UNION SELECT row FROM memories WHERE object = ?1 AND ?6 IS NULL`,
@@ -682,6 +659,8 @@ const aboutSql = memoriesSql({
  * reader may read.
  */
 export const currentOfAttributeSql = memoriesSql({
+  seeds: "SELECT ?1,NULL",
+  preferred: true,
   base: `SELECT row FROM memories
     WHERE entity = ?1 AND attribute = ?6`,
   filter: "judged.is_current = 1",
@@ -810,12 +789,14 @@ LEFT JOIN entities AS object ON object.row = m.object`;
 /** Erasure records of readable memories, in the same snapshot as the read. */
 export const restingMemoriesOf = (
   sql: SqlStorage,
-  ids: readonly MemoryId[]
+  ids: readonly MemoryId[],
+  reader: Reader,
+  at: number
 ): ErasedMemory[] =>
   ids.length === 0
     ? []
-    : sql
-        .exec<{
+    : identityOfMemories(sql, reader, at, ids)
+        .query<{
           memory: string;
           source: string | null;
           writer: string | null;
@@ -843,6 +824,8 @@ export const restingMemoriesOf = (
  */
 export const restingOn = (
   sql: SqlStorage,
+  reader: Reader,
+  at: number,
   held: readonly HeldMemory[]
 ): {
   restsOn: SourceVersionRef[];
@@ -851,7 +834,9 @@ export const restingOn = (
 } => ({
   restsOnMemories: restingMemoriesOf(
     sql,
-    held.map(({ memory }) => memory)
+    held.map(({ memory }) => memory),
+    reader,
+    at
   ),
   restsOn: [
     ...new Map(
@@ -974,6 +959,8 @@ export const readMemoriesHeld = (
 // be any of them. Measure before a client's scale; an entity narrows it
 // to that entity's memories.
 const contestedSql = memoriesSql({
+  seeds: "SELECT ?1,NULL",
+  preferred: true,
   base: `SELECT row FROM memories
     WHERE one_value = 1 AND attribute IS NOT NULL
       AND (?1 IS NULL OR entity = ?1)`,
@@ -1438,16 +1425,20 @@ export const memoriesByWords = (
   if (telling.length === 0) {
     return [];
   }
-  const candidates = sql
-    .exec<CandidateRow & { words: number; exact: number }>(
-      wordsSql,
-      JSON.stringify(telling),
-      reader.person,
-      JSON.stringify(reader.groups),
-      at,
-      -1,
-      ...Array.from<null>({ length: bindingsBeforeValid + 1 }).fill(null)
-    )
+  const candidates = executeMemories<
+    CandidateRow & { words: number; exact: number }
+  >(
+    sql,
+    wordsSql,
+    reader,
+    at,
+    JSON.stringify(telling),
+    reader.person,
+    JSON.stringify(reader.groups),
+    at,
+    -1,
+    ...Array.from<null>({ length: bindingsBeforeValid + 1 }).fill(null)
+  )
     .toArray()
     .map((candidate) => ({
       ...orderOf(candidate, search),

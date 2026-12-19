@@ -16,6 +16,7 @@ import type {
 import { monthDayOf } from "./dates.ts";
 import { exactsOf } from "./exact.ts";
 import type { Exact } from "./exact.ts";
+import { forRecall } from "./identity.ts";
 import { readMoment } from "./memories.ts";
 import { readAtOf } from "./read-at.ts";
 import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
@@ -639,7 +640,7 @@ export const find = (
   sql: SqlStorage,
   {
     question,
-    reader,
+    reader: askedReader,
     asOf,
     meaning,
     only,
@@ -650,6 +651,7 @@ export const find = (
   way: WayRunner,
   withheld?: ReadonlySet<string>
 ): Finding => {
+  const reader = forRecall(askedReader);
   const withMemories = only !== "passages";
   const withPassages = only !== "memories";
   const exacts = withPassages ? exactsOf(question) : [];

@@ -405,7 +405,7 @@ describe("a link withdrawn once its evidence is erased", () => {
           name: jan,
           unreadable: false,
           standsFor: known.entity,
-          preview: [`${anna} leads purchasing`, "Prefers calls"],
+          preview: [`${anna} leads purchasing`],
         },
         other: {
           name: pat,
@@ -414,16 +414,13 @@ describe("a link withdrawn once its evidence is erased", () => {
           preview: [`${pat} leads marketing`],
         },
       },
-      // Asked of Jan, their note on the card is with his before; once the
-      // card stands for him no more, it is found only by its own words.
-      recalled: { before: ["Prefers calls"], after: [] },
-      noted: true,
-      // What it corrected is on her card now, what it noted may be his:
-      // named by neither, its memories still the member's own.
+      // Their explicit note on Jan is independent of the correction.
+      recalled: { before: ["Prefers calls"], after: ["Prefers calls"] },
+      noted: false,
       corrected: {
         name: null,
         unreadable: true,
-        preview: [`${anna} leads purchasing`, "Prefers calls"],
+        preview: [`${anna} leads purchasing`],
       },
       // A correction of another card's fact is named as before.
       other: {
@@ -436,7 +433,7 @@ describe("a link withdrawn once its evidence is erased", () => {
       undo: {
         forgot: "done",
         kept: true,
-        left: [`${anna} leads purchasing`, "Prefers calls"],
+        left: [`${anna} leads purchasing`],
       },
       // Her card alone, with her name; never Jan's.
       searched: [{ store: "shared", id: own, name: anna }],
@@ -519,8 +516,7 @@ describe("a link withdrawn once its evidence is erased", () => {
         preview: [`${anna} runs purchasing`],
       },
       byAnna: [],
-      // The card that holds it stands for no one now.
-      byJan: [],
+      byJan: ["Prefers calls"],
     });
   });
 
@@ -640,6 +636,35 @@ describe("a link withdrawn once its evidence is erased", () => {
 });
 
 describe("a later note on Jan", () => {
+  it("keeps Jan’s explicit note attached when an earlier correction of Anna detaches", async () => {
+    const { member, known, procurement, correct, jan, anna, split, recalled } =
+      await joinedByMistake();
+    const correction = await correct(
+      known.entity,
+      procurement.memory,
+      "Leads purchasing"
+    );
+    const note = await member.api.brainMemories.remember({
+      about: { store: "shared", id: known.entity },
+      statement: "Prefers calls",
+      change: crypto.randomUUID(),
+    });
+    await split();
+    await expect(
+      listedAs(member.api, { store: "own", id: note?.entity ?? "" })
+    ).resolves.toStrictEqual({
+      name: jan,
+      standsFor: known.entity,
+      unreadable: false,
+      preview: ["Prefers calls"],
+    });
+    await expect(
+      listedAs(member.api, { store: "own", id: correction.entity })
+    ).resolves.toMatchObject({ name: null, unreadable: true });
+    await expect(recalled(jan)).resolves.toStrictEqual(["Prefers calls"]);
+    await expect(recalled(anna)).resolves.toStrictEqual([]);
+  });
+
   it.each(["kept", "erased", "removed", "split"] as const)(
     "is on a card that stands for him, found on him, once what a correction on his card corrected is %s, the card it made left theirs as it was",
     async (mode) => {
@@ -716,21 +741,21 @@ describe("a later note on Jan", () => {
           made: await listedAs(outsider.api, made),
         },
       }).toStrictEqual({
-        apart: !kept,
+        apart: true,
         retried: true,
         undo: { forgot: "done", kept: true },
         card: {
           name: jan,
           unreadable: false,
           standsFor: known.entity,
-          preview: kept ? [note, right] : [note],
+          preview: [note],
         },
         made: kept
           ? {
               name: jan,
               unreadable: false,
               standsFor: known.entity,
-              preview: [note, right],
+              preview: [right],
             }
           : { name: null, unreadable: true, preview: [right] },
         byJan: [note],
@@ -919,10 +944,9 @@ describe("a name its writer took back", () => {
 });
 
 describe("a card of theirs saved again, or retried", () => {
-  it("saves a forgotten correction again on its card however many it holds, each giving the card the memory it corrected", async () => {
+  it("saves a forgotten correction on its own card among many independent corrections", async () => {
     const { member, sales, jan, known, correct } = await joinedByMistake();
-    // As many corrections as an entity of an add takes names, each of
-    // another fact on Jan's card: the card's refs are one more.
+    // Each correction depends on a different fact on Jan’s card.
     const facts = await Promise.all(
       Array.from(
         { length: 20 },
@@ -937,11 +961,11 @@ describe("a card of theirs saved again, or retried", () => {
           )
       )
     );
-    // One at a time: the first makes the card the others are saved on.
+
     const corrections: { memory: string; entity: string }[] = [];
     for (const [at, fact] of facts.entries()) {
       const right = `Corrected ${String(at)}`;
-      // oxlint-disable-next-line no-await-in-loop -- one card for them all
+      // oxlint-disable-next-line no-await-in-loop -- save the corrections in order
       const saved = await correct(known.entity, fact.memory, right);
       corrections.push(saved);
     }
@@ -957,14 +981,19 @@ describe("a card of theirs saved again, or retried", () => {
       id: first?.entity ?? "",
     });
     expect({
-      one: new Set(corrections.map(({ entity }) => entity)).size,
+      cards: new Set(corrections.map(({ entity }) => entity)).size,
       forgot,
       kept: undone?.entity === first?.entity,
       listed: listed?.name,
-    }).toStrictEqual({ one: 1, forgot: "done", kept: true, listed: jan });
+    }).toStrictEqual({
+      cards: facts.length,
+      forgot: "done",
+      kept: true,
+      listed: jan,
+    });
   });
 
-  it("answers what an add on a card of theirs saved when it is retried after another correction lands on that card", async () => {
+  it("answers what an add on a card of theirs saved when it is retried after another correction of a fact about the same person", async () => {
     const { member, sales, jan, known, procurement, correct } =
       await joinedByMistake();
     const corrected = await correct(
@@ -992,7 +1021,7 @@ describe("a card of theirs saved again, or retried", () => {
       card: later.entity === corrected.entity,
       again: again?.memory === saved?.memory,
       entity: again?.entity === corrected.entity,
-    }).toStrictEqual({ card: true, again: true, entity: true });
+    }).toStrictEqual({ card: false, again: true, entity: true });
   });
 
   it.each(["kept", "split"] as const)(
@@ -1093,7 +1122,7 @@ describe("a card of theirs saved again, or retried", () => {
 
 describe("a chat's recall that linked a note of theirs to Jan", () => {
   it.each([false, true])(
-    "sends the model it again only while the fact a correction on the note's card corrected, retired, is still about him, as a recall then finds it: parted %s",
+    "keeps a note in fresh recall but checks the correction in a mixed chat turn: parted %s",
     async (parted) => {
       const note = "Prefers afternoon calls";
       const member = await signedInApi(idp, "user");
@@ -1194,8 +1223,10 @@ describe("a chat's recall that linked a note of theirs to Jan", () => {
         card: true,
         handed: true,
         unhanded: [false, false],
+        // The old turn contains the correction too. A fresh recall of
+        // the note alone does not depend on that correction.
         again: !parted,
-        recalled: parted ? [] : [note],
+        recalled: [note],
       });
     }
   );

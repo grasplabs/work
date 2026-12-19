@@ -1854,11 +1854,8 @@ export type ErasureStatus =
 export const refusalPrefix = "The Brain refused it:";
 
 /**
- * What an add answers while a restore runs (restoring.ts), and a read of
- * which entity a memory is on or what names one while the restore has
- * links left to recount (links.ts): a refusal to make again shortly, once
- * the restore is done, as a producer makes an add again after any
- * failure.
+ * A partial restore may lack evidence that changes who a name refers
+ * to. Ask for the read or write again after the restore finishes.
  */
 export const restoringNow = `${refusalPrefix} it is restoring an export, so it adds nothing, nor reads an entity's links, until that is done: ask again shortly`;
 
@@ -2278,22 +2275,16 @@ export const nameSchema = memoryText(valueMaxLength).refine(
 
 /**
  * An entity an add names, by a key of its own within the add (`key`,
- * which its memories use): the known entity `id`, or else one found by
- * its exact identifiers, the first entity of its kind holding any of
- * them; or else, given no identifier, the one entity of its kind holding
- * one of its names of two words or more through memories read by exactly
- * the add's readers ("Cards and links" below); or else a new one.
+ * which its memories use). With an id, it refers to that exact anchor.
+ * Otherwise the reader resolves its evidence ("Cards and links" below).
  * Its names and identifiers are kept as given by each memory of the add
  * that mentions it, so each is visible only to those who can read such a
  * memory. Or the store's own entity (`own`, a `person` with no id, name
  * or identifier: "The store's own entity" below), made by the first add
  * that names it; the shared store refuses it. Or, `apart`, a new entity
  * whatever its names and identifiers would link it to, given them all:
- * in a person's own store alone, where core's card standing for a shared
- * entity is found by an identifier no other holds (core memories.ts
- * `ownAboutShared`), and one card of theirs that holds it may stand for
- * it no more; the shared store refuses it, as there an identifier's
- * holder is the one entity an add links to.
+ * only in a person's own store. Core uses separate anchors for notes
+ * and corrections even when they refer to the same shared entity.
  */
 export const newEntitySchema = z
   .strictObject({
@@ -2736,10 +2727,8 @@ export interface VersionChange {
  * Memories to check a reader may still read, by id, and who reads them:
  * what a host checks before it sends again a memory it once recalled (a
  * chat's earlier recall); with `about`, only those about that entity now,
- * as a recount of links may move a memory to another (links.ts), retired
- * or not (a retired memory stays history they may read): what a host
- * checks before it names what a person's own word corrected by the entity
- * the corrected memory was on, which its writer retiring it never moves.
+ * including retired history that still resolves there. A host checks
+ * this before attributing a private correction to a shared entity.
  */
 export const readableMemoriesRequestSchema = z.strictObject({
   memories: z.array(memoryIdSchema).max(readableCheckMax),
@@ -2753,9 +2742,7 @@ export type ReadableMemoriesRequest = z.infer<
 /**
  * A memory `readableMemories` answers, with what it rests on as a host
  * pins it to ask an erasure by (`ErasedMemory`), and the entities it is
- * about and relates to now: a recount of links may have moved either
- * since a host read it (links.ts), so a host that names it by an entity
- * it was on compares them.
+ * about and relates to for this reader now. Check both before replay.
  */
 export type ReadableMemory = ErasedMemory;
 
@@ -2764,11 +2751,9 @@ export type ReadableMemory = ErasedMemory;
  * it rests on as a host read it when it was handed over: the key of the
  * source it was drawn from, or its writer, and when the store learned it;
  * whose word it is, and the entity it is about and the one it relates to
- * (a person's erasure takes a memory by those: people.ts). None of them
- * changes for a memory but its entities, when a recount of links parts
- * it from the one it was linked to (links.ts): a record names those it
- * was read with, and a person's erasure of the card it is on now closes
- * it by its id as well. What decides is the erasure ledger alone,
+ * (a person's erasure takes a memory by those: people.ts). Different
+ * readers and snapshots can place it differently. Erasure therefore
+ * closes its own id too. What decides is the erasure ledger alone,
  * which outlives a lost storage: never whether the store holds the memory
  * now.
  */
@@ -2932,8 +2917,7 @@ export type EntitiesCursor = z.infer<typeof entitiesCursorSchema>;
  * theirs they forgot (retired) gave or mentions: so a host finds the
  * entity of theirs it named by an exact identifier of its own once every
  * memory of it was forgotten, and adds to it by its id (core's cards that
- * stand for a shared one), as a forgotten memory links nothing
- * (entities.ts `holdsSql`).
+ * stand for a shared one). A forgotten memory links nothing.
  */
 export const entitiesRequestSchema = z.strictObject({
   reader: readerSchema,
@@ -3077,47 +3061,17 @@ export interface EntityNamesPage {
  */
 export type MemoryChangeOutcome = "done" | "nothing";
 
-// Cards and links (cards.ts, linking.ts).
+// Cards and links (cards.ts, identity.ts).
 //
-// An entity's card is a view, built for each reader when asked, from the
-// memories that reader may read: never stored, so nothing has to be kept
-// in step and nobody sees a line they shouldn't.
-//
-// An add links an entity on exact evidence (contract `NewEntity`): its
-// known id, an exact identifier, or else an exact name, only where one
-// entity of its kind alone holds that name through memories read by
-// exactly the add's readers (so a link is never decided on what other
-// readers hold). A likely match short of that is never a link: proposing
-// one is GRA-1857's, joining two GRA-1835's.
-//
-// The order of adds decides a link. An entity given an identifier links
-// by its identifiers alone; one given none links by its exact name. So
-// "Jan de Vries" with an email, then "Jan de Vries" alone, are one
-// entity; "Jan de Vries" alone first, then with the email, are two. Two
-// entities of one add with the same name are not linked to each other by
-// it, and a later add of that name, finding two holders, links to
-// neither.
-//
-// A link made on evidence holds while a memory that stays on the entity
-// gives that evidence and holds a link (entities.ts `holdsSql`, the one
-// rule an add links by too): of exactly its readers, hidden by no
-// erasure, from a source still in use whose version it rests on and whose
-// current one its readers may read, and not retired: a name or identifier
-// its writer took back joins no one, whoever made the entity. A link by the
-// entity's id, as the store's own, or to a new entity is the add's own
-// word and stays, as does every link stored before migration 0038. Jan
-// holds email x; a source says "Anna Smit" has email x, so her entity is
-// Jan's (by the identifier); "Anna Smit" added without one then links to
-// it by her name. Once the last source giving her x holds it no more
-// (erased, removed, narrowed away from her readers, retired), or a
-// person's erasure closes x, Anna's memories part from Jan's card onto
-// one of her own, whatever order the evidence came in, and later adds of
-// "Anna Smit" link there; widening who may read it parts no one. An add
-// never relates an entity to itself on evidence: the side so linked is a
-// new entity (the one whose evidence the entity holds by no memory of its
-// own word), as which names each side gave could not be told apart to
-// part them again. A memory moves only so: what it says, its readers and
-// its basis never change.
+// A card is a view for one reader at one moment. Each memory keeps its
+// anchors and exactly the names and identifiers it gave. A supplied id
+// names an anchor directly. Other associations last only as long as
+// their evidence is readable. Exact typed identifiers join mentions of
+// the same kind. A name of two or more words can identify a mention
+// without identifiers only when the evidence is unambiguous. Neither a
+// hidden bridge nor a hidden second holder can change the answer.
+// Distinct sides of a relation stay distinct. An add answers within its
+// own audience, and a retry returns that receipt even after a split.
 
 // The store's own entity (own-entity.ts, store.ts `ownEntity`).
 //
@@ -3879,11 +3833,8 @@ export interface Brain {
    * newer memory of its lineage, or whose time is over, stays: as a
    * source's older version stays readable once a newer one is added.
    * With `about`, one about another entity now is left out too, and one
-   * retired is answered where it is about that entity and its add linked
-   * it on evidence, which a recount of links still moves: one by its own
-   * word only while it holds a link, as one that holds none (retired, its
-   * source removed or narrowed away) stays put whomever the entity is
-   * now. Each with what it rests on and the entities it is about and
+   * retired is answered only as history of that entity. Each with
+   * what it rests on and the entities it is about and
    * relates to now (`ReadableMemory`).
    */
   readableMemories: (

@@ -381,7 +381,11 @@ export const coversBrainReads = async (
   personId: string,
   teams: readonly string[],
   versions: readonly (PinnedVersionRef & { personal: boolean })[],
-  memories: readonly { memory: string; about?: EntityId }[]
+  memories: readonly {
+    memory: string;
+    about?: EntityId;
+    placement?: { about: string; object: string | null };
+  }[]
 ): Promise<boolean> => {
   if (versions.length === 0 && memories.length === 0) {
     return true;
@@ -402,17 +406,23 @@ export const coversBrainReads = async (
         )
     ),
   ]);
-  const allowed = new Set(
+  const allowed = new Map(
     [...byEntity.keys()].flatMap((about, at) =>
-      (readable[at] ?? []).map(({ memory }) => JSON.stringify([memory, about]))
+      (readable[at] ?? []).map(
+        (found) => [JSON.stringify([found.memory, about]), found] as const
+      )
     )
   );
-  if (
-    !memories.every(({ memory, about }) =>
-      allowed.has(JSON.stringify([memory, about]))
-    )
-  ) {
-    return false;
+  for (const { memory, about, placement } of memories) {
+    const current = allowed.get(JSON.stringify([memory, about]));
+    if (
+      !current ||
+      (placement !== undefined &&
+        (current.about !== placement.about ||
+          current.object !== placement.object))
+    ) {
+      return false;
+    }
   }
   const seen = new Set(visible.map(versionKeyOf));
   const missing = [];
@@ -446,8 +456,7 @@ export interface PlacedMemory extends StoredMemoryPlace {
  * Of `memories`, those the member `personId` may read now and their
  * writer has not retired, as the store judges it (`readableMemories`):
  * read with the teams core counts them in now, in the order given and
- * each once, with the entities each is on now, which a recount of links
- * may have moved since it was handed over. One a newer memory ended, or
+ * each once, with the entities the reader sees now. One a newer memory ended, or
  * whose time is over, stays, as an older version of a source does. As
  * far as `reach` goes, as the recall that handed them read: below
  * `person`, no memory of their own store is readable, as that store is

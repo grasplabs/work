@@ -500,15 +500,6 @@ const whileRestoring = async (
   }
 };
 
-/** Whether the shared store holds links still to recount (`link_seeds`). */
-const linksToRecount = async (): Promise<boolean> =>
-  await runInDurableObject(
-    shared(),
-    (_instance, state) =>
-      state.storage.sql.exec("SELECT 1 FROM link_seeds LIMIT 1").toArray()
-        .length > 0
-  );
-
 /**
  * How each read of `at`'s cards answers while the running restore of `id`
  * reads its last part to write it, the parts before it written: those
@@ -528,7 +519,6 @@ const readsBetweenParts = async (
   const { reader } = at;
   const entity = { entity: at.entity, reader };
   const observe = async () => {
-    const pending = await linksToRecount();
     const [linked, unlinked] = await Promise.all([
       Promise.all(
         [
@@ -564,7 +554,7 @@ const readsBetweenParts = async (
         ].map(whileRestoring)
       ),
     ]);
-    return { pending, linked, unlinked };
+    return { linked, unlinked };
   };
   let between: Awaited<ReturnType<typeof observe>> | undefined;
   Reflect.set(env, "BRAIN_OBJECTS", {
@@ -600,7 +590,6 @@ const readsBetweenParts = async (
 
 /** Every read of `readsBetweenParts` refused that names a link, none other. */
 const heldBetweenParts = {
-  pending: true,
   linked: Array.from({ length: 9 }, () => "refused"),
   unlinked: ["answered", "answered"],
 };
@@ -722,6 +711,63 @@ const retire = async (memory: string, reader: Reader): Promise<void> => {
 describe("a link whose evidence is erased", () => {
   beforeAll(async () => {
     empty = await copyOf(shared());
+  });
+
+  it("uses a bridge only for readers of its source, until the source is removed", async () => {
+    const team = unique("team");
+    const other = unique("other");
+    const access = audience(team);
+    const reader = readerOf(unique("reader"), team);
+    const insider = readerOf(unique("insider"), team, other);
+    const { jan, anna, email } = people();
+    const known = await add(access, [person(jan, email)], [byWriter(jan)]);
+    const fact = await add(access, [person(anna)], [byWriter(anna)]);
+    const line = `${anna} ${email}`;
+    const doc = await addSource(shared(), line, audience(other));
+    await add(audience(other), [person(anna, email)], [fromSource(doc, line)]);
+    expect([
+      await foundBy(anna, insider),
+      await foundBy(anna, reader),
+    ]).toStrictEqual([[known.entities.p], [fact.entities.p]]);
+    await expect(statementsOf(known.entities.p, reader)).resolves.toStrictEqual(
+      [jan]
+    );
+    await expect(statementsOf(known.entities.p, insider)).resolves.toContain(
+      anna
+    );
+    await shared().removeSources({ sources: [doc.source] });
+    await expect(foundBy(anna, insider)).resolves.toStrictEqual([
+      fact.entities.p,
+    ]);
+    await expect(
+      statementsOf(known.entities.p, insider)
+    ).resolves.toStrictEqual([jan]);
+  });
+
+  it("keeps explicitly related people apart when a document gives them the same address", async () => {
+    const { jan, anna, email, access, reader } = people();
+    const other = `${unique("other")}@example.test`;
+    const first = await add(access, [person(jan, email)], [byWriter(jan)]);
+    const second = await add(access, [person(anna, other)], [byWriter(anna)]);
+    await add(
+      access,
+      [
+        { key: "a", id: first.entities.p ?? "", kind: "person" },
+        { key: "b", id: second.entities.p ?? "", kind: "person" },
+      ],
+      [byWriter("Reports to", { about: "a", object: "b" })],
+      { reader }
+    );
+    const line = `${jan} ${email} ${other}`;
+    const doc = await addSource(shared(), line, access);
+    await add(access, [mailed(jan, email, other)], [fromSource(doc, line)]);
+    const card = await shared().readCard({
+      reader,
+      entity: first.entities.p ?? "",
+    });
+    expect(
+      card?.relations.map(({ other: related }) => related.id)
+    ).toStrictEqual([second.entities.p]);
   });
 
   it("parts Anna from Jan once the document that joined them is erased", async () => {
@@ -1548,7 +1594,7 @@ describe("a link whose evidence is erased", () => {
     });
   });
 
-  it("fails an export a retirement parts Anna between the parts of, and one started after restores her apart, the memory joining them retired", async () => {
+  it("keeps an export at its start and restores the next with the bridge retired", async () => {
     await restore(shared(), empty);
     const { access, reader, jan, anna, email } = people();
     const known = await add(
@@ -1564,10 +1610,8 @@ describe("a link whose evidence is erased", () => {
     await add(access, [person(anna)], [byWriter(`${anna} leads procurement`)]);
     const bucket = env.BRAIN_OBJECTS;
     const { id } = await shared().startExport("test");
-    // Retired once its first file is put: the store had learned it
-    // joined them as the export started, and parts her as it writes. An
-    // export asked for then is a new one, never the one that took no
-    // snapshot of the store.
+    // Retirement after the snapshot does not change it. A concurrent
+    // export shares it. The next snapshot must reflect the retirement.
     let retired = false;
     let asked = "";
     Reflect.set(env, "BRAIN_OBJECTS", {
@@ -1597,13 +1641,15 @@ describe("a link whose evidence is erased", () => {
     } finally {
       Reflect.set(env, "BRAIN_OBJECTS", bucket);
     }
-    const second = await exportSettled(shared, asked);
-    const restored = await restoredAfterLoss(shared, asked, empty);
+    const next = await shared().startExport("test");
+    const second = await exportSettled(shared, next.id);
+    const restored = await restoredAfterLoss(shared, next.id, empty);
     const [own] = await foundBy(anna, reader);
 
     expect({
       retired,
-      anew: asked !== id,
+      concurrent: asked === id,
+      anew: next.id !== id,
       first,
       second,
       restored,
@@ -1615,8 +1661,9 @@ describe("a link whose evidence is erased", () => {
       }),
     }).toStrictEqual({
       retired: true,
+      concurrent: true,
       anew: true,
-      first: "failed",
+      first: "done",
       second: "done",
       restored: "done",
       apart: true,

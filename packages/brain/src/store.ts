@@ -250,7 +250,6 @@ import {
   sweepFiles,
 } from "./files.ts";
 import { enqueueHandOvers } from "./handover.ts";
-import { linksPending, relinkLost } from "./links.ts";
 import { listAbout, listSources, listVersions } from "./listing.ts";
 import {
   confirmMemory,
@@ -873,7 +872,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         now === "replaying" ? ledgerCatchingUp : ledgerUnreadable
       );
     }
-    this.#relink();
   }
 
   /**
@@ -1093,11 +1091,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     } catch (error) {
       outcome = { done: false, error };
     }
-    try {
-      this.#relink();
-    } catch {
-      // Kept for the next call, which recounts before it reads (`#ready`).
-    }
     // The call's own answer stands: a failure to arm never replaces it,
     // and never reaches the caller in its own words.
     const armed = await this.#armQuietly();
@@ -1110,44 +1103,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return outcome.value;
   }
 
-  /**
-   * The links what was taken the evidence of held, recounted (links.ts
-   * `relinkLost`): a retirement, a writer's erasure, a source removed or
-   * given other readers keep what they took (migration 0038's triggers),
-   * recounted in a transaction of its own once a call that may change the
-   * store is through, done or failed, and before any call reads or writes
-   * (`#ready`), so none is served a link whatever cut the recount off
-   * since. A delete of memories recounts in its own (forget.ts, people.ts);
-   * while a restore runs, nothing, until it ends. A seek of the seeds
-   * alone when there are none.
-   */
-  #relink(): void {
-    if (!this.#linksPending()) {
-      return;
-    }
-    this.ctx.storage.transactionSync(() => {
-      relinkLost(this.ctx.storage.sql);
-    });
-  }
-
-  /** Whether links are left to recount (`#relink`): a seek of the seeds. */
-  #linksPending(): boolean {
-    return this.#schema && !this.#erased && linksPending(this.ctx.storage.sql);
-  }
-
-  /**
-   * `read`, of which entity a memory is on or what names an entity, on
-   * links recounted first, at the point of use: a read that passed
-   * `#ready` may resume after an await, past an erasure that hid what a
-   * link held since (its own wait on the bucket comes before the call's
-   * recount). While a restore runs, which recounts once it ends, a store
-   * with links left to recount refuses it as an add (`restoringNow`):
-   * never an association the restore's passed-over lines took away. A
-   * read of what names no entity (a version) answers all along.
-   */
+  /** A partial restore may still be missing evidence of ambiguity. */
   #linked<T>(read: () => T): T {
-    this.#relink();
-    if (this.#linksPending()) {
+    if (isRestoring(this.ctx.storage.sql)) {
       throw new Error(restoringNow);
     }
     return read();
@@ -1577,8 +1535,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         )
       )
     );
-    // And one a recount of links moved onto such an entity since the host
-    // read it on another (links.ts), by its id.
+    // A pin can name another card under a different reader's evidence.
     const closedMemories = closedOf(
       sql,
       memories.map(({ memory }) => memoryClosureOf(memory))
@@ -3111,7 +3068,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * Of some memories, by id, those the reader may read now and their
    * writer has not retired (memories.ts), replaced and expired ones
    * included: never a way to tell which are current. Each with the
-   * entities it is on now, so links are recounted first (`#linked`). None
+   * entities it resolves to now for this reader. None
    * in a store that holds nothing.
    */
   async readableMemories(
