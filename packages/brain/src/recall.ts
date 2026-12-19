@@ -7,6 +7,7 @@ import {
 } from "./contract.ts";
 import type {
   Finding,
+  FindRequest,
   FoundMemory,
   OrderedPassage,
   Pack,
@@ -679,29 +680,29 @@ const automaticMemories = (
   return kept;
 };
 
-/** A vector hit is always a current chunk already readable by the person. */
+/** Check meaning and exact hits against both the searched version and
+ * the current one. Only the reader's own candidates are considered. */
 const companyChunks = (
   sql: SqlStorage,
   company: Reader,
-  hits: Finding["meaning"]
-) =>
-  new Set(
-    hits.length === 0
-      ? []
-      : sql
-          .exec<{ row: number }>(
-            `WITH ${readableSql}
+  search: Search,
+  hits: readonly { row: number }[]
+): Set<number> => {
+  if (hits.length === 0) {
+    return new Set();
+  }
+  const { scope, bindings } = scopeOf(search, 4);
+  const rows = sql.exec<{ row: number }>(
+    `WITH ${readableSql}
      SELECT chunks.row AS row FROM json_each(?1) AS hit
-     CROSS JOIN chunks ON chunks.row = hit.value
-     JOIN source_versions ON source_versions.row = chunks.version_row
-     WHERE source_versions.reader_set IN (SELECT reader_set FROM readable)`,
-            JSON.stringify(hits.map(({ row }) => row)),
-            company.person,
-            JSON.stringify(company.groups)
-          )
-          .toArray()
-          .map(({ row }) => row)
+     CROSS JOIN chunks ON chunks.row = hit.value${scope}`,
+    JSON.stringify(hits.map(({ row }) => row)),
+    company.person,
+    JSON.stringify(company.groups),
+    ...bindings
   );
+  return new Set(rows.toArray().map(({ row }) => row));
+};
 
 /**
  * Only evidence for this chunk counts, even within a single version.
@@ -716,30 +717,40 @@ const automaticFinding = (
   terms: Terms,
   exacts: readonly Exact[],
   search: Search,
-  checked: readonly string[] | undefined,
-  embedded: boolean
+  checked: readonly string[] | undefined
 ): Finding => {
   const minimum = Math.min(2, terms.telling.length);
-  const exact = found.exact.flatMap((hit) => {
+  const open = companyChunks(sql, company, search, [
+    ...found.meaning,
+    ...found.exact,
+  ]);
+  // A restricted candidate can also displace an open one past a part's
+  // cap. Refill from the same snapshot only where that can happen.
+  const refill =
+    found.capped.length === 0
+      ? undefined
+      : byExact(sql, exacts, company, search, checked);
+  const exact: Finding["exact"] = found.exact.flatMap((hit) => {
+    if (open.has(hit.row)) {
+      return refill ? [] : [hit];
+    }
     const parts = foundIn(hit.text, exacts, hit.parts);
-    return parts.length === 0 ? [] : [{ ...hit, parts }];
+    return parts.length === 0 ? [] : [{ ...hit, parts, restricted: true }];
   });
+  if (refill) {
+    exact.push(...refill.exact);
+  }
   const strong = new Set(exact.map(({ row }) => row));
-  const near = new Set<number>();
+  // Keep the shipped thresholds per passage. Requiring a top vector
+  // match too drops literal terms such as a single product name, while
+  // one incidental word and a low cosine can admit unrelated inbox notes.
   for (const { row, score } of found.meaning) {
-    near.add(row);
     if (score >= 0.5) {
       strong.add(row);
     }
   }
   for (const hit of found.words) {
-    // A literal match needn't also rank among the nearest vectors.
-    // For weaker word forms, require support from the same chunk by
-    // meaning. Without a question vector use the lexical bar alone.
-    if (
-      hit.exact >= minimum ||
-      (embedded ? near.has(hit.row) : hit.words >= minimum)
-    ) {
+    if (hit.words >= minimum) {
       strong.add(hit.row);
     }
   }
@@ -747,7 +758,6 @@ const automaticFinding = (
     found.words.length + found.stopWords.length === 0
       ? found
       : byWords(sql, terms, company, search, checked);
-  const open = companyChunks(sql, company, found.meaning);
   const admitted = <T extends { row: number }>(
     hits: T[],
     shared: T[],
@@ -774,10 +784,7 @@ const automaticFinding = (
     terms: common.terms,
     checkedTerms: common.checkedTerms,
     exact,
-    capped:
-      found.capped.length === 0
-        ? []
-        : byExact(sql, exacts, company, search, checked).capped,
+    capped: refill?.capped ?? [],
     meaning: found.meaning.filter(
       ({ row }) => open.has(row) || strong.has(row)
     ),
@@ -814,7 +821,7 @@ export const find = (
     links,
     checked,
     companyGroups,
-  }: RecallRequest,
+  }: FindRequest,
   way: WayRunner,
   withheld?: ReadonlySet<string>
 ): Finding => {
@@ -897,8 +904,7 @@ export const find = (
     terms,
     exacts,
     search,
-    checked,
-    meaning !== undefined && asOf === undefined
+    checked
   );
 };
 

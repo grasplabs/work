@@ -6,6 +6,7 @@ import { reset } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { findingsWithout, packAcross } from "../src/across.ts";
+import type { FindRequest } from "../src/contract.ts";
 import { recallBudgetMax, vectorModelNameOf } from "../src/contract.ts";
 import {
   audience,
@@ -18,6 +19,11 @@ import {
 const reader = readerOf("reader", "company", "team");
 const budget = { tokens: recallBudgetMax };
 const companyGroups = ["company"];
+const automaticPack = async (request: FindRequest) =>
+  packAcross(request.question, request.budget.tokens, [
+    await shared().find(request),
+  ]);
+
 const add = async (source: string, text: string, group = "team") =>
   await shared().addSource({
     source,
@@ -66,7 +72,7 @@ describe("automatic shared recall", () => {
       missing: [...pack.notFound, "garnet"],
       sources: ["upload:depot"],
     });
-    const revoked = await shared().recall({
+    const revoked = await automaticPack({
       ...request,
       reader: readerOf("reader", "company"),
       companyGroups: ["company", "team"],
@@ -78,6 +84,21 @@ describe("automatic shared recall", () => {
       missing: ["depot", "handles", "cobalt", "quartz", "marble"],
       sources: ["drawing:open"],
     });
+  });
+
+  it("counts a restricted reference only if packed and preserves company coverage outside the budget", async () => {
+    await add("reference", "A12");
+    await add("shared", "B34", "company");
+    const request = { question: "A12 B34", reader, companyGroups };
+    const small = await automaticPack({ ...request, budget: { tokens: 1 } });
+    expect(small.items).toStrictEqual([]);
+    expect(small.notFound).toStrictEqual(["A12"]);
+    const full = await automaticPack({ ...request, budget });
+    expect(full.notFound).toStrictEqual([]);
+    expect(full.items.map(({ source }) => source).toSorted()).toStrictEqual([
+      "reference",
+      "shared",
+    ]);
   });
 
   it("keeps the exact reference and a close paraphrase without admitting unrelated vector or stop word matches", async () => {
@@ -93,12 +114,13 @@ describe("automatic shared recall", () => {
     for (const [source, vector] of [
       ["close", [1, 0]],
       ["weak", [0.4, 0.9]],
+      ["mixed", [0.4, 0.9]],
       ["open", [0.4, 0.9]],
     ] as const) {
       // oxlint-disable-next-line no-await-in-loop -- put each vector on its own chunk
       const version = await add(
         source,
-        "Storage location",
+        source === "mixed" ? "Depot notes" : "Storage location",
         source === "open" ? "company" : "team"
       );
       // oxlint-disable-next-line no-await-in-loop -- install in source order
@@ -107,13 +129,13 @@ describe("automatic shared recall", () => {
         vectors: [{ chunk: { ...version, position: 0 }, vector: [...vector] }],
       });
     }
-    const automatic = await shared().recall({ ...request, companyGroups });
+    const automatic = await automaticPack({ ...request, companyGroups });
     expect(
       automatic.items.map(({ source }) => source).toSorted()
     ).toStrictEqual(["close", "open", "reference"]);
     const explicit = await shared().recall(request);
     expect(explicit.items.map(({ source }) => source).toSorted()).toStrictEqual(
-      ["close", "incidental", "open", "reference", "weak"]
+      ["close", "incidental", "mixed", "open", "reference", "weak"]
     );
   });
 
@@ -150,7 +172,7 @@ describe("automatic shared recall", () => {
       reader
     );
     const request = { question: "Copper depot", reader, budget, companyGroups };
-    const pack = await shared().recall(request);
+    const pack = await automaticPack(request);
     expect(pack.contested).toHaveLength(1);
     expect(
       pack.memories.map(({ source, contested }) => [source, contested])
@@ -161,12 +183,12 @@ describe("automatic shared recall", () => {
       ])
     );
     expect(pack.memories).toHaveLength(2);
-    const weak = await shared().recall({
+    const weak = await automaticPack({
       ...request,
       question: "Copper shipments",
     });
     expect(weak.memories).toStrictEqual([]);
-    const named = await shared().recall({ ...request, question: "Linden" });
+    const named = await automaticPack({ ...request, question: "Linden" });
     expect(named.memories).toHaveLength(3);
   });
 });

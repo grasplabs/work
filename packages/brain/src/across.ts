@@ -176,7 +176,11 @@ const byExact = (
           Number(b.nearParts.includes(part)) -
             Number(a.nearParts.includes(part)) || byPassage(a, b)
       );
-    if (ranked.length > exactCandidatesMax) {
+    if (
+      ranked.length > exactCandidatesMax &&
+      ranked.filter((hit) => hit.restricted !== true).length >
+        exactCandidatesMax
+    ) {
       capped.add(part);
     }
     for (const { row } of ranked.slice(0, exactCandidatesMax)) {
@@ -205,7 +209,11 @@ const byExact = (
   );
   return {
     lists,
-    parts: new Set(held.flatMap(({ parts }) => [...parts])),
+    parts: new Set(
+      held.flatMap(({ candidate, parts }) =>
+        candidate.restricted === true ? [] : [...parts]
+      )
+    ),
     capped,
   };
 };
