@@ -847,8 +847,8 @@ const linkPins = (
       include(memory);
     }
   }
-  const relations = own.memories.entities.flatMap(({ id, via }) =>
-    via && ownIds.has(id) ? via : []
+  const relations = [...own.memories.entities, ...own.memories.rivals].flatMap(
+    ({ id, via }) => (via && ownIds.has(id) ? via : [])
   );
   for (const relation of relations) {
     include(relation);

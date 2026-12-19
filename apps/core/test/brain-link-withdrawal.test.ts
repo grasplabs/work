@@ -1351,7 +1351,7 @@ describe("a destination of a chat that recalled a linked correction", () => {
     ).toStrictEqual([anna]);
   });
 
-  it.each(["incoming", "neighbor"])(
+  it.each(["incoming", "neighbor", "hub", "two paths", "contested"] as const)(
     "withholds a lone %s result after its private link loses its standing",
     async (hit) => {
       // Even with the shortest tokenization of a UUID, only the chosen
@@ -1364,7 +1364,7 @@ describe("a destination of a chat that recalled a linked correction", () => {
       const correction = await correct(
         procurement.entity,
         procurement.memory,
-        "Leads operations ".repeat(10).trim()
+        `Leads ${"東京".repeat(160)}`
       );
       const own = personalBrainOf(
         inJurisdiction(env, env.BRAIN_STORE),
@@ -1377,44 +1377,107 @@ describe("a destination of a chat that recalled a linked correction", () => {
         basis: { kind: "writer", writer: "crm" },
       } as const;
       const incoming =
-        hit === "incoming" ? "Reports" : "Reports ".repeat(40).trim();
-      const neighbor = hit === "neighbor" ? "Runs" : "Runs ".repeat(40).trim();
+        hit === "incoming" ? "Reports" : `Reports ${"東京".repeat(160)}`;
+      const neighbor = "Runs";
+      const entities: NewEntity[] = [
+        {
+          key: "manager",
+          kind: "person",
+          id: correction.entity,
+          names: ["Manager"],
+        },
+        { key: "contact", kind: "person", names: ["Contact"] },
+      ];
+      const lines: NewMemory[] = [
+        {
+          ...fact,
+          attribute: "manager",
+          object: "manager",
+          statement: incoming,
+        },
+        ...(hit === "neighbor" ? [{ ...fact, statement: neighbor }] : []),
+      ];
+      const short = {
+        incoming,
+        neighbor,
+        hub: "Meets",
+        "two paths": "Meets",
+        contested: "Manages",
+      }[hit];
+      if (hit !== "incoming" && hit !== "neighbor") {
+        const independent = await member.api.brainMemories.remember({
+          change: crypto.randomUUID(),
+          about: { store: "shared", id: procurement.entity },
+          statement: `Calls ${"東京".repeat(160)}`,
+        });
+        entities.push({
+          key: "direct",
+          kind: "person",
+          id: independent?.entity ?? "",
+        });
+        if (hit === "two paths") {
+          for (const key of ["left", "middle", "right"]) {
+            entities.push({ key, kind: "person", names: [key] });
+          }
+          lines.push(
+            { ...fact, about: "direct", object: "middle", statement: incoming },
+            { ...fact, about: "middle", object: "left", statement: incoming },
+            { ...fact, about: "contact", object: "right", statement: incoming },
+            { ...fact, about: "left", object: "right", statement: short }
+          );
+        } else {
+          for (let index = 0; index < 26; index += 1) {
+            const key = `other${index}`;
+            entities.push({ key, kind: "person", names: [key] });
+            lines.push({
+              ...fact,
+              about: "direct",
+              object: key,
+              statement: incoming,
+            });
+          }
+          lines.push({
+            ...fact,
+            about: "direct",
+            object: "contact",
+            statement: short,
+            ...(hit === "contested" && { attribute: "manager" }),
+          });
+          if (hit === "contested") {
+            // The other side is outside the walk. Only the dispute
+            // brings it into the pack.
+            lines.push({
+              ...fact,
+              about: "direct",
+              attribute: "manager",
+              object: "other0",
+              basis: { kind: "writer", writer: "other" },
+              statement: "Supervises",
+            });
+          }
+        }
+      }
       const { memories } = await own.addMemories({
         change: crypto.randomUUID(),
         access: { kind: "owner", person: member.userId },
         reader: { person: member.userId, groups: [] },
-        entities: [
-          {
-            key: "manager",
-            kind: "person",
-            id: correction.entity,
-            names: ["Manager"],
-          },
-          { key: "contact", kind: "person", names: ["Contact"] },
-        ],
-        memories: [
-          {
-            ...fact,
-            attribute: "manager",
-            object: "manager",
-            statement: incoming,
-          },
-          { ...fact, statement: neighbor },
-        ],
+        entities,
+        memories: lines,
       });
-      const { pack, resting, standing } = await recallOwnedAs(
-        env,
-        member.userId,
-        {
+      const search = async () =>
+        await recallOwnedAs(env, member.userId, {
           question: jan,
           personal: true,
           only: "memories",
-          budget: { tokens: 42 },
-        }
+          budget: { tokens: hit === "contested" ? 750 : 42 },
+        });
+      const { pack, resting, standing } = await search();
+      const handed = pack.memories
+        .filter(({ store }) => store === "own")
+        .map(({ statement }) => statement);
+      expect(handed.toSorted()).toStrictEqual(
+        hit === "contested" ? [short, "Supervises"] : [short]
       );
-      expect(pack.memories.map(({ statement }) => statement)).toStrictEqual([
-        hit === "incoming" ? incoming : neighbor,
-      ]);
       const pins = [
         ...resting.map(brainRestingMemoryRead),
         ...standing.map(brainStandingMemoryRead),
@@ -1449,12 +1512,16 @@ describe("a destination of a chat that recalled a linked correction", () => {
         withheld: true,
       });
       expect(resting.map(({ memory }) => memory)).toStrictEqual(
-        expect.arrayContaining(
-          hit === "neighbor"
-            ? [correction.memory, memories[0]]
-            : [correction.memory]
-        )
+        expect.arrayContaining([
+          correction.memory,
+          ...(hit === "incoming" ? [] : [memories[0]]),
+          ...(hit === "two paths" ? memories.slice(1, 4) : []),
+        ])
       );
+      const fresh = await search();
+      expect(
+        fresh.pack.memories.filter(({ store }) => store === "own")
+      ).toStrictEqual([]);
       expect(standing.map(({ memory }) => memory)).toContain(
         procurement.memory
       );

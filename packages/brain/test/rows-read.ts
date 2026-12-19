@@ -31,6 +31,9 @@ export const countRowsRead = async (
   return async (ask) => {
     cursors.length = 0;
     await ask();
-    return cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0);
+    // A bounded walk can leave a SQL cursor open at its last result.
+    return await runInDurableObject(store, () =>
+      cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0)
+    );
   };
 };

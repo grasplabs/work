@@ -389,9 +389,13 @@ const erasureMembers = (sql: SqlStorage, cards: number[]) => {
       cards,
       undefined,
       false,
-      (identity) => {
-        countResolved(Math.max(identity.mapping.length, identity.evidenceRows));
-        liveKeys.push(identity.liveKeysOf);
+      {
+        onBatch: (identity) => {
+          countResolved(
+            Math.max(identity.mapping.length, identity.evidenceRows)
+          );
+          liveKeys.push(identity.liveKeysOf);
+        },
       }
     );
     const targets = new Set(cards.map((row) => mapping.get(row)));

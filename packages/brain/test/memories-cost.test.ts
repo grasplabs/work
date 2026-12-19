@@ -298,14 +298,83 @@ describe("what reading memories costs", () => {
     expect(pack.memories[0]?.statement).toContain("unrelated 8100");
   }, 120_000);
 
-  it("pages a writer's memories across more than 8,192 unrelated anchors", async () => {
+  it("fills a writer page past replaced and restated memories on aliases", async () => {
     const { stub } = await countedStore();
+    const group = "team:sales";
+    const reader = readerOf("writer", group);
+    const person = {
+      key: "person",
+      kind: "person" as const,
+      names: ["Anna Smit"],
+    };
+    const report = fact("person", "Reports to", { object: "manager" });
+    const manager = {
+      key: "manager",
+      kind: "person" as const,
+      names: ["Jan de Vries"],
+    };
+    const first = await add(
+      stub,
+      group,
+      [person, manager],
+      [report, fact("person", "Old role")]
+    );
+    const middle = await add(
+      stub,
+      group,
+      [person],
+      [fact("person", "Works here")]
+    );
+    const latest = await add(stub, group, [person, manager], [report]);
+    const replacement = await stub.addMemories({
+      reader,
+      change: crypto.randomUUID(),
+      access: audience(group),
+      entities: [{ ...person, id: first.entities.person }],
+      memories: [
+        fact("person", "New role", { replaces: first.memories.slice(1) }),
+      ],
+    });
+    const request = { writer: "writer", reader };
+    const page = await stub.listWritten({ ...request, limit: 1 });
+    expect(page.memories.map(({ id }) => id)).toStrictEqual(middle.memories);
+    const next = await stub.listWritten({
+      ...request,
+      limit: 2,
+      after: page.next,
+    });
+    expect(next.memories.map(({ id }) => id)).toStrictEqual([
+      ...latest.memories,
+      ...replacement.memories,
+    ]);
+    expect(next.more).toBeFalsy();
+    await stub.retireMemory({
+      reader,
+      writer: "writer",
+      change: crypto.randomUUID(),
+      memory: replacement.memories[0] ?? "",
+      undo: true,
+    });
+    const undone = await stub.listWritten({ ...request, limit: 1 });
+    expect(undone.memories.map(({ id }) => id)).toStrictEqual(
+      first.memories.slice(1)
+    );
+  });
+
+  it("pages a writer's memories across more than 8,192 unrelated anchors", async () => {
+    const { stub, rowsReadBy } = await countedStore();
     const group = "team:wide";
-    await unrelated(stub, group, 8200);
+    await unrelated(stub, group, 200);
     const request = { writer: "writer", reader: readerOf("writer", group) };
     const first = await stub.listWritten({ ...request, limit: 1 });
     expect(first.memories).toHaveLength(1);
     expect(first.more).toBeTruthy();
+    const read = async () =>
+      await stub.listWritten({ ...request, limit: 1, after: first.next });
+    const few = await rowsReadBy(read);
+    await unrelated(stub, group, 8000);
+    const many = await rowsReadBy(read);
+    expect(flat(few, many)).toBeTruthy();
     const second = await stub.listWritten({
       ...request,
       limit: 1,
@@ -718,6 +787,50 @@ describe("what reading memories costs", () => {
     // Adding 3,000 memories, a hundred an add, takes its time.
   }, 120_000);
 
+  it.each(["in", "out"])(
+    "reads repeated reports (%s) in proportion to the witnesses",
+    async (direction) => {
+      const { stub, rowsReadBy } = await countedStore();
+      const group = "team:reports";
+      const reader = readerOf("reader", group);
+      const name = word();
+      const { entities } = await add(
+        stub,
+        group,
+        [{ key: "h", kind: "person", names: [name] }],
+        [fact("h", "Works here")]
+      );
+      const ask = async () => {
+        const result = await finding(stub, reader, name);
+        expect(
+          result.memories.entities.map(({ statement }) => statement)
+        ).toStrictEqual(["Reports to", "Works here"]);
+      };
+      const measure = async (count: number) => {
+        for (let index = 0; index < count; index += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- successive reports from one writer
+          await add(
+            stub,
+            group,
+            [
+              { key: "h", kind: "person", id: entities.h },
+              { key: "a", kind: "person", names: ["Anna Smit"] },
+            ],
+            [
+              direction === "in"
+                ? fact("a", "Reports to", { object: "h" })
+                : fact("h", "Reports to", { object: "a" }),
+            ]
+          );
+        }
+        return await rowsReadBy(ask);
+      };
+      const few = await measure(60);
+      const many = await measure(180);
+      expect(many).toBeLessThan(5 * few);
+    }
+  );
+
   // A hub the walk reaches: its relations pointing at it (`in`) or from it
   // (`out`, one writer's, each a value of one attribute), a step on (where
   // its relations are counted) and, out, two steps on (where they are
@@ -770,6 +883,23 @@ describe("what reading memories costs", () => {
       const hub = { id: entities.h ?? "", kind: hubKind } as const;
       const ask = async () => await finding(stub, reader, name);
       await hubRelations(stub, group, reader, hub, 100, direction);
+      await add(
+        stub,
+        group,
+        [
+          {
+            key: "alias",
+            kind: hubKind,
+            names: ["Head office"],
+            identifiers: [{ type: "email", value: "office@hub.test" }],
+          },
+        ],
+        [fact("alias", "Another office fact")]
+      );
+      const found = await ask();
+      expect(
+        found.memories.entities.map(({ statement }) => statement)
+      ).toContain("Another office fact");
       const few = await rowsReadBy(ask);
       await hubRelations(stub, group, reader, hub, 4900, direction);
       const many = await rowsReadBy(ask);
