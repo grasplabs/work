@@ -9,11 +9,16 @@
 // the pack is taken again: the pack of a store without them, then with
 // them. They must be byte for byte the same.
 import { packMemoryTokens, recallLimit } from "@grasp-os/brain/contract";
-import type { Pack, Reader } from "@grasp-os/brain/contract";
+import type {
+  Finding,
+  FoundMemory,
+  Pack,
+  Reader,
+} from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { packAcross } from "../src/across.ts";
+import { findingsWithout, packAcross } from "../src/across.ts";
 import { foldName } from "../src/entities.ts";
 import { hubRelationsMax, stepsMax } from "../src/recall-memories.ts";
 import {
@@ -55,6 +60,146 @@ const byEntitiesOf = async (
 /** The statements of a pack's memories, in its order. */
 const statementsOf = (pack: Pack): string[] =>
   pack.memories.map(({ statement }) => statement);
+
+const foundReport = (
+  id: string,
+  about: string,
+  value: string
+): FoundMemory => ({
+  id,
+  about,
+  attribute: "role",
+  object: null,
+  value,
+  type: "fact",
+  statement: value,
+  quote: null,
+  source: { source: `drawing:${id}`, version: 1 },
+  writer: null,
+  speaker: { kind: "system" },
+  validFrom: null,
+  validUntil: null,
+  learnedAt: new Date(0),
+  endedAt: null,
+  confirmed: null,
+  contested: false,
+  words: 1,
+  exact: 1,
+  step: 0,
+  confirmedByReader: false,
+  context: null,
+});
+
+const memoryFinding = (...words: FoundMemory[]): Finding => ({
+  subjects: [],
+  words: [],
+  stopWords: [],
+  terms: [],
+  checkedTerms: [],
+  exact: [],
+  capped: [],
+  meaning: [],
+  memories: { words, entities: [], rivals: [] },
+});
+
+const managerReport = (
+  id: string,
+  about: string,
+  object: string
+): FoundMemory => ({
+  ...foundReport(id, about, object),
+  attribute: "manager",
+  object,
+  value: null,
+});
+
+describe("disputes across searches", () => {
+  const alice = managerReport("m0", "E_contact", "alice");
+  const bob = managerReport("m1", "E_ref", "bob");
+  const sales = foundReport("m1", "E_ref", "Sales");
+  const support = foundReport("m2", "E_ref", "Support");
+
+  it.each([
+    {
+      scenario: "both managers when only the team sees the dispute",
+      left: [memoryFinding(alice, bob)],
+      right: [
+        memoryFinding(
+          { ...alice, contested: true },
+          { ...bob, about: "E_contact", contested: true }
+        ),
+      ],
+      about: "E_contact",
+      attribute: "manager",
+      ids: ["m0", "m1"],
+    },
+    {
+      scenario: "a linked report and the rival found on its original card",
+      left: [memoryFinding({ ...sales, linkedAbout: "E_contact" })],
+      right: [
+        memoryFinding(
+          { ...sales, contested: true },
+          { ...support, contested: true }
+        ),
+      ],
+      about: "E_ref",
+      attribute: "role",
+      ids: ["m1", "m2"],
+    },
+    {
+      scenario: "a shared report and personal corrections on two cards",
+      left: [
+        memoryFinding({ ...sales, about: "A" }),
+        memoryFinding({
+          ...foundReport("p1", "privateA", "Support"),
+          linkedAbout: "A",
+        }),
+      ],
+      right: [
+        memoryFinding({ ...sales, about: "B" }),
+        memoryFinding({
+          ...foundReport("p2", "privateB", "Finance"),
+          linkedAbout: "B",
+        }),
+      ],
+      about: "A",
+      attribute: "role",
+      ids: ["m1", "p1", "p2"],
+    },
+  ])(
+    "packs and withholds $scenario together in either order",
+    ({ left, right, about, attribute, ids }) => {
+      for (const [findings, other] of [
+        [left, right],
+        [right, left],
+      ] as const) {
+        const pack = (tokens: number) =>
+          packAcross(attribute, tokens, findings, {
+            question: attribute,
+            findings: other,
+          });
+        const whole = pack(1800);
+        const memories = whole.memories.map((memory) => memory.memory);
+        expect(memories.toSorted()).toStrictEqual(ids.toSorted());
+        expect(whole.contested).toStrictEqual([{ about, attribute, memories }]);
+        const cost = whole.memories.reduce(
+          (sum, memory) => sum + packMemoryTokens(memory),
+          0
+        );
+        expect(pack(cost - 1).memories).toStrictEqual([]);
+        const kept = findingsWithout(
+          { question: attribute, checked: ["drawing:"] },
+          findings,
+          (source) => source === "drawing:m1",
+          other
+        );
+        expect(
+          kept.flatMap((item) => Object.values(item.memories).flat())
+        ).toStrictEqual([]);
+      }
+    }
+  );
+});
 
 describe("recall through memories", () => {
   // GRA-1742's first criterion: the supplier, without the word.

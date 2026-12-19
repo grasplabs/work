@@ -252,6 +252,7 @@ const factKey = ({ store, about, attribute }: MemoryOf, linkedAbout?: string) =>
   ]);
 
 interface SharedFact {
+  key: string;
   about: string;
   corrected: boolean;
   contested: boolean;
@@ -273,26 +274,24 @@ const byPlacement = (a: SharedFact, b: SharedFact): number =>
 const joinDisputes = (
   all: MemoryOf[],
   links: Map<string, string>,
-  corrected: ReadonlySet<string>
+  corrections: ReadonlyMap<string, ReadonlySet<string>>
 ) => {
   const facts = new Map<string, SharedFact>();
   const placements = new Map<string, Set<SharedFact>>();
   for (const memory of all) {
-    if (
-      memory.store !== 0 ||
-      memory.attribute === null ||
-      memory.object !== null
-    ) {
+    if (memory.store !== 0 || memory.attribute === null) {
       continue;
     }
     const id = memoryKeyOf(memory);
-    const about = links.get(id) ?? memory.about;
+    // Keep each search's placement until we know which cards it connects.
+    const about = memory.linkedAbout ?? memory.about;
     const key = factKey(memory, about);
     let fact = facts.get(key);
     if (!fact) {
       fact = {
+        key,
         about,
-        corrected: corrected.has(key),
+        corrected: corrections.has(key),
         contested: false,
         ids: new Set(),
       };
@@ -332,6 +331,9 @@ const joinDisputes = (
       for (const fact of component) {
         for (const id of fact.ids) {
           links.set(id, winner.about);
+        }
+        for (const correction of corrections.get(fact.key) ?? []) {
+          links.set(correction, winner.about);
         }
       }
     }
@@ -380,21 +382,25 @@ const factsOf = (
   const linkKey = (memory: MemoryOf) =>
     memory.store === 0 ? memoryKeyOf(memory) : factKey(memory);
   const links = new Map<string, string>();
-  const corrected = new Set<string>();
+  const corrections = new Map<string, Set<string>>();
   const contestedIds = new Set<string>();
   for (const memory of all) {
     if (memory.contested) {
       contestedIds.add(memoryKeyOf(memory));
     }
     if (memory.linkedAbout !== undefined) {
-      links.set(linkKey(memory), memory.linkedAbout);
-      if (memory.store !== 0) {
-        corrected.add(factKey(memory, memory.linkedAbout));
+      const key = linkKey(memory);
+      links.set(key, memory.linkedAbout);
+      if (memory.store !== 0 && memory.attribute !== null) {
+        const shared = factKey(memory, memory.linkedAbout);
+        const personal = corrections.get(shared) ?? new Set<string>();
+        personal.add(key);
+        corrections.set(shared, personal);
       }
     }
   }
-  if (sides.length > 0 && (contestedIds.size > 0 || corrected.size > 0)) {
-    joinDisputes(all, links, corrected);
+  if (sides.length > 0 && (contestedIds.size > 0 || corrections.size > 0)) {
+    joinDisputes(all, links, corrections);
   }
   for (const memory of all) {
     const linked = links.get(linkKey(memory));
