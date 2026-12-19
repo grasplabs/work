@@ -13,12 +13,14 @@ import type {
   AssessableRuns,
   OpportunitiesApi,
   Opportunity,
+  OpportunityDiscovery,
   WorkflowOutcome,
 } from "@grasp-os/shared/opportunities";
 import type { z } from "zod";
 
 import {
   dismissOpportunity,
+  discoverOpportunities,
   listOpportunities,
   restoreOpportunity,
 } from "./opportunities.ts";
@@ -57,6 +59,13 @@ export class OpportunitiesRpc
     super();
     this.#env = env;
     this.#check = check;
+  }
+
+  async discovery(): Promise<OpportunityDiscovery> {
+    return await withPerson(
+      this.#check,
+      async (person) => await discoverOpportunities(this.#env, person)
+    );
   }
 
   async list(): Promise<Opportunity[]> {

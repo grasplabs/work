@@ -243,8 +243,15 @@ export interface AssessableRuns {
   next: string | null;
 }
 
+export interface OpportunityDiscovery {
+  pending: boolean;
+  /** At most one workflow worth bringing to Home, keyed by its exact evidence. */
+  highlight: { routine: string; name: string; key: string } | null;
+}
+
 /** Opportunities over `/rpc` (`session.opportunities`): for admins alone. */
 export interface OpportunitiesApi {
+  discovery: () => Promise<OpportunityDiscovery>;
   /** Every opportunity the admin may read, prioritized for action, the dismissed ones marked. */
   list: () => Promise<Opportunity[]>;
   /** Pins the version live now to a standing interview proposal, once. */

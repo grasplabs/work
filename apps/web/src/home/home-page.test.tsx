@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { OpportunityDiscovery } from "@grasp-os/shared/opportunities";
 import type { WaitingItem } from "@grasp-os/shared/waiting";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -548,6 +549,35 @@ describe("Home", () => {
           returnTo: `/connectors/connector:${provider}`,
         },
       ],
+    });
+  });
+
+  it("offers an automation only to the admin, outside the feed, and hides it locally across visits", async () => {
+    const highlight = {
+      routine: "orders",
+      name: "Order reports",
+      key: "evidence",
+    };
+    const discovery = vi.fn<() => Promise<OpportunityDiscovery>>(
+      async () => await Promise.resolve({ pending: true, highlight })
+    );
+    const home = await openHome({ items: [question], discovery });
+    expect(discovery).not.toHaveBeenCalled();
+    await home.become(admin);
+    const link = 'a[href="/brain/opportunities?opportunity=orders"]';
+    await untilShown(link);
+    const before = counts();
+    await press(buttonIn(document, "Hide this suggestion"));
+    await home.leave();
+    await home.comeBack();
+    expect({
+      link: document.querySelector(link),
+      counts: counts(),
+      reads: discovery.mock.calls.length,
+    }).toStrictEqual({
+      link: null,
+      counts: before,
+      reads: 1,
     });
   });
 

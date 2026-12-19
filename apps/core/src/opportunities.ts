@@ -8,6 +8,7 @@ import { opportunityForms } from "@grasp-os/shared/opportunities";
 import type {
   Opportunity,
   OpportunityDismissal,
+  OpportunityDiscovery,
   OpportunityReference,
   SeenRoutine,
 } from "@grasp-os/shared/opportunities";
@@ -19,6 +20,7 @@ import { z } from "zod";
 
 import { listApps } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { memberRole } from "./auth/identity.ts";
 import { observedRoutinesOf } from "./brain.ts";
 import type { SeenInTeam } from "./brain.ts";
 import { personOf } from "./connections.ts";
@@ -925,20 +927,10 @@ const prioritized = (
   );
 };
 
-/** The admin's standing opportunities. Listing never asks a model. */
-export const listOpportunities = async (
-  env: Env,
-  admin: Identity
-): Promise<Opportunity[]> => {
-  requireAdmin(admin);
-  // A routine is readable by every member reading as themselves (its
-  // drawing's readers, onboarding/brain-bridge.ts): read here by the store's
-  // own rule for what stands, which the Brain is handed, for an admin, who
-  // is one.
+// Discovery must never requeue model calls. Use the same live ranking,
+// evidence, dismissal and adoption records as the full page.
+const rankedOpportunities = async (env: Env, admin: Identity) => {
   const store = onboardingStore(env);
-  // An admin looking makes every proposal given up owed again: the
-  // onboarding's alarm asks it once more, as before, never this request.
-  await store.proposalsWanted();
   const [drawings, doers, own] = await Promise.all([
     store.standingDrawings(),
     store.doersOfWorkflows(),
@@ -1043,11 +1035,73 @@ export const listOpportunities = async (
       dismissed: kept.dismissed.has(keyOf(drawing.workflow, evidence)),
     });
   }
-  return prioritized(
-    opportunities,
-    kept.history,
-    await workflowFeedback(env, admin)
+  const feedback = await workflowFeedback(env, admin);
+  return {
+    ranked: prioritized(opportunities, kept.history, feedback),
+    feedback,
+  };
+};
+
+/** The admin's standing opportunities. Listing never asks a model. */
+export const listOpportunities = async (
+  env: Env,
+  admin: Identity
+): Promise<Opportunity[]> => {
+  requireAdmin(admin);
+  // A routine is readable by every member reading as themselves (its
+  // drawing's readers, onboarding/brain-bridge.ts): read here by the store's
+  // own rule for what stands, which the Brain is handed, for an admin, who
+  // is one.
+  const store = onboardingStore(env);
+  // An admin looking makes every proposal given up owed again: the
+  // onboarding's alarm asks it once more, as before, never this request.
+  await store.proposalsWanted();
+  const { ranked } = await rankedOpportunities(env, admin);
+  return ranked;
+};
+
+/** No staff sign-ins or cached admin grants. Only unadopted suggestions,
+ * with corroboration, repeated activity or substantial weekly work for Home. */
+export const discoverOpportunities = async (
+  env: Env,
+  admin: Identity
+): Promise<OpportunityDiscovery> => {
+  requireAdmin(admin);
+  const none = { pending: false, highlight: null };
+  if (admin.staff) {
+    return none;
+  }
+  const { ranked, feedback } = await rankedOpportunities(env, admin);
+  const linked = new Set(
+    feedback.map((row) => keyOf(row.routine, row.drawingSource))
   );
+  const pending = ranked.filter(
+    (card) =>
+      !card.dismissed &&
+      card.form !== null &&
+      card.covers === null &&
+      card.relatedAutomation !== true &&
+      (card.drawingSource === undefined ||
+        !linked.has(keyOf(card.routine, card.drawingSource)))
+  );
+  const best = pending.find(
+    (card) =>
+      card.form === "workflow" &&
+      (card.basis === "both" ||
+        card.seen?.repeated === true ||
+        (card.hoursPerWeek ?? 0) >= 1)
+  );
+  const highlight =
+    best === undefined
+      ? null
+      : {
+          routine: best.routine,
+          name: best.name,
+          key: await sha256Hex(keyOf(best.routine, best.evidence)),
+        };
+  return (await memberRole(env, admin.userId)) === "admin"
+    ? { pending: pending.length > 0, highlight }
+    : none;
 };
 
 /**

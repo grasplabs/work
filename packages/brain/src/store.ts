@@ -290,6 +290,8 @@ import {
 } from "./skill-index.ts";
 import {
   enqueueProposal,
+  hasCurrentBasis,
+  isOpenProposal,
   listProposals,
   queueProcedures,
   queueRefinement,
@@ -2850,27 +2852,46 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * from the shared store, and none once the store was erased whole.
    */
   async skillProposals(request: ProposalsRequest): Promise<SkillProposal[]> {
-    const { reader } = checked(proposalsRequestSchema, request);
+    const { reader, discovery } = checked(proposalsRequestSchema, request);
     this.#mayRead(reader);
     if (this.#kind.kind !== "person" || !(await this.#readable())) {
       return [];
     }
-    const drafts = listProposals(this.ctx.storage.sql, reader);
-    const visible = await Promise.all(
-      drafts.map(async (draft) => {
-        const keys = draft.restsOn.map(({ source }) => source);
-        if (!keys.some(needsProposalAccess)) {
+    const { sql } = this.ctx.storage;
+    const visible = async (draft: SkillProposal) => {
+      if (!hasCurrentBasis(sql, reader, draft)) {
+        return false;
+      }
+      const keys = draft.restsOn.map(({ source }) => source);
+      if (!keys.some(needsProposalAccess)) {
+        return true;
+      }
+      const withheld = await this.personalAccess?.withheld(
+        reader.person,
+        keys,
+        "proposal"
+      );
+      return withheld?.size === 0;
+    };
+    if (discovery !== undefined) {
+      let page = discovery;
+      for (;;) {
+        const [draft] = listProposals(sql, page);
+        if (!draft) {
+          return [];
+        }
+        // The host can yield to settlement or erasure while checking access.
+        // oxlint-disable-next-line no-await-in-loop -- stop at the first readable draft
+        const allowed = await visible(draft);
+        if (allowed && isOpenProposal(sql, reader.person, draft)) {
           return [draft];
         }
-        const withheld = await this.personalAccess?.withheld(
-          reader.person,
-          keys,
-          "proposal"
-        );
-        return withheld?.size === 0 ? [draft] : [];
-      })
-    );
-    return visible.flat();
+        page = { chat: discovery.chat, after: draft.key };
+      }
+    }
+    const drafts = listProposals(sql);
+    const allowed = await Promise.all(drafts.map(visible));
+    return drafts.filter((_, index) => allowed[index] === true);
   }
 
   /**

@@ -43,6 +43,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 
 import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
+import { useCoreRead } from "../apps/use-core-read.ts";
 import { formatDay } from "../format.ts";
 import { PillTabs } from "../frame/pill-tabs.tsx";
 import type { Atlas } from "./brain-atlas.ts";
@@ -356,6 +357,17 @@ const ShelfSection = ({
 const Library = ({ sources, admin }: { sources: number; admin: boolean }) => {
   const { t } = useLingui();
   const id = useId();
+  const skills = useCoreRead(
+    "pending-skills",
+    async (session) => (await session.skills.suggestedSkill()) !== null
+  );
+  const opportunities = useCoreRead(String(admin), async (session) => {
+    if (!admin) {
+      return false;
+    }
+    const { pending } = await session.opportunities.discovery();
+    return pending;
+  });
   return (
     <nav aria-labelledby={id} {...stylex.props(styles.library)}>
       <SectionHeader id={id} size="sm" title={t`Library`} />
@@ -385,14 +397,22 @@ const Library = ({ sources, admin }: { sources: number; admin: boolean }) => {
           />
           <FolderCard
             icon={ZapIcon}
-            line={t`How things are done here`}
+            line={
+              skills?.state === "ready" && skills.data
+                ? t`Suggested skills to review`
+                : t`How things are done here`
+            }
             title={t({ message: "Skills", context: "the Brain's skills page" })}
             to="/brain/skills"
           />
           {admin ? (
             <FolderCard
               icon={SparklesIcon}
-              line={t`What Grasp could take on`}
+              line={
+                opportunities?.state === "ready" && opportunities.data
+                  ? t`Suggestions to review`
+                  : t`What Grasp could take on`
+              }
               title={t({
                 message: "Opportunities",
                 context: "the Brain's opportunities page",

@@ -11978,6 +11978,10 @@ msgstr "Afspraak verbergen"
 msgid "Hide password"
 msgstr "Wachtwoord verbergen"
 
+#: src/brain/brain-suggestion.tsx
+msgid "Hide this suggestion"
+msgstr "Deze suggestie verbergen"
+
 #: src/settings/event-source-activity.tsx
 msgid "Hide what {name} received"
 msgstr "Verbergen wat {name} heeft ontvangen"
@@ -21220,6 +21224,10 @@ msgstr "Alles erover bekijken"
 msgid "See how the interviews are going"
 msgstr "Bekijk hoe de interviews gaan"
 
+#: src/brain/brain-suggestion.tsx
+msgid "See how to automate “{name}”"
+msgstr "Bekijk hoe je ‘{name}’ kunt automatiseren"
+
 #: src/drafts/draft-history.tsx
 msgid "See it"
 msgstr "Bekijken"
@@ -23108,10 +23116,18 @@ msgstr "Voorgesteld voor {name}"
 msgid "Suggested for {name}: connect it first"
 msgstr "Voorgesteld voor {name}: koppel het eerst"
 
+#: src/brain/brain-overview.tsx
+msgid "Suggested skills to review"
+msgstr "Voorgestelde skills bekijken"
+
 #: ../research/client/results.tsx
 #: src/frame/ui-words.tsx
 msgid "Suggestions"
 msgstr "Suggesties"
+
+#: src/brain/brain-overview.tsx
+msgid "Suggestions to review"
+msgstr "Suggesties bekijken"
 
 #: src/connections/connector-prompts.ts
 msgid "Sum up how our campaigns did this month, the best and the worst"
@@ -30093,6 +30109,10 @@ msgstr "Je bent als gast ingelogd met {email}. Wat iemand met je deelt, verschij
 #: src/frame/person-menu.tsx
 msgid "You're still signed in. Try again in a moment."
 msgstr "Je bent nog ingelogd. Probeer het zo opnieuw."
+
+#: src/brain/brain-suggestion.tsx
+msgid "You’ve asked for these steps in three chats. Review a suggested skill."
+msgstr "Je hebt in drie chats om deze stappen gevraagd. Bekijk de voorgestelde skill."
 
 #: src/error-words.ts
 msgid "You've created the most workflows one person can, deleted ones included."

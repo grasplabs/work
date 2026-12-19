@@ -690,8 +690,10 @@ const useInstructions = (entry: LibrarySkill | undefined) => {
 /** The skills page: the library of every skill the person may read, and the dialog a skill opens in. */
 export const SkillsPage = ({
   opportunity,
+  proposal: requestedProposal,
   onTryInChat,
 }: {
+  proposal?: string | undefined;
   /** The opportunity whose skill the composer starts with, once read. */
   opportunity?: Promise<Loaded<Opportunity | undefined>> | undefined;
   /**
@@ -755,6 +757,15 @@ export const SkillsPage = ({
         // The proposals are the person's alone: the rest of the page doesn't depend on them.
         if (proposed.state === "ready") {
           setProposals(proposed.data);
+          // A link carries no instructions. Open only the exact live draft
+          // returned by this member's fresh read, never a replacement.
+          if (
+            requestedProposal !== undefined &&
+            proposed.data.some(({ key }) => key === requestedProposal)
+          ) {
+            setOpened({ kind: "read", key: `proposal:${requestedProposal}` });
+            setOpen(true);
+          }
         }
       }
     };
@@ -762,7 +773,7 @@ export const SkillsPage = ({
     return () => {
       left = true;
     };
-  }, [core]);
+  }, [core, requestedProposal]);
 
   const data = overview.state === "ready" ? overview.data : undefined;
   const shelves = shelvesOf(data, proposals);

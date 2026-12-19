@@ -159,7 +159,9 @@ const opened = async (
    * How each attaching of a file goes, in turn, before they all go
    * through: a failure throws after core took it, its answer lost.
    */
-  attaches: (Error | undefined)[] = []
+  attaches: (Error | undefined)[] = [],
+  suggestedSkill = async (_id: string): Promise<string | null> =>
+    await Promise.resolve(null)
 ) => {
   const asked: string[] = [];
   /** The key each attaching of a file went with, in turn. */
@@ -253,7 +255,7 @@ const opened = async (
     summary,
   };
   const core = {
-    withSession: withSessionOn({ chats }),
+    withSession: withSessionOn({ chats, skills: { suggestedSkill } }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const shell = createRoute({
@@ -759,6 +761,9 @@ const shows = () => ({
   ),
 });
 
+const suggestionLink = () =>
+  document.querySelector('a[href^="/brain/skills"]')?.getAttribute("href");
+
 describe("a chat's own page", () => {
   afterEach(async () => {
     act(() => {
@@ -778,6 +783,35 @@ describe("a chat's own page", () => {
     setActiveChat(undefined, "chat");
     seen.chat = undefined;
     seen.ask = undefined;
+  });
+
+  it("links a private procedure once per draft, without sending a question", async () => {
+    let key = "a".repeat(64);
+    const { router, asked } = await opened(
+      "first",
+      undefined,
+      endedAs({}, false),
+      undefined,
+      [],
+      async (id) => await Promise.resolve(id === "unrelated" ? null : key)
+    );
+    const go = async (chatId: string) => {
+      await act(async () => {
+        await router.navigate({ to: "/chats/$chatId", params: { chatId } });
+      });
+      await settled();
+    };
+    expect(suggestionLink()).toBe(`/brain/skills?proposal=${key}`);
+    await go("second");
+    expect(suggestionLink()).toBeUndefined();
+    key = "b".repeat(64);
+    await go("unrelated");
+    expect(suggestionLink()).toBeUndefined();
+    await go("first");
+    expect({ link: suggestionLink(), asked }).toStrictEqual({
+      link: `/brain/skills?proposal=${key}`,
+      asked: [],
+    });
   });
 
   it("opens Rename from the chat menu and waits for core before the new title takes the field's place", async () => {

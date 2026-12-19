@@ -13,18 +13,27 @@ import { loadFromCore } from "../load-from-core.tsx";
 /** What the address says: the opportunity the editor starts with. */
 interface SkillsSearch {
   opportunity?: string;
+  proposal?: string;
 }
 
 const Skills = () => {
   const { opportunity } = Route.useLoaderData();
-  return <SkillsPage opportunity={opportunity} />;
+  const { proposal } = Route.useSearch();
+  return (
+    <SkillsPage key={proposal} proposal={proposal} opportunity={opportunity} />
+  );
 };
 
 export const Route = createFileRoute("/_shell/brain/skills")({
-  validateSearch: (search: Record<string, unknown>): SkillsSearch =>
-    typeof search.opportunity === "string"
-      ? { opportunity: search.opportunity }
-      : {},
+  validateSearch: (search: Record<string, unknown>): SkillsSearch => {
+    if (typeof search.opportunity === "string") {
+      return { opportunity: search.opportunity };
+    }
+    return typeof search.proposal === "string" &&
+      /^[0-9a-f]{64}$/u.test(search.proposal)
+      ? { proposal: search.proposal }
+      : {};
+  },
   loaderDeps: ({ search: { opportunity } }) => ({ opportunity }),
   // Deferred, and only for the organization's admins, who alone read
   // opportunities: the page never waits.

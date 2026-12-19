@@ -538,6 +538,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     };
     const read = async () => await api.opportunities.workflowOutcome(proposal);
     const before = await read();
+    const offered = await api.opportunities.discovery();
     const draft = await outcome(api.opportunities.linkWorkflow(link));
     const published = await publishAs(admin, workflow.id, greetingOf());
     const stale = await outcome(
@@ -552,11 +553,15 @@ describe("opportunities", { timeout: 120_000 }, () => {
     ]);
     expect({
       before,
+      offered: offered.highlight?.routine,
+      adopted: await api.opportunities.discovery(),
       draft,
       stale,
       attempts: attempts.toSorted(),
     }).toStrictEqual({
       before: null,
+      offered: tickets.routine,
+      adopted: { pending: false, highlight: null },
       draft: "brain.opportunity_changed",
       stale: "brain.opportunity_changed",
       attempts: ["brain.opportunity_changed", "ok"],
@@ -733,10 +738,12 @@ describe("opportunities", { timeout: 120_000 }, () => {
       )
     );
     expect({
+      discovery: await staff.opportunities.discovery(),
       source: staffList.find(({ routine }) => routine === tickets.routine)
         ?.drawingSource,
       refusedLinks,
     }).toStrictEqual({
+      discovery: { pending: false, highlight: null },
       source: undefined,
       refusedLinks: ["role.forbidden", "role.forbidden"],
     });
@@ -1315,6 +1322,11 @@ describe("opportunities", { timeout: 120_000 }, () => {
       // oxlint-disable-next-line no-await-in-loop -- one try after another
       await proposed([], tried);
     }
+    // A Home or Library read must leave the abandoned work asleep.
+    await expect(api.opportunities.discovery()).resolves.toStrictEqual({
+      pending: false,
+      highlight: null,
+    });
     const givenUp = await proposed(
       [proposing({ form: "skill", systems: [] })],
       tried + 24 * 60 * 60 * 1000
@@ -1533,7 +1545,15 @@ describe("opportunities", { timeout: 120_000 }, () => {
 
   it("mark a dismissed opportunity for every admin until its evidence changes or an admin restores it", async () => {
     const { ids, sam } = await drawnTeam();
+    await proposed([proposing({ form: "workflow" })]);
     const { api } = await signedInApi(idp, "admin");
+    const initial = await api.opportunities.discovery();
+    const demoted = await signedInApi(idp, "admin");
+    await demoted.api.opportunities.discovery();
+    await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+      .bind(demoted.userId)
+      .run();
+    const lost = await demoted.api.opportunities.discovery().catch(refusalCode);
     const other = await signedInApi(idp, "admin");
     const { tickets } = await ticketsOf(api, ids);
     if (tickets === undefined) {
@@ -1542,9 +1562,14 @@ describe("opportunities", { timeout: 120_000 }, () => {
     const at = { routine: tickets.routine, evidence: tickets.evidence };
     await api.opportunities.dismiss(at);
     const dismissed = await ticketsOf(other.api, ids);
+    await expect(other.api.opportunities.discovery()).resolves.toStrictEqual({
+      pending: false,
+      highlight: null,
+    });
     // The other admin restores it, and dismisses it again.
     await other.api.opportunities.restore(at);
     const restored = await ticketsOf(api, ids);
+    await expect(api.opportunities.discovery()).resolves.toStrictEqual(initial);
     await other.api.opportunities.dismiss(at);
     // Sam adds to his interview, and the tickets are drawn anew, their
     // last step told otherwise: new evidence.
@@ -1557,13 +1582,24 @@ describe("opportunities", { timeout: 120_000 }, () => {
       sam
     );
     await drawTickets(ids, "Close the ticket once answered.");
+    await proposed([proposing({ form: "workflow" })]);
     const redrawn = await ticketsOf(api, ids);
+    const changed = await api.opportunities.discovery();
+    expect([
+      initial.highlight?.routine,
+      changed.highlight?.routine,
+    ]).toStrictEqual([tickets.routine, tickets.routine]);
+    expect(changed.highlight?.key).not.toBe(initial.highlight?.key);
     expect({
+      withheld:
+        lost === "role.forbidden" ||
+        (typeof lost === "object" && !lost.pending && lost.highlight === null),
       dismissed: dismissed.tickets?.dismissed,
       restored: restored.tickets?.dismissed,
       redrawn: redrawn.tickets?.dismissed,
       newEvidence: redrawn.tickets?.evidence !== tickets.evidence,
     }).toStrictEqual({
+      withheld: true,
       dismissed: true,
       restored: false,
       redrawn: false,
@@ -1686,7 +1722,12 @@ describe("opportunities", { timeout: 120_000 }, () => {
     expect({
       calls: requests.length,
       source: result[0]?.drawingSource,
-    }).toStrictEqual({ calls: 0, source: undefined });
+      discovery: await admin.api.opportunities.discovery(),
+    }).toStrictEqual({
+      calls: 0,
+      source: undefined,
+      discovery: { pending: true, highlight: null },
+    });
     expect(result).toMatchObject([
       {
         basis: "observed",
@@ -2472,10 +2513,12 @@ describe("opportunities", { timeout: 120_000 }, () => {
     const { api } = await signedInApi(idp, "user");
     const at = { routine: "a", evidence: "b" };
     expect({
+      discovery: await outcome(api.opportunities.discovery()),
       list: await outcome(api.opportunities.list()),
       dismiss: await outcome(api.opportunities.dismiss(at)),
       restore: await outcome(api.opportunities.restore(at)),
     }).toStrictEqual({
+      discovery: "role.forbidden",
       list: "role.forbidden",
       dismiss: "role.forbidden",
       restore: "role.forbidden",

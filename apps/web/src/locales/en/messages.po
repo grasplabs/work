@@ -11978,6 +11978,10 @@ msgstr "Hide meeting"
 msgid "Hide password"
 msgstr "Hide password"
 
+#: src/brain/brain-suggestion.tsx
+msgid "Hide this suggestion"
+msgstr "Hide this suggestion"
+
 #: src/settings/event-source-activity.tsx
 msgid "Hide what {name} received"
 msgstr "Hide what {name} received"
@@ -21220,6 +21224,10 @@ msgstr "See everything it holds"
 msgid "See how the interviews are going"
 msgstr "See how the interviews are going"
 
+#: src/brain/brain-suggestion.tsx
+msgid "See how to automate “{name}”"
+msgstr "See how to automate “{name}”"
+
 #: src/drafts/draft-history.tsx
 msgid "See it"
 msgstr "See it"
@@ -23108,10 +23116,18 @@ msgstr "Suggested for {name}"
 msgid "Suggested for {name}: connect it first"
 msgstr "Suggested for {name}: connect it first"
 
+#: src/brain/brain-overview.tsx
+msgid "Suggested skills to review"
+msgstr "Suggested skills to review"
+
 #: ../research/client/results.tsx
 #: src/frame/ui-words.tsx
 msgid "Suggestions"
 msgstr "Suggestions"
+
+#: src/brain/brain-overview.tsx
+msgid "Suggestions to review"
+msgstr "Suggestions to review"
 
 #: src/connections/connector-prompts.ts
 msgid "Sum up how our campaigns did this month, the best and the worst"
@@ -30093,6 +30109,10 @@ msgstr "You’re signed in as a guest with {email}. What someone shares with you
 #: src/frame/person-menu.tsx
 msgid "You're still signed in. Try again in a moment."
 msgstr "You're still signed in. Try again in a moment."
+
+#: src/brain/brain-suggestion.tsx
+msgid "You’ve asked for these steps in three chats. Review a suggested skill."
+msgstr "You’ve asked for these steps in three chats. Review a suggested skill."
 
 #: src/error-words.ts
 msgid "You've created the most workflows one person can, deleted ones included."

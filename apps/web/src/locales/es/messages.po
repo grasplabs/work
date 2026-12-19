@@ -11978,6 +11978,10 @@ msgstr "Ocultar reunión"
 msgid "Hide password"
 msgstr "Ocultar contraseña"
 
+#: src/brain/brain-suggestion.tsx
+msgid "Hide this suggestion"
+msgstr "Ocultar esta sugerencia"
+
 #: src/settings/event-source-activity.tsx
 msgid "Hide what {name} received"
 msgstr "Ocultar lo que recibió {name}"
@@ -21220,6 +21224,10 @@ msgstr "Ver todo lo que guarda"
 msgid "See how the interviews are going"
 msgstr "Ver cómo van las entrevistas"
 
+#: src/brain/brain-suggestion.tsx
+msgid "See how to automate “{name}”"
+msgstr "Descubre cómo automatizar «{name}»"
+
 #: src/drafts/draft-history.tsx
 msgid "See it"
 msgstr "Verla"
@@ -23108,10 +23116,18 @@ msgstr "Sugerida para {name}"
 msgid "Suggested for {name}: connect it first"
 msgstr "Sugerida para {name}: conéctala primero"
 
+#: src/brain/brain-overview.tsx
+msgid "Suggested skills to review"
+msgstr "Skills sugeridos para revisar"
+
 #: ../research/client/results.tsx
 #: src/frame/ui-words.tsx
 msgid "Suggestions"
 msgstr "Sugerencias"
+
+#: src/brain/brain-overview.tsx
+msgid "Suggestions to review"
+msgstr "Sugerencias para revisar"
 
 #: src/connections/connector-prompts.ts
 msgid "Sum up how our campaigns did this month, the best and the worst"
@@ -30093,6 +30109,10 @@ msgstr "Has iniciado sesión como invitado con {email}. Lo que alguien comparta 
 #: src/frame/person-menu.tsx
 msgid "You're still signed in. Try again in a moment."
 msgstr "Sigues con la sesión iniciada. Vuelve a intentarlo en un momento."
+
+#: src/brain/brain-suggestion.tsx
+msgid "You’ve asked for these steps in three chats. Review a suggested skill."
+msgstr "Has pedido estos pasos en tres chats. Revisa el skill sugerido."
 
 #: src/error-words.ts
 msgid "You've created the most workflows one person can, deleted ones included."

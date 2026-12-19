@@ -47,7 +47,8 @@ const company = (): Workspace => {
 const shown = async (
   ws: Workspace,
   brain: Brain = buildBrain(ws),
-  admin = false
+  admin = false,
+  pending = false
 ): Promise<{ host: HTMLElement; mapOpened: () => number }> => {
   let opened = 0;
   const rootRoute = createRootRoute({ component: Outlet });
@@ -82,6 +83,20 @@ const shown = async (
   const router = createRouter({
     routeTree: rootRoute.addChildren([page, ...routes]),
     history: createMemoryHistory(),
+    context: {
+      core: {
+        withSession: async <T,>(read: (session: unknown) => Promise<T>) =>
+          await read({
+            skills: {
+              suggestedSkill: async () =>
+                await Promise.resolve(pending ? "draft" : null),
+            },
+            opportunities: {
+              discovery: async () => await Promise.resolve({ pending }),
+            },
+          }),
+      },
+    },
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -292,6 +307,14 @@ describe("the Brain's overview", () => {
       browsed: { inRow: browsed.cards, cards: browsed.cards },
       chosen: { inRow: 0, cards: browsed.cards },
     });
+  });
+
+  it("marks the library folders with live suggestions", async () => {
+    const { host } = await shown(company(), undefined, true, true);
+    expect(texts(host, "nav a").slice(-2)).toStrictEqual([
+      "SkillsSuggested skills to review",
+      "OpportunitiesSuggestions to review",
+    ]);
   });
 
   it("opens the Brain's own pages from the Library's folders, each its name and one line, its opportunities for an admin alone", async () => {

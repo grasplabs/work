@@ -161,6 +161,7 @@ const shown = async ({
   team = [],
   teamSkills = [],
   from,
+  requested,
   proposed = [],
   more = [],
 }: {
@@ -192,6 +193,7 @@ const shown = async ({
   teamSkills?: DecidedTeamSkill[];
   /** The skills proposed to the person. */
   proposed?: SkillProposal[];
+  requested?: string;
 }) => {
   const calls: string[] = [];
   const saved: string[] = [];
@@ -360,6 +362,7 @@ const shown = async ({
     path: "/",
     component: () => (
       <SkillsPage
+        proposal={requested}
         onTryInChat={(text) => {
           tried.push(text);
         }}
@@ -826,10 +829,30 @@ describe("the skills page", () => {
     });
   });
 
+  it("leaves a replacement draft in the library when the linked draft is gone", async () => {
+    const { calls, tried } = await shown({
+      admin: false,
+      requested: "old",
+      proposed: [proposalOf("new", "weekly-report")],
+    });
+    expect({
+      listed: !!card("Weekly report"),
+      opened: dialog(),
+      changes: changes(calls),
+      tried,
+    }).toStrictEqual({
+      listed: true,
+      opened: null,
+      changes: [],
+      tried: [],
+    });
+  });
+
   it("compares both versions before approving a private refinement and explains chat retention", async () => {
     const draft = proposalOf("edit", "weekly-report");
     const { calls } = await shown({
       admin: false,
+      requested: "chat",
       proposed: [
         {
           ...draft,
@@ -842,7 +865,6 @@ describe("the skills page", () => {
         { ...proposalOf("chat", "monthly-report"), basis: { kind: "chats" } },
       ],
     });
-    await press(card("Monthly report"));
     const chat = dialogText();
     await closeDialog();
     await press(card("Weekly report"));

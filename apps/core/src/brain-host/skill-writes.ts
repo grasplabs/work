@@ -3,7 +3,12 @@ import {
   staleProposal,
   staleVersion,
 } from "@grasp-os/brain/contract";
-import type { Access, Reader, SkillProposal } from "@grasp-os/brain/contract";
+import type {
+  Access,
+  Reader,
+  SkillProposal,
+  ProposalsRequest,
+} from "@grasp-os/brain/contract";
 import { skillCardOf } from "@grasp-os/brain/skills";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";
@@ -319,10 +324,14 @@ export const proposeOwnSkill = async (
  */
 export const ownSkillProposalsAs = async (
   env: BrainEnv & ReaderEnv,
-  personId: string
+  personId: string,
+  discovery?: ProposalsRequest["discovery"]
 ): Promise<OwnSkillProposal[]> => {
   const reader = await skillReaderOf(env, personId, "person");
-  const listed = await ownBrain(env, reader.person).skillProposals({ reader });
+  const listed = await ownBrain(env, reader.person).skillProposals({
+    reader,
+    discovery,
+  });
   return listed.flatMap((draft) => {
     const card = skillCardOf(draft.text);
     if (card === null) {

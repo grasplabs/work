@@ -12,6 +12,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
+import { HomeOpportunity } from "../brain/brain-suggestion.tsx";
 import { keepRead } from "../frame/frame-read.ts";
 import { markListedRead, readWaitingFeed } from "../inbox/read-waiting.ts";
 import type { WaitingRead } from "../inbox/read-waiting.ts";
@@ -548,6 +549,7 @@ export const HomePage = ({
                 }}
                 onBack={onBack}
               />
+              <HomeOpportunity identity={identity} />
               <HomeConnectMore
                 key={identity.userId}
                 identity={identity}
