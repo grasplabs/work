@@ -385,41 +385,6 @@ export const stephenGoogleFake = () => {
       { status }
     );
 
-  const calendarRoute = (
-    request: Request,
-    url: URL,
-    subject: string,
-    parts: string[]
-  ): (() => Response) | undefined => {
-    if (parts[3] === "freeBusy" && request.method === "POST") {
-      const world = worlds.get(`${subject}@acme.test`);
-      if (!world) {
-        return undefined;
-      }
-      return () =>
-        Response.json({
-          calendars: {
-            primary: {
-              busy: world.events.map((event) => ({
-                start: new Date(timeOf(event.start)).toISOString(),
-                end: new Date(timeOf(event.end)).toISOString(),
-                summary: "Private title",
-              })),
-            },
-          },
-        });
-    }
-    const own = parts[3] === "users";
-    const named = (parts[own ? 6 : 4] ?? "").toLowerCase();
-    const calendar = named === "primary" ? `${subject}@acme.test` : named;
-    const world = worlds.get(calendar);
-    if (world === undefined) {
-      return undefined;
-    }
-    return own
-      ? () => Response.json({ id: calendar, primary: true })
-      : () => calendarAnswer(world, request.method, parts.slice(5), url);
-  };
   /** Google's answer for a world's request, or `undefined` for the rest. */
   const route = (
     request: Request,
@@ -439,7 +404,16 @@ export const stephenGoogleFake = () => {
     if (url.hostname === "www.googleapis.com" && parts[1] === "calendar") {
       // /calendar/v3/calendars/{calendar}/events[/{event}], or the
       // person's own entry, /calendar/v3/users/me/calendarList/{calendar}.
-      return calendarRoute(request, url, subject, parts);
+      const own = parts[3] === "users";
+      const named = (parts[own ? 6 : 4] ?? "").toLowerCase();
+      const calendar = named === "primary" ? `${subject}@acme.test` : named;
+      const world = worlds.get(calendar);
+      if (world === undefined) {
+        return undefined;
+      }
+      return own
+        ? () => Response.json({ id: calendar, primary: true })
+        : () => calendarAnswer(world, request.method, parts.slice(5), url);
     }
     if (url.hostname === "www.googleapis.com" && parts[1] === "drive") {
       // /drive/v3/drives, or /drive/v3/files[/{file}[/export]]
@@ -554,10 +528,7 @@ export const stephenGoogleFake = () => {
       if (answer === undefined) {
         return undefined;
       }
-      if (
-        request.method !== "GET" &&
-        url.pathname !== "/calendar/v3/freeBusy"
-      ) {
+      if (request.method !== "GET") {
         writes.push({
           method: request.method,
           path: url.pathname,

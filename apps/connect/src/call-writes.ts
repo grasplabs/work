@@ -1,4 +1,4 @@
-import { primaryBusyRead, isWriteMethod } from "@grasp-os/runtime/connector";
+import { isWriteMethod } from "@grasp-os/runtime/connector";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { DurableObject } from "cloudflare:workers";
 
@@ -251,10 +251,7 @@ const ofRun = async <T>(
 };
 
 /** Whether a run held to `routes` can write, and so is counted. */
-export const writesIn = (
-  routes: readonly { method: string; host: string; path: string }[]
-): boolean =>
-  !primaryBusyRead(routes) &&
+export const writesIn = (routes: readonly { method: string }[]): boolean =>
   routes.some(({ method }) => isWriteMethod(method));
 
 /** Opens run `run`, whose egress window closes at `expiresAt`. */

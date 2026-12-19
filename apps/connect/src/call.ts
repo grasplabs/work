@@ -416,7 +416,9 @@ export const connectionFor = async (
       connection.serverKind !== "native" ||
       connection.ownerUserId !== claims.authority.onBehalfOf ||
       connection.provider !==
-        (claims.action === "calendar.freebusy.query" ? "google" : "microsoft"))
+        (claims.action === "calendar.calendars.primary.events.list"
+          ? "google"
+          : "microsoft"))
   ) {
     throw connectErrors.create("connect.connection_not_found");
   }

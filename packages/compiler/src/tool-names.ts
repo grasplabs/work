@@ -158,16 +158,6 @@ export const routeName = (
   pages: boolean,
   vendor?: VendorOperation
 ): RouteName => {
-  // Google's discovery document calls this POST a query. Its route
-  // reads availability and creates no calendar resource.
-  if (
-    route.method === "POST" &&
-    route.path === "/calendar/v3/freeBusy" &&
-    vendor?.operation === "calendar.freebusy.query" &&
-    vendor.ruled.readOnly
-  ) {
-    return { family: "calendar.freebusy", action: "query" };
-  }
   const plain = standardRouteName(route, pages);
   if ("problem" in plain) {
     return plain;

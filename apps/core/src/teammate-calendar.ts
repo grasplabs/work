@@ -27,6 +27,7 @@ import { permissions, teammates } from "./db/core/schema.ts";
 import { insertWhere } from "./db/insert-where.ts";
 import { isTaken } from "./draft-validation.ts";
 import type { TimeSpan } from "./draft-validation.ts";
+import { busySpans } from "./home-calls.ts";
 import {
   eligible,
   eventFor,
@@ -41,7 +42,7 @@ import { pageOf } from "./teammate-input.ts";
 import { classesOn } from "./tool-classes.ts";
 
 const actions = {
-  google: "calendar.freebusy.query",
+  google: "calendar.calendars.primary.events.list",
   microsoft: "me.calendarView.list",
 };
 const actionFor = (account: ConnectionOwner | undefined, person: string) => {
@@ -371,18 +372,18 @@ export const demoSlots = (
   }
   return [...first, ...rest].slice(0, 4);
 };
+const bound = z.union([z.iso.datetime(), z.iso.date()]);
 const pageSchema = z.strictObject({
   complete: z.boolean(),
   next: z.string().min(1).nullable(),
-  busy: z.array(
-    z.strictObject({ start: z.iso.datetime(), end: z.iso.datetime() })
-  ),
+  busy: z.array(z.strictObject({ start: bound, end: bound })),
 });
 type Actor = z.infer<typeof teammateActorSchema>;
 const readBusy = async (
   env: Env,
   actor: Actor,
   grant: Grant,
+  zone: string,
   now: number,
   check: () => Promise<void>
 ) => {
@@ -398,7 +399,12 @@ const readBusy = async (
     }
     const input =
       action === actions.google
-        ? { timeMin, timeMax }
+        ? {
+            timeMin,
+            timeMax,
+            maxResults: 100,
+            ...(next === undefined ? {} : { pageToken: next }),
+          }
         : {
             startDateTime: timeMin,
             endDateTime: timeMax,
@@ -435,17 +441,14 @@ const readBusy = async (
     const result = await env.CONNECT.call({ ...call, capability });
     await check();
     const page = pageSchema.parse(JSON.parse(result.output));
-    const busy = page.busy.map((item) => ({
-      start: Date.parse(item.start),
-      end: Date.parse(item.end),
-    }));
+    const busy = busySpans(page.busy, zone);
     if (busy.some((span) => span.end <= span.start)) {
       return refuse("unavailable");
     }
     if (page.next === null && page.complete) {
       return busy;
     }
-    if (page.next === null || page.complete || action === actions.google) {
+    if (page.next === null || page.complete) {
       return refuse("unavailable");
     }
     return [...busy, ...(await visit(left - 1, page.next))];
@@ -468,7 +471,7 @@ export const availableTimes = async (
     await check();
   };
   const all = await Promise.all(
-    rows.map(async (row) => await readBusy(env, actor, row, now, verify))
+    rows.map(async (row) => await readBusy(env, actor, row, zone, now, verify))
   );
   await verify();
   return { slots: demoSlots(all.flat(), now, zone), ids };

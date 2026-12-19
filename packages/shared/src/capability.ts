@@ -432,7 +432,7 @@ const calendarOnly = async (
     JSON.stringify(context) === JSON.stringify(origin.context) &&
     origin.permissionId !== null &&
     origin.binding === undefined &&
-    (action === "calendar.freebusy.query" ||
+    (action === "calendar.calendars.primary.events.list" ||
       action === "me.calendarView.list") &&
     calendarRead(claims) &&
     scope.input !== undefined &&

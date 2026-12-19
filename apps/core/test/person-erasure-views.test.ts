@@ -85,6 +85,7 @@ const allComplete = [
   "identity",
   "channels",
   "connect",
+  "teammates",
   "workspace",
   "apps",
   "interview",

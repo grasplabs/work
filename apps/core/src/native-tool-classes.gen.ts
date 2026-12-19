@@ -14,7 +14,6 @@ export const nativeToolClasses: Readonly<
     "calendar.calendars.events.get": "read-company",
     "calendar.calendars.events.list": "read-company",
     "calendar.calendars.primary.events.list": "read-own",
-    "calendar.freebusy.query": "read-own",
     "drive.changes.list": "read-own",
     "drive.drives.list": "read-company",
     "drive.files.get": "read-company",

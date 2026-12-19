@@ -218,47 +218,7 @@ const eventsInRange = async (
   return { items, next: nextOf(nextPageToken) };
 };
 
-const busyRoute = `${apisHost}/calendar/v3/freeBusy`;
-const interval = v.object({
-  start: v.string().datetime(),
-  end: v.string().datetime(),
-});
-const busyResult = v.object({
-  calendars: v.object({
-    primary: v.object({
-      busy: v.array(interval),
-      errors: v.array(v.object({ reason: v.string() })).optional(),
-    }),
-  }),
-});
 export const calendarTools = {
-  "calendar.freebusy.query": tool({
-    description: "Reads busy intervals on your primary calendar in UTC.",
-    args: { timeMin: rangeArgs.timeMin, timeMax: rangeArgs.timeMax },
-    returns: page(interval),
-    readOnly: true,
-    reach: "own",
-    scopes: [googleScope("calendar.freebusy")],
-    routes: [`POST ${busyRoute}`],
-    handler: async ({ api }, { timeMin, timeMax }) => {
-      if (Date.parse(timeMin) >= Date.parse(timeMax)) {
-        throw new ToolError("Invalid time range", { code: "invalid" });
-      }
-      const {
-        calendars: { primary },
-      } = await api.post(busyRoute, {
-        body: { timeMin, timeMax, timeZone: "UTC", items: [{ id: "primary" }] },
-        returns: busyResult,
-      });
-      if ((primary.errors?.length ?? 0) > 0) {
-        throw new ToolError("Availability unavailable", {
-          code: "access_denied",
-        });
-      }
-      return { items: primary.busy, next: null };
-    },
-  }),
-
   "calendar.calendars.events.list": tool({
     description:
       "Lists the events of any calendar that fall between timeMin and timeMax, recurring ones as their occurrences, earliest first, in UTC.",

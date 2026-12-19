@@ -263,7 +263,6 @@ export {
   isNeverPath,
   isNeverTool,
   readsMailByRules,
-  primaryBusyRead,
   ruledDeclaration,
   topNames,
   webAddressesIn,

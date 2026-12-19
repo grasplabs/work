@@ -1,5 +1,6 @@
 import { heldOn } from "@grasp-os/brain/skill-needs";
 import type { HeldCapabilities } from "@grasp-os/brain/skill-needs";
+import { busyOn } from "@grasp-os/shared/calendar-busy";
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
 import {
   connectErrors,
@@ -695,38 +696,6 @@ export const sendInThread = async (
   });
 };
 
-const googleEventsSchema = z.object({
-  items: z.array(
-    z.object({
-      status: z.string().nullish(),
-      transparency: z.string().nullish(),
-      start: z
-        .object({ dateTime: z.string().nullish(), date: z.string().nullish() })
-        .nullish(),
-      end: z
-        .object({ dateTime: z.string().nullish(), date: z.string().nullish() })
-        .nullish(),
-    })
-  ),
-  next: z.string().nullish(),
-});
-
-const graphEventsSchema = z.object({
-  items: z.array(
-    z.object({
-      start: z.object({ dateTime: z.string() }),
-      end: z.object({ dateTime: z.string() }),
-      isAllDay: z.boolean().nullish(),
-      isCancelled: z.boolean().nullish(),
-      showAs: z.string().nullish(),
-    })
-  ),
-  next: z.string().nullish(),
-});
-
-/** How Outlook shows a time that leaves it free. */
-const freeOnGraph: ReadonlySet<string> = new Set(["free", "workingElsewhere"]);
-
 const dayMs = 24 * 60 * 60 * 1000;
 
 /** When the day `date` (`YYYY-MM-DD`) begins in `timeZone`. */
@@ -750,55 +719,13 @@ const dayStart = (date: string, timeZone: string): number => {
 /** Most pages of one calendar read for one look at free time. */
 const busyPagesMax = 4;
 
-/** The instant of a time Graph was asked to give in UTC, which it writes without an offset. */
-const utc = (dateTime: string): number =>
-  Date.parse(/Z|[+-]\d{2}:\d{2}$/u.test(dateTime) ? dateTime : `${dateTime}Z`);
-
-/** The taken times of one page of a calendar. */
-const busyOn = (
-  provider: HomeSuite["provider"],
-  output: unknown,
-  timeZone: string
-): { busy: TimeSpan[]; next: string | null } => {
-  const wholeDays = (start: string, end: string): TimeSpan => ({
-    start: dayStart(start.slice(0, 10), timeZone),
-    end: dayStart(end.slice(0, 10), timeZone),
-  });
-  if (provider === "google") {
-    const { items, next } = googleEventsSchema.parse(output);
-    return {
-      next: next ?? null,
-      busy: items.flatMap(({ status, transparency, start, end }) => {
-        if (status === "cancelled" || transparency === "transparent") {
-          return [];
-        }
-        if (typeof start?.date === "string" && typeof end?.date === "string") {
-          return [wholeDays(start.date, end.date)];
-        }
-        return [
-          {
-            start: Date.parse(start?.dateTime ?? ""),
-            end: Date.parse(end?.dateTime ?? ""),
-          },
-        ];
-      }),
-    };
-  }
-  const { items, next } = graphEventsSchema.parse(output);
-
-  return {
-    next: next ?? null,
-    busy: items.flatMap(({ start, end, isAllDay, isCancelled, showAs }) => {
-      if (isCancelled === true || freeOnGraph.has(showAs ?? "")) {
-        return [];
-      }
-      return [
-        isAllDay === true
-          ? wholeDays(start.dateTime, end.dateTime)
-          : { start: utc(start.dateTime), end: utc(end.dateTime) },
-      ];
-    }),
-  };
+export const busySpans = (
+  bounds: { start: string; end: string }[],
+  zone: string
+): TimeSpan[] => {
+  const at = (value: string) =>
+    value.length === 10 ? dayStart(value, zone) : Date.parse(value);
+  return bounds.map(({ start, end }) => ({ start: at(start), end: at(end) }));
 };
 
 /**
@@ -845,10 +772,9 @@ export const busyTimesOf = async (
                 : "me.calendarView.list",
             input: range,
             press: null,
-          }),
-          timeZone
+          })
         );
-        busy.push(...answer.busy);
+        busy.push(...busySpans(answer.busy, timeZone));
         ({ next } = answer);
         if (next === null) {
           return busy;

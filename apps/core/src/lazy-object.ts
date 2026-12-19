@@ -30,6 +30,7 @@
  * not, so none of core's classes has a getter or a static member a caller
  * reads over RPC (a private getter stays private).
  */
+import { log } from "@grasp-os/shared/log";
 import { DurableObject } from "cloudflare:workers";
 
 /** A Durable Object class of core's, as its binding makes its objects. */
@@ -41,7 +42,7 @@ type ObjectClass = new (ctx: DurableObjectState, env: Env) => object;
  * logged and not tried again, and a request fails as a call of a method
  * the object doesn't have (`undefined`).
  */
-type Missing = ((name: string) => Promise<void> | undefined) | undefined;
+type Missing = ((name: string) => void) | undefined;
 
 const dropped: Missing = () => {
   // Nothing, as the runtime does.
@@ -54,9 +55,7 @@ const dropped: Missing = () => {
  */
 const handlers: Readonly<Record<string, Missing>> = {
   fetch: undefined,
-  alarm: async (name) => {
-    // Only an unexpected alarm needs the logger in a fresh isolate.
-    const { log } = await import("@grasp-os/shared/log");
+  alarm: (name) => {
     log.warn("object.alarm_unhandled", { class: name });
   },
   webSocketMessage: dropped,
@@ -82,7 +81,8 @@ const callOn = (
   if (missing === undefined) {
     throw new TypeError(`The object has no method ${String(key)}`);
   }
-  return missing(name);
+  missing(name);
+  return undefined;
 };
 
 /** What of a shell a method of its calls (`forwarder`). */
