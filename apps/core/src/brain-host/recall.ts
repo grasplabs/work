@@ -523,8 +523,10 @@ const withheldLinks = (
   if (withheld.size === 0) {
     return { ...finding, standing };
   }
-  const kept = ({ about, object }: FoundMemory) =>
+  const stands = ({ about, object }: Pick<FoundMemory, "about" | "object">) =>
     !withheld.has(about) && (object === null || !withheld.has(object));
+  const kept = (memory: FoundMemory) =>
+    stands(memory) && (memory.via?.every(stands) ?? true);
   const unlinked = (memory: FoundMemory): FoundMemory => {
     if (!withheld.has(memory.about)) {
       return memory;
@@ -586,7 +588,8 @@ const findingsOf = async (
   if (!otherSubjects) {
     return [shared, withheldLinks(local, links)];
   }
-  // At most one batch, bounded by the two personal rankings. Only
+  // One batch, bounded by the subjects of words hits and both ends
+  // of ranked relations in the personal store. Only
   // shared ids go back to the shared store, never a personal fact.
   const subjects = new Map<string, string>();
   for (const { linked, entity } of local.subjects) {
@@ -773,11 +776,26 @@ const linkPins = (
     return { resting: [], standing: [] };
   }
   const handed = pack.memories.map(memoryKeyOf);
-  const personal = new Set(
-    pack.memories
-      .filter(({ store }) => store === "own")
-      .map(({ about }) => about)
+  const personal = new Set<string>();
+  const ownIds = new Set<string>();
+  const include = ({ about, object }: Pick<Memory, "about" | "object">) => {
+    personal.add(about);
+    if (object !== null) {
+      personal.add(object);
+    }
+  };
+  for (const memory of pack.memories) {
+    if (memory.store === "own") {
+      ownIds.add(memory.memory);
+      include(memory);
+    }
+  }
+  const relations = own.memories.entities.flatMap(({ id, via }) =>
+    via && ownIds.has(id) ? via : []
   );
+  for (const relation of relations) {
+    include(relation);
+  }
   const linkedSubjects = own.subjects.filter(
     ({ entity, linked }) => linked !== null && personal.has(entity)
   );
@@ -785,6 +803,7 @@ const linkPins = (
   return {
     resting: once(
       [
+        ...relations.map((relation) => memoryPin("own", relation)),
         ...linkedSubjects.map(({ evidence }) => memoryPin("own", evidence)),
         ...shared.subjects
           .filter(({ entity }) => sharedIds.has(entity))

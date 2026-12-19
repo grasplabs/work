@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain/contract";
+import { brainOf, personalBrainOf } from "@grasp-os/brain/contract";
 import type { Memory, NewEntity, NewMemory } from "@grasp-os/brain/contract";
 import type {
   BrainEntityListed,
@@ -16,6 +16,7 @@ import {
   eraseSource,
   recallOwnedAs,
   rememberAs,
+  startTurnRecallAs,
 } from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -161,7 +162,10 @@ const listedAs = async (
  * packs what of `note` a search of theirs finds in their own store, which
  * only its card's link to a shared one finds; `split` erases the document.
  */
-const joinedByMistake = async (note = "Prefers calls") => {
+const joinedByMistake = async (
+  note = "Prefers calls",
+  department = "procurement"
+) => {
   const member = await signedInApi(idp, "user");
   const outsider = await signedInApi(idp, "user");
   const sales = await teamOf(member.userId);
@@ -192,7 +196,7 @@ const joinedByMistake = async (note = "Prefers calls") => {
     sales,
     { names: [anna] },
     {
-      statement: `${anna} leads procurement`,
+      statement: `${anna} leads ${department}`,
       basis: { kind: "writer", writer: "app:crm" },
     }
   );
@@ -283,12 +287,12 @@ const pinOf = (memory: Memory): MemoryPin => ({
   },
 });
 
-/** The code run `index` of the chat (never the recall before a question) now rests on `source` too. */
+/** The code run `index` of the chat (never the recall before a question) now rests on `sources` too. */
 const pinRun = async (
   stub: WorkspaceStub,
   chatId: string,
   index: number,
-  source: string
+  ...sources: string[]
 ): Promise<void> => {
   await runInDurableObject(chatObjectOf(stub, chatId), (_instance, state) => {
     const [run] = state.storage.sql
@@ -297,11 +301,13 @@ const pinRun = async (
         index
       )
       .toArray();
-    state.storage.sql.exec(
-      "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES (?, ?, NULL)",
-      run?.run ?? "",
-      source
-    );
+    for (const source of sources) {
+      state.storage.sql.exec(
+        "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES (?, ?, NULL)",
+        run?.run ?? "",
+        source
+      );
+    }
   });
 };
 
@@ -1306,6 +1312,155 @@ describe("a chat's recall that linked a note of theirs to Jan", () => {
 });
 
 describe("a destination of a chat that recalled a linked correction", () => {
+  it("keeps Jan’s independent note when a rewrite outlasts the evidence for a correction", async () => {
+    const { member, jan, procurement, correct, split, known } =
+      await joinedByMistake();
+    const right = "Leads operations";
+    await correct(procurement.entity, procurement.memory, right);
+    const note = "Prefers calls";
+    await member.api.brainMemories.remember({
+      change: crypto.randomUUID(),
+      about: { store: "shared", id: known.entity },
+      statement: note,
+    });
+    const search = startTurnRecallAs(env, member.userId, {
+      question: jan,
+      personal: true,
+      budget: { tokens: 1800 },
+    });
+    const [before] = await Promise.all([search.first, search.profile]);
+    expect(before.pack.memories.map(({ statement }) => statement)).toContain(
+      right
+    );
+    const anna = await split();
+    const fresh = search.afterAnalysis();
+    const [after] = await Promise.all([
+      fresh.resolved("procurement"),
+      fresh.first,
+      fresh.profile,
+    ]);
+    expect(
+      after.pack.memories
+        .filter(({ store }) => store === "own")
+        .map(({ statement }) => statement)
+    ).toStrictEqual([note]);
+    expect(
+      after.pack.memories
+        .filter(({ memory }) => memory === procurement.memory)
+        .map(({ about }) => about)
+    ).toStrictEqual([anna]);
+  });
+
+  it.each(["incoming", "neighbor"])(
+    "withholds a lone %s result after its private link loses its standing",
+    async (hit) => {
+      // Even with the shortest tokenization of a UUID, only the chosen
+      // result fits. Neither direct fact can supply a pin by being packed.
+      const { member, jan, procurement, correct, split, sales } =
+        await joinedByMistake(
+          undefined,
+          "international procurement and operations for the European and North American offices"
+        );
+      const correction = await correct(
+        procurement.entity,
+        procurement.memory,
+        "Leads operations ".repeat(10).trim()
+      );
+      const own = personalBrainOf(
+        inJurisdiction(env, env.BRAIN_STORE),
+        member.userId
+      );
+      const fact = {
+        about: "contact",
+        type: "fact",
+        speaker: { kind: "system" },
+        basis: { kind: "writer", writer: "crm" },
+      } as const;
+      const incoming =
+        hit === "incoming" ? "Reports" : "Reports ".repeat(40).trim();
+      const neighbor = hit === "neighbor" ? "Runs" : "Runs ".repeat(40).trim();
+      const { memories } = await own.addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "owner", person: member.userId },
+        reader: { person: member.userId, groups: [] },
+        entities: [
+          {
+            key: "manager",
+            kind: "person",
+            id: correction.entity,
+            names: ["Manager"],
+          },
+          { key: "contact", kind: "person", names: ["Contact"] },
+        ],
+        memories: [
+          {
+            ...fact,
+            attribute: "manager",
+            object: "manager",
+            statement: incoming,
+          },
+          { ...fact, statement: neighbor },
+        ],
+      });
+      const { pack, resting, standing } = await recallOwnedAs(
+        env,
+        member.userId,
+        {
+          question: jan,
+          personal: true,
+          only: "memories",
+          budget: { tokens: 42 },
+        }
+      );
+      expect(pack.memories.map(({ statement }) => statement)).toStrictEqual([
+        hit === "incoming" ? incoming : neighbor,
+      ]);
+      const pins = [
+        ...resting.map(brainRestingMemoryRead),
+        ...standing.map(brainStandingMemoryRead),
+      ];
+      const fitsBefore = await brainReadsFit(env, member.userId, pins, [sales]);
+      const canary = `CONTACT-${crypto.randomUUID()}`;
+      const { stub, chat, ask, provider } = await chatOf(
+        member.userId,
+        codeStep(`return ${JSON.stringify(canary.split("-"))}.join("-");`),
+        says("Noted."),
+        says("Before."),
+        says("After.")
+      );
+      await ask("What does the plan say?");
+      await pinRun(stub, chat.id, 0, ...pins);
+      await ask("Thanks!");
+      const before = JSON.stringify(provider.requests.at(-1)?.body);
+      await split();
+      await ask("Thanks!");
+      const replay = JSON.stringify(provider.requests.at(-1)?.body);
+      expect({
+        fitsBefore,
+        fitsAfter: await brainReadsFit(env, member.userId, pins, [sales]),
+        before: before.includes(canary),
+        after: replay.includes(canary),
+        withheld: replay.includes(withheldResult),
+      }).toStrictEqual({
+        fitsBefore: true,
+        fitsAfter: false,
+        before: true,
+        after: false,
+        withheld: true,
+      });
+      expect(resting.map(({ memory }) => memory)).toStrictEqual(
+        expect.arrayContaining(
+          hit === "neighbor"
+            ? [correction.memory, memories[0]]
+            : [correction.memory]
+        )
+      );
+      expect(standing.map(({ memory }) => memory)).toContain(
+        procurement.memory
+      );
+    }
+  );
+
   it("accepts either pin of a merged relation until the bridge is erased", async () => {
     const member = await signedInApi(idp, "user");
     const reader = { person: member.userId, groups: ["company"] };

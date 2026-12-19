@@ -4927,6 +4927,59 @@ describe("personal familiarity in recall", setUpTime, () => {
     ]);
   });
 
+  it.each(["resolved", "literal", "failed"])(
+    "uses current access when team membership ends during planning (%s)",
+    async (outcome) => {
+      const chat = await recallingChat(says("Hello."));
+      chat.provider.analysisReplies.push(recallDecision("skip"));
+      await chat.ask("Hi!");
+      const { teamId, group } = await teamOf(chat.personId);
+      const topic = word();
+      const question = `What about ${topic}?`;
+      const resolved = word();
+      const restricted = word();
+      const publicFact = word();
+      await rememberedAbout(group, topic, [{ statement: restricted }]);
+      const [kept] = await rememberedAbout("company", topic, [
+        { statement: publicFact },
+      ]);
+      const [extra] = await rememberedAbout("company", resolved, [
+        { statement: word() },
+      ]);
+      const provider = await answeringProvider(
+        (requests) =>
+          outcome === "failed" && requests.length === 1
+            ? toolStep("searchBrain", { question })
+            : says("Noted."),
+        {
+          answerAnalysis: async () => {
+            await drizzle(env.DB)
+              .delete(teamMembers)
+              .where(eq(teamMembers.teamId, teamId));
+            if (outcome === "failed") {
+              return { status: 500, errorType: "api_error" };
+            }
+            return analysed(outcome === "resolved" ? resolved : null);
+          },
+        }
+      );
+      await chat.ask(question);
+      expect(provider.analyses).toHaveLength(1);
+      expect(JSON.stringify(provider.requests)).not.toContain(restricted);
+      const body = provider.requests[0]?.body;
+      if (outcome === "failed") {
+        expect(recallIn(body)).toBeUndefined();
+        expect(JSON.stringify(provider.requests.at(-1)?.body)).toContain(
+          publicFact
+        );
+      } else {
+        expect(
+          handedIn(body).memories.map(({ memory }) => memory)
+        ).toStrictEqual(outcome === "resolved" ? [extra, kept] : [kept]);
+      }
+    }
+  );
+
   it("checks team membership again before searching with a rewritten question", async () => {
     const chat = await recallingChat();
     const { teamId, group } = await teamOf(chat.personId);

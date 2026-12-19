@@ -3228,6 +3228,9 @@ export type MemoryFoundBy = "words" | "entities" | "contested";
 export interface FoundMemory extends Memory {
   /** For a linked one-value fact, its subject in the first store. */
   linkedAbout?: EntityId;
+  /** Relations traversed from a linked personal subject, for replay even
+   * when the token budget leaves the relations themselves out. */
+  via?: ErasedMemory[];
   words: number;
   exact: number;
   step: number;
@@ -3304,7 +3307,8 @@ export const counterpartsRequestSchema = z.strictObject({
   at: z.date(),
   subjects: z
     .array(z.tuple([entityIdSchema, memoryIdSchema]))
-    .max(2 * recallLimit),
+    // A words hit can name its subject, a graph hit either endpoint.
+    .max(3 * recallLimit),
 });
 export type CounterpartsRequest = z.infer<typeof counterpartsRequestSchema>;
 export interface Counterparts {
