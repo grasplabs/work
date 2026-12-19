@@ -812,6 +812,10 @@ describe(addressProblem, () => {
     "https://mcp.vendor.test/mcp?mode=a&mode=b",
     "https://mcp.vendor.test/mcp?mode=two%20words",
     "https://mcp.vendor.test/mcp#tools",
+    "https://mcp.vendor.test/mcp?mode=tools#tools",
+    "https://mcp.vendor.test/mcp?mode=tools#",
+    "https://me:secret@mcp.vendor.test/mcp?mode=tools",
+    "https://me@mcp.vendor.test/mcp?read_only=true&mode=tools",
   ])("refuses %s", (address) => {
     expect(addressProblem(address)).toBe(
       "A server's address is an https URL without credentials or fragment, with in its query only settings an entry may fix: plain names and values, each name once, none that signing in uses."

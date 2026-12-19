@@ -17,6 +17,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { releaseManifest } from "./bundled-connectors.ts";
+import { offAddress, shownStatus } from "./connector-providers.ts";
 import { connections } from "./db/schema.ts";
 import { keptToolClasses } from "./tool-rules.ts";
 
@@ -112,7 +113,9 @@ export const connectionAccess = async (
  * the other addresses it receives mail at, which core records with the
  * mail a workflow run sends through it, and, for one to a connector, the
  * class of each tool it offers, by its list as kept; and which of its
- * tools are paid (`paidToolsOf`). Unknown IDs are left out.
+ * tools are paid (`paidToolsOf`). One whose connector is at an address
+ * the release no longer names is shown to be connected again, with no
+ * tool (connector-providers.ts `offAddress`). Unknown IDs are left out.
  */
 export const connectionOwners = async (
   env: Env,
@@ -144,19 +147,27 @@ export const connectionOwners = async (
     })
     .from(connections)
     .where(inArray(connections.id, ids));
-  const connectorClasses = await keptToolClasses(
-    db,
-    rows.filter(({ source }) => source === "connector")
-  );
+  const ofConnectors = rows.filter(({ source }) => source === "connector");
+  // One whose connector is at an address the release no longer names is
+  // to be connected again, and offers none of the tools kept there.
+  const [connectorClasses, off] = await Promise.all([
+    keptToolClasses(db, ofConnectors),
+    offAddress(
+      db,
+      ofConnectors.map(({ server }) => server)
+    ),
+  ]);
+  const keptClasses = (id: string, isOff: boolean) =>
+    isOff ? {} : (connectorClasses.get(id) ?? {});
   return rows.map(
     ({ accountAddresses, accountSenders, scope: _scope, server, ...row }) => {
+      const isOff = row.source === "connector" && off.has(server);
       const toolClasses =
-        row.source === "connector"
-          ? (connectorClasses.get(row.id) ?? {})
-          : undefined;
+        row.source === "connector" ? keptClasses(row.id, isOff) : undefined;
       const paidTools = paidToolsOf(server, toolClasses);
       return {
         ...row,
+        status: shownStatus(row.status, isOff),
         accountAddresses: accountAddresses ?? [],
         accountSenders: accountSenders ?? [],
         ...(toolClasses === undefined ? {} : { toolClasses }),

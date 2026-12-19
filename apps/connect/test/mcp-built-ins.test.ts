@@ -17,7 +17,7 @@ import { connections } from "../src/db/schema.ts";
 import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
 import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
 import { retryRevocations } from "../src/revocations.ts";
-import { accessTokenFor } from "../src/tokens.ts";
+import { accessTokenFor, connectorCredentialFor } from "../src/tokens.ts";
 import { allowReadTools, setToolChoices } from "../src/tool-choices.ts";
 import {
   auditEvents,
@@ -627,7 +627,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     });
   });
 
-  it("reads no credential for a list while its row is for a server the release moved it from, sends nothing there, and asks to connect again", async () => {
+  it("reads no credential for a list while its row is for a server the release moved it from, sends nothing there, asks to connect again and changes nothing", async () => {
     await parkEarlierLinears();
     const anna = someone();
     const annas = await connectLinear("linear", anna, "personal", linearItself);
@@ -643,8 +643,9 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     const before = sent.length;
     // A row for another address than its manifest names is used for
     // nothing: no credential is read for it, so none, nor a refresh of
-    // one, can go to the server or the issuer it moves from, and its
-    // connections are taken off it, to be connected again.
+    // one, can go to the server or the issuer it moves from. Its
+    // connections are to be connected again, and stay as they are until
+    // someone does, which moves the row.
     let read = false;
     const listed = await outcome(
       currentTools(
@@ -668,7 +669,7 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     }).toStrictEqual({
       read: false,
       listed: "connect.connection_inactive",
-      annas: { status: "needs_reauth", tokens: 0 },
+      annas: { status: "active", tokens: 1 },
       toOld: [],
     });
   });
@@ -1647,6 +1648,39 @@ describe("a built-in serving its vendor's MCP server with a client each company 
       });
     }
   );
+
+  it("reads no credential as an admin replaced the company's client, read after its sign-in was read for it", async () => {
+    await forgetChat();
+    const server = chatServer();
+    const client = registered(server);
+    const ada = someone("admin");
+    const anna = someone();
+    await finishChat(server, ada, await startChat(ada, client));
+    const annas = await finishChat(server, anna, await startChat(anna));
+    const another = registeredAgain(server);
+    // Once her credential's sign-in was read, the admin enters another
+    // client and Anna signs in through it: the token read next is the new
+    // one, fresh, so no refresh stands between it and the sign-in it was
+    // not given for.
+    let moved = false;
+    const read = await outcome(
+      connectorCredentialFor(
+        {
+          ...env,
+          DB: racingRead(/from "connection_tokens"/iu, async () => {
+            moved = true;
+            await startChat(ada, another);
+            await finishChat(server, anna, await startChat(anna));
+          }),
+        },
+        annas
+      )
+    );
+    expect({ moved, read }).toStrictEqual({
+      moved: true,
+      read: "connect.server_unavailable",
+    });
+  });
 
   it("sends a call whose tool was read before an admin replaced the company's client to no server", async () => {
     await forgetChat();

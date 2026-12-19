@@ -783,9 +783,12 @@ const moveRow = async (
  * while no release has moved its server or changed the settings in its
  * address since the row was written. A comparison of the one stored fact,
  * the row's address, with the running release's entry, as `isPinned` is
- * of its sign-in: no read writes on its answer, as isolates of two
- * releases may serve one database at once. Only someone connecting moves
- * the row (`prepareBuiltIn`).
+ * of its sign-in, `holdsServer` of its server and
+ * `takesFields` (providers.ts) of a connection's fields: no read writes on
+ * its answer, as isolates of two releases may serve one database at once
+ * during a rollout or after a move back, and each would otherwise undo
+ * the other's connections. Only someone connecting moves the row
+ * (`prepareBuiltIn`).
  */
 export const atItsAddress = (
   server: Pick<ConnectorServer, "id" | "url"> | undefined
@@ -793,6 +796,40 @@ export const atItsAddress = (
   const found = server === undefined ? undefined : builtIn(server.id);
   return found === undefined || server?.url === mcpServerAddress(found.mcp);
 };
+
+/**
+ * Of connectors `ids`, the built-ins whose row is not at the address their
+ * entry names in the running release (`atItsAddress`): one read for them
+ * all, none for a connector made from a URL. Their connections are to be
+ * connected again, and are shown so (`shownStatus`), while their rows
+ * keep what they hold for whichever release reads them.
+ */
+export const offAddress = async (
+  db: D1Database,
+  ids: Iterable<string>
+): Promise<Set<string>> => {
+  const ofRelease = [...new Set(ids)].filter((id) => builtIn(id) !== undefined);
+  if (ofRelease.length === 0) {
+    return new Set();
+  }
+  const rows = await drizzle(db)
+    .select({ id: connectors.id, url: connectors.url })
+    .from(connectors)
+    .where(inArray(connectors.id, ofRelease));
+  return new Set(rows.filter((row) => !atItsAddress(row)).map(({ id }) => id));
+};
+
+/**
+ * A connection's status as stored, but `needs_reauth` for an active one
+ * whose connector is `offAddress`: what it is for the running release,
+ * which calls nothing at its row's address. Stored, it changes only when
+ * someone connects again, which moves the row (`prepareBuiltIn`).
+ */
+export const shownStatus = <Status extends string>(
+  status: Status,
+  off: boolean
+): Status | "needs_reauth" =>
+  status === "active" && off ? "needs_reauth" : status;
 
 /**
  * Makes or moves the row of built-in `id` before someone connects it, so

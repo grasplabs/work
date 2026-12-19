@@ -509,7 +509,15 @@ const declaredAs = (
   address: string
 ): { url: string; query?: Record<string, string> } => {
   const parsed = URL.parse(address);
-  if (parsed === null || parsed.search === "") {
+  // Credentials and a fragment stay in the URL too, for the manifest to
+  // refuse them, never to be dropped from a suggestion.
+  if (
+    parsed === null ||
+    parsed.search === "" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    address.includes("#")
+  ) {
     return { url: address };
   }
   const query = Object.fromEntries(parsed.searchParams);
