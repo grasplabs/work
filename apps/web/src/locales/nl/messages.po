@@ -1324,8 +1324,12 @@ msgid "{name} copied this already. If you both send it, the customer gets two an
 msgstr "{name} heeft dit al gekopieerd. Als jullie het allebei versturen, krijgt de klant twee antwoorden."
 
 #: src/teammates/checking.tsx
-msgid "{name} copied this just before you. Who sends it? If you both do, the customer gets two answers."
-msgstr "{name} heeft dit net vóór jou gekopieerd. Wie verstuurt het? Als jullie het allebei doen, krijgt de klant twee antwoorden."
+msgid "{name} copied this just before you. Tell {name} who sends it, or the customer gets two answers."
+msgstr "{name} heeft dit net vóór jou gekopieerd. Laat {name} weten wie het verstuurt, anders krijgt de klant twee antwoorden."
+
+#: src/teammates/checking.tsx
+msgid "{name} copied this since. Is it done with that copy?"
+msgstr "{name} heeft dit daarna nog gekopieerd. Is het klaar met die versie?"
 
 #: src/teammates/draft-words.ts
 msgid "{name} copied this, {when}"
@@ -3082,7 +3086,6 @@ msgid "Add another Microsoft account"
 msgstr "Nog een Microsoft-account toevoegen"
 
 #: src/teammates/checking.tsx
-#: src/teammates/composer.tsx
 msgid "Add another price list"
 msgstr "Andere prijslijst toevoegen"
 
@@ -4652,6 +4655,10 @@ msgstr "Vraag het de {role}"
 #: src/brain/page-properties.tsx
 msgid "Ask the {role}: {question}"
 msgstr "Vragen aan {role}: {question}"
+
+#: src/teammates/checking.tsx
+msgid "Ask without times"
+msgstr "Vraag het zonder tijden"
 
 #: src/chat/connect-ai-provider.tsx
 msgid "Ask your IT team to connect an AI provider."
@@ -6445,6 +6452,10 @@ msgstr "Kies maximaal vijf bestanden van samen 10 MB."
 #: src/connections/app-page.tsx
 msgid "Choose which account to disconnect."
 msgstr "Kies welk account je wilt ontkoppelen."
+
+#: src/teammates/composer.tsx
+msgid "Choose who gets the reply first."
+msgstr "Kies eerst wie het antwoord krijgt."
 
 #: src/onboarding/leads-step.tsx
 msgid "Choose who to interview"
@@ -10506,6 +10517,10 @@ msgstr "Diagrammen vinden, maken en bijwerken"
 #: src/connections/descriptions.ts
 msgid "Find, edit, and publish content for websites and apps"
 msgstr "Content voor websites en apps vinden, bewerken en publiceren"
+
+#: src/teammates/checking.tsx
+msgid "Finish with the earlier version"
+msgstr "Afronden met de eerdere versie"
 
 #: src/activity/audit-words.ts
 msgid "Finished deleting the records a deletion reached"
@@ -17043,6 +17058,10 @@ msgstr "Alleen de eigenaar van de app of een beheerder kan deze app verwijderen.
 #: src/workflows/runs.tsx
 msgid "Only the first {runsPageSize} runs are included."
 msgstr "Alleen de eerste {runsPageSize} runs tellen mee."
+
+#: src/teammates/details.tsx
+msgid "Only the ID tells them apart: check it with an admin first."
+msgstr "Alleen de ID maakt het verschil: controleer die eerst bij een beheerder."
 
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs-panel.tsx
@@ -24625,6 +24644,10 @@ msgstr "De taal waarin Grasp met je praat"
 msgid "The last answer in this chat wasn't cut off, so there's nothing to continue."
 msgstr "Het laatste antwoord in deze chat is niet afgebroken, dus er is niets om mee door te gaan."
 
+#: src/teammates/checking.tsx
+msgid "The last copy doesn’t have your changes."
+msgstr "Je wijzigingen staan niet in de laatste kopie."
+
 #: src/settings/directory-reads.tsx
 msgid "The last read couldn’t list the accounts deleted in the directory."
 msgstr "De laatste uitlezing kon de in de directory verwijderde accounts niet ophalen."
@@ -26163,6 +26186,10 @@ msgstr "Deze herinnering is al in een andere vorm opgeslagen. Schrijf hem opnieu
 msgid "This message couldn't be sent. Reload the page and send it again."
 msgstr "Dit bericht kon niet worden verstuurd. Laad de pagina opnieuw en stuur het nog een keer."
 
+#: src/teammates/composer.tsx
+msgid "This message is from someone else. Who gets the reply?"
+msgstr "Dit bericht komt van iemand anders. Wie krijgt het antwoord?"
+
 #: src/error-words.ts
 msgid "This message is no longer available. Check your mailbox."
 msgstr "Dit bericht is niet meer beschikbaar. Kijk in je mailbox."
@@ -26334,6 +26361,10 @@ msgstr "Dit record wordt door andere records gebruikt, dus het kan niet verwijde
 #: src/error-words.ts
 msgid "This record was deleted, or you aren't allowed to change it. Reload the page."
 msgstr "Dit record is verwijderd, of je mag het niet wijzigen. Laad de pagina opnieuw."
+
+#: src/teammates/draft-body.tsx
+msgid "This reply changed while you copied it. Don’t use what you copied."
+msgstr "Dit antwoord is veranderd terwijl je het kopieerde. Gebruik niet wat je hebt gekopieerd."
 
 #: src/error-words.ts
 msgid "This request changed since you opened it. Reload the page, then decide."
@@ -27747,10 +27778,6 @@ msgstr "Dringend"
 #: src/settings/webhooks-header.tsx
 msgid "URLs external systems call to start workflows."
 msgstr "URL's die externe systemen aanroepen om workflows te starten."
-
-#: src/teammates/composer.tsx
-msgid "Use {again} again"
-msgstr "{again} opnieuw gebruiken"
 
 #: src/connections/integration-facts.ts
 msgid "Use {app} in Grasp through its connected tools. Grasp reads on its own and asks before making changes."
@@ -29521,6 +29548,10 @@ msgstr "Wie het doet"
 msgid "Who gets it"
 msgstr "Wie het krijgt"
 
+#: src/teammates/composer.tsx
+msgid "Who gets the reply"
+msgstr "Wie krijgt het antwoord"
+
 #: src/connections/connector-prompts.ts
 msgid "Who joins or leaves the company in the next month?"
 msgstr "Wie komt er de komende maand in dienst of gaat er weg?"
@@ -30284,6 +30315,10 @@ msgid "You copied an edited version. The final wording isn’t saved."
 msgstr "Je hebt een aangepaste versie gekopieerd. De uiteindelijke tekst is niet bewaard."
 
 #: src/teammates/checking.tsx
+msgid "You copied this again in another tab. Is it done with that copy?"
+msgstr "Je hebt dit in een ander tabblad opnieuw gekopieerd. Is het klaar met die versie?"
+
+#: src/teammates/checking.tsx
 msgid "You copied this earlier."
 msgstr "Je hebt dit eerder gekopieerd."
 
@@ -30577,10 +30612,6 @@ msgstr "Je wijzigingen gaan terug naar hoe ze toen waren, voor iedereen die eraa
 #: src/drafts/publish-popover.tsx
 msgid "Your changes go live for everyone it is shared with."
 msgstr "Je wijzigingen gaan live voor iedereen met wie hij gedeeld is."
-
-#: src/teammates/checking.tsx
-msgid "Your changes haven’t been copied."
-msgstr "Je wijzigingen zijn nog niet gekopieerd."
 
 #: src/error-words.ts
 msgid "Your changes were only partly published. Publish again to finish."

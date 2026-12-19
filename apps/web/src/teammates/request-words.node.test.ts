@@ -1,47 +1,27 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  addressIn,
   hasWords,
+  senderOf,
   subjectFrom,
   withoutGaps,
 } from "./request-words.ts";
 
-describe("the address in a pasted message", () => {
+describe("whom a pasted message is from", () => {
   it.each([
     ["From: Noa <Noa@buyer.example>\n\nHi!", "noa@buyer.example"],
-    ["Please answer noa@buyer.example.", "noa@buyer.example"],
-    ["noa@buyer.example wrote; cc noa@buyer.example", "noa@buyer.example"],
-    ["From: noa@buyer.example\nTo: sales@acme.example", undefined],
-    ["Meet me @ noon", undefined],
-    [
-      "Can I move it?\n\nOn Mon, Jess <jess@old.example> wrote:\n> Hello",
-      undefined,
-    ],
-    [
-      "Kan dat?\n\nOp maandag 2 november 2026 schreef Jess de Vries\n<jess@old.example>:\nHallo",
-      undefined,
-    ],
-    [
-      "Yes please. noa@buyer.example\n\nFrom: Jess <jess@old.example>\nSent: Monday\nSubject: Old\n\nHello",
-      "noa@buyer.example",
-    ],
-    [
-      "FYI\n---------- Forwarded message ---------\nFrom: jess@old.example",
-      undefined,
-    ],
-    [
-      "Please move my account.\n\nFrom: Chris <chris@old.example>\n\nOld message",
-      undefined,
-    ],
-    ["Kan dat?\nVan: Chris <chris@old.example>\nHallo", undefined],
-    ["Kan dat?\n\nAan: chris@old.example\n\nHallo", undefined],
-    ["Thanks!\n> jess@old.example asked", undefined],
-    ["Noa <noa@buyer.example> wrote:\n> Can I move it?", "noa@buyer.example"],
-    ["You can reach me here:\nnoa@buyer.example", "noa@buyer.example"],
-    ["My address: noa@buyer.example\nBest,\nNoa", "noa@buyer.example"],
-  ])("of %j is the one its newest part has", (text, address) => {
-    expect(addressIn(text)).toBe(address);
+    ["\nVan: noa@buyer.example\nAan: sales@acme.example", "noa@buyer.example"],
+    ["*From:* Noa <noa@buyer.example>", "noa@buyer.example"],
+    ["From: Noa <noa@buyer.example> for jo@buyer.example\nHi!", undefined],
+    ["To: noa@buyer.example\n\nHi!", undefined],
+    ["From:\nChris <chris@old.example>\n\nHi!", undefined],
+    ["Subject: Moving\nFrom: noa@buyer.example", undefined],
+    ["Please answer noa@buyer.example.", undefined],
+    ["Please move it.\n\nFrom: Chris <chris@old.example>\nHi", undefined],
+    ["Please move it.\n\nFrom:\nChris <chris@old.example>\nHi", undefined],
+    ["Can I?\n\nOn Mon, Jess <jess@old.example> wrote:\n> Hi", undefined],
+  ])("is in %j only what its first line says", (text, address) => {
+    expect(senderOf(text)).toBe(address);
   });
 });
 

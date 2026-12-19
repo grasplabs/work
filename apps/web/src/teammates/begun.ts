@@ -1,8 +1,7 @@
 import type { Card, Starter } from "@grasp-os/shared/teammates";
-import { useEffect, useEffectEvent } from "react";
 
 import { ofTeammate, useKept } from "./kept.ts";
-import { listsToReplace, listsUsed, priceTrouble } from "./price-trouble.ts";
+import { listsToReplace, priceTrouble } from "./price-trouble.ts";
 import type { Asked } from "./sending.ts";
 
 // A request as it is being written: a new one in the box, or another in
@@ -16,6 +15,8 @@ export interface Begun {
   text: string;
   files: File[];
   times: boolean;
+  /** Who wrote the message, where that isn't whom the person said it goes to, until they choose. */
+  sender?: string;
 }
 
 export const blank = (starter: Starter): Begun => ({
@@ -40,17 +41,6 @@ export const requestTo = (teammateId: string): string =>
 /** The name the one in place of another is kept under, apart from any new one. */
 export const changeOf = ({ teammateId, key }: Before): string =>
   ofTeammate(teammateId, `change ${key}`);
-
-/** The price lists of the last quote this tab saw that has its prices, to quote from again. */
-export interface PriceLists {
-  files: File[];
-  /** When that quote was asked for. */
-  at: string;
-}
-
-/** The name those are kept under. */
-export const priceLists = (teammateId: string): string =>
-  ofTeammate(teammateId, "price lists");
 
 /** Whether another request is being written in place of `before`, the way to begin with what that asked, and to let go of it. */
 export const useAnew = (
@@ -94,29 +84,6 @@ const isText = /\.(?:csv|md|txt)$/iu;
 /** A file that went with a request, as it was read. */
 const fileOf = (name: string, excerpt: string): File =>
   new File([excerpt], isText.test(name) ? name : `${name}.txt`);
-
-/** The files a quote took its prices from; nothing else that went with it, as that is its customer's alone. */
-export const pricedFrom = (card: Pick<Card, "block" | "sources">): File[] =>
-  listsUsed(card).flatMap(({ name, excerpt }) =>
-    name === null ? [] : [fileOf(name, excerpt)]
-  );
-
-/** Keeps the price lists of a quote that has its prices, for the next one; the last asked for has the newest. */
-export const usePriceLists = (card: Card): void => {
-  const { teammateId, requestedAt } = card;
-  const [kept, setKept] = useKept<PriceLists>(priceLists(teammateId));
-  const files = pricedFrom(card);
-  const isNewer =
-    files.length > 0 && (kept === undefined || kept.at < requestedAt);
-  const save = useEffectEvent(() => {
-    setKept({ files, at: requestedAt }, true);
-  });
-  useEffect(() => {
-    if (isNewer) {
-      save();
-    }
-  }, [isNewer]);
-};
 
 /** What was asked for a draft, to ask it in better words: with the files that went with it, as they were read, but for a price list that is no use as it is. */
 export const askedFor = (

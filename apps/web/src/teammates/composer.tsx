@@ -20,6 +20,7 @@ import {
   PromptInputTools,
 } from "@grasp-os/ui/components/prompt-input";
 import { Suggestion, Suggestions } from "@grasp-os/ui/components/suggestion";
+import { Text } from "@grasp-os/ui/components/text";
 import { Toggle } from "@grasp-os/ui/components/toggle";
 import {
   CalendarIcon,
@@ -37,7 +38,7 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { t as tr } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { toText } from "@ui-sdk/react/token-input";
 import { useEffect, useId, useRef, useState } from "react";
@@ -48,15 +49,15 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import { formatList } from "../format.ts";
 import { isAddress } from "../home/home-recipients.ts";
 import { useCore } from "../use-core.ts";
-import { blank, changeOf, isBlank, priceLists, requestTo } from "./begun.ts";
-import type { Before, Begun, PriceLists } from "./begun.ts";
+import { blank, changeOf, isBlank, requestTo } from "./begun.ts";
+import type { Before, Begun } from "./begun.ts";
 import type { Thread } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles, withFiles } from "./files.ts";
 import { keep, keptAs, ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { PriceColumns } from "./parts.tsx";
 import { filesNamed } from "./price-trouble.ts";
-import { addressIn, subjectFrom, hasWords } from "./request-words.ts";
+import { hasWords, senderOf, subjectFrom } from "./request-words.ts";
 import { send, useSending } from "./sending.ts";
 import { tellDesks } from "./sync.ts";
 
@@ -233,35 +234,20 @@ const Files = ({
 /** What its work can't do without, offered above the box: prices for a quote, a calendar for a demo. */
 const Needs = ({
   starter,
-  last,
-  onFiles,
   onPick,
   onCalendars,
 }: {
   starter: OpenTeammate["starter"];
-  /** The files that gave the last quote its prices. */
-  last: File[] | undefined;
-  onFiles: (files: readonly File[]) => void;
   onPick: () => void;
   onCalendars: () => void;
 }) => {
   const { t } = useLingui();
-  const again = formatList(last?.map((file) => file.name) ?? []);
-  const prices =
-    last === undefined ? t`Add a price list` : t`Add another price list`;
+  const prices = t`Add a price list`;
   return (
     <div {...stylex.props(look.stack, styles.needs, fadeIn)}>
       {starter === "quotes" ? <PriceColumns /> : null}
       {starter === "quotes" ? (
         <Suggestions aria-label={t`Price list`}>
-          {last === undefined ? null : (
-            <Suggestion
-              onClick={() => {
-                onFiles(last);
-              }}
-              suggestion={t`Use ${again} again`}
-            />
-          )}
           <Suggestion onClick={onPick} suggestion={prices}>
             <Icon icon={PaperclipIcon} />
             {prices}
@@ -314,6 +300,37 @@ const AlreadyThere = ({
   );
 };
 
+/** Offered above the box where the message is from someone else than whom the person said it goes to. */
+const WhichOne = ({
+  sender,
+  to,
+  onChoose,
+}: {
+  sender: string;
+  to: string;
+  onChoose: (to: string) => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <div {...stylex.props(look.stack, styles.needs, fadeIn)}>
+      <Text as="p" color="muted" size="sm">
+        <Trans>This message is from someone else. Who gets the reply?</Trans>
+      </Text>
+      <Suggestions aria-label={t`Who gets the reply`}>
+        {[sender, to].map((address) => (
+          <Suggestion
+            key={address}
+            onClick={() => {
+              onChoose(address);
+            }}
+            suggestion={address}
+          />
+        ))}
+      </Suggestions>
+    </div>
+  );
+};
+
 /** Whether times can be asked for, and how that is called for whoever asks. */
 const useTimes = ({
   starter,
@@ -331,7 +348,13 @@ const useTimes = ({
 };
 
 /** What is asked is too little or too much to go; undefined when it can. */
-const problemWith = ({ to, text }: Begun, name: string): string | undefined => {
+const problemWith = (
+  { to, text, sender }: Begun,
+  name: string
+): string | undefined => {
+  if (sender !== undefined) {
+    return tr`Choose who gets the reply first.`;
+  }
   if (!hasWords(text)) {
     return tr`What should ${name} write? Paste the message, or say it in a few words.`;
   }
@@ -359,9 +382,6 @@ const useRequest = ({
   const under =
     instead === undefined ? requestTo(teammateId) : changeOf(instead);
   const [kept, setKept] = useKept<Begun>(under);
-  const [lists] = useKept<PriceLists>(priceLists(teammateId));
-  // One written again has its own files with it already.
-  const last = instead === undefined ? lists?.files : undefined;
   const [problem, setProblem] = useState<string>();
   const [twin, setTwin] = useState<Twin>();
   const begun = kept ?? blank(starter);
@@ -487,7 +507,6 @@ const useRequest = ({
   };
   return {
     begun,
-    last,
     problem,
     twin,
     change,
@@ -570,8 +589,12 @@ export const Composer = ({
   const core = useCore();
   const { teammateId, starter, name } = teammate;
   const sending = useSending(teammateId);
-  const { begun, last, problem, twin, change, add, submit, addToTwin } =
-    useRequest({ teammate, threads, instead, onOpen });
+  const { begun, problem, twin, change, add, submit, addToTwin } = useRequest({
+    teammate,
+    threads,
+    instead,
+    onOpen,
+  });
   const [inside, setInside] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const toField = useRef<HTMLInputElement>(null);
@@ -644,14 +667,18 @@ export const Composer = ({
           }}
         />
       )}
-      {offers && needs && twin === undefined ? (
-        <Needs
-          last={last}
-          onCalendars={onCalendars}
-          onFiles={add}
-          onPick={pick}
-          starter={starter}
+      {begun.sender === undefined ? null : (
+        <WhichOne
+          onChoose={(chosen) => {
+            change({ to: chosen, sender: undefined });
+            words.current?.focus();
+          }}
+          sender={begun.sender}
+          to={to}
         />
+      )}
+      {offers && needs && twin === undefined ? (
+        <Needs onCalendars={onCalendars} onPick={pick} starter={starter} />
       ) : null}
       <input
         accept={fileKinds}
@@ -678,10 +705,14 @@ export const Composer = ({
         onSubmit={give}
         onValueChange={(value) => {
           const typed = toText(value);
-          const read = own.to ? undefined : addressIn(typed);
+          const from = senderOf(typed);
+          // Whom the person said it goes to is never changed, nor kept for another's message, unasked.
+          const other = from === undefined || same(from, to) ? undefined : from;
           change({
             text: typed,
-            ...(own.to ? {} : { to: read ?? "" }),
+            ...(own.to
+              ? { sender: from === senderOf(text) ? begun.sender : other }
+              : { to: from ?? "" }),
             ...(own.subject ? {} : { subject: subjectFrom(typed) }),
           });
         }}
@@ -695,7 +726,11 @@ export const Composer = ({
                 fieldRef={toField}
                 label={t({ message: "To", context: "an email's field" })}
                 onWrite={(value) => {
-                  change({ to: value, own: { ...own, to: value !== "" } });
+                  change({
+                    to: value,
+                    own: { ...own, to: value !== "" },
+                    sender: undefined,
+                  });
                 }}
                 onSend={() => {
                   void give();

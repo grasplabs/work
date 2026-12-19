@@ -15,7 +15,7 @@ import { layout, prose, surface } from "../home/home-mail-styles.ts";
 import { mailTime } from "../home/home-mail-words.ts";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
-import { Checking, useAsk } from "./checking.tsx";
+import { changedUnder, Checking, useAsk } from "./checking.tsx";
 import type { Checked, Writer } from "./checking.tsx";
 import { useCopied } from "./draft-words.ts";
 import { Folded } from "./folded.tsx";
@@ -279,6 +279,18 @@ export const DraftBody = ({
 }): ReactNode => {
   const { t } = useLingui();
   const [kept] = useKept<Words>(wordsIn({ teammateId, draftId }));
+  const [changed] = useKept<true>(changedUnder({ teammateId, draftId }));
+  // Written again as this person copied it: said whatever became of it.
+  const warning =
+    changed === undefined ? null : (
+      <div {...stylex.props(layout.edge, styles.rests)}>
+        <Text as="p" size="sm">
+          <Trans>
+            This reply changed while you copied it. Don’t use what you copied.
+          </Trans>
+        </Text>
+      </div>
+    );
   if (gone) {
     return (
       <Left text={kept?.text} why={t`This request is no longer available.`} />
@@ -292,11 +304,17 @@ export const DraftBody = ({
     );
   }
   if (card.state === "writing") {
-    return <Writing writer={writer} />;
+    return (
+      <>
+        {warning}
+        <Writing writer={writer} />
+      </>
+    );
   }
   const checked = { card, onAnew, onSettled, put, writer, you };
   return (
     <>
+      {warning}
       {card.state === "review" ? (
         <Checking {...checked} />
       ) : (

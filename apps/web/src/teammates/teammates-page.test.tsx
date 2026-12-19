@@ -32,6 +32,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { typeInPrompt } from "../chat/test-typing.ts";
 import { person } from "../home/home-fixtures.ts";
 import { Route as teammatesRoute } from "../routes/_shell.teammates.tsx";
 import { tabOn } from "../test-core.ts";
@@ -50,7 +51,6 @@ const teammateId =
   "tm_0b5d2bd2-7b07-402d-8000-000000000001" as Public["teammateId"];
 const idOf = (n: number) => `tmdraft_0b5d2bd2-7b07-402d-8000-00000000000${n}`;
 const at = "2026-12-19T20:00:00.000Z";
-const later = "2026-12-19T20:05:00.000Z";
 const anna = { userId: person.userId, name: person.name };
 const olga = { userId: "user-2", name: "Olga Park" };
 
@@ -150,6 +150,12 @@ const fakeCore = () => {
     cards.set(draftId, card);
     return card;
   };
+  let copies = 0;
+  /** The mark of the next copy, each its own. */
+  const next = (): string => {
+    copies += 1;
+    return new Date(Date.parse(at) + copies).toISOString();
+  };
   /** Refuses where someone else copied it since the copy the person saw. */
   const unseen = (draftId: Card["draftId"], seen: string | null) => {
     const { copied } = cardOf(draftId);
@@ -216,10 +222,13 @@ const fakeCore = () => {
     confirmCopy: async ({ draftId, edited, seenCopy }) => {
       await called("confirmCopy");
       unseen(draftId, seenCopy);
-      return change(draftId, { copied: { by: anna, at, edited } });
+      return change(draftId, { copied: { by: anna, at: next(), edited } });
     },
-    finishDraft: async ({ draftId }) => {
+    finishDraft: async ({ draftId, seenCopy }) => {
       await called("finishDraft");
+      if (cardOf(draftId).copied?.at !== seenCopy) {
+        throw teammateErrors.create("teammate.copied_by_other");
+      }
       return settle(draftId, anna);
     },
     redraft: async ({ draftId, files, removeFiles }) => {
@@ -233,7 +242,7 @@ const fakeCore = () => {
       return settle(draftId, null);
     },
   };
-  return { teammates, asked, failing, redrafts, change, settle, cardOf };
+  return { teammates, asked, failing, redrafts, change, settle, next, cardOf };
 };
 
 let root: Root | undefined;
@@ -276,6 +285,20 @@ const write = async (text: string): Promise<void> => {
     await Promise.resolve();
   });
 };
+/** Puts `text` in the box in place of what stood there, as a paste over all of it does. */
+const paste = async (text: string): Promise<void> => {
+  await act(async () => {
+    const into = document.querySelector<HTMLElement>('[role="textbox"]');
+    into?.focus();
+    if (into !== null) {
+      into.replaceChildren();
+      typeInPrompt(into, text);
+    }
+    await Promise.resolve();
+  });
+};
+const toField = (): HTMLInputElement | null =>
+  document.querySelector<HTMLInputElement>('input[inputmode="email"]');
 
 /** Teammates at `search`, over `core`. */
 const open = async (
@@ -420,11 +443,11 @@ describe("teammates", () => {
       expect(pageText()).toContain("Olga Park copied an edited version");
     });
     expect(pageText()).not.toContain("You copied this earlier.");
-    await press("Copy again");
+    await press("Copy");
     expect(pageText()).toContain("Olga Park copied this already.");
     await press("Cancel");
     expect(copies()).toHaveLength(1);
-    await press("Copy again");
+    await press("Copy");
     await press("Copy anyway");
     await until(() => {
       expect(pageText()).toContain("Copied for jess@client.example.");
@@ -432,7 +455,9 @@ describe("teammates", () => {
     expect(copies()).toHaveLength(2);
 
     // Once more, as the page hasn't heard of it yet: core refuses, and it is asked the same.
-    core.change(idOf(1), { copied: { by: olga, at: later, edited: true } });
+    core.change(idOf(1), {
+      copied: { by: olga, at: core.next(), edited: true },
+    });
     await press("Copy again");
     await until(() => {
       expect(pageText()).toContain("Olga Park copied this already.");
@@ -514,41 +539,131 @@ describe("teammates", () => {
     expect(pageText()).not.toContain("You copied this earlier.");
   });
 
-  it("offers for the next quote only the files that gave the last one its prices", async () => {
+  it("finishes only with the copy the person saw, and with the earlier version only when they say so", async () => {
     const core = fakeCore();
-    core.teammates.get = async () =>
-      await Promise.resolve({ ...profile, starter: "quotes" });
-    const source = { kind: "reference" as const, cited: true };
-    core.change(idOf(1), {
-      block: "Oak desk × 2 × €450.00 = €900.00\nTotal: €900.00",
-      sources: [
-        {
-          ...source,
-          index: 1,
-          name: "jess-home.pdf",
-          excerpt: "Jess, 1 Main St\nOak desk",
-        },
-        {
-          ...source,
-          index: 2,
-          name: "prices.csv",
-          excerpt: "Oak desk,EUR,450",
-        },
-      ],
-    });
-    const { go } = await open(core, at1);
+    await open(core, at1);
     await until(() => {
       expect(field()?.value).toBe("Hello Jess");
     });
+    await press("Copy");
+    await until(() => {
+      expect(buttonsNamed("Done")).toHaveLength(1);
+    });
+    const state = () => core.cardOf(idOf(1)).state;
 
-    await go(`?item=${teammateId}`);
+    // Copied again since, by someone else or by this person in another tab: neither is on this screen.
+    for (const [by, words] of [
+      [olga, "Olga Park copied this since."],
+      [anna, "You copied this again in another tab."],
+    ] as const) {
+      core.change(idOf(1), {
+        copied: { by, at: core.next(), edited: true },
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await press("Done");
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await until(() => {
+        expect({
+          asks: pageText().includes(words),
+          state: state(),
+        }).toStrictEqual({
+          asks: true,
+          state: "review",
+        });
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await press("Cancel");
+    }
+
+    await write("Dear Jess");
+    expect(buttonsNamed("Done")).toHaveLength(0);
+    await press("Finish with the earlier version");
+    await until(() => {
+      expect(state()).toBe("done");
+    });
+  });
+
+  it("keeps what the person writes while the clipboard is busy", async () => {
+    const gate = Promise.withResolvers<null>();
+    vi.spyOn(navigator.clipboard, "write").mockImplementationOnce(async () => {
+      await gate.promise;
+    });
+    const core = fakeCore();
+    await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    await write("Dear Jess");
+    await press("Copy");
+    await until(() => {
+      expect(field()).toHaveProperty("readOnly", false);
+    });
+    await write("Dear Jess, on Tuesday");
     await act(async () => {
-      document.querySelector<HTMLElement>('[role="textbox"]')?.focus();
-      await Promise.resolve();
+      gate.resolve(null);
+      await gate.promise;
     });
     await until(() => {
-      expect(buttonsNamed("Use prices.csv again")).toHaveLength(1);
+      expect(pageText()).toContain("The last copy doesn’t have your changes.");
     });
+
+    expect(field()?.value).toBe("Dear Jess, on Tuesday");
+    expect(buttonsNamed("Done")).toHaveLength(0);
+  });
+
+  it("says not to use a copy of a reply that was written again meanwhile, and shows the new one", async () => {
+    const core = fakeCore();
+    core.teammates.confirmCopy = async () => {
+      const { revision } = core.cardOf(idOf(1));
+      core.change(idOf(1), { body: "Good day Jess", revision: revision + 2 });
+      await Promise.resolve();
+      throw teammateErrors.create("teammate.conflict");
+    };
+    await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    await press("Copy");
+    await until(() => {
+      expect(field()?.value).toBe("Good day Jess");
+    });
+
+    expect(pageText()).toContain(
+      "This reply changed while you copied it. Don’t use what you copied."
+    );
+    expect(pageText()).not.toContain("Copied for");
+    expect(pageText()).not.toContain("Copy it again in a moment.");
+  });
+
+  it("asks who gets the reply once the message is another's than the address the person wrote", async () => {
+    const core = fakeCore();
+    await open(core, `?item=${teammateId}`);
+    await paste("Can I move my account?");
+    await act(async () => {
+      const into = toField();
+      if (into !== null) {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )?.set?.call(into, "chris@client.example");
+        into.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await Promise.resolve();
+    });
+    await paste("From: Nora <nora@client.example>\n\nCan you help me?");
+    expect(toField()?.value).toBe("chris@client.example");
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('button[aria-label="Ask Ada for a draft"]')
+        ?.click();
+      await Promise.resolve();
+    });
+
+    expect(pageText()).toContain("Choose who gets the reply first.");
+    expect(core.asked).not.toContain("assign");
+    await press("nora@client.example");
+    expect(toField()?.value).toBe("nora@client.example");
+    expect(buttonsNamed("chris@client.example")).toHaveLength(0);
   });
 
   it("names the reply that opens by itself in the address, so a bookmark finds it again", async () => {

@@ -51,8 +51,8 @@ export const PersonSelect = ({
   /** Those who can't be chosen. */
   without?: readonly (string | null)[];
   disabled?: boolean;
-  /** `told`: the person's name, with what tells them from a namesake where there is one. */
-  onChoose: (person: Whom | null, told: string) => void;
+  /** `told`: the person's name, with what tells them from a namesake where there is one; `byId`: nothing but their ID does. */
+  onChoose: (person: Whom | null, told: string, byId: boolean) => void;
 }) => {
   const { items, button } = usePeople(people);
   const listed = items.filter(
@@ -80,7 +80,16 @@ export const PersonSelect = ({
             person,
             person === null || hint === undefined
               ? (person?.name ?? "")
-              : inList(person, hint)
+              : inList(person, hint),
+            hint !== undefined &&
+              typeof person?.email !== "string" &&
+              all.some(
+                (other) =>
+                  other.userId !== person?.userId &&
+                  hintOf(other) !== undefined &&
+                  other.name === person?.name &&
+                  other.teamNames?.[0] === person.teamNames?.[0]
+              )
           );
         }}
         value={chosen?.userId ?? ""}

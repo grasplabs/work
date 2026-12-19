@@ -174,10 +174,13 @@ const profileOf = (
 /** What a backup sees and may do, before one is chosen and after. */
 const BackupMeans = ({
   backup,
+  byId = false,
   chosen,
   name,
 }: {
   backup: string | undefined;
+  /** Nothing but the end of their ID tells them from a namesake. */
+  byId?: boolean;
   /** Chosen, and not yet saved. */
   chosen: boolean;
   name: string;
@@ -186,10 +189,20 @@ const BackupMeans = ({
     return <Trans>A backup checks for you when you’re away.</Trans>;
   }
   return chosen ? (
-    <Trans>
-      {backup} will read everything {name} was asked and wrote, the older work
-      too, and can copy and finish it.
-    </Trans>
+    <>
+      <Trans>
+        {backup} will read everything {name} was asked and wrote, the older work
+        too, and can copy and finish it.
+      </Trans>
+      {byId ? (
+        <>
+          {" "}
+          <Trans>
+            Only the ID tells them apart: check it with an admin first.
+          </Trans>
+        </>
+      ) : null}
+    </>
   ) : (
     <Trans>
       {backup} reads everything {name} is asked and writes, the older work too.
@@ -213,7 +226,11 @@ const Backup = ({
   const now: Whom | null =
     backupId === null ? null : { userId: backupId, name: backupName ?? "" };
   /** Chosen, not saved; none while nothing else is. */
-  const [next, setNext] = useState<{ person: Whom | null; told: string }>();
+  const [next, setNext] = useState<{
+    person: Whom | null;
+    told: string;
+    byId: boolean;
+  }>();
   const shown = next === undefined ? now : next.person;
   const changes =
     next !== undefined && (next.person?.userId ?? null) !== backupId;
@@ -228,8 +245,8 @@ const Backup = ({
           chosen={shown}
           disabled={busy}
           none={t`Nobody`}
-          onChoose={(person, told) => {
-            setNext({ person, told });
+          onChoose={(person, told, byId) => {
+            setNext({ person, told, byId });
           }}
           people={people}
           without={[ownerId]}
@@ -238,6 +255,7 @@ const Backup = ({
       <Text as="p" color="muted" size="sm">
         <BackupMeans
           backup={changes && shown !== null ? whom : shown?.name}
+          byId={next?.byId}
           chosen={changes}
           name={name}
         />

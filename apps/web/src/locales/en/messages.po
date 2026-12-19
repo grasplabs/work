@@ -1324,8 +1324,12 @@ msgid "{name} copied this already. If you both send it, the customer gets two an
 msgstr "{name} copied this already. If you both send it, the customer gets two answers."
 
 #: src/teammates/checking.tsx
-msgid "{name} copied this just before you. Who sends it? If you both do, the customer gets two answers."
-msgstr "{name} copied this just before you. Who sends it? If you both do, the customer gets two answers."
+msgid "{name} copied this just before you. Tell {name} who sends it, or the customer gets two answers."
+msgstr "{name} copied this just before you. Tell {name} who sends it, or the customer gets two answers."
+
+#: src/teammates/checking.tsx
+msgid "{name} copied this since. Is it done with that copy?"
+msgstr "{name} copied this since. Is it done with that copy?"
 
 #: src/teammates/draft-words.ts
 msgid "{name} copied this, {when}"
@@ -3082,7 +3086,6 @@ msgid "Add another Microsoft account"
 msgstr "Add another Microsoft account"
 
 #: src/teammates/checking.tsx
-#: src/teammates/composer.tsx
 msgid "Add another price list"
 msgstr "Add another price list"
 
@@ -4652,6 +4655,10 @@ msgstr "Ask the {role}"
 #: src/brain/page-properties.tsx
 msgid "Ask the {role}: {question}"
 msgstr "Ask the {role}: {question}"
+
+#: src/teammates/checking.tsx
+msgid "Ask without times"
+msgstr "Ask without times"
 
 #: src/chat/connect-ai-provider.tsx
 msgid "Ask your IT team to connect an AI provider."
@@ -6445,6 +6452,10 @@ msgstr "Choose up to five files of 10 MB together."
 #: src/connections/app-page.tsx
 msgid "Choose which account to disconnect."
 msgstr "Choose which account to disconnect."
+
+#: src/teammates/composer.tsx
+msgid "Choose who gets the reply first."
+msgstr "Choose who gets the reply first."
 
 #: src/onboarding/leads-step.tsx
 msgid "Choose who to interview"
@@ -10506,6 +10517,10 @@ msgstr "Find, create, and update diagrams"
 #: src/connections/descriptions.ts
 msgid "Find, edit, and publish content for websites and apps"
 msgstr "Find, edit, and publish content for websites and apps"
+
+#: src/teammates/checking.tsx
+msgid "Finish with the earlier version"
+msgstr "Finish with the earlier version"
 
 #: src/activity/audit-words.ts
 msgid "Finished deleting the records a deletion reached"
@@ -17043,6 +17058,10 @@ msgstr "Only the App's owner or an admin can remove this App."
 #: src/workflows/runs.tsx
 msgid "Only the first {runsPageSize} runs are included."
 msgstr "Only the first {runsPageSize} runs are included."
+
+#: src/teammates/details.tsx
+msgid "Only the ID tells them apart: check it with an admin first."
+msgstr "Only the ID tells them apart: check it with an admin first."
 
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs-panel.tsx
@@ -24625,6 +24644,10 @@ msgstr "The language Grasp speaks to you"
 msgid "The last answer in this chat wasn't cut off, so there's nothing to continue."
 msgstr "The last answer in this chat wasn't cut off, so there's nothing to continue."
 
+#: src/teammates/checking.tsx
+msgid "The last copy doesn’t have your changes."
+msgstr "The last copy doesn’t have your changes."
+
 #: src/settings/directory-reads.tsx
 msgid "The last read couldn’t list the accounts deleted in the directory."
 msgstr "The last read couldn’t list the accounts deleted in the directory."
@@ -26163,6 +26186,10 @@ msgstr "This memory was already saved in a different form. Write it again."
 msgid "This message couldn't be sent. Reload the page and send it again."
 msgstr "This message couldn't be sent. Reload the page and send it again."
 
+#: src/teammates/composer.tsx
+msgid "This message is from someone else. Who gets the reply?"
+msgstr "This message is from someone else. Who gets the reply?"
+
 #: src/error-words.ts
 msgid "This message is no longer available. Check your mailbox."
 msgstr "This message is no longer available. Check your mailbox."
@@ -26334,6 +26361,10 @@ msgstr "This record is used by other records, so it can't be deleted. Remove tho
 #: src/error-words.ts
 msgid "This record was deleted, or you aren't allowed to change it. Reload the page."
 msgstr "This record was deleted, or you aren't allowed to change it. Reload the page."
+
+#: src/teammates/draft-body.tsx
+msgid "This reply changed while you copied it. Don’t use what you copied."
+msgstr "This reply changed while you copied it. Don’t use what you copied."
 
 #: src/error-words.ts
 msgid "This request changed since you opened it. Reload the page, then decide."
@@ -27747,10 +27778,6 @@ msgstr "Urgent"
 #: src/settings/webhooks-header.tsx
 msgid "URLs external systems call to start workflows."
 msgstr "URLs external systems call to start workflows."
-
-#: src/teammates/composer.tsx
-msgid "Use {again} again"
-msgstr "Use {again} again"
 
 #: src/connections/integration-facts.ts
 msgid "Use {app} in Grasp through its connected tools. Grasp reads on its own and asks before making changes."
@@ -29521,6 +29548,10 @@ msgstr "Who does it"
 msgid "Who gets it"
 msgstr "Who gets it"
 
+#: src/teammates/composer.tsx
+msgid "Who gets the reply"
+msgstr "Who gets the reply"
+
 #: src/connections/connector-prompts.ts
 msgid "Who joins or leaves the company in the next month?"
 msgstr "Who joins or leaves the company in the next month?"
@@ -30284,6 +30315,10 @@ msgid "You copied an edited version. The final wording isn’t saved."
 msgstr "You copied an edited version. The final wording isn’t saved."
 
 #: src/teammates/checking.tsx
+msgid "You copied this again in another tab. Is it done with that copy?"
+msgstr "You copied this again in another tab. Is it done with that copy?"
+
+#: src/teammates/checking.tsx
 msgid "You copied this earlier."
 msgstr "You copied this earlier."
 
@@ -30577,10 +30612,6 @@ msgstr "Your changes go back to how they were then, for everyone who builds it. 
 #: src/drafts/publish-popover.tsx
 msgid "Your changes go live for everyone it is shared with."
 msgstr "Your changes go live for everyone it is shared with."
-
-#: src/teammates/checking.tsx
-msgid "Your changes haven’t been copied."
-msgstr "Your changes haven’t been copied."
 
 #: src/error-words.ts
 msgid "Your changes were only partly published. Publish again to finish."

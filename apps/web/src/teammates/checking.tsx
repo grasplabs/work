@@ -9,6 +9,7 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { copyTextLater } from "../copy.ts";
 import type { Session } from "../core.ts";
@@ -16,13 +17,14 @@ import { codeOf } from "../error-words.ts";
 import { formatDay, formatList, formatPrice } from "../format.ts";
 import { layout, surface } from "../home/home-mail-styles.ts";
 import { useCoreAction } from "../use-core-action.ts";
+import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { Why } from "../why-tooltip.tsx";
 import { addedNumbers } from "./added-numbers.ts";
-import { askedFor, beforeOf, useAnew, usePriceLists } from "./begun.ts";
+import { askedFor, beforeOf, useAnew } from "./begun.ts";
 import { useCopied } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles } from "./files.ts";
-import { ofTeammate, useKept } from "./kept.ts";
+import { keptAs, ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import type { Look } from "./look.ts";
 import { Failed, PriceColumns } from "./parts.tsx";
@@ -37,8 +39,8 @@ import type { PriceRow, Trouble } from "./price-trouble.ts";
 import { ReplyField } from "./reply-field.tsx";
 import { Sources } from "./sources.tsx";
 import { tellDesks } from "./sync.ts";
-import { copiedOf, settledWords, wordsIn } from "./undo-draft.ts";
-import type { Copied, Words } from "./undo-draft.ts";
+import { settledWords, wordsIn } from "./undo-draft.ts";
+import type { Words } from "./undo-draft.ts";
 import { useJustCopied } from "./use-just-copied.ts";
 
 // A draft that waits to be checked. What is copied is what is on screen,
@@ -179,7 +181,7 @@ const usePriceNotes = (card: DraftCard, name: string): string[] => {
 const useNotes = (card: DraftCard, name: string): string[] => {
   const { t } = useLingui();
   const { missing, noReplyReason, reasons, failure, unmatched, lines } = card;
-  const { timesUntil, slots } = card;
+  const { timesUntil } = card;
   const priceNotes = usePriceNotes(card, name);
   const notes: string[] = [];
   if (noReplyReason !== null) {
@@ -216,8 +218,8 @@ const useNotes = (card: DraftCard, name: string): string[] => {
       t`The calendar couldn’t be checked, so there are no times in it.`
     );
   }
-  // Asked for a day after that, there are no times in it.
-  if (timesUntil !== null && slots.length === 0) {
+  // No day after that was looked at, whatever was asked.
+  if (timesUntil !== null) {
     const date = formatDay(timesUntil);
     notes.push(t`${name} can suggest times up to ${date}.`);
   }
@@ -326,6 +328,19 @@ export const useAsk = () => {
   return { ask, busy, failed: problem ?? failure, say: setProblem };
 };
 
+/** The name it is kept under that a draft was written again as this person copied it. */
+export const changedUnder = ({
+  teammateId,
+  draftId,
+}: Pick<DraftCard, "draftId" | "teammateId">): string =>
+  ofTeammate(teammateId, `changed ${draftId}`);
+
+/** What this tab last copied of a draft, by the mark core made of that copy. */
+interface Copied extends Pick<DraftCard, "to"> {
+  at: string | undefined;
+  text: string;
+}
+
 /** Someone else copied it last, so a second answer may be on its way. */
 const copiedByOther = (
   { copied }: Pick<DraftCard, "copied">,
@@ -335,14 +350,18 @@ const copiedByOther = (
 /** What can be done with a draft that is to be checked, and what the person made of it so far. */
 const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
   const { t } = useLingui();
+  const core = useCore();
   const { ask, busy, failed, say } = useAsk();
   const [kept, setKept] = useKept<Words>(wordsIn(card));
   const [, setAside] = useKept<Words>(settledWords(card));
-  const { teammateId, generation, draftId, revision, body, block, to } = card;
-  const [copied, setCopied] = useKept<Copied>(copiedOf(card));
+  const { teammateId, generation, draftId, revision, body, to } = card;
+  const [copied, setCopied] = useKept<Copied>(
+    ofTeammate(teammateId, `copied ${draftId}`)
+  );
+  const [, setChanged] = useKept<true>(changedUnder(card));
   const [justCopied, setJustCopied] = useJustCopied(draftId);
-  /** Someone else copied it, and what is done about that is being asked: before this person did, or just as they did. */
-  const [doubles, setDoubles] = useState<"before" | "meanwhile">();
+  /** There is a copy the person may not know of, and what is done about that is being asked: before they copy it, just as they did, or before they say it is done. */
+  const [doubles, setDoubles] = useState<"before" | "done" | "meanwhile">();
   /** What should change, while that is asked: none when it isn't. */
   const [asks, setAsks] = useKept<string>(
     ofTeammate(teammateId, `redraft ${draftId}`)
@@ -351,12 +370,13 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
   const own = kept?.revision === revision ? kept.text : undefined;
   const text = own ?? body ?? "";
   const held = useHeld(card, text, writer);
+  /** The copy that stands on the screen. */
+  const seenCopy = card.copied?.at ?? null;
+  // Redone, undone or copied anywhere else since, that mark is another or gone.
   const wasCopied =
-    copied?.revision === revision &&
-    copied.text === text &&
-    copied.block === block;
+    seenCopy !== null && copied?.at === seenCopy && copied.text === text;
   const others = copiedByOther(card, you);
-  /** Does `work`; null once someone else copied it in the meantime, whom the person is then asked about. */
+  /** Does `work`; null once it was copied in the meantime, which the person is then asked about, or written again as they copied it. */
   const orAsk = async <T,>(
     session: Session,
     when: NonNullable<typeof doubles>,
@@ -365,11 +385,17 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
     try {
       return await work();
     } catch (error) {
-      if (codeOf(error) !== "teammate.copied_by_other") {
+      const code = codeOf(error);
+      const isChanged =
+        when === "meanwhile" &&
+        (code === "teammate.conflict" || code === "teammate.changed");
+      if (isChanged) {
+        setChanged(true, true);
+      } else if (code !== "teammate.copied_by_other") {
         throw error;
       }
       put(await session.teammates.draft({ teammateId, generation, draftId }));
-      setDoubles(when);
+      setDoubles(isChanged ? undefined : when);
       return null;
     }
   };
@@ -383,7 +409,6 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
       return;
     }
     setDoubles(undefined);
-    const seenCopy = card.copied?.at ?? null;
     const asked = ask(
       async (session) =>
         await orAsk(
@@ -410,9 +435,10 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
       say(t`Copying didn’t work. Select the text and copy it yourself.`);
       return;
     }
-    setCopied({ text, block, revision, to }, true);
     setJustCopied(true);
-    if (own !== undefined) {
+    setChanged(undefined);
+    // What they wrote meanwhile isn't copied, and stays theirs.
+    if (own !== undefined && keptAs(core, wordsIn(card)) === kept) {
       setKept({ text: own, revision, to }, true);
     }
     // Only now is it copied, for everyone who checks it.
@@ -430,29 +456,35 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
         )
     );
     if (told === null) {
-      // It is on two clipboards now: who sends it comes first.
+      // Two have it now, or it is written again: what to do comes first.
       setJustCopied(false);
       return;
     }
     if (told === undefined) {
+      setJustCopied(false);
       say(
         t`It is copied, but others who check this can’t see that yet. Copy it again in a moment.`
       );
       return;
     }
     put(told);
+    setCopied({ at: told.copied?.at, text, to }, true);
     void tellDesks();
   };
   const settle = async (how: "dismissDraft" | "finishDraft") => {
+    setDoubles(undefined);
     const settled = await ask(async (session) =>
-      how === "finishDraft"
-        ? await session.teammates.finishDraft({
-            ...key,
-            seenCopy: card.copied?.at ?? null,
-          })
-        : await session.teammates.dismissDraft(key)
+      how === "dismissDraft"
+        ? await session.teammates.dismissDraft(key)
+        : await orAsk(
+            session,
+            "done",
+            async () =>
+              await session.teammates.finishDraft({ ...key, seenCopy })
+          )
     );
-    if (settled !== undefined) {
+    if (settled !== undefined && settled !== null) {
+      setChanged(undefined);
       setKept(undefined);
       setAside(
         own === undefined ? undefined : { text: own, revision, to },
@@ -492,7 +524,6 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
     if (own !== undefined) {
       setKept({ text: own, revision, to }, true);
     }
-    setCopied(undefined);
     setAsks(undefined);
     put(next);
     void tellDesks();
@@ -511,8 +542,8 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
     /** What was copied, here or by someone else, isn't what stands here. */
     isBehind: own !== undefined && !wasCopied && card.copied !== null,
     copy,
-    /** Someone else copied it, and whether to copy it as well is asked. */
-    doubles: others ? doubles : undefined,
+    /** It was copied, and whether to copy it as well, or to finish it with that, is asked. */
+    doubles: others || doubles === "done" ? doubles : undefined,
     leaveIt: () => {
       setDoubles(undefined);
     },
@@ -543,16 +574,11 @@ type Doing = ReturnType<typeof useChecking>;
 /** What stands here now is what was copied last, by whomever, and can be sent as it is: what is left is to say so. */
 const isUsed = (
   card: DraftCard,
-  you: string,
   { wasCopied, text, held }: Pick<Doing, "held" | "text" | "wasCopied">
 ): boolean => {
   const { copied, reasons, body } = card;
-  const same =
-    (wasCopied && !copiedByOther(card, you)) ||
-    (copied?.edited === false && text === body);
   return (
-    copied !== null &&
-    same &&
+    (wasCopied || (copied?.edited === false && text === body)) &&
     held === undefined &&
     !reasons.includes("changed") &&
     !hasNoPrices(card)
@@ -577,7 +603,7 @@ const Notes = ({
   const notes = useNotes(card, name);
   // What someone else copied is always said: the customer may have it.
   let who = copiedBy(card, you, now);
-  if (wasCopied && !copiedByOther(card, you)) {
+  if (wasCopied) {
     who = onClipboard ? undefined : t`You copied this earlier.`;
   }
   return notes.length === 0 && who === undefined && !isBehind ? null : (
@@ -589,7 +615,7 @@ const Notes = ({
       )}
       {isBehind ? (
         <Text as="p" size="sm">
-          {t`Your changes haven’t been copied.`}
+          {t`The last copy doesn’t have your changes.`}
         </Text>
       ) : null}
       {notes.map((note) => (
@@ -695,7 +721,7 @@ const AddPrices = ({
 
 /** Says it is done; offered once the text was copied, by anyone, now or before. */
 const Finish = ({
-  doing: { busy, settle },
+  doing: { busy, settle, isBehind },
   quiet = false,
 }: {
   doing: Doing;
@@ -711,7 +737,11 @@ const Finish = ({
     size="sm"
     variant={quiet ? "ghost" : "default"}
   >
-    <Trans>Done</Trans>
+    {isBehind ? (
+      <Trans>Finish with the earlier version</Trans>
+    ) : (
+      <Trans>Done</Trans>
+    )}
   </Button>
 );
 
@@ -794,12 +824,18 @@ const CopyWords = ({
   return again ? <Trans>Copy again</Trans> : <Trans>Copy</Trans>;
 };
 
-/** Asks it again in better words, in this one's place: what was asked of a draft never changes under it. */
+/** Asks it again in better words, or without times, in this one's place: what was asked of a draft never changes under it. */
 const AskBetter = ({
   card,
   busy,
   onAnew,
-}: Pick<Checked, "card" | "onAnew"> & { busy: boolean }) => {
+  quiet = false,
+  children,
+}: Pick<Checked, "card" | "onAnew"> & {
+  busy: boolean;
+  quiet?: boolean;
+  children: ReactNode;
+}) => {
   const { begin } = useAnew(beforeOf(card));
   return (
     <Button
@@ -810,8 +846,9 @@ const AskBetter = ({
         onAnew?.();
       }}
       size="sm"
+      variant={quiet ? "ghost" : "default"}
     >
-      <Trans>Change the request</Trans>
+      {children}
     </Button>
   );
 };
@@ -824,36 +861,50 @@ const ForTotal = ({
   trouble,
 }: Pick<Checked, "card" | "onAnew"> & { doing: Doing; trouble: Trouble }) =>
   needsOtherWords(trouble) ? (
-    <AskBetter busy={doing.busy} card={card} onAnew={onAnew} />
+    <AskBetter busy={doing.busy} card={card} onAnew={onAnew}>
+      <Trans>Change the request</Trans>
+    </AskBetter>
   ) : (
     <AddPrices card={card} doing={doing} trouble={trouble} />
   );
 
-/** Asks before a second person copies it, or who sends it once both did, in the place of what can be done with it. */
+/** Asks about a copy the person may not know of, in the place of what can be done with it: before they copy it too, as two have it, or before they say it is done. */
 const Twice = ({
   card: { copied },
-  doing: { busy, copy, leaveIt, doubles },
+  doing: { busy, copy, settle, leaveIt, doubles },
+  you,
 }: {
   card: DraftCard;
   doing: Doing;
+  you: string;
 }) => {
+  const { t } = useLingui();
   const name = copied?.by.name ?? "";
-  const both = doubles === "meanwhile";
+  const ask = {
+    before: {
+      words: t`${name} copied this already. If you both send it, the customer gets two answers.`,
+      go: t`Copy anyway`,
+      leave: t`Cancel`,
+    },
+    meanwhile: {
+      words: t`${name} copied this just before you. Tell ${name} who sends it, or the customer gets two answers.`,
+      go: t`I’ll send it`,
+      leave: t`${name} sends it`,
+    },
+    done: {
+      words:
+        copied?.by.userId === you
+          ? t`You copied this again in another tab. Is it done with that copy?`
+          : t`${name} copied this since. Is it done with that copy?`,
+      go: t`Done`,
+      leave: t`Cancel`,
+    },
+  }[doubles ?? "before"];
   return (
     <div {...stylex.props(look.stack, fadeIn)}>
       <div {...stylex.props(layout.edge, styles.change)}>
         <Text as="p" size="sm">
-          {both ? (
-            <Trans>
-              {name} copied this just before you. Who sends it? If you both do,
-              the customer gets two answers.
-            </Trans>
-          ) : (
-            <Trans>
-              {name} copied this already. If you both send it, the customer gets
-              two answers.
-            </Trans>
-          )}
+          {ask.words}
         </Text>
       </div>
       <div {...stylex.props(layout.foot, styles.foot)}>
@@ -861,12 +912,12 @@ const Twice = ({
           disabled={busy}
           focusableWhenDisabled
           onClick={() => {
-            void copy(true);
+            void (doubles === "done" ? settle("finishDraft") : copy(true));
           }}
           size="sm"
           variant="outline"
         >
-          {both ? <Trans>I’ll send it</Trans> : <Trans>Copy anyway</Trans>}
+          {ask.go}
         </Button>
         <Button
           autoFocus
@@ -875,7 +926,7 @@ const Twice = ({
           size="sm"
           variant="ghost"
         >
-          {both ? <Trans>{name} sends it</Trans> : <Trans>Cancel</Trans>}
+          {ask.leave}
         </Button>
       </div>
     </div>
@@ -886,12 +937,11 @@ const Answers = ({
   card,
   doing,
   onAnew,
-  you,
-}: Pick<Checked, "card" | "onAnew" | "you"> & { doing: Doing }) => {
+}: Pick<Checked, "card" | "onAnew"> & { doing: Doing }) => {
   const { actions, body, copied } = card;
   const { busy, held, wasCopied, copy, restore, ask } = doing;
   const finishes = copied !== null && actions.includes("finishDraft");
-  const used = isUsed(card, you, doing);
+  const used = isUsed(card, doing);
   const redrafts = actions.includes("redraft");
   const trouble = redrafts ? priceTrouble(card) : undefined;
   // Written again as it was asked, it would be no clearer.
@@ -934,6 +984,11 @@ const Answers = ({
               ask("");
             }}
           />
+        ) : null}
+        {redrafts && card.slots.length > 0 ? (
+          <AskBetter busy={busy} card={card} onAnew={onAnew} quiet>
+            <Trans>Ask without times</Trans>
+          </AskBetter>
         ) : null}
         {restore === undefined ? null : (
           <Button disabled={busy} onClick={restore} size="sm" variant="ghost">
@@ -1008,7 +1063,6 @@ export const Checking = (checked: Checked) => {
   const { card, writer, you, onAnew } = checked;
   const { t } = useLingui();
   const doing = useChecking(checked);
-  usePriceLists(card);
   const { busy, text, asks, ask, unask } = doing;
   const { name } = writer;
   return (
@@ -1033,9 +1087,11 @@ export const Checking = (checked: Checked) => {
         </div>
       )}
       <Rests card={card} name={name} text={text} />
-      {doing.doubles === undefined ? null : <Twice card={card} doing={doing} />}
+      {doing.doubles === undefined ? null : (
+        <Twice card={card} doing={doing} you={you} />
+      )}
       {doing.doubles !== undefined || asks !== undefined ? null : (
-        <Answers card={card} doing={doing} onAnew={onAnew} you={you} />
+        <Answers card={card} doing={doing} onAnew={onAnew} />
       )}
       {doing.doubles !== undefined || asks === undefined ? null : (
         <Change
