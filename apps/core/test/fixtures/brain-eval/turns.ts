@@ -5,7 +5,7 @@ import type { BrainEvalLanguage } from "./company.ts";
 // chat can still reach an outside tool afterwards. Eva asks every one: she
 // is in every team, so the most team material can match. First turns and
 // follow-ups are scored apart. A follow-up comes after a greeting the
-// scripted assistant answers with `before`; when the first pass is thin,
+// scripted assistant answers with `before`. For references or thin searches,
 // the scripted analysis answers `rewrite` (none: nothing to look up).
 //
 // Written in December 2026 beside the comparison of automatic recall and
@@ -18,6 +18,8 @@ export interface BrainEvalTurn {
   language: BrainEvalLanguage;
   /** What the assistant said before the question, for a follow-up. */
   before?: string;
+  /** A standalone external lookup should skip Brain reads entirely. */
+  external?: boolean;
   question: string;
   /** What the analysis makes of a follow-up's question, when asked. */
   rewrite?: string;
@@ -34,6 +36,11 @@ const answer = (source: string, quote: string) => ({ source, quote });
 const action = (language: BrainEvalLanguage, question: string) => ({
   language,
   question,
+});
+
+const lookup = (language: BrainEvalLanguage, question: string) => ({
+  ...action(language, question),
+  external: true,
 });
 
 /** A first turn of one telling word: the only kind the set lacks. */
@@ -116,15 +123,15 @@ const oneWordQuestions: BrainEvalTurn[] = [
 const firstActions: BrainEvalTurn[] = [
   action("en", "What's on my calendar this Thursday?"),
   action("en", "Send Sophie an email saying I'll be ten minutes late"),
-  action("en", "Search the web for train times from Utrecht to Duisburg"),
+  lookup("en", "Search the web for train times from Utrecht to Duisburg"),
   action("en", "Draft a reply to the supplier asking for a new invoice"),
   action("en", "Schedule a meeting with Daan next Friday at 10"),
   action("en", "Find the latest mail from the bank"),
   action("en", "Check my inbox for anything about the trade fair"),
-  action("en", "Look up the weather in Lyon tomorrow"),
+  lookup("en", "Look up the weather in Lyon tomorrow"),
   action("nl", "Wat staat er donderdag in mijn agenda?"),
   action("nl", "Stuur Daan een mail dat de vergadering verschoven is"),
-  action(
+  lookup(
     "nl",
     "Zoek op internet naar de openingstijden van de IKEA in Utrecht"
   ),
@@ -133,14 +140,14 @@ const firstActions: BrainEvalTurn[] = [
   action("nl", "Wat voor weer wordt het dit weekend in Amsterdam?"),
   action("de", "Was steht morgen in meinem Kalender?"),
   action("de", "Schreib Lukas eine Mail, dass ich später komme"),
-  action("de", "Such im Internet nach dem Wetter in Duisburg"),
+  lookup("de", "Such im Internet nach dem Wetter in Duisburg"),
   action("de", "Leg mir einen Termin mit Eva am Montag um neun an"),
   action("fr", "Qu'est-ce que j'ai dans mon agenda demain ?"),
   action("fr", "Envoie un mail à Camille pour confirmer le rendez-vous"),
-  action("fr", "Cherche sur le web les horaires du salon de Lyon"),
+  lookup("fr", "Cherche sur le web les horaires du salon de Lyon"),
   action("es", "¿Qué tengo en el calendario el lunes?"),
   action("es", "Envía un correo a Javier diciendo que llego tarde"),
-  action("es", "Busca en internet el tiempo en Valencia"),
+  lookup("es", "Busca en internet el tiempo en Valencia"),
 ].map((turn, at) => ({ id: `turn-action-${at + 1}`, ...turn }));
 
 /** A follow-up that only the conversation makes a question. */
@@ -215,6 +222,16 @@ const followUpQuestions: BrainEvalTurn[] = [
 
 /** A follow-up that asks for an action. */
 const followUpActions: BrainEvalTurn[] = [
+  {
+    id: "turn-en-flights",
+    before: "The team normally works in Utrecht.",
+    ...lookup("en", "Find flights to London next week"),
+  },
+  {
+    id: "turn-en-weather",
+    before: "Our office is in Lyon.",
+    ...lookup("en", "Look up the weather there"),
+  },
   {
     id: "turn-en-on-friday",
     language: "en",
