@@ -11,6 +11,11 @@ import type {
 
 type Use = typeof homeSources.$inferSelect;
 
+export const homeThreadKeys = (entry: HomeBriefEntry) =>
+  entry.kind === "reply"
+    ? [entry.key, ...entry.related.map(({ key }) => key)]
+    : [];
+
 /** A stable card key identifies the person's actions, never the source
  * generation. Keep the full set of messages separately from the shorter
  * list of citations, including for decisions that have no visible card. */
@@ -21,7 +26,7 @@ export const homeSourceUses = (
   prior: Pick<Use, "item" | "source">[]
 ): Use[] => {
   const uses: Use[] = [];
-  const listed = new Map(reads.map(({ item, sources }) => [item, sources]));
+  const listed = new Map(reads.map((read) => [read.item, read]));
   const cached = Map.groupBy(prior, ({ item }) => item);
   const add = (item: string, kind: Use["kind"], sources: Iterable<string>) => {
     for (const source of sources) {
@@ -30,30 +35,29 @@ export const homeSourceUses = (
   };
   const entrySources = (entry: HomeBriefEntry) => {
     const keys = new Set(entry.cites.map(({ key }) => key));
-    // A partial sweep can carry forward an older card or a related
-    // thread. Retain its dependencies only for the generation it cites.
-    const include = (item: string, key: string) => {
-      keys.add(key);
-      const current = listed.get(item);
-      const previous = cached.get(item);
-      if (current?.includes(key) === true) {
-        for (const source of current) {
-          keys.add(source);
-        }
-      }
-      if (previous?.some((row) => row.source === key) === true) {
-        for (const { source } of previous) {
-          keys.add(source);
-        }
-      }
-    };
     if (entry.kind === "reply") {
-      const [first] = entry.cites;
-      if (first) {
-        include(entry.key, first.key);
+      for (const { cite } of entry.related) {
+        keys.add(cite.key);
       }
-      for (const { key, cite } of entry.related) {
-        include(key, cite.key);
+      // A joined thread may have depended on older messages under
+      // either its own key or the card it was already part of.
+      const cited = new Set(keys);
+      for (const item of homeThreadKeys(entry)) {
+        const current = listed.get(item);
+        if (current?.sources.some((source) => cited.has(source)) === true) {
+          for (const source of current.sources) {
+            keys.add(source);
+          }
+        }
+        const previous = cached.get(item) ?? [];
+        if (
+          current?.carried === true ||
+          previous.some(({ source }) => cited.has(source))
+        ) {
+          for (const { source } of previous) {
+            keys.add(source);
+          }
+        }
       }
     }
     return keys;
@@ -77,7 +81,7 @@ export const homeSourceUses = (
     const keys = entry
       ? entrySources(entry)
       : new Set(
-          listed.get(threadKey) ??
+          listed.get(threadKey)?.sources ??
             cached.get(threadKey)?.map(({ source }) => source)
         );
     if (decision.verdict === "filtered") {

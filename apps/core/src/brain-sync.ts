@@ -989,12 +989,14 @@ const finishOwedLeaves = async (applying: Applying): Promise<void> => {
 const nextKey = async (applying: Applying, row: Item): Promise<Item> => {
   // Sync itself may have rolled back before a completed erase. Reconcile
   // the refused key before moving its durable row to a new generation.
-  await forgetHomeSource(
-    applying.env,
-    applying.budget,
-    applying.source,
-    row.key
-  );
+  if (row.store === "own") {
+    await forgetHomeSource(
+      applying.env,
+      applying.budget,
+      applying.source,
+      row.key
+    );
+  }
   const generation = row.generation + 1;
   const key = await keyOf(row.connectionId, row.feed, row.itemId, generation);
   const moved = {

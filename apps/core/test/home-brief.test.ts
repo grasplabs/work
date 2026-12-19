@@ -10,13 +10,21 @@ import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { SyncAbout } from "@grasp-os/shared/sync";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { runSync } from "../src/brain-sync.ts";
 import {
   addSource,
   brainStaffReport,
+  eraseOwnGroup,
   eraseSource,
   ownSyncedReaderAs,
   rememberAs,
@@ -230,6 +238,8 @@ const answering = ({
     thread: number;
     title: string;
     summary: string;
+    mergeIntoCardId?: string;
+    relatedThreads?: string[];
     dismissLabel?: string;
     expiresAt?: string;
   }[];
@@ -593,6 +603,15 @@ const syncOneMail = async (
   });
 };
 
+// These syncs leave automatic refresh work in the same queue later tests drain.
+const clearDueAfterTest = (userId: string) => {
+  onTestFinished(async () => {
+    await env.DB.prepare("DELETE FROM home_brief_due WHERE user_id = ?")
+      .bind(userId)
+      .run();
+  });
+};
+
 describe("a person's Home brief", slow, () => {
   beforeAll(async () => {
     await storeHomeSkills();
@@ -601,6 +620,7 @@ describe("a person's Home brief", slow, () => {
   it("retries an interrupted mail erasure and fences a refresh holding the old brief", async () => {
     const me = await signedInApi(idp, "user");
     const { userId } = me;
+    clearDueAfterTest(userId);
     const address = "erasure@acme.test";
     const gmail = await gmailConnection(userId, address);
     const source = crypto.randomUUID();
@@ -760,6 +780,7 @@ describe("a person's Home brief", slow, () => {
   it("fences the first refresh during triage and keeps a returning message on replay", async () => {
     const me = await signedInApi(idp, "user");
     const { userId } = me;
+    clearDueAfterTest(userId);
     const address = "return@acme.test";
     const gmail = await gmailConnection(userId, address);
     const source = crypto.randomUUID();
@@ -827,32 +848,179 @@ describe("a person's Home brief", slow, () => {
     await expect(own.homeBriefThreads(userId)).resolves.toHaveLength(1);
   });
 
-  it("reconciles an older Workspace with the Brain ledger before serving Home", async () => {
-    const me = await signedInApi(idp, "user");
-    const { id } = await connectorConnection([], me.userId);
-    await choosing(me, [id]);
-    const key = await aMail(me, id);
-    await briefing(() => plainAnswer);
-    const own = objectOf(me);
-    await me.api.home.makeBrief();
-    await expect(own.homeBriefThreads(me.userId)).resolves.toHaveLength(1);
-    await own.claimHomeBrief(me.userId, "old");
-    // A restored Workspace has its earlier snapshot, while the Brain
-    // already recorded the deletion and sync no longer owes a retry.
-    await eraseSource(env, {
-      source: { producer: "sync", id: key.slice("sync:".length) },
-      readers: { kind: "owner", personId: me.userId },
-      reason: "deleted",
-    });
-    await evictDurableObject(own);
-    const restored = await objectOf(me).homeBrief(me.userId);
-    expect({
-      entries: restored.brief?.entries,
-      count: restored.brief?.sources[0]?.items,
-      making: restored.making,
-      decisions: await objectOf(me).homeBriefThreads(me.userId),
-    }).toStrictEqual({ entries: [], count: 0, making: false, decisions: [] });
-  });
+  it.each(["message", "connection"])(
+    "rejects erased %s data on wake and publish after losing personal Brain storage",
+    async (erasure) => {
+      const me = await signedInApi(idp, "user");
+      const { userId } = me;
+      const { id } = await connectorConnection([], userId);
+      await choosing(me, [id]);
+      const key = await aMail(me, id);
+      await briefing(() => plainAnswer);
+      const own = objectOf(me);
+      const { brief } = await me.api.home.makeBrief();
+      const cached = await own.homeBriefThreads(userId);
+      expect(cached).toHaveLength(1);
+      await own.claimHomeBrief(userId, "old");
+      // The Workspace still has the snapshot from before the deletion.
+      await (erasure === "message"
+        ? eraseSource(env, {
+            source: { producer: "sync", id: key.slice("sync:".length) },
+            readers: { kind: "owner", personId: userId },
+            reason: "deleted",
+          })
+        : eraseOwnGroup(env, {
+            personId: userId,
+            group: { producer: "sync", id },
+            reason: "deleted",
+          }));
+      const personal = inJurisdiction(env, env.BRAIN_STORE).getByName(
+        `person:${userId}`
+      );
+      await runInDurableObject(personal, async (_instance, state) => {
+        await state.storage.deleteAll();
+      });
+      await evictDurableObject(personal);
+      await evictDurableObject(own);
+      const restored = objectOf(me);
+      const [snapshot, decisions] = await Promise.all([
+        restored.homeBrief(userId),
+        restored.homeBriefThreads(userId),
+      ]);
+      expect({
+        entries: snapshot.brief?.entries,
+        counts: snapshot.brief?.sources.map(({ items }) => items),
+        making: snapshot.making,
+        decisions,
+      }).toStrictEqual({
+        entries: [],
+        counts: erasure === "message" ? [0] : [],
+        making: false,
+        decisions: [],
+      });
+      // A fresh claim and only a cached decision. No explicit connection
+      // row tells the shared ledger which group the message belongs to.
+      await restored.claimHomeBrief(userId, "replay");
+      const { version } = await restored.homePreferences(userId);
+      await expect(
+        restored.publishHomeBrief(
+          userId,
+          "replay",
+          { ...brief, entries: [], sources: [] },
+          version,
+          cached
+        )
+      ).resolves.toStrictEqual({ status: "lapsed" });
+      await expect(restored.homeBriefThreads(userId)).resolves.toStrictEqual(
+        []
+      );
+    }
+  );
+
+  it.each(["primary", "already related", "newly related"])(
+    "forgets a refreshed card and decision when older mail from its %s thread is erased",
+    async (thread) => {
+      const me = await signedInApi(idp, "user");
+      const { userId } = me;
+      const { id } = await connectorConnection([], userId);
+      await choosing(me, [id]);
+      const now = Date.now();
+      const receive = async (name: string, minutesAgo: number) =>
+        await synced(
+          userId,
+          id,
+          "Please sign this contract.",
+          message({
+            thread: name,
+            at: new Date(now - minutesAgo * 60_000),
+            from: "lena@customer.test",
+            to: [String(me.person.email).toLowerCase()],
+            sent: false,
+            subject: name,
+          })
+        );
+      const primary = thread === "primary";
+      const older = await receive(primary ? "primary" : "related", 5);
+      if (!primary) {
+        await receive("related", 4);
+      }
+      const previous =
+        thread === "already related" ? await receive("primary", 3) : null;
+      let updating = false;
+      await briefing(() =>
+        answering({
+          threads: [
+            {
+              thread: 1,
+              title: updating ? "Sign today" : "Check the contract",
+              summary: "Check the attached contract.",
+              relatedThreads: primary ? [] : ["t2"],
+              ...(updating && primary ? { mergeIntoCardId: "c1" } : {}),
+            },
+          ],
+        })
+      );
+      await me.api.home.makeBrief();
+      // The next listing no longer has these messages. The older one
+      // is erased only after the refreshed decision has been published.
+      const leaving = previous === null ? [older] : [older, previous];
+      await Promise.all(
+        leaving.map(async (key) => {
+          await removeSource(env, {
+            source: { producer: "sync", id: key.slice("sync:".length) },
+            readers: { kind: "owner", personId: userId },
+          });
+        })
+      );
+      updating = true;
+      const latest = await receive("primary", 1);
+      const own = objectOf(me);
+      if (primary) {
+        await me.api.home.makeBrief();
+      } else {
+        // Reweigh both threads from scratch. Only the related citation
+        // links this new decision to either of the prior decisions.
+        const made = await makeHomeBrief(
+          env,
+          await me.api.whoami(),
+          reading([id]),
+          usableAs([{ id, account: null }]),
+          new Date(now)
+        );
+        const { version } = await own.homePreferences(userId);
+        await own.claimHomeBrief(userId, "merge");
+        await own.publishHomeBrief(
+          userId,
+          "merge",
+          made.brief,
+          version,
+          made.threadDecisions,
+          made.reads
+        );
+      }
+      const { brief } = await own.homeBrief(userId);
+      const [entry] = brief?.entries ?? [];
+      expect({
+        text: entry?.text,
+        latest: entry?.cites[0]?.key,
+        related: entry?.kind === "reply" && entry.related.length,
+      }).toStrictEqual({
+        text: primary ? "Check the contract" : "Sign today",
+        latest,
+        related: primary ? 0 : 1,
+      });
+      await expect(own.homeBriefThreads(userId)).resolves.toContainEqual(
+        expect.objectContaining({ entry })
+      );
+      await own.eraseHomeSources(userId, { source: older });
+      const after = await own.homeBrief(userId);
+      const decisions = await own.homeBriefThreads(userId);
+      expect(after.brief?.entries).toStrictEqual([]);
+      expect(decisions.map(({ threadKey }) => threadKey)).not.toContain(
+        entry?.key
+      );
+    }
+  );
 
   it("removes a counted ignore and a meeting without touching other connections", async () => {
     const me = await signedInApi(idp, "user");

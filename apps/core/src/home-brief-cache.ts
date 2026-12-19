@@ -15,6 +15,8 @@ import { z } from "zod";
 export interface HomeSourceRead {
   item: string;
   sources: string[];
+  /** A newer message supplied fresh citations for an existing open card. */
+  carried?: boolean;
   count: "items" | "meetingsLeft" | null;
 }
 

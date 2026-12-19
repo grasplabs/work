@@ -136,7 +136,11 @@ import type {
   HomeFollowUpDone,
   HomeSourceRead,
 } from "./home-brief-cache.ts";
-import { homeSourceUses, withoutHomeSources } from "./home-sources.ts";
+import {
+  homeSourceUses,
+  homeThreadKeys,
+  withoutHomeSources,
+} from "./home-sources.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import {
   acceptPersonSocket,
@@ -3177,13 +3181,24 @@ export class Workspace extends CoreObject {
   // A restored Workspace can predate an already acknowledged deletion.
   // Check its snapshot before the first Home read on each wake. Other
   // Workspace operations do not depend on the Brain being available.
-  #homeChecked = false;
+  #reconciling: Promise<void> | undefined;
 
   async #reconcileHome(personId: string): Promise<void> {
     this.#ownPersonal(personId);
-    if (this.#homeChecked) {
+    if (this.#reconciling) {
+      await this.#reconciling;
       return;
     }
+    this.#reconciling = this.#checkHomeSources(personId);
+    try {
+      await this.#reconciling;
+    } catch (error) {
+      this.#reconciling = undefined;
+      throw error;
+    }
+  }
+
+  async #checkHomeSources(personId: string): Promise<void> {
     const keys = this.#db
       .selectDistinct({ source: homeSources.source })
       .from(homeSources)
@@ -3194,17 +3209,24 @@ export class Workspace extends CoreObject {
       keys.map(({ source }) => source)
     );
     this.#ownPersonal(personId);
-    if (!this.#homeChecked && erased.length) {
+    if (erased.length) {
       this.#invalidateHome(personId, inList(homeSources.source, erased));
     }
     if (!keys.length) {
       // The migration dropped untraceable drafts. Their attachment
       // manifests live in KV and have no corresponding card anymore.
       this.ctx.storage.transactionSync(() => {
-        pruneAttachments(this.ctx.storage.kv, Date.now(), () => false);
+        if (
+          !this.#db
+            .select({ key: homeCards.cardKey })
+            .from(homeCards)
+            .limit(1)
+            .get()
+        ) {
+          pruneAttachments(this.ctx.storage.kv, Date.now(), () => false);
+        }
       });
     }
-    this.#homeChecked = true;
   }
 
   /** Called while sync still owes the deletion. A repeat can only match
@@ -3628,8 +3650,10 @@ export class Workspace extends CoreObject {
         and(
           eq(homeSources.kind, "decision"),
           inList(homeSources.item, [
-            ...parsed.entries.map(({ key }) => key),
-            ...decisions.map(({ threadKey }) => threadKey),
+            ...parsed.entries.flatMap(homeThreadKeys),
+            ...decisions.flatMap(({ threadKey, entry }) =>
+              entry ? homeThreadKeys(entry) : [threadKey]
+            ),
           ])
         )
       )

@@ -517,16 +517,26 @@ const erasedIn = async (
   };
 };
 
-/** Replay the owner's erasure ledger against Home's exact sync keys,
- * including those under a disconnected group. No reader lookup is
- * needed for cleanup, including while membership is suspended. */
+const syncGroupKey = (key: string) => key.split("/", 1)[0] ?? key;
+
+/** The personal ledger knows about groups, but after storage loss it
+ * can be empty until the next write. The shared ledger also records
+ * each completed erasure, with a disconnect recorded as one exact key. */
 export const erasedHomeSources = async (
   env: BrainEnv,
   personId: string,
   keys: readonly string[]
 ): Promise<string[]> => {
-  const { sources } = await erasedIn(ownBrain(env, personId), keys, []);
-  return sources;
+  const [shared, own] = await Promise.all([
+    erasedIn(
+      brain(env),
+      [...new Set([...keys, ...keys.map(syncGroupKey)])],
+      []
+    ),
+    erasedIn(ownBrain(env, personId), keys, []),
+  ]);
+  const closed = new Set([...shared.sources, ...own.sources]);
+  return keys.filter((key) => closed.has(key) || closed.has(syncGroupKey(key)));
 };
 
 const sourceRefsSchema = z.array(z.union([sourceRefSchema, skillSourceSchema]));

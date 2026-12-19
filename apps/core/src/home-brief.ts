@@ -2180,6 +2180,7 @@ const updatedBy = (
 
 /** The cards and decisions a triage leaves. */
 interface Settled {
+  carried: ReadonlySet<string>;
   replies: { entry: ReplyBriefEntry; fingerprint: string }[];
   /** The threads that wait for nobody, as they are now. */
   ignored: HomeBriefThreadDecision[];
@@ -2319,6 +2320,13 @@ const settledBy = (
   );
   return {
     replies,
+    // These cards kept their wording even when messageOf replaced every
+    // citation. Newly made cards may reuse a key without using its history.
+    carried: new Set(
+      [...cards].flatMap(([id, { entry, item }]) =>
+        item && !gone.has(id) ? [entry.key] : []
+      )
+    ),
     ignored: [
       ...[...cardOfThread].flatMap(([item, id]) =>
         !cards.has(id) && answered.has(item.thread.key) ? [ignored(item)] : []
@@ -3296,6 +3304,7 @@ const triageOf = async (
 
 /** The mail of a brief: its cards, what to remember of its threads, and how much was weighed. */
 interface Replies {
+  carried: ReadonlySet<string>;
   replies: ReplyBriefEntry[];
   decisions: HomeBriefThreadDecision[];
   /** Threads left to weigh after a change or for want of room. */
@@ -3489,6 +3498,7 @@ const repliesOf = async (
   const isAside = ({ key }: ReplyBriefEntry): boolean =>
     aside.has(key) && !byKey.has(key);
   return {
+    carried: settled.carried,
     replies: cards
       .map(({ entry }) => entry)
       .filter((entry) => !expired(entry, context.now.getTime()))
@@ -3808,7 +3818,7 @@ export const makeHomeBrief = async (
     reads.map(({ connection: { id }, mail }) => [String(id), mail] as const)
   );
   const threads = reads.flatMap(({ mail }) => mail.threads);
-  const { replies, decisions, left } = await repliesOf(
+  const { replies, decisions, left, carried } = await repliesOf(
     env,
     person,
     reader,
@@ -3862,6 +3872,7 @@ export const makeHomeBrief = async (
             sourceReads.push({
               item,
               sources,
+              ...(carried.has(item) ? { carried: true } : {}),
               count: weighed.has(item) ? "items" : null,
             });
           }
