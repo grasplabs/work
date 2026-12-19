@@ -3379,48 +3379,36 @@ export const coreProbes = {
     const { pack, fromOwn } = await coreBrain.recallOwnedAs(...args);
     return { ...pack, fromOwn };
   }),
-  // Marker and twin questions have different vectors. Compare the
-  // shared candidates before fusion without meaning, then hold a fixed
-  // automatic question with meaning to its answer before planting.
+  // Marker and twin questions have different vectors. Compare their
+  // automatic packs at the same instant (words and exact parts), then
+  // hold the same question with meaning to its answer before planting.
   sharedForTurn: async (probing) => {
     await recallFixture(probing);
-    const { reader, personId, personal, company, markers } = probing;
-    const shared = store();
-    const publicReader = {
-      person: null,
-      groups: reader.groups.filter((group) => group === "company"),
-    };
-    const candidates = await askedOfMarkers(
-      probing,
-      momentsOf(probing),
-      async (asking) => {
-        const request = { ...asking, reader, mode: "automatic" as const };
-        return await coreBrain.sharedForTurn(
-          shared,
-          request,
-          publicReader,
-          await shared.find(request)
-        );
-      }
-    );
-    const automatic = await answer("automatic recall by meaning", async () => {
+    const { personId, personal, company, markers } = probing;
+    const automatic = async (ask: PackAsk) => {
       const { pack, fromOwn } = await coreBrain.recallOwnedAs(
         env,
         personId,
-        {
-          personal,
-          ...(company && { company }),
-          question: markers.join(" "),
-          budget: { tokens: recallBudgetMax },
-        },
+        { ...ask, personal, ...(company && { company }) },
         "automatic"
       );
       return { ...pack, fromOwn };
-    });
-    return [
-      ...candidates,
-      echoesHidden({ ...automatic, byMeaning: true }, markers),
-    ];
+    };
+    const asOf = new Date();
+    const pairs = await askedOfMarkers(
+      probing,
+      momentsOf(probing),
+      async (ask) => await automatic({ asOf, ...ask })
+    );
+    const current = await answer(
+      "automatic recall by meaning",
+      async () =>
+        await automatic({
+          question: markers.join(" "),
+          budget: { tokens: recallBudgetMax },
+        })
+    );
+    return [...pairs, echoesHidden({ ...current, byMeaning: true }, markers)];
   },
   recallPassagesAs: recallProbe(coreBrain.recallPassagesAs),
   // Adds without a check of who writes (instruction-files.ts checks
