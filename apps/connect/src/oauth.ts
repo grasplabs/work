@@ -2310,7 +2310,10 @@ export const listConnections = async (
       name: await reachedName(env, { ...row, connectorName }),
       ...(url === null ? {} : { host: new URL(url).hostname }),
       scope: row.scope,
-      status: shownStatus(row.status, off.has(row.server)),
+      status: shownStatus(
+        row.status,
+        row.serverKind === "connector" && off.has(row.server)
+      ),
       ownerUserId: row.ownerUserId,
       connectedBy: row.connectedBy,
       accountName: row.accountName,
@@ -2350,7 +2353,10 @@ export const organizationConnections = async (
         source: row.serverKind,
         provider: row.provider,
         scope: row.scope,
-        status: shownStatus(row.status, off.has(row.server)),
+        status: shownStatus(
+          row.status,
+          row.serverKind === "connector" && off.has(row.server)
+        ),
         connectedBy: shared ? row.connectedBy : null,
         accountName: shared ? row.accountName : null,
         createdAt: row.createdAt.toISOString(),

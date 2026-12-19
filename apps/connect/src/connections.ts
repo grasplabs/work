@@ -31,7 +31,8 @@ export type Connection = typeof connections.$inferSelect;
  * connection only if the call acts for that person, and it is active. Never
  * more than the person (R5): a personal connection holds one person's own
  * account, so an App or agent acting for anyone else can't reach it, even
- * with a permission for it.
+ * with a permission for it. Its connector, if a built-in, is at the address
+ * the release names (`offAddress`).
  */
 export const usableConnection = async (
   db: D1Database,
@@ -56,6 +57,15 @@ export const usableConnection = async (
   if (connection.status !== "active") {
     throw connectErrors.create("connect.connection_inactive");
   }
+  // Nor is one whose connector is a built-in at an address the release no
+  // longer names: it is to be connected again, and nothing of it is used
+  // or changed until someone does (connector-providers.ts `offAddress`).
+  if (connection.serverKind === "connector") {
+    const off = await offAddress(db, [connection.server]);
+    if (off.size > 0) {
+      throw connectErrors.create("connect.connection_inactive");
+    }
+  }
   return connection;
 };
 
@@ -79,7 +89,9 @@ const paidToolsOf = (
 
 /**
  * A single read of the fields that decide access. Bind the IDs as one
- * list so two pages cannot describe states that never held together.
+ * list so two pages cannot describe states that never held together. Each
+ * status as shown (`shownStatus`): an active connection to a built-in at
+ * an address the release no longer names is to be connected again.
  */
 export const connectionAccess = async (
   env: Env,
@@ -93,16 +105,30 @@ export const connectionAccess = async (
   if (ids.length === 0) {
     return [];
   }
-  return await drizzle(env.DB)
+  const rows = await drizzle(env.DB)
     .select({
       id: connections.id,
       ownerUserId: connections.ownerUserId,
       status: connections.status,
+      serverKind: connections.serverKind,
+      server: connections.server,
     })
     .from(connections)
     .where(
       sql`${connections.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`
     );
+  // Its status as `connectionOwners` shows it.
+  const off = await offAddress(
+    env.DB,
+    rows.flatMap(({ serverKind, server }) =>
+      serverKind === "connector" ? [server] : []
+    )
+  );
+  return rows.map(({ id, ownerUserId, status, serverKind, server }) => ({
+    id,
+    ownerUserId,
+    status: shownStatus(status, serverKind === "connector" && off.has(server)),
+  }));
 };
 
 /**

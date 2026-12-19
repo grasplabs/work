@@ -78,6 +78,32 @@ const racingStatement = (
   });
 
 /**
+ * Connect's database, with `each` run just before every read of a query
+ * matching `query`, given the query: changes made by someone else between
+ * several steps of one request.
+ */
+export const everyRead = (
+  query: RegExp,
+  each: (sql: string) => Promise<unknown>
+): D1Database =>
+  new Proxy(env.DB, {
+    get: (target, property) => {
+      if (property === "prepare") {
+        return (sql: string) =>
+          query.test(sql)
+            ? racingStatement(target.prepare(sql), async () => {
+                await each(sql);
+              })
+            : target.prepare(sql);
+      }
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === "function"
+        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+        : value;
+    },
+  });
+
+/**
  * Connect's database, with `first` run once just before the first query
  * matching `query` is read, or the one after `skip` such reads: a change
  * made by someone else between two steps of one request.
@@ -88,24 +114,10 @@ export const racingRead = (
   { skip = 0 }: { skip?: number } = {}
 ): D1Database => {
   let reads = 0;
-  const race = async (): Promise<void> => {
+  return everyRead(query, async () => {
     reads += 1;
     if (reads === skip + 1) {
       await first();
     }
-  };
-  return new Proxy(env.DB, {
-    get: (target, property) => {
-      if (property === "prepare") {
-        return (sql: string) =>
-          query.test(sql)
-            ? racingStatement(target.prepare(sql), race)
-            : target.prepare(sql);
-      }
-      const value: unknown = Reflect.get(target, property);
-      return typeof value === "function"
-        ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
-        : value;
-    },
   });
 };

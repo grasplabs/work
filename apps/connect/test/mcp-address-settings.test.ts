@@ -11,7 +11,9 @@ import {
   auditEvents,
   callAs,
   classesNow,
+  originOf,
   outcome,
+  signedAs,
   someone,
 } from "./connect.ts";
 import {
@@ -28,6 +30,7 @@ import {
   admin,
   builtConnector,
   chatAgent,
+  confirmHeld,
   connectLinear,
   dns,
   linearItself,
@@ -39,6 +42,7 @@ import {
   urlConnectorId,
 } from "./mcp-connectors-harness.ts";
 import { mcpServerWith } from "./mcp-server.ts";
+import { everyRead } from "./racing-db.ts";
 
 // A built-in whose release fixes settings in its server's address
 // (`defineConnector`'s `mcp.query`, runtime's `mcpServerAddress`), such as
@@ -187,6 +191,18 @@ const movedEvents = async () => {
     );
 };
 
+/** Puts the Sample ledger's row at `url`, signing in for `resource`. */
+const ledgerRowAt = async (
+  url: string | undefined,
+  resource: unknown
+): Promise<void> => {
+  await env.DB.prepare(
+    "UPDATE connectors SET url = ?1, resource = ?2 WHERE id = 'sample-ledger'"
+  )
+    .bind(url, resource)
+    .run();
+};
+
 /** Connection `id`'s status as stored. */
 const statusOf = async (id: string) => {
   const state = await connectionState(id);
@@ -242,6 +258,9 @@ const storedOf = async (id: string) => {
     ),
     held: await rows(
       "SELECT * FROM pending_actions WHERE connection_id = ?1 ORDER BY id"
+    ),
+    keys: await rows(
+      "SELECT * FROM idempotent_calls WHERE connection_id = ?1 ORDER BY idempotency_key"
     ),
     revokes: await rows(
       "SELECT * FROM token_revocations WHERE connection_id = ?1"
@@ -457,8 +476,38 @@ describe("a built-in whose release fixes settings in its server's address", () =
     const before = sent.length;
     const kept = await storedOf(connectionId);
     const eventsBefore = await audit.events();
+    const chat = chatAgent(anna);
+    const [held] = await exports.default.listPendingActions(anna, "grasp");
+    const keyed = {
+      connectionId,
+      action: "save_issue",
+      idempotencyKey: held?.idempotencyKey,
+    };
 
     const answers = {
+      confirmed: await outcome(
+        confirmHeld(anna, chat, { connectionId, action: "save_issue" }, held)
+      ),
+      heldOutcome: await outcome(
+        exports.default.heldOutcome({
+          ...keyed,
+          capability: await signedAs(chat, {
+            ...keyed,
+            origin: originOf(chat),
+            classesOn: classesNow.classes,
+          }),
+        })
+      ),
+      access: await exports.default.connectionAccess([connectionId]),
+      shape: await outcome(
+        exports.default.actionShape({ connectionId, action: "list_issues" })
+      ),
+      contract: await outcome(
+        exports.default.connectorContract({
+          contract: "connector.sample-ledger@1",
+          connectionId,
+        })
+      ),
       call: await outcome(read()),
       workflowCall: await outcome(
         callAs(agentFor(anna.userId), {
@@ -511,8 +560,8 @@ describe("a built-in whose release fixes settings in its server's address", () =
         toolClasses,
       })),
       stored: await storedOf(connectionId),
-      // Each call is recorded, as every call is, with how it ended: no
-      // other event.
+      // The confirmation's refusal, and each call recorded, as every call
+      // is, with how it ended: no other event.
       events: events.map(({ action, detail }) => ({
         action,
         outcome: detail.outcome,
@@ -522,6 +571,13 @@ describe("a built-in whose release fixes settings in its server's address", () =
         .slice(before)
         .filter(({ url }) => url.startsWith(sampleLedgerOrigin)),
     }).toStrictEqual({
+      confirmed: "connect.connection_inactive",
+      heldOutcome: "connect.connection_inactive",
+      access: [
+        { id: connectionId, ownerUserId: anna.userId, status: "needs_reauth" },
+      ],
+      shape: "connect.connection_inactive",
+      contract: "connect.connection_inactive",
       call: "connect.connection_inactive",
       workflowCall: "connect.connection_inactive",
       classes: "connect.connection_inactive",
@@ -536,15 +592,15 @@ describe("a built-in whose release fixes settings in its server's address", () =
       stored: kept,
       events: [
         {
+          action: "connection.action.confirm_refused",
+          outcome: undefined,
+          reason: "connect.connection_inactive",
+        },
+        ...Array.from({ length: 3 }, () => ({
           action: "connection.call",
           outcome: "refused",
           reason: "connect.connection_inactive",
-        },
-        {
-          action: "connection.call",
-          outcome: "refused",
-          reason: "connect.connection_inactive",
-        },
+        })),
       ],
       sent: [],
     });
@@ -695,6 +751,79 @@ describe("a built-in whose release fixes settings in its server's address", () =
       called: "connect.connection_inactive",
       stored: kept,
       moves: 0,
+      sent: [],
+    });
+  });
+
+  it("reads and renews no credential of a row a release moved as a call read it, and sends nothing, though the row is moved back before the call is sent", async () => {
+    await parkEarlierLedgers();
+    const ledger = ledgerServer();
+    const { connectionId, read } = await ledgerConnection(ledger);
+    await read();
+    const connection = await drizzle(env.DB)
+      .select()
+      .from(connections)
+      .where(eq(connections.id, connectionId))
+      .get();
+    if (connection === undefined) {
+      throw new Error("Expected the connection");
+    }
+    const here = await ledgerRow();
+    // Its token is due a renewal, which would go out with the credential.
+    await env.DB.prepare(
+      "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
+    )
+      .bind(connectionId)
+      .run();
+    // Once the call read the row at its address, a release that names
+    // another moves it there (and its people connect there) before the
+    // credential's own read of the row, then the row is moved back before
+    // the call's last look at it: the fourth read of the row.
+    let armed = false;
+    let rowReads = 0;
+    const racing: Env = {
+      ...env,
+      DB: everyRead(/^select .* from "connectors"/iu, async () => {
+        if (!armed) {
+          return;
+        }
+        rowReads += 1;
+        if (rowReads === 2) {
+          await ledgerRowAt(ledgerUrl, ledgerUrl);
+        }
+        if (rowReads === 4) {
+          await ledgerRowAt(here?.url, here?.resource);
+        }
+      }),
+    };
+    const { open } = await connectorAction(
+      racing,
+      connection,
+      "list_issues",
+      "read-own",
+      async () => {
+        await Promise.resolve();
+      }
+    );
+    const before = sent.length;
+    armed = true;
+
+    const call = async () => {
+      const server = await open();
+      return await server.call("list_issues", {});
+    };
+
+    expect({
+      called: await outcome(call()),
+      rowReads,
+      sent: sent
+        .slice(before)
+        .map(({ url }) => new URL(url))
+        .filter(({ origin }) => origin === sampleLedgerOrigin)
+        .map(({ pathname }) => pathname),
+    }).toStrictEqual({
+      called: "connect.connection_inactive",
+      rowReads: 2,
       sent: [],
     });
   });
