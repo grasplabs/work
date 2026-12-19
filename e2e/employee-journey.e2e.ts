@@ -77,7 +77,10 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
   // Typed on a phone, his question stands under him to be read.
   await throughTheGuide(page, {
     ready: page.getByRole("button", { name: "I’m ready" }),
-    first: page.getByRole("heading", { name: "What do you do most?" }),
+    first: page
+      .getByRole("main")
+      .getByText("Hi Mila, I'm Stephen. What do you do most?")
+      .filter({ visible: true }),
   });
   const answer = page.getByLabel("Your answer");
   await answer.fill(said);
