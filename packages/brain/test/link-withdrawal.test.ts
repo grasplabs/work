@@ -1704,6 +1704,45 @@ describe("a link whose evidence is erased", () => {
     }
   );
 
+  it("refuses a sales replacement when a company namesake puts the mention on another card for the writer", async () => {
+    const { jan, email, reader, access } = people();
+    const company = unique("company");
+    const writer = readerOf("writer", company, ...reader.groups);
+    const known = await add(
+      access,
+      [person(jan, email)],
+      [byWriter("Directory")]
+    );
+    const entity = known.entities.p ?? "";
+    const mention = await add(access, [person(jan)], [byWriter("Leads sales")]);
+    await add(
+      audience(company),
+      [person(jan, `${unique("other")}@example.test`)],
+      [byWriter("Leads research")]
+    );
+    expect(mention.entities.p).toBe(entity);
+    const [separate] = await shared().readableMemories({
+      reader: writer,
+      memories: mention.memories,
+    });
+    expect(separate?.about).not.toBe(entity);
+    await expect(
+      add(
+        access,
+        [person(jan, undefined, entity)],
+        [byWriter("Leads procurement", { replaces: mention.memories })],
+        { reader: writer }
+      )
+    ).rejects.toThrow("replaces a memory it may not name");
+    const current = await shared().readMemories({
+      reader: writer,
+      entity: separate?.about ?? "",
+    });
+    expect(current.memories.map(({ id }) => id)).toStrictEqual(
+      mention.memories
+    );
+  });
+
   it("keeps a sales correction on its specified card when the writer also sees a company namesake", async () => {
     const { jan, email, reader, access } = people();
     const company = unique("company");

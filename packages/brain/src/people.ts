@@ -5,7 +5,7 @@ import { hashOf } from "./files.ts";
 import {
   checkIdentitySize,
   maxIdentityRows,
-  resolveIdentity,
+  identityMapping,
 } from "./identity.ts";
 import { accessOfKey } from "./reader-sets.ts";
 
@@ -305,7 +305,7 @@ interface ErasureView {
 }
 
 // A directory shared across groups can require the same evidence in
-// many views. Each view still has the limit of a single read.
+// many views. Count the work of every batch across those views.
 const maxErasureResolvedRows = maxIdentityRows * 16;
 
 // A name can be unique for A+B even when a namesake in C would veto it
@@ -318,6 +318,10 @@ const erasureMembers = (sql: SqlStorage, cards: number[]) => {
   // and the cumulative anchors or evidence processed across all views.
   let expansions = 0;
   let resolved = 0;
+  const countResolved = (rows: number) => {
+    resolved += rows;
+    checkIdentitySize(resolved, maxErasureResolvedRows);
+  };
   const extend = (
     reader: Reader,
     followed: Set<string>,
@@ -375,28 +379,37 @@ const erasureMembers = (sql: SqlStorage, cards: number[]) => {
   // Map iteration includes the new views added by extend. A limit failure
   // aborts the transaction, never recording a partial erasure as complete.
   for (const { reader, followed, parent } of views.values()) {
-    const identity = resolveIdentity(
+    // Exact identifiers can cover independent cards. Decide membership
+    // across the whole view before following any batch's live keys.
+    const liveKeys: ((members: ReadonlySet<number>) => string[])[] = [];
+    const mapping = identityMapping(
       sql,
       reader,
       Number.MAX_SAFE_INTEGER,
-      cards
+      cards,
+      undefined,
+      false,
+      (identity) => {
+        countResolved(Math.max(identity.mapping.length, identity.evidenceRows));
+        liveKeys.push(identity.liveKeysOf);
+      }
     );
-    resolved += Math.max(identity.mapping.length, identity.evidenceRows);
-    checkIdentitySize(resolved, maxErasureResolvedRows);
-    const members = new Set(identity.membersOf(cards));
+    const targets = new Set(cards.map((row) => mapping.get(row)));
     const roots = new Map<number, number>();
     let changed = false;
-    for (const row of members) {
-      closed.add(row);
-      const root = identity.canonical(row);
-      roots.set(row, root);
-      changed ||= parent.get(row) !== root;
+    for (const [row, root] of mapping) {
+      if (targets.has(root)) {
+        closed.add(row);
+        roots.set(row, root);
+        changed ||= parent.get(row) !== root;
+      }
     }
     // Joining two existing holders can make a name unique without
     // adding a member. Revisit its audiences when their roots change.
+    const members = new Set(roots.keys());
     const keys = new Set(
-      identity
-        .liveKeysOf(members)
+      liveKeys
+        .flatMap((keysOf) => keysOf(members))
         .filter((key) => changed || !followed.has(key))
     );
     if (keys.size) {
