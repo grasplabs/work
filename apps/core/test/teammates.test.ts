@@ -985,6 +985,64 @@ describe("Desk review", () => {
     );
   });
 
+  it("keeps a review open when Done names an earlier copy by another reviewer or the same person", async () => {
+    const bas = await signedInApi(idp, "user");
+    const julia = await signedInApi(idp, "user");
+    const api = bas.api.teammates;
+    const other = julia.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      backupId: julia.userId,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    await fakeProvider(answerFor("Which day suits you?"));
+    const receipt = await api.assign({
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    const draft = { ...key, draftId: receipt.draftId ?? "" };
+    const { revision } = await reviewed(api, draft);
+    const decision = { ...draft, revision };
+    const copy = async (
+      reviewer: typeof api,
+      body: string,
+      seenCopy: string | null
+    ) => {
+      await reviewer.copyDraft({ ...decision, body, seenCopy });
+      const { copied } = await reviewer.confirmCopy({
+        ...decision,
+        edited: true,
+        seenCopy,
+      });
+      if (!copied) {
+        throw new Error("Missing copy");
+      }
+      return copied.at;
+    };
+    const monday = await copy(api, "Monday works.", null);
+    const tuesday = await copy(other, "Tuesday works.", monday);
+    await expect(
+      outcome(api.finishDraft({ ...decision, seenCopy: monday }))
+    ).resolves.toBe("teammate.copied_by_other");
+    await expect(api.draft(draft)).resolves.toMatchObject({
+      state: "review",
+      revision,
+      copied: { at: tuesday, by: { userId: julia.userId } },
+    });
+    const friday = await copy(other, "Friday works.", tuesday);
+    await expect(
+      outcome(other.finishDraft({ ...decision, seenCopy: tuesday }))
+    ).resolves.toBe("teammate.copied_by_other");
+    await expect(
+      outcome(api.finishDraft({ ...decision, seenCopy: null }))
+    ).resolves.toBe("teammate.copied_by_other");
+    await expect(
+      other.finishDraft({ ...decision, seenCopy: friday })
+    ).resolves.toMatchObject({ state: "done", copied: { at: friday } });
+  });
+
   it("requires a fresh confirmation when a backup redrafts between copy and Done, even for identical text", async () => {
     const owner = await signedInApi(idp, "user");
     const backup = await signedInApi(idp, "user");
@@ -1007,13 +1065,19 @@ describe("Desk review", () => {
     const { revision } = await reviewed(api, draft);
     const initial = { ...draft, revision };
     await api.copyDraft({ ...initial, seenCopy: null, body });
-    await api.confirmCopy({ ...initial, seenCopy: null, edited: false });
+    const original = await api.confirmCopy({
+      ...initial,
+      seenCopy: null,
+      edited: false,
+    });
     await backup.api.teammates.redraft(initial);
     try {
       await paused.reached;
-      await expect(outcome(api.finishDraft(initial))).resolves.toBe(
-        "teammate.conflict"
-      );
+      await expect(
+        outcome(
+          api.finishDraft({ ...initial, seenCopy: original.copied?.at ?? null })
+        )
+      ).resolves.toBe("teammate.conflict");
     } finally {
       paused.release();
     }
@@ -1025,18 +1089,31 @@ describe("Desk review", () => {
     });
     const current = { ...draft, revision: fresh.revision };
     await api.copyDraft({ ...current, seenCopy: null, body });
-    await expect(outcome(api.finishDraft(current))).resolves.toBe(
-      "teammate.not_copied"
-    );
-    await api.confirmCopy({ ...current, seenCopy: null, edited: false });
-    const finished = await api.finishDraft(current);
+    await expect(
+      outcome(api.finishDraft({ ...current, seenCopy: null }))
+    ).resolves.toBe("teammate.not_copied");
+    const confirmed = await api.confirmCopy({
+      ...current,
+      seenCopy: null,
+      edited: false,
+    });
+    const finished = await api.finishDraft({
+      ...current,
+      seenCopy: confirmed.copied?.at ?? null,
+    });
     expect(finished.state).toBe("done");
     const restored = await api.undoDraft({
       ...draft,
       revision: finished.revision,
     });
     await expect(
-      outcome(api.finishDraft({ ...draft, revision: restored.revision }))
+      outcome(
+        api.finishDraft({
+          ...draft,
+          revision: restored.revision,
+          seenCopy: null,
+        })
+      )
     ).resolves.toBe("teammate.not_copied");
   });
 
@@ -1614,15 +1691,16 @@ describe("Desk review", () => {
         },
       })
     );
-    const copied = await api.draft({ ...key, draftId });
-    const finished = await api.finishDraft(decision);
+    const afterCopy = await api.draft({ ...key, draftId });
+    const finish = { ...decision, seenCopy: afterCopy.copied?.at ?? null };
+    const finished = await api.finishDraft(finish);
     const closed = await other.threads({ ...key, state: "closed" });
     const requests = await ask.requests({});
     expect({
       spend,
       copy,
       attempt,
-      copied,
+      copied: afterCopy,
       finished,
       closed,
       requests,
@@ -1640,7 +1718,7 @@ describe("Desk review", () => {
     });
     const undo = { ...decision, revision: finished.revision };
     const racing = await Promise.all([
-      outcome(api.finishDraft(decision)),
+      outcome(api.finishDraft(finish)),
       outcome(other.undoDraft(undo)),
     ]);
     expect(racing).toStrictEqual(["teammate.conflict", "ok"]);

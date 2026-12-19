@@ -444,8 +444,13 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
     void tellDesks();
   };
   const settle = async (how: "dismissDraft" | "finishDraft") => {
-    const settled = await ask(
-      async (session) => await session.teammates[how](key)
+    const settled = await ask(async (session) =>
+      how === "finishDraft"
+        ? await session.teammates.finishDraft({
+            ...key,
+            seenCopy: card.copied?.at ?? null,
+          })
+        : await session.teammates.dismissDraft(key)
     );
     if (settled !== undefined) {
       setKept(undefined);

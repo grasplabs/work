@@ -173,7 +173,7 @@ export const teammateInputs = {
       .refine((indexes) => new Set(indexes).size === indexes.length)
       .optional(),
   }),
-  finishDraft: decision,
+  finishDraft: copy,
   undoDraft: decision,
   confirmCopy: copy.extend({ edited: z.boolean() }),
   copyDraft: copy.extend({ body: playbook }),
@@ -347,7 +347,7 @@ export interface TeammatesApi {
   >;
   draft: (input: Input<"draft">) => Promise<Card>;
   dismissDraft: (input: Decision) => Promise<Card>;
-  finishDraft: (input: Decision) => Promise<Card>;
+  finishDraft: (input: Input<"finishDraft">) => Promise<Card>;
   undoDraft: (input: Decision) => Promise<Card>;
   redraft: (input: Input<"redraft">) => Promise<Card>;
   confirmCopy: (input: Input<"confirmCopy">) => Promise<Card>;

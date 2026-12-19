@@ -997,8 +997,9 @@ export class Teammate extends CoreObject {
   }
   async decide(
     by: Identity,
-    key: Input<"redraft">,
-    action: "redraft" | "finish" | "dismiss" | "undo"
+    ...[key, action]:
+      | [Input<"redraft">, "redraft" | "dismiss" | "undo"]
+      | [Input<"finishDraft">, "finish"]
   ): Promise<Card> {
     const redraft = action === "redraft";
     const previous =
@@ -1010,7 +1011,11 @@ export class Teammate extends CoreObject {
     };
     const { references, validateReferences } =
       await import("./teammate-writing.ts");
-    const added = await references(this.env, key.files ?? [], check);
+    const added = await references(
+      this.env,
+      redraft ? (key.files ?? []) : [],
+      check
+    );
     const row = await this.#serial(async () => {
       const draft = this.#draft(key.draftId);
       await this.#allowed(key, draft, redraft);
@@ -1051,11 +1056,12 @@ export class Teammate extends CoreObject {
               throw teammateErrors.create("teammate.not_copied");
             }
             const current = this.#reviewRevision(key);
-            if (
-              current.copied_at === null ||
-              previous.copied.at !== iso(current.copied_at)
-            ) {
-              refuse("conflict");
+            if (current.copied_at === null) {
+              throw teammateErrors.create("teammate.not_copied");
+            }
+            // A second tab can replace the receipt without changing the revision.
+            if (key.seenCopy !== iso(current.copied_at)) {
+              refuse("copied_by_other");
             }
           }
           if (redraft || action === "undo") {
@@ -1064,7 +1070,7 @@ export class Teammate extends CoreObject {
               draft.id
             );
           }
-          const removed = key.removeFiles ?? [];
+          const removed = redraft ? (key.removeFiles ?? []) : [];
           if (added.length || removed.length) {
             const current = stored<Reference[]>(draft.files, "array");
             if (removed.some((index) => index >= current.length)) {
