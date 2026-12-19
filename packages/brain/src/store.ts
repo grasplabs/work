@@ -250,6 +250,7 @@ import {
   sweepFiles,
 } from "./files.ts";
 import { enqueueHandOvers } from "./handover.ts";
+import { forIdentityRead } from "./identity.ts";
 import { listAbout, listSources, listVersions } from "./listing.ts";
 import {
   confirmMemory,
@@ -3204,7 +3205,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
     return this.#linked(() =>
       findEntities(this.ctx.storage.sql, {
-        reader: asked.reader,
+        reader: forIdentityRead(asked.reader),
         ...this.#pageMoments(asked.after),
         ...(asked.kind === undefined ? {} : { kind: asked.kind }),
         ...(asked.identifier === undefined
@@ -3289,7 +3290,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       ? this.#linked(() =>
           readCard(this.ctx.storage.sql, {
             entity: asked.entity,
-            reader: asked.reader,
+            reader: forIdentityRead(asked.reader),
             ...this.#pageMoments(asked.after, asked.asOf),
             ...(asked.after === undefined ? {} : { after: asked.after }),
             limit: asked.limit,
