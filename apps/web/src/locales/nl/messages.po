@@ -3213,6 +3213,10 @@ msgstr "Toegevoegd aan de skills van het team."
 msgid "Adding"
 msgstr "Wordt toegevoegd"
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Adding this skill keeps the instructions private, even if you delete the chats."
+msgstr "Als je deze skill toevoegt, blijven de instructies privé, ook als je de chats verwijdert."
+
 #: src/apps/app-webhooks.tsx
 #: src/drafts/publish-popover.tsx
 #: src/settings/add-connection/words.ts
@@ -4089,6 +4093,10 @@ msgstr "Applicaties en systemen over teams heen"
 #: src/chat/call-foot.tsx
 msgid "Apply"
 msgstr "Toepassen"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Apply changes"
+msgstr "Wijzigingen toepassen"
 
 #: src/settings/ai-providers.tsx
 msgid "Approaching monthly limit"
@@ -7587,6 +7595,10 @@ msgstr "CSV, voor een spreadsheet"
 #: src/workflows/resource-params.tsx
 msgid "Currency"
 msgstr "Valuta"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Current instructions"
+msgstr "Huidige instructies"
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "Current plan"
@@ -18458,6 +18470,10 @@ msgstr "Voorgesteld"
 #: src/activity/audit-words.ts
 msgid "Proposed a version of the company's own connector"
 msgstr "Een versie van de eigen connector van het bedrijf voorgesteld"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Proposed instructions"
+msgstr "Voorgestelde instructies"
 
 #: src/activity/audit-words.ts
 msgid "Proposed packages"
@@ -29935,6 +29951,10 @@ msgstr "Je hebt hier geen toegang toe."
 msgid "You don't have permission to do this."
 msgstr "Je hebt geen toestemming om dit te doen."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "You edited this skill multiple times. Applying this draft replaces version {version}."
+msgstr "Je hebt deze skill meerdere keren bewerkt. Als je dit concept toepast, vervang je versie {version}."
+
 #: ../research/client/enroll.tsx
 msgid "You get their background and facts once you open your link."
 msgstr "Je krijgt de achtergrond en feiten zodra je je link opent."
@@ -29995,6 +30015,10 @@ msgstr "Je hebt toegang tot alle gegevensbronnen van deze workflow nodig om het 
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."
 msgstr "Je hebt geen toegang meer tot Grasp."
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "You requested this procedure in three private chats."
+msgstr "Je hebt in drie privéchats om deze werkwijze gevraagd."
 
 #. {host} is the web address of the sign-in page, e.g. login.example.com.
 #: src/connections/connect-dialog.tsx

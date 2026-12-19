@@ -216,10 +216,8 @@ export interface SkillsOverview {
  * approve a skill.
  */
 /**
- * A skill Grasp proposes to a person from their own runs of a workflow
- * that keep succeeding: a draft of their own skill, used nowhere until they
- * add it. Shown to them alone, with what it rests on: the workflow, the
- * version their runs ran, and those runs, newest first.
+ * An owner-only draft. A refinement replaces exactly the private version
+ * shown, and only on acceptance. Chat evidence never leaves as chat text.
  */
 export interface SkillProposal {
   key: string;
@@ -227,11 +225,15 @@ export interface SkillProposal {
   description: string;
   /** The `SKILL.md` adding it saves. */
   text: string;
-  basis: {
-    workflow: { id: string; name: string };
-    version: number;
-    runs: { id: string; endedAt: Date }[];
-  };
+  basis:
+    | { kind: "chats" }
+    | { kind: "edits"; version: number; current: string }
+    | {
+        kind: "workflow";
+        workflow: { id: string; name: string };
+        version: number;
+        runs: { id: string; endedAt: Date }[];
+      };
 }
 
 export interface SkillsApi {
@@ -269,10 +271,10 @@ export interface SkillsApi {
    * from then on; its versions stay as history.
    */
   retire: (name: string, audience: SkillAudienceAsked) => Promise<void>;
-  /** The skills proposed to them from their own runs, which they haven't added or dismissed. */
+  /** Open proposals for their private skills. */
   proposals: () => Promise<SkillProposal[]>;
-  /** Adds the proposal `key` as their own skill. */
+  /** Saves the exact proposal as a new skill or the next private version. */
   acceptProposal: (key: string) => Promise<ListedSkill>;
-  /** Dismisses the proposal `key`: it isn't proposed again for the same version of its workflow. */
+  /** Dismisses the proposal `key`: suppresses the same suggestion. */
   dismissProposal: (key: string) => Promise<void>;
 }

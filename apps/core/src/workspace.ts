@@ -2394,6 +2394,19 @@ export class Workspace extends CoreObject {
     return name;
   }
 
+  /** A pending deletion already withdraws a private chat from learning. */
+  holdsChats(personId: string, chatIds: string[]): boolean {
+    this.#ownPersonal(personId);
+    return chunks(chatIds, chatListPage).every(
+      (ids) =>
+        this.#db
+          .select({ chats: count() })
+          .from(chats)
+          .where(and(shownInGrasp(personId), inList(chats.id, ids)))
+          .get()?.chats === ids.length
+    );
+  }
+
   /** Check every contributing chat, including pending deletions, in the
    * same synchronous turn as a dismissal. Keep only the evidence key. */
   async repeatedRequest(
@@ -2414,15 +2427,7 @@ export class Workspace extends CoreObject {
       if (chatId === undefined || this.ctx.storage.kv.get(dismissed) === true) {
         continue;
       }
-      const live = chunks(chatIds, chatListPage).every(
-        (ids) =>
-          this.#db
-            .select({ chats: count() })
-            .from(chats)
-            .where(and(shownInGrasp(personId), inList(chats.id, ids)))
-            .get()?.chats === ids.length
-      );
-      if (!live) {
+      if (!this.holdsChats(personId, chatIds)) {
         continue;
       }
       if (action?.kind === "dismiss") {
