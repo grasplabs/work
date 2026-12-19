@@ -210,9 +210,10 @@ const session: InterviewSession = {
   removing: false,
 };
 
-/** Core as faked: whether it opens conversations, and the minutes each open told it. */
-const core: { down: boolean; minutesTold: number[] } = {
+/** Core as faked: whether it opens conversations, and the event and minutes each open told it. */
+const core: { down: boolean; events: string[]; minutesTold: number[] } = {
   down: false,
+  events: [],
   minutesTold: [],
 };
 
@@ -375,8 +376,9 @@ const opened = async (
     })
   );
   reachFakeInterview({
-    openVoice: async ({ minutes }) => {
+    openVoice: async ({ event, minutes }) => {
       await Promise.resolve();
+      core.events.push(event);
       if (core.down) {
         throw coreFailing();
       }
@@ -440,6 +442,48 @@ const opened = async (
   await says("Welcome back. Ready to continue?");
 };
 
+/** They pick another language in the header: its messages come, and the page speaks it. */
+const speaks = async (locale: "en" | "nl"): Promise<void> => {
+  await act(async () => {
+    i18n.loadAndActivate({ locale, messages: {} });
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+};
+
+const box = (): HTMLTextAreaElement | null =>
+  document.querySelector('textarea[aria-label="Your answer"]');
+
+const cards = (): string[] =>
+  [...document.querySelectorAll("ol > li")].map(
+    (card) => card.querySelector("span + span")?.textContent ?? ""
+  );
+
+const summary =
+  "Thank you, here is my summary. Every morning you check each new invoice against its order in Exact, line by line. When it is right, you send it to Sam for approval. You handle about 400 invoices in a month. Is that right, or would you like to change something?";
+
+const asPutRight = [
+  "Every morning you check each new invoice against its order in Exact, line by line.",
+  "You send it to Kim.",
+  "You handle about 400 invoices in a month.",
+];
+
+/** He sums it up, and they put the second point right on its card. */
+const summedUp = async (): Promise<void> => {
+  await calls(partFunction, { part: "readback" });
+  await says(summary);
+  await press("Edit point 2");
+  const field = document.querySelector<HTMLTextAreaElement>("ol textarea");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )?.set?.call(field, "You send it to Kim.");
+    field?.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  await press("Save");
+};
+
 describe("the interview page in its live conversation", () => {
   beforeAll(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -461,6 +505,7 @@ describe("the interview page in its live conversation", () => {
     leaveInterview();
     sockets.length = 0;
     core.down = false;
+    core.events = [];
     core.minutesTold = [];
     document.body.replaceChildren();
     Reflect.deleteProperty(navigator, "userActivation");
@@ -583,6 +628,109 @@ describe("the interview page in its live conversation", () => {
     expect(transcriptOpen()).toBe("false");
     await press("Transcript");
     expect(transcript()).toContain("Sam does.");
+  });
+
+  describe("a new language on screen", () => {
+    afterEach(() => {
+      i18n.loadAndActivate({ locale: "en", messages: {} });
+    });
+
+    it("goes on in it where the conversation stood, told it was switched, with what they were typing still there", async () => {
+      await opened(underWay);
+      const field = box();
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value"
+        )?.set?.call(field, "Then I send");
+        field?.dispatchEvent(new Event("input", { bubbles: true }));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await speaks("nl");
+      expect({
+        events: core.events,
+        typing: box()?.value,
+        transcript: transcript()?.includes("I check the invoices in Exact."),
+        picks: document.body.textContent.includes("Pick your language"),
+      }).toStrictEqual({
+        events: ["resume", "language"],
+        typing: "Then I send",
+        transcript: true,
+        picks: false,
+      });
+    });
+
+    it("leaves the summary as they put it right, opening nothing until they want something changed", async () => {
+      await opened(underWay);
+      await summedUp();
+      await speaks("nl");
+      const read = {
+        cards: cards(),
+        yes: document.body.textContent.includes("Yes, that's right"),
+        paused: document.body.textContent.includes("Paused"),
+        events: [...core.events],
+      };
+      await press("Change something");
+      expect({ read, cards: cards(), events: core.events }).toStrictEqual({
+        read: {
+          cards: asPutRight,
+          yes: true,
+          paused: false,
+          events: ["resume"],
+        },
+        cards: asPutRight,
+        events: ["resume", "language"],
+      });
+    });
+
+    it("goes on in it with what they are changing in the summary, the cards there all along", async () => {
+      await opened(underWay);
+      await summedUp();
+      await press("Change something");
+      await speaks("nl");
+      expect({
+        cards: cards(),
+        box: box() !== null,
+        events: core.events,
+      }).toStrictEqual({
+        cards: asPutRight,
+        box: true,
+        events: ["resume", "language"],
+      });
+    });
+
+    it("lets his goodbye be once they agreed, and thanks them", async () => {
+      await opened(underWay);
+      await summedUp();
+      await act(async () => {
+        [...document.querySelectorAll("button")]
+          .find(({ textContent }) => textContent === "Yes, that's right")
+          ?.click();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await speaks("nl");
+      await after(5000);
+      expect({
+        person: progressNow().person,
+        events: core.events,
+        thanked: document.body.textContent.includes("Thank you, Oli."),
+      }).toStrictEqual({
+        person: "completed",
+        events: ["resume"],
+        thanked: true,
+      });
+    });
+
+    it("stays paused where they paused", async () => {
+      await opened(underWay);
+      await press("Pause");
+      await speaks("nl");
+      expect({
+        paused:
+          document.querySelector('button[aria-label="Continue"]') !== null,
+        events: core.events,
+      }).toStrictEqual({ paused: true, events: ["resume"] });
+    });
   });
 
   describe("its clock", () => {

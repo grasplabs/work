@@ -26,9 +26,16 @@ import { leaveInterview } from "./api.ts";
 import { FrameContext } from "./band.tsx";
 import { Conversation } from "./conversation.tsx";
 import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
-import { sendTyped, setLoopWords, startLoop, stopLoop } from "./loop.ts";
+import { noteFunction } from "./live.ts";
+import {
+  sendTyped,
+  setLoopWords,
+  startLoop,
+  stopLoop,
+  switchToTalk,
+} from "./loop.ts";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
-import { reachFakeInterview } from "./test-interview.ts";
+import { coreFailing, reachFakeInterview } from "./test-interview.ts";
 import { useLoopWords } from "./words.ts";
 
 // His summary once he has said it, on the page they answer it on: core's
@@ -40,6 +47,11 @@ import { useLoopWords } from "./words.ts";
 // - What they were writing lost as they press yes, or kept as they cancel.
 // - His "What would you like to change?" taken for the change itself: the
 //   box gone and the microphone off before they said anything.
+// - Something he says unasked, or his note of it, taken for the summary
+//   anew: what they put right on the cards gone, or a point put back with
+//   facts as they were before he changed them.
+// - Switching back to voice while they change something: the summary gone.
+// - The focus lost as the card or the button they pressed goes.
 // - The conversation over while they read: the summary gone from under
 //   them, or "Change something" leading nowhere.
 
@@ -107,6 +119,10 @@ let root: Root;
 let agents: ReturnType<typeof agentSockets>;
 let saves: InterviewSave[];
 let approved: string[];
+/** Settled once core is told what they agreed to: each fact is hashed first, in the browser's own time. */
+let approval: PromiseWithResolvers<null>;
+/** Each conversation asked of core: whether it was without sound. */
+let textOnly: boolean[];
 
 const doing = async (what: () => void, ms = 0): Promise<void> => {
   await act(async () => {
@@ -132,7 +148,7 @@ const Page = ({ band, under }: { band: HTMLElement; under: HTMLElement }) => {
       <Conversation
         left={600}
         onTalk={() => {
-          // They type.
+          void switchToTalk();
         }}
       />
     </FrameContext>
@@ -179,6 +195,11 @@ const press = async (name: string, ms = 0): Promise<void> => {
     button.click();
   }, ms);
 };
+
+/** What has the keyboard, by its name. */
+const focused = () =>
+  document.activeElement?.getAttribute("aria-label") ??
+  document.activeElement?.textContent;
 
 const field = (): HTMLTextAreaElement | null =>
   document.querySelector("ol textarea");
@@ -227,6 +248,39 @@ const untouched = [
   "f3 About 400 invoices a month. | 400 invoices a month.",
 ];
 
+/** The browser's audio, as far as hearing that the microphone is quiet. */
+class FakeAudioContext {
+  destination = {};
+  state = "suspended";
+
+  createAnalyser() {
+    return {
+      context: this,
+      fftSize: 1024,
+      getByteTimeDomainData: (into: Uint8Array) => into.fill(128),
+    };
+  }
+
+  createMediaStreamSource() {
+    return {
+      context: this,
+      connect: () => {
+        // Nothing is played here.
+      },
+    };
+  }
+
+  async resume(): Promise<void> {
+    this.state = "running";
+    await Promise.resolve();
+  }
+
+  async close(): Promise<void> {
+    this.state = "closed";
+    await Promise.resolve();
+  }
+}
+
 describe("the summary they put right", () => {
   beforeAll(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
@@ -237,8 +291,17 @@ describe("the summary they put right", () => {
     agents = agentSockets();
     saves = [];
     approved = [];
+    approval = Promise.withResolvers();
+    textOnly = [];
     reachFakeInterview({
-      openVoice: async () => await Promise.resolve(join),
+      openVoice: async (asked) => {
+        textOnly.push(asked.textOnly === true);
+        if (asked.textOnly !== true) {
+          // Out loud none is joined here: whether the page asked for one is what counts.
+          throw coreFailing();
+        }
+        return await Promise.resolve(join);
+      },
       closeVoice: async () => {
         await Promise.resolve();
       },
@@ -251,6 +314,7 @@ describe("the summary they put right", () => {
       },
       approve: async (facts) => {
         approved = facts.map(({ id }) => id);
+        approval.resolve(null);
         return await Promise.resolve({
           approved: true as const,
           receipt: "receipt",
@@ -378,6 +442,7 @@ describe("the summary they put right", () => {
     await press("Edit point 1");
     await write("You send it to Kim.");
     await press("Yes, that's right", 5000);
+    await approval.promise;
     expect({
       person: progressNow().person,
       // What they took out is erased for good.
@@ -418,6 +483,152 @@ describe("the summary they put right", () => {
       shown: shown()[1],
       again: labelled("Change something") !== undefined,
     }).toStrictEqual({ box: null, shown: "You send it to Kim.", again: true });
+  });
+
+  it("leaves what they put right when he sums up again unasked, and takes it anew once he goes to", async () => {
+    await press("Edit point 2");
+    await write("You send it to Kim.", "Enter");
+    const right = [cards[0], "You send it to Kim.", cards[2]];
+    // Long, a summary by its own words, and asking: but they asked for none.
+    await says(`Just to be sure. ${summary}`);
+    expect(shown()).toStrictEqual(right);
+    await says(
+      `${"Take all the time you need to read it through, nothing is in a hurry here. ".repeat(4)}Is it right?`
+    );
+    expect({
+      shown: shown(),
+      yes: labelled("Yes, that's right") !== undefined,
+    }).toStrictEqual({ shown: right, yes: true });
+
+    await doing(() => {
+      agents.at(-1)?.calls(partFunction, { part: "readback" });
+    });
+    await says(summary.replace("Sam", "Kim"));
+    expect(shown()).toStrictEqual([
+      cards[0],
+      "When it is right, you send it to Kim for approval.",
+      cards[2],
+    ]);
+  });
+
+  it("stays where they scrolled to as he answers a change, and opens at its top for the summary anew", async () => {
+    await press("Change something");
+    const list = document.querySelector("ol")?.parentElement;
+    if (!list) {
+      throw new Error("No summary");
+    }
+    list.scrollTop = 120;
+    await doing(() => {
+      sendTyped("It is Kim, not Sam.");
+    });
+    await says("I changed it: you send it to Kim. Is it right now?");
+    const answered = list.scrollTop;
+    await doing(() => {
+      sendTyped("Say it all once more.");
+    });
+    await says(summary.replace("Sam", "Kim"));
+    expect({ answered, anew: list.scrollTop }).toStrictEqual({
+      answered: 120,
+      anew: 0,
+    });
+  });
+
+  it("keeps the cards and opens one conversation out loud when they go back to voice in a change, however often they press", async () => {
+    const given = Promise.withResolvers<object>();
+    let asks = 0;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          asks += 1;
+          return await given.promise;
+        },
+      },
+    });
+    vi.stubGlobal("RTCPeerConnection", vi.fn());
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    await press("Edit point 2");
+    await write("You send it to Kim.", "Enter");
+    await press("Change something");
+    await press("Switch back to voice");
+    await press("Switch back to voice");
+    const tracks = [
+      {
+        enabled: true,
+        stop: () => {
+          // Let go of.
+        },
+      },
+    ];
+    await doing(() => {
+      given.resolve({ getTracks: () => tracks, getAudioTracks: () => tracks });
+    }, 1000);
+    expect({
+      asks,
+      textOnly,
+      mode: progressNow().mode,
+      shown: shown(),
+      box: answerBox() !== null,
+      yes: labelled("Yes, that's right") !== undefined,
+    }).toStrictEqual({
+      asks: 1,
+      textOnly: [true, false],
+      mode: "talk",
+      shown: [cards[0], "You send it to Kim.", cards[2]],
+      box: true,
+      yes: true,
+    });
+    Reflect.deleteProperty(navigator, "mediaDevices");
+  });
+
+  it("hands the focus on as the bin and Undo go: to Undo from the keyboard alone, then to the card put back", async () => {
+    // With the pointer: a click that counts as one.
+    await doing(() => {
+      labelled("Remove point 2")?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 1 })
+      );
+    });
+    expect({
+      undo: labelled("Undo") !== undefined,
+      taken: document.activeElement === labelled("Undo"),
+    }).toStrictEqual({ undo: true, taken: false });
+    await press("Undo");
+    expect(focused()).toBe("Edit point 2");
+
+    await press("Remove point 3");
+    expect(focused()).toBe("Undo");
+    await press("Undo");
+    expect(focused()).toBe("Edit point 3");
+  });
+
+  it("offers no Undo once the facts moved on: as they tell him what to change, or as he writes something down", async () => {
+    await press("Remove point 2");
+    await press("Change something");
+    expect(labelled("Undo")).toBeUndefined();
+    await doing(() => {
+      sendTyped("The invoices are about 900 a month.");
+    });
+    await press("Remove point 1");
+    expect(labelled("Undo")).toBeDefined();
+    await doing(() => {
+      agents.at(-1)?.calls(noteFunction, {
+        facts: [],
+        changes: [
+          {
+            id: "f3",
+            text: "The invoices are about 900 a month.",
+            record: "About 900 invoices a month.",
+          },
+        ],
+      });
+    });
+    expect({
+      undo: labelled("Undo"),
+      fact: progressNow().facts[2]?.text,
+    }).toStrictEqual({
+      undo: undefined,
+      fact: "The invoices are about 900 a month.",
+    });
   });
 
   it("keeps the summary theirs to change and agree to once the conversation is gone", async () => {

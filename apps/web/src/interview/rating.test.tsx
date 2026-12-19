@@ -134,6 +134,24 @@ describe(Rating, () => {
     expect(document.activeElement).toBe(live);
   });
 
+  it("has the box again for who rated but never sent why, taking no focus, and not for who did", () => {
+    renderRating({ value: 2 });
+    expect({
+      asks: document.querySelector("textarea")?.placeholder,
+      rates: document.body.textContent.includes("How was talking"),
+      focus: document.activeElement,
+    }).toStrictEqual({
+      asks: "What went wrong? Every word helps.",
+      rates: false,
+      focus: document.body,
+    });
+    act(() => {
+      root?.unmount();
+    });
+    renderRating({ value: 2, feedback: "Too fast." });
+    expect(document.querySelector("textarea")).toBeNull();
+  });
+
   it("keeps the confirmation and focuses it after sending an empty comment", async () => {
     renderRating({});
 

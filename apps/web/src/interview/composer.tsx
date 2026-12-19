@@ -230,6 +230,8 @@ export const Composer = ({
   const { t } = useLingui();
   // Whether something is typed: the card is spoken only while the box is empty.
   const [draft, setDraft] = useState("");
+  // The same, read and set at once: a double click, or Enter and a click, in one tick sends once.
+  const unsent = useRef("");
   const typed = draft.trim() !== "";
   // The line during which they asked to type instead: the box stays until his next, or "Talk".
   const [typing, setTyping] = useState<number | null>(null);
@@ -257,11 +259,16 @@ export const Composer = ({
     setTyping(line);
     onType?.();
   };
+  const write = (text: string) => {
+    unsent.current = text;
+    setDraft(text);
+  };
   const send = () => {
-    if (typed) {
+    const text = unsent.current.trim();
+    if (text !== "") {
+      write("");
       answer.current?.focus();
-      onSend(draft.trim());
-      setDraft("");
+      onSend(text);
     }
   };
   return (
@@ -314,9 +321,12 @@ export const Composer = ({
             }}
             onClick={() => {
               focusMute.current = true;
+              // What stands in the box would keep it there: pressed, it is voice they want.
+              write("");
               setTyping(null);
               setInBox(false);
-              if (!talking) {
+              // Typing, or the conversation dropped while they talked: he is reached again.
+              if (!talking || doing === "idle") {
                 onTalk();
               }
             }}
@@ -340,7 +350,9 @@ export const Composer = ({
             }}
             onChange={(event) => {
               const text = event.currentTarget.value;
-              setDraft(text);
+              // They type on: voice coming back later never takes their focus.
+              focusMute.current = false;
+              write(text);
               if (text.trim() !== "") {
                 onTyping();
               }

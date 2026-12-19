@@ -69,7 +69,7 @@ import {
   clearResearchMetrics,
   researchMetrics,
 } from "./research-metrics.ts";
-import { onFirstSound, setSound, stopSpeaking } from "./speech.ts";
+import { onFirstSound, setSound, stopSpeaking, unlockAudio } from "./speech.ts";
 import { questionOf } from "./spoken.tsx";
 import { pointChange, pointsOf } from "./summary-points.ts";
 import type { PointChange, SummaryPoint } from "./summary-points.ts";
@@ -759,6 +759,14 @@ const summaryAfterGoodbyeMs = 800;
 /** Even if his goodbye voice stalls, never hold them on the summary screen past this. */
 const summaryGoodbyeCapMs = 15_000;
 
+/**
+ * How long his summary waits for the voice to say it, told while he isn't speaking: either his
+ * voice is still to begin, or it was over before the words came, and nothing more follows.
+ */
+const summaryVoiceMs = 1200;
+/** Runs while a summary told without his voice waits for it (`summaryVoiceMs`). */
+let summaryVoiceTimer: number | undefined;
+
 const clearSummaryEndTimer = (): void => {
   window.clearTimeout(summaryEndTimer);
   summaryEndTimer = undefined;
@@ -793,6 +801,37 @@ const holdForSummary = (held: boolean): void => {
   if (live !== null) {
     void muteQuietly(live, micHeld());
   }
+};
+
+/**
+ * His summary is said, and he asks whether it is right: they answer under it, with the buttons,
+ * and nothing more is listened to until they want to change something. From here its cards are
+ * theirs: what he says unasked is no summary, until he goes to sum up again (`livePart`).
+ */
+const summaryAsked = (): void => {
+  window.clearTimeout(summaryVoiceTimer);
+  const { summary } = state;
+  if (summary === null || summary.asked) {
+    return;
+  }
+  liveSumsUp = false;
+  set({
+    summary: {
+      ...summary,
+      asked: true,
+      points: summary.points ?? pointsOf(summary.line, summary.round),
+    },
+  });
+  holdForSummary(!summary.changing);
+};
+
+/** His voice never came to the summary he was told to say, so it was over before: the line stands, and they are asked. */
+const summaryUnvoiced = (): void => {
+  if (hisUnseen !== null) {
+    set({ line: hisUnseen, from: hisUnseen.length, ahead: null });
+    hisUnseen = null;
+  }
+  summaryAsked();
 };
 
 /** What the agent is told when a note comes from a conversation the page is no longer in. */
@@ -844,6 +883,14 @@ const notedLive = (noted: unknown, said: readonly VoiceLine[]): string => {
       checkIns.areas.set(fact.id, area);
     }
   }
+  if (
+    state.summary !== null &&
+    state.summary.removed !== null &&
+    added.length + turn.changes.length > 0
+  ) {
+    // The facts moved on from how they stood as the point was taken out: Undo would bring those back.
+    set({ summary: { ...state.summary, removed: null } });
+  }
   if (added.length > 0) {
     checkIns.unnoted = 0;
     if (on) {
@@ -884,6 +931,7 @@ const mayCheckIn = (): boolean => {
     live !== null &&
     !toldTimeUp &&
     !liveSumsUp &&
+    state.summary === null &&
     now.phase !== "readback" &&
     !now.adding &&
     secondsLeft(now, heldSince ?? Date.now()) > timeUpSecondsLeft
@@ -960,15 +1008,56 @@ const isAside = (was: LoopState["summary"], heardText: string): boolean =>
   !heardText.endsWith("?");
 
 /**
- * Whether a line of his is long enough to be the summary. After a change, only the summary said
- * again takes its place: his short answer to the change ("Sure, I'll add it: …") is no summary,
- * however long (it replaced the summary, 2026-11-28).
+ * Whether a line of his is the summary: long enough for one, and once one stands, long enough to be
+ * it again. His short answer to a change ("Sure, I'll add it: …") is no summary, however long (it
+ * replaced the summary, 2026-11-28), and asked for nothing, only a line that says a summary follows
+ * takes its place, or the same line as more of it comes.
  */
 const isSummary = (was: LoopState["summary"], heardText: string): boolean =>
-  heardText.length >=
-  (was === null || !summaryChanging
-    ? summaryChars
-    : Math.max(summaryChars, was.line.length * 0.7));
+  was === null
+    ? heardText.length >= summaryChars
+    : heardText.length >= Math.max(summaryChars, was.line.length * 0.7) &&
+      (summaryChanging ||
+        leadsIn.test(heardText) ||
+        heardText.startsWith(was.line));
+
+/**
+ * His summary, as he says it: it stands big on the stage, in his place; anew after a change. They
+ * are asked once his voice is over (`summaryAsked`).
+ */
+const standSummary = (
+  was: LoopState["summary"],
+  heardText: string,
+  final: boolean
+): void => {
+  // From now, reading it and answering it is no interview time: the clock stands still.
+  if (was === null) {
+    heldSince ??= Date.now();
+  }
+  // What they were still writing in a point is kept, as he puts his points anew.
+  settleEdit?.();
+  summaryChanging = false;
+  // Till they are asked, what more comes of it is it still.
+  liveSumsUp = true;
+  set({
+    summary: {
+      line: heardText,
+      points: null,
+      removed: null,
+      asked: false,
+      agreed: false,
+      changing: false,
+      round: (was?.round ?? 0) + 1,
+      update: null,
+    },
+  });
+  window.clearTimeout(summaryVoiceTimer);
+  if (final && state.doing !== "speaking") {
+    // Told once his voice was over, nothing more says he is done: they were left without the
+    // buttons for good.
+    summaryVoiceTimer = window.setTimeout(summaryUnvoiced, summaryVoiceMs);
+  }
+};
 
 /** His line, as far as his summary goes: the summary itself, anew, or his answer to a change in it. */
 const takeSummary = (heardText: string, final: boolean): void => {
@@ -976,6 +1065,7 @@ const takeSummary = (heardText: string, final: boolean): void => {
   // His summary without `part("readback")` first: a long line that names itself a summary and
   // ends asking whether it is right. Without this it stood cut off, with no buttons (2026-11-29).
   if (
+    was === null &&
     !liveSumsUp &&
     final &&
     heardText.length >= unannouncedSummaryChars &&
@@ -988,27 +1078,8 @@ const takeSummary = (heardText: string, final: boolean): void => {
   if (summaryAgreed || isAside(was, heardText)) {
     return;
   }
-  if (liveSumsUp && isSummary(was, heardText)) {
-    // His summary: it stands big on the stage as he says it, in his place; anew after a change.
-    // From now, reading it and answering it is no interview time: the clock stands still.
-    if (was === null) {
-      heldSince ??= Date.now();
-    }
-    // What they were still writing in a point is kept, as he puts his points anew.
-    settleEdit?.();
-    summaryChanging = false;
-    set({
-      summary: {
-        line: heardText,
-        points: null,
-        removed: null,
-        asked: false,
-        agreed: false,
-        changing: false,
-        round: (was?.round ?? 0) + 1,
-        update: null,
-      },
-    });
+  if ((liveSumsUp || summaryChanging) && isSummary(was, heardText)) {
+    standSummary(was, heardText, final);
   } else if (was !== null && summaryChanging && final && !hisFirst) {
     // His answer to the change, without the summary again: under it, and they answer once more
     // (four of four simulated people were left without the buttons, 2026-11-28). While the box is
@@ -1018,7 +1089,8 @@ const takeSummary = (heardText: string, final: boolean): void => {
     set({
       summary: {
         ...was,
-        asked: false,
+        // Only while he is still saying it: told after, nothing would bring the buttons back.
+        asked: was.asked && state.doing !== "speaking",
         agreed: false,
         round: was.round + 1,
         update: heardText,
@@ -1120,6 +1192,8 @@ const liveDoing = (doing: LiveDoing): void => {
       showHeard();
     }
     show("speaking");
+    // His voice is there to say the summary: they are asked once it is over.
+    window.clearTimeout(summaryVoiceTimer);
     if (summaryAgreed) {
       // He is saying his goodbye: give him room to finish it, with an upper cap.
       endSummaryAfter(summaryGoodbyeCapMs);
@@ -1143,18 +1217,8 @@ const liveDoing = (doing: LiveDoing): void => {
   if (summaryAgreed && summaryGoodbyeSaid) {
     // He finished his goodbye after they agreed: give his own hang-up a brief beat, then finish.
     endSummaryAfter(summaryAfterGoodbyeMs);
-  } else if (state.summary !== null && !state.summary.asked) {
-    // His summary is said, and he asks whether it is right: they answer under it, with the
-    // buttons, and nothing more is listened to until they want to change something.
-    const { summary } = state;
-    set({
-      summary: {
-        ...summary,
-        asked: true,
-        points: summary.points ?? pointsOf(summary.line, summary.round),
-      },
-    });
-    holdForSummary(!summary.changing);
+  } else {
+    summaryAsked();
   }
   show("listening");
 };
@@ -1222,6 +1286,7 @@ const left = async (keepSummary: boolean): Promise<void> => {
   hisVoiced = false;
   hisUnseen = null;
   clearSummaryEndTimer();
+  window.clearTimeout(summaryVoiceTimer);
   summaryAgreed = false;
   summaryGoodbyeSaid = false;
   const standing =
@@ -1982,6 +2047,16 @@ export const agreeToSummary = (): void => {
   endSummaryAfter(summaryNoReplyMs);
 };
 
+/** A conversation opens for what they want changed in his summary, which stands meanwhile. */
+const converseForChange = (): void => {
+  // He isn't to say it at once, over what they came to change.
+  sumUpOnJoin = false;
+  stopRejoining?.();
+  primeRecording();
+  unstuck();
+  void converse();
+};
+
 /**
  * They want to change something in his summary by telling him: he listens again, and they say or
  * type it. With no conversation open, one opens for it, the summary standing meanwhile.
@@ -1994,16 +2069,20 @@ export const changeSummary = (): void => {
   summaryChanging = true;
   summaryAgreed = false;
   summaryGoodbyeSaid = false;
-  set({ summary: { ...state.summary, agreed: false, changing: true } });
+  // What he changes from here changes the facts: a point taken out before is no longer put back
+  // as they stood then.
+  set({
+    summary: {
+      ...state.summary,
+      agreed: false,
+      changing: true,
+      removed: null,
+    },
+  });
   holdForSummary(false);
   // One already on its way is "thinking": never a second beside it.
   if (live === null && on && state.doing !== "thinking") {
-    // His summary stands: he isn't to say it at once, over what they came to change.
-    sumUpOnJoin = false;
-    stopRejoining?.();
-    primeRecording();
-    unstuck();
-    void converse();
+    converseForChange();
   }
 };
 
@@ -2298,19 +2377,86 @@ export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
 };
 
 /**
+ * The conversation is left and opened anew where it stood: in another language, or typed instead
+ * of out loud, or the other way round. A summary he has said stands all along, as they put it
+ * right: one opens only for what they are changing in it, and while they read it, none does until
+ * they want to.
+ */
+const openAnew = (): void => {
+  if (state.summary === null || state.summary.points === null) {
+    stopLoop();
+    startLoop();
+    return;
+  }
+  stopRejoining?.();
+  // A new conversation never starts muted, nor holds a microphone for whoever types.
+  muteMic(false);
+  if (progressNow().mode !== "talk") {
+    hangUp();
+  }
+  unstuck();
+  if (leftReading()) {
+    if (!navigator.onLine) {
+      offline();
+    }
+    return;
+  }
+  void leaveLive(true);
+  rest();
+  converseForChange();
+};
+
+/**
  * What the conversation says by itself follows the language on screen.
  * Switched while it runs, he stops at once, mid-word if he must, and goes
  * on in the new language: a new conversation in it, heard and answered in
  * it. Nothing of the old language is said in the new one's voice, nor the
- * other way round.
+ * other way round. Once they agreed to his summary it only ends: his
+ * goodbye is let be.
  */
 export const setLoopWords = (next: LoopWords): void => {
   const was = words;
   words = next;
-  if (on && was !== null && was.locale !== next.locale) {
-    stopLoop();
-    startLoop();
+  if (
+    on &&
+    was !== null &&
+    was.locale !== next.locale &&
+    !summaryAgreed &&
+    !endingInterview
+  ) {
+    openAnew();
   }
+};
+
+/** Whether the microphone is being asked for to talk again: a second press meanwhile starts nothing. */
+let reachingToTalk = false;
+
+/**
+ * Back to talking, for whoever types: the microphone is asked for again, and given, the
+ * conversation goes on out loud from where it is. Talking already, with the conversation dropped,
+ * it is tried again at once.
+ */
+export const switchToTalk = async (): Promise<void> => {
+  unlockAudio();
+  if (progressNow().mode === "talk") {
+    goOn();
+    return;
+  }
+  if (reachingToTalk) {
+    return;
+  }
+  reachingToTalk = true;
+  const given = await reachMic();
+  reachingToTalk = false;
+  // Refused, the line over the box stays; paused or agreed while the browser asked, nothing is
+  // opened behind their back.
+  if (!given || !on || summaryAgreed || endingInterview) {
+    return;
+  }
+  setSound(true);
+  switching = null;
+  update((progress) => ({ ...progress, mode: "talk" }));
+  openAnew();
 };
 
 /**
@@ -2324,6 +2470,5 @@ further.typeFromNow = (): void => {
   update((progress) => ({ ...progress, mode: "type" }));
   setSound(false);
   switching = "type";
-  stopLoop();
-  startLoop();
+  openAnew();
 };

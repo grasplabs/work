@@ -13,7 +13,7 @@ import {
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ground, layout } from "./interview.stylex.ts";
@@ -148,7 +148,7 @@ const styles = stylex.create({
   bubbleEditing: {
     width: "100%",
     boxSizing: "border-box",
-    boxShadow: `inset 0 0 0 1px ${colors.border}`,
+    boxShadow: `inset 0 0 0 1px ${colors.ring}`,
   },
   // The words typed where they stood: no box, no ring, the bubble round them.
   field: {
@@ -321,6 +321,9 @@ const Who = ({ stephen, who }: { stephen: boolean; who: string }) => {
   );
 };
 
+/** How a line's editor was closed: from the keyboard, its edit button takes the focus back. */
+type Closed = "keyboard" | "pointer";
+
 /**
  * Their line, open to put right in its own bubble: the words as they
  * stand, Enter keeps them, Escape leaves them as they were. No ring: the
@@ -329,21 +332,26 @@ const Who = ({ stephen, who }: { stephen: boolean; who: string }) => {
 const LineEditor = ({
   text,
   onSave,
-  onCancel,
+  onClose,
 }: {
   text: string;
   onSave: (text: string) => void;
-  onCancel: () => void;
+  onClose: (closed: Closed) => void;
 }) => {
   const { t } = useLingui();
   const [words, setWords] = useState(text);
-  const save = () => {
-    const kept = words.trim();
-    if (kept === "") {
-      onCancel();
+  // Closed once: as it goes, the field may still tell that it lost the focus.
+  const closed = useRef(false);
+  const close = (how: Closed, keep: boolean) => {
+    if (closed.current) {
       return;
     }
-    onSave(kept);
+    closed.current = true;
+    const kept = words.trim();
+    if (keep && kept !== "" && kept !== text) {
+      onSave(kept);
+    }
+    onClose(how);
   };
   return (
     <div {...stylex.props(styles.editing)}>
@@ -351,7 +359,9 @@ const LineEditor = ({
         <textarea
           aria-label={t`Your message`}
           autoFocus
-          onBlur={save}
+          onBlur={() => {
+            close("pointer", true);
+          }}
           onChange={(event) => {
             setWords(event.target.value);
           }}
@@ -360,12 +370,15 @@ const LineEditor = ({
             event.currentTarget.setSelectionRange(end, end);
           }}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) {
+              return;
+            }
             if (event.key === "Escape") {
               event.preventDefault();
-              onCancel();
+              close("keyboard", false);
             } else if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
-              save();
+              close("keyboard", true);
             }
           }}
           rows={1}
@@ -393,7 +406,7 @@ const TheirChatLine = ({
   onEdit?: ((text: string) => void) | undefined;
 }) => {
   const { t } = useLingui();
-  const [editing, setEditing] = useState(false);
+  const [state, setState] = useState<"resting" | "writing" | "back">("resting");
   if (line.removed === true) {
     return (
       <div {...stylex.props(styles.chatTheirs)}>
@@ -401,18 +414,13 @@ const TheirChatLine = ({
       </div>
     );
   }
-  if (editing && onEdit !== undefined) {
+  if (state === "writing" && onEdit !== undefined) {
     return (
       <LineEditor
-        onCancel={() => {
-          setEditing(false);
+        onClose={(how) => {
+          setState(how === "keyboard" ? "back" : "resting");
         }}
-        onSave={(text) => {
-          setEditing(false);
-          if (text !== line.text) {
-            onEdit(text);
-          }
-        }}
+        onSave={onEdit}
         text={line.text}
       />
     );
@@ -432,8 +440,9 @@ const TheirChatLine = ({
         {onEdit === undefined ? null : (
           <Button
             aria-label={t`Edit your message: ${words}`}
+            autoFocus={state === "back"}
             onClick={() => {
-              setEditing(true);
+              setState("writing");
             }}
             size="icon-xs"
             tooltip={t({

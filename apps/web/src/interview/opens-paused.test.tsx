@@ -154,6 +154,7 @@ const opened = async (
         receipt: "receipt",
         at: "2026-12-04T10:01:00Z",
       }),
+    remindLater: async (at) => await Promise.resolve({ at }),
     participate: async () =>
       await Promise.resolve({
         notice: participationNotice.version,
@@ -191,6 +192,33 @@ const opened = async (
     );
     await router.load();
     await vi.advanceTimersByTimeAsync(1000);
+  });
+};
+
+/** Before they agreed: at the start, its button there to press. */
+const atTheStart = async (): Promise<void> => {
+  await opened(
+    {
+      ...underWay,
+      told: false,
+      startedAt: null,
+      seenAt: undefined,
+      lines: [],
+    },
+    true
+  );
+  // Their language first, as the page asks before anything else, unless they did on this page.
+  if (button("English") !== undefined) {
+    await press("English");
+  }
+  // The language comes in on its own time (its messages load), then the ask.
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    if (button("Let’s begin") === undefined) {
+      throw new Error("Not asked yet");
+    }
   });
 };
 
@@ -262,35 +290,34 @@ describe("opening a spoken interview again before anything was pressed", () => {
     }).toStrictEqual({ thanked: true, pausedAgain: false });
   });
 
-  it("asks core once to keep that they take part, though Let’s begin is pressed twice at once", async () => {
-    await opened(
-      {
-        ...underWay,
-        told: false,
-        startedAt: null,
-        seenAt: undefined,
-        lines: [],
-      },
-      true
-    );
-    // Their language first, as the page asks before anything else.
-    await press("English");
-    // The language comes in on its own time (its messages load), then the ask.
-    await vi.waitFor(async () => {
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(100);
-      });
-      if (button("Let’s begin") === undefined) {
-        throw new Error("Not asked yet");
-      }
+  it("asks core once to keep that they take part, though Let’s begin is pressed twice at once, and says it is asking", async () => {
+    await atTheStart();
+    act(() => {
+      button("Let’s begin")?.click();
+      button("Let’s begin")?.click();
     });
+    expect(button("Let’s begin")?.getAttribute("aria-busy")).toBe("true");
     await act(async () => {
-      button("Let’s begin")?.click();
-      button("Let’s begin")?.click();
       await vi.advanceTimersByTimeAsync(1000);
     });
     expect(
       askedNames(asked).filter((method) => method === "participate")
     ).toHaveLength(1);
+  });
+
+  it("asks core for one reminder, though its time is pressed twice at once", async () => {
+    await atTheStart();
+    await press("Not now");
+    await act(async () => {
+      // The first time offered: its row is one button.
+      const time = document.querySelector<HTMLElement>("li button");
+      time?.click();
+      time?.click();
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect({
+      asked: askedNames(asked).filter((method) => method === "remindLater"),
+      told: document.body.textContent.includes("Got it."),
+    }).toStrictEqual({ asked: ["remindLater"], told: true });
   });
 });

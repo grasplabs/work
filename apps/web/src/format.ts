@@ -10,9 +10,12 @@ import type { EventTime } from "./chat/held-drafts.ts";
 export const formatList = (items: readonly string[]): string =>
   new Intl.ListFormat(i18n.locale, { type: "conjunction" }).format(items);
 
-/** A date and time as the page's language writes it, such as "3 Oct 2026, 14:05". */
-export const formatDateTime = (value: string | number | Date): string =>
-  new Intl.DateTimeFormat(i18n.locale, {
+/** A date and time as the page's language writes it, such as "3 Oct 2026, 14:05"; `locale` as for `formatDay`. */
+export const formatDateTime = (
+  value: string | number | Date,
+  locale = i18n.locale
+): string =>
+  new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
@@ -119,12 +122,13 @@ export const formatDate = (value: string | number | Date): string =>
 /**
  * A calendar day kept as an ISO date ("2026-10-03"), as the page's language
  * writes it: the same day wherever the reader is, since the day carries no
- * time to shift. An empty date stays empty.
+ * time to shift. An empty date stays empty. `locale` for a component that
+ * stays mounted through a new language, so its date follows.
  */
-export const formatDay = (iso: string): string =>
+export const formatDay = (iso: string, locale = i18n.locale): string =>
   iso === ""
     ? iso
-    : new Intl.DateTimeFormat(i18n.locale, {
+    : new Intl.DateTimeFormat(locale, {
         dateStyle: "medium",
         timeZone: "UTC",
       }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));

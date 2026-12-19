@@ -228,6 +228,7 @@ describe("the interviews' page", () => {
 
   afterEach(() => {
     unmounted();
+    i18n.loadAndActivate({ locale: "en", messages: {} });
     stopLoop();
     releaseInterview();
     vi.unstubAllGlobals();
@@ -319,5 +320,15 @@ describe("the interviews' page", () => {
       asked: askedNames(asked),
       signIn: button("Sign in with Microsoft") !== undefined,
     }).toStrictEqual({ asked: ["open"], signIn: false });
+
+    // Another language is the same visit: nothing of it is let go of and opened anew.
+    await act(async () => {
+      i18n.loadAndActivate({ locale: "nl", messages: {} });
+      await Promise.resolve();
+    });
+    expect({
+      asked: askedNames(asked),
+      there: text().includes("Pick your language"),
+    }).toStrictEqual({ asked: ["open"], there: true });
   });
 });

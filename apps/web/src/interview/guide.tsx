@@ -138,10 +138,11 @@ const styles = stylex.create({
     borderWidth: 0,
     borderRadius: "50%",
     backgroundColor: "transparent",
-    cursor: { default: "pointer", ":disabled": "default" },
+    cursor: "pointer",
     outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
     outlineOffset: "6px",
   },
+  orbPressed: { cursor: "default" },
   // His breath while he waits to be pressed, on a box of its own, so the pointer's touch still shows.
   orbBreath: {
     display: "grid",
@@ -377,6 +378,7 @@ interface Held {
   onMoved: (at: number) => void;
   speaker: Interviewer;
   setReadyToOffer: (ready: boolean) => void;
+  setPressed: (pressed: boolean) => void;
 }
 
 /**
@@ -392,6 +394,7 @@ const Walk = ({
   onMoved,
   speaker,
   setReadyToOffer,
+  setPressed,
 }: Held) => {
   useEffect(() => {
     const drawn = canvas.current;
@@ -418,6 +421,8 @@ const Walk = ({
       guideStarts(spots.map((spot) => wordsNow.current[spot].spoken));
       ready = Promise.withResolvers<boolean>();
       setReadyToOffer(false);
+      // Pressed in the language before, his line was cut: he waits for the press again.
+      setPressed(false);
       for (let place = atNow.current; place < spots.length; place += 1) {
         const spot = spots[place] ?? "ready";
         let target = targetOn(spot);
@@ -517,6 +522,7 @@ const Walk = ({
     onMoved,
     speaker,
     setReadyToOffer,
+    setPressed,
     bridgeNow,
   ]);
   return null;
@@ -564,22 +570,21 @@ export const ReadyOrb = ({
           step="guide"
         />
       </span>
-      {!offered && onPause !== undefined ? (
+      {/* One button all along, never disabled, so whoever is on it with the keyboard stays on it. */}
+      {offered || onPause !== undefined ? (
         <button
-          aria-label={t`Pause`}
-          onClick={onPause}
+          aria-disabled={pressed}
+          aria-label={offered ? label : t`Pause`}
+          data-guide={offered ? "ready" : undefined}
+          onClick={() => {
+            if (!offered) {
+              onPause?.();
+            } else if (!pressed) {
+              onPress();
+            }
+          }}
           type="button"
-          {...stylex.props(styles.orbPress)}
-        />
-      ) : null}
-      {offered ? (
-        <button
-          aria-label={label}
-          data-guide="ready"
-          disabled={pressed}
-          onClick={onPress}
-          type="button"
-          {...stylex.props(styles.orbPress)}
+          {...stylex.props(styles.orbPress, pressed && styles.orbPressed)}
         />
       ) : null}
     </div>
@@ -644,6 +649,7 @@ export const Guide = ({ onPause }: { onPause?: (() => void) | undefined }) => {
           }}
           key={i18n.locale}
           paint={paint}
+          setPressed={setPressed}
           setReadyToOffer={setReadyToOffer}
           speaker={speaker}
           wordsNow={wordsNow}

@@ -46,6 +46,9 @@ const Kept = () => {
 const shown = (): string =>
   document.querySelector("aside")?.textContent ?? "no transcript";
 
+/** What has the keyboard, by its name. */
+const focused = () => document.activeElement?.getAttribute("aria-label");
+
 const press = async (name: string): Promise<void> => {
   await act(async () => {
     const button = [...document.querySelectorAll("button")].find(
@@ -59,8 +62,12 @@ const press = async (name: string): Promise<void> => {
   });
 };
 
-/** Types `words` in their open line, then presses `key`. */
-const write = async (words: string, key: string): Promise<void> => {
+/** Types `words` in their open line, then presses `key`; `composing`, as an input method does to take a word. */
+const write = async (
+  words: string,
+  key: string,
+  composing = false
+): Promise<void> => {
   const field = document.querySelector<HTMLTextAreaElement>("aside textarea");
   if (field === null) {
     throw new Error("No line is open");
@@ -74,7 +81,13 @@ const write = async (words: string, key: string): Promise<void> => {
     await Promise.resolve();
   });
   await act(async () => {
-    field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        isComposing: composing,
+      })
+    );
     await Promise.resolve();
   });
 };
@@ -121,6 +134,17 @@ describe("the transcript", () => {
     await write("A ticket.", "Enter");
     expect(shown()).toContain("A ticket.");
     expect(shown()).not.toContain("A tiket.");
+  });
+
+  it("hands the focus back to its edit button, and takes no word an input method is still writing", async () => {
+    await press("Edit your message: A tiket.");
+    await write("Something else.", "Escape");
+    expect(focused()).toBe("Edit your message: A tiket.");
+    await press("Edit your message: A tiket.");
+    await write("A ticket.", "Enter", true);
+    expect(focused()).toBe("Your message");
+    await write("A ticket.", "Enter");
+    expect(focused()).toBe("Edit your message: A ticket.");
   });
 
   it("takes a line out once they confirm it, the others as they were", async () => {

@@ -28,7 +28,7 @@ import { jumpOnOpen } from "./dev-jump.tsx";
 import { Frame } from "./frame.tsx";
 import { holdSession, releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
-import { InterviewPage, isPickingLanguage } from "./page.tsx";
+import { InterviewPage } from "./page.tsx";
 import { StephenSpot } from "./stephen-spot.tsx";
 import { StephenStage } from "./stephen-stage.tsx";
 import { Title } from "./title.tsx";
@@ -295,7 +295,7 @@ const tryAgainWhenOnline = (again: () => void): (() => void) => {
 
 /** One opening of the interview, and what it shows. */
 const Visit = () => {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   // oxlint-disable-next-line no-use-before-define -- the route this is the page of
   const { core } = interviewsRoute.useRouteContext();
   // oxlint-disable-next-line no-use-before-define -- the route this is the page of
@@ -383,8 +383,7 @@ const Visit = () => {
       );
     }
     case "open": {
-      // Drawn afresh in each language.
-      return <InterviewPage key={i18n.locale} session={page.session} />;
+      return <InterviewPage session={page.session} />;
     }
     default: {
       return page satisfies never;
@@ -393,26 +392,16 @@ const Visit = () => {
 };
 
 /**
- * The interview, opened afresh in each language, as the app's routes are
- * (app-routes.tsx), except for the one picked on its first step: nothing
- * was said yet, so that goes straight on to the next. Stephen's stage is
+ * The interview: one visit, whatever the language becomes. Unlike the app's
+ * routes (app-routes.tsx) it isn't opened afresh in a new one, which would
+ * let go of the conversation and of what is held of it. Stephen's stage is
  * round all of it, so he is the same one throughout.
  */
-const Interview = () => {
-  const { i18n } = useLingui();
-  const [visit, setVisit] = useState({ locale: i18n.locale, count: 0 });
-  if (visit.locale !== i18n.locale) {
-    setVisit({
-      locale: i18n.locale,
-      count: isPickingLanguage() ? visit.count : visit.count + 1,
-    });
-  }
-  return (
-    <StephenStage>
-      <Visit key={visit.count} />
-    </StephenStage>
-  );
-};
+const Interview = () => (
+  <StephenStage>
+    <Visit />
+  </StephenStage>
+);
 
 /** What the address may ask of the page. */
 interface InterviewSearch {

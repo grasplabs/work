@@ -19,8 +19,9 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 let root: Root;
 const send = vi.fn<(text: string) => void>();
+const talk = vi.fn<() => void>();
 
-const show = (line: number, doing: "listening" | "speaking") => {
+const show = (line: number, doing: "idle" | "listening" | "speaking") => {
   act(() => {
     root.render(
       <I18nProvider i18n={i18n}>
@@ -31,7 +32,7 @@ const show = (line: number, doing: "listening" | "speaking") => {
           micTrouble={null}
           placeholder="Your answer"
           onSend={send}
-          onTalk={vi.fn<() => void>()}
+          onTalk={talk}
           onTyping={vi.fn<() => void>()}
         />
       </I18nProvider>
@@ -68,6 +69,17 @@ const answer = () => {
   return field;
 };
 
+const write = (words: string) => {
+  const field = answer();
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value"
+    )?.set?.call(field, words);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+
 describe("typing during a voice interview", () => {
   beforeEach(() => {
     const host = document.createElement("div");
@@ -83,17 +95,12 @@ describe("typing during a voice interview", () => {
     });
     document.body.replaceChildren();
     send.mockClear();
+    talk.mockClear();
   });
 
   it("keeps the answer focused through Stephen's next line after clicking Send", () => {
     const field = answer();
-    act(() => {
-      Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        "value"
-      )?.set?.call(field, "I check the invoices.");
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    write("I check the invoices.");
     click("Send");
     expect(send).toHaveBeenCalledWith("I check the invoices.");
     expect(field.value).toBe("");
@@ -113,6 +120,40 @@ describe("typing during a voice interview", () => {
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
       );
     });
+    expect(document.activeElement).toBe(answer());
+  });
+
+  it("goes back to voice with words still in the box", () => {
+    write("I check the");
+    click("Switch back to voice");
+    expect(document.activeElement).toBe(button("Mute"));
+    click("Type instead");
+    expect(answer().value).toBe("");
+  });
+
+  it("sends once when Enter and Send land before the page draws again", () => {
+    write("I check the invoices.");
+    const submit = button("Send");
+    act(() => {
+      answer().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+      submit.click();
+      submit.click();
+    });
+    expect(send.mock.calls).toStrictEqual([["I check the invoices."]]);
+  });
+
+  it("reaches him again on switching back to voice once the conversation dropped, and never takes the focus of who types on", () => {
+    show(1, "idle");
+    click("Switch back to voice");
+    expect(talk).toHaveBeenCalledOnce();
+    // It couldn't be had: they type on, and it comes back by itself later.
+    act(() => {
+      answer().focus();
+    });
+    write("I check the");
+    show(1, "listening");
     expect(document.activeElement).toBe(answer());
   });
 });

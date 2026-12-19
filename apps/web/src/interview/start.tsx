@@ -120,7 +120,7 @@ const styles = stylex.create({
     textAlign: "center",
     textWrap: "balance",
     color: {
-      default: `color-mix(in oklch, ${colors.mutedForeground} 80%, transparent)`,
+      default: colors.mutedForeground,
       [media.forcedColors]: "CanvasText",
     },
     fontSize: "12.5px",
@@ -358,6 +358,7 @@ export const Consent = ({
   name,
   company: named,
   who,
+  asking,
   refusal,
   onAgree,
   onNotNow,
@@ -367,6 +368,8 @@ export const Consent = ({
   company: string | undefined;
   /** Who interviews them, by name. */
   who: string;
+  /** Core is being asked to keep their yes. */
+  asking: boolean;
   /** Why taking part wasn't kept, when it wasn't. */
   refusal: string | null;
   onAgree: () => void;
@@ -454,7 +457,11 @@ to talk about your work?`.split("\n");
         </div>
       </UnderTray>
       <Actions waiting={streaming}>
-        <Button onClick={onAgree} size="lg">
+        <Button
+          onClick={onAgree}
+          size="lg"
+          status={asking ? "loading" : "idle"}
+        >
           {t`Let’s begin`}
         </Button>
         {onNotNow === undefined ? null : (
@@ -612,10 +619,11 @@ export const Paused = ({
   return (
     <Page>
       <Words
-        line={plural(minutesLeft, {
+        // In `t`, so it follows a new language: the bare macro reads it outside React.
+        line={t`${plural(minutesLeft, {
           one: `Your answers are saved and the clock is paused. You have # minute left, and you can pick up where you left off anytime until ${closes}.`,
           other: `Your answers are saved and the clock is paused. You have # minutes left, and you can pick up where you left off anytime until ${closes}.`,
-        })}
+        })}`}
         live
         title={t`Paused`}
       />

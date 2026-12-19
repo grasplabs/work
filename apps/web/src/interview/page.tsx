@@ -63,6 +63,7 @@ import {
   doneNow,
   pausedAtEnd,
   stopLoop,
+  switchToTalk,
   timeIsUp,
   useLoop,
   useNotThem,
@@ -261,22 +262,6 @@ const useWordsOnScreen = (): void => {
   });
 };
 
-/**
- * Back to talking, for whoever types: the microphone is asked for again,
- * and given, the conversation goes on out loud from where it is.
- */
-const talkAgain = async (): Promise<void> => {
-  unlockAudio();
-  if (!(await reachMic())) {
-    // Still refused: the line over the card stays.
-    return;
-  }
-  setSound(true);
-  update((now) => ({ ...now, mode: "talk" }));
-  stopLoop();
-  startLoop();
-};
-
 /** The interviews are over: what was said can be deleted, no more. */
 const Over = () => {
   const { t } = useLingui();
@@ -373,18 +358,15 @@ const LeftResearch = ({
 };
 
 /**
- * Whether they picked their language on this visit. A new language remounts the
- * whole page, so the pick lives outside it, or they would be asked again.
+ * Whether they picked their language on this visit: kept outside the page, so
+ * one drawn afresh in the same visit doesn't ask again.
  */
 let languagePicked = false;
-/** From their press on a language card until the page speaks it: the same visit goes on in it (route.tsx). */
-let pickingLanguage = false;
-export const isPickingLanguage = (): boolean => pickingLanguage;
-/** The research step they agreed their way to on this visit, kept the same way through a new language. */
+/** The research step they agreed their way to on this visit, kept the same way. */
 let readying: "role" | "check" | null = null;
 
-// A language change remounts the page with the same API. A different
-// invitation must start with its own language, role and consent.
+// The page can be drawn afresh on the same API. A different invitation must
+// start with its own language, role and consent.
 let currentVisit: object | undefined;
 export const enterResearchVisit = (
   visit: object,
@@ -444,6 +426,7 @@ const BeforeTalk = ({
   const [refusal, setRefusal] = useState<string | null>(null);
   // A second press while core is asked does nothing.
   const [asking, setAsking] = useState(false);
+  const reminding = useRef(false);
   const toStart = (): void => {
     setRefusal(null);
     setBefore({ at: "start" });
@@ -509,11 +492,14 @@ const BeforeTalk = ({
       : [];
   /** Core keeps the time they picked and sends the reminder then; or it says why not. */
   const remind = async (picked: RemindAt): Promise<void> => {
-    if (!isHeld() || asking) {
+    // As `agreeing`: a double click asks for one reminder.
+    if (!isHeld() || reminding.current) {
       return;
     }
+    reminding.current = true;
     setAsking(true);
     const answer = await remindLater(picked.at.toISOString());
+    reminding.current = false;
     setAsking(false);
     if (isRefused(answer)) {
       setRefusal(answer.message);
@@ -532,10 +518,8 @@ const BeforeTalk = ({
         <LanguageStep
           onPicked={() => {
             languagePicked = true;
-            pickingLanguage = true;
           }}
           onChosen={() => {
-            pickingLanguage = false;
             setBefore({ at: afterLanguage });
             onLanguage();
           }}
@@ -598,6 +582,7 @@ const BeforeTalk = ({
       }
       return (
         <Consent
+          asking={asking}
           company={session.company}
           name={session.name}
           onAgree={() => {
@@ -729,7 +714,8 @@ const Thanks = ({
             return false;
           }
           setProblem(null);
-          onFeedbackKept(answer.feedback);
+          // Sent without words is sent too: they aren't asked again on this page.
+          onFeedbackKept(answer.feedback ?? "");
           return true;
         }}
         onRate={(given) => {
@@ -916,7 +902,7 @@ const Talking = ({
     guiding={guiding}
     left={left}
     onTalk={() => {
-      void talkAgain();
+      void switchToTalk();
     }}
     {...(onResume === undefined ? {} : { onResume })}
     {...(onPause === undefined ? {} : { onPause })}
@@ -1197,8 +1183,13 @@ const InterviewActions = ({
   );
 };
 
-/** The interview on the link, held on this device. */
+/**
+ * The interview on the link, held on this device. A new language only changes its words, never
+ * draws it afresh: the conversation goes on in it (loop.ts `setLoopWords`), and what they were
+ * writing, a pause or a withdrawal stays as it was.
+ */
 export const InterviewPage = ({ session }: { session: InterviewSession }) => {
+  const { i18n } = useLingui();
   const progress = useProgress();
   const research = useResearch();
   const gone = useGone();
@@ -1223,12 +1214,12 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
       }),
     []
   );
-  // Until the language is picked on this visit (a new one remounts the page, so it lives outside it).
+  // Until the language is picked on this visit.
   const [picking, setPicking] = useState(() => !languagePicked);
   // Each time a local stack's jump menu starts it over (dev-jump.tsx), which draws the start afresh.
   const [starts, setStarts] = useState(0);
   // A research participant's yes, as core keeps it before anything is said: given on an earlier
-  // visit, or on this one, also before a new language remounted the page (`readying`).
+  // visit, or on this one (`readying`).
   const [agreed, setAgreed] = useState(
     () => research?.participating === true || readying !== null
   );
@@ -1240,8 +1231,8 @@ export const InterviewPage = ({ session }: { session: InterviewSession }) => {
   const [feedback, setFeedback] = useState(session.feedback);
   const closes =
     research === null
-      ? formatDay(session.closes)
-      : formatDateTime(research.expiresAt);
+      ? formatDay(session.closes, i18n.locale)
+      : formatDateTime(research.expiresAt, i18n.locale);
   const { readOnly } = session;
   const tookPart = tookPartUntilStopped(research);
   const { held, talking } = useHeldForRecording(

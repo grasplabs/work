@@ -100,9 +100,13 @@ export const Rating = ({
   const names = [t`Bad`, t`Not great`, t`Okay`, t`Good`, t`Great`] as const;
   // Their words while they write them; the box stays open until they send.
   const [draft, setDraft] = useState(feedback ?? "");
-  const [phase, setPhase] = useState<"rating" | "writing" | "sent">(
-    feedback === undefined && value === undefined ? "rating" : "sent"
-  );
+  const [phase, setPhase] = useState<"rating" | "writing" | "sent">(() => {
+    // Rated, and left before they sent why: the box is there again.
+    if (feedback === undefined) {
+      return value === undefined ? "rating" : "writing";
+    }
+    return "sent";
+  });
   const writing = phase === "writing";
   const box = useId();
   const asks = askedFor(value, {
@@ -113,15 +117,19 @@ export const Rating = ({
 
   const replyForm = useRef<HTMLFormElement>(null);
   const thanks = useRef<HTMLDivElement>(null);
-  const wasWriting = useRef(false);
+  const wasWriting = useRef(writing);
   useEffect(() => {
+    // Only as they rate or send: back on the page, the focus stays where it is.
+    if (writing === wasWriting.current) {
+      return;
+    }
+    wasWriting.current = writing;
     if (writing) {
       thanks.current?.focus({ preventScroll: true });
       replyForm.current?.scrollIntoView?.({ block: "nearest" });
-    } else if (wasWriting.current) {
+    } else {
       thanks.current?.focus();
     }
-    wasWriting.current = writing;
   }, [writing]);
   // While their words are on their way, the button says so and takes no
   // second press, nor Enter: read and set at once, unlike `sending`, which

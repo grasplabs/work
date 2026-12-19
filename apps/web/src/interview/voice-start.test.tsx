@@ -708,6 +708,107 @@ describe("the voice as the interview starts", () => {
     });
   });
 
+  it("asks whether his summary and his answer to a change are right though their words come once his voice is over", async () => {
+    const { Conversation } = await import("@elevenlabs/client");
+    const sdk: { startSession: StartAgent } = Conversation;
+    const start = vi.spyOn(sdk, "startSession").mockResolvedValue({
+      sendContextualUpdate: vi.fn<() => void>(),
+      sendUserMessage: vi.fn<() => void>(),
+      sendUserActivity: vi.fn<() => void>(),
+      setMicMuted: vi.fn<() => void>(),
+      setVolume: vi.fn<() => void>(),
+      getOutputVolume: () => 0,
+      endSession: async () => {
+        await Promise.resolve();
+      },
+    });
+    await atTheStart(returning, { mic: "given" });
+    act(() => {
+      button("Let’s begin")?.click();
+    });
+    await vi.waitFor(async () => {
+      await after(100);
+      if (start.mock.calls.length === 0) {
+        throw new Error("Waiting for the agent");
+      }
+    });
+    const options = start.mock.calls[0]?.[0];
+    /** His voice, begun and over, and only then the words of it. */
+    const saysLate = async (message: string) => {
+      act(() => {
+        options?.onModeChange?.({ mode: "speaking" });
+      });
+      await after(5000);
+      act(() => {
+        options?.onModeChange?.({ mode: "listening" });
+      });
+      await after(2000);
+      const told = {
+        role: "agent" as const,
+        source: "ai" as const,
+        message,
+        event_id: 1,
+      };
+      act(() => {
+        options?.onMessage?.(told);
+      });
+      await after(2000);
+    };
+    await saysLate("Welcome back. Ready to continue?");
+    await act(async () => {
+      await options?.clientTools?.part?.({ part: "readback" });
+    });
+    await saysLate(
+      "Thank you, here is my summary. Every morning you check each new invoice against its order in Exact, line by line. When it is right, you send it to Sam for approval. Is that right, or would you like to change something?"
+    );
+    const summed = {
+      yes: button("Yes, that's right") !== undefined,
+      edits: button("Edit point 2") !== undefined,
+    };
+    act(() => {
+      button("Change something")?.click();
+    });
+    await saysLate("Sure, what would you like to change?");
+    expect({
+      summed,
+      yes: button("Yes, that's right") !== undefined,
+      back: button("Back") !== undefined,
+      answer: document.body.textContent.includes(
+        "Sure, what would you like to change?"
+      ),
+    }).toStrictEqual({
+      summed: { yes: true, edits: true },
+      yes: true,
+      back: true,
+      answer: true,
+    });
+  });
+
+  it("keeps the keyboard on his orb as the press that pauses becomes I’m ready, and once it is pressed", async () => {
+    playClips = true;
+    await atTheStart();
+    act(() => {
+      button("Let’s begin")?.click();
+    });
+    await after(1000);
+    act(() => {
+      button("Pause")?.focus();
+    });
+    await endClip();
+    await endClip();
+    await endClip();
+    const offered = document.activeElement;
+    bridgeComes = Promise.withResolvers();
+    act(() => {
+      button("I’m ready")?.click();
+    });
+    expect({
+      offered: offered?.getAttribute("aria-label"),
+      pressed: document.activeElement === offered,
+      stands: document.activeElement?.getAttribute("aria-disabled"),
+    }).toStrictEqual({ offered: "I’m ready", pressed: true, stands: "true" });
+  });
+
   it("asks core for the conversation and the microphone only on I’m ready, never while waiting for it, and lets go of it when the guide is left", async () => {
     await atTheStart();
     await act(async () => {

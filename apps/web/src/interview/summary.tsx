@@ -144,7 +144,7 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   // Being put right: the card's edge, the caret in it.
-  writing: { boxShadow: `inset 0 0 0 1px ${colors.border}` },
+  writing: { boxShadow: `inset 0 0 0 1px ${colors.ring}` },
   // The press that opens a card, over the whole of it: unseen but for the keyboard's ring.
   open: {
     position: "absolute",
@@ -245,11 +245,14 @@ const styles = stylex.create({
 /** Keeps the summary list scrolled with Stephen's voice unless the user scrolled up by hand. */
 const useSummaryScroll = ({
   round,
+  updated,
   saying,
   asked,
   activeAt,
 }: {
   round: number | null;
+  /** This round is his answer to a change, over a summary that stands: they may be writing in it. */
+  updated: boolean;
   saying: boolean;
   asked: boolean;
   activeAt: number | null;
@@ -299,12 +302,15 @@ const useSummaryScroll = ({
     const element = list.current;
     if (seenRound.current !== round) {
       seenRound.current = round;
-      follow.current = true;
-      lastScrollTop.current = 0;
+      // Nothing of his voice to follow yet, nor to finish scrolling down for.
       lastTargetTop.current = 0;
-      // Back at its top for each saying, not where it was scrolled.
-      if (element !== null) {
-        element.scrollTop = 0;
+      // Back at its top for each saying, not where it was scrolled; it stays for his answer to a change.
+      if (!updated) {
+        follow.current = true;
+        lastScrollTop.current = 0;
+        if (element !== null) {
+          element.scrollTop = 0;
+        }
       }
     }
     if (element === null || !follow.current) {
@@ -359,7 +365,7 @@ const useSummaryScroll = ({
         scrollToTop(maxTop);
       }
     }
-  }, [activeAt, asked, round, saying]);
+  }, [activeAt, asked, round, saying, updated]);
 
   const fade = [
     above && styles.above,
@@ -422,6 +428,7 @@ const useNotes = (
     : null;
   const { list, activeWord, fade, onListScroll } = useSummaryScroll({
     round,
+    updated: summary.update !== null,
     saying,
     asked,
     activeAt,
@@ -563,17 +570,24 @@ const OwnPoint = ({
   number,
   words,
   only,
+  restored,
   onWriting,
+  onRemoved,
 }: {
   id: string;
   number: number;
   words: string;
   /** The last one left: it stays, so their yes is to something. */
   only: boolean;
+  /** Just put back with Undo, which went as it was pressed: the card takes the focus. */
+  restored: boolean;
   onWriting: (writing: boolean) => void;
+  onRemoved: (how: Closed) => void;
 }) => {
   const { t } = useLingui();
-  const [state, setState] = useState<"resting" | "writing" | "back">("resting");
+  const [state, setState] = useState<"resting" | "writing" | "back">(
+    restored ? "back" : "resting"
+  );
   if (state === "writing") {
     return (
       <PointEditor
@@ -611,7 +625,8 @@ const OwnPoint = ({
             aria-label={t`Remove point ${number}`}
             disabled={only}
             focusableWhenDisabled
-            onClick={() => {
+            onClick={(event) => {
+              onRemoved(event.detail === 0 ? "keyboard" : "pointer");
               removeSummaryPoint(id);
               announce(t`Removed.`);
             }}
@@ -636,12 +651,16 @@ const NoteCard = ({
   saying,
   own,
   only,
+  restored,
+  onRemoved,
 }: {
   note: Note;
   number: number;
   saying: boolean;
   own: boolean;
   only: boolean;
+  restored: boolean;
+  onRemoved: (how: Closed) => void;
 }) => {
   const [writing, setWriting] = useState(false);
   return (
@@ -665,7 +684,9 @@ const NoteCard = ({
           id={id}
           number={number}
           only={only}
+          onRemoved={onRemoved}
           onWriting={setWriting}
+          restored={restored}
           words={words}
         />
       ) : (
@@ -713,6 +734,10 @@ const SummaryCards = ({
     fromOffset
   );
   const count = notes.length;
+  // How the last point was taken out, and the one put back with Undo.
+  const [removedBy, setRemovedBy] = useState<Closed>("pointer");
+  const [restored, setRestored] = useState<string | null>(null);
+  const { removed } = summary;
   return (
     <section
       aria-labelledby="interview-summary"
@@ -735,15 +760,19 @@ const SummaryCards = ({
         <div {...stylex.props(styles.count)}>
           {clock ?? (
             <Text size="sm" color="muted">
-              {plural(count, { one: `# point`, other: `# points` })}
+              {/* In `t`, so it follows a new language: the bare macro reads it outside React. */}
+              {t`${plural(count, { one: `# point`, other: `# points` })}`}
             </Text>
           )}
-          {summary.removed === null || summary.agreed ? null : (
+          {removed === null || summary.agreed ? null : (
             <Button
-              // The bin that was pressed is gone with its card.
-              autoFocus
-              key={summary.removed.point.id}
-              onClick={restoreSummaryPoint}
+              // The bin that was pressed is gone with its card: from the keyboard, they go on from here.
+              autoFocus={removedBy === "keyboard"}
+              key={removed.point.id}
+              onClick={() => {
+                setRestored(removed.point.id);
+                restoreSummaryPoint();
+              }}
               size="xs"
               style={styles.undo}
               variant="ghost"
@@ -775,6 +804,8 @@ const SummaryCards = ({
               note={note}
               number={at + 1}
               only={count === 1}
+              onRemoved={setRemovedBy}
+              restored={note.id === restored}
               own={summary.points !== null && !summary.agreed}
               saying={saying}
             />
