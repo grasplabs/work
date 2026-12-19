@@ -1338,6 +1338,10 @@ describe("a connector's definition", () => {
       "/v1/invoices/id/{id}/{action}",
       "/v1/invoices/id/{id}:pay",
       "/v1/customers/id/{customer}/invoices",
+      "/v1/invoices/{x}/id/{y}",
+      "/v1/invoices/ID/{id}",
+      "/v1/invoices/id/lines",
+      "/v1/invoices/{id}/lines/id/{line}",
       "/v1/invoices/pay/{id}",
       "/v1/invoices/by-number/{n}",
       "/v1/invoices/ids/{id}",
@@ -1448,6 +1452,7 @@ describe("a connector's definition", () => {
       ["leave.list", "GET /v1/employees/{id}/leave"],
       ["leave_requests.list", "GET /api/v1/leave-requests"],
       ["list_leave", "GET /v1/leave"],
+      ["leave.id.get", "GET /v1/leave/id/{id}"],
     ] as const) {
       expect(
         connectorWithTool(name, declared({ ...read, routes: [route] }))
@@ -1456,6 +1461,7 @@ describe("a connector's definition", () => {
     for (const [name, route] of [
       ["leave.list", "GET /v1/channels/leave"],
       ["leave.list", "GET /v1/channels/{channel}/leave"],
+      ["leave.list", "GET /v1/employees/id/{id}/leave"],
       ["channels.list", "GET /v1/channels/leave"],
     ] as const) {
       expect(
