@@ -19,7 +19,6 @@ import { useLingui } from "@lingui/react/macro";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { orbIcon } from "../agents/orb/orb-icon.ts";
 import { useBrainSection } from "../brain/brain-section.tsx";
 import { leaveExpandedChat } from "../chat/chat-layout.ts";
 import { useChatsSearch } from "../chat/chat-switcher.tsx";
@@ -73,14 +72,7 @@ const useGroups = ({
   const opened = useOpenedAt();
   const workflowsWaiting = workflowsWaitingIn(waitingItems);
   const at = (
-    to:
-      | "/"
-      | "/inbox"
-      | "/brain"
-      | "/apps"
-      | "/workflows"
-      | "/agents"
-      | "/connectors",
+    to: "/" | "/inbox" | "/brain" | "/apps" | "/workflows" | "/connectors",
     fuzzy = true
   ) => opened({ to, fuzzy }) !== false;
   const sections: AppShellNavGroup = {
@@ -111,13 +103,6 @@ const useGroups = ({
     id: "workspace",
     label: t`Workspace`,
     rows: [
-      {
-        id: "agents",
-        label: t`Agents`,
-        icon: orbIcon,
-        render: <Link to="/agents" />,
-        current: at("/agents"),
-      },
       {
         id: "apps",
         label: t`Apps`,

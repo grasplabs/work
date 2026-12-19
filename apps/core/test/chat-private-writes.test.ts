@@ -50,7 +50,7 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { followedChat, heldCallsOf, waitsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
-import { saveInstructions } from "./instruction-saves.ts";
+import { keptAgent, saveInstructions } from "./instruction-saves.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
@@ -681,20 +681,9 @@ describe("what a chat writes for others once it used something only its person m
     "holds a write after a turn that handed the person's profile to any agent, Grasp's own or one an admin made (GRA-2202)",
     slow,
     async () => {
-      const [builder, admin] = await Promise.all([
-        signedInApi(idp, "builder"),
-        signedInApi(idp, "admin"),
-      ]);
+      const builder = await signedInApi(idp, "builder");
       const { app, release } = await liveNotes(builder);
-      const made = await admin.api.connections.makeAgent({
-        name: "Claire",
-        face: "orb-evergreen",
-        job: "Claire's job.",
-        modelRole: null,
-      });
-      await admin.api.connections.setAgentReach(made.id, true, {
-        who: "everyone",
-      });
+      const made = { id: await keptAgent() };
       const markers = [`own-${unique()}`, `made-${unique()}`];
       const provider = await fakeProvider(
         writesNote(app, release, markers[0] ?? ""),

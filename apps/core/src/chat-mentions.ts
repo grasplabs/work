@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import type {
   ChatMention,
   MentionableConnector,
@@ -10,7 +11,6 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { listAgents, listOwnAgents } from "./agent-builder.ts";
 import type { QuestionMention } from "./agent.ts";
 import { appFor } from "./apps.ts";
 import { currentMembership, mayAct, organizationId } from "./auth/auth.ts";
@@ -31,7 +31,7 @@ import { requireWorkflowRole } from "./workflow-resources.ts";
 //   role in, a current member, and the question is refused as those reads
 //   refuse it (`app.not_found`, `workflow.resource_unavailable`,
 //   `member.not_found`), with no turn taken.
-// - Forged or stale skill, connector and agent IDs must never reveal
+// - Forged or stale skill and connector IDs must never reveal
 //   names or grant access. Match only against the current lists for this
 //   person and chat. An unavailable pick contributes no note or token.
 // - A page names a thing by one name and means another: the page sends
@@ -106,13 +106,11 @@ const listedMentions = async (
   chatId: ChatId,
   picked: ReadonlySet<string>
 ) => {
-  const [skills, mine, company, connectors] = await Promise.all([
+  const [skills, connectors] = await Promise.all([
     picked.has("skill") ? chatSkills(env, by.userId, chatId) : [],
-    picked.has("agent") ? listOwnAgents(env, by.userId) : [],
-    picked.has("agent") && isAdmin(by.role) ? listAgents(env) : [],
     picked.has("connector") ? mentionableConnectors(env, by) : [],
   ]);
-  return { skills, agents: [...mine, ...company], connectors };
+  return { skills, connectors };
 };
 
 const mentionOf = async (
@@ -142,10 +140,7 @@ const mentionOf = async (
     return found === undefined ? undefined : { kind, ...found };
   }
   if (kind === "agent") {
-    const found = lists.agents.find((each) => each.id === id);
-    return found === undefined
-      ? undefined
-      : { kind, id, name: found.name, face: found.face };
+    throw agentErrors.create("agent.invalid_request");
   }
   if (kind === "app") {
     const app = await appFor(env, by, id, "user");

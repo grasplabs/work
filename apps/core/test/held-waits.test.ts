@@ -1152,6 +1152,35 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     });
   });
 
+  it("stops a restored agent setup through the harness and declines its pending write", async () => {
+    const { person, mail, chat } = await setUp([], sendStep, says("Sent."));
+    const { held } = await heldOnHost(person, chat);
+    // Seed the saved question as a pre-retirement setup, with pi parked
+    // mid-turn. No new request may be made as the object opens again.
+    await runInDurableObject(
+      chatObjectOf(chat.stub, chat.chat.id),
+      (_, state) => {
+        state.storage.sql.exec(`UPDATE pi_document_revisions
+        SET content=json_set(content,'$.request',json_set(json_extract(content,'$.request'),'$.question.make',json('{"kind":"agent","toolClasses":[]}')) || '')
+        WHERE document_id IN (SELECT id FROM pi_documents WHERE kind='"grasp.turn"') AND json_type(content,'$.request')='text'`);
+      }
+    );
+    const before = chat.provider.requests.length;
+    const records = await hostedOn(chat, {}, async (hosted) => {
+      await hosted.settled();
+      return hosted.records().map(({ outcome }) => outcome);
+    });
+    expect({
+      records,
+      requests: chat.provider.requests.length,
+      ...(await afterItsTurn(person, mail, held.id, held.inputHash)),
+    }).toStrictEqual({
+      records: ["cancelled"],
+      requests: before,
+      ...declinedForGood,
+    });
+  });
+
   it("takes the decision up after a deploy: opened again with its extensions installed anew, the task still asleep at its checkpoint, it wakes and goes on once", async () => {
     const { person, mail, chat } = await setUp([], sendStep, says("Sent."));
     const { held } = await heldOnHost(person, chat);

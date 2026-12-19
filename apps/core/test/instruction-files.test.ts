@@ -30,7 +30,7 @@ import { outlook, requestGranted } from "./apps.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
-import { keptAgent, saveInstructions } from "./instruction-saves.ts";
+import { keptAgent, addedSharedFile } from "./instruction-saves.ts";
 import {
   auditedDuring,
   outcome,
@@ -210,11 +210,15 @@ describe("instruction files", setUpTime, () => {
       { scope: "company", name: "facts" },
       markers.companyFacts
     );
-    await save(admin, { scope: "agent", agentId }, markers.agent);
-    await save(
-      admin,
+    await addedSharedFile(
+      { scope: "agent", agentId },
+      markers.agent,
+      admin.userId
+    );
+    await addedSharedFile(
       { scope: "agent", agentId: otherAgentId },
-      markers.otherAgent
+      markers.otherAgent,
+      admin.userId
     );
     await save(builder.identity, { scope: "app", appId }, markers.app);
     await save(builder.identity, { scope: "person", personId }, markers.person);
@@ -323,15 +327,14 @@ describe("instruction files", setUpTime, () => {
     const owner = await signedInApi(idp, "user");
     const other = await member("user");
     const admin = await signedInApi(idp, "admin");
-    const mine = await owner.api.connections.makeOwnAgent({
-      name: `Scribe ${unique()}`,
-      face: "orb-evergreen",
-      job: "",
-      modelRole: null,
-    });
+    const mine = { id: await keptAgent(undefined, owner.userId) };
     const told = { scope: "agent", agentId: mine.id } as const;
     const markers = { theirs: `Theirs alone ${unique()}` };
-    await saveInstructions(owner.api, told, markers.theirs);
+    await addedSharedFile(
+      { ...told, ownerId: owner.userId },
+      markers.theirs,
+      owner.userId
+    );
     const asOwner = agentFor(mine.id, owner.userId);
 
     expect({
@@ -497,8 +500,8 @@ describe("instruction files", setUpTime, () => {
       companyByUser: "role.forbidden",
       companyByBuilder: "role.forbidden",
       companyByAdmin: "ok",
-      agentByUser: "role.forbidden",
-      agentByAdmin: "ok",
+      agentByUser: "agent.invalid_request",
+      agentByAdmin: "agent.invalid_request",
       appByItsBuilder: "ok",
       appByOtherBuilder: "app.not_found",
     });
@@ -696,10 +699,10 @@ describe("instruction files", setUpTime, () => {
     const word = uniqueWord();
     await save(admin, { scope: "person", personId: admin.userId }, word);
     await save(admin, { scope: "company", name: "facts" }, `${word} company`);
-    await save(
-      admin,
+    await addedSharedFile(
       { scope: "agent", agentId: await keptAgent() },
-      `${word} agent`
+      `${word} agent`,
+      admin.userId
     );
 
     await expect(
@@ -736,7 +739,7 @@ describe("instruction files", setUpTime, () => {
       // oxlint-disable-next-line no-await-in-loop -- a few, in order
       await expect(
         saveOutcome(admin, { scope: "agent", agentId })
-      ).resolves.toBe("agent.unknown");
+      ).resolves.toBe("agent.invalid_request");
       // oxlint-disable-next-line no-await-in-loop -- a few, in order
       await addInstructionFile(env, {
         file: { scope: "agent", agentId },
@@ -834,7 +837,7 @@ const read = async (api: Api, file: InstructionFile) =>
   await outcome(api.instructions.read(file));
 
 describe("instruction files, edited from a page", setUpTime, () => {
-  it("lets a person read and save their own file, an admin the company's and an agent's, a builder their App's, and nobody anything else", async () => {
+  it("lets a person read and save their own file, an admin the company's, a builder their App's, and nobody anything else", async () => {
     const [admin, person, builder] = await Promise.all([
       signedInApi(idp, "admin"),
       signedInApi(idp, "user"),
@@ -880,10 +883,10 @@ describe("instruction files, edited from a page", setUpTime, () => {
       saves: {
         own: "ok",
         company: "ok",
-        agent: "ok",
+        agent: "agent.invalid_request",
         app: "ok",
         companyByMember: "role.forbidden",
-        agentByMember: "role.forbidden",
+        agentByMember: "agent.invalid_request",
         appByMember: "app.not_found",
         someoneElsesByAdmin: "role.forbidden",
         tooLarge: "instructions.too_large",
@@ -1109,12 +1112,13 @@ describe("instruction files, edited from a page", setUpTime, () => {
       signedInApi(idp, "admin"),
       signedInApi(idp, "admin"),
     ]);
-    const file = { scope: "agent", agentId: await keptAgent() } as const;
+    const file = { scope: "company", name: "facts" } as const;
+    const current = await ada.api.instructions.read(file);
     const first = await ada.api.instructions.save({
       file,
       change: crypto.randomUUID(),
       text: "First.",
-      after: 0,
+      after: current?.version ?? 0,
     });
     // Both open it at that version; Ada saves first.
     const adas = await outcome(
@@ -1196,7 +1200,7 @@ describe("instruction files, edited from a page", setUpTime, () => {
     expect({
       save: await saved(admin.api, nobody, "Planted"),
       read: await read(admin.api, nobody),
-    }).toStrictEqual({ save: "agent.unknown", read: "agent.unknown" });
+    }).toStrictEqual({ save: "agent.invalid_request", read: "agent.unknown" });
   });
 
   it("saves only from a version the client names: refused without one, refused from a stale one, and a first save from none", async () => {

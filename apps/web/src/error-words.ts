@@ -1,4 +1,3 @@
-import { ownAgentsMax } from "@grasp-os/shared/agent-limits";
 import {
   chatFileMaxBytes,
   chatFilesMax,
@@ -53,7 +52,6 @@ const chatFileMax = chatFileMaxBytes / 1024 / 1024;
 const pictureMax = chatPictureMaxBytes / 1024 / 1024;
 const picturePixels = chatPictureMaxPixels;
 /** The most agents of their own one person keeps. */
-const agentsMax = ownAgentsMax;
 /** The most files one message carries, and one chat keeps. */
 const filesPerMessage = chatFilesPerQuestionMax;
 const filesPerChat = chatFilesMax;
@@ -278,26 +276,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "agent.held_call_failed": msg`The App ran into a problem with this change, so it may not have been made. Check the App.`,
   "agent.held_not_cancelled": msg`The change that was waiting couldn't be cancelled. Try again.`,
   "agent.change_waiting": msg`A change is waiting for your OK. Decide on it first, then send your message again.`,
-  "agent.record_invalid": msg`The agent's name, job or picture can't be used. Check them and try again.`,
   "agent.unknown": msg`This agent no longer exists.`,
-  "agent.name_taken": msg`Another agent already has that name.`,
-  "agent.too_many_own": msg`You've reached the limit of ${agentsMax} agents. Delete one to create another.`,
-  "agent.already_made": msg`This chat already made its agent. Change that one, or start a new agent.`,
-  "agent.not_offered": msg`This agent isn't shared with your company.`,
-  "agent.own_off": msg`Your company has turned off personal agents. An admin can turn them back on.`,
-  "agent.app_unknown": msg`Your company doesn't offer this app.`,
-  "agent.first_stays": msg`The company's first agent can't be deleted.`,
-  "agent.model_unknown": msg`This AI model isn't allowed for your company. Choose another one.`,
-  "agent.document_unsupported": msg`This file type isn't supported. Try a document, spreadsheet or text file.`,
-  "agent.document_too_large": msg`This file is too large. A document can be up to ${chatFileMax} MB, with up to 1 MB of text.`,
-  "agent.document_busy": msg`The document's text couldn't be read just now. Add it again in a moment.`,
   "agent.document_unknown": msg`This document is no longer there. Reload the page.`,
-  "agent.documents_full": msg`This agent's documents are full. Remove a document first.`,
-  "agent.document_named": msg`The agent already has another document with that name. Remove it first, or rename the file.`,
-  "agent.wake_invalid": msg`This schedule can't be saved. Choose a time in the future, a person, and what to ask.`,
-  "agent.wake_unknown": msg`This schedule no longer exists.`,
-  "agent.wake_staff": msg`A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff.`,
-  "agent.settings_elsewhere": msg`Change who can use the company's first agent, and what it may do, on its own page under Access.`,
   "agent.busy": msg`Grasp is still answering in this chat. Wait for it to finish, or stop it.`,
   "agent.nothing_to_continue": msg`The last answer in this chat wasn't cut off, so there's nothing to continue.`,
   "agent.conversation_answering": msg`Stephen is still answering one of your conversations. Try again in a moment.`,
@@ -399,7 +379,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connection.tool_not_read_only": msg`This tool can change something, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never.`,
   "connection.tool_paid": msg`Each use of this tool costs your company money, so it can't be set to Read. Set it to Write, where the person in the chat confirms each use, or to Never.`,
   "connection.tool_only_reads": msg`This tool only reads, so on your own connection it can be set to Read or Never.`,
-  "connection.tool_class_off": msg`Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on under Agents, on the company's first agent's page, under Access.`,
+  "connection.tool_class_off": msg`Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on in Settings › Stephen.`,
   "connection.server_refused": msg`Grasp can't find this address on the public internet. Check it for typos, and use a web address that starts with https://, not an IP address. For a server inside your company's network, choose Private company network under Advanced options.`,
   "connection.server_unreachable": msg`The server at this address didn't answer. Check the address, or try again in a few minutes.`,
   "connection.server_not_mcp": msg`There's no MCP server at this address. Look up the exact address in the service's documentation: it often ends in /mcp.`,
@@ -430,7 +410,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "connect.server_changed": msg`The service changed how it talks to Grasp, so nothing was done. Try again.`,
   "connect.server_unsupported": msg`This service works in a way Grasp doesn't support yet, so nothing was done. Connecting it again won't help: contact Grasp support.`,
   "connect.catalog_entry_not_found": msg`This connector isn't available.`,
-  "connect.class_off": msg`Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on under Agents, on the company's first agent's page, under Access.`,
+  "connect.class_off": msg`Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on in Settings › Stephen.`,
   "connect.class_unknown": msg`This action isn't allowed in Grasp, so it wasn't done. An admin can choose which actions are allowed on the service's page under Connectors.`,
   "connect.class_changed": msg`This action changed since Grasp checked it, so it wasn't done. Try again.`,
   "connect.tool_blocked": msg`This action is blocked for your company, so it wasn't done.`,
@@ -620,7 +600,6 @@ export type Reader = "any" | "own";
  * (`own`); any other code, and any other reader, read `words`.
  */
 const ownWords: Readonly<Record<string, MessageDescriptor>> = {
-  "agent.model_unknown": msg`Your company doesn't allow this AI model. Choose another.`,
   "agent.chat_full": msg`This chat is full. Start a new one to continue.`,
   "model.provider_key_failed": msg`Your company's AI key was refused. Ask your IT team to replace it in Settings.`,
   "model.provider_unavailable": msg`The AI model isn't responding. Try again in a moment.`,

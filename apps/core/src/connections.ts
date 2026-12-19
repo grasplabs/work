@@ -7,11 +7,8 @@ import {
 import { mcpManifestSchema } from "@grasp-os/runtime/connector";
 import type {
   Agent,
-  AgentApp,
   AgentDetails,
   AgentDocument,
-  AgentWake,
-  OwnAgentsUsage,
 } from "@grasp-os/shared/agents";
 import { isUnderAppsDomain } from "@grasp-os/shared/app-addresses";
 import { actorOf } from "@grasp-os/shared/audit";
@@ -83,34 +80,12 @@ import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { listAgentApps, setAgentApp } from "./agent-app-access.ts";
 import {
-  adoptAgent,
-  changeAgent,
-  declineAgent,
-  listOfferedAgents,
-  offerOwnAgent,
   listAgentDetails,
   listOwnAgents,
-  deleteAgent,
-  makeAgent,
-  makeOwnAgent,
   readAgentDetails,
-  setAgentPaused,
-  setAgentReach,
-  setAgentToolClass,
 } from "./agent-builder.ts";
-import {
-  addAgentDocument,
-  listAgentDocuments,
-  removeAgentDocument,
-} from "./agent-documents.ts";
-import { ownAgentsUsage } from "./agent-usage.ts";
-import {
-  deleteAgentWake,
-  makeAgentWake,
-  setAgentWakePaused,
-} from "./agent-wakes.ts";
+import { listAgentDocuments, removeAgentDocument } from "./agent-documents.ts";
 import {
   auditedBatch,
   keepAuditEvent,
@@ -136,7 +111,6 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { errorResponse } from "./errors.ts";
-import { spendMonth } from "./model-spend.ts";
 import { nativeTenants } from "./native-tool-classes.gen.ts";
 import { startOAuthConnection } from "./oauth-relay.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
@@ -1424,102 +1398,10 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     );
   }
 
-  async makeOwnAgent(input: unknown): Promise<Agent> {
-    return await withPerson(
-      this.#check,
-      async (identity) => await makeOwnAgent(this.#env, identity, input)
-    );
-  }
-
-  async offerOwnAgent(agentId: unknown, offered: unknown): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await offerOwnAgent(this.#env, identity, agentId, offered);
-    });
-  }
-
-  async offeredAgents(): Promise<Agent[]> {
-    return await withPerson(
-      this.#check,
-      async (identity) => await listOfferedAgents(this.#env, identity)
-    );
-  }
-
-  async adoptAgent(agentId: unknown): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await adoptAgent(this.#env, identity, agentId);
-    });
-  }
-
-  async declineAgent(agentId: unknown): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await declineAgent(this.#env, identity, agentId);
-    });
-  }
-
-  async ownAgentsUsage(): Promise<OwnAgentsUsage[]> {
-    return await withPerson(this.#check, async (identity) => {
-      requireAdmin(identity);
-      return await ownAgentsUsage(this.#env, spendMonth(this.#env));
-    });
-  }
-
-  async agentApps(agentId: unknown): Promise<AgentApp[]> {
-    return await withPerson(
-      this.#check,
-      async (identity) => await listAgentApps(this.#env, identity, agentId)
-    );
-  }
-
-  async setAgentApp(
-    agentId: unknown,
-    app: unknown,
-    on: unknown
-  ): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await setAgentApp(this.#env, identity, agentId, app, on);
-    });
-  }
-
-  async makeAgent(input: unknown): Promise<Agent> {
-    return await withPerson(
-      this.#check,
-      async (identity) => await makeAgent(this.#env, identity, input)
-    );
-  }
-
-  async changeAgent(agentId: unknown, input: unknown): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await changeAgent(this.#env, identity, agentId, input);
-    });
-  }
-
-  async setAgentPaused(agentId: unknown, paused: unknown): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await setAgentPaused(this.#env, identity, agentId, paused);
-    });
-  }
-
-  async deleteAgent(agentId: unknown): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await deleteAgent(this.#env, identity, agentId);
-    });
-  }
-
   async agentDocuments(agentId: unknown): Promise<AgentDocument[]> {
     return await withPerson(
       this.#check,
       async (identity) => await listAgentDocuments(this.#env, identity, agentId)
-    );
-  }
-
-  async addAgentDocument(
-    agentId: unknown,
-    file: unknown
-  ): Promise<AgentDocument> {
-    return await withPerson(
-      this.#check,
-      async (identity) =>
-        await addAgentDocument(this.#env, identity, agentId, file)
     );
   }
 
@@ -1529,52 +1411,6 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   ): Promise<void> {
     await withPerson(this.#check, async (identity) => {
       await removeAgentDocument(this.#env, identity, agentId, documentId);
-    });
-  }
-
-  async makeAgentWake(agentId: unknown, input: unknown): Promise<AgentWake> {
-    return await withPerson(
-      this.#check,
-      async (identity) =>
-        await makeAgentWake(this.#env, identity, agentId, input)
-    );
-  }
-
-  async setAgentWakePaused(wakeId: unknown, paused: unknown): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await setAgentWakePaused(this.#env, identity, wakeId, paused);
-    });
-  }
-
-  async deleteAgentWake(wakeId: unknown): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await deleteAgentWake(this.#env, identity, wakeId);
-    });
-  }
-
-  async setAgentReach(
-    agentId: unknown,
-    on: unknown,
-    audience: unknown
-  ): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await setAgentReach(this.#env, identity, agentId, on, audience);
-    });
-  }
-
-  async setAgentToolClass(
-    agentId: unknown,
-    toolClass: unknown,
-    audience: unknown
-  ): Promise<void> {
-    await withPerson(this.#check, async (identity) => {
-      await setAgentToolClass(
-        this.#env,
-        identity,
-        agentId,
-        toolClass,
-        audience
-      );
     });
   }
 

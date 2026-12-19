@@ -1,5 +1,8 @@
 import type { AgentAudience } from "@grasp-os/shared/agents";
-import type { ToolClassAudience } from "@grasp-os/shared/connect";
+import type {
+  CompanyToolClass,
+  ToolClassAudience,
+} from "@grasp-os/shared/connect";
 import type {
   AppClassAudience,
   PlaceAudience,
@@ -23,6 +26,15 @@ import { useState } from "react";
 // Who a setting of Settings › Stephen reaches (stephen-settings.tsx,
 // stephen-card.tsx): as the layer above, everyone, some teams, or nobody.
 // A layer only ever narrows the one above it; core holds it to that.
+
+export const classNames = {
+  "read-own": msg`Read their own`,
+  "read-company": msg`Read the company's`,
+  "change-own": msg`Change their own`,
+  "change-company": msg`Change the company's`,
+  "reach-others": msg`Reach others`,
+  "read-others": msg`Read others' words`,
+} as const satisfies Record<CompanyToolClass, MessageDescriptor>;
 
 /**
  * Who a control may choose: as the layer above, everyone, some teams, or

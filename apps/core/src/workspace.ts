@@ -16,10 +16,7 @@ import type {
   ChatSummary,
 } from "@grasp-os/shared/chat";
 import { foldOf, hasEvery, searchWordsOf } from "@grasp-os/shared/chat-search";
-import type {
-  CompanyToolClass,
-  ConnectionPerson,
-} from "@grasp-os/shared/connect";
+import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import type { AttachmentEntry } from "@grasp-os/shared/connector-attachments";
 import { toHex } from "@grasp-os/shared/encoding";
 import { authErrors, internalErrors } from "@grasp-os/shared/errors";
@@ -192,14 +189,6 @@ const makeOf = ({
   return kind === undefined ? null : { kind };
 };
 
-/** The agents a chat from New agent has to do with, each by its ID. */
-export interface SetupAgents {
-  /** The one it made, whole; null until it has. */
-  made: string | null;
-  /** The one it is making, or was when that was cut off; null for none. */
-  making: string | null;
-}
-
 /** What `chat` is about, as its own object told last (`chatChanged`); null for nothing. */
 const subjectOf = ({
   subjectKind,
@@ -230,7 +219,6 @@ const summaryColumns = {
 const listedOf = (chat: Chat): TurnListed => ({
   title: chat.title,
   make: makeOf(chat),
-  ...(chat.madeAgentId === null ? {} : { madeAgent: true as const }),
 });
 
 // Ranking hints only. Bound the snapshot a turn takes across both stores.
@@ -618,6 +606,9 @@ export class Workspace extends CoreObject {
     make?: ChatMake,
     named?: { id: ChatId; key: string }
   ): Chat {
+    if (make?.kind === "agent") {
+      throw agentErrors.create("agent.invalid_request");
+    }
     // Only this object's own person's: every chat of theirs is here, and
     // whatever is kept of it elsewhere takes this object's name as its
     // workspace.
@@ -662,7 +653,6 @@ export class Workspace extends CoreObject {
           lastAt: now,
           personId,
           makeKind: make?.kind ?? null,
-          makeToolClasses: make?.kind === "agent" ? make.toolClasses : null,
           // Nothing seen yet: every answer is news until its person looks.
           readUpTo: 0,
         })
@@ -1067,7 +1057,7 @@ export class Workspace extends CoreObject {
      */
     key?: string
   ): Promise<void> {
-    const chat = this.#graspChat(chatId, personId);
+    const chat = this.#writableChat(chatId, personId);
     if (key !== undefined && (await this.sentBefore(chatId, personId, key))) {
       return;
     }
@@ -1115,7 +1105,7 @@ export class Workspace extends CoreObject {
     personId: string,
     model: Pick<Question, "model" | "effort">
   ): Promise<void> {
-    const chat = this.#graspChat(chatId, personId);
+    const chat = this.#writableChat(chatId, personId);
     await this.#whileTaken(chat.id, async () => {
       await this.#session(chat.id).continueTurn(
         personId,
@@ -1135,7 +1125,7 @@ export class Workspace extends CoreObject {
     personId: string,
     model: Pick<Question, "model" | "effort">
   ): Promise<void> {
-    const chat = this.#graspChat(chatId, personId);
+    const chat = this.#writableChat(chatId, personId);
     await this.#whileTaken(chat.id, async () => {
       await this.#session(chat.id).askAgain(personId, listedOf(chat), model);
     });
@@ -1221,7 +1211,7 @@ export class Workspace extends CoreObject {
     personId: string,
     key: string
   ): Promise<boolean> {
-    const chat = this.#graspChat(chatId, personId);
+    const chat = this.#writableChat(chatId, personId);
     const taken = this.#requested("send", key);
     // Another chat's key says nothing of this question.
     if (
@@ -1943,59 +1933,6 @@ export class Workspace extends CoreObject {
   /** `personId`'s chat `chatId`, as their list shows it, listed or not. */
   chatSummary(chatId: unknown, personId: string): ChatSummary {
     return this.#summaryOf(this.#graspChat(chatId, personId));
-  }
-
-  /**
-   * What `personId`'s chat `chatId` sets up, for a chat started to make an
-   * agent (agent-setup.ts): the classes of tools its person switched on for
-   * it, and the agents it made and is making. Null for any other chat.
-   */
-  agentSetupOf(
-    chatId: unknown,
-    personId: string
-  ): (SetupAgents & { toolClasses: CompanyToolClass[] }) | null {
-    const chat = this.#graspChat(chatId, personId);
-    return chat.makeKind === "agent"
-      ? {
-          toolClasses: chat.makeToolClasses ?? [],
-          made: chat.madeAgentId,
-          making: chat.makingAgentId,
-        }
-      : null;
-  }
-
-  /**
-   * Keeps `next` as the agents `personId`'s chat `chatId` made and is
-   * making, in place of `before`, what the caller found kept: false,
-   * keeping nothing, when that changed meanwhile, so one chat never makes
-   * two.
-   */
-  keepSetupAgents(
-    chatId: unknown,
-    personId: string,
-    next: SetupAgents,
-    before: SetupAgents
-  ): boolean {
-    const { id } = this.#graspChat(chatId, personId);
-    const kept =
-      this.#db
-        .update(chats)
-        .set({ madeAgentId: next.made, makingAgentId: next.making })
-        .where(
-          and(
-            eq(chats.id, id),
-            eq(chats.makeKind, "agent"),
-            sql`${chats.madeAgentId} IS ${before.made}`,
-            sql`${chats.makingAgentId} IS ${before.making}`
-          )
-        )
-        .returning({ id: chats.id })
-        .all().length === 1;
-    if (kept && next.made !== before.made) {
-      // Its row says which agent it made.
-      this.#listChanged(id);
-    }
-    return kept;
   }
 
   /** Renames `personId`'s own chat, audited as `by`'s. */
@@ -4155,7 +4092,15 @@ export class Workspace extends CoreObject {
    * requests).
    */
   requireChat(chatId: unknown, personId: string): ChatId {
-    return this.#graspChat(chatId, personId).id;
+    return this.#writableChat(chatId, personId).id;
+  }
+
+  #writableChat(chatId: unknown, personId: string): Chat {
+    const chat = this.#graspChat(chatId, personId);
+    if (chat.makeKind === "agent") {
+      throw agentErrors.create("agent.invalid_request");
+    }
+    return chat;
   }
 
   // What a chat's agent writes of Apps' drafts (agent-builds.ts), which

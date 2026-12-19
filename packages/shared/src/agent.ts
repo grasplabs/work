@@ -1,4 +1,3 @@
-import { ownAgentsMax } from "./agent-limits.ts";
 import {
   chatFileMaxBytes,
   chatPictureMaxBytes,
@@ -24,41 +23,9 @@ export const agentErrors = defineErrorFamily({
   // A new message while a change of a run that ended waits: its card first.
   "agent.change_waiting":
     "A change is waiting for your OK. Decide on it first, then send your message again.",
-  // Making and changing the company's agents (agents.ts).
-  "agent.record_invalid":
-    "The agent's name, job or picture can't be used. Check them and try again.",
   "agent.unknown": "This agent no longer exists.",
-  "agent.name_taken": "Another agent already has that name.",
-  "agent.already_made":
-    "This chat already made its agent. Change that one, or start another from New agent.",
-  "agent.too_many_own": `You've reached the limit of ${ownAgentsMax} agents. Delete one to create another.`,
-  "agent.not_offered": "This agent isn't shared with your company.",
-  "agent.own_off":
-    "Your company has turned off personal agents. An admin can turn them back on.",
-  "agent.app_unknown": "Your company doesn't offer this app.",
-  "agent.first_stays": "The company's first agent can't be deleted.",
-  "agent.model_unknown":
-    "This AI model isn't allowed for your company. Choose another one.",
-  // An agent's documents (core's agent-documents.ts).
-  "agent.document_unsupported":
-    "Grasp can't read this kind of file. Add a PDF, Word (.docx), Excel (.xlsx), Markdown, text, CSV or JSON file.",
-  "agent.document_too_large": `This file is too large. A document can be up to ${chatFileMaxBytes / 1024 / 1024} MB, with up to 1 MB of text.`,
-  "agent.document_busy":
-    "The document's text couldn't be read just now. Add it again in a moment.",
   "agent.document_unknown":
     "This document is no longer there. Reload the page.",
-  "agent.documents_full":
-    "This agent's documents are full. Remove a document first.",
-  "agent.document_named":
-    "The agent already has another document with that name. Remove it first, or rename the file.",
-  // An agent's wake-ups (core's agent-wakes.ts).
-  "agent.wake_invalid":
-    "This schedule can't be saved. Choose a time in the future, a person, and what to ask.",
-  "agent.wake_unknown": "This schedule no longer exists.",
-  "agent.wake_staff":
-    "A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff.",
-  "agent.settings_elsewhere":
-    "Change who can use the company's first agent, and what it may do, on its own page under Access.",
   "agent.busy":
     "Grasp is still answering in this chat. Wait for it to finish, or stop it.",
   "agent.nothing_to_continue":

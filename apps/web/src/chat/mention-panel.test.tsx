@@ -63,7 +63,6 @@ const shown = async () => {
       },
       workflowResources: { list: nothing },
       chats: { connectors: nothing, people: nothing },
-      connections: { ownAgents: nothing },
     }),
   };
   const router = createRouter({

@@ -431,6 +431,18 @@ export interface ConversationSurface {
   ended: () => void;
 }
 
+const requireActiveQuestion = (
+  listed: TurnListed,
+  question: Question
+): void => {
+  if (
+    listed.make?.kind === "agent" ||
+    question.mentions?.some(({ kind }) => kind === "agent") === true
+  ) {
+    throw agentErrors.create("agent.invalid_request");
+  }
+};
+
 /**
  * A conversation that runs the platform's assistant on pi-durable
  * (chat-harness.ts), in the object that hosts it, which composes it: its
@@ -2963,6 +2975,7 @@ export class AgentConversation {
     as: QueuedAs,
     ended: TurnEnded
   ): Promise<void> {
+    requireActiveQuestion(listed, question);
     const started = Promise.withResolvers<boolean>();
     if (as.key !== undefined && isSecretAnswer(as.key)) {
       // Workspace may have lost the acknowledgement. Give this decision
@@ -3378,11 +3391,10 @@ export class AgentConversation {
    * What the chat still has to make, of what its person's list says it was
    * started for: an App or a workflow no more once the chat is about one,
    * had one made or worked on one, so its agent isn't told to make one
-   * again. An agent always, as its chat sets that one up for good.
+   * again.
    */
   #stillMakes(make: ChatMake | null): ChatMake | null {
     return make === null ||
-      make.kind === "agent" ||
       (this.binding.about()?.kind !== make.kind &&
         !this.#worked.list().some(({ kind }) => kind === make.kind))
       ? make
@@ -3639,6 +3651,7 @@ export class AgentConversation {
       planMode?: boolean;
     } = {}
   ): Promise<TurnOver> {
+    requireActiveQuestion(listed, question);
     const continues = goesOn === "continue";
     // What the turn's record times from (turn-records.ts).
     const sentAt = Date.now();
@@ -3725,7 +3738,7 @@ export class AgentConversation {
           chat,
           scope,
           authority,
-          { shared, personal, setsUp: make?.kind === "agent", about },
+          { shared, personal, about },
           member
         ),
         admitting,
@@ -3756,7 +3769,6 @@ export class AgentConversation {
             {
               subject: about,
               make,
-              madeAgent: listed.madeAgent === true,
               plan,
               key,
             }

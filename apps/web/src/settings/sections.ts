@@ -8,6 +8,7 @@ import {
   ContrastIcon,
   FileInvoiceIcon,
   LockIcon,
+  SparklesIcon,
   StickyNoteIcon,
   UsersIcon,
   WorkflowIcon,
@@ -28,6 +29,7 @@ type SettingsHref =
   | "/settings/workspace"
   | "/settings/members"
   | "/settings/teams"
+  | "/settings/stephen"
   | "/settings/ai-providers"
   | "/settings/audit"
   | "/settings/billing"
@@ -129,6 +131,14 @@ const settingsSections: readonly SettingsSection[] = [
     href: "/settings/teams",
     group: "workspace",
     icon: WorkflowIcon,
+    audience: "admins",
+  },
+  {
+    id: "stephen",
+    label: msg`Stephen`,
+    href: "/settings/stephen",
+    group: "workspace",
+    icon: SparklesIcon,
     audience: "admins",
   },
   {

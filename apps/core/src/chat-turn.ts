@@ -57,12 +57,11 @@ export interface TurnChat {
  * What its person's list keeps of a chat that its turn reads, handed over
  * with the question (workspace.ts): its title, which its first question
  * may name it from (`seedTitleOf`), and what "Make something" started it
- * to make, if anything, with whether it made the agent it was started for.
+ * to make, if anything.
  */
 export interface TurnListed {
   title: string;
   make: ChatMake | null;
-  madeAgent?: true;
 }
 
 /**
@@ -213,8 +212,7 @@ export interface QueuedAs {
 /**
  * The turn's question (`TurnRequest`): as asked, with the files it carries,
  * what the chat is about (`subject`), what it was started to make and has
- * yet to (`make`), or that it made the agent it was started for
- * (`madeAgent`), whether it is asked in Plan mode (`plan`), and the page's
+ * yet to (`make`), whether it is asked in Plan mode (`plan`), and the page's
  * key for it (`key`), which its entry keeps with it.
  */
 export const turnQuestion = (
@@ -229,13 +227,11 @@ export const turnQuestion = (
   {
     subject,
     make,
-    madeAgent,
     plan,
     key,
   }: {
     subject: QuestionSubject | undefined;
     make: ChatMake | null;
-    madeAgent: boolean;
     plan: boolean;
     key: string | undefined;
   }
@@ -248,7 +244,6 @@ export const turnQuestion = (
   ...(subject === undefined ? {} : { subject }),
   ...(mentions === undefined ? {} : { mentions }),
   ...(make === null ? {} : { make }),
-  ...(madeAgent ? { madeAgent: true as const } : {}),
   ...(built === undefined ? {} : { built }),
   ...(plan ? { plan: true as const } : {}),
 });
@@ -634,12 +629,10 @@ export const turnContext = async (
   {
     shared,
     personal,
-    setsUp,
     about,
   }: {
     shared: boolean;
     personal: boolean;
-    setsUp: boolean;
     /** What the chat is about, as its person may change it now. */
     about: QuestionSubject | undefined;
   },
@@ -651,8 +644,7 @@ export const turnContext = async (
 ): Promise<TurnContext> => {
   const { via } = chat;
   const { role } = member;
-  const lookup =
-    personal && !shared && !setsUp ? turnConnections(env, scope) : undefined;
+  const lookup = personal && !shared ? turnConnections(env, scope) : undefined;
   const held =
     lookup === undefined
       ? undefined

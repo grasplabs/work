@@ -335,8 +335,6 @@ export interface TurnRequest {
     mentions?: QuestionMention[];
     /** What the chat was started to make, if it was, and still makes. */
     make?: ChatMake;
-    /** In a chat started to make an agent: it made it. */
-    madeAgent?: true;
     /** Build it, said to the chat's plan: what core made of it (`ChatsApi.build`). */
     built?: QuestionBuilt;
     /**
@@ -828,11 +826,14 @@ const shownBuilt = ({ plan, app, workflow }: QuestionBuilt): ShownBuilt => ({
   ...(workflow === undefined ? {} : { workflow }),
 });
 
+const isAgentSetup = (request: TurnRequest) =>
+  request.question.make?.kind === "agent" ||
+  request.context.make?.kind === "agent";
+
 /**
  * What the turn's prompt and tools go by: its context, with what the chat
  * was started to make and the guides it needs (chat-guides.ts), going by
- * `history`, the chat's context as the turn starts. One that makes an
- * agent builds nothing else, so it is told nothing of building or plans.
+ * `history`, the chat's context as the turn starts.
  */
 const contextOf = (
   { context: turn, question }: TurnRequest,
@@ -843,7 +844,6 @@ const contextOf = (
   const going: TurnContext = {
     ...turn,
     ...(make === undefined ? {} : { make }),
-    ...(make?.kind === "agent" ? { builds: false } : {}),
   };
   return { ...going, guides: guidesFor(question, going, history, kv) };
 };
@@ -861,7 +861,6 @@ const questionInput = (
     | "subject"
     | "mentions"
     | "make"
-    | "madeAgent"
     | "built"
     | "plan"
     | "key"
@@ -878,7 +877,6 @@ const questionInput = (
       subject: question.subject,
       mentions: question.mentions,
       make: question.make,
-      madeAgent: question.madeAgent,
       built: question.built,
       plan: question.plan,
     },
@@ -2163,6 +2161,9 @@ export class ChatHarness {
     taken?: () => void,
     admitted?: AdmittedSession
   ): Promise<TurnEnd> {
+    if (isAgentSetup(request)) {
+      throw agentErrors.create("agent.invalid_request");
+    }
     return await this.#follow(request, taken, admitted);
   }
 
@@ -3214,7 +3215,10 @@ export class ChatHarness {
     // pi: it stops now, before pi resumes anything of it, nothing of it set
     // up, and settles as a stop ends it (`#take`): cancelled.
     const stopped = await this.#harness.snapshot(StoppedDoc, context);
-    if (stopped?.turnId === request.turnId) {
+    // Older deployments could leave a setup turn running. Stop through pi
+    // before resume so queued questions stay in history and pending writes
+    // are declined by settlement, preserving any decision already made.
+    if (stopped?.turnId === request.turnId || isAgentSetup(request)) {
       this.#close(request.turnId);
       await this.#halt();
       await this.#keepStop(request.turnId, await this.#newest());
@@ -4269,7 +4273,6 @@ export class ChatHarness {
       apis: apisFor({
         shared: request.shared,
         builds: request.context.builds === true,
-        setsUp: request.question.make?.kind === "agent",
         channel: isChannelWorkspace(scope.workspaceId),
         plan: scope.plan === true,
       }),

@@ -23,9 +23,6 @@ import { Route as ShellInboxRouteImport } from './routes/_shell.inbox'
 import { Route as ShellSettingsRouteImport } from './routes/_shell.settings'
 import { Route as DecisionsDecisionRouteImport } from './routes/decisions.$decision'
 import { Route as OnboardingInterviewsRouteImport } from './routes/onboarding.interviews'
-import { Route as ShellAgentsIndexRouteImport } from './routes/_shell.agents.index'
-import { Route as ShellAgentsAgentRouteImport } from './routes/_shell.agents.$agent'
-import { Route as ShellAgentsNewRouteImport } from './routes/_shell.agents.new'
 import { Route as ShellAppsIndexRouteImport } from './routes/_shell.apps.index'
 import { Route as ShellAppsAppRouteImport } from './routes/_shell.apps.$app'
 import { Route as ShellAppsNewRouteImport } from './routes/_shell.apps.new'
@@ -48,6 +45,7 @@ import { Route as ShellSettingsInstructionsRouteImport } from './routes/_shell.s
 import { Route as ShellSettingsMembersRouteImport } from './routes/_shell.settings.members'
 import { Route as ShellSettingsProfileRouteImport } from './routes/_shell.settings.profile'
 import { Route as ShellSettingsSecurityRouteImport } from './routes/_shell.settings.security'
+import { Route as ShellSettingsStephenRouteImport } from './routes/_shell.settings.stephen'
 import { Route as ShellSettingsTeamsRouteImport } from './routes/_shell.settings.teams'
 import { Route as ShellSettingsWorkspaceRouteImport } from './routes/_shell.settings.workspace'
 import { Route as ShellWorkflowsIndexRouteImport } from './routes/_shell.workflows.index'
@@ -131,21 +129,6 @@ const OnboardingInterviewsRoute = OnboardingInterviewsRouteImport.update({
   id: '/onboarding/interviews',
   path: '/onboarding/interviews',
   getParentRoute: () => rootRouteImport,
-} as any)
-const ShellAgentsIndexRoute = ShellAgentsIndexRouteImport.update({
-  id: '/agents/',
-  path: '/agents/',
-  getParentRoute: () => ShellRoute,
-} as any)
-const ShellAgentsAgentRoute = ShellAgentsAgentRouteImport.update({
-  id: '/agents/$agent',
-  path: '/agents/$agent',
-  getParentRoute: () => ShellRoute,
-} as any)
-const ShellAgentsNewRoute = ShellAgentsNewRouteImport.update({
-  id: '/agents/new',
-  path: '/agents/new',
-  getParentRoute: () => ShellRoute,
 } as any)
 const ShellAppsIndexRoute = ShellAppsIndexRouteImport.update({
   id: '/apps/',
@@ -260,6 +243,11 @@ const ShellSettingsSecurityRoute = ShellSettingsSecurityRouteImport.update({
   path: '/security',
   getParentRoute: () => ShellSettingsRoute,
 } as any)
+const ShellSettingsStephenRoute = ShellSettingsStephenRouteImport.update({
+  id: '/stephen',
+  path: '/stephen',
+  getParentRoute: () => ShellSettingsRoute,
+} as any)
 const ShellSettingsTeamsRoute = ShellSettingsTeamsRouteImport.update({
   id: '/teams',
   path: '/teams',
@@ -347,8 +335,6 @@ export interface FileRoutesByFullPath {
   '/settings': typeof ShellSettingsRouteWithChildren
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/onboarding/interviews': typeof OnboardingInterviewsRoute
-  '/agents/$agent': typeof ShellAgentsAgentRoute
-  '/agents/new': typeof ShellAgentsNewRoute
   '/apps/$app': typeof ShellAppsAppRouteWithChildren
   '/apps/new': typeof ShellAppsNewRoute
   '/brain/$noteId': typeof ShellBrainNoteIdRoute
@@ -367,6 +353,7 @@ export interface FileRoutesByFullPath {
   '/settings/members': typeof ShellSettingsMembersRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
+  '/settings/stephen': typeof ShellSettingsStephenRoute
   '/settings/teams': typeof ShellSettingsTeamsRoute
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
@@ -374,7 +361,6 @@ export interface FileRoutesByFullPath {
   '/workflows/webhooks': typeof ShellWorkflowsWebhooksRoute
   '/apps/$app/draft': typeof AppsAppDraftRouteWithChildren
   '/apps/$app/full': typeof AppsAppFullRouteWithChildren
-  '/agents/': typeof ShellAgentsIndexRoute
   '/apps/': typeof ShellAppsIndexRoute
   '/brain/': typeof ShellBrainIndexRoute
   '/connectors/': typeof ShellConnectorsIndexRoute
@@ -399,8 +385,6 @@ export interface FileRoutesByTo {
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/onboarding/interviews': typeof OnboardingInterviewsRoute
   '/': typeof ShellIndexRoute
-  '/agents/$agent': typeof ShellAgentsAgentRoute
-  '/agents/new': typeof ShellAgentsNewRoute
   '/apps/$app': typeof ShellAppsAppRouteWithChildren
   '/apps/new': typeof ShellAppsNewRoute
   '/brain/$noteId': typeof ShellBrainNoteIdRoute
@@ -419,6 +403,7 @@ export interface FileRoutesByTo {
   '/settings/members': typeof ShellSettingsMembersRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
+  '/settings/stephen': typeof ShellSettingsStephenRoute
   '/settings/teams': typeof ShellSettingsTeamsRoute
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
@@ -426,7 +411,6 @@ export interface FileRoutesByTo {
   '/workflows/webhooks': typeof ShellWorkflowsWebhooksRoute
   '/apps/$app/draft': typeof AppsAppDraftRouteWithChildren
   '/apps/$app/full': typeof AppsAppFullRouteWithChildren
-  '/agents': typeof ShellAgentsIndexRoute
   '/apps': typeof ShellAppsIndexRoute
   '/brain': typeof ShellBrainIndexRoute
   '/connectors': typeof ShellConnectorsIndexRoute
@@ -455,8 +439,6 @@ export interface FileRoutesById {
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/onboarding/interviews': typeof OnboardingInterviewsRoute
   '/_shell/': typeof ShellIndexRoute
-  '/_shell/agents/$agent': typeof ShellAgentsAgentRoute
-  '/_shell/agents/new': typeof ShellAgentsNewRoute
   '/_shell/apps/$app': typeof ShellAppsAppRouteWithChildren
   '/_shell/apps/new': typeof ShellAppsNewRoute
   '/_shell/brain/$noteId': typeof ShellBrainNoteIdRoute
@@ -475,6 +457,7 @@ export interface FileRoutesById {
   '/_shell/settings/members': typeof ShellSettingsMembersRoute
   '/_shell/settings/profile': typeof ShellSettingsProfileRoute
   '/_shell/settings/security': typeof ShellSettingsSecurityRoute
+  '/_shell/settings/stephen': typeof ShellSettingsStephenRoute
   '/_shell/settings/teams': typeof ShellSettingsTeamsRoute
   '/_shell/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/_shell/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
@@ -482,7 +465,6 @@ export interface FileRoutesById {
   '/_shell/workflows/webhooks': typeof ShellWorkflowsWebhooksRoute
   '/apps/$app/draft': typeof AppsAppDraftRouteWithChildren
   '/apps/$app/full': typeof AppsAppFullRouteWithChildren
-  '/_shell/agents/': typeof ShellAgentsIndexRoute
   '/_shell/apps/': typeof ShellAppsIndexRoute
   '/_shell/brain/': typeof ShellBrainIndexRoute
   '/_shell/connectors/': typeof ShellConnectorsIndexRoute
@@ -511,8 +493,6 @@ export interface FileRouteTypes {
     | '/settings'
     | '/decisions/$decision'
     | '/onboarding/interviews'
-    | '/agents/$agent'
-    | '/agents/new'
     | '/apps/$app'
     | '/apps/new'
     | '/brain/$noteId'
@@ -531,6 +511,7 @@ export interface FileRouteTypes {
     | '/settings/members'
     | '/settings/profile'
     | '/settings/security'
+    | '/settings/stephen'
     | '/settings/teams'
     | '/settings/workspace'
     | '/workflows/$workflow'
@@ -538,7 +519,6 @@ export interface FileRouteTypes {
     | '/workflows/webhooks'
     | '/apps/$app/draft'
     | '/apps/$app/full'
-    | '/agents/'
     | '/apps/'
     | '/brain/'
     | '/connectors/'
@@ -563,8 +543,6 @@ export interface FileRouteTypes {
     | '/decisions/$decision'
     | '/onboarding/interviews'
     | '/'
-    | '/agents/$agent'
-    | '/agents/new'
     | '/apps/$app'
     | '/apps/new'
     | '/brain/$noteId'
@@ -583,6 +561,7 @@ export interface FileRouteTypes {
     | '/settings/members'
     | '/settings/profile'
     | '/settings/security'
+    | '/settings/stephen'
     | '/settings/teams'
     | '/settings/workspace'
     | '/workflows/$workflow'
@@ -590,7 +569,6 @@ export interface FileRouteTypes {
     | '/workflows/webhooks'
     | '/apps/$app/draft'
     | '/apps/$app/full'
-    | '/agents'
     | '/apps'
     | '/brain'
     | '/connectors'
@@ -618,8 +596,6 @@ export interface FileRouteTypes {
     | '/decisions/$decision'
     | '/onboarding/interviews'
     | '/_shell/'
-    | '/_shell/agents/$agent'
-    | '/_shell/agents/new'
     | '/_shell/apps/$app'
     | '/_shell/apps/new'
     | '/_shell/brain/$noteId'
@@ -638,6 +614,7 @@ export interface FileRouteTypes {
     | '/_shell/settings/members'
     | '/_shell/settings/profile'
     | '/_shell/settings/security'
+    | '/_shell/settings/stephen'
     | '/_shell/settings/teams'
     | '/_shell/settings/workspace'
     | '/_shell/workflows/$workflow'
@@ -645,7 +622,6 @@ export interface FileRouteTypes {
     | '/_shell/workflows/webhooks'
     | '/apps/$app/draft'
     | '/apps/$app/full'
-    | '/_shell/agents/'
     | '/_shell/apps/'
     | '/_shell/brain/'
     | '/_shell/connectors/'
@@ -771,27 +747,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/onboarding/interviews'
       preLoaderRoute: typeof OnboardingInterviewsRouteImport
       parentRoute: typeof rootRouteImport
-    }
-    '/_shell/agents/': {
-      id: '/_shell/agents/'
-      path: '/agents'
-      fullPath: '/agents/'
-      preLoaderRoute: typeof ShellAgentsIndexRouteImport
-      parentRoute: typeof ShellRoute
-    }
-    '/_shell/agents/$agent': {
-      id: '/_shell/agents/$agent'
-      path: '/agents/$agent'
-      fullPath: '/agents/$agent'
-      preLoaderRoute: typeof ShellAgentsAgentRouteImport
-      parentRoute: typeof ShellRoute
-    }
-    '/_shell/agents/new': {
-      id: '/_shell/agents/new'
-      path: '/agents/new'
-      fullPath: '/agents/new'
-      preLoaderRoute: typeof ShellAgentsNewRouteImport
-      parentRoute: typeof ShellRoute
     }
     '/_shell/apps/': {
       id: '/_shell/apps/'
@@ -947,6 +902,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellSettingsSecurityRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
+    '/_shell/settings/stephen': {
+      id: '/_shell/settings/stephen'
+      path: '/stephen'
+      fullPath: '/settings/stephen'
+      preLoaderRoute: typeof ShellSettingsStephenRouteImport
+      parentRoute: typeof ShellSettingsRoute
+    }
     '/_shell/settings/teams': {
       id: '/_shell/settings/teams'
       path: '/teams'
@@ -1083,6 +1045,7 @@ interface ShellSettingsRouteChildren {
   ShellSettingsMembersRoute: typeof ShellSettingsMembersRoute
   ShellSettingsProfileRoute: typeof ShellSettingsProfileRoute
   ShellSettingsSecurityRoute: typeof ShellSettingsSecurityRoute
+  ShellSettingsStephenRoute: typeof ShellSettingsStephenRoute
   ShellSettingsTeamsRoute: typeof ShellSettingsTeamsRoute
   ShellSettingsWorkspaceRoute: typeof ShellSettingsWorkspaceRoute
   ShellSettingsIndexRoute: typeof ShellSettingsIndexRoute
@@ -1097,6 +1060,7 @@ const ShellSettingsRouteChildren: ShellSettingsRouteChildren = {
   ShellSettingsMembersRoute: ShellSettingsMembersRoute,
   ShellSettingsProfileRoute: ShellSettingsProfileRoute,
   ShellSettingsSecurityRoute: ShellSettingsSecurityRoute,
+  ShellSettingsStephenRoute: ShellSettingsStephenRoute,
   ShellSettingsTeamsRoute: ShellSettingsTeamsRoute,
   ShellSettingsWorkspaceRoute: ShellSettingsWorkspaceRoute,
   ShellSettingsIndexRoute: ShellSettingsIndexRoute,
@@ -1125,8 +1089,6 @@ interface ShellRouteChildren {
   ShellInboxRoute: typeof ShellInboxRoute
   ShellSettingsRoute: typeof ShellSettingsRouteWithChildren
   ShellIndexRoute: typeof ShellIndexRoute
-  ShellAgentsAgentRoute: typeof ShellAgentsAgentRoute
-  ShellAgentsNewRoute: typeof ShellAgentsNewRoute
   ShellAppsAppRoute: typeof ShellAppsAppRouteWithChildren
   ShellAppsNewRoute: typeof ShellAppsNewRoute
   ShellChatsChatIdRoute: typeof ShellChatsChatIdRoute
@@ -1134,7 +1096,6 @@ interface ShellRouteChildren {
   ShellWorkflowsWorkflowRoute: typeof ShellWorkflowsWorkflowRoute
   ShellWorkflowsRunsRoute: typeof ShellWorkflowsRunsRoute
   ShellWorkflowsWebhooksRoute: typeof ShellWorkflowsWebhooksRoute
-  ShellAgentsIndexRoute: typeof ShellAgentsIndexRoute
   ShellAppsIndexRoute: typeof ShellAppsIndexRoute
   ShellConnectorsIndexRoute: typeof ShellConnectorsIndexRoute
   ShellWorkflowsIndexRoute: typeof ShellWorkflowsIndexRoute
@@ -1149,8 +1110,6 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellInboxRoute: ShellInboxRoute,
   ShellSettingsRoute: ShellSettingsRouteWithChildren,
   ShellIndexRoute: ShellIndexRoute,
-  ShellAgentsAgentRoute: ShellAgentsAgentRoute,
-  ShellAgentsNewRoute: ShellAgentsNewRoute,
   ShellAppsAppRoute: ShellAppsAppRouteWithChildren,
   ShellAppsNewRoute: ShellAppsNewRoute,
   ShellChatsChatIdRoute: ShellChatsChatIdRoute,
@@ -1158,7 +1117,6 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellWorkflowsWorkflowRoute: ShellWorkflowsWorkflowRoute,
   ShellWorkflowsRunsRoute: ShellWorkflowsRunsRoute,
   ShellWorkflowsWebhooksRoute: ShellWorkflowsWebhooksRoute,
-  ShellAgentsIndexRoute: ShellAgentsIndexRoute,
   ShellAppsIndexRoute: ShellAppsIndexRoute,
   ShellConnectorsIndexRoute: ShellConnectorsIndexRoute,
   ShellWorkflowsIndexRoute: ShellWorkflowsIndexRoute,

@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import { appErrors } from "@grasp-os/shared/apps";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -44,8 +45,7 @@ import type { InstructionFile, InstructionFileVersion } from "./brain.ts";
 //   files changed.
 //
 // Never an agent's file (agents.ts): chats run as the platform's assistant,
-// and the company's agents don't answer in them. Their files are written
-// on the agents pages and kept, read by nothing until agents do.
+// historical instruction files remain readable only by their authorized owners.
 //
 // `personal` is the turn's one gate for a person's own content, as their
 // own recall and their own skills take it (workspace.ts, `answersAlone`):
@@ -56,17 +56,8 @@ import type { InstructionFile, InstructionFileVersion } from "./brain.ts";
 // Shared files first, so the part many chats share comes first and stays
 // the same.
 //
-// Who writes: a person their own file; an admin the company's; whoever
-// may change an agent its agent's (`changeableAgent`: the company's own
-// admins one of the company's, its owner a person's own); one of an
-// App's builders its App's (as its code). Never code (an agent, App or workflow), whoever it
-// acts for: a file an agent could write is an instruction a document it
-// read could plant. The one exception is the chat a person starts from New
-// agent, which writes the file of the one agent it makes for them and of
-// no other (`saveAgentInstructions`, agent-setup.ts). No chat reads that
-// file, and the one that writes it reaches no connection, App or workflow,
-// so it reads no mail, file or page of anyone's accounts (`setupApis`,
-// agent-apis.ts): only what the person says and attaches, and the Brain.
+// People write their own files, admins the company's and builders their
+// App's. No agent or other code may write instructions.
 
 /**
  * Where an agent works in a chat, beyond who it is and whom it acts for
@@ -250,11 +241,10 @@ const signedInMember = async (
 };
 
 /**
- * `file`, placed, once `member` may write it by the rule above: refused
- * otherwise. An agent's is placed with its owner when it is a person's
- * own, so the Brain keeps it in their store.
+ * Resolve the file for a reader or writer after checking their access.
+ * Historical agent files are read-only and stay with their original owners.
  */
-const writable = async (
+const authorizedFile = async (
   env: Env,
   member: Member,
   file: InstructionFile
@@ -271,11 +261,8 @@ const writable = async (
       return file;
     }
     case "agent": {
-      // Only an agent someone may change has a file they may write: none
-      // is kept under an ID nobody made or one deleted, and another
-      // person's own agent answers an admin as such an ID does
-      // (`agent.unknown`), so one who learnt its ID from the audit log
-      // learns nothing more and tells it nothing.
+      // An admin who knows another person's agent ID from the audit
+      // log gets the same answer as for an unknown ID.
       return agentInstructionFile(
         await changeableAgent(env, member, file.agentId)
       );
@@ -377,7 +364,7 @@ const keptVersion = async (
  * code's `Authority` (an agent's, an App's, a workflow's), whoever it
  * acts for; `permission.person_inactive` for someone no longer a member;
  * `role.forbidden` (or the App's own refusals) for a file not theirs to
- * write; `agent.unknown` for an agent the company doesn't have;
+ * write; `agent.invalid_request` for an agent instruction file;
  * `instructions.too_large` over `instructionsMaxLength` UTF-16 units;
  * `instructions.changed` once `after`, the version it was edited from
  * (0 for none), is no longer the current one; `permission.invalid` for an
@@ -404,15 +391,16 @@ export const saveInstructionFile = async (
   );
   const asked = instructionFileOf(named.file);
   const member = await signedInMember(env, by, "write");
-  const file = await writable(env, member, asked);
+  if (asked.scope === "agent") {
+    throw agentErrors.create("agent.invalid_request");
+  }
+  const file = await authorizedFile(env, member, asked);
   return await keptVersion(env, member, file, { change, text, after });
 };
 
 /**
- * The instruction file `file` as it is now, for the signed-in person `by`
- * to edit: only one they may write (the rule above), so this reads no
- * file its saving wouldn't let them change. `null` while it was never
- * written. Refused as `saveInstructionFile` refuses.
+ * The current file for the signed-in person, or null if never written.
+ * Only historical agent files can be read here without write access.
  */
 export const instructionFileToEdit = async (
   env: Env,
@@ -421,8 +409,8 @@ export const instructionFileToEdit = async (
 ): Promise<{ version: number; text: string } | null> => {
   const named = instructionFileOf(input);
   const member = await signedInMember(env, by, "read");
-  const file = await writable(env, member, named);
-  // An App's file is read as one of its builders, which `writable` has
+  const file = await authorizedFile(env, member, named);
+  // An App's file is read as one of its builders, which `authorizedFile` has
   // just checked.
   const [found] = await readInstructionFilesAs(
     env,
@@ -433,38 +421,4 @@ export const instructionFileToEdit = async (
   return found === undefined
     ? null
     : { version: found.version, text: found.text };
-};
-
-/**
- * What the agent `agentId` is told, for the chat that makes it
- * (agent-setup.ts), acting for `member`: as `instructionFileToEdit` reads
- * it for them.
- */
-export const readAgentInstructions = async (
-  env: Env,
-  member: Member,
-  agentId: string
-): Promise<{ version: number; text: string } | null> => {
-  const file = await writable(env, member, { scope: "agent", agentId });
-  const [found] = await readInstructionFilesAs(env, member.userId, [file]);
-  return found === undefined
-    ? null
-    : { version: found.version, text: found.text };
-};
-
-/**
- * Saves what the agent `agentId` is told, for the chat that makes it
- * (agent-setup.ts), acting for `member`, as `saveInstructionFile` saves
- * and records it for them. An agent's file alone, and only of an agent
- * they may change: no chat starts with one, and a person's, the company's
- * and an App's, which chats do, are never written here.
- */
-export const saveAgentInstructions = async (
-  env: Env,
-  member: Member,
-  agentId: string,
-  saved: { change: string; text: string; after: number }
-): Promise<void> => {
-  const file = await writable(env, member, { scope: "agent", agentId });
-  await keptVersion(env, member, file, saved);
 };

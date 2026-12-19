@@ -22,15 +22,18 @@ test("Grasp's staff sign in as an admin while the company lets them, and are sig
     await expect(adminPage).toHaveURL((url) => url.pathname === "/");
     await expect(staffPage).toHaveURL((url) => url.pathname === "/");
 
-    // An admin's change: people's own agents, off and on again.
-    await staffPage.goto("/settings/workspace");
-    const ownAgents = staffPage.getByRole("switch", {
-      name: "Allow personal agents",
+    await staffPage.goto("/settings/stephen");
+    const outside = staffPage.getByRole("switch", {
+      name: "Stephen outside Grasp",
     });
-    await ownAgents.click();
-    await expect(ownAgents).toHaveAttribute("aria-checked", "false");
-    await ownAgents.click();
-    await expect(ownAgents).toHaveAttribute("aria-checked", "true");
+    await expect(outside).toHaveAttribute("aria-checked", "true");
+    await outside.click();
+    await staffPage.getByRole("button", { name: "Pause", exact: true }).click();
+    await expect(outside).toHaveAttribute("aria-checked", "false");
+    await outside.click();
+    await expect(outside).toHaveAttribute("aria-checked", "true");
+
+    await staffPage.goto("/settings/workspace");
     // The one they can't: whether Grasp's staff may be here.
     await expect(
       staffPage.getByRole("switch", { name: "Allow support access" })
@@ -59,6 +62,10 @@ test("Grasp's staff sign in as an admin while the company lets them, and are sig
     const { core, api } = apiOf(admin);
     try {
       await api.orgSettings.updateStaffAccess({ on: true });
+      const reach = await api.connections.stephenReach();
+      if (!reach.on) {
+        await api.connections.setStephenReach(true, reach.audience);
+      }
     } finally {
       core[Symbol.dispose]();
     }

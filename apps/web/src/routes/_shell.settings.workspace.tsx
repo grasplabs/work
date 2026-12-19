@@ -5,17 +5,16 @@ import { FieldGroup } from "@grasp-os/ui/components/field";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
-import {
-  OwnAgentsCard,
-  readOwnAgentsAdmin,
-} from "../agents/own-agents-admin.tsx";
-import type { OwnAgentsAdmin } from "../agents/own-agents-admin.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { AppsAddressRow } from "../settings/apps-address.tsx";
 import { OrgCard, OrgCardLoading } from "../settings/org-card.tsx";
+import {
+  PreviousAgentDocuments,
+  previousDocuments,
+} from "../settings/previous-agent-documents.tsx";
 import { SettingsError, SettingsGroup } from "../settings/section.tsx";
 import { SignInRow } from "../settings/sign-in-settings.tsx";
 import { StaffAccessSection } from "../settings/staff-access.tsx";
@@ -75,28 +74,9 @@ const StaffAccess = ({
   );
 };
 
-/** People's own agents, as core answered an admin. */
-const OwnAgents = ({
-  read,
-  editable,
-}: {
-  read: Loaded<OwnAgentsAdmin>;
-  editable: boolean;
-}) => {
-  const { t } = useLingui();
-  if (read.state === "ready") {
-    return <OwnAgentsCard admin={read.data} editable={editable} />;
-  }
-  return (
-    <SettingsGroup title={t`Personal agents`}>
-      <NotLoadedState heading="h3" page={read} />
-    </SettingsGroup>
-  );
-};
-
 const Workspace = () => {
   const { t } = useLingui();
-  const { page, staff, ownAgents } = Route.useLoaderData();
+  const { page, staff, documents } = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const editable = isAdmin(identity.role);
   return (
@@ -108,8 +88,8 @@ const Workspace = () => {
           <NotLoadedState heading="h3" page={page} />
         </SettingsGroup>
       )}
-      {ownAgents === undefined ? null : (
-        <OwnAgents editable={editable} read={ownAgents} />
+      {documents === undefined ? null : (
+        <PreviousAgentDocuments read={documents} />
       )}
       {staff === undefined ? null : (
         <StaffAccess editable={editable && !identity.staff} read={staff} />
@@ -118,7 +98,7 @@ const Workspace = () => {
   );
 };
 
-/** The organization's card, the time zone and sign-in, people's own agents, then staff access. */
+/** The organization's card, the time zone and sign-in, previous documents, then staff access. */
 const WorkspacePending = () => {
   const { t } = useLingui();
   const { identity } = Route.useRouteContext();
@@ -132,7 +112,6 @@ const WorkspacePending = () => {
           admin
             ? [
                 settings,
-                { rows: 1, title: t`Personal agents`, described: 2 },
                 { rows: 1, title: t`Grasp support access`, described: 2 },
               ]
             : [settings]
@@ -143,18 +122,15 @@ const WorkspacePending = () => {
 };
 
 export const Route = createFileRoute("/_shell/settings/workspace")({
-  // Its loader reads with people's own agents' card (agents/own-agents-admin.tsx),
-  // which only this page's own file holds: they come in that file together
-  // (vite.config.ts).
   codeSplitGroupings: [["loader", "component"]],
   pendingComponent: WorkspacePending,
   errorComponent: SettingsError,
   component: Workspace,
   loader: async ({ context: { core, identity } }) => {
-    // Staff access and people's own agents are for admins only: nobody
+    // Staff access and previous documents are for admins only: nobody
     // else is asked.
     const admin = isAdmin(identity.role);
-    const [page, staff, ownAgents] = await Promise.all([
+    const [page, staff, documents] = await Promise.all([
       loadFromCore(core, async (session) => await session.organization.get()),
       admin
         ? loadFromCore(
@@ -165,10 +141,10 @@ export const Route = createFileRoute("/_shell/settings/workspace")({
       admin
         ? loadFromCore(
             core,
-            async (session) => await readOwnAgentsAdmin(session)
+            async (session) => await previousDocuments(session, "company")
           )
         : undefined,
     ]);
-    return { page, staff, ownAgents };
+    return { page, staff, documents };
   },
 });
