@@ -12,7 +12,9 @@ import { PreviewFrame } from "../pages/page-frame.tsx";
 // address, all under this one (apps.$app.draft.$.tsx draws nothing of
 // its own, so moving between them keeps the frame), keyed by App, taking
 // each write of the draft as the workspace's does. Core opens a preview
-// to the App's builders alone.
+// to the App's builders alone, and anyone may type this address: only once
+// core gave the person the draft does the page speak to them as its
+// builder.
 
 const page = stylex.create({
   // The frame fills the window: the App's page scrolls inside it.
@@ -22,10 +24,10 @@ const page = stylex.create({
 const DraftPage = () => {
   const { app } = Route.useParams();
   const { t } = useLingui();
-  const draft = `/apps/${app}/draft`;
-  const address = useAppAddress({ root: draft, sub: draft });
+  const root = `/apps/${app}/draft`;
+  const address = useAppAddress({ root, sub: root });
   // Each write of the draft comes into the frame, as in the workspace.
-  const { told } = useDraft({ kind: "app", id: app }, noChatWork, {
+  const { draft, told } = useDraft({ kind: "app", id: app }, noChatWork, {
     builds: true,
   });
   return (
@@ -34,6 +36,7 @@ const DraftPage = () => {
         bare={false}
         app={app}
         at={address.at}
+        builds={draft !== undefined}
         key={app}
         onMoved={address.handleMoved}
         ownPath={address.own}

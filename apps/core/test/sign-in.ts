@@ -391,18 +391,23 @@ export const endOtherSessions = async (
 export const callAuth = async (
   path: string,
   cookie: string,
-  body?: unknown
+  body?: unknown,
+  coreEnv: Env = env
 ): Promise<Response> => {
   const headers = new Headers({ origin: clientOrigin, cookie });
   if (body === undefined) {
-    return await routed(`/api/auth${path}`, { headers });
+    return await routed(`/api/auth${path}`, { headers }, coreEnv);
   }
   headers.set("content-type", "application/json");
-  return await routed(`/api/auth${path}`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-  });
+  return await routed(
+    `/api/auth${path}`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    },
+    coreEnv
+  );
 };
 
 /**

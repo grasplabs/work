@@ -1,7 +1,7 @@
 import { withinTime } from "@grasp-os/shared/deadline";
 
 import type { BrainBucket } from "./bucket.ts";
-import { bucketCallMs } from "./embedding.ts";
+import { bucketCallMs } from "./bucket.ts";
 import { fileKeyOf } from "./files.ts";
 import {
   currentVersionOf,

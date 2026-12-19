@@ -16,7 +16,7 @@ import {
  * cookie names: the pages' only way to their App's server. The page is
  * asked only for what is its alone (page-bridge.ts).
  */
-import type { PageMounted } from "@grasp-os/shared/pages";
+import type { PageMounted, PageProblem } from "@grasp-os/shared/pages";
 import {
   createMemoryHistory,
   createRouter,
@@ -38,6 +38,7 @@ import { frameLink, frameTransport } from "./frame-link.ts";
 import { bridge, connectBridge } from "./page-bridge.ts";
 import type { PageBridge } from "./page-bridge.ts";
 import {
+  beyondPreview,
   describe,
   fallbackOf,
   isPreviewOutdated,
@@ -56,7 +57,7 @@ import { GraspProvider } from "./react/provider.ts";
  * rendered, into `root`, with the page's bridge, the router, whose routes
  * an update replaces, and `again`, which follows every live query again
  * once the draft's new code runs. A preview's frame (`preview`) tells
- * the page of its calls and problems too.
+ * the page of its problems too.
  */
 export interface PageHooks {
   preview?: true;
@@ -244,7 +245,7 @@ export const runPage = async (
       }
     })();
   });
-  reportProblems(entry);
+  reportProblems(entry, hooks.preview === true);
   // Connected while the pages' modules load, so their first call waits on
   // neither: one that fails here is made again by that call. A card
   // picture's frame calls nothing of its App's.
@@ -277,29 +278,22 @@ export const runPage = async (
     // to its App: every page in it reads through the same queries and
     // submissions, and none makes its own.
     const client = new GraspClient(
-      frameTransport(
-        link,
-        bridge,
-        hooks.preview === undefined
+      frameTransport(link, bridge, {
+        ...(hooks.pictured === undefined
           ? {}
           : {
-              ...(hooks.pictured === undefined
-                ? {}
-                : {
-                    sample: async (request: string) =>
-                      await page.sample(request),
-                  }),
-              called: (code) => {
-                void (async () => {
-                  try {
-                    await page.called(code);
-                  } catch {
-                    // The page went away.
-                  }
-                })();
-              },
+              sample: async (request: string) => await page.sample(request),
+            }),
+        called: (call) => {
+          void (async () => {
+            try {
+              await page.called(call);
+            } catch {
+              // The page went away.
             }
-      ),
+          })();
+        },
+      }),
       functionsOf(module)
     );
     // An editable preview has a build mark and can ask Grasp's page to
@@ -350,22 +344,31 @@ export const runPage = async (
     // A module of the frame the browser couldn't load is no error of the
     // App's code (`notLoaded`): its builders' error log hears nothing of it.
     const directory = new URL("./", entry).href;
+    // A preview whose pages can't show what it doesn't reach rendered as
+    // they would: no update is taken back for it, and no check fails.
+    const failedRender = (error: unknown): PageProblem["kind"] => {
+      if (hooks.preview === true && beyondPreview(error)) {
+        return "warning";
+      }
+      hooks.renderFailed?.();
+      return "error";
+    };
     createRoot(root, {
       onUncaughtError: (error) => {
-        hooks.renderFailed?.();
+        const kind = failedRender(error);
         if (!notLoaded(error, directory)) {
-          report({ kind: "error", ...describe(error) });
+          report({ kind, ...describe(error) });
         }
       },
       // What a boundary caught: of a structured SDK error only its code
       // and request ID, never the domain message it may carry.
       onCaughtError: (error) => {
-        hooks.renderFailed?.();
+        const kind = failedRender(error);
         if (notLoaded(error, directory)) {
           return;
         }
         report({
-          kind: "error",
+          kind,
           ...(error instanceof GraspError
             ? {
                 message: `${error.code}${error.requestId === null ? "" : ` (request ${error.requestId})`}`,

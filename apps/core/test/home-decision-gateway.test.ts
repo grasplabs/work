@@ -151,7 +151,8 @@ const mailbox = async (count: number) => {
       claim,
       made.brief,
       prefs.version,
-      made.threadDecisions
+      made.threadDecisions,
+      made.reads
     );
     return made;
   };
@@ -363,6 +364,37 @@ describe("Home decision gateway", () => {
     });
   });
 
+  it("withdraws filtered mail and a restored card when their source is erased", async () => {
+    const { person, own, refresh, home } = await mailbox(2);
+    await plan(token, [
+      { status: 200, body: valid },
+      { status: 200, body: valid },
+    ]);
+    const made = await refresh(pilot());
+    const [first, second] = made.threadDecisions.filter(
+      (row) => row.verdict === "filtered"
+    );
+    if (!first || !second) {
+      throw new Error("Missing filtered mail");
+    }
+    const { userId } = person;
+    await home.restoreFiltered(first.filter.id);
+    await own.eraseHomeSources(userId, {
+      source: `sync:${second.filter.sourceId}`,
+    });
+    await expect(home.filtered()).resolves.toStrictEqual([]);
+    await expect(own.homeBrief(userId)).resolves.toMatchObject({
+      brief: { entries: [{ key: first.threadKey }], sources: [{ items: 1 }] },
+    });
+    await own.eraseHomeSources(userId, {
+      source: `sync:${first.filter.sourceId}`,
+    });
+    await expect(own.homeBrief(userId)).resolves.toMatchObject({
+      brief: { entries: [], sources: [{ items: 0 }] },
+    });
+    await expect(own.homeBriefThreads(userId)).resolves.toStrictEqual([]);
+  });
+
   it("recovers a version immediately and refuses a late publisher and stale actions", async () => {
     const { person, own, refresh, home } = await mailbox(4);
     await plan(
@@ -408,7 +440,14 @@ describe("Home decision gateway", () => {
     await own.claimHomeBrief(userId, "late");
     await home.restoreFiltered(first.id);
     await expect(
-      own.publishHomeBrief(userId, "late", made.brief, 0, made.threadDecisions)
+      own.publishHomeBrief(
+        userId,
+        "late",
+        made.brief,
+        0,
+        made.threadDecisions,
+        made.reads
+      )
     ).resolves.toStrictEqual({ status: "lapsed" });
     await expect(home.brief()).resolves.toMatchObject({
       brief: {

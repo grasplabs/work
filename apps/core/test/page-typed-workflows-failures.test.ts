@@ -227,7 +227,7 @@ describe(
       }).toStrictEqual({
         canStart: false,
         run: null,
-        runs: "permission.unavailable",
+        runs: "app.preview_side_effect",
         start: "app.preview_side_effect",
         runsStarted: 1,
       });

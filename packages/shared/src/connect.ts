@@ -23,6 +23,7 @@ import { hrProviderSchema } from "./hr.ts";
 import {
   chatIdSchema,
   connectionIdSchema,
+  identifierMaxLength,
   identifierSchema,
   workspaceIdSchema,
 } from "./ids.ts";
@@ -1295,6 +1296,20 @@ export interface PersonalAccount {
   groupsReadAt: number | null;
   connected: boolean;
 }
+
+/** What decides read access, in a single snapshot across owner pages. */
+export type ConnectionAccess = Pick<
+  ConnectionOwner,
+  "id" | "ownerUserId" | "status"
+>;
+
+/**
+ * One snapshot must span owner pages. D1 binds one JSON string of at most
+ * 2 MB: six bytes per escaped code unit plus quotes, commas and brackets.
+ */
+export const connectionAccessMax = Math.floor(
+  (2_000_000 - 1) / (6 * identifierMaxLength + 3)
+);
 
 /** Most connections one `connectionOwners` call takes. */
 export const connectionOwnersMax = 100;
@@ -3393,6 +3408,10 @@ export interface ConnectApi
    * snapshot: nothing in it is a token or a URL.
    */
   organizationConnections: () => Promise<OrganizationConnection[]>;
+  /** Owners and statuses for up to `connectionAccessMax` IDs in one read, omitting unknown IDs. */
+  connectionAccess: (
+    connectionIds: readonly string[]
+  ) => Promise<ConnectionAccess[]>;
   /**
    * Whose each of the connections `connectionIds` names is, disconnected
    * ones too: those that were ever registered, in no particular order.

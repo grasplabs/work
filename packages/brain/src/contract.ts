@@ -1370,10 +1370,8 @@ export interface ErasuresOverview {
  * the store last saw it at a tick: counts only, never a passage.
  *
  * A replaced build goes in the background once the rebuild's walk is
- * over: its codes 16 blocks a tick (16,384 codes), its full vectors in the
- * bucket by the file sweep, at most 400 a tick (files.ts). So about
- * 300,000 vectors of a replaced build clear in roughly half a day at a
- * tick a minute; meanwhile they are never searched.
+ * over, up to 16 blocks and 1,024 unpacked codes a tick. Recall never
+ * searches the replaced build.
  */
 export interface EmbeddingOverview {
   /** The model and its build (`vectorModelNameOf`); null while the host runs none, so nothing is embedded. */
@@ -1451,6 +1449,8 @@ export type EmbedReply = z.infer<typeof embedReplySchema>;
  * so), and a way to embed passages with it.
  */
 export interface Embedders {
+  /** The build's fixed corpus mean, when measured. Otherwise use the origin. */
+  centre?: number[] | undefined;
   model: EmbedModel | null;
   embed: (request: EmbedRequest) => Promise<EmbedReply>;
 }
@@ -1646,6 +1646,9 @@ export const eventsKeptMs = 90 * 24 * 60 * 60 * 1000;
 /** Most events one add takes (`Brain.addEvents`); a host with more sends a page after the other. */
 export const eventsPerAddMax = 500;
 
+/** One page of retired groups, well within one SQLite JSON binding even at six bytes per code unit. */
+export const retiredTeamsPerPage = 100;
+
 /** A MAC the host makes under a key of its own (HMAC-SHA256), in hex. */
 const macSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
@@ -1680,6 +1683,7 @@ export const newEventSchema = z.strictObject({
   system: wellFormedString().min(1).max(identifierMaxLength),
   /** Whether the step changed something in its system. */
   writes: z.boolean(),
+  /** A non-writing event with an item is a passive sync observation. */
   item: macSchema.nullable(),
   who: macSchema,
   at: z.iso.datetime(),
@@ -1691,7 +1695,7 @@ export const newEventsSchema = z.strictObject({
   /**
    * Which of the host's keys made the events' keys and tags: an id of it,
    * never the key. A call under another id than the store last saw first
-   * deletes every event and closed tag (events.ts `underKey`).
+   * deletes every event and closed person tag (events.ts `underKey`).
    */
   keyId: macSchema,
   events: z.array(newEventSchema).min(1).max(eventsPerAddMax),
@@ -1709,7 +1713,7 @@ export interface ObservedRoutineStep {
   /**
    * How many hours after the step before it comes: the middle of each
    * person's own middle, so no one person sets it. Null on the first.
-   * Events are kept to the hour, so this is whole hours and halves.
+   * Events are kept to the hour before taking either median.
    */
   hoursAfter: number | null;
   /** A step flagged for possible side effects in a different system than the previous step. */
@@ -1725,9 +1729,8 @@ export interface ObservedVariant {
 }
 
 /**
- * A routine seen in a team's activity (`Brain.observedRoutines`): its
- * transitions, including variants, each involve at least `minTeamShown`
- * distinct teammates. Different transitions may involve different people.
+ * At least `minTeamShown` distinct teammates completed this whole sequence.
+ * For each variant the same floor applies from the start through that choice.
  */
 export interface ObservedRoutine {
   /** The team's group, as the host named it on its events. */
@@ -3615,22 +3618,27 @@ export interface Brain {
    * Keeps events (events.ts), each once by its key and team: a repeat adds
    * nothing. One dated later than now is kept as of now, and one already
    * older than `eventsKeptMs`, or under a tag an erasure closed, is not
-   * kept. Under another `keyId` than last time, every event and closed tag
+   * kept. Under another `keyId` than last time, every event and closed person tag
    * is deleted first. Nothing reads them back: no
    * member answers an event, so they are never in a recall, an export or
    * a figure about one person. The shared store's alone: a person's own
    * store refuses them.
    */
   addEvents: (request: NewEvents) => Promise<void>;
+  /** Deletes expired events and returns the host's last retirement cursor, or null to start. */
+  expireEvents: () => Promise<string | null>;
   /**
-   * Deletes every event older than `eventsKeptMs`, by the store's clock.
-   * The shared store's alone. Safe to repeat.
+   * Clears and permanently closes these groups. A sweep records its next
+   * cursor (null at the end). An immediate deletion leaves it alone.
    */
-  expireEvents: () => Promise<void>;
+  retireEventTeams: (teams: string[], next?: string | null) => Promise<void>;
   /**
    * The routines seen in each team's events now (routines-observed.ts):
-   * which step follows which, by plain counting, each move kept only when
-   * at least `minTeamShown` distinct people of the team made it. Worked
+   * sequences completed in a single task by at least `minTeamShown`
+   * distinct people. A gap over four hours between rounded-down hour
+   * buckets starts a new task, as does a change of known item. Consecutive
+   * repeats collapse into one step. The search limits length, loops and
+   * branches and omits teams exceeding its working memory budget. Worked
    * out at each call from the events there are, never kept: one resting
    * on fewer people since (an erasure, an expiry) is gone at the next.
    * The shared store's alone.

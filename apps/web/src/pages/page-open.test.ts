@@ -279,7 +279,15 @@ describe("an App's page opening", () => {
     });
     const { bridge } = await draft.ready();
     // Never answered: the page stops the frame, and its bridge with it.
-    await Promise.allSettled([bridge.called("request.forbidden")]);
+    await Promise.allSettled([
+      bridge.called({
+        name: "notes.list",
+        kind: "query",
+        outcome: "failed",
+        code: "request.forbidden",
+        waiting: 0,
+      }),
+    ]);
     expect({
       states: draft.states,
       src: draft.frame.getAttribute("src"),

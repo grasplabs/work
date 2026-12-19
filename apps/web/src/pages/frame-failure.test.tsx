@@ -11,10 +11,10 @@ import { wordsOf } from "../test-words.ts";
 import { FrameFailure } from "./frame-failure.tsx";
 import type { PageState } from "./page-host.ts";
 
-// What an App's frame shows once its page failed: the frame's failed page,
-// headed under the App's own heading, saying why, with Try again and, for
-// a preview its draft broke, Fix with Grasp; no way to Chat, as the App's
-// bar stands around it.
+// What an App's frame shows once its page failed: Grasp's card, headed
+// under the App's own heading, saying why, with Try again and, for who
+// builds the App, Fix with Grasp and the technical details; no way to Chat,
+// as the App's bar stands around it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -23,7 +23,9 @@ let root: Root | undefined;
 const shown = (
   state: Extract<PageState, { status: "failed" | "signed-out" }>,
   preview: boolean,
-  onFix?: () => void
+  onFix?: () => void,
+  unavailable?: string,
+  builds = onFix !== undefined
 ) => {
   const retries = { count: 0 };
   const host = document.createElement("div");
@@ -33,7 +35,8 @@ const shown = (
     root?.render(
       <I18nProvider i18n={i18n}>
         <FrameFailure
-          onFix={onFix}
+          builds={builds}
+          fix={onFix === undefined ? undefined : { onFix, unavailable }}
           onRetry={() => {
             retries.count += 1;
           }}
@@ -124,6 +127,9 @@ describe("an App's frame whose page failed", () => {
   it("says of a preview what happened as it appears, tries it again, and opens and folds its details", async () => {
     const { host, retries } = shown(
       { status: "failed", reason: "timed-out", detail: "page.timed_out: slow" },
+      true,
+      undefined,
+      undefined,
       true
     );
     const said = host.querySelector('[role="alert"]')?.textContent;
@@ -168,6 +174,42 @@ describe("an App's frame whose page failed", () => {
     expect(button(host, "Try again")).toBeUndefined();
   });
 
+  it("says nothing technical in a preview to whom core hasn't confirmed as its builder, nor to anyone of a refusal of their access", () => {
+    const seen = (
+      [
+        ["broken", false],
+        ["timed-out", false],
+        ["broken", true],
+        ["forbidden", true],
+        ["unreadable", true],
+        ["not-found", true],
+        ["principal-changed", true],
+      ] as const
+    ).map(([reason, builds]) => {
+      const { host } = shown(
+        { status: "failed", reason, detail: "src/secret.ts:4" },
+        true,
+        undefined,
+        undefined,
+        builds
+      );
+      const details = button(host, "Technical details") !== undefined;
+      act(() => {
+        root?.unmount();
+      });
+      return [reason, builds, details];
+    });
+    expect(seen).toStrictEqual([
+      ["broken", false, false],
+      ["timed-out", false, false],
+      ["broken", true, true],
+      ["forbidden", true, false],
+      ["unreadable", true, false],
+      ["not-found", true, false],
+      ["principal-changed", true, false],
+    ]);
+  });
+
   it("offers no fix where the draft did not cause it", () => {
     const { host } = shown(
       { status: "failed", reason: "forbidden" },
@@ -180,6 +222,63 @@ describe("an App's frame whose page failed", () => {
       "You can't open this App"
     );
     expect(button(host, "Fix with Grasp")).toBeUndefined();
+  });
+
+  it("tells who only uses the App that it doesn't load, with Try again alone, and who builds it why, with Fix with Grasp", () => {
+    const failed = {
+      status: "failed",
+      reason: "broken",
+      detail: "SyntaxError: secret",
+    } as const;
+    const seen = [undefined, () => {}].map((onFix) => {
+      const { host } = shown(failed, false, onFix);
+      const said = {
+        title: host.querySelector("h2")?.textContent,
+        why: host.querySelector("p")?.textContent,
+        acts: ["Fix with Grasp", "Try again", "Technical details"].filter(
+          (name) => button(host, name) !== undefined
+        ),
+        detailed: host.textContent.includes("secret"),
+      };
+      act(() => {
+        root?.unmount();
+      });
+      return said;
+    });
+    expect(seen).toStrictEqual([
+      {
+        title: "This app couldn't load right now",
+        why: "Someone who builds it can check its settings.",
+        acts: ["Try again"],
+        detailed: false,
+      },
+      {
+        title: "This page couldn't load",
+        why: "This page has errors. Grasp can find out why and fix them.",
+        acts: ["Fix with Grasp", "Try again", "Technical details"],
+        detailed: true,
+      },
+    ]);
+  });
+
+  it("keeps Fix with Grasp in its place, out of use, while no AI provider answers", () => {
+    const fixes = { count: 0 };
+    const { host } = shown(
+      { status: "failed", reason: "broken" },
+      true,
+      () => {
+        fixes.count += 1;
+      },
+      "Connect an AI provider to start asking"
+    );
+    const fix = button(host, "Fix with Grasp");
+    act(() => {
+      fix?.click();
+    });
+    expect({
+      disabled: fix?.getAttribute("aria-disabled"),
+      fixes: fixes.count,
+    }).toStrictEqual({ disabled: "true", fixes: 0 });
   });
 
   it("says of a version turned off what happened and what to do, never who turned it off", () => {

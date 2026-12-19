@@ -1,5 +1,6 @@
 import { modelWaitMaxSeconds } from "@grasp-os/brain/contract";
 import type { AskModel, Embedders, ModelReply } from "@grasp-os/brain/contract";
+import { shippedModel } from "@grasp-os/embed/model-files";
 import { deadline } from "@grasp-os/shared/deadline";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { modelErrors } from "@grasp-os/shared/models";
@@ -151,6 +152,7 @@ export const contextTokensOf = async (env: Env): Promise<number | null> => {
  */
 export const embeddersOf = async (env: Env): Promise<Embedders> => ({
   model: await embedderModel(),
+  centre: shippedModel.centre,
   embed: async ({ texts, timeoutMs }) =>
     await embedInBulk(env, texts, timeoutMs),
 });

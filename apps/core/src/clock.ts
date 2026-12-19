@@ -79,15 +79,8 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
       await workBrain(env, at, producersOf(env));
     },
   },
-  // Events past their time, deleted from the new Brain (GRA-1763,
-  // src/brain.ts `expireEvents`).
-  {
-    name: "brain.events",
-    period: "minute",
-    run: async (env) => {
-      await expireEvents(env);
-    },
-  },
+  // Expire old events first, then replay one page of retired teams.
+  { name: "brain.events", period: "minute", run: expireEvents },
   // What core noted to hand over to the new Brain, put on its work queue
   // (src/brain-hand-overs.ts, src/brain-sources.ts).
   { name: "brain.hand_overs", period: "minute", run: relayHandOvers },

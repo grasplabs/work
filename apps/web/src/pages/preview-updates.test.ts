@@ -171,8 +171,8 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
 
     expect({ whileBuilding, shown, after: seen.health }).toStrictEqual({
       whileBuilding: ["behind"],
-      shown: ["behind", "working"],
-      after: ["behind", "working", "behind", "working"],
+      shown: ["behind", "healthy"],
+      after: ["behind", "healthy", "behind", "healthy"],
     });
   });
 
@@ -197,7 +197,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     expect(revisionsOf(seen.handed)).toStrictEqual([2, 5]);
   });
 
-  it("says a problem is being fixed when the newest write didn't build while the frame still loads the build before it, once that one shows", async () => {
+  it("says the last version that works shows when the newest write didn't build while the frame still loads the build before it, once that one shows", async () => {
     const rendering = Promise.withResolvers<PreviewApplied>();
     const { updates, seen, toFrame, pushed, failed } = following(
       async ({ revision }) =>
@@ -214,10 +214,10 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     await vi.waitFor(() => {
       expect(seen.moved).toStrictEqual([2]);
     });
-    expect(updates.health).toBe("fixing");
+    expect(updates.health).toBe("fallback");
   });
 
-  it("says a problem is being fixed when the newest write didn't build while the build before it waits for the frame, once that one shows", async () => {
+  it("says the last version that works shows when the newest write didn't build while the build before it waits for the frame, once that one shows", async () => {
     const rendering = Promise.withResolvers<PreviewApplied>();
     const { updates, seen, toFrame, pushed, failed } = following(
       async ({ revision }) =>
@@ -235,7 +235,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     await vi.waitFor(() => {
       expect(seen.moved).toStrictEqual([2, 3]);
     });
-    expect(updates.health).toBe("fixing");
+    expect(updates.health).toBe("fallback");
   });
 
   it("hands a build pushed again while the frame still loads it once, counting what it takes once", async () => {
@@ -275,7 +275,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     expect({
       handed: revisionsOf(seen.handed),
       health: seen.health,
-    }).toStrictEqual({ handed: [3], health: ["behind", "working"] });
+    }).toStrictEqual({ handed: [3], health: ["behind", "healthy"] });
   });
 
   it("opened behind on a build of the revision it shows, takes the other build of it pushed, starting afresh when that is on another release's kit", async () => {
@@ -305,7 +305,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     }).toStrictEqual({
       opened: "behind",
       handed: [{ revision: 1, visit: 0, evaluated: ["desk-rebuilt"] }],
-      health: ["working"],
+      health: ["healthy"],
       kitReleased: [],
     });
   });
@@ -326,7 +326,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     }).toStrictEqual({ resets: 0, callsAt: { appVersion: 1 } });
   });
 
-  it("stays behind while core builds again a build it stopped at a bound, says a problem is being fixed once core pushes that it keeps stopping, and takes the next write's build", async () => {
+  it("stays behind while core builds again a build it stopped at a bound, says the last version that works shows once core pushes that it keeps stopping, and takes the next write's build", async () => {
     const { updates, seen, toFrame, pushed, failed } = following(undefined, {
       behind: true,
     });
@@ -346,8 +346,8 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
       handed: revisionsOf(seen.handed),
     }).toStrictEqual({
       whileStopped: "behind",
-      keptStopping: "fixing",
-      health: ["fixing", "working"],
+      keptStopping: "fallback",
+      health: ["fallback", "healthy"],
       handed: [2],
     });
   });
@@ -375,7 +375,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     ]);
   });
 
-  it("swaps the last version that rendered back in, evaluated afresh, when a write fails to render, saying it is being fixed until a write fixes it", async () => {
+  it("swaps the last version that rendered back in, evaluated afresh, when a write fails to render, saying so until a write fixes it", async () => {
     const { updates, seen, toFrame, pushed, failed } = following(
       ({ revision }) => (revision === 3 ? "broken" : "applied")
     );
@@ -399,18 +399,18 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
       health: seen.health,
     }).toStrictEqual({
       // Behind while its first write was on its way, which didn't build.
-      whileBroken: { health: ["behind", "fixing"], moved: [] },
+      whileBroken: { health: ["behind", "fallback"], moved: [] },
       handed: [
         { revision: 3, visit: 0, evaluated: ["desk-3"] },
         // The version it opened with, back.
         { revision: 1, visit: 1, evaluated: ["desk-1", "part"] },
         { revision: 4, visit: 1, evaluated: ["desk-4"] },
       ],
-      health: ["behind", "fixing", "working"],
+      health: ["behind", "fallback", "healthy"],
     });
   });
 
-  it("keeps the App's version shown in place of a draft that didn't build being fixed, its calls on that version's own code, until a write of the draft shows", async () => {
+  it("keeps the App's version shown in place of a draft that did not build, its calls on that version's own code, until a write of the draft shows", async () => {
     // What the page's first render and mount effects call, as each
     // version is handed: the fallback swapped back in too.
     const callsWhileHanded: PreviewAt[] = [];
@@ -444,7 +444,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     }).toStrictEqual({
       opened: { health: [], callsAt: { appVersion: 1 } },
       broken: { appVersion: 1 },
-      health: ["working"],
+      health: ["healthy"],
       callsAt: 3,
       callsWhileHanded: [2, { appVersion: 1 }, 3],
     });
@@ -565,7 +565,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     ["renders nothing", "an empty render"],
     ["logs an error without throwing", "a console.error"],
   ])(
-    "keeps saying a problem is being fixed when a build that %s is applied",
+    "keeps saying there is a problem when a build that %s is applied",
     async () => {
       const held: { updates?: PreviewUpdates } = {};
       const run = following(() => {
@@ -581,15 +581,15 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
       await vi.waitFor(() => {
         expect(run.seen.moved).toStrictEqual([2]);
       });
-      expect(run.seen.health).toStrictEqual(["behind", "fixing"]);
+      expect(run.seen.health).toStrictEqual(["behind", "problem"]);
     }
   );
 
-  it("says a problem the page reported is being fixed, once", () => {
+  it("says once that the page reported a problem", () => {
     const { updates, seen } = following();
     updates.problem();
     updates.problem();
-    expect(seen.health).toStrictEqual(["fixing"]);
+    expect(seen.health).toStrictEqual(["problem"]);
   });
 
   it("starts the frame afresh for a build it can't load as it is", async () => {
@@ -788,11 +788,11 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
         { revision: 3, visit: 1, evaluated: ["desk-1", "part"] },
       ],
       why: ["frame"],
-      health: ["behind", "working", "behind"],
+      health: ["behind", "healthy", "behind"],
     });
   });
 
-  it("keeps the frame, the problem being fixed, when code a write changed doesn't evaluate", async () => {
+  it("keeps the frame, saying the last version that works shows, when code a write changed doesn't evaluate", async () => {
     const { updates, seen, toFrame, pushed } = following(({ revision }) =>
       revision === 2 ? "failed" : "applied"
     );
@@ -800,7 +800,7 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     updates.revise(2);
     pushed(refreshAt(2));
     await vi.waitFor(() => {
-      expect(seen.health).toStrictEqual(["behind", "fixing"]);
+      expect(seen.health).toStrictEqual(["behind", "fallback"]);
     });
     expect({ handed: seen.handed, resets: seen.resets }).toStrictEqual({
       handed: [{ revision: 2, visit: 0, evaluated: ["desk-2"] }],

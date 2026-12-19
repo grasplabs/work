@@ -29,6 +29,8 @@ export interface ModelFile {
 export interface EmbedModel {
   /** The model's name, recorded with every vector it makes. */
   name: string;
+  /** Fixed per-dimension corpus mean for binary codes. Engram 1 has no measured mean yet. */
+  centre?: number[];
   tokenizer: ModelFile;
   encoder: ModelFile;
   tokens: ModelFile;
@@ -115,6 +117,8 @@ export const modelIdentity = async (
     model.tokenizer.sha256,
     model.encoder.sha256,
     model.tokens.sha256,
+    // A changed centre needs new codes, even with identical model files.
+    ...(model.centre === undefined ? [] : [JSON.stringify(model.centre)]),
   ].join("\n");
   const digest = await crypto.subtle.digest(
     "SHA-256",

@@ -179,7 +179,7 @@ const publishedOn = async (page: Page, app: string): Promise<FrameLocator> => {
 
 /** The App's draft, in its builder's workspace. */
 const draftOn = async (page: Page, app: string): Promise<FrameLocator> => {
-  await page.goto(`/apps/${app}`);
+  await page.goto(`/apps/${app}?env=draft`);
   return await shown(
     page
       .getByRole("region", { name: /, your version$/u })
@@ -313,7 +313,7 @@ test("a frame closed before it finished forgetting what the last person kept lea
   });
   await page.goto(`/apps/${app}/full`);
   await expect(
-    page.getByRole("heading", { name: "This page couldn't load" })
+    page.getByRole("heading", { name: "This app couldn't load right now" })
   ).toBeVisible({ timeout: 30_000 });
   await page.unroute("**/_grasp/entered");
   // What it hadn't got to yet is still at the address.

@@ -2931,9 +2931,7 @@ export const brainSyncSources = sqliteTable(
  * message), the listing that last named it, and the key it is leaving
  * (`leaving`, in the store `leavingStore`): named here before the Brain
  * erases it, so an erase a stopped run left is finished on its next read,
- * and a disconnect's erasure finds it; and when a page last saved a change of it (`savedAt`: one saved since its
- * source last committed a page is the uncommitted page's own, whose step
- * a replay of that page records again). Never its readers: each
+ * and a disconnect's erasure finds it. Never its readers: each
  * page gives them to the Brain again, so nothing here names a person.
  * Core names a key here before the Brain is given it, so a disconnect's
  * erasure finds every key it gave.

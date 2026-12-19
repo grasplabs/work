@@ -551,6 +551,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Their Home brief: what the model made of what synced for them, theirs
   // alone, erased with their workspace.
   "workspace.home_briefs": { erased: "workspace" },
+  "workspace.home_sources": { erased: "workspace" },
   // Per-thread triage cache for their Home brief: theirs alone, erased with
   // their workspace.
   "workspace.home_brief_threads": { erased: "workspace" },
@@ -731,8 +732,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "brainStore.vector_models": noPerson,
   "brainStore.vector_blocks": { company: "vector codes of those passages" },
   "brainStore.vector_codes": { company: "vector codes of those passages" },
+  "brainStore.vector_tail_work": noPerson,
   "brainStore.vector_removed": noPerson,
-  "brainStore.vector_files": noPerson,
   "brainStore.embedding_state": noPerson,
   "brainStore.unembeddable": noPerson,
   "brainStore.work_items": {
@@ -805,11 +806,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // deletes theirs (brain.ts `erasePersonShared`); the rest go after 90
   // days (`eventsKeptMs`).
   "brainStore.events": { erased: "brain_shared" },
-  // The tags an erasure of events closed, so a late write under one is
-  // refused: MACs of a person and a team under core's key, opaque without
-  // it, each deleted once no event under it could still arrive (90 days).
+  // A late drain cannot write under a closed tag. Person-and-team MACs
+  // expire after 90 days. Retired team IDs (`group:*`) stay closed for good.
   "brainStore.closed_event_tags": {
-    kept: "an erasure's own record: tags opaque without core's key, kept 90 days so a late write can't bring erased events back",
+    kept: "blocks late writes: opaque person tags for 90 days and retired team IDs, which identify no person",
   },
   "brainStore.person_erasure_events": {
     kept: "an erasure's own working record: the tags of the events a person's erasure took, opaque without core's key, deleted once its ledger entry holds them",
