@@ -1,5 +1,9 @@
 import { errorFields, log } from "@grasp-os/shared/log";
-import { ClockObject, clockPeriods } from "@grasp-os/workerflow/clock";
+import {
+  ClockObject,
+  clockPeriods,
+  nextSlotAfter,
+} from "@grasp-os/workerflow/clock";
 import type {
   ClockRegistration,
   ClockTask,
@@ -12,6 +16,7 @@ import { cancelArchivedRuns } from "./app-status.ts";
 import { sweepTestFixtures } from "./app-tests.ts";
 import { drainWebhookDeliveries } from "./app-webhooks.ts";
 import { drainAuditOutboxes } from "./audit-drains.ts";
+import { sweepForgottenBrainStatements } from "./brain-forget.ts";
 import { removeLostRunSources } from "./brain-run-sources.ts";
 import { producersOf, relayHandOvers } from "./brain-sources.ts";
 import { runSync } from "./brain-sync.ts";
@@ -200,6 +205,17 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     run: async (env) => {
       await env.CONNECT.ensureClock();
     },
+  },
+  // Check for interrupted source removals once a quarter hour. The scan
+  // covers the capped records table, looking up each live statement's
+  // source by indexed id. After a full batch, continue next minute.
+  {
+    name: "brain.record_forgets",
+    period: "quarterHour",
+    run: async (env, at) =>
+      (await sweepForgottenBrainStatements(env))
+        ? new Date(nextSlotAfter("minute", at.getTime()))
+        : undefined,
   },
   // Test runs still starting, or going, past their time, settled or
   // ended, then those long ended removed (src/workflows/candidate-runs.ts).

@@ -7,12 +7,14 @@ import type {
 } from "@grasp-os/shared/brain";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { alias } from "drizzle-orm/sqlite-core";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { forgottenBodyOf } from "./brain-records.ts";
 import { brainRecords } from "./db/core/schema.ts";
+import { retriedBatch } from "./db/d1.ts";
 
 // Taking a source, or some things that were said, out of the brain on an
 // admin's word (`brain.forgetPreview`, `brain.forget`): the prototype's
@@ -28,15 +30,14 @@ import { brainRecords } from "./db/core/schema.ts";
 //   session.
 // - Words left behind: a removed record's body is replaced, not marked.
 //   A statement keeps only its type and id; a source its type, id, kind
-//   and day, so what still names it can say it was removed. Retired
-//   records citing the source go too: they are read by no one, but still
-//   hold words. The brain's records have no copy elsewhere (no recall
-//   index, no cache): `brain.read` builds every note and aggregate from
-//   them on each read, so the notes resting on them go with them.
+//   and day, so what still names it can say it was removed. Until all
+//   its statements are erased, reads hide them and strip links to them.
+//   The source's tombstone tells the clock to finish any interrupted
+//   removal, even if nobody asks again.
 // - Something said in the source left: a source goes with every
 //   statement whose source it is. Close the source before looking up
 //   statements. Earlier inserts are then included and later ones refused.
-//   A retry still looks up statements when the source has already gone.
+//   A retry and the clock can both take the remaining statements.
 // - It coming back: the row stays, its id taken. The same record sent
 //   again is left as removed, and nothing new may name it (brain-records.ts
 //   `freshOf`).
@@ -56,6 +57,12 @@ interface Going {
   body: string;
 }
 
+const recordColumns = {
+  id: brainRecords.id,
+  type: brainRecords.type,
+  body: brainRecords.body,
+};
+
 /** The source to take, if any. Its tombstone still permits a cleanup retry. */
 const sourceOf = async (
   env: Env,
@@ -65,12 +72,7 @@ const sourceOf = async (
     return null;
   }
   const source = await drizzle(env.DB)
-    .select({
-      id: brainRecords.id,
-      type: brainRecords.type,
-      body: brainRecords.body,
-      forgottenAt: brainRecords.forgottenAt,
-    })
+    .select({ ...recordColumns, forgottenAt: brainRecords.forgottenAt })
     .from(brainRecords)
     .where(
       and(eq(brainRecords.id, target.source), eq(brainRecords.type, "source"))
@@ -82,6 +84,12 @@ const sourceOf = async (
   return source.forgottenAt === null ? source : null;
 };
 
+const statementSource = sql`json_extract(${brainRecords.body}, '$.sourceId')`;
+const liveStatement = and(
+  eq(brainRecords.type, "statement"),
+  isNull(brainRecords.forgottenAt)
+);
+
 /** Statements still to take, whether named directly or by their source. */
 const statementsOf = async (
   env: Env,
@@ -89,28 +97,13 @@ const statementsOf = async (
 ): Promise<Going[]> => {
   if ("source" in target) {
     return await drizzle(env.DB)
-      .select({
-        id: brainRecords.id,
-        type: brainRecords.type,
-        body: brainRecords.body,
-      })
+      .select(recordColumns)
       .from(brainRecords)
-      .where(
-        and(
-          eq(brainRecords.type, "statement"),
-          isNull(brainRecords.forgottenAt),
-          sql`json_extract(${brainRecords.body}, '$.sourceId') = ${target.source}`
-        )
-      );
+      .where(and(liveStatement, eq(statementSource, target.source)));
   }
   const wanted = [...new Set(target.statements)];
   const rows = await drizzle(env.DB)
-    .select({
-      id: brainRecords.id,
-      type: brainRecords.type,
-      body: brainRecords.body,
-      forgottenAt: brainRecords.forgottenAt,
-    })
+    .select({ ...recordColumns, forgottenAt: brainRecords.forgottenAt })
     .from(brainRecords)
     .where(
       and(eq(brainRecords.type, "statement"), inArray(brainRecords.id, wanted))
@@ -135,7 +128,8 @@ const previewOf = (
 /**
  * Takes `going` out of the brain as `actor`: each record's body replaced
  * by what stays of it, and audited by its key alone, only when it was
- * still there to take. A retry picks up the remaining batches.
+ * still there to take. The same guard makes it safe to retry a batch
+ * whose reply was lost, even if the clock took the record meanwhile.
  */
 const takeOut = async (
   env: Env,
@@ -164,9 +158,33 @@ const takeOut = async (
       .flatMap(take);
     if (first !== undefined) {
       // oxlint-disable-next-line no-await-in-loop -- one bounded batch after another
-      await auditedBatch(env, db, [first, ...rest]);
+      await retriedBatch(
+        async () => await auditedBatch(env, db, [first, ...rest])
+      );
     }
   }
+};
+
+/** Erases one batch left by interrupted source removals. Returns true if there may be more. */
+export const sweepForgottenBrainStatements = async (
+  env: Env
+): Promise<boolean> => {
+  const source = alias(brainRecords, "source");
+  const pending = await drizzle(env.DB)
+    .select(recordColumns)
+    .from(brainRecords)
+    .innerJoin(source, eq(source.id, statementSource))
+    .where(
+      and(
+        liveStatement,
+        eq(source.type, "source"),
+        isNotNull(source.forgottenAt)
+      )
+    )
+    .orderBy(brainRecords.position)
+    .limit(recordsPerBatch);
+  await takeOut(env, { type: "system" }, pending);
+  return pending.length === recordsPerBatch;
 };
 
 /** What taking `input` out of the brain would take, as `person` asks: for admins. */

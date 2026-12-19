@@ -406,7 +406,9 @@ const writeRecords = async (
   // Records never disappear. Guard the first insert against any referenced
   // tombstone, so a NULL id rolls back all inserts and their audit event.
   // A statement goes as soon as its source does, even between cleanup batches.
-  const references = fresh.flatMap(referencesOf).map(({ id }) => id);
+  const references = [
+    ...new Set(fresh.flatMap(referencesOf).map(({ id }) => id)),
+  ];
   const row = (record: BrainRecord) => ({
     type: record.type,
     id:
@@ -904,9 +906,13 @@ export const readBrainRecords = async (env: Env): Promise<HeldRecords> => {
     .from(brainRecords)
     .orderBy(asc(brainRecords.position));
   const forgotten = new Set<string>();
-  for (const { id, body, forgottenAt, addedAt } of rows) {
+  for (const { id, forgottenAt } of rows) {
     if (forgottenAt !== null) {
       forgotten.add(id);
+    }
+  }
+  for (const { id, body, forgottenAt, addedAt } of rows) {
+    if (forgottenAt !== null) {
       const removed = removedSourceOf(body, forgottenAt);
       if (removed !== undefined) {
         held.sources.push(removed);
@@ -922,8 +928,8 @@ export const readBrainRecords = async (env: Env): Promise<HeldRecords> => {
       log.error("brain.record_unreadable", errorFields(error));
       continue;
     }
-    // Sources precede their statements. Hide those still awaiting cleanup
-    // and drop links to them just as for an already erased statement.
+    // Hide statements awaiting cleanup and drop links to them as for
+    // statements already erased.
     if (record.type === "statement" && forgotten.has(record.sourceId)) {
       forgotten.add(id);
       continue;

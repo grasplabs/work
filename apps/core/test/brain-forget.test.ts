@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { racingDb } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
+import { runClockTask } from "./maintenance.ts";
 import { losingDb } from "./racing-db.ts";
 import {
   auditedDuring,
@@ -126,6 +127,32 @@ const wish = (sourceId: string, id: string) =>
 const brainWithDb = async (session: string, DB: D1Database) => {
   const { core } = await openRpc(session, { coreEnv: { ...env, DB } });
   return await core.authenticate().brain;
+};
+
+/** A source with enough statements to need a second batch. */
+const sourceWithTwoBatches = async () => {
+  const admin = await signedInApi(idp, "admin");
+  const { ids, records } = said(unique());
+  const wishes = Array.from({ length: 41 }, (_, i) =>
+    wish(ids.source, `${ids.blocker}-${i}`)
+  );
+  await admin.api.brain.addRecords([...records, ...wishes]);
+  return {
+    admin,
+    ids,
+    target: { source: ids.source },
+    statementIds: [ids.blocker, ...wishes.map(({ id }) => id)],
+  };
+};
+
+/** The next batch lands, but even its retries lose their replies. */
+const interruptForget = async (session: string, source: string) => {
+  const { db, lost } = losingDb(
+    ...Array.from({ length: 3 }, () => /^update "brain_records"/iu)
+  );
+  const brain = await brainWithDb(session, db);
+  await expect(outcome(brain.forget({ source }))).resolves.not.toBe("ok");
+  expect(lost()).toBe(3);
 };
 
 describe("taking things out of the brain", { timeout: 120_000 }, () => {
@@ -338,6 +365,26 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
     ).resolves.toBe("brain.record_missing");
   });
 
+  it("refuses new follow-ups and gaps even when the import replays the forgotten statement first", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const { ids, records } = said(unique());
+    const replay = records.filter(({ id }) => id === ids.blocker);
+    await admin.api.brain.addRecords(
+      records.filter(({ id }) => id !== ids.followUp && id !== ids.gap)
+    );
+    await admin.api.brain.forget({ statements: [ids.blocker] });
+
+    const importing = async (newId: string) =>
+      await outcome(
+        admin.api.brain.addRecords([
+          ...replay,
+          ...records.filter(({ id }) => id === newId),
+        ])
+      );
+    await expect(importing(ids.followUp)).resolves.toBe("brain.record_missing");
+    await expect(importing(ids.gap)).resolves.toBe("brain.record_missing");
+  });
+
   it("refuses the whole import when the source goes after validation", async () => {
     const admin = await signedInApi(idp, "admin");
     const { ids, records } = said(unique());
@@ -394,24 +441,61 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
     });
   });
 
-  it("keeps the source closed and resumes the remaining statements after interruption", async () => {
+  it("retries lost D1 replies without recording a removal twice", async () => {
     const admin = await signedInApi(idp, "admin");
     const { ids, records } = said(unique());
-    const target = { source: ids.source };
-    const wishes = Array.from({ length: 41 }, (_, i) =>
-      wish(ids.source, `${ids.blocker}-${i}`)
-    );
-    await admin.api.brain.addRecords([...records, ...wishes]);
-
-    // Lose the answer to the source write, then to the first full batch of statements.
-    const interrupt = async () => {
-      const { db, lost } = losingDb(/^update "brain_records"/iu);
-      const brain = await brainWithDb(admin.session, db);
-      await expect(outcome(brain.forget(target))).resolves.not.toBe("ok");
-      expect(lost()).toBe(1);
-    };
+    await admin.api.brain.addRecords(records);
+    const { db, lost } = losingDb(/^update "brain_records"/iu);
+    const brain = await brainWithDb(admin.session, db);
     const events = await auditedDuring(async () => {
-      await interrupt();
+      await expect(brain.forget({ source: ids.source })).resolves.toStrictEqual(
+        {
+          source: ids.source,
+          statements: [ids.blocker],
+        }
+      );
+    });
+    expect(lost()).toBe(1);
+    expect(events.map(({ target }) => target?.id)).toStrictEqual([
+      `source:${ids.source}`,
+      `statement:${ids.blocker}`,
+    ]);
+  });
+
+  it("lets a retry finish a partial removal while the clock is taking the same statements", async () => {
+    const { admin, ids, target } = await sourceWithTwoBatches();
+    // Stop after closing the source, then after the first statement batch.
+    await interruptForget(admin.session, ids.source);
+    await interruptForget(admin.session, ids.source);
+    const left = await admin.api.brain.forgetPreview(target);
+    expect(left.statements).toHaveLength(2);
+    const events = await auditedDuring(async () => {
+      await runClockTask("brain.record_forgets", {
+        DB: racingDb(async () => {
+          await expect(admin.api.brain.forget(target)).resolves.toStrictEqual(
+            left
+          );
+        }, /^update "brain_records"/iu),
+      });
+    });
+    expect(
+      events
+        .map(({ actor, target: record }) => `${actor.type}:${record?.id}`)
+        .toSorted()
+    ).toStrictEqual(left.statements.map((id) => `person:statement:${id}`));
+  });
+
+  it("hides pending statements and lets the clock finish an interrupted source removal", async () => {
+    const { admin, ids, target, statementIds } = await sourceWithTwoBatches();
+
+    // Even when the source sorts after the statements it closes.
+    await env.DB.prepare(
+      "UPDATE brain_records SET position = (SELECT max(position) + 1 FROM brain_records) WHERE id = ?"
+    )
+      .bind(ids.source)
+      .run();
+    const events = await auditedDuring(async () => {
+      await interruptForget(admin.session, ids.source);
       const pending = await admin.api.brain.forgetPreview(target);
       const during = await admin.api.brain.read();
       const onSource = await outcome(
@@ -427,34 +511,58 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
       );
       expect({
         source: pending.source,
-        remaining: pending.statements.length,
+        remaining: pending.statements,
         visible: during.statements.filter(
           ({ sourceId }) => sourceId === ids.source
         ),
+        followUp: during.statements.find(({ id }) => id === ids.followUp)
+          ?.followsUp,
+        gapAbout: during.gaps.find(({ id }) => id === ids.gap)?.about,
         onSource,
         onStatement,
       }).toStrictEqual({
         source: null,
-        remaining: wishes.length + 1,
+        remaining: statementIds.toSorted(),
         visible: [],
+        followUp: undefined,
+        gapAbout: [ids.elsewhere],
         onSource: "brain.record_missing",
         onStatement: "brain.record_missing",
       });
-      await interrupt();
+      // Another sweep takes the same batch just before this one commits.
+      await runClockTask("brain.record_forgets", {
+        DB: racingDb(async () => {
+          await runClockTask("brain.record_forgets");
+        }, /^update "brain_records"/iu),
+      });
       const left = await admin.api.brain.forgetPreview(target);
-      expect(left.statements.length).toBeGreaterThan(0);
-      expect(left.statements.length).toBeLessThan(pending.statements.length);
-      await expect(admin.api.brain.forget(target)).resolves.toStrictEqual(left);
+      expect(left.statements).toHaveLength(2);
+      await runClockTask("brain.record_forgets");
     });
     expect(
-      events.map(({ target: record }) => record?.id ?? "").toSorted()
+      events
+        .map(
+          ({ action, actor, target: record }) =>
+            `${action}:${actor.type}:${record?.id}`
+        )
+        .toSorted()
     ).toStrictEqual(
       [
-        `source:${ids.source}`,
-        `statement:${ids.blocker}`,
-        ...wishes.map(({ id }) => `statement:${id}`),
+        `brain.records.forgotten:person:source:${ids.source}`,
+        ...statementIds.map(
+          (id) => `brain.records.forgotten:system:statement:${id}`
+        ),
       ].toSorted()
     );
+    const { results } = await env.DB.prepare(
+      "SELECT id, body FROM brain_records WHERE id IN (SELECT value FROM json_each(?)) AND forgotten_at IS NOT NULL"
+    )
+      .bind(JSON.stringify(statementIds))
+      .all<{ id: string; body: string }>();
+    expect(results).toHaveLength(statementIds.length);
+    for (const { id, body } of results) {
+      expect(JSON.parse(body)).toStrictEqual({ type: "statement", id });
+    }
     await expect(admin.api.brain.forgetPreview(target)).resolves.toStrictEqual({
       source: null,
       statements: [],
