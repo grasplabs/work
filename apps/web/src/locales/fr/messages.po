@@ -3496,6 +3496,10 @@ msgstr "Autoriser {name}"
 msgid "Allow AI to read the selected files and save facts as memories."
 msgstr "Autoriser l’IA à lire les fichiers sélectionnés et à mémoriser les faits."
 
+#: src/brain/sources-page.tsx
+msgid "Allow AI to read this file and save facts as memories."
+msgstr "Autoriser l’IA à lire ce fichier et à mémoriser les faits."
+
 #: src/apps/field-editor.tsx
 msgid "Allow decimals"
 msgstr "Autoriser les décimales"

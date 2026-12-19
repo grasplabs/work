@@ -100,6 +100,50 @@ const fileOf = (text: string, name = `Notes ${word()}.vtt`) => ({
   bytes: captions(text),
 });
 
+/** An upload and model answers with both dated and undated facts. */
+const travelPolicy = async () => {
+  const name = word();
+  const policy = `${name} requires approval for travel.`;
+  const start = `The policy at ${name} starts on 2030-04-15.`;
+  const renewal = `${name} renews next Friday.`;
+  const provider = await answeringProvider((requests) => ({
+    text: JSON.stringify(
+      JSON.stringify(requests.at(-1)?.body).includes("You check statements")
+        ? { supported: [0, 1, 2] }
+        : {
+            entities: [{ key: "c", kind: "customer", names: [name] }],
+            memories: [
+              {
+                about: "c",
+                type: "fact",
+                statement: policy,
+                quote: policy,
+              },
+              {
+                about: "c",
+                type: "fact",
+                date: { kind: "date", date: "2030-04-15" },
+                statement: start,
+                quote: start,
+              },
+              {
+                about: "c",
+                type: "fact",
+                attribute: "renewal_date",
+                date: { kind: "phrase", phrase: "next Friday" },
+                statement: renewal,
+                quote: renewal,
+              },
+            ],
+          }
+    ),
+    inputTokens: 50,
+    outputTokens: 20,
+  }));
+  const file = fileOf(`${policy} ${start} ${renewal}`);
+  return { name, policy, start, renewal, file, provider };
+};
+
 const me: BrainUploadReaders = { kind: "me" };
 const everyone: BrainUploadReaders = { kind: "everyone" };
 const teamReaders = (teamId: string): BrainUploadReaders => ({
@@ -1003,6 +1047,7 @@ describe("uploading a file straight into the Brain", () => {
           teamId,
           mediaType: "text/vtt",
           bytes: captions(`Merger plan ${inText}`).byteLength,
+          extractMemories: false,
           version: 1,
         },
         deleted: { readers: "team" },
@@ -1049,55 +1094,104 @@ describe("uploading a file straight into the Brain", () => {
   );
 
   it(
+    "records consent once when the same private file is submitted again and erases its memories with it",
+    slow,
+    async () => {
+      const uploader = await signedInApi(idp, "user");
+      const { name, policy, start, renewal, file, provider } =
+        await travelPolicy();
+      const { source } = await uploader.api.brainSources.upload(
+        file,
+        me,
+        crypto.randomUUID()
+      );
+      await brainWorkedNow();
+      const before = await eventsOf(source.id);
+      expect({
+        sent: provider.requests.some(({ body }) =>
+          JSON.stringify(body).includes(name)
+        ),
+        choices: before.map(({ detail }) => detail?.extractMemories),
+      }).toStrictEqual({ sent: false, choices: [false] });
+
+      const rejected = await rejectedCount();
+      const change = crypto.randomUUID();
+      const grant = async () =>
+        await uploader.api.brainSources.uploadVersion(
+          source.id,
+          { ...file, extractMemories: true },
+          change
+        );
+      await loseBrainReply(`person:${uploader.userId}`, "addSource");
+      await expect(grant()).resolves.toStrictEqual({ source, version: 1 });
+      await brainWorkedNow();
+      const events = await eventsOf(source.id);
+      expect(
+        events.map(({ action, detail }) => ({
+          action,
+          version: detail?.version,
+          extractMemories: detail?.extractMemories,
+        }))
+      ).toStrictEqual([
+        { action: "brain.upload.added", version: 1, extractMemories: false },
+        { action: "brain.upload.added", version: 1, extractMemories: true },
+      ]);
+      await grant();
+      expect({
+        events: await eventsOf(source.id),
+        rejected: await rejectedCount(),
+        leaked: [file.name, name].filter((each) =>
+          textOf(events).includes(each)
+        ),
+      }).toStrictEqual({ events, rejected, leaked: [] });
+
+      const reader = { person: uploader.userId, groups: [] };
+      const own = personalBrainOf(
+        inJurisdiction(env, env.BRAIN_STORE),
+        uploader.userId
+      );
+      const {
+        entities: [entity],
+      } = await own.findEntities({ reader, name });
+      const read = async () => {
+        const { memories } = await own.readMemories({
+          reader,
+          entity: entity?.id ?? "",
+        });
+        return memories.map((memory) => memory.statement);
+      };
+      const kept = await read();
+      const shared = await sharedBrain().findEntities({ reader, name });
+      await uploader.api.brainSources.deleteUpload(source.id);
+      expect({
+        kept: kept.toSorted(),
+        shared: shared.entities,
+        after: await read(),
+      }).toStrictEqual({
+        kept: [policy, start, renewal].toSorted(),
+        shared: [],
+        after: [],
+      });
+    }
+  );
+
+  it(
     "draws policy facts for the chosen team only with consent and keeps relative dates literal",
     slow,
     async () => {
       const uploader = await signedInApi(idp, "user");
       const teamId = await teamOf(uploader);
-      const name = word();
-      const policy = `${name} requires approval for travel.`;
-      const start = `The policy at ${name} starts on 2030-04-15.`;
-      const renewal = `${name} renews next Friday.`;
-      const provider = await answeringProvider((requests) => ({
-        text: JSON.stringify(
-          JSON.stringify(requests.at(-1)?.body).includes("You check statements")
-            ? { supported: [0, 1, 2] }
-            : {
-                entities: [{ key: "c", kind: "customer", names: [name] }],
-                memories: [
-                  {
-                    about: "c",
-                    type: "fact",
-                    statement: policy,
-                    quote: policy,
-                  },
-                  {
-                    about: "c",
-                    type: "fact",
-                    date: { kind: "date", date: "2030-04-15" },
-                    statement: start,
-                    quote: start,
-                  },
-                  {
-                    about: "c",
-                    type: "fact",
-                    attribute: "renewal_date",
-                    date: { kind: "phrase", phrase: "next Friday" },
-                    statement: renewal,
-                    quote: renewal,
-                  },
-                ],
-              }
-        ),
-        inputTokens: 50,
-        outputTokens: 20,
-      }));
+      const { name, policy, start, renewal, file, provider } =
+        await travelPolicy();
       const { source } = await uploader.api.brainSources.upload(
-        { ...fileOf(`${policy} ${start} ${renewal}`), extractMemories: true },
+        { ...file, extractMemories: true },
         teamReaders(teamId),
         crypto.randomUUID()
       );
       await expect(found(uploader, name)).resolves.toContain(source.id);
+      await expect(eventsOf(source.id)).resolves.toMatchObject([
+        { action: "brain.upload.added", detail: { extractMemories: true } },
+      ]);
       await brainWorkedNow();
       const reader = { person: uploader.userId, groups: [`team:${teamId}`] };
       const {
@@ -1131,6 +1225,13 @@ describe("uploading a file straight into the Brain", () => {
           [start]: { value: "2030-04-15", speaker: { kind: "outside" } },
         },
       });
+      await uploader.api.brainSources.deleteUpload(source.id);
+      await expect(
+        sharedBrain().readMemories({
+          reader,
+          entity: entity?.id ?? "",
+        })
+      ).resolves.toMatchObject({ memories: [] });
     }
   );
 

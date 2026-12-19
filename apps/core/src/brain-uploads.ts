@@ -350,12 +350,13 @@ const textOf = async (env: Env, file: CheckedFile): Promise<string> => {
   return text;
 };
 
-/** What an upload's audit events say of it: IDs, its readers' kind and the file's type and size. */
+/** Record the audience and extraction choice without the file's name or text. */
 const detailOf = (row: UploadRow, file: CheckedFile) => ({
   readers: row.readers,
   ...(row.teamId === null ? {} : { teamId: row.teamId }),
   mediaType: uploadTypes[file.type],
   bytes: file.bytes.byteLength,
+  extractMemories: file.extractMemories,
 });
 
 /**
@@ -522,9 +523,9 @@ const addVersion = async (
       : auditedBatch(env, db, [refused]));
     throw refusal.error(first);
   }
-  // The change and version are committed together. Even a replay after
-  // a later upload returns the original version and its stored time. Keep
-  // one event per version, and only advance the name for a newer version.
+  // The same text can be submitted again with consent to extract. The
+  // version and its stored time stay the same, but the choice must have
+  // its own event. Replaying that choice yields the same event again.
   const addedEvent = {
     ...createAuditEvent(
       entry("brain.upload.added", { version: added.version }),
@@ -532,7 +533,12 @@ const addVersion = async (
     ),
     id: uuidFromHash(
       await sha256Hex(
-        JSON.stringify(["brain.upload.added", row.id, added.version])
+        JSON.stringify([
+          "brain.upload.added",
+          row.id,
+          added.version,
+          file.extractMemories,
+        ])
       )
     ),
     at: added.addedAt.toISOString(),

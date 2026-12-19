@@ -3496,6 +3496,10 @@ msgstr "Allow {name}"
 msgid "Allow AI to read the selected files and save facts as memories."
 msgstr "Allow AI to read the selected files and save facts as memories."
 
+#: src/brain/sources-page.tsx
+msgid "Allow AI to read this file and save facts as memories."
+msgstr "Allow AI to read this file and save facts as memories."
+
 #: src/apps/field-editor.tsx
 msgid "Allow decimals"
 msgstr "Allow decimals"
