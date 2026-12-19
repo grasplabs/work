@@ -2925,8 +2925,8 @@ export class ChatHarness {
     const turn = this.#codeTurn(request);
     const { messages, entries, contributions } =
       await this.#conversation.context(context);
-    // A summary may repeat prior tool output as a user message. Only
-    // exchanges after the last summary are conversational evidence.
+    // A compaction summary can repeat tool output as a user message.
+    // Keep the retained exchanges after it in the edited context.
     const compacted = entries.findLastIndex((entry) =>
       CompactionEntry.is(entry)
     );

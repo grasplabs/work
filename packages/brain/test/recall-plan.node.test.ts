@@ -139,15 +139,28 @@ describe("planning recall with a host's model", () => {
   );
 
   it.each([
-    { content: "   ", query: "invented" },
-    { content: "Look up the order?", query: "Yes, PLEASE" },
+    ["blank history", "Yes please!", "   ", "invented"],
+    ["punctuation", "Yes please!", "Look up the order?", "Yes, PLEASE"],
+    ["emoji", "Yes please 👍", "Look up the order?", "Yes please"],
+    [
+      "tag character",
+      "Yes please\u{E0041}",
+      "Look up the order?",
+      "Yes please",
+    ],
+    [
+      "zero-width space",
+      "Yes pl\u200Bease",
+      "Look up the order?",
+      "Yes please",
+    ],
   ])(
-    "cannot resolve a reply from blank history or a subject echo ($query)",
-    async ({ content, query }) => {
+    "defers an unresolved subject (%s)",
+    async (_case, question, content, query) => {
       await expect(
         planRecall(
           {
-            question: "Yes please!",
+            question,
             history: [{ role: "assistant", content }],
           },
           async () => await Promise.resolve({ action: "subject", query })

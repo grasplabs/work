@@ -8,6 +8,7 @@ import { vi } from "vite-plus/test";
 import { isTheirWords, statedByThem } from "../src/agent-remember.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { aiSmallModelKind } from "../src/ai-model-choice.ts";
+import { asQuestion } from "../src/brain.ts";
 import { modelUsage, orgSettings } from "../src/db/core/schema.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
@@ -359,7 +360,7 @@ const searchOf = (
   // A replacement omits the original words. It can hit the same anchors
   // as a two-pass search while reading entirely different evidence.
   const mode =
-    decision.action === "search" && decision.query !== latest
+    decision.action === "search" && decision.query !== asQuestion(latest)
       ? "subject"
       : decision.action;
   return { mode, query } as const;

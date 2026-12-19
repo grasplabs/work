@@ -184,7 +184,8 @@ export const analyse = async (
         askAgain: false,
         providerRetries: false,
         timeoutMs: analysisWaitMs,
-        maxTokens: 512,
+        // Some providers count reasoning against the same output budget.
+        maxTokens: 2048,
         purpose: analysisPurpose,
         trigger: delegateActorOf(authority, scope.via),
         provenance: [...provenance],

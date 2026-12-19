@@ -85,11 +85,13 @@ export type RecallPlan =
     };
 
 const controlCharacters = /[\p{Cc}--\s]/v;
+// Only compare the words for an echo. Never change the text sent to search.
 const normalizedWords = (text: string) =>
   text
+    .replaceAll(/\p{Default_Ignorable_Code_Point}/gu, "")
     .normalize("NFKC")
     .toLowerCase()
-    .replaceAll(/[\p{P}\s]+/gu, " ")
+    .replaceAll(/[^\p{L}\p{N}\p{M}]+/gu, " ")
     .trim();
 
 const quotedPhrases = (text: string) =>

@@ -910,7 +910,7 @@ describe("the recall before a chat's question", setUpTime, () => {
       accepted("yes please", { hang: true })
     ).resolves.toBeUndefined();
     await expect(
-      accepted("ja graag", recallDecision("subject", "Ja graag"))
+      accepted("ja graag 👍", recallDecision("subject", "Ja graag"))
     ).resolves.toBeUndefined();
     const dutch = await accepted("ja graag", recallDecision("subject", depot));
     const english = await accepted(
