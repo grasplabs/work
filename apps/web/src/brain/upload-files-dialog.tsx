@@ -544,10 +544,12 @@ const DropZone = ({
 };
 
 export const ExtractionChoice = ({
+  children,
   checked,
   disabled,
   onChange,
 }: {
+  children: ReactNode;
   checked: boolean;
   disabled: boolean;
   onChange: (checked: boolean) => void;
@@ -560,11 +562,7 @@ export const ExtractionChoice = ({
         onChange(next === true);
       }}
     />
-    <FieldLabel>
-      <Trans>
-        Allow AI to read the selected files and save facts as memories.
-      </Trans>
-    </FieldLabel>
+    <FieldLabel>{children}</FieldLabel>
   </Field>
 );
 
@@ -871,7 +869,11 @@ const UploadFilesForm = ({
             checked={extractMemories}
             disabled={busy}
             onChange={setExtractMemories}
-          />
+          >
+            <Trans>
+              Allow AI to read the selected files and save facts as memories.
+            </Trans>
+          </ExtractionChoice>
           <ErrorText>{refusal}</ErrorText>
         </div>
       </DialogBody>

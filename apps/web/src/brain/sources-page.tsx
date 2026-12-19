@@ -909,7 +909,11 @@ const UploadActions = ({
               checked={extractMemories}
               disabled={busy}
               onChange={setExtractMemories}
-            />
+            >
+              <Trans>
+                Allow AI to read this file and save facts as memories.
+              </Trans>
+            </ExtractionChoice>
           )}
           {/* Why it waits shows under it, never over the file chooser above
               or beside it, where a pointer moving to the chooser would rest

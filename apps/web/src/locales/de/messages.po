@@ -3514,7 +3514,11 @@ msgstr "{name} erlauben"
 
 #: src/brain/upload-files-dialog.tsx
 msgid "Allow AI to read the selected files and save facts as memories."
-msgstr "Erlaube der KI, die ausgewählten Dateien zu lesen und Fakten als Erinnerungen zu speichern."
+msgstr "Der KI erlauben, die ausgewählten Dateien zu lesen und Fakten als Erinnerungen zu speichern."
+
+#: src/brain/sources-page.tsx
+msgid "Allow AI to read this file and save facts as memories."
+msgstr "Der KI erlauben, diese Datei zu lesen und Fakten als Erinnerungen zu speichern."
 
 #: src/apps/field-editor.tsx
 msgid "Allow decimals"

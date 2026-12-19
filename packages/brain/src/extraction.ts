@@ -1279,9 +1279,8 @@ const pieceTokensOf = (contextTokens: number | null): number | null => {
  * Who may read them is still the current version's readers (every memory
  * cites its version, and the store holds it to the source's current
  * readers), and an attempt whose version is no longer current writes
- * nothing. No producer asks for extraction today (capture and hand-overs
- * add without `said`), so none sends a version that asks followed by one
- * that doesn't.
+ * nothing. An upload can follow exactly this sequence: its uploader
+ * chooses whether to request extraction for each new version.
  */
 const writePiece = async (
   context: WorkContext,

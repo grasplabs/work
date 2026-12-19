@@ -304,6 +304,7 @@ export const addSource = async (
                 source: key,
                 change,
                 text,
+                ...(title === undefined || title === "" ? {} : { title }),
                 access,
                 ...extract,
                 ...(group === undefined ? {} : { group: sourceKeyOf(group) }),
