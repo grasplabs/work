@@ -809,6 +809,8 @@ describe("recall through memories", () => {
       "Help",
       "Notizen",
       "Drift",
+      "eBay",
+      "iPhone",
     ];
     await remember(
       audience(group),
@@ -843,6 +845,7 @@ describe("recall through memories", () => {
       "May I ask?": [],
       "Thanks! Will you check?": [],
       "Who is Will?": ["Will"],
+      '"Will" handles tickets': ["Will"],
       "Will's manager?": ["Will"],
       "Hi, Bob handles refunds?": ["Bob"],
       "Quick question. Acme owns what?": ["Acme"],
@@ -889,8 +892,17 @@ describe("recall through memories", () => {
           )
       )
     );
+    await add("Our eBay store ships daily. New iPhone rollout.");
+    await add("The eBay team manages our iPhone fleet.");
+    await add("We sell iPhone cases on eBay.");
+    await add("check ebay for stock.");
+    await add("list it on ebay.");
     await add("pinged bob, waiting on bob. pinged acme, waiting on acme.");
     await check({
+      "who runs our eBay store?": ["eBay"],
+      "who runs our ebay store?": ["eBay"],
+      "eBay handles shipping?": ["eBay"],
+      "who manages our iPhone fleet?": ["iPhone"],
       "what's the acme status?": ["Acme"],
       "who owns acme?": ["Acme"],
       "who manages bob?": ["Bob"],
@@ -905,7 +917,11 @@ describe("recall through memories", () => {
           )
       )
     );
+    await add("check ebay for shipping.");
     await check({
+      "ebay handles shipping?": [],
+      "eBay handles shipping?": ["eBay"],
+      "Wer betreut unser eBay Konto?": ["eBay"],
       "who owns acme?": ["Acme"],
       "How do I support the rollout?": [],
       "Notes are needed": [],

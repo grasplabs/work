@@ -197,9 +197,9 @@ const commonIn = (rows: Iterable<{ text: string }>, word: string) => {
     let capitalized = false;
     for (const part of placedOf(prose)) {
       if (part.word === word) {
-        const written = prose.slice(part.start, part.end);
-        lowercase ||= /^\p{Ll}/u.test(written);
-        capitalized ||= /^\p{Lu}/u.test(written);
+        const hasCapital = /\p{Lu}/u.test(prose.slice(part.start, part.end));
+        lowercase ||= !hasCapital;
+        capitalized ||= hasCapital;
       }
     }
     lowercaseChunks += Number(lowercase);
@@ -224,6 +224,7 @@ const proseUsage = (
   if (checked !== undefined) {
     bindings.push(JSON.stringify(checked));
   }
+  // Probe once per distinct single-word name matched in this store.
   const known = new Map<string, boolean>();
   return (word: string) => {
     // Names retain punctuation. Only a single index token can be a
@@ -236,6 +237,7 @@ const proseUsage = (
     if (cached !== undefined) {
       return cached;
     }
+    // Sample 24 passages to weigh repeated usage while bounding text scanned per name.
     const rows = sql.exec<{ text: string }>(
       `WITH ${readableSql}, ${checks} ${blocksSql}
       SELECT chunks.text FROM blocks CROSS JOIN chunk_words

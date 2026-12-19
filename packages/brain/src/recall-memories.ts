@@ -170,11 +170,12 @@ const cueFor = (
     return "acronym";
   }
   if (
-    capitalized.test(part) &&
-    (token.possessive ||
-      (previous &&
-        !sentenceEnd.test(previous.written) &&
-        !germanDeterminer.test(previous.key)))
+    /\p{Lu}/u.test(part.slice(1)) ||
+    (capitalized.test(part) &&
+      (token.possessive ||
+        (previous &&
+          !sentenceEnd.test(previous.written) &&
+          !germanDeterminer.test(previous.key))))
   ) {
     return "capital";
   }
@@ -221,7 +222,9 @@ const nameWord = (word: string, cues: ReturnType<typeof nameCues>) => {
   ) {
     return [
       word,
-      cue === "capital" && word.length >= 3 ? "person" : "stop",
+      (cue === "capital" || cue === "quoted") && word.length >= 3
+        ? "person"
+        : "stop",
     ] as const;
   }
   return [word, cue ? "name" : "probe"] as const;
