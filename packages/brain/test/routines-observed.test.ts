@@ -89,6 +89,12 @@ const erased = async (who: string[]): Promise<void> => {
 const stepsOf = (routines: readonly ObservedRoutine[]) =>
   routines.map(({ steps }) => steps.map(({ step }) => step));
 
+const crmStep = (step: string, hour: number) => ({
+  system: "crm",
+  step,
+  hour,
+});
+
 describe("routines seen in activity", () => {
   it("show what five people of a team did, never what four did", async () => {
     const five = `team:${crypto.randomUUID()}`;
@@ -245,6 +251,121 @@ describe("routines seen in activity", () => {
     expect(stepsOf(await routinesOf(team))).toStrictEqual([
       ["file.create", "file.edit", "mail.send"],
     ]);
+  });
+
+  it("collapses a repeated call into its last hour and keeps any write", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    const page = { system: "crm", step: "page", hour: 1 };
+    await peopleTake(team, 5, () => [page, page]);
+    await expect(routinesOf(team)).resolves.toStrictEqual([]);
+
+    await peopleTake(team, 5, () => [
+      { system: "crm", step: "open", hour: 0 },
+      { ...page, writes: true },
+      { ...page, hour: 3 },
+      { system: "crm", step: "finish", hour: 7 },
+    ]);
+    const routines = await routinesOf(team);
+    expect(
+      routines.map(({ steps }) =>
+        steps.map(({ step, hoursAfter, writes }) => [step, hoursAfter, writes])
+      )
+    ).toStrictEqual([
+      [
+        ["open", null, false],
+        ["page", 3, true],
+        ["finish", 4, false],
+      ],
+    ]);
+  });
+
+  it("keeps insertion order through four steps in one hour", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    const order = ["start", "check", "send", "archive"];
+    await peopleTake(team, 5, () =>
+      order.map((step) => ({ system: "crm", step, hour: 1 }))
+    );
+    expect(stepsOf(await routinesOf(team))).toStrictEqual([order]);
+  });
+
+  it("shows a common ending and its alternatives on one card", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    await peopleTake(team, 11, (person) => [
+      ...dealThenMail(0),
+      { system: "crm", step: person < 6 ? "close" : "update", hour: 2 },
+    ]);
+    const routines = await routinesOf(team);
+    expect(stepsOf(routines)).toStrictEqual([
+      ["deals.read", "mail.send", "close"],
+    ]);
+    expect(routines[0]?.variants).toStrictEqual([
+      { after: 1, system: "crm", step: "update" },
+    ]);
+  });
+
+  it("bounds long paths, alternating calls and wide branches deterministically for a large team", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    // Each batch fits one add. Every group supports a different branch,
+    // a long task, and many overlapping starts in a repeating task.
+    for (let group = 0; group < 40; group += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one batch per group
+      await peopleTake(team, 5, () => [
+        ...Array.from({ length: 16 }, (_, index) =>
+          crmStep(`first.${index}`, 0)
+        ),
+        ...Array.from({ length: 64 }, (_, index) =>
+          crmStep(["a", "b", "a", "c"][index % 4] ?? "a", 8)
+        ),
+        crmStep("open", 16),
+        crmStep(`pick.${group}`, 16),
+        crmStep(`task.${group}`, 24),
+        crmStep("finish", 24),
+      ]);
+    }
+    const routines = await routinesOf(team);
+    const paths = stepsOf(routines);
+    expect(paths).toContainEqual(
+      Array.from({ length: 12 }, (_, index) => `first.${index}`)
+    );
+    expect(paths).toContainEqual(["a", "b", "a", "c"]);
+    expect(routines).toHaveLength(32);
+    for (const { steps, variants } of routines) {
+      expect(steps.length).toBeLessThanOrEqual(12);
+      expect(variants.length).toBeLessThanOrEqual(3 * (steps.length - 1));
+      for (const { step } of steps) {
+        expect(
+          steps.filter((other) => other.step === step).length
+        ).toBeLessThanOrEqual(2);
+      }
+    }
+    await expect(routinesOf(team)).resolves.toStrictEqual(routines);
+  });
+
+  it("omits a team that exceeds the step dictionary without affecting the next team", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    const next = `${team}-next`;
+    await peopleTake(team, 5, () => dealThenMail(0));
+    await peopleTake(next, 5, () => dealThenMail(0));
+    // 4,096 distinct kinds including the supported pair. Only one person
+    // uses each extra tool, so none can contribute another routine.
+    for (let first = 2; first < 4096; first += 500) {
+      // oxlint-disable-next-line no-await-in-loop -- one add at a time
+      await peopleTake(team, 1, () =>
+        Array.from({ length: Math.min(500, 4096 - first) }, (_, index) =>
+          crmStep(`tool.${first + index}`, 0)
+        )
+      );
+    }
+    expect(stepsOf(await routinesOf(team))).toStrictEqual([
+      ["deals.read", "mail.send"],
+    ]);
+    await peopleTake(team, 1, () => [crmStep("extra", 0)]);
+    const routines = await shared().observedRoutines();
+    expect(
+      routines
+        .filter((each) => each.team === team || each.team === next)
+        .map(({ team: group, steps }) => [group, steps.map(({ step }) => step)])
+    ).toStrictEqual([[next, ["deals.read", "mail.send"]]]);
   });
 
   it("show a routine that loops, alone or beside another group of steps, the same either way", async () => {

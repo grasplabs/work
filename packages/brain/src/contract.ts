@@ -3623,8 +3623,11 @@ export interface Brain {
   expireEvents: () => Promise<void>;
   /**
    * The routines seen in each team's events now (routines-observed.ts):
-   * maximal sequences completed in a single task by at least
-   * `minTeamShown` distinct people of the team. Worked
+   * sequences completed in a single task by at least `minTeamShown`
+   * distinct people. A gap over four hours between rounded-down hour
+   * buckets starts a new task, as does a change of known item. Consecutive
+   * repeats collapse into one step. The search limits length, loops and
+   * branches and omits teams exceeding its working memory budget. Worked
    * out at each call from the events there are, never kept: one resting
    * on fewer people since (an erasure, an expiry) is gone at the next.
    * The shared store's alone.
