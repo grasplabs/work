@@ -2932,7 +2932,9 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       readers
     );
     await forEveryone(schedule);
-    const budget = { tokens: 100 };
+    // Two digit-heavy upload UUIDs can cost 84 tokens in citations alone.
+    // Leave room for both sentences, but never for the padded passage.
+    const budget = { tokens: 120 };
     const search = startTurnRecallAs(env, userId, {
       question: `And ${shift}?`,
       budget,

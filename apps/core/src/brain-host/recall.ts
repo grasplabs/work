@@ -11,13 +11,10 @@ import type {
   ErasedMemory,
   Finding,
   FoundMemory,
-  Memory,
   Pack,
   Reader,
   RecallRequest,
 } from "@grasp-os/brain/contract";
-import { exactsOf, foundIn } from "@grasp-os/brain/exact";
-import { termsOf } from "@grasp-os/brain/words";
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { log } from "@grasp-os/shared/log";
@@ -25,12 +22,7 @@ import { log } from "@grasp-os/shared/log";
 import { workspace } from "../durable-objects.ts";
 import { questionVectorMs, questionVectorOf } from "../embedder.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
-import {
-  readableIn,
-  readableMemoriesIn,
-  memoryPin,
-  versionKeyOf,
-} from "./access.ts";
+import { memoryPin } from "./access.ts";
 import type { PinnedMemory } from "./access.ts";
 import {
   entityNamesOf,
@@ -379,133 +371,6 @@ const usedOf = async (
   return { own: new Map(), shared: new Map() };
 };
 
-const factKeyOf = ({ about, attribute }: Pick<Memory, "about" | "attribute">) =>
-  JSON.stringify([about, attribute]);
-
-const closeByMeaning = (hit: { score: number }) => hit.score >= 0.5;
-
-/**
- * A weak automatic match can block every later connector call. For example,
- * "mail" alone brings a team's inbox notes into a request to check email.
- * Keep a restricted answer when the question names an entity, has an exact
- * match, shares two telling words (one if there is only one), or matches by
- * meaning well above the search floor. With the shipped model the team's
- * inbox note scored below 0.50 on unrelated mail tasks and above it on the
- * questions about that note. Explicit searches keep the full search floor.
- */
-const sharedForTurn = async (
-  store: Brain,
-  request: RecallRequest,
-  reader: Reader,
-  shared: Finding,
-  used: Used["shared"]
-): Promise<Finding> => {
-  const minimum = Math.min(2, termsOf(request.question).telling.length);
-  const strong = (hit: { words: number }) => hit.words >= minimum;
-  const { words, stopWords, exact, meaning, memories } = shared;
-  if (
-    stopWords.length === 0 &&
-    words.every(strong) &&
-    meaning.every(closeByMeaning) &&
-    memories.words.every(strong) &&
-    memories.entities.every((hit) => hit.step === 0)
-  ) {
-    return shared;
-  }
-  const versions = new Map(
-    [...words, ...stopWords, ...meaning, ...exact].map((hit) => [
-      versionKeyOf(hit),
-      { source: hit.source, version: hit.version },
-    ])
-  );
-  const matched = [...memories.words, ...memories.entities, ...memories.rivals];
-  const ids = new Set(matched.map(({ id }) => id));
-  const [visible, readable] = await Promise.all([
-    readableIn(store, reader, [...versions.values()]),
-    readableMemoriesIn(store, reader, [...ids]),
-  ]);
-  if (visible.length === versions.size && readable.length === ids.size) {
-    return shared;
-  }
-  const open = new Set(visible.map(versionKeyOf));
-  const restricted = (hit: { source: string; version: number }) =>
-    !open.has(versionKeyOf(hit));
-  const allowed = new Set(readable.map(({ memory }) => memory));
-  // Count every side when deciding whether a contested fact is restricted.
-  // Never show just the company side of a disagreement the person can see.
-  const contested = new Set<string>();
-  const checkSides = (hits: readonly Memory[]) => {
-    for (const hit of hits) {
-      if (hit.contested && !allowed.has(hit.id)) {
-        contested.add(factKeyOf(hit));
-      }
-    }
-  };
-  checkSides(matched);
-  const common = (hit: Memory) =>
-    allowed.has(hit.id) && !contested.has(factKeyOf(hit));
-  // The index finds candidates containing the words in any order.
-  const parts = exactsOf(request.question);
-  if (
-    exact.some(
-      (hit) => restricted(hit) && foundIn(hit.text, parts, hit.parts).length > 0
-    ) ||
-    words.some((hit) => strong(hit) && restricted(hit)) ||
-    meaning.some((hit) => closeByMeaning(hit) && restricted(hit)) ||
-    memories.entities.some((hit) => hit.step === 0 && !common(hit)) ||
-    memories.words.some((hit) => strong(hit) && !common(hit))
-  ) {
-    return shared;
-  }
-  // Rebuild terms, caps and contested groups from the company search.
-  // Reuse the already ranked public meaning hits without another vector scan.
-  const company = await store.find({
-    question: request.question,
-    budget: request.budget,
-    reader,
-    used,
-    ...(request.asOf === undefined ? {} : { asOf: request.asOf }),
-    ...(request.only === undefined ? {} : { only: request.only }),
-    ...(request.checked === undefined ? {} : { checked: request.checked }),
-  });
-  // Keep only memories both readers found. The company alone may see an
-  // older fact that a team correction superseded, or a different dispute.
-  for (const list of Object.values(company.memories)) {
-    checkSides(list);
-  }
-  // A team-only alias can find a public fact the company search misses.
-  // Keep the person's direct facts available to contest a linked correction,
-  // without ranking them or bringing back incidental team hits.
-  const direct = new Set(shared.subjects.map(({ entity }) => entity));
-  const kept = {
-    words: company.memories.words.filter(common),
-    entities: company.memories.entities.filter(common),
-    rivals: company.memories.rivals.filter(common),
-  };
-  const seen = new Set(
-    Object.values(kept)
-      .flat()
-      .map(({ id }) => id)
-  );
-  const counterparts = matched.filter(
-    (hit) =>
-      hit.object === null && hit.attribute !== null && direct.has(hit.about)
-  );
-  for (const hit of counterparts) {
-    if (!seen.has(hit.id)) {
-      kept.rivals.push(hit);
-      seen.add(hit.id);
-    }
-  }
-  return {
-    ...company,
-    subjects: shared.subjects,
-    otherSubjects: shared.otherSubjects,
-    meaning: meaning.filter((hit) => !restricted(hit)),
-    memories: kept,
-  };
-};
-
 /**
  * Of the subjects the reader's own store `own` linked to a shared one
  * (`Finding.subjects`), those that stand for it no more
@@ -605,18 +470,15 @@ const findingsOf = async (
 ): Promise<Findings> => {
   const store = brain(env);
   const own = ownBrainOf(env, request.reader);
-  const found = await store.find({
+  const shared = await store.find({
+    ...(company && { companyGroups: company.groups }),
     ...request,
     ...(used && { used: used.shared }),
     ...(own && { links: "shared" as const }),
   });
   if (!own) {
-    return [found];
+    return [shared];
   }
-  const shared =
-    company && used
-      ? await sharedForTurn(store, request, company, found, used.shared)
-      : found;
   // Only a subject the reader actually named, as visible in this search.
   // Never send a name to the personal store or resolve a link by spelling.
   const { otherSubjects } = shared;
@@ -1202,7 +1064,7 @@ export const mergeRecalled = (
     ...first.contested,
     ...second.contested,
   ]) {
-    const key = factKeyOf({ about, attribute });
+    const key = JSON.stringify([about, attribute]);
     const sides = facts.get(key)?.memories ?? [];
     facts.set(key, {
       about,

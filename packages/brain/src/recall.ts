@@ -7,13 +7,16 @@ import {
 } from "./contract.ts";
 import type {
   Finding,
+  FindRequest,
+  FoundMemory,
   OrderedPassage,
   Pack,
   Reader,
   RecallRequest,
 } from "./contract.ts";
 import { monthDayOf } from "./dates.ts";
-import { exactsOf } from "./exact.ts";
+import { readableMemories } from "./entities.ts";
+import { exactsOf, foundIn } from "./exact.ts";
 import type { Exact } from "./exact.ts";
 import { readMoment } from "./memories.ts";
 import { readAtOf } from "./read-at.ts";
@@ -22,8 +25,14 @@ import type { WayRunner } from "./recall-counts.ts";
 import { findMemories, memoriesByTheirWords } from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
 import { nearChunks } from "./vectors.ts";
-import { termsOf } from "./words.ts";
-import type { Terms } from "./words.ts";
+import {
+  sequenceOf,
+  termsOf,
+  wordsOf,
+  isTelling,
+  matchesAny,
+} from "./words.ts";
+import type { Terms, Word, WordMemo } from "./words.ts";
 
 // Recall: several ways at once, fused by rank into a pack (pack.ts). Words,
 // in one statement that finds, checks and ranks, and a second for the
@@ -617,6 +626,340 @@ const byMeaning = (
     withheld
   );
 
+const factKeyOf = ({ about, attribute }: FoundMemory) =>
+  JSON.stringify([about, attribute]);
+
+/**
+ * A weak hit mustn't carry a restricted dispute into an otherwise public
+ * answer. Keep the reader's view of each fact (including supersession),
+ * never substitute a company's older version. Unranked sides can complete
+ * a dispute, including one a private correction starts, but never start one.
+ */
+const automaticMemories = (
+  sql: SqlStorage,
+  { memories, subjects }: Finding,
+  company: Reader,
+  minimum: number,
+  at: number,
+  companyEntities: () => FoundMemory[]
+): Finding["memories"] => {
+  const { words, entities, rivals } = memories;
+  if (words.every((hit) => hit.words >= minimum) && entities.length === 0) {
+    return memories;
+  }
+  const all = [...words, ...entities, ...rivals];
+  const open = new Set(
+    readableMemories(
+      sql,
+      {
+        reader: company,
+        memories: all.map(({ id }) => id),
+      },
+      at
+    ).map(({ memory }) => memory)
+  );
+  const disputed = new Set(
+    all.filter((hit) => hit.contested && !open.has(hit.id)).map(factKeyOf)
+  );
+  const common = (hit: FoundMemory) =>
+    open.has(hit.id) && !disputed.has(factKeyOf(hit));
+  // A company fact reached through a team-only alias or edge isn't a
+  // public match. Keep it as a possible counterpart, without ranking it
+  // above the reader's linked correction or revealing the path to it.
+  const reached = new Set(
+    entities.some(common) ? companyEntities().map(({ id }) => id) : []
+  );
+  const kept: Finding["memories"] = {
+    words: words.filter((hit) => hit.words >= minimum || common(hit)),
+    entities: entities.filter((hit) =>
+      common(hit) ? reached.has(hit.id) : hit.step === 0
+    ),
+    rivals: [],
+  };
+  const ranked = [...kept.words, ...kept.entities];
+  const needed = new Set(ranked.filter((hit) => hit.contested).map(factKeyOf));
+  const seen = new Set(ranked.map(({ id }) => id));
+  const direct = new Set(subjects.map(({ entity }) => entity));
+  // A weak ranked side can become a rival. Keep its own source and
+  // quote, and retain scalar counterparts for linked private corrections.
+  for (const hit of all) {
+    if (
+      !seen.has(hit.id) &&
+      (needed.has(factKeyOf(hit)) ||
+        (hit.object === null &&
+          hit.attribute !== null &&
+          direct.has(hit.about)))
+    ) {
+      kept.rivals.push(hit);
+      seen.add(hit.id);
+    }
+  }
+  return kept;
+};
+
+/** Check meaning and exact hits against both the searched version and
+ * the current one. Only the reader's own candidates are considered. */
+const companyChunks = (
+  sql: SqlStorage,
+  company: Reader,
+  search: Search,
+  hits: readonly { row: number }[]
+): Set<number> => {
+  if (hits.length === 0) {
+    return new Set();
+  }
+  const { scope, bindings } = scopeOf(search, 4);
+  const rows = sql.exec<{ row: number }>(
+    `WITH ${readableSql}
+     SELECT chunks.row AS row FROM json_each(?1) AS hit
+     CROSS JOIN chunks ON chunks.row = hit.value${scope}`,
+    JSON.stringify(hits.map(({ row }) => row)),
+    company.person,
+    JSON.stringify(company.groups),
+    ...bindings
+  );
+  return new Set(rows.toArray().map(({ row }) => row));
+};
+
+const literalTerms = (text: string, terms: Terms) => {
+  const words = new Set(sequenceOf(text));
+  return terms.telling.filter(({ word }) => words.has(word));
+};
+
+// A direct stem is evidence in either direction, even when inflection
+// changes the spelling. When both forms were reduced, also require a
+// common written root: the shared stem or one of the two words itself.
+const supports = (term: Word, word: Word) =>
+  term.word === word.word ||
+  term.stems.includes(word.word) ||
+  word.stems.includes(term.word) ||
+  term.stems.some(
+    (stem) =>
+      word.stems.includes(stem) &&
+      [term.word, word.word, stem].some(
+        (root) => term.word.includes(root) && word.word.includes(root)
+      )
+  );
+
+// Only words outside the query can provide a second signal. Ignore short
+// roots that collide easily across languages and never expand recursively.
+const relatedPassages = (
+  found: Finding,
+  terms: Terms,
+  anchors: Finding["words"],
+  singles: readonly { row: number; text: string }[],
+  strong: Set<number>,
+  memo: WordMemo
+) => {
+  // Judge the original word before expanding it. A stop word can produce
+  // a telling stem and a query inflection can have other stems of its own.
+  const asked = matchesAny(terms.telling);
+  const context = (text: string) =>
+    wordsOf(text, memo)
+      .filter(
+        (word) => word.word.length >= 5 && isTelling(word.word) && !asked(word)
+      )
+      .flatMap(({ word, stems }) => [
+        word,
+        ...stems.filter((stem) => stem.length >= 5 && isTelling(stem)),
+      ]);
+  const related = new Set(anchors.flatMap((hit) => context(hit.text)));
+  for (const hit of singles) {
+    if (
+      !strong.has(hit.row) &&
+      context(hit.text).some((word) => related.has(word))
+    ) {
+      strong.add(hit.row);
+    }
+  }
+  // With only phrasing in common require all the stop words and a
+  // separate word repeated both here and in a strong passage.
+  const phrasing = found.stopWords.filter(
+    (hit) => hit.stops >= 2 && hit.stops === terms.stops.length
+  );
+  if (phrasing.length === 0) {
+    return;
+  }
+  const repeated = (text: string) => {
+    const seen = new Set<string>();
+    return sequenceOf(text).filter((word) => {
+      if (seen.has(word)) {
+        return related.has(word);
+      }
+      seen.add(word);
+      return false;
+    });
+  };
+  const shared = new Set(anchors.flatMap((hit) => repeated(hit.text)));
+  for (const hit of phrasing) {
+    if (repeated(hit.text).some((word) => shared.has(word))) {
+      strong.add(hit.row);
+    }
+  }
+};
+
+const strongPassages = (
+  found: Finding,
+  terms: Terms,
+  exact: Finding["exact"],
+  common: Finding["words"],
+  checked: readonly string[] | undefined,
+  minimum: number
+) => {
+  const strong = new Set(exact.map(({ row }) => row));
+  for (const { row, score } of found.meaning) {
+    if (score >= 0.5) {
+      strong.add(row);
+    }
+  }
+  const stable = (hit: OrderedPassage) =>
+    checked === undefined ||
+    !checked.some((prefix) => hit.source.startsWith(prefix));
+  const open = new Set(common.map((hit) => hit.row));
+  const memo: WordMemo = new Map();
+  const top = found.words.find(stable);
+  const lead = top && open.has(top.row) ? top : undefined;
+  const leading = lead ? literalTerms(lead.text, terms) : [];
+  const covered = (literal: Terms["telling"]) =>
+    literal.length === 2 &&
+    terms.telling.length > 2 &&
+    literal.every((term) => leading.includes(term));
+  const supported = (hit: Finding["words"][number]) => {
+    // When the company already matches the phrasing, distinguish a
+    // bare mention from an answer that also fits the question.
+    if (hit.words === 1) {
+      return (
+        hit.stops > 0 ||
+        !common.some(
+          (other) => stable(other) && other.stops > 0 && other.exact > 0
+        )
+      );
+    }
+    if (hit.words !== 2 || terms.telling.length <= 2) {
+      return true;
+    }
+    if (hit.exact === 2) {
+      return !covered(literalTerms(hit.text, terms));
+    }
+    const words = wordsOf(hit.text, memo);
+    return (
+      terms.telling.filter((term) => words.some((word) => supports(term, word)))
+        .length >= 2
+    );
+  };
+  const singles: { row: number; text: string }[] = [];
+  for (const hit of found.words) {
+    if (open.has(hit.row) || strong.has(hit.row)) {
+      continue;
+    }
+    if (hit.words < minimum) {
+      singles.push(hit);
+    } else if (supported(hit)) {
+      strong.add(hit.row);
+    }
+  }
+  // The lexical list is capped. A passage found only by meaning can
+  // still supply several literal terms, or one needing corroboration.
+  for (const hit of found.meaning) {
+    if (strong.has(hit.row) || found.words.some(({ row }) => row === hit.row)) {
+      continue;
+    }
+    const literal = literalTerms(hit.text, terms);
+    if (literal.length >= 2 && !covered(literal)) {
+      strong.add(hit.row);
+    } else if (literal.length === 1) {
+      singles.push(hit);
+    }
+  }
+  // A source awaiting a host check cannot corroborate another one.
+  const anchors = found.words.filter(
+    (hit) => stable(hit) && strong.has(hit.row) && !open.has(hit.row)
+  );
+  if (anchors.length > 0) {
+    relatedPassages(found, terms, anchors, singles, strong, memo);
+  }
+  return strong;
+};
+
+/**
+ * Check every passage before it can enter any list.
+ * The index can find a phrase in the wrong order. Verify it before it
+ * admits the chunk by any other way. The company word list supplies both
+ * coverage beyond the limit and replacements for discarded matches.
+ */
+const automaticPassages = (
+  sql: SqlStorage,
+  found: Finding,
+  company: Reader,
+  terms: Terms,
+  exacts: readonly Exact[],
+  search: Search,
+  checked: readonly string[] | undefined,
+  minimum: number
+) => {
+  const open = companyChunks(sql, company, search, [
+    ...found.meaning,
+    ...found.exact,
+  ]);
+  // A restricted candidate can also displace an open one past a part's
+  // cap. Refill from the same snapshot only where that can happen.
+  const refill =
+    found.capped.length === 0
+      ? undefined
+      : byExact(sql, exacts, company, search, checked);
+  const exact: Finding["exact"] = found.exact.flatMap((hit) => {
+    if (open.has(hit.row)) {
+      return refill ? [] : [hit];
+    }
+    const parts = foundIn(hit.text, exacts, hit.parts);
+    return parts.length === 0 ? [] : [{ ...hit, parts, restricted: true }];
+  });
+  if (refill) {
+    exact.push(...refill.exact);
+  }
+  const common =
+    found.words.length + found.stopWords.length === 0
+      ? found
+      : byWords(sql, terms, company, search, checked);
+  const strong = strongPassages(
+    found,
+    terms,
+    exact,
+    common.words,
+    checked,
+    minimum
+  );
+  const admitted = <T extends { row: number }>(
+    hits: T[],
+    shared: T[],
+    limit: number
+  ) => {
+    const rows = new Set(shared.map(({ row }) => row));
+    const kept = hits.filter(({ row }) => rows.has(row) || strong.has(row));
+    const seen = new Set(kept.map(({ row }) => row));
+    return [...kept, ...shared.filter(({ row }) => !seen.has(row))].slice(
+      0,
+      limit
+    );
+  };
+  const words = admitted(found.words, common.words, recallLimit);
+  return {
+    words,
+    stopWords: admitted(
+      found.stopWords,
+      common.stopWords,
+      recallLimit - words.length
+    ),
+    terms: common.terms,
+    checkedTerms: common.checkedTerms,
+    exact,
+    capped: refill?.capped ?? [],
+    meaning: found.meaning.filter(
+      ({ row }) => open.has(row) || strong.has(row)
+    ),
+  };
+};
+
 /**
  * What the reader may read for the question, found by each way, before it
  * is packed (contract.ts `Brain.find`): one synchronous read of one
@@ -645,7 +988,8 @@ export const find = (
     only,
     links,
     checked,
-  }: RecallRequest,
+    companyGroups,
+  }: FindRequest,
   way: WayRunner,
   withheld?: ReadonlySet<string>
 ): Finding => {
@@ -713,7 +1057,52 @@ export const find = (
         way
       )
     : { subjects: [], memories: { words: [], entities: [], rivals: [] } };
-  return { ...words, ...exact, meaning: meant, ...found };
+  const result = { ...words, ...exact, meaning: meant, ...found };
+  if (companyGroups === undefined) {
+    return result;
+  }
+  const held = new Set(reader.groups);
+  const company = {
+    person: null,
+    groups: companyGroups.filter((group) => held.has(group)),
+  };
+  const minimum = Math.min(2, terms.telling.length);
+  const companyEntities = () =>
+    findMemories(
+      sql,
+      {
+        question,
+        reader: company,
+        at: memoriesAt,
+        used: usedAt,
+        links: undefined,
+        words: [],
+        withPassages: false,
+      },
+      (_name, read) => read()
+    ).memories.entities;
+  return {
+    ...found,
+    companyCoverage: true,
+    ...automaticPassages(
+      sql,
+      result,
+      company,
+      terms,
+      exacts,
+      search,
+      checked,
+      minimum
+    ),
+    memories: automaticMemories(
+      sql,
+      result,
+      company,
+      minimum,
+      memoriesAt,
+      companyEntities
+    ),
+  };
 };
 
 /**

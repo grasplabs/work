@@ -580,6 +580,13 @@ export const recallRequestSchema = z
   );
 export type RecallRequest = z.infer<typeof recallRequestSchema>;
 
+/** Automatic shared recall passes the groups common to everyone. They
+ * narrow incidental matches, never extend the reader's access. */
+export const findRequestSchema = recallRequestSchema.safeExtend({
+  companyGroups: readerSchema.shape.groups.optional(),
+});
+export type FindRequest = z.infer<typeof findRequestSchema>;
+
 /**
  * The ways recall searches by (`Brain.recall`): words (its stop words
  * included, over passages and memories), exact parts, the entities the
@@ -723,6 +730,8 @@ export interface OrderedPassage extends FoundPassage {
  * may read, as for `recall`.
  */
 export interface Finding {
+  /** Coverage outside the pack counts company passages alone. */
+  companyCoverage?: true;
   /** Names outside the shared rankings, with just their witness ids.
    * Only a hit in the personal rankings needs the full record. */
   otherSubjects?: { at: Date; witnesses: Map<EntityId, MemoryId> };
@@ -764,7 +773,12 @@ export interface Finding {
    * first `exactCandidatesMax` of a part (`parts`, by index), and those of
    * them whose word index holds it as a phrase (`nearParts`).
    */
-  exact: (OrderedPassage & { parts: number[]; nearParts: number[] })[];
+  exact: (OrderedPassage & {
+    parts: number[];
+    nearParts: number[];
+    /** Automatic recall counts this part only when the pack shows it. */
+    restricted?: boolean;
+  })[];
   /**
    * The exact parts, by index, more than `exactCandidatesMax` passages may
    * hold, each with the source of the first candidate past them (`past`):
@@ -3459,7 +3473,7 @@ export interface Brain {
    * stores asks each, with the same request, and packs them together
    * (across.ts `packAcross`): `recall` is that, over this store alone.
    */
-  find: (request: RecallRequest) => Promise<Finding>;
+  find: (request: FindRequest) => Promise<Finding>;
   /** Recheck a batch of name witnesses and read their current scalar facts. */
   counterparts: (request: CounterpartsRequest) => Promise<Counterparts>;
   /**
