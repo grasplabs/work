@@ -29,6 +29,10 @@ import { socketsTo } from "./test-socket.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// Load the code-split page with this file. On a busy shard its first
+// import alone can outlast the test while router.load() is inside act().
+await draftRoute.options.component?.preload?.();
+
 let root: Root | undefined;
 
 const app = appIdSchema.parse("invoice-desk");
