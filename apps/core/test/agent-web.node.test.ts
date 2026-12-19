@@ -143,12 +143,48 @@ describe("web searches", () => {
     }
   });
 
-  it("requires every query to stay within the latest message, including numbers and symbols", () => {
-    const said = "Now check Attio's pricing";
+  it("ignores common name words but matches distinctive names even without accents", () => {
+    const readNames = JSON.stringify([
+      { name: "The Finance Team" },
+      { name: "Pricing tracker" },
+      { name: "rené" },
+    ]);
+    const copies = (query: string, value = readNames) => {
+      const match = queryGuard(query, "Look this up");
+      return typeof match === "function" && match(value);
+    };
+    expect(copies("the pricing")).toBeFalsy();
+    expect(copies("finance")).toBeTruthy();
+    expect(copies("Rene")).toBeTruthy();
+    expect(copies("Rene", "Contact René today")).toBeTruthy();
+    expect(copies("pricing", JSON.stringify({ id: "pricing" }))).toBeTruthy();
+  });
+
+  it("requires every word and symbol in each query to come from the latest message", () => {
+    const said = "Now check the pricing for Ａttio－2027 and Attio's plans";
     expect(
-      groundedQueries(["pricing for Attio", "ATTIO pricing"], said)
+      groundedQueries(
+        ["pricing for Attio", "ATTIO-2027", "Attio's plans", "Attio Attio"],
+        said
+      )
     ).toBeTruthy();
-    for (const added of ["Notion", "2027", "🔥", "news", "and"]) {
+    expect(groundedQueries([], said)).toBeFalsy();
+    for (const added of [
+      "Notion",
+      "2028",
+      "🔥",
+      "news",
+      "Attio the a of an to",
+      "pricing the the",
+      "Attio Attio Attio",
+      "pricing pricing",
+      "pricing.",
+      "pricing,",
+      "「pricing」",
+      "pricing--",
+      "pricing’",
+      "＂pricing＂",
+    ]) {
       expect(groundedQueries(["Attio pricing", added], said)).toBeFalsy();
     }
   });

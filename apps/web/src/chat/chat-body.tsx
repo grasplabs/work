@@ -293,6 +293,7 @@ const changeWaitsIn = (waits: ChatWaits | undefined): boolean => {
 const nothingWaits = ({ waits }: Pick<ChatView, "waits">): boolean =>
   waits !== undefined &&
   "found" in waitingOf(waits, "step") &&
+  "found" in waitingOf(waits, "webSearch") &&
   !changeWaitsIn(waits);
 
 /**

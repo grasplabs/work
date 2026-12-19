@@ -651,6 +651,14 @@ export class AgentConversation {
         void this.#surface.tellList?.();
       },
       heldChanged: () => {
+        // Stop can settle a parked turn without ever showing it running again.
+        const { kv } = this.#ctx.storage;
+        if (
+          kv.get(runningKey) === "webSearch" &&
+          this.#current?.waitsOnWebSearch() !== true
+        ) {
+          kv.put(runningKey, this.shown.running);
+        }
         this.#bump("held");
         // Whether it waits on its person is what its list shows too.
         void this.#surface.tellList?.();
@@ -664,6 +672,9 @@ export class AgentConversation {
       // The chat's own turn: its person is the chat's, so nothing here
       // waits on the facts, as a turn set up while pi opens can't.
       own: {
+        keepEvent: (event) => {
+          this.keepEvent(event);
+        },
         webReads: this.runs,
         openRun: (turnId, opening) => this.#openRun(turnId, opening),
         runOf: (toolCallId) => this.runs.of(toolCallId),

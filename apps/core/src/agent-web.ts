@@ -20,7 +20,12 @@ import type { WebSource } from "@grasp-os/shared/chat";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
-import { admitEffect, requireOpenRun, recordSources } from "./agent-scope.ts";
+import {
+  admitEffect,
+  auditAgentCall,
+  requireOpenRun,
+  recordSources,
+} from "./agent-scope.ts";
 import { callAs } from "./agent-tools.ts";
 import type { CodeTurn } from "./agent.ts";
 import { noteKind } from "./chat-agent.ts";
@@ -28,7 +33,11 @@ import { questionKind } from "./chat-entries.ts";
 import type { ChatOwn, TurnRequest } from "./chat-harness.ts";
 import { resultLimits } from "./code-mode.ts";
 import { WebSearchDecided, webCheckpoint } from "./held-web-search.ts";
-import { brainReadsFit, webRead } from "./history-access.ts";
+import {
+  brainReadsFit,
+  untrustedBrainTextForWeb,
+  webRead,
+} from "./history-access.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import {
   batchQueryGuard,
@@ -259,8 +268,9 @@ export const webFor = async (
         if (
           !refused &&
           !held &&
-          reads.readOutside() &&
           !groundedQueries(checked.queries, latest) &&
+          (reads.readOutside() ||
+            reads.heldSources().some(untrustedBrainTextForWeb)) &&
           !(await brainReadsFit(env, scope.personId, reads.heldSources()))
         ) {
           const id = crypto.randomUUID();
@@ -292,6 +302,15 @@ export const webFor = async (
           async (call, guard) => {
             await requireOpenRun(env, call.scope, "web.search");
             if (refused) {
+              await auditAgentCall(
+                env,
+                call.scope,
+                {
+                  method: "web.search",
+                  detail: { queries: queries.length },
+                },
+                { outcome: "refused", reason: "agent.brain_destination_denied" }
+              );
               throw new Error(
                 "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain."
               );

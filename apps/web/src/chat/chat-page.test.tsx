@@ -2252,7 +2252,7 @@ describe("a chat's own page", () => {
      */
     const shownFor = async (
       code: string | null,
-      state: "waiting" | "done" | null | "unread" | "refused"
+      state: "waiting" | "done" | null | "unread" | "refused" | "searchRefused"
     ) => {
       const { asked } = await opened(
         "chat-a",
@@ -2268,7 +2268,7 @@ describe("a chat's own page", () => {
               onUpdate(state === null ? update : unread);
               return;
             }
-            if (state === "refused") {
+            if (state === "refused" || state === "searchRefused") {
               onUpdate({
                 ...update,
                 waits: {
@@ -2277,7 +2277,7 @@ describe("a chat's own page", () => {
                   more: {},
                   refused: [
                     {
-                      kind: "step",
+                      kind: state === "refused" ? "step" : "webSearch",
                       stop: {
                         code: "agent.erasure_unchecked",
                         message: "Core's English.",
@@ -2355,6 +2355,7 @@ describe("a chat's own page", () => {
       unread: await shownFor("agent.turn_unchecked", "unread"),
       // The step couldn't be read (connect out of reach): one may wait.
       refused: await shownFor("agent.turn_unchecked", "refused"),
+      searchRefused: await shownFor("agent.turn_unchecked", "searchRefused"),
     }).toStrictEqual({
       unheard: { said: [heldUnheard], ...neither },
       notCancelled: { said: [notCancelled], ...neither },
@@ -2363,6 +2364,7 @@ describe("a chat's own page", () => {
       other: { said: [unchecked], ...both },
       unread: { said: [unchecked], ...neither },
       refused: { said: [unchecked], ...neither },
+      searchRefused: { said: [unchecked], ...neither },
     });
   });
 

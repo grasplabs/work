@@ -18,8 +18,6 @@ export const offersWebSearch = ({
 const words = (text: string) =>
   text.normalize("NFKC").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
-// Only grammatical words can be added without confirmation. In particular
-// "common" below includes real search subjects and must never grant consent.
 const stopWords = new Set([
   "a",
   "an",
@@ -34,20 +32,31 @@ const stopWords = new Set([
   "s",
 ]);
 
+// Each query can reuse the person's words and punctuation, but cannot
+// add even filler words or repeat a token more often than they did.
+const tokenCounts = (text: string) => {
+  const counts = new Map<string, number>();
+  for (const [part] of text
+    .normalize("NFKC")
+    .matchAll(/[\p{L}\p{M}\p{N}]+|\S/gu)) {
+    const token = part.toLowerCase();
+    counts.set(token, (counts.get(token) ?? 0) + 1);
+  }
+  return counts;
+};
+
 export const groundedQueries = (queries: readonly string[], said: string) => {
-  const typed = new Set(words(said).map((word) => word.toLowerCase()));
-  return queries.every((query) => {
-    const content = words(query)
-      .map((word) => word.toLowerCase())
-      .filter((word) => !stopWords.has(word));
-    return (
-      content.length > 0 &&
-      content.every((word) => typed.has(word)) &&
-      (query.match(/[^\p{L}\p{M}\p{N} .,'’"-]/gu) ?? []).every((symbol) =>
-        said.includes(symbol)
-      )
-    );
-  });
+  const typed = tokenCounts(said);
+  return (
+    queries.length > 0 &&
+    queries.every((query) => {
+      const tokens = [...tokenCounts(query)];
+      return (
+        tokens.some(([token]) => /[\p{L}\p{M}\p{N}]/u.test(token)) &&
+        tokens.every(([token, count]) => count <= (typed.get(token) ?? 0))
+      );
+    })
+  );
 };
 
 // Credentials and addresses are never public search terms, even on request.
@@ -129,6 +138,10 @@ const common = new Set([
   "notion",
 ]);
 
+// Fold accents only for detecting copies, never for granting consent.
+const foldAccents = (text: string) =>
+  text.normalize("NFKD").replaceAll(/\p{M}/gu, "").normalize("NFC");
+
 const wordMatches = (text: string) =>
   text.normalize("NFKC").matchAll(/[\p{L}\p{M}\p{N}]+/gu);
 
@@ -194,11 +207,12 @@ const phraseWord = (word: string) =>
   !stopWords.has(word) &&
   /\p{L}/u.test(word);
 const matchesValue = (
-  text: string,
+  value: string,
   unseen: ReadonlySet<string>,
   pairs: ReadonlySet<string>,
   wholeFieldIsName = false
 ) => {
+  const text = foldAccents(value);
   if (matchesAddress(text, unseen)) {
     return true;
   }
@@ -272,7 +286,13 @@ const matchesIdentity = (
     return false;
   }
   const identity = source ? value.slice(value.indexOf(":") + 1) : value;
-  return words(identity).some((word) => unseen.has(word.toLowerCase()));
+  return words(foldAccents(identity)).some((word) => {
+    const lower = word.toLowerCase();
+    return (
+      unseen.has(lower) &&
+      (key !== "name" || (!stopWords.has(lower) && !common.has(lower)))
+    );
+  });
 };
 
 // describeRun writes one JSON object per line, including inside the host's
@@ -333,19 +353,19 @@ export const queryGuard = (query: string, said: string) => {
       if (opaque(term)) {
         return "refuse";
       }
-      unseen.add(lower);
+      unseen.add(foldAccents(lower));
     }
   }
   if (unseen.size === 0) {
     return "allow";
   }
   for (const [id] of normalized.matchAll(identifier)) {
-    if (words(id).some((term) => unseen.has(term.toLowerCase()))) {
+    if (words(id).some((term) => unseen.has(foldAccents(term.toLowerCase())))) {
       return "refuse";
     }
   }
   const pairs = new Set<string>();
-  const lower = terms.map((term) => term.toLowerCase());
+  const lower = terms.map((term) => foldAccents(term.toLowerCase()));
   for (const [index, term] of lower.entries()) {
     const next = lower[index + 1];
     if (

@@ -47,7 +47,12 @@ import type {
   Wake,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
-import { delegateActorOf } from "@grasp-os/shared/audit";
+import {
+  auditEventSchema,
+  createAuditEvent,
+  delegateActorOf,
+} from "@grasp-os/shared/audit";
+import type { AuditEvent } from "@grasp-os/shared/audit";
 import { shownMentionSchema } from "@grasp-os/shared/chat";
 import type {
   ChatFile,
@@ -75,7 +80,7 @@ import {
 import type { TurnGuard } from "./agent-conversation.ts";
 import { isMessage, showThinkingName } from "./agent-messages.ts";
 import { lastWordsOf, rememberTool } from "./agent-remember.ts";
-import { chatAuthority, chatContext } from "./agent-scope.ts";
+import { agentCallEntry, chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { showThinking } from "./agent-thinking.ts";
 import { textOf } from "./agent.ts";
@@ -258,6 +263,7 @@ export interface ChatHost {
  * (pending-write.ts).
  */
 export interface ChatOwn {
+  keepEvent: (event: AuditEvent) => void;
   webReads: Pick<ChatCodeRuns, "readOutside" | "heldSources">;
   /** Opens a code run of turn `turnId` (`ChatCodeRuns.open`): its ID. */
   openRun: (turnId: string, opening: CodeRunOpening) => string;
@@ -785,6 +791,16 @@ const CaptureDoc = defineDocFamily<TurnCapture, TurnCapture>({
   scope: "session",
   family: true,
   initial: (owed) => owed,
+  checkpointWhen: () => true,
+});
+
+// Keep each decision with its signal. A restart before the chat's outbox
+// takes it repeats delivery with the same event ID.
+const WebDecisionsDoc = defineDoc<{ events: string[] }>({
+  kind: "grasp.web-decisions",
+  version: 1,
+  scope: "session",
+  initial: () => ({ events: [] }),
   checkpointWhen: () => true,
 });
 
@@ -3375,18 +3391,45 @@ export class ChatHarness {
   async decideWebSearch(personId: string, id: string, approve: boolean) {
     const search = await this.heldWebSearch(personId);
     const held = this.#webTask();
-    if (
-      search?.id !== id ||
-      held?.id !== id ||
-      (await this.#harness.signal(
-        held.taskId,
-        WebSearchDecided,
-        id,
-        { approve },
-        context
-      )) !== "delivered"
-    ) {
+    if (search?.id !== id || held?.id !== id) {
       throw agentErrors.create("agent.held_call_not_found");
+    }
+    await this.#conversation.commit(async (tx) => {
+      const request = requestOf(await tx.doc(TurnDoc));
+      const pending = await tx.doc(WebDecisionsDoc);
+      if (
+        request?.scope.personId !== personId ||
+        (await tx.signal(held.taskId, WebSearchDecided, id, { approve })) !==
+          "delivered"
+      ) {
+        throw agentErrors.create("agent.held_call_not_found");
+      }
+      const entry = agentCallEntry(
+        request.scope,
+        {
+          method: "web.search",
+          detail: {
+            queries: search.queries.length,
+            decision: approve ? "approved" : "declined",
+          },
+        },
+        approve ? undefined : { outcome: "refused", reason: "declined" }
+      );
+      pending.events.push(JSON.stringify(createAuditEvent(entry, "core")));
+    }, context);
+    this.#syncSoon();
+  }
+
+  async #deliverWebDecisions(): Promise<void> {
+    const pending = await this.#harness.snapshot(WebDecisionsDoc, context);
+    if (pending && pending.events.length > 0) {
+      for (const event of pending.events) {
+        this.#host.own.keepEvent(auditEventSchema.parse(JSON.parse(event)));
+      }
+      await this.#conversation.commit(async (tx) => {
+        const decisions = await tx.doc(WebDecisionsDoc);
+        decisions.events.splice(0, pending.events.length);
+      }, context);
     }
   }
 
@@ -4749,6 +4792,7 @@ export class ChatHarness {
    * it is through.
    */
   async #sync(): Promise<void> {
+    await this.#deliverWebDecisions();
     const before = await this.#harness.snapshot(TurnDoc, context);
     const request = before === undefined ? undefined : requestOf(before);
     if (before === undefined || request === undefined) {
