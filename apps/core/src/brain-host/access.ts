@@ -517,6 +517,18 @@ const erasedIn = async (
   };
 };
 
+/** Replay the owner's erasure ledger against Home's exact sync keys,
+ * including those under a disconnected group. No reader lookup is
+ * needed for cleanup, including while membership is suspended. */
+export const erasedHomeSources = async (
+  env: BrainEnv,
+  personId: string,
+  keys: readonly string[]
+): Promise<string[]> => {
+  const { sources } = await erasedIn(ownBrain(env, personId), keys, []);
+  return sources;
+};
+
 const sourceRefsSchema = z.array(z.union([sourceRefSchema, skillSourceSchema]));
 
 /**

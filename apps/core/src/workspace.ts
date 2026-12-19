@@ -67,10 +67,10 @@ import {
   isNotNull,
   isNull,
   ne,
-  notInArray,
   or,
   sql,
 } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
@@ -79,7 +79,7 @@ import { drainObjectOutbox } from "./audit-outbox.ts";
 import { doublingMs } from "./backoff.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
 import { turnNotedEvent } from "./brain-origins.ts";
-import { repeatedChatRequestsAs } from "./brain.ts";
+import { erasedHomeSources, repeatedChatRequestsAs } from "./brain.ts";
 import type { MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
@@ -108,6 +108,7 @@ import {
   homeCards,
   homePreferences,
   homeSpend,
+  homeSources,
   keptEventPayloads,
 } from "./db/workspace/schema.ts";
 import { callObject, chatSession, CoreObject } from "./durable-objects.ts";
@@ -133,7 +134,9 @@ import type {
   HomeBriefThreadDecision,
   HomeCard,
   HomeFollowUpDone,
+  HomeSourceRead,
 } from "./home-brief-cache.ts";
+import { homeSourceUses, withoutHomeSources } from "./home-sources.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
 import {
   acceptPersonSocket,
@@ -280,6 +283,17 @@ export const searchHitsMax = 50;
  * press again then.
  */
 export const homeBriefClaimMs = 10 * 60 * 1000;
+
+const cardStatesOf = async (brief: HomeBrief) =>
+  new Map(
+    await Promise.all(
+      brief.entries
+        .filter((entry) => entry.kind === "reply")
+        .map(
+          async (entry) => [entry.key, await homeCardStateOf(entry)] as const
+        )
+    )
+  );
 
 /** A part of a person's Home that `forgetHome` deletes. */
 export type HomePart = "preferences" | "brief";
@@ -2714,7 +2728,7 @@ export class Workspace extends CoreObject {
       state: string | null;
     }[];
   }> {
-    const kept = this.homeBrief(personId);
+    const kept = await this.homeBrief(personId);
     if (kept.brief === null) {
       return { ...kept, entries: [] };
     }
@@ -2735,7 +2749,7 @@ export class Workspace extends CoreObject {
         };
       })
     );
-    const hasFilteredMail = this.filteredHomeMail(personId).some(
+    const hasFilteredMail = this.#filteredMail(personId).some(
       ({ filter }) =>
         Date.parse(filter.at) >= Date.now() - homeBriefMailWindowMs
     );
@@ -2793,12 +2807,13 @@ export class Workspace extends CoreObject {
     });
   }
 
-  homeAttachments(
+  async homeAttachments(
     personId: string,
     card: HomeCard,
     revision: string,
     ids: string[]
-  ): ReplyFiles {
+  ): Promise<ReplyFiles> {
+    await this.#reconcileHome(personId);
     this.#attachmentDraft(personId, card, revision);
     return readAttachments(
       this.ctx.storage.kv,
@@ -2865,7 +2880,7 @@ export class Workspace extends CoreObject {
   ): Promise<HomeCard[]> {
     this.#ownPersonal(personId);
     const wanted = new Set(itemIds);
-    const { brief, restored } = this.homeBrief(personId);
+    const { brief, restored } = await this.homeBrief(personId);
     const cards = await Promise.all(
       (brief?.entries ?? []).map(async (entry): Promise<HomeCard[]> => {
         const itemId = await this.#briefItemId(entry.key);
@@ -2895,43 +2910,54 @@ export class Workspace extends CoreObject {
    * key. None while there is no brief, so nothing is written to an object
    * that was emptied.
    */
-  claimHomeCards(
+  async claimHomeCards(
     personId: string,
     claim: string,
     cards: readonly { key: string; state: string }[]
-  ): string[] {
-    this.#ownPersonal(personId);
+  ): Promise<string[]> {
+    const { brief } = await this.homeBrief(personId);
+    if (!brief) {
+      return [];
+    }
+    const states = await cardStatesOf(brief);
     const now = Date.now();
     return this.ctx.storage.transactionSync(() => {
-      if (this.homeBrief(personId).brief === null) {
+      // Hashing yielded. Never take a stale claim, even if a thread
+      // returned with the same stable key under a new generation.
+      if (
+        JSON.stringify(this.#keptBrief(personId).brief) !==
+        JSON.stringify(brief)
+      ) {
         return [];
       }
       const taken = { claim, claimedAt: new Date(now), prepared: null };
-      return cards.flatMap(({ key, state }) =>
-        this.#db
-          .insert(homeCards)
-          .values({ cardKey: key, state, ...taken })
-          .onConflictDoUpdate({
-            target: homeCards.cardKey,
-            // A card in another state is another message: its tries and sends start over.
-            set: {
-              state,
-              failedAt: sql`iif(${homeCards.state} = ${state}, ${homeCards.failedAt}, NULL)`,
-              attempt: sql`iif(${homeCards.state} = ${state}, ${homeCards.attempt}, 0)`,
-              ...taken,
-            },
-            setWhere: and(
-              or(isNull(homeCards.prepared), ne(homeCards.state, state)),
-              or(
-                isNull(homeCards.claim),
-                lte(homeCards.claimedAt, new Date(now - homeCardClaimMs))
-              )
-            ),
-          })
-          .returning({ key: homeCards.cardKey })
-          .all()
-          .map((row) => row.key)
-      );
+      return cards
+        .filter(({ key, state }) => states.get(key) === state)
+        .flatMap(({ key, state }) =>
+          this.#db
+            .insert(homeCards)
+            .values({ cardKey: key, state, ...taken })
+            .onConflictDoUpdate({
+              target: homeCards.cardKey,
+              // A card in another state is another message: its tries and sends start over.
+              set: {
+                state,
+                failedAt: sql`iif(${homeCards.state} = ${state}, ${homeCards.failedAt}, NULL)`,
+                attempt: sql`iif(${homeCards.state} = ${state}, ${homeCards.attempt}, 0)`,
+                ...taken,
+              },
+              setWhere: and(
+                or(isNull(homeCards.prepared), ne(homeCards.state, state)),
+                or(
+                  isNull(homeCards.claim),
+                  lte(homeCards.claimedAt, new Date(now - homeCardClaimMs))
+                )
+              ),
+            })
+            .returning({ key: homeCards.cardKey })
+            .all()
+            .map((row) => row.key)
+        );
     });
   }
 
@@ -2941,13 +2967,13 @@ export class Workspace extends CoreObject {
    * when it ran by itself. Only rows still claimed by it change, so a run
    * whose claim lapsed, or whose person was erased, keeps nothing.
    */
-  keepHomeCards(
+  async keepHomeCards(
     personId: string,
     claim: string,
     prepared: Readonly<Record<string, unknown>>,
     failedAt?: Date
-  ): void {
-    this.#ownPersonal(personId);
+  ): Promise<void> {
+    await this.#reconcileHome(personId);
     const kept = Object.entries(prepared).map(
       ([key, each]) => [key, homePreparedSchema.parse(each)] as const
     );
@@ -3126,7 +3152,7 @@ export class Workspace extends CoreObject {
     if (!briefItemIdPattern.test(itemId)) {
       return null;
     }
-    const { brief } = this.homeBrief(personId);
+    const { brief } = await this.homeBrief(personId);
     if (brief === null) {
       return null;
     }
@@ -3148,12 +3174,120 @@ export class Workspace extends CoreObject {
     return (await this.homeBriefEntryById(personId, itemId)) !== null;
   }
 
+  // A restored Workspace can predate an already acknowledged deletion.
+  // Check its snapshot before the first Home read on each wake. Other
+  // Workspace operations do not depend on the Brain being available.
+  #homeChecked = false;
+
+  async #reconcileHome(personId: string): Promise<void> {
+    this.#ownPersonal(personId);
+    if (this.#homeChecked) {
+      return;
+    }
+    const keys = this.#db
+      .selectDistinct({ source: homeSources.source })
+      .from(homeSources)
+      .all();
+    const erased = await erasedHomeSources(
+      this.env,
+      personId,
+      keys.map(({ source }) => source)
+    );
+    this.#ownPersonal(personId);
+    if (!this.#homeChecked && erased.length) {
+      this.#invalidateHome(personId, inList(homeSources.source, erased));
+    }
+    if (!keys.length) {
+      // The migration dropped untraceable drafts. Their attachment
+      // manifests live in KV and have no corresponding card anymore.
+      this.ctx.storage.transactionSync(() => {
+        pruneAttachments(this.ctx.storage.kv, Date.now(), () => false);
+      });
+    }
+    this.#homeChecked = true;
+  }
+
+  /** Called while sync still owes the deletion. A repeat can only match
+   * the same generation, or the same permanently closed connection. */
+  eraseHomeSources(
+    personId: string,
+    erased: { source: string } | { connectionId: string }
+  ): void {
+    if (this.ctx.id.name !== `${personalWorkspacePrefix}${personId}`) {
+      throw authErrors.create("auth.unauthenticated");
+    }
+    if (this.#erasing) {
+      return;
+    }
+    if ("source" in erased) {
+      this.#invalidateHome(personId, eq(homeSources.source, erased.source));
+    } else {
+      const group = `sync:${erased.connectionId}`;
+      this.#invalidateHome(
+        personId,
+        sql`${homeSources.source} = ${group} OR instr(${homeSources.source}, ${`${group}/`}) = 1`
+      );
+    }
+  }
+
+  #invalidateHome(personId: string, match: SQL): void {
+    this.ctx.storage.transactionSync(() => {
+      // Even if there is no cached match, the very first refresh may
+      // already have read the item. Publish compares this claim in SQL.
+      this.#db
+        .update(homeBriefs)
+        .set({ claim: null, claimedAt: null })
+        .where(isNotNull(homeBriefs.claim))
+        .run();
+      const removed = this.#db.select().from(homeSources).where(match).all();
+      if (!removed.length) {
+        return;
+      }
+      const decisions = removed
+        .filter(({ kind }) => kind === "decision")
+        .map(({ item }) => item);
+      const cards = new Set(
+        removed.filter(({ kind }) => kind === "entry").map(({ item }) => item)
+      );
+      this.#db
+        .delete(homeBriefThreads)
+        .where(inList(homeBriefThreads.threadKey, decisions))
+        .run();
+      this.#db
+        .delete(homeCards)
+        .where(inList(homeCards.cardKey, [...cards]))
+        .run();
+      pruneAttachments(
+        this.ctx.storage.kv,
+        Date.now(),
+        (key) => !cards.has(key)
+      );
+      const { brief } = this.#keptBrief(personId);
+      if (brief) {
+        this.#db
+          .update(homeBriefs)
+          .set({ brief: JSON.stringify(withoutHomeSources(brief, removed)) })
+          .run();
+      }
+      // Remove every dependency of the invalidated use so a later
+      // erasure of another message cannot decrement its count twice.
+      this.#db.run(sql`DELETE FROM home_sources WHERE (item, kind) IN (
+        SELECT item, kind FROM home_sources WHERE ${match}
+      )`);
+    });
+  }
+
   /**
    * The brief kept for `personId` (`home_briefs`), none before the first
    * or when what is kept can't be read, and whether a run's claim to make
    * the next one still holds (`homeBriefClaimMs`).
    */
-  homeBrief(personId: string): {
+  async homeBrief(personId: string) {
+    await this.#reconcileHome(personId);
+    return this.#keptBrief(personId);
+  }
+
+  #keptBrief(personId: string): {
     brief: HomeBrief | null;
     making: boolean;
     restored?: string[];
@@ -3213,7 +3347,8 @@ export class Workspace extends CoreObject {
    * model on repeated "Look again" or background auto-refresh runs. Any row
    * that fails validation is skipped silently (treated as a cache miss).
    */
-  homeBriefThreads(personId: string): HomeBriefThreadDecision[] {
+  async homeBriefThreads(personId: string): Promise<HomeBriefThreadDecision[]> {
+    await this.#reconcileHome(personId);
     return this.#threadDecisions(personId, false);
   }
 
@@ -3269,7 +3404,12 @@ export class Workspace extends CoreObject {
   }
 
   /** A successful read also confirms this Workspace understands recovery. */
-  filteredHomeMail(personId: string) {
+  async filteredHomeMail(personId: string) {
+    await this.#reconcileHome(personId);
+    return this.#filteredMail(personId);
+  }
+
+  #filteredMail(personId: string) {
     return this.#threadDecisions(personId, true).filter(
       (item) => item.verdict === "filtered"
     );
@@ -3278,19 +3418,19 @@ export class Workspace extends CoreObject {
   /** A restore consumes one receipt and fences every earlier refresh, even
    * one already waiting to publish. Neither the brief nor its cache can
    * change between the receipt check and the write. */
-  restoreHomeMail(
+  async restoreHomeMail(
     personId: string,
     id: string,
     value: unknown,
     choices: number
-  ): void {
-    this.#ownPersonal(personId);
+  ): Promise<void> {
+    await this.#reconcileHome(personId);
     const entry = replyBriefEntrySchema.parse(value);
     this.ctx.storage.transactionSync(() => {
-      const current = this.filteredHomeMail(personId).find(
+      const current = this.#filteredMail(personId).find(
         (item) => item.filter.id === id
       );
-      const { brief } = this.homeBrief(personId);
+      const { brief } = this.#keptBrief(personId);
       if (
         !brief ||
         !current ||
@@ -3307,6 +3447,8 @@ export class Workspace extends CoreObject {
         entry,
         ...brief.entries.filter((other) => other.key !== entry.key),
       ].slice(0, homeBriefLimits.maxEntries);
+      this.#db.run(sql`INSERT OR IGNORE INTO home_sources (source, item, kind)
+        SELECT source, item, 'entry' FROM home_sources WHERE item = ${entry.key} AND kind = 'decision'`);
       this.#db
         .update(homeBriefs)
         .set({
@@ -3338,8 +3480,8 @@ export class Workspace extends CoreObject {
    * Worker went), and is taken over. Whether they are still a member is
    * the caller's to check (home-rpc.ts).
    */
-  claimHomeBrief(personId: string, claim: string): boolean {
-    this.#ownPersonal(personId);
+  async claimHomeBrief(personId: string, claim: string): Promise<boolean> {
+    await this.#reconcileHome(personId);
     const now = Date.now();
     const taken = this.#db
       .insert(homeBriefs)
@@ -3369,13 +3511,13 @@ export class Workspace extends CoreObject {
    * - `claimed`: claim taken and `auto_refreshed_at` stamped to `now`.
    * Never blocks manual "Look again" (`claimHomeBrief`).
    */
-  claimAutoHomeBrief(
+  async claimAutoHomeBrief(
     personId: string,
     claim: string,
     minIntervalMs: number = homeBriefAutoMinIntervalMs,
     now: number = Date.now()
-  ): AutoBriefClaim {
-    this.#ownPersonal(personId);
+  ): Promise<AutoBriefClaim> {
+    await this.#reconcileHome(personId);
     const claimCutoff = new Date(now - homeBriefClaimMs);
     const autoCutoff = new Date(now - minIntervalMs);
     return this.ctx.storage.transactionSync((): AutoBriefClaim => {
@@ -3467,7 +3609,8 @@ export class Workspace extends CoreObject {
     claim: string,
     brief: unknown,
     choices: unknown,
-    threadDecisions: unknown = []
+    threadDecisions: unknown = [],
+    reads: HomeSourceRead[] = []
   ): Promise<
     { status: "kept"; itemIds: string[] } | { status: "lapsed" | "changed" }
   > {
@@ -3477,6 +3620,32 @@ export class Workspace extends CoreObject {
     const decisions = z
       .array(homeBriefThreadDecisionSchema)
       .parse(threadDecisions);
+    await this.#reconcileHome(personId);
+    const prior = this.#db
+      .select({ source: homeSources.source, item: homeSources.item })
+      .from(homeSources)
+      .where(
+        and(
+          eq(homeSources.kind, "decision"),
+          inList(homeSources.item, [
+            ...parsed.entries.map(({ key }) => key),
+            ...decisions.map(({ threadKey }) => threadKey),
+          ])
+        )
+      )
+      .all();
+    const uses = homeSourceUses(parsed, decisions, reads, prior);
+    const states = await cardStatesOf(parsed);
+    // A restore can also revive a claim from before the first publish.
+    // Reject a replay even when the snapshot had no source rows to check.
+    const erased = await erasedHomeSources(this.env, personId, [
+      ...new Set(uses.map(({ source }) => source)),
+    ]);
+    this.#ownPersonal(personId);
+    if (erased.length) {
+      this.releaseHomeBrief(personId, claim);
+      return { status: "lapsed" };
+    }
     const outcome = this.ctx.storage.transactionSync(
       (): "kept" | "lapsed" | "changed" => {
         let now: number | null = null;
@@ -3537,19 +3706,36 @@ export class Workspace extends CoreObject {
             )
           )
           .run();
-        const liveKeys = new Set(parsed.entries.map(({ key }) => key));
-        pruneAttachments(this.ctx.storage.kv, Date.now(), (key) =>
-          liveKeys.has(key)
-        );
         this.#db
-          .delete(homeCards)
+          .delete(homeSources)
           .where(
-            notInArray(
-              homeCards.cardKey,
-              parsed.entries.map(({ key }) => key)
+            or(
+              ne(homeSources.kind, "decision"),
+              inList(
+                homeSources.item,
+                decisions.map(({ threadKey }) => threadKey)
+              ),
+              sql`${homeSources.item} NOT IN (SELECT thread_key FROM home_brief_threads)`
             )
           )
           .run();
+        this.#db.run(sql`INSERT OR IGNORE INTO home_sources (source, item, kind)
+          SELECT value ->> 'source', value ->> 'item', value ->> 'kind' FROM json_each(${JSON.stringify(uses)})`);
+        // A new generation can reuse a stable thread key. A prepared
+        // reply (or a claim to prepare it) belongs only to its old state.
+        this.#db.run(sql`DELETE FROM home_cards WHERE (card_key, state) NOT IN (
+          SELECT value ->> 0, value ->> 1 FROM json_each(${JSON.stringify([...states])})
+        )`);
+        const liveKeys = new Set(
+          this.#db
+            .select({ key: homeCards.cardKey })
+            .from(homeCards)
+            .all()
+            .map(({ key }) => key)
+        );
+        pruneAttachments(this.ctx.storage.kv, Date.now(), (key) =>
+          liveKeys.has(key)
+        );
         return "kept";
       }
     );
@@ -3618,6 +3804,7 @@ export class Workspace extends CoreObject {
         .all();
       if (forgotten.length > 0) {
         this.#db.delete(homeBriefThreads).run();
+        this.#db.delete(homeSources).run();
         this.#db.delete(homeCards).run();
         pruneAttachments(this.ctx.storage.kv, Date.now(), () => false);
       }
@@ -3653,6 +3840,7 @@ export class Workspace extends CoreObject {
       if (forget.has("brief")) {
         this.#db.delete(homeBriefs).run();
         this.#db.delete(homeBriefThreads).run();
+        this.#db.delete(homeSources).run();
         this.#db.delete(homeCards).run();
         this.#db.delete(homeSpend).run();
         pruneAttachments(this.ctx.storage.kv, Date.now(), () => false);
