@@ -306,7 +306,7 @@ import {
   currentVersionRefs,
   readVersion,
   readableVersions,
-  versionAddedAt,
+  receiptAt,
 } from "./sources.ts";
 import type { SourcesStore } from "./sources.ts";
 import {
@@ -994,7 +994,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * chunks and words, in one transaction, visible only once whole. The
    * same text and readers as the current version answer with it.
    */
-  async addSource(source: NewSource): Promise<AddedVersion> {
+  async addSource(
+    source: NewSource,
+    options?: { receipt: true }
+  ): Promise<AddedVersion & { addedAt?: Date }> {
     const adding = checked(newSourceSchema, source);
     if (isWholeKey(adding.source)) {
       throw new Error(notInstructions);
@@ -1016,9 +1019,17 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
     return await this.#changing(async () => {
       await this.#readyToWrite();
-      return await this.#unlessErasedMeanwhile(
-        async () => await addVersion(this.#sources, adding, { indexed: true })
-      );
+      return await this.#unlessErasedMeanwhile(async () => {
+        const version = await addVersion(this.#sources, adding, {
+          indexed: true,
+        });
+        return options?.receipt === true
+          ? {
+              ...version,
+              addedAt: receiptAt(this.#sources.db, version, adding),
+            }
+          : version;
+      });
     });
   }
 
@@ -1064,7 +1075,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         return {
           source: added,
           version,
-          addedAt: versionAddedAt(this.#sources.db, { source: added, version }),
+          addedAt: receiptAt(this.#sources.db, { source: added, version }),
         };
       });
     });

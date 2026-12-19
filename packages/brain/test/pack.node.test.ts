@@ -13,6 +13,7 @@ import { termsOf } from "../src/words.ts";
 /** A chunk found, by its row, with `text`. */
 const passage = (row: number, text = `Chunk ${row}.`): Found => ({
   row,
+  addedAt: 0,
   source: `upload:${row}`,
   version: 1,
   position: 0,
@@ -139,6 +140,25 @@ const long = (row: number) =>
   chunk(row, `Payment terms ${row}. ${"Other words here. ".repeat(40)}`);
 
 describe("a pack", () => {
+  it("quotes a shared boundary sentence once while keeping both distinct passages when they fit", () => {
+    const quote = "Payment is due tomorrow.";
+    const before = passage(1, `${"Earlier notes. ".repeat(50)}${quote}`);
+    const after = {
+      ...before,
+      row: 2,
+      position: 1,
+      text: `${quote} ${"Later notes. ".repeat(50)}`.trim(),
+    };
+    const entries = [entryOf(after), entryOf(before)];
+    const excerpts = packOf(entries, askedOf("payment"), 100, []);
+    expect(excerpts.items.map(({ text }) => text)).toStrictEqual([quote]);
+    const both = packOf(entries, askedOf("payment"), 2000, []);
+    expect(both.items.map(({ text }) => text)).toStrictEqual([
+      after.text,
+      before.text,
+    ]);
+  });
+
   // Under a second on a laptop; a loaded CI runner took four to seven
   // times as long for the store's tests, past Vitest's 5 s default.
   it(
@@ -194,16 +214,7 @@ describe("a pack", () => {
       return { ...one, text: quoteOf(one.text, askedOf("payment")) };
     });
     const quotesOnly = quotes.reduce(
-      (sum, { source, version, position, text, found: how }) =>
-        sum +
-        packItemTokens({
-          source,
-          version,
-          position,
-          text,
-          whole: false,
-          found: how,
-        }),
+      (sum, quote) => sum + packItemTokens(quote),
       0
     );
     const pack = packOf(found, askedOf("payment"), quotesOnly, []);
@@ -223,6 +234,7 @@ describe("a pack", () => {
       items: [
         {
           source: "upload:2",
+          addedAt: 0,
           version: 1,
           position: 0,
           text: "Small.",

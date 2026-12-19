@@ -3512,6 +3512,14 @@ msgstr "Allow {app} in this chat"
 msgid "Allow {name}"
 msgstr "Allow {name}"
 
+#: src/brain/upload-files-dialog.tsx
+msgid "Allow AI to read the selected files and save facts as memories."
+msgstr "Allow AI to read the selected files and save facts as memories."
+
+#: src/brain/sources-page.tsx
+msgid "Allow AI to read this file and save facts as memories."
+msgstr "Allow AI to read this file and save facts as memories."
+
 #: src/apps/field-editor.tsx
 msgid "Allow decimals"
 msgstr "Allow decimals"

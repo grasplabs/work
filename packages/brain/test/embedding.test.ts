@@ -533,6 +533,36 @@ describe("embedding through the queue", () => {
     await expect(search("anna", "payroll")).resolves.toStrictEqual([]);
   });
 
+  it("finds a body by its parent heading and embeds identical bodies under distinct paths", async () => {
+    const body = "Local transport ".repeat(90).trim();
+    const insert = async (name: string) => {
+      await add(name, `# ${name}\n\n## Freight\n\n${body}`, readBy("anna"));
+      await tick(embeddersOf(int8));
+    };
+    await insert("Rotterdam");
+    await insert("Utrecht");
+    const inputs = ["Rotterdam", "Utrecht"].map(
+      (name) => `[${name} > Freight]\n${body}`
+    );
+    expect(asked.filter((text) => text.endsWith(body))).toStrictEqual(inputs);
+    await expect(placesFound("anna", "Freight")).resolves.toStrictEqual(
+      expect.arrayContaining(["Rotterdam@1#1", "Utrecht@1#1"])
+    );
+
+    await store().rebuildWords();
+    await tick(embeddersOf(int8));
+    const { items } = await store().recall({
+      question: '"Rotterdam"',
+      reader: { person: "anna", groups: [groupOf("anna")] },
+      budget: { tokens: 4000 },
+    });
+    expect(
+      items.find(
+        ({ position, source }) => position === 1 && source === "Rotterdam"
+      )
+    ).toMatchObject({ text: body, found: "words", whole: true });
+  });
+
   it("embeds a source's chunks in batches, every chunk once, found only by its readers", async () => {
     const chunks = embedBatch + 4;
     const text = textOf("Rotterdam", chunks);

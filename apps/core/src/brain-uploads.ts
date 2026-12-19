@@ -10,7 +10,6 @@ import type {
   BrainSharedUploadPage,
   BrainUpload,
   BrainUploadDeletion,
-  BrainUploadFile,
   BrainUploadReaders,
 } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -44,11 +43,11 @@ import { currentMembership } from "./auth/auth.ts";
 import { isStaffUser, memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
 import { activeMember, organizationId } from "./auth/membership-sql.ts";
+import { landed } from "./brain-audited.ts";
 import { uploadSource } from "./brain-origins.ts";
 import {
   addSource,
   eraseSource,
-  listVersionsAs,
   readSourceVersionAs,
   removeSource,
   sourceTextProblem,
@@ -72,7 +71,10 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 // checked as every upload is, by what arrived (its size, and that it
 // starts as the type its name says), and its text read by the local
 // extractor in its sandbox, as a chat's file is (chat-files.ts), so
-// nothing of it leaves the deployment's Workers.
+// the parser sends nothing outside the deployment. Only an explicit choice
+// for this file lets the Brain send its text to the model for memories.
+// The uploader is not necessarily the author. Never attribute the text to
+// them or resolve a relative date from the time they uploaded it.
 // Its text, under its file name, goes to the Brain at once as a version of
 // the source `upload:<id>` (`uploadSource`), within the request: an upload
 // is a person's deliberate act, so no queue stands between.
@@ -117,8 +119,13 @@ type UploadRow = typeof brainUploads.$inferSelect;
 
 const uploadFileSchema = z.strictObject({
   name: uploadNameSchema,
+  extractMemories: z.boolean().default(false),
   bytes: z.custom<Uint8Array>((value) => value instanceof Uint8Array),
 });
+
+type CheckedFile = z.infer<typeof uploadFileSchema> & {
+  type: keyof typeof uploadTypes;
+};
 
 /** An upload's id, as core mints them. */
 const uploadIdSchema = z.uuid();
@@ -274,10 +281,8 @@ const readableUpload = async (
 ): Promise<UploadRow> => await reachableUpload(env, member, uploadId, mayRead);
 
 /** The file `input` names, checked by what arrived: its name, size and first bytes. */
-const checkedFile = (
-  input: unknown
-): BrainUploadFile & { type: keyof typeof uploadTypes } => {
-  const { name, bytes } = uploadErrors.parse(
+const checkedFile = (input: unknown): CheckedFile => {
+  const { name, bytes, extractMemories } = uploadErrors.parse(
     "upload.invalid",
     uploadFileSchema,
     input
@@ -293,7 +298,7 @@ const checkedFile = (
   if (type === undefined || !signatures[type](bytes)) {
     throw uploadErrors.create("upload.unsupported");
   }
-  return { name, bytes, type };
+  return { name, bytes, type, extractMemories };
 };
 
 /**
@@ -302,10 +307,7 @@ const checkedFile = (
  * the text's first line, so it is the source's title, found by search and
  * erased with it.
  */
-const textOf = async (
-  env: Env,
-  file: BrainUploadFile & { type: keyof typeof uploadTypes }
-): Promise<string> => {
+const textOf = async (env: Env, file: CheckedFile): Promise<string> => {
   let markdown: string;
   try {
     ({ markdown } = await localExtractor(env)({
@@ -348,15 +350,13 @@ const textOf = async (
   return text;
 };
 
-/** What an upload's audit events say of it: IDs, its readers' kind and the file's type and size. */
-const detailOf = (
-  row: UploadRow,
-  file: BrainUploadFile & { type: keyof typeof uploadTypes }
-) => ({
+/** Record the audience and extraction choice without the file's name or text. */
+const detailOf = (row: UploadRow, file: CheckedFile) => ({
   readers: row.readers,
   ...(row.teamId === null ? {} : { teamId: row.teamId }),
   mediaType: uploadTypes[file.type],
   bytes: file.bytes.byteLength,
+  ...(file.extractMemories ? { extractMemories: true } : {}),
 });
 
 /**
@@ -474,7 +474,7 @@ const addVersion = async (
   env: Env,
   person: Identity,
   row: UploadRow,
-  file: BrainUploadFile & { type: keyof typeof uploadTypes },
+  file: CheckedFile,
   text: string,
   { first, change }: { first: boolean; change: string }
 ): Promise<SourceVersionRef> => {
@@ -488,14 +488,30 @@ const addVersion = async (
   const event = (action: string, detail: Record<string, unknown>) =>
     outboxed(db, entry(action, detail));
   const forgotten = db.delete(brainUploads).where(eq(brainUploads.id, row.id));
-  let added: SourceVersionRef;
+  const request = {
+    source: uploadSource(row.id),
+    change,
+    text,
+    title: file.name.toWellFormed(),
+    readers: sourceReadersOf(row),
+    ...(file.extractMemories
+      ? {
+          said: {
+            by: { kind: "outside" },
+            at: null,
+            priority: "upload",
+          } as const,
+        }
+      : {}),
+  };
+  let added: Awaited<ReturnType<typeof addSource>>;
   try {
-    added = await addSource(env, {
-      source: uploadSource(row.id),
-      change,
-      text,
-      readers: sourceReadersOf(row),
-    });
+    added = await landed(
+      async () => await addSource(env, request, { receipt: true })
+    );
+    if (added.addedAt === undefined) {
+      throw new Error("Missing upload receipt");
+    }
   } catch (error) {
     const refusal = refusalOf(error);
     if (refusal === undefined) {
@@ -508,28 +524,10 @@ const addVersion = async (
       : auditedBatch(env, db, [refused]));
     throw refusal.error(first);
   }
-  // Every answered add records its version, once: the same event each
-  // time, its ID the upload's and the version's and its time the
-  // version's, so the outbox and the log keep it once (`outboxedEvent`),
-  // even one sent again after the first was logged: a duplicate the log
-  // drops, never a conflict. Each version is audited exactly once
-  // whatever order its adds land in or however often one is retried. Its
-  // uploader is the only one who adds (`mayAddVersion`), so its actor is
-  // the same too; so is its detail, but for a retry with another file
-  // whose text is the same (its type and size; see the PR's Known). The
-  // version's time is listed as its uploader reads it (no text, the
-  // versions' own record), whom its readers were checked to include just
-  // before the add: should they have left since (or it been erased), the
-  // event takes the time now, and only a retry they can no longer make
-  // would conflict. A listing that fails leaves the version unaudited
-  // until the add is sent again, which the Brain answers with it. The
-  // name moves only forward, to an add past the row's version: a retry
-  // the Brain answers with an older version (its answer lost) leaves it.
-  const { versions } = await listVersionsAs(env, person.userId, {
-    source: added.source,
-    before: added.version + 1,
-  });
-  const kept = versions.find(({ version }) => version === added.version);
+  // The same text can be submitted again with consent to extract. The
+  // two choices have separate events, each with its own durable time.
+  // Only opt-in extends the ID and detail. Otherwise a retry of an
+  // upload logged before extraction would duplicate or conflict with it.
   const addedEvent = {
     ...createAuditEvent(
       entry("brain.upload.added", { version: added.version }),
@@ -537,10 +535,15 @@ const addVersion = async (
     ),
     id: uuidFromHash(
       await sha256Hex(
-        JSON.stringify(["brain.upload.added", row.id, added.version])
+        JSON.stringify([
+          "brain.upload.added",
+          row.id,
+          added.version,
+          ...(file.extractMemories ? [true] : []),
+        ])
       )
     ),
-    at: (kept?.addedAt ?? new Date()).toISOString(),
+    at: added.addedAt.toISOString(),
   };
   await auditedBatch(env, db, [
     db
@@ -1049,10 +1052,12 @@ export const deleteBrainUpload = async (
   }
   // One event, of how it ended, written before the person is answered.
   try {
-    await eraseSource(env, {
-      source: uploadSource(row.id),
-      readers: sourceReadersOf(row),
-      reason: "deleted",
+    await landed(async () => {
+      await eraseSource(env, {
+        source: uploadSource(row.id),
+        readers: sourceReadersOf(row),
+        reason: "deleted",
+      });
     });
     if (row.readers === "me") {
       await onboardingStore(env).forgetDocuments(

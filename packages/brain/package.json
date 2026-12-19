@@ -23,6 +23,7 @@
   "dependencies": {
     "@grasp-os/shared": "workspace:*",
     "drizzle-orm": "catalog:",
+    "mdast-util-from-markdown": "catalog:",
     "temporal-polyfill": "catalog:",
     "yaml": "catalog:",
     "zod": "catalog:"
