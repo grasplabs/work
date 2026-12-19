@@ -119,6 +119,7 @@ const brainHostModules = [
   "code-entities",
   "erasure",
   "events",
+  "evidence",
   "exports",
   "handovers",
   "instructions",

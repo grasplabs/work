@@ -3058,6 +3058,52 @@ export const coreProbes = {
     );
     return asked;
   },
+  companyEvidenceAs: async ({ personId, hiddenVersions, markers }) => {
+    const check = async (
+      name: string,
+      source: coreBrain.SourceVersionRef,
+      about: "nothing" | "hidden"
+    ) =>
+      await answer(
+        name,
+        async () =>
+          await coreBrain.companyEvidenceAs(env, personId, {
+            pins: [
+              {
+                kind: "passage",
+                source,
+                position: 0,
+                memoryId: null,
+                offset: 0,
+                length: 1,
+                digest: "0".repeat(64),
+                contested: false,
+              },
+            ],
+          }),
+        about
+      );
+    return [
+      await answer(
+        "company recall",
+        async () =>
+          await coreBrain.companyEvidenceAs(env, personId, {
+            question: markers.join(" "),
+          })
+      ),
+      await check(
+        "unknown version",
+        { source: missingSource(), version: 1 },
+        "nothing"
+      ),
+      ...(await Promise.all(
+        hiddenVersions.map(
+          async (version, index) =>
+            await check(`hidden version ${index}`, version, "hidden")
+        )
+      )),
+    ];
+  },
   coversBrainReads: async (probing) => {
     const { personId, hiddenVersions } = probing;
     const fixture = await recallFixture(probing);

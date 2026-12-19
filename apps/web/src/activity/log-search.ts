@@ -21,6 +21,7 @@ export type ByChoice = AuditActor["type"] | "run";
 export const byChoices = [
   "person",
   "agent",
+  "teammate",
   "app",
   "run",
   "staff",

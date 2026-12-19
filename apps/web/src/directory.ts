@@ -18,6 +18,8 @@ export interface Directory {
   apps: ReadonlyMap<string, App>;
   /** Agents' names, where the page read them (the audit trail, for admins). */
   agents?: ReadonlyMap<string, string>;
+  /** Only explicit, verified erasures in the audit trail. */
+  deletedTeammates?: ReadonlySet<string>;
   /**
    * Integrations' names by provider ID, where the page read the catalog
    * (the Inbox's requests, `integrationNames`).
