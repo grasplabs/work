@@ -46,7 +46,7 @@ import {
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -56,7 +56,7 @@ import { useNewChat } from "../chat/use-new-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import { ErrorText } from "../error-text.tsx";
-import { formatList } from "../format.ts";
+import { formatDate, formatList } from "../format.ts";
 import { PagePanel, PagePanelHeader } from "../frame/page-panel.tsx";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { PillTabs } from "../frame/pill-tabs.tsx";
@@ -789,6 +789,7 @@ const OpportunityPanel = ({
     previouslySolved,
   } = opportunity;
   const decisions = previouslySolved?.count ?? 0;
+  const date = previouslySolved && formatDate(previouslySolved.solvedAt);
   const approves = new Set(personApproves);
   const systems = formatList(setup);
   const app = covers?.name ?? "";
@@ -848,24 +849,40 @@ const OpportunityPanel = ({
             <Button
               disabled={busy}
               onClick={() => {
-                onToggleHidden(previouslySolved ?? "solved");
+                onToggleHidden("solved");
               }}
               size="sm"
               type="button"
               variant="ghost"
             >
-              {previouslySolved === undefined ? (
-                <Trans>Hide as already solved for everyone</Trans>
-              ) : (
-                t`${plural(decisions, {
-                  one: "Undo “already solved” for everyone",
-                  other:
-                    "Undo the latest “already solved” decision for everyone (# total)",
-                })}`
-              )}
+              <Trans>Hide as already solved for everyone</Trans>
             </Button>
           )}
         </div>
+
+        {opportunity.dismissed || !previouslySolved ? null : (
+          <div {...stylex.props(styles.panelBody)}>
+            <Text size="sm">
+              <Plural
+                one={`This work was marked as solved on ${date}. It stays off Home until that decision is undone.`}
+                other={`This work was marked as solved # times, most recently on ${date}. It stays off Home until all those decisions are undone.`}
+                value={decisions}
+              />
+            </Text>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                onToggleHidden(previouslySolved);
+              }}
+              size="sm"
+              style={styles.start}
+              type="button"
+              variant="outline"
+            >
+              <Trans>Undo the latest decision for everyone</Trans>
+            </Button>
+          </div>
+        )}
 
         <OpportunityFigures
           key={opportunity.evidence}

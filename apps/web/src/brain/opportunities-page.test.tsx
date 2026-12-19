@@ -6,6 +6,7 @@ import type {
   AssessableRunsPage,
   AssessmentWithdrawal,
   Opportunity,
+  OpportunityDismissal,
   OpportunityLink,
   OpportunityRestore,
   RunAssessment,
@@ -42,7 +43,7 @@ import {
 import { forgetActiveChats } from "../chat/active-chat.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { CoreDroppedError, droppedChangeText } from "../core-dropped-error.ts";
-import { formatDateTime } from "../format.ts";
+import { formatDate, formatDateTime } from "../format.ts";
 import { PageWithPanel } from "../frame/page-panel.tsx";
 import { Route } from "../routes/_shell.brain.opportunities.tsx";
 import { Route as brainRoute } from "../routes/_shell.brain.tsx";
@@ -202,6 +203,7 @@ const shown = async (
 ) => {
   const calls: string[] = [];
   const linked: OpportunityLink[] = [];
+  const dismissed: OpportunityDismissal[] = [];
   const restored: OpportunityRestore[] = [];
   const changes: (RunAssessment | AssessmentWithdrawal | VersionTracking)[] =
     [];
@@ -297,13 +299,9 @@ const shown = async (
       calls.push("list");
       return typeof listed === "function" ? await listed() : await listed;
     },
-    dismiss: async ({
-      routine,
-      reason,
-    }: {
-      routine: string;
-      reason?: string;
-    }) => {
+    dismiss: async (decision: OpportunityDismissal) => {
+      dismissed.push(decision);
+      const { routine, reason } = decision;
       calls.push(`${reason ?? "dismiss"} ${routine}`);
       onChange(routine, true);
       await Promise.resolve();
@@ -472,6 +470,7 @@ const shown = async (
   };
   return {
     calls,
+    dismissed,
     restored,
     linked,
     changes,
@@ -2019,8 +2018,16 @@ describe("Opportunities", () => {
 
   it("undoes earlier solved decisions from the current panel without hiding its new evidence", async () => {
     const current = proposed(1, "closing the month", "workflow", 9);
-    const first = { evidence: "oldest", solvedAt: 100, count: 1 };
-    const last = { evidence: "latest", solvedAt: 200, count: 2 };
+    const first = {
+      evidence: "oldest",
+      solvedAt: Date.UTC(2026, 8, 10),
+      count: 1,
+    };
+    const last = {
+      evidence: "latest",
+      solvedAt: Date.UTC(2026, 9, 20),
+      count: 2,
+    };
     const remaining = [first, last];
     const { readAgain, restored } = await shown(
       () => {
@@ -2035,18 +2042,22 @@ describe("Opportunities", () => {
     );
     openRowNamed("Closing the month");
     await settle();
-    const undo = async (label: string) => {
+    const undo = async () => {
       const read = readAgain();
-      press(label);
+      press("Undo the latest decision for everyone");
       await act(async () => {
         await read;
       });
     };
     expect(sidePanel()?.textContent).toContain("Hide for every admin");
-    await undo(
-      "Undo the latest “already solved” decision for everyone (2 total)"
+    expect(sidePanel()?.textContent).toContain(
+      `This work was marked as solved 2 times, most recently on ${formatDate(last.solvedAt)}. It stays off Home until all those decisions are undone.`
     );
-    await undo("Undo “already solved” for everyone");
+    await undo();
+    expect(sidePanel()?.textContent).toContain(
+      `This work was marked as solved on ${formatDate(first.solvedAt)}. It stays off Home until that decision is undone.`
+    );
+    await undo();
     expect(restored).toStrictEqual([
       {
         routine: current.routine,
@@ -2059,23 +2070,48 @@ describe("Opportunities", () => {
         solvedAt: first.solvedAt,
       },
     ]);
-    expect(sidePanel()?.textContent).toContain(
-      "Hide as already solved for everyone"
-    );
-    expect(rowTitles()).toStrictEqual(["Closing the month"]);
+    expect({
+      undo: button("Undo the latest decision for everyone"),
+      solve: button("Hide as already solved for everyone")?.disabled,
+      rows: rowTitles(),
+    }).toStrictEqual({
+      undo: undefined,
+      solve: false,
+      rows: ["Closing the month"],
+    });
   });
 
-  it("records why an admin hid work that is already solved", async () => {
-    const { calls, readAgain } = await shown([observed]);
-    openRowNamed("Exact invoices.read → … → sheets rows.add");
-    await settle();
-    const read = readAgain();
-    press("Hide as already solved for everyone");
-    await act(async () => {
-      await read;
-    });
-    expect(calls).toContain("solved work-2");
-  });
+  it.each([false, true])(
+    "marks the current evidence as solved without undoing an earlier decision (previously solved: %s)",
+    async (prior) => {
+      const previous = {
+        evidence: "old",
+        solvedAt: Date.UTC(2026, 8, 10),
+        count: 1,
+      };
+      const { dismissed, readAgain, restored } = await shown([
+        prior ? { ...observed, previouslySolved: previous } : observed,
+      ]);
+      openRowNamed("Exact invoices.read → … → sheets rows.add");
+      await settle();
+      const read = readAgain();
+      expect(button("Hide as already solved for everyone")).toMatchObject({
+        disabled: false,
+      });
+      press("Hide as already solved for everyone");
+      await act(async () => {
+        await read;
+      });
+      expect(dismissed).toStrictEqual([
+        {
+          routine: observed.routine,
+          evidence: observed.evidence,
+          reason: "solved",
+        },
+      ]);
+      expect(restored).toStrictEqual([]);
+    }
+  );
 
   it("explores team activity from the panel in an ordinary chat with only the observed evidence", async () => {
     const { sent, router } = await shown([observed]);

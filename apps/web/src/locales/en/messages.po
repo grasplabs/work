@@ -827,8 +827,8 @@ msgid "{days, plural, one {# day} other {# days}}"
 msgstr "{days, plural, one {# day} other {# days}}"
 
 #: src/brain/opportunities-page.tsx
-msgid "{decisions, plural, one {Undo “already solved” for everyone} other {Undo the latest “already solved” decision for everyone (# total)}}"
-msgstr "{decisions, plural, one {Undo “already solved” for everyone} other {Undo the latest “already solved” decision for everyone (# total)}}"
+msgid "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
+msgstr "{decisions, plural, one {This work was marked as solved on {date}. It stays off Home until that decision is undone.} other {This work was marked as solved # times, most recently on {date}. It stays off Home until all those decisions are undone.}}"
 
 #: src/settings/chat-accounts.tsx
 msgid "{deleted, plural, =0 {No conversations to delete.} one {# conversation deleted.} other {# conversations deleted.}}"
@@ -27303,6 +27303,10 @@ msgstr "Undo forgetting: {statement}"
 #: src/home/home-rewrite-strip.tsx
 msgid "Undo rewrite"
 msgstr "Undo rewrite"
+
+#: src/brain/opportunities-page.tsx
+msgid "Undo the latest decision for everyone"
+msgstr "Undo the latest decision for everyone"
 
 #: src/chat/call-foot.tsx
 msgid "Undo your changes: {name}"
