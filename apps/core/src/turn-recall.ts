@@ -13,7 +13,7 @@ import {
   endedBy,
   recordToolCall,
 } from "./agent-scope.ts";
-import { textOf } from "./agent.ts";
+import { lastWordsOf, textOf } from "./agent.ts";
 import type { CodeTurn } from "./agent.ts";
 import {
   asQuestion,
@@ -42,7 +42,7 @@ import { questionText } from "./chat-agent.ts";
 import { describeRun, sourceHash } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import { models } from "./models.ts";
-import { isPhatic } from "./phatic.ts";
+import { phaticKind } from "./phatic.ts";
 
 // The recall before a chat's question (GRA-1732), from the Brain
 // (brain.ts), as the person whose chat it is. The question is
@@ -236,7 +236,8 @@ export const analyse = async (
 ): Promise<string | null | undefined> => {
   try {
     const authority = chatAuthority(scope);
-    const { output } = await models(env).call({
+    const { output } = await models(env).small({
+      effort: "low",
       system: analysisInstructions,
       input,
       schema: analysisSchema,
@@ -567,20 +568,6 @@ const readsAs = ({ conversation, personal }: Recalling): Reads | undefined => {
   return { personal: false, company: true };
 };
 
-// A polite yes to a question can ask for the lookup just offered.
-// Standalone acknowledgements still skip both the search and its analysis.
-const acceptsOffer = (history: readonly Message[], query: string): boolean => {
-  if (!/^(?:yes,? please|ja,? graag)[.!]?$/iu.test(query)) {
-    return false;
-  }
-  const last = history.findLast(
-    (message) =>
-      message.role === "user" ||
-      (message.role === "assistant" && textOf(message).trim() !== "")
-  );
-  return last?.role === "assistant" && textOf(last).trimEnd().endsWith("?");
-};
-
 /**
  * Recalls evidence for `question` before the turn's first model request,
  * running the analysis only for an accepted offer or after a thin first
@@ -599,8 +586,11 @@ export const recallForTurn = async (
   if (asked === "" || reads === undefined) {
     return undefined;
   }
-  const accepted = acceptsOffer(recalling.history, asked);
-  if (!accepted && isPhatic(asked)) {
+  const reply = phaticKind(asked);
+  const accepted =
+    reply === "affirmative" &&
+    lastWordsOf(recalling.history)?.trimEnd().endsWith("?") === true;
+  if (!accepted && reply !== undefined) {
     return undefined;
   }
   const { env, turn } = recalling;
@@ -611,7 +601,7 @@ export const recallForTurn = async (
   let query = asked;
   if (accepted) {
     const { query: subject } = await rewriteFor(recalling, asked, started);
-    if (subject === null || isPhatic(subject)) {
+    if (subject === null || phaticKind(subject) !== undefined) {
       return undefined;
     }
     query = subject;

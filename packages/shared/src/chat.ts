@@ -612,8 +612,10 @@ export interface PreviewProblem {
   /** The route it happened at, or the server method that failed. */
   at: string;
   /**
-   * `warning`: a `console.error` call of the kit's, such as React's
-   * development warnings, which a draft's check shows and never fails on.
+   * `warning`: what a draft's check shows and never fails on: a
+   * `console.error` call of the kit's, such as React's development
+   * warnings, or a call that asked for what a preview can't reach
+   * (`app.preview_side_effect`, `permission.unavailable`).
    */
   kind: "error" | "rejection" | "console" | "failed" | "warning";
   message: string;

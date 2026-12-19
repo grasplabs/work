@@ -808,6 +808,68 @@ describe("the recall before a chat's question", setUpTime, () => {
     }).toStrictEqual({ accepted: true, offer: true });
   });
 
+  it(
+    "resolves only affirmative replies to the last question in all five languages",
+    setUpTime,
+    async () => {
+      const offer = "Shall I look up the renewal date?";
+      const accepted = [
+        "Yes",
+        "Ok!",
+        "Okay",
+        "Sure.",
+        "Please",
+        "Go ahead!",
+        "Ja",
+        "Graag!",
+        "Ja, bitte.",
+        "Gerne",
+        "Oui",
+        "Oui, merci !",
+        "D'accord",
+        "D’accord.",
+        "Sí",
+        "Si!",
+        "Vale",
+        "Por favor.",
+        "¡Claro!",
+      ];
+      const declined = [
+        "Thanks",
+        "Bye!",
+        "No",
+        "No, thanks",
+        "Nee",
+        "Nein, danke",
+        "Non merci",
+        "No, gracias",
+      ];
+      const chat = await recallingChat(
+        ...[...accepted, ...declined].map(() => says(offer)),
+        says("That was the last renewal."),
+        says("OK.")
+      );
+      await chat.ask("Hi");
+      for (const answer of [...accepted, ...declined, "Yes"]) {
+        // oxlint-disable-next-line no-await-in-loop -- consecutive replies to the assistant
+        await chat.ask(answer);
+      }
+      // The provider returns null for every rewrite. No reply is searched verbatim.
+      const input = z.object({ latest: z.string() });
+      expect(
+        chat.provider.analyses.map(({ body }) => {
+          const text = stringsIn(body).find((part) =>
+            part.includes('"latest"')
+          );
+          return input.parse(JSON.parse(text ?? "null")).latest;
+        })
+      ).toStrictEqual(accepted);
+      expect(
+        chat.provider.requests.every(({ body }) => recallIn(body) === undefined)
+      ).toBeTruthy();
+    }
+  );
+
   it("searches only the offered subject and leaves private acknowledgements unread", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const depot = word();

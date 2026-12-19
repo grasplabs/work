@@ -157,8 +157,8 @@ test("someone it is shared with uses the live App and moves between its pages; i
   ).toHaveCount(0);
 
   // Its builder, at the same address, has its workspace: with nothing
-  // changed over the live version, the preview is their version, which
-  // is the live one, and nothing to share yet.
+  // changed over the live version it opens on that, the App as its team
+  // has it, and the version switch turns it to the builder's own.
   const workspace = await pageOf(builder);
   await workspace.goto(`/apps/${app}`);
   await expect(
@@ -167,6 +167,16 @@ test("someone it is shared with uses the live App and moves between its pages; i
   const preview = workspace.getByRole("region", {
     name: `${name}, your version`,
   });
+  const theirs = workspace.getByRole("region", {
+    name: `${name}, as your team sees it`,
+  });
+  await expect(
+    theirs.frameLocator("iframe").getByRole("heading", { name: "The board" })
+  ).toBeVisible({ timeout: 20_000 });
+  const version = workspace.getByRole("group", { name: "App version" });
+  const draft = version.getByRole("button", { name: "Draft" });
+  const live = version.getByRole("button", { name: "Live" });
+  await draft.click();
   await expect(
     preview.frameLocator("iframe").getByRole("heading", { name: "The board" })
   ).toBeVisible({ timeout: 20_000 });
@@ -212,16 +222,11 @@ test("someone it is shared with uses the live App and moves between its pages; i
   ).toBeVisible();
   await workspace.keyboard.press("Escape");
   // The version switch keeps the route and changes which app the tab opens.
-  const version = workspace.getByRole("group", { name: "App version" });
-  const draft = version.getByRole("button", { name: "Draft" });
-  const live = version.getByRole("button", { name: "Live" });
   await draft.focus();
   await draft.press("ArrowRight");
   await expect(live).toBeFocused();
   await live.press("Enter");
-  await expect(
-    workspace.getByRole("region", { name: `${name}, as your team sees it` })
-  ).toBeVisible();
+  await expect(theirs).toBeVisible();
   await expect(
     controls.getByRole("link", { name: "Open in a new tab" })
   ).toHaveAttribute("href", `/apps/${app}/full/list`);
@@ -242,24 +247,27 @@ test("someone it is shared with uses the live App and moves between its pages; i
     .getByRole("button", { name: "General" })
     .click();
   await expect(workspace).toHaveURL(
-    new RegExp(`/apps/${app}\\?view=settings$`, "u")
+    new RegExp(
+      `/apps/${app}\\?(?:env=draft&)?view=settings(?:&env=draft)?$`,
+      "u"
+    )
   );
   await expect(workspace.getByLabel("Name", { exact: true })).toHaveValue(name);
 
   // A link to one of its pages, as someone it is shared with sends it,
-  // opens the builder's preview on that page.
+  // opens the builder's workspace on that page.
   await workspace.goto(`/apps/${app}/pages/list`);
   await expect(
-    preview.frameLocator("iframe").getByRole("heading", { name: "The list" })
+    theirs.frameLocator("iframe").getByRole("heading", { name: "The list" })
   ).toBeVisible({ timeout: 20_000 });
   await expect(
     controls.getByRole("button", { name: "Page: List" })
   ).toBeVisible();
-  // A link to the App's `/` with a search of its own opens the preview
+  // A link to the App's `/` with a search of its own opens the App
   // there, the search the App's: never the workspace's Code.
   await workspace.goto(`/apps/${app}/pages/?view=code`);
   await expect(
-    preview.frameLocator("iframe").getByText("At /?view=code", { exact: true })
+    theirs.frameLocator("iframe").getByText("At /?view=code", { exact: true })
   ).toBeVisible({ timeout: 20_000 });
   await expect(
     controls.getByRole("button", { name: "Page: Home" })
@@ -271,13 +279,17 @@ test("someone it is shared with uses the live App and moves between its pages; i
   await expect(chat).toBeHidden();
   // Switching versions ignores the app's own search.
   await expect(version).toBeInViewport({ ratio: 1 });
+  await draft.click();
+  await expect(workspace).toHaveURL(
+    new RegExp(`/apps/${app}\\?env=draft$`, "u")
+  );
+  await expect(preview).toBeVisible();
+  await expect(live).toBeInViewport({ ratio: 1 });
   await live.click();
   await expect(workspace).toHaveURL(
     new RegExp(`/apps/${app}\\?env=live$`, "u")
   );
-  await expect(draft).toBeInViewport({ ratio: 1 });
-  await draft.click();
-  await expect(preview).toBeVisible();
+  await expect(theirs).toBeVisible();
 });
 
 test("a builder renames an App and says what it is for in its settings, archives it there, and restores it", async ({

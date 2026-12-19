@@ -517,6 +517,28 @@ const erasedIn = async (
   };
 };
 
+const syncGroupKey = (key: string) => key.split("/", 1)[0] ?? key;
+
+/** The personal ledger knows about groups, but after storage loss it
+ * can be empty until the next write. The shared ledger also records
+ * each completed erasure, with a disconnect recorded as one exact key. */
+export const erasedHomeSources = async (
+  env: BrainEnv,
+  personId: string,
+  keys: readonly string[]
+): Promise<string[]> => {
+  const [shared, own] = await Promise.all([
+    erasedIn(
+      brain(env),
+      [...new Set([...keys, ...keys.map(syncGroupKey)])],
+      []
+    ),
+    erasedIn(ownBrain(env, personId), keys, []),
+  ]);
+  const closed = new Set([...shared.sources, ...own.sources]);
+  return keys.filter((key) => closed.has(key) || closed.has(syncGroupKey(key)));
+};
+
 const sourceRefsSchema = z.array(z.union([sourceRefSchema, skillSourceSchema]));
 
 /**

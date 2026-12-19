@@ -11,6 +11,7 @@
 
 export { bridge } from "./page-bridge.ts";
 export type {
+  FrameCall,
   PageBridge,
   PreviewApplied,
   PreviewLoad,

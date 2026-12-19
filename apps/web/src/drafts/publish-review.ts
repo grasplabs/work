@@ -5,7 +5,7 @@ import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useRef, useState } from "react";
 
-import { fixQuestion } from "../apps/fix-with-grasp.ts";
+import { publishFixQuestion } from "../apps/fix-with-grasp.ts";
 import { useGlobalChat } from "../chat/global-chat.tsx";
 import type { Session } from "../core.ts";
 import { useCore } from "../use-core.ts";
@@ -160,7 +160,7 @@ export const usePublishable = (
   running: boolean,
   looking: boolean
 ) => {
-  const { t } = useLingui();
+  const { i18n } = useLingui();
   const chat = useGlobalChat();
   const changing = hasChanges(draft);
   const { read, again } = useReview(
@@ -170,14 +170,8 @@ export const usePublishable = (
   );
   const review = read?.state === "ready" ? read.review : undefined;
   const current = review !== undefined && review.revision === draft?.revision;
-  const fix = (problems: readonly DraftProblem[]): void => {
-    chat.askAbout(
-      subject,
-      fixQuestion(
-        t`Fix these problems the check found, so it can be published:`,
-        problems
-      )
-    );
+  const fix = (): void => {
+    chat.askAbout(subject, publishFixQuestion(i18n));
   };
   return {
     changing,

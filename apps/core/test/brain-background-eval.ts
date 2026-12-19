@@ -7,7 +7,8 @@ import { vi } from "vite-plus/test";
 
 import { isTheirWords, statedByThem } from "../src/agent-remember.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
-import { modelUsage } from "../src/db/core/schema.ts";
+import { aiSmallModelKind } from "../src/ai-model-choice.ts";
+import { modelUsage, orgSettings } from "../src/db/core/schema.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
@@ -369,6 +370,17 @@ const verifyChat = async (result: Arm, charges: Meter, live: boolean) => {
     }
   );
 
+  // Pin both small calls to the arm under evaluation. Automatic would
+  // otherwise measure the same provider default for both arms.
+  const value = JSON.stringify({ model: result.model });
+  await drizzle(env.DB)
+    .insert(orgSettings)
+    .values({ kind: aiSmallModelKind, value, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: orgSettings.kind,
+      set: { value, updatedAt: new Date() },
+    });
+
   for (const item of memoryCases) {
     // oxlint-disable-next-line no-await-in-loop -- settle the previous case before changing the answer
     if (!(await charges.mayStart(item.id))) {
@@ -382,7 +394,7 @@ const verifyChat = async (result: Arm, charges: Meter, live: boolean) => {
     const accepted = await statedByThem(
       env,
       scope,
-      item,
+      { messages: [item.said], answering: item.answering },
       { self: true },
       { type: "preference", statement: item.statement, quote: item.quote },
       item.replacing

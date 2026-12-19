@@ -778,7 +778,7 @@ test("a frame its App's address doesn't let in is stopped at once, and the page 
 
   // Its own failure, not the one a frame that never started gets.
   await expect(
-    page.getByRole("heading", { name: "This page couldn't load" })
+    page.getByRole("heading", { name: "This app couldn't load right now" })
   ).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(timedOut, { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
