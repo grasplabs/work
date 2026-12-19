@@ -813,21 +813,29 @@ const repeatWitnesses = (
   const divided = new Set(
     [...anchors.keys()].filter((row) => card(row) !== card(root(row))).map(root)
   );
+  // In a divided component, an earlier repeat can reorder joins against
+  // a relation, even for an identified holder or a non-endpoint. In a
+  // single-card component every constraint leads outside the component.
+  const constrainedComponents = new Set(
+    [...constrained].map(root).filter((component) => divided.has(component))
+  );
   const strict = new Set<number>();
   let stable = 0n;
   const exact = new Map<number, bigint>();
   for (const [row, index] of anchors) {
+    const component = root(row);
+    if (constrainedComponents.has(component)) {
+      continue;
+    }
     // oxlint-disable-next-line no-bitwise -- one bit per anchor
     const bit = 1n << BigInt(index);
-    if (identified.has(row) || !divided.has(root(row))) {
+    if (identified.has(row) || !divided.has(component)) {
       // oxlint-disable-next-line no-bitwise -- any subset is safe here
       stable |= bit;
-    } else if (!constrained.has(row)) {
-      // A relation may have blocked this anchor's join. Even an exact
-      // repeat without that relation can join and introduce a tie.
+    } else {
       const size = sizes.get(row) ?? 0;
       if (size > 1) {
-        strict.add(root(row));
+        strict.add(component);
       }
       // oxlint-disable-next-line no-bitwise -- only a complete repeat is safe
       exact.set(size, (exact.get(size) ?? 0n) | bit);

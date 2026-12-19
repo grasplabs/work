@@ -251,6 +251,93 @@ const factKey = ({ store, about, attribute }: MemoryOf, linkedAbout?: string) =>
     attribute,
   ]);
 
+interface SharedFact {
+  about: string;
+  corrected: boolean;
+  contested: boolean;
+  ids: Set<string>;
+}
+
+const byPlacement = (a: SharedFact, b: SharedFact): number =>
+  Number(b.corrected) - Number(a.corrected) ||
+  b.ids.size - a.ids.size ||
+  (a.corrected ? 0 : Number(b.contested) - Number(a.contested)) ||
+  byBytes(a.about, b.about);
+
+/**
+ * Two searches can place the same report on different cards. Starting
+ * only at disputes and corrections, follow shared reports to collect
+ * every side, including rivals found by just one search. Prefer the
+ * corrected card, then the one that saw the most distinct reports.
+ */
+const joinDisputes = (
+  all: MemoryOf[],
+  links: Map<string, string>,
+  corrected: ReadonlySet<string>
+) => {
+  const facts = new Map<string, SharedFact>();
+  const placements = new Map<string, Set<SharedFact>>();
+  for (const memory of all) {
+    if (
+      memory.store !== 0 ||
+      memory.attribute === null ||
+      memory.object !== null
+    ) {
+      continue;
+    }
+    const id = memoryKeyOf(memory);
+    const about = links.get(id) ?? memory.about;
+    const key = factKey(memory, about);
+    let fact = facts.get(key);
+    if (!fact) {
+      fact = {
+        about,
+        corrected: corrected.has(key),
+        contested: false,
+        ids: new Set(),
+      };
+      facts.set(key, fact);
+    }
+    fact.contested ||= memory.contested;
+    fact.ids.add(id);
+    const cards = placements.get(id) ?? new Set<SharedFact>();
+    cards.add(fact);
+    placements.set(id, cards);
+  }
+  const connected = (start: SharedFact) => {
+    const component = new Set([start]);
+    for (const fact of component) {
+      for (const id of fact.ids) {
+        for (const other of placements.get(id) ?? []) {
+          component.add(other);
+        }
+      }
+    }
+    return component;
+  };
+  const seen = new Set<SharedFact>();
+  for (const start of facts.values()) {
+    if (seen.has(start) || !(start.contested || start.corrected)) {
+      continue;
+    }
+    const component = connected(start);
+    let winner = start;
+    for (const fact of component) {
+      seen.add(fact);
+      if (byPlacement(fact, winner) < 0) {
+        winner = fact;
+      }
+    }
+    if (component.size > 1) {
+      for (const fact of component) {
+        for (const id of fact.ids) {
+          links.set(id, winner.about);
+        }
+      }
+    }
+  }
+};
+
 /**
  * Every memory `findings` found, tagged with its store, as one fact per
  * side a link joins (a link found along entities also applies to the
@@ -294,7 +381,11 @@ const factsOf = (
     memory.store === 0 ? memoryKeyOf(memory) : factKey(memory);
   const links = new Map<string, string>();
   const corrected = new Set<string>();
+  const contestedIds = new Set<string>();
   for (const memory of all) {
+    if (memory.contested) {
+      contestedIds.add(memoryKeyOf(memory));
+    }
     if (memory.linkedAbout !== undefined) {
       links.set(linkKey(memory), memory.linkedAbout);
       if (memory.store !== 0) {
@@ -302,37 +393,15 @@ const factsOf = (
       }
     }
   }
-  // A company-only search can split a dispute the team search found.
-  // Keep the disputed placement unless an explicit link already chose it.
-  const contestedIds = new Set<string>();
-  for (const memory of all) {
-    if (memory.store === 0 && memory.contested) {
-      const key = memoryKeyOf(memory);
-      contestedIds.add(key);
-      if (!links.has(key)) {
-        links.set(key, memory.about);
-      }
-    }
-  }
-  // The two searches may have ranked the same report on different
-  // cards. Use the placement the correction names across both rankings,
-  // even when neither hit needed an explicit link in its own search.
-  for (const memory of all) {
-    if (
-      memory.store === 0 &&
-      corrected.has(factKey(memory)) &&
-      memory.linkedAbout === undefined &&
-      !links.has(linkKey(memory))
-    ) {
-      links.set(linkKey(memory), memory.about);
-    }
+  if (sides.length > 0 && (contestedIds.size > 0 || corrected.size > 0)) {
+    joinDisputes(all, links, corrected);
   }
   for (const memory of all) {
     const linked = links.get(linkKey(memory));
     if (linked !== undefined) {
       memory.linkedAbout = linked;
-      memory.contested ||= contestedIds.has(memoryKeyOf(memory));
     }
+    memory.contested ||= contestedIds.has(memoryKeyOf(memory));
   }
   const distinct = new Map(all.map((memory) => [memoryKeyOf(memory), memory]));
   const facts = Map.groupBy(distinct.values(), (memory) =>
@@ -341,7 +410,7 @@ const factsOf = (
   return { words, entities, facts };
 };
 
-/** Either search can report a dispute, or the stores can disagree. */
+/** Any side can report a dispute, or different stores can disagree on the value. */
 const contestedIn = (memory: MemoryOf, sides: readonly MemoryOf[]): boolean =>
   memory.contested ||
   sides.some(

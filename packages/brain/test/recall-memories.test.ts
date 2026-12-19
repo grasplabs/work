@@ -359,9 +359,15 @@ describe("recall through memories", () => {
     );
   });
 
-  it.each(["shared", "personal"])(
-    "packs a report with its %s rival when only the first search joins their cards",
-    async (rival) => {
+  it.each([
+    ["shared", false],
+    ["personal", false],
+    ["shared", true],
+    ["personal", true],
+    ["team", true],
+  ] as const)(
+    "packs the %s rival with every report in either search order (company dispute %s)",
+    async (rival, disputed) => {
       const company = unique("company");
       const team = unique("team");
       const person = unique("reader");
@@ -387,6 +393,27 @@ describe("recall through memories", () => {
           ),
         ]
       );
+      if (disputed) {
+        await remember(
+          audience(company),
+          [{ key: "p", kind: "person", identifiers: [ref] }],
+          [
+            fact(
+              "p",
+              "Operations",
+              { attribute: "role", value: "Operations" },
+              "operations"
+            ),
+          ]
+        );
+      }
+      if (rival === "team") {
+        await remember(
+          audience(team),
+          [{ key: "p", kind: "person", identifiers: [email] }],
+          [sales]
+        );
+      }
       await remember(
         audience(team),
         [{ key: "p", kind: "person", identifiers: [email, ref] }],
@@ -430,20 +457,41 @@ describe("recall through memories", () => {
         question: topic,
         budget,
       });
-      const pack = (tokens: number) =>
-        packAcross(topic, tokens, [second], { question: name, findings });
-      const whole = pack(budget.tokens);
-      const hit = whole.memories.find((m) => m.memory === report.memories[0]);
-      if (!hit) {
-        throw new Error("Missing purchasing report");
+      const byName = { question: name, findings };
+      const byWords = { question: topic, findings: [second] };
+      for (const [first, next] of [
+        [byName, byWords],
+        [byWords, byName],
+      ] as const) {
+        const pack = (tokens: number) =>
+          packAcross(next.question, tokens, next.findings, first);
+        const whole = pack(budget.tokens);
+        const hit = whole.memories.find((m) => m.memory === report.memories[0]);
+        if (!hit) {
+          throw new Error("Missing purchasing report");
+        }
+        expect(hit.about).toBe(
+          next === byWords ? report.entities.p : contact.entities.p
+        );
+        const roles = whole.memories.filter((m) => m.attribute === "role");
+        expect(roles.map((m) => m.statement).toSorted()).toStrictEqual([
+          ...(disputed ? ["Operations"] : []),
+          hit.statement,
+          "Sales",
+        ]);
+        expect(whole.contested).toStrictEqual([
+          {
+            about: contact.entities.p,
+            attribute: "role",
+            memories: roles.map((m) => m.memory),
+          },
+        ]);
+        const tight =
+          roles.reduce((sum, role) => sum + packMemoryTokens(role), 0) - 1;
+        expect(
+          pack(tight).memories.filter((m) => m.attribute === "role")
+        ).toStrictEqual([]);
       }
-      expect(hit.about).toBe(report.entities.p);
-      expect(whole.contested.map((group) => group.about)).toStrictEqual([
-        contact.entities.p,
-      ]);
-      expect(statementsOf(pack(packMemoryTokens(hit)))).not.toContain(
-        hit.statement
-      );
     }
   );
 

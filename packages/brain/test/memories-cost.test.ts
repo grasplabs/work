@@ -2528,6 +2528,86 @@ describe("what reading memories costs", () => {
     }).toStrictEqual({ listed: memories, remaining: first.memories });
   });
 
+  it.each(["identified", "name-only"])(
+    "keeps both roles when an earlier team entry repeats another witness (%s) beside a relation",
+    async (mode) => {
+      const { stub } = await countedStore();
+      const commonGroup = "company";
+      const writer = "writer";
+      const reader = readerOf(writer, commonGroup, "sales");
+      const identified = mode === "identified";
+      const names = ["Beta One", "Gamma One"];
+      const identifiers = [{ type: "email" as const, value: "one@x" }];
+      await add(
+        stub,
+        "sales",
+        [namedPerson("p", ...(identified ? ["Beta One"] : names))],
+        [fact("p", "Team entry", {}, "directory")]
+      );
+      await add(
+        stub,
+        commonGroup,
+        [
+          namedPerson(
+            "gamma",
+            "Gamma One",
+            ...(identified ? ["Shared Nick"] : [])
+          ),
+          namedPerson("beta", "Beta One"),
+        ],
+        [
+          fact(
+            "gamma",
+            "Reports to Beta",
+            { attribute: "manager", object: "beta" },
+            "directory"
+          ),
+        ]
+      );
+      if (identified) {
+        await add(
+          stub,
+          commonGroup,
+          [{ ...namedPerson("p", ...names), identifiers }],
+          [fact("p", "Company entry", {}, "directory")]
+        );
+      }
+      const role = async (person: NewEntity, value: string) =>
+        await add(
+          stub,
+          commonGroup,
+          [person],
+          [fact("p", value, { attribute: "role", value })]
+        );
+      const first = await role(
+        identified
+          ? namedPerson("p", "Shared Nick")
+          : namedPerson("p", ...names),
+        "Sales"
+      );
+      const next = await role(
+        identified
+          ? { ...namedPerson("p"), identifiers }
+          : namedPerson("p", "Gamma One"),
+        "Operations"
+      );
+      const memories = [...first.memories, ...next.memories];
+      const visible = await stub.readableMemories({ reader, memories });
+      expect(new Set(visible.map(({ about }) => about)).size).toBe(2);
+      const listed = await stub.listWritten({ writer, reader, commonGroup });
+      await stub.retireWritten({
+        writer,
+        commonGroup,
+        memory: next.memories[0] ?? "",
+        change: "withdraw",
+      });
+      expect({
+        listed: listed.memories.map(({ id }) => id),
+        remaining: await readableIds(stub, { reader, memories }),
+      }).toStrictEqual({ listed: memories, remaining: first.memories });
+    }
+  );
+
   it("pages from a relationship through independent reports with large team directories", async () => {
     const { stub, measureSql } = await countedStore();
     const commonGroup = "company";

@@ -1336,6 +1336,10 @@ describe("a chat's recall that linked a private note to a shared card", () => {
     "name first",
     "words first",
     "shared",
+    "shared name first",
+    "shared words first",
+    "team name first",
+    "team words first",
   ] as const)(
     "rechecks the placement of a disputed report beyond the name witness (%s)",
     async (mode) => {
@@ -1382,10 +1386,11 @@ describe("a chat's recall that linked a private note to a shared card", () => {
         });
         return { kind: "source" as const, source, version, quote: text };
       };
-      const sharedOnly = mode === "shared";
+      const teamRival = mode.startsWith("team");
+      const sharedOnly = mode.startsWith("shared") || teamRival;
       const directoryEntry = async () => {
         const about = { names: [name], identifiers: [email] };
-        if (sharedOnly) {
+        if (mode.startsWith("shared")) {
           const basis = await upload("Sales");
           return {
             contact: await company(about, "Sales", basis, "Sales"),
@@ -1410,6 +1415,33 @@ describe("a chat's recall that linked a private note to a shared card", () => {
         basis,
         "Purchasing"
       );
+      const otherReports = async () => {
+        const operations = [];
+        if (mode === "words first" || (sharedOnly && mode !== "shared")) {
+          const added = await company(
+            { identifiers: [reference] },
+            "Operations",
+            await upload("Operations"),
+            "Operations"
+          );
+          operations.push(...added.memories);
+        }
+        if (!teamRival) {
+          return { operations, rival: contact.memories };
+        }
+        const teamReport = await remember(
+          sales,
+          { identifiers: [email] },
+          {
+            statement: "Sales",
+            attribute: "role",
+            value: "Sales",
+            basis: { kind: "writer", writer: "team" },
+          }
+        );
+        return { operations, rival: [teamReport.memory] };
+      };
+      const { operations, rival } = await otherReports();
       const bridge = await remember(
         sales,
         { identifiers: [email, reference] },
@@ -1490,6 +1522,10 @@ describe("a chat's recall that linked a private note to a shared card", () => {
           unranked: [`${name} ${topic}`, null],
           "name first": [name, byWords],
           shared: [name, byWords],
+          "shared name first": [name, byWords],
+          "shared words first": [byWords, name],
+          "team name first": [name, byWords],
+          "team words first": [byWords, name],
           "words first": [byWords, name],
         } as const
       )[mode];
@@ -1519,9 +1555,8 @@ describe("a chat's recall that linked a private note to a shared card", () => {
       const turn = next ? await next.read() : first;
       const remaining = turn
         .without(new Set([source ?? basis.source]))
-        .pack.memories.map((memory) => memory.statement);
-      expect(remaining).not.toContain(right);
-      expect(remaining).not.toContain(statement);
+        .pack.memories.filter((memory) => memory.attribute === "role");
+      expect(remaining).toStrictEqual([]);
       const { provider, ask, stub, chat } = await chatOf(
         member.userId,
         says("Hello."),
@@ -1537,10 +1572,16 @@ describe("a chat's recall that linked a private note to a shared card", () => {
       await ask(question);
       const sent = () => JSON.stringify(provider.requests.at(-1)?.body);
       const before = sent();
+      // When the name ranks first, the citation already carries the team
+      // placement. A team-only rival also keeps the dispute out of the
+      // company fallback altogether. Only a company citation needs a pin.
+      const needsPin = ["shared", "shared name first"].includes(mode);
       const pins = turn.resting.map(brainRestingMemoryRead);
       const access = sharedOnly
         ? {
-            disputed: turn.pack.contested.flatMap((group) => group.memories),
+            disputed: turn.pack.contested
+              .flatMap((group) => group.memories)
+              .toSorted(),
             company: await brainReadsFit(env, member.userId, pins),
             sales: await brainReadsFit(env, member.userId, pins, [sales]),
           }
@@ -1577,8 +1618,12 @@ describe("a chat's recall that linked a private note to a shared card", () => {
       }).toStrictEqual({
         access: sharedOnly
           ? {
-              disputed: [...report.memories, ...contact.memories],
-              company: false,
+              disputed: [
+                ...report.memories,
+                ...operations,
+                ...rival,
+              ].toSorted(),
+              company: !needsPin,
               sales: true,
             }
           : null,
@@ -1587,10 +1632,11 @@ describe("a chat's recall that linked a private note to a shared card", () => {
           right,
           statement,
           ...(mode === "direct" ? ["Directory contact"] : []),
+          ...operations.map(() => "Operations"),
         ].toSorted(),
         before: [true, true],
         replay: false,
-        team: true,
+        team: !sharedOnly || needsPin,
       });
     }
   );
