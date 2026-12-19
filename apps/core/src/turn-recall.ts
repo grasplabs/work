@@ -155,8 +155,8 @@ const answerExcerpt = (text: string): string => {
 };
 
 // Build only from the edited conversation. Never read a recall payload,
-// tool output or hidden reasoning. A withheld result invalidates the
-// entire exchange, including the person's otherwise visible question.
+// tool output or hidden reasoning. Stop at the newest withheld marker,
+// dropping its exchange and everything earlier in the conversation.
 const analysisInput = (history: readonly Message[], question: string) => {
   const chat: { from: string; text: string }[] = [];
   let answer = "";
@@ -201,15 +201,9 @@ const analysisInput = (history: readonly Message[], question: string) => {
   return { chat: chat.toReversed(), latest: unseenShown(question) };
 };
 
-interface TurnFocus {
-  topics: string[];
-  names: string[];
-  references: string[];
-}
-
 // Preserve spelling for names, places, IDs and dates. These are cues for
 // the small model, never identifiers with which to read the Brain.
-const focusOf = (chat: ReturnType<typeof analysisInput>["chat"]): TurnFocus => {
+const focusOf = (chat: ReturnType<typeof analysisInput>["chat"]) => {
   const recent = chat.toReversed();
   const topics = new Set<string>();
   const names = new Set<string>();
@@ -242,20 +236,23 @@ const focusOf = (chat: ReturnType<typeof analysisInput>["chat"]): TurnFocus => {
 };
 
 const anaphora = new Set(
-  sequenceOf(`he him his she her hers they them their it its that those then there same
-    hij hem zij haar hen hun dat die daar dan dezelfde
-    ihn ihm sie ihr dort dann das dieselbe
-    il elle lui eux alors même ça
+  sequenceOf(`he him his she her hers they them their its that those same
+    hij hem zij haar hen hun daar dezelfde
+    ihn ihm dort dann dieselbe
+    elle lui eux alors même ça
     ella ellos eso allí entonces mismo`)
 );
+
+const followUpOpening =
+  /^(?:what about|how about|hoe zit het met|wat dacht je van|was ist mit|quid de|et pour|que tal|next|tomorrow|volgende|morgen|nachste[nrs]?|demain|la semaine prochaine|manana)\b/u;
 
 const deictic = (words: string[]): boolean =>
   words.length <= 8 &&
   (words.some((word) => anaphora.has(word)) ||
-    /^(?:what about|how about|next|tomorrow|volgende|morgen|nachste|demain|manana)\b/u.test(
-      words.join(" ")
-    ) ||
-    (words.length <= 5 && /^(?:and|en|und|et|y)$/u.test(words[0] ?? "")));
+    followUpOpening.test(words.join(" ")) ||
+    (words.length <= 5 &&
+      (/^(?:and|en|und|et|y)$/u.test(words[0] ?? "") ||
+        words.at(-1) === "then")));
 
 const rewriteStrategy = (accepted: boolean, words: string[]) => {
   if (accepted) {
@@ -264,17 +261,39 @@ const rewriteStrategy = (accepted: boolean, words: string[]) => {
   return deictic(words) ? "parallel" : "thin";
 };
 
-// A standalone lookup needs no company context. Match the requested
-// action and object together, not a mention such as "our flight policy".
-const lookupAction =
-  /^(?:(?:please|can you|could you) )?(?:search|check|look up|find|book|show me|google|zoek|bekijk|boek|such|suche|prufe|buche|cherche|recherche|trouve|reserve|busca|consulta|reserva) /u;
-const lookupObject =
-  /^(?:(?:on|the|for|a|cheap|cheapest|direct|op|het|een|im|das|sur|le|la|en|el) )*(?:web|internet|weather|flights?|weer|vlucht|vluchten|wetter|flug|fluge|meteo|vols?|tiempo|vuelos?)\b/u;
+// Skip only explicit external searches. A noun beside an action can
+// just as easily name company evidence ("check the flight policy").
+const webSearch =
+  /^(?:search (?:on )?the (?:web|internet)(?: for |$)|google |zoek op (?:het )?internet\b|such(?:e)? im internet\b|(?:re)?cherche sur (?:le web|internet)\b|busca en internet\b)/u;
+
+const weatherSearch = [
+  /^(?:what (?:s|is)|look up|check|find|show me) (?:the )?weather(?:$| (?:in|for|at|there|tomorrow|next|today)\b)/u,
+  /^(?:zoek|bekijk|check) het weer(?:$| (?:in|voor|vandaag|morgen|daar)\b)/u,
+  /^(?:such(?:e)?|prufe) das wetter(?:$| (?:in|fur|heute|morgen|dort)\b)/u,
+  /^(?:(?:re)?cherche|trouve) la meteo(?:$| (?:a|en|pour|demain|aujourd hui)\b)/u,
+  /^(?:busca|consulta) el tiempo (?:en|hoy|manana|esta semana)\b/u,
+];
+
+const flightSearch = [
+  /^(?:book|find|search(?: for)?|look up) (?:a )?(?:cheap |cheapest |direct )?flights? (?:to|from) /u,
+  /^(?:boek|zoek) (?:een )?vlucht(?:en)? (?:naar|van|vanaf) /u,
+  /^(?:buche|such(?:e)?) (?:einen )?flug(?:e)? (?:nach|von) /u,
+  /^(?:reserve|(?:re)?cherche|trouve) (?:(?:un|des) )?vols? (?:vers|pour|de) /u,
+  /^(?:reserva|busca) (?:un )?vuelos? (?:a|desde|de) /u,
+];
+
+const companyContext = new Set(
+  sequenceOf(`our we my ons onze mijn wij unser unsere unseren meinem notre nos nuestro nuestra
+    policy plan protocol guidelines contract confirmation orders expenses team roadmap rules`)
+);
 
 const externalLookup = (words: string[]): boolean => {
-  const text = words.join(" ");
+  const text = words.join(" ").replace(/^(?:please|can you|could you) /u, "");
   return (
-    lookupAction.test(text) && lookupObject.test(text.replace(lookupAction, ""))
+    webSearch.test(text) ||
+    (!words.some((word) => companyContext.has(word)) &&
+      (weatherSearch.some((pattern) => pattern.test(text)) ||
+        flightSearch.some((pattern) => pattern.test(text))))
   );
 };
 
@@ -324,7 +343,7 @@ export const analyse = async (
     const { output } = await models(env).small({
       effort: "low",
       system: analysisInstructions,
-      input: { ...input, focus: { ...focusOf(input.chat) } },
+      input: { ...input, focus: focusOf(input.chat) },
       schema: analysisSchema,
       // Asked once: a second request wouldn't be waited for.
       askAgain: false,

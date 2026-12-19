@@ -526,7 +526,8 @@ const passagesOf = ({
 export const findingsWithout = (
   { question, checked }: { question: string; checked: readonly string[] },
   findings: readonly Finding[],
-  gone: (source: string) => boolean
+  gone: (source: string) => boolean,
+  other?: readonly Finding[]
 ): readonly Finding[] => {
   const goes = (source: string): boolean =>
     checked.some((prefix) => source.startsWith(prefix)) && gone(source);
@@ -534,7 +535,7 @@ export const findingsWithout = (
   const memoryGoes = ({ source }: FoundMemory): boolean =>
     source !== null && goes(source.source);
   if (
-    !findings.some(
+    ![...findings, ...(other ?? [])].some(
       (finding) =>
         passagesOf(finding).some(passageGoes) ||
         Object.values(finding.memories).some((list) => list.some(memoryGoes)) ||
@@ -545,7 +546,7 @@ export const findingsWithout = (
     return findings;
   }
   const out = new Set<string>();
-  for (const sides of factsOf(findings).facts.values()) {
+  for (const sides of factsOf(findings, other).facts.values()) {
     const falling = sides.filter(memoryGoes);
     if (falling.length > 0) {
       const whole = sides.some((memory) => contestedIn(memory, sides));

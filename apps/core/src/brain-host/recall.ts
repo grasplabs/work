@@ -225,7 +225,8 @@ const checkedIn = (found: Findings, prefixes: readonly string[]): string[] =>
 const findingsLeft = (
   request: RecallRequest,
   found: Findings,
-  withheld: ReadonlySet<string>
+  withheld: ReadonlySet<string>,
+  other?: Findings
 ): Findings => {
   if (withheld.size === 0) {
     return found;
@@ -239,7 +240,8 @@ const findingsLeft = (
   const [shared, own] = findingsWithout(
     { question, checked: prefixes },
     found,
-    (source) => withheld.has(source)
+    (source) => withheld.has(source),
+    other
   );
   if (shared === undefined) {
     throw new Error("A recall found nothing in the shared store");
@@ -566,6 +568,8 @@ const withheldLinks = (
   if (withheld.size === 0) {
     return { ...finding, standing };
   }
+  const kept = ({ about, object }: FoundMemory) =>
+    !withheld.has(about) && (object === null || !withheld.has(object));
   const unlinked = (memory: FoundMemory): FoundMemory => {
     if (!withheld.has(memory.about)) {
       return memory;
@@ -581,12 +585,8 @@ const withheldLinks = (
     ),
     memories: {
       words: finding.memories.words.map(unlinked),
-      entities: finding.memories.entities.filter(
-        ({ about }) => !withheld.has(about)
-      ),
-      rivals: finding.memories.rivals.filter(
-        ({ about }) => !withheld.has(about)
-      ),
+      entities: finding.memories.entities.filter(kept),
+      rivals: finding.memories.rivals.filter(kept),
     },
   };
 };
@@ -620,16 +620,19 @@ const findingsOf = async (
   // Only a subject the reader actually named, as visible in this search.
   // Never send a name to the personal store or resolve a link by spelling.
   const { otherSubjects } = shared;
-  const local = await own.find({
-    ...request,
-    ...(used && { used: used.own }),
-    links: {
-      prefix: sharedEntityRefPrefix,
-      ranked: shared.subjects.map(({ entity }) => entity),
-      others: otherSubjects ? [...otherSubjects.witnesses.keys()] : [],
-    },
-  });
-  const links = await unstandingOf(env, own, request.reader, local);
+  const ranked = shared.subjects.map(({ entity }) => entity);
+  const findOwn = async (others: EntityId[]) => {
+    const local = await own.find({
+      ...request,
+      ...(used && { used: used.own }),
+      links: { prefix: sharedEntityRefPrefix, ranked, others },
+    });
+    const links = await unstandingOf(env, own, request.reader, local);
+    return { local, links };
+  };
+  const { local, links } = await findOwn(
+    otherSubjects ? [...otherSubjects.witnesses.keys()] : []
+  );
   if (!otherSubjects) {
     return [shared, withheldLinks(local, links)];
   }
@@ -653,14 +656,14 @@ const findingsOf = async (
     });
     shared.subjects.push(...extra.subjects);
     shared.memories.rivals.push(...extra.rivals);
-    // A witness can disappear between find and counterparts. Keep only
-    // links verified in that snapshot, just as for a withdrawn correction.
-    const verified = new Set(extra.subjects.map(({ entity }) => entity));
-    for (const { entity, linked } of local.subjects) {
-      if (linked !== null && subjects.has(linked) && !verified.has(linked)) {
-        links.withheld.add(entity);
-        links.standing.delete(entity);
-      }
+    if (extra.subjects.length !== subjects.size) {
+      // A witness disappeared between reads. Rebuild the walk from
+      // verified seeds alone: even a distant hit may have depended on
+      // the missing name or displaced an independent hit at the limit.
+      const verified = await findOwn(
+        extra.subjects.map(({ entity }) => entity)
+      );
+      return [shared, withheldLinks(verified.local, verified.links)];
     }
   }
   return [shared, withheldLinks(local, links)];
@@ -725,10 +728,10 @@ const packedFrom = (
     first,
   }: Pick<Packed, "request" | "found" | "checks" | "withheld" | "first">
 ): Packed => {
-  const findings = findingsLeft(request, found, withheld);
+  const findings = findingsLeft(request, found, withheld, first?.found);
   const original = first && {
     question: first.request.question,
-    findings: findingsLeft(first.request, first.found, withheld),
+    findings: findingsLeft(first.request, first.found, withheld, found),
   };
   const packed = packAcross(
     request.question,
