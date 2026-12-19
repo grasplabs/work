@@ -49,9 +49,9 @@ export type Entry =
  * kept: the evaluation showed no reason to move it.
  */
 const fusionK = 60;
-// Just below this floor is a lone tenth hit against two firsts
+// Just above this floor is a lone tenth hit against two firsts
 // (61 / 140). Never cut a corroborated, exact, entity or contested hit.
-const minimumRelativeScore = 0.44;
+const minimumRelativeScore = 0.43;
 // A lower cap lost supporting text in multilingual follow-ups and on
 // embedding timeout. Lower ranks can still contribute cited excerpts.
 const wholePassages = 8;
