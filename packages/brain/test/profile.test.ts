@@ -71,8 +71,18 @@ describe("a person's profile", () => {
   // T1: their own word alone, whatever else is filed under them.
   it("holds only what they said themselves about themselves", async () => {
     const person = unique("p");
+    const quote = "I approve payroll";
+    const version = await own(person).addSource({
+      source: `test:${crypto.randomUUID()}`,
+      change: "1",
+      text: quote,
+      access: { kind: "owner", person },
+    });
     await remember(
       person,
+      aboutThem(person, "Approves payroll", {
+        basis: { kind: "source", ...version, quote },
+      }),
       aboutThem(person, "Prefers short answers", { type: "preference" }),
       // An instruction can't be anyone else's word (the contract refuses
       // it at add); a fact an outside party states of them can.
@@ -83,6 +93,15 @@ describe("a person's profile", () => {
         speaker: { kind: "agent", agent: "agent:helper" },
       }),
       aboutThem(person, "Sits in Utrecht", { speaker: { kind: "system" } }),
+      aboutThem(person, "Works weekends", {
+        basis: { kind: "writer", writer: unique("someone") },
+      }),
+      aboutThem(person, "Will book the train", { type: "decision" }),
+      aboutThem(person, "Send every report", { type: "instruction" }),
+      aboutThem(person, "Send the invoices", {
+        attribute: "instruction",
+        value: "Send the invoices",
+      }),
       aboutThem(person, "Is the CEO", {
         speaker: { kind: "internal", person: unique("someone") },
       })

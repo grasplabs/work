@@ -105,12 +105,17 @@ export const readProfile = (
       ...(after === undefined ? {} : { after }),
       limit: memoriesReadMax,
     });
-    // Their own word alone: never an outside party's, an agent's or a
-    // system's, whatever is filed under them.
+    // Only identity facts and preferences they wrote themselves. A source
+    // can attribute a statement to them too, but has no writer. Decisions
+    // and instructions stay searchable without becoming standing guidance.
     theirs.push(
       ...page.memories.filter(
-        ({ speaker }) =>
-          speaker.kind === "internal" && speaker.person === reader.person
+        ({ speaker, writer, type, attribute }) =>
+          (type === "fact" || type === "preference") &&
+          attribute !== "instruction" &&
+          writer === reader.person &&
+          speaker.kind === "internal" &&
+          speaker.person === reader.person
       )
     );
     if (!page.more || page.next === undefined) {

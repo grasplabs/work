@@ -648,13 +648,13 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "holds a write after a turn whose recall found nothing of the person's own but handed over their profile (GRA-1745)",
+    "writes immediately when the only personal context is the self-profile",
     slow,
     async () => {
       const marker = `profile-${unique()}`;
       const notes = await notesChat((app, release) => [
         writesNote(app, release, marker),
-        says("It waits for you."),
+        says("Written."),
       ]);
       const { builder, chats, chat, ask, titles } = notes;
       // What they said about themselves: their profile, from their own store.
@@ -675,14 +675,19 @@ describe("what a chat writes for others once it used something only its person m
         handed: JSON.stringify(
           chats.provider.requests.map(({ body }) => body)
         ).includes(statement),
+        marked: await chatObjectOf(chats.stub, chat.id).isPrivateRead(),
         after: await titles(),
-      }).toStrictEqual({ answers: ["held"], handed: true, after: [] });
-      await eventsOf("chat.private_read", chat.id, 1);
+      }).toStrictEqual({
+        answers: ["written"],
+        handed: true,
+        marked: false,
+        after: [marker],
+      });
     }
   );
 
   it(
-    "holds a write after a turn that handed the person's profile to any agent, Grasp's own or one an admin made (GRA-2202)",
+    "holds App writes when search returns a fact also in the self-profile",
     slow,
     async () => {
       const [builder, admin] = await Promise.all([
@@ -706,7 +711,8 @@ describe("what a chat writes for others once it used something only its person m
         writesNote(app, release, markers[1] ?? ""),
         says("It waits for you.")
       );
-      const statement = `Leads the ${word()} depot`;
+      const depot = word();
+      const statement = `Leads the ${depot} depot`;
       await rememberAs(env, builder.userId, {
         change: crypto.randomUUID(),
         about: { kind: "person", own: true },
@@ -730,7 +736,7 @@ describe("what a chat writes for others once it used something only its person m
         const before = provider.requests.length;
         // oxlint-disable-next-line no-await-in-loop -- one agent after another
         await askIn(stub, chat.id, {
-          text: `Add a note about the ${word()} keys.`,
+          text: `Add a note about who leads the ${depot} depot.`,
           model,
         });
         // oxlint-disable-next-line no-await-in-loop -- one agent after another
@@ -758,7 +764,52 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "writes at once after a turn whose recall read the person's profile but had no room left to hand it over (GRA-1745)",
+    "holds an App write when searchBrain finds an older fact outside the profile budget",
+    slow,
+    async () => {
+      const depot = word();
+      const marker = `searched-${unique()}`;
+      const { builder, chats, chat, ask, titles } = await notesChat(
+        (app, release) => [
+          toolStep("searchBrain", { question: depot }),
+          writesNote(app, release, marker),
+          says("It waits for you."),
+        ]
+      );
+      const older = `Leads the ${depot} depot`;
+      // The newest fact fits alone. Its quote also counts against the
+      // Brain's budget, leaving too little room for the previous fact.
+      for (const statement of [older, "Works in finance. ".repeat(24).trim()]) {
+        // oxlint-disable-next-line no-await-in-loop -- newest last
+        await rememberAs(env, builder.userId, {
+          change: crypto.randomUUID(),
+          about: { kind: "person", own: true },
+          type: "fact",
+          statement,
+          quote: statement,
+        });
+      }
+      await ask("Hello.");
+      const sent = chats.provider.requests.map(({ body }) =>
+        JSON.stringify(body)
+      );
+      expect({
+        before: sent[0]?.includes(older),
+        searched: sent.at(-1)?.includes(older),
+        answers: await answers(chats.stub, chat.id),
+        after: await titles(),
+      }).toStrictEqual({
+        before: false,
+        searched: true,
+        answers: ["held"],
+        after: [],
+      });
+      await eventsOf("chat.private_read", chat.id, 1);
+    }
+  );
+
+  it(
+    "keeps the self-profile and writes immediately even when company passages fill the recall budget",
     slow,
     async () => {
       const marker = `no-room-${unique()}`;
@@ -779,15 +830,13 @@ describe("what a chat writes for others once it used something only its person m
           ).join(" ")
         );
       }
-      // A memory about themselves too long for what the search leaves:
-      // some 900 characters, within a statement's 1,000.
-      const long = Array.from({ length: 26 }, () => word()).join(" ");
+      const statement = `Works in the ${word()} office`;
       await rememberAs(env, builder.userId, {
         change: crypto.randomUUID(),
         about: { kind: "person", own: true },
         type: "fact",
-        statement: long,
-        quote: long,
+        statement,
+        quote: statement,
       });
 
       await ask(`Add a note about what the ${filler} procedure says.`);
@@ -796,12 +845,12 @@ describe("what a chat writes for others once it used something only its person m
         answers: await answers(chats.stub, chat.id),
         handed: JSON.stringify(
           chats.provider.requests.map(({ body }) => body)
-        ).includes(long),
+        ).includes(statement),
         marked: await chatObjectOf(chats.stub, chat.id).isPrivateRead(),
         after: await titles(),
       }).toStrictEqual({
         answers: ["written"],
-        handed: false,
+        handed: true,
         marked: false,
         after: [marker],
       });

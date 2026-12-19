@@ -8,7 +8,8 @@ import { syncFeedSchema, syncPlaceSchema } from "@grasp-os/shared/sync";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { memberFrom, memberReads } from "../auth/identity.ts";
+import type { Member } from "../auth/identity.ts";
+import { memberFrom, memberOf, memberReads } from "../auth/identity.ts";
 import {
   activeAudiences,
   audiencesRead,
@@ -414,6 +415,20 @@ const readerGroupsOf = (
     [...shared.groups, ...accountGroups],
     [...sourceGroups, ...shared.places]
   );
+};
+
+/** For reads that need no connection audiences, reuse this turn's verified member. */
+export const readerMemberOf = async (
+  env: Pick<Env, "DB">,
+  personId: string,
+  read?: Member
+): Promise<Member> => {
+  const userId = checked(idSchema, personId);
+  const member = read?.userId === userId ? read : await memberOf(env, userId);
+  if (member === undefined) {
+    throw permissionErrors.create("permission.person_inactive");
+  }
+  return member;
 };
 
 /** The personal reader of an already checked membership. */

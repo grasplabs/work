@@ -1295,6 +1295,7 @@ type CorePersonMember =
   | "ownEntityAs"
   | "ownEntityIdAs"
   | "ownWordAs"
+  | "profileAs"
   | "startTurnRecallAs"
   | "shelfAs"
   | "memoriesAs"
@@ -8793,6 +8794,19 @@ const corePersonMemories = {
   },
   // The reader's profile (GRA-1745): theirs alone, whatever someone
   // else's holds; refused for someone who isn't a member.
+  profileAs: async ({ personId, markers }) => {
+    await othersOwnEntity(markers);
+    return [
+      await answer(
+        "the reader's own",
+        async () => await coreBrain.profileAs(env, personId)
+      ),
+      await answer(
+        "as someone who isn't a member",
+        async () => await coreBrain.profileAs(env, stranger())
+      ),
+    ];
+  },
   startTurnRecallAs: async ({ personId, markers }) => {
     await othersOwnEntity(markers);
     const budget = { tokens: recallBudgetMax };
@@ -8802,13 +8816,8 @@ const corePersonMemories = {
         budget,
         personal: true,
       });
-      // Keep each answer visible even when another read fails.
-      const initial = await Promise.all([
-        answer(`${name}, profile`, async () => await turn.profile),
-        answer(`${name}, first search`, async () => await turn.first),
-      ]);
       return [
-        ...initial,
+        await answer(`${name}, first search`, async () => await turn.first),
         await answer(`${name}, resolved follow-up`, async () => {
           const next = await turn.prepareNext("When?");
           return await next.read();

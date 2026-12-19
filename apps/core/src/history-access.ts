@@ -175,8 +175,8 @@ export const skillReads = (skill: SkillAt): string[] => {
 const brainMemoryPrefix = "brain-memory:";
 const brainCompanyMemoryPrefix = "brain-company-memory:";
 /**
- * A memory of the person's profile (turn-recall.ts `profileOf`): read
- * again as a memory the person recalled is.
+ * A profile memory already pinned in a transcript. It still needs
+ * access and erasure checks even though new profiles never enter recall.
  */
 const brainProfileMemoryPrefix = "brain-profile-memory:";
 /**
@@ -358,10 +358,6 @@ export const brainMemoryRead = ({ store, memory, basis }: MemoryPin): string =>
       basis.object,
     ],
   ])}`;
-
-/** The source a memory of the person's profile handed a run is recorded as. */
-export const brainProfileMemoryRead = (pin: MemoryPin): string =>
-  `${brainProfileMemoryPrefix}${brainMemoryRead(pin).slice(brainMemoryPrefix.length)}`;
 
 /** The source a memory code's read rests on but didn't hand over is recorded as, in its person's own chat. */
 export const brainRestingMemoryRead = (pin: MemoryPin): string =>

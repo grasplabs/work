@@ -3143,11 +3143,11 @@ export type ProfileRequest = z.input<typeof profileRequestSchema>;
 
 /**
  * What a chat starts with about its reader (the plan's profile): the
- * current memories about their own entity in their own word (an
- * `internal` speaker who is the reader), newest first (by when each was
- * learned, then by id), each whole, as many as fit the budget, stopping at
- * the first that doesn't. Built when asked, from what the reader may read,
- * never stored, so a changed or retired memory changes the next one.
+ * current facts and preferences about their own entity in their own
+ * word (writer and internal speaker both the reader). Excludes instructions
+ * by type or attribute. Newest first by when learned, then by id, each
+ * whole, stopping at the first that won't fit. Built on demand so the
+ * next read reflects changes and retirements.
  */
 export interface Profile {
   memories: Memory[];

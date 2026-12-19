@@ -20,10 +20,8 @@ import { conversation } from "./durable-objects.ts";
 //   what the shared store alone would hand over because of the person's
 //   own store, where everything only they may read is kept: a passage or
 //   a memory of it, or only which words it says were not found or that
-//   it was cut short (turn-recall.ts, brain.ts `recallOwnedAs`); and
-//   with it any of the person's profile (what the Brain holds about them
-//   in their own word, from their own store: turn-recall.ts `profileOf`),
-//   until the owner rules otherwise (GRA-1745);
+//   it was cut short (turn-recall.ts, brain.ts `recallOwnedAs`). Even
+//   a fact in the person's profile marks the chat when search returns it;
 // - a team or personal skill, even just its selected card (agent-skills.ts);
 // - a version or memory the whole company cannot read, including
 //   what a search, a code recall, an uploader or an entity name rests
@@ -38,6 +36,9 @@ import { conversation } from "./durable-objects.ts";
 //   the chat acts for (agent-apps.ts).
 // Rows of an App's table only the person may read (an `owner` table, a
 // read row rule) don't mark yet: GRA-1932.
+// Only the self-profile in the personal system prompt is exempt from
+// Brain read marking: their own store, their own entity, writer and
+// speaker both them, never derived from a source (GRA-1745).
 // Their own instruction file, their own agent's instructions and
 // documents and a file they attached mark nothing:
 // like their typed message, they are theirs, and nobody else can write

@@ -30,6 +30,7 @@ import { accountNameOf, memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
 import type { HeldNow } from "./brain-skills.ts";
 import { skillsFor, skillsReachOf } from "./brain-skills.ts";
+import { profileAs } from "./brain.ts";
 import { channelText } from "./channels/stephen-rules.ts";
 import { sameSubject } from "./chat-binding.ts";
 import type { TurnRequest, TurnStop } from "./chat-harness.ts";
@@ -38,6 +39,7 @@ import { companyDayZone } from "./company-day.ts";
 import { allInOrder } from "./in-order.ts";
 import { instructionFilesFor } from "./instruction-files.ts";
 import type { InstructionContext } from "./instruction-files.ts";
+import { quotedPromptText } from "./prompt-text.ts";
 
 // A chat's turn as its own object takes it (chat-session.ts): the question
 // checked, what the model reads besides it, and the record of the turn
@@ -492,13 +494,35 @@ const turnInstructions = async (
   }
 };
 
-// A label can impersonate a second connection or close the note. Quote it
-// on one line and escape markup. Never include account or tool text here.
-const quoted = (text: string): string =>
-  JSON.stringify(text.replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " "))
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+/** Optional guidance, like the person's own instruction file. */
+const turnProfile = async (
+  env: Env,
+  scope: Parameters<typeof auditAgentCall>[1],
+  member: Member
+): Promise<string | undefined> => {
+  let profile: Awaited<ReturnType<typeof profileAs>>;
+  try {
+    profile = await profileAs(env, scope.personId, member);
+  } catch (error) {
+    if (permissionErrors.codeOf(error) !== undefined) {
+      throw error;
+    }
+    log.warn("chat.profile_unavailable", {});
+    await auditAgentCall(env, scope, {
+      method: "brain.profile",
+      detail: { memories: 0, unavailable: true },
+    });
+    return undefined;
+  }
+  if (profile.memories === 0) {
+    return undefined;
+  }
+  await auditAgentCall(env, scope, {
+    method: "brain.profile",
+    detail: { memories: profile.memories },
+  });
+  return profile.text;
+};
 
 const connectionLine = ({
   name,
@@ -516,7 +540,7 @@ const connectionLine = ({
     no_read_tools: "no readable tools",
     closed: "closed",
   };
-  return `- ${quoted(label)}${host === undefined ? "" : ` (${host})`}: ${scope}, ${state[status]}, ${readTools} read, ${changeTools} change, id ${name}`;
+  return `- ${quotedPromptText(label)}${host === undefined ? "" : ` (${host})`}: ${scope}, ${state[status]}, ${readTools} read, ${changeTools} change, id ${name}`;
 };
 
 /** Share this bounded lookup with the skill list. A failed lookup grants
@@ -572,7 +596,7 @@ const connectedNote = async (
         ]
       : boundedConnectionLines(found.listed.map(connectionLine).toSorted());
   return [
-    `<connected today="${today}" tz=${quoted(timeZone)}>`,
+    `<connected today="${today}" tz=${quotedPromptText(timeZone)}>`,
     ...lines,
     "</connected>",
   ].join("\n");
@@ -660,21 +684,23 @@ export const turnContext = async (
           const found = await lookup;
           return found === null ? heldNothing : heldBy(found);
         };
-  const [instructions, skills, channel, person, connected] = await allInOrder([
-    turnInstructions(
-      env,
-      about,
-      scope,
-      authority,
-      { shared, personal },
-      member
-    ),
-    turnSkills(env, scope, authority, shared, member, held),
-    // A chat that came through a chat platform: how to answer there.
-    via === "web" ? undefined : channelText(),
-    namedPerson(env, scope.personId, personal),
-    lookup === undefined ? undefined : connectedNote(env, lookup),
-  ]);
+  const [instructions, profile, skills, channel, person, connected] =
+    await allInOrder([
+      turnInstructions(
+        env,
+        about,
+        scope,
+        authority,
+        { shared, personal },
+        member
+      ),
+      personal && !shared ? turnProfile(env, scope, member) : undefined,
+      turnSkills(env, scope, authority, shared, member, held),
+      // A chat that came through a chat platform: how to answer there.
+      via === "web" ? undefined : channelText(),
+      namedPerson(env, scope.personId, personal),
+      lookup === undefined ? undefined : connectedNote(env, lookup),
+    ]);
   // Only who builds is told how, reads Grasp's docs and gets the APIs
   // and tools to build with, in their own chat, in Grasp's app or their
   // direct message on a chat app: thousands of tokens in every request,
@@ -685,6 +711,7 @@ export const turnContext = async (
   return {
     ...person,
     ...(connected === undefined ? {} : { connected }),
+    ...(profile === undefined ? {} : { profile }),
     instructions: instructions.map(({ file, text }) => ({ file, text })),
     skills,
     channel,
