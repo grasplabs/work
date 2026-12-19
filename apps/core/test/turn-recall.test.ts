@@ -3328,20 +3328,27 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     }
   );
 
-  it("stops a forecast follow-up at a question about the rota", async () => {
-    const chat = await recallingChat(
-      says("Rain."),
-      says("Sun. Want the rota too?"),
-      says("Done.")
-    );
-    await chat.ask("Check the weather in Oslo");
-    await chat.ask("And on Tuesday?");
-    const answer = word();
-    await added(`Wednesday rota: ${answer}`, owner(chat.personId));
-    chat.provider.analysisReplies.push(analysed("Wednesday rota"));
-    await chat.ask("And on Wednesday?");
-    expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(answer);
-  });
+  it.each([
+    ["And on Tuesday?", "Sun. Want the rota too?", "rota"],
+    ["And flights for Tuesday?", "Two flights.", "flights"],
+  ])(
+    "returns to the Brain for %s followed by %s and a change of day",
+    async (second, reply, topic) => {
+      const chat = await recallingChat(
+        says("Rain."),
+        says(reply),
+        says("Done.")
+      );
+      await chat.ask("Check the weather in Oslo");
+      await chat.ask(second);
+      const answer = word();
+      const question = `Wednesday ${topic}`;
+      await added(`${question}: ${answer}`, owner(chat.personId));
+      chat.provider.analysisReplies.push(analysed(question));
+      await chat.ask("And on Wednesday?");
+      expect(recallIn(chat.provider.requests.at(-1)?.body)).toContain(answer);
+    }
+  );
 
   it("does not carry a flight search across an erased exchange", async () => {
     const place = word();
