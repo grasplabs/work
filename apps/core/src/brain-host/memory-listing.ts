@@ -16,19 +16,15 @@ import type {
   Identifier,
   MemoriesCursor,
   Memory,
+  MemoryAttribute,
   PersonReader,
   ReadableMemory,
   Reader,
   VersionChangeCursor,
   VersionChangePart,
-  entityAttributes,
 } from "@grasp-os/brain/contract";
 import { memoryText } from "@grasp-os/runtime/brain";
 import { brainShelfSearchMinLength } from "@grasp-os/shared/brain-memories";
-import type {
-  BrainEntityKind,
-  BrainMemoryAttribute,
-} from "@grasp-os/shared/brain-memories";
 import { z } from "zod";
 
 import { checkedInParts } from "./access.ts";
@@ -59,20 +55,6 @@ import { checked } from "./validation.ts";
 
 /** Which store: the person's own (theirs alone), or the shared one. */
 export type MemoryStoreName = "own" | "shared";
-
-// The page's own lists of kinds and attributes (shared's
-// brain-memories.ts, which can't reach the Brain's contract) are the
-// Brain's, both ways: a kind or an attribute added to one fails here.
-type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
-
-type AnyAttribute = {
-  [K in EntityKind]: keyof (typeof entityAttributes)[K];
-}[EntityKind];
-
-const _listsAgree: [
-  Same<EntityKind, BrainEntityKind>,
-  Same<AnyAttribute, BrainMemoryAttribute>,
-] = [true, true];
 
 /** `store` as `reader` reaches it. */
 export const storeNamed = (
@@ -519,7 +501,7 @@ export const memoriesAs = async (
 /** A fact sources disagree on, as the page shows it. */
 export interface StoredContestedFact {
   about: StoredEntity;
-  attribute: string;
+  attribute: MemoryAttribute;
   sides: StoredMemory[];
   more: boolean;
 }

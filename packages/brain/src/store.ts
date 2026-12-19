@@ -23,7 +23,6 @@ import {
   deploymentSchema,
   embedModelSchema,
   entitiesRequestSchema,
-  entityKinds,
   entityNamesRequestSchema,
   entityRequestSchema,
   erasureLookupSchema,
@@ -35,6 +34,7 @@ import {
   handOverRequestSchema,
   isWholeKey,
   memoriesRequestSchema,
+  memoryAttributeSchema,
   newEventsSchema,
   newInstructionsSchema,
   newMemoriesSchema,
@@ -3010,7 +3010,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const { attribute } = asked;
     if (
       attribute !== undefined &&
-      !entityKinds.some((kind) => attributeRuleOf(kind, attribute))
+      !memoryAttributeSchema.safeParse(attribute).success
     ) {
       throw new Error(noSuchAttribute);
     }

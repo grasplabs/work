@@ -1,3 +1,4 @@
+import { isPersonalAttribute } from "@grasp-os/shared/brain-code";
 import type {
   BrainEntityListed,
   BrainMemoryShown,
@@ -108,8 +109,7 @@ export const isShareable = ({
   endedAt === null &&
   object === null &&
   (type === "fact" || type === "decision") &&
-  attribute !== "instruction" &&
-  attribute !== "preference";
+  !isPersonalAttribute(attribute);
 
 /** The audience a choice of the dialog's names: `everyone`, or a team's id. */
 const audienceOf = (choice: string): BrainShareAudience =>

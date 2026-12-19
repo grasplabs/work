@@ -11,6 +11,7 @@ import type {
   EntityKind,
   ErasedMemory,
   Memory,
+  MemoryAttribute,
   MemoryId,
   Reader,
   SourceId,
@@ -199,12 +200,12 @@ const codeRestsOnOf = (
 export interface CodeCard {
   entity: CodeEntity;
   attributes: {
-    attribute: string;
+    attribute: MemoryAttribute;
     memories: CardMemory[];
     contested: boolean;
   }[];
   relations: {
-    attribute: string | null;
+    attribute: MemoryAttribute | null;
     side: "about" | "object";
     other: CodeEntity;
     memory: CardMemory;
