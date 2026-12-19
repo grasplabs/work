@@ -251,6 +251,9 @@ const factKey = ({ store, about, attribute }: MemoryOf, linkedAbout?: string) =>
     attribute,
   ]);
 
+const linkKey = (memory: MemoryOf) =>
+  memory.store === 0 ? memoryKeyOf(memory) : factKey(memory);
+
 interface SharedFact {
   key: string;
   about: string;
@@ -267,8 +270,8 @@ const byPlacement = (a: SharedFact, b: SharedFact): number =>
 
 /**
  * Two searches can place the same report on different cards. Starting
- * only at disputes and corrections, follow shared reports to collect
- * every side, including rivals found by just one search. Prefer the
+ * only at disputes and corrections, follow shared reports and personal
+ * corrections to collect every side found by either search. Prefer the
  * corrected card, then the one that saw the most distinct reports.
  */
 const joinDisputes = (
@@ -279,10 +282,13 @@ const joinDisputes = (
   const facts = new Map<string, SharedFact>();
   const placements = new Map<string, Set<SharedFact>>();
   for (const memory of all) {
-    if (memory.store !== 0 || memory.attribute === null) {
+    if (
+      memory.attribute === null ||
+      (memory.store !== 0 && memory.linkedAbout === undefined)
+    ) {
       continue;
     }
-    const id = memoryKeyOf(memory);
+    const id = linkKey(memory);
     // Keep each search's placement until we know which cards it connects.
     const about = memory.linkedAbout ?? memory.about;
     const key = factKey(memory, about);
@@ -297,16 +303,24 @@ const joinDisputes = (
       };
       facts.set(key, fact);
     }
-    fact.contested ||= memory.contested;
-    fact.ids.add(id);
+    // A correction connects cards even where no shared report was found.
+    // Only shared reports count toward the choice of card.
+    if (memory.store === 0) {
+      fact.contested ||= memory.contested;
+      fact.ids.add(id);
+    }
     const cards = placements.get(id) ?? new Set<SharedFact>();
     cards.add(fact);
     placements.set(id, cards);
   }
+  const placementKeys = (fact: SharedFact) => [
+    ...fact.ids,
+    ...(corrections.get(fact.key) ?? []),
+  ];
   const connected = (start: SharedFact) => {
     const component = new Set([start]);
     for (const fact of component) {
-      for (const id of fact.ids) {
+      for (const id of placementKeys(fact)) {
         for (const other of placements.get(id) ?? []) {
           component.add(other);
         }
@@ -329,11 +343,8 @@ const joinDisputes = (
     }
     if (component.size > 1) {
       for (const fact of component) {
-        for (const id of fact.ids) {
+        for (const id of placementKeys(fact)) {
           links.set(id, winner.about);
-        }
-        for (const correction of corrections.get(fact.key) ?? []) {
-          links.set(correction, winner.about);
         }
       }
     }
@@ -379,8 +390,6 @@ const factsOf = (
   // The company and personal views can place the same shared hit on
   // different cards. Carry its reader placement by id only, never to
   // a namesake the company happened to place on that card too.
-  const linkKey = (memory: MemoryOf) =>
-    memory.store === 0 ? memoryKeyOf(memory) : factKey(memory);
   const links = new Map<string, string>();
   const corrections = new Map<string, Set<string>>();
   const contestedIds = new Set<string>();

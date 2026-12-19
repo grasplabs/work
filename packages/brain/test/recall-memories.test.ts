@@ -118,6 +118,8 @@ describe("disputes across searches", () => {
   const bob = managerReport("m1", "E_ref", "bob");
   const sales = foundReport("m1", "E_ref", "Sales");
   const support = foundReport("m2", "E_ref", "Support");
+  const correction = (linkedAbout: string) =>
+    memoryFinding({ ...foundReport("p1", "private", "Finance"), linkedAbout });
 
   it.each([
     {
@@ -165,6 +167,37 @@ describe("disputes across searches", () => {
       about: "A",
       attribute: "role",
       ids: ["m1", "p1", "p2"],
+    },
+    {
+      scenario: "distinct reports linked by the same personal correction",
+      left: [memoryFinding({ ...sales, about: "A" }), correction("A")],
+      right: [memoryFinding({ ...support, about: "B" }), correction("B")],
+      about: "A",
+      attribute: "role",
+      ids: ["m1", "m2", "p1"],
+    },
+    {
+      scenario:
+        "a report and its correction when only one search finds the report",
+      left: [memoryFinding({ ...sales, about: "A" }), correction("A")],
+      right: [memoryFinding(), correction("B")],
+      about: "A",
+      attribute: "role",
+      ids: ["m1", "p1"],
+    },
+    {
+      scenario: "two reports that each move cards and share a correction",
+      left: [
+        memoryFinding({ ...sales, about: "A" }, { ...support, about: "C" }),
+        correction("A"),
+      ],
+      right: [
+        memoryFinding({ ...sales, about: "D" }, { ...support, about: "B" }),
+        correction("B"),
+      ],
+      about: "A",
+      attribute: "role",
+      ids: ["m1", "m2", "p1"],
     },
   ])(
     "packs and withholds $scenario together in either order",
