@@ -22,7 +22,9 @@ const styles = stylex.create({
     position: "relative",
     isolation: "isolate",
     height: "100dvh",
-    overflow: "hidden",
+    // His canvas extends past the phone. Focusing the composer must never
+    // scroll the whole stage sideways into that extra space.
+    overflow: "clip",
     backgroundColor: colors.background,
   },
   // Decoration to whoever can't see him: the steps say what he does in words.
