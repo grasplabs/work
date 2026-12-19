@@ -779,8 +779,10 @@ export interface Finding {
   /**
    * The passages nearest the question's vector, nearest first, with their
    * cosine and when their version was added, which ties are ordered by.
+   * The host distinguishes vectors embedded with a breadcrumb without
+   * receiving the breadcrumb itself.
    */
-  meaning: (FoundPassage & { score: number })[];
+  meaning: (FoundPassage & { score: number; contextual: boolean })[];
   /**
    * The memories found: by their statement's words, best first, at most
    * `recallLimit`; along the relations of the entities the question
