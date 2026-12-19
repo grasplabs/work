@@ -37,6 +37,7 @@ import {
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
+import { answeringProvider, recallDecision } from "./model-provider.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // A link the Brain withdraws once the evidence it rested on is erased
@@ -1314,7 +1315,7 @@ describe("a chat's recall that linked a note of theirs to Jan", () => {
 });
 
 describe("a destination of a chat that recalled a linked correction", () => {
-  it("keeps Jan’s independent note when a rewrite outlasts the evidence for a correction", async () => {
+  it("keeps Jan’s independent note when the evidence for a correction is erased during planning", async () => {
     const { member, jan, procurement, correct, split, known } =
       await joinedByMistake();
     const right = "Leads operations";
@@ -1325,22 +1326,40 @@ describe("a destination of a chat that recalled a linked correction", () => {
       about: { store: "shared", id: known.entity },
       statement: note,
     });
-    const search = startTurnRecallAs(env, member.userId, {
-      question: jan,
-      personal: true,
-      budget: { tokens: 1800 },
-    });
-    const [before] = await Promise.all([search.first, search.profile]);
+    const search = () =>
+      startTurnRecallAs(env, member.userId, {
+        question: jan,
+        personal: true,
+        budget: { tokens: 1800 },
+      });
+    const initial = search();
+    const [before] = await Promise.all([initial.first, initial.profile]);
     expect(before.pack.memories.map(({ statement }) => statement)).toContain(
       right
     );
-    const anna = await split();
-    const fresh = search.afterAnalysis();
-    const [after] = await Promise.all([
-      fresh.resolved("procurement"),
-      fresh.first,
-      fresh.profile,
-    ]);
+    const chat = await chatOf(member.userId, says("Hello."));
+    chat.provider.analysisReplies.push(recallDecision("skip"));
+    await chat.ask("Hi!");
+    let anna = "";
+    const provider = await answeringProvider(() => says("Noted."), {
+      answerAnalysis: async () => {
+        anna = await split();
+        return recallDecision("search", `${jan} procurement`);
+      },
+    });
+    await chat.ask(jan);
+    const handed = JSON.stringify(provider.requests[0]?.body);
+    expect({
+      independent: handed.includes(note),
+      original: handed.includes(procurement.memory),
+      correction: handed.includes(right),
+    }).toStrictEqual({ independent: true, original: true, correction: false });
+
+    // The model sees only the memory id. Check the attribution in the pack too.
+    const current = search();
+    await Promise.all([current.first, current.profile]);
+    const next = await current.prepareNext("procurement");
+    const after = await next.read();
     expect(
       after.pack.memories
         .filter(({ store }) => store === "own")

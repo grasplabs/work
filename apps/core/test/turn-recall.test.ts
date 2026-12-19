@@ -4956,7 +4956,7 @@ describe("personal familiarity in recall", setUpTime, () => {
     ]);
   });
 
-  it.each(["resolved", "literal", "failed"])(
+  it.each(["resolved", "literal", "failed"] as const)(
     "uses current access when team membership ends during planning (%s)",
     async (outcome) => {
       const chat = await recallingChat(says("Hello."));
@@ -4996,16 +4996,19 @@ describe("personal familiarity in recall", setUpTime, () => {
       expect(provider.analyses).toHaveLength(1);
       expect(JSON.stringify(provider.requests)).not.toContain(restricted);
       const body = provider.requests[0]?.body;
-      if (outcome === "failed") {
-        expect(recallIn(body)).toBeUndefined();
-        expect(JSON.stringify(provider.requests.at(-1)?.body)).toContain(
-          publicFact
-        );
-      } else {
-        expect(
-          handedIn(body).memories.map(({ memory }) => memory)
-        ).toStrictEqual(outcome === "resolved" ? [extra, kept] : [kept]);
-      }
+      const recalled =
+        recallIn(body) === undefined
+          ? undefined
+          : handedIn(body).memories.map(({ memory }) => memory);
+      const expected = {
+        resolved: [extra, kept],
+        literal: [kept],
+        failed: undefined,
+      };
+      expect(recalled).toStrictEqual(expected[outcome]);
+      expect(JSON.stringify(provider.requests.at(-1)?.body)).toContain(
+        publicFact
+      );
     }
   );
 
