@@ -453,25 +453,30 @@ const speaks = async (locale: "en" | "nl"): Promise<void> => {
 const box = (): HTMLTextAreaElement | null =>
   document.querySelector('textarea[aria-label="Your answer"]');
 
+/** What each card says: its title, and the rest under it. */
 const cards = (): string[] =>
   [...document.querySelectorAll("ol > li")].map(
-    (card) => card.querySelector("p")?.textContent ?? ""
+    (card) => card.querySelector("[data-statement]")?.textContent ?? ""
   );
 
 const summary =
   "Thank you, here is my summary. Every morning you check each new invoice against its order in Exact, line by line. When it is right, you send it to Sam for approval. You handle about 400 invoices in a month. Is that right, or would you like to change something?";
 
 const asPutRight = [
-  "Every morning you check each new invoice against its order in Exact, line by line.",
-  "You send it to Kim.",
-  "You handle about 400 invoices in a month.",
+  "Every morning you check each new invoice Against its order in Exact, line by line.",
+  "You send it to Kim",
+  "You handle about 400 invoices in a month",
 ];
 
 /** He sums it up, and they put the second point right on its card. */
 const summedUp = async (): Promise<void> => {
   await calls(partFunction, { part: "readback" });
   await says(summary);
-  await press("Show all");
+  // He comes to his corner, and introduces the three.
+  await after(3000);
+  await press("Next");
+  await press("Next");
+  await press("See overview");
   await press("Edit point 2");
   const field = document.querySelector<HTMLTextAreaElement>("ol textarea");
   await act(async () => {

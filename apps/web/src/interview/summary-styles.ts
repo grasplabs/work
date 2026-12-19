@@ -15,6 +15,8 @@ import { lineRow } from "./transcript-looks.stylex.ts";
 
 const wide = "@media (width >= 62rem)";
 const desktop = "@media (width >= 75rem)";
+/** Room to keep the answer to the summary in sight while the cards scroll under it. */
+const roomy = "@container interview (width >= 40rem) and (height >= 44rem)";
 const medium = "@media (40rem <= width < 62rem)";
 const touch = "@media not ((hover: hover) and (pointer: fine))";
 const arrive = stylex.keyframes({
@@ -90,11 +92,15 @@ const copy = {
   overflowWrap: "anywhere",
   whiteSpace: "pre-wrap",
 } as const;
+const fade = stylex.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
+const renew = stylex.keyframes({
+  "0%": { opacity: 0 },
+  "12%": { opacity: 1 },
+  "60%": { opacity: 1 },
+  "100%": { opacity: 0 },
+});
 const orbSide = { default: "68px", [media.sm]: "88px" };
 const gap = space["4"];
-const afterHeading = `calc(${duration.open} + ${duration.mark})`;
-const deal = `calc(${afterHeading} + ${duration.stagger})`;
-const fade = stylex.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
 export const styles = stylex.create({
   canvas: {
     display: "flex",
@@ -109,13 +115,19 @@ export const styles = stylex.create({
     flexGrow: 1,
     overflowWrap: "anywhere",
     scrollPaddingBlockStart: "6rem",
-    scrollPaddingBlockEnd: space["5"],
+    scrollPaddingBlockEnd: { default: space["6"], [roomy]: "5.5rem" },
+    // What scrolls on fades out at the foot, never cut off in a straight line.
+    maskImage: "linear-gradient(to top, transparent, black 1.25rem)",
   },
   page: {
     maxWidth: "66rem",
     marginInline: "auto",
     paddingInline: { default: space["4"], [media.sm]: space["6"] },
-    paddingBlockEnd: space["5"],
+    paddingBlockEnd: space["6"],
+  },
+  // The pages have their row at the foot too.
+  paged: {
+    scrollPaddingBlockEnd: { default: space["6"], [roomy]: "8.5rem" },
   },
   wide: { maxWidth: "78rem" },
   intro: {
@@ -132,13 +144,17 @@ export const styles = stylex.create({
     alignItems: "center",
     flexDirection: "column",
     gap: space["2"],
-    paddingBlock: { default: space["3"], [media.sm]: space["5"] },
+    paddingBlockStart: { default: space["3"], [media.sm]: space["5"] },
+    // The rest of the gap is the cards' own (`points`).
+    paddingBlockEnd: { default: space["1"], [media.sm]: space["2"] },
   },
   title: {
-    ...entrance,
-    animationName: { default: fade, [media.reducedMotion]: "none" },
-    animationDelay: duration.open,
-    animationFillMode: "backwards",
+    transitionProperty: {
+      default: "opacity, transform",
+      [media.reducedMotion]: "none",
+    },
+    transitionDuration: duration.arrive,
+    transitionTimingFunction: duration.ease,
     textAlign: "center",
     margin: 0,
     fontFamily: font.serif,
@@ -149,11 +165,13 @@ export const styles = stylex.create({
     color: colors.foreground,
     textWrap: "balance",
   },
+  untitled: { opacity: 0, transform: "translateY(8px)" },
   // Only the book scrolls. Reserve the actual height of the cloud, including
   // wrapped translations, above the safe area and below every action.
   speaker: {
     display: "grid",
-    alignItems: "center",
+    // He stands still at its foot as the cloud grows and shrinks above it.
+    alignItems: "end",
     gridTemplateColumns: {
       default: "minmax(0, auto) 68px",
       [media.sm]: "minmax(0, auto) 88px",
@@ -165,16 +183,18 @@ export const styles = stylex.create({
     paddingBlockStart: space["2"],
     paddingBlockEnd: `max(${space["4"]}, env(safe-area-inset-bottom))`,
   },
-  stephen: {
-    width: orbSide,
-    height: orbSide,
-    animationDuration: duration.open,
-  },
-  cloud: {
+  stephen: { width: orbSide, height: orbSide },
+  unsaid: { visibility: "hidden" },
+  open: {
     ...entrance,
     animationName: { default: pop, [media.reducedMotion]: "none" },
-    animationDelay: afterHeading,
-    animationFillMode: "backwards",
+  },
+  cloud: {
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "center",
+    boxSizing: "border-box",
+    minHeight: { default: "56px", [media.sm]: "64px" },
     transformOrigin: "right center",
     position: "relative",
     maxWidth: "22rem",
@@ -202,13 +222,14 @@ export const styles = stylex.create({
     maxHeight: "25vh",
     overflowY: "auto",
   },
-  reply: {
-    ...entrance,
-    display: "block",
-    animationName: { default: fade, [media.reducedMotion]: "none" },
-    animationDuration: duration.mark,
+  replies: {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    gap: space["2"],
+    marginBlockStart: space["2"],
   },
-  skip: { position: "relative", marginBlockStart: space["1"] },
+  undo: { marginInlineStart: "auto" },
   points: {
     display: "flex",
     flexWrap: "wrap",
@@ -216,6 +237,8 @@ export const styles = stylex.create({
     gap,
     margin: 0,
     padding: 0,
+    // Room for a card that lifts, and for the ring round it: the title and the edges cut nothing.
+    paddingBlock: space["3"],
     listStyleType: "none",
   },
   single: { maxWidth: "24rem", marginInline: "auto", "--columns": "1" },
@@ -227,7 +250,6 @@ export const styles = stylex.create({
   pairs: { maxWidth: "48rem", marginInline: "auto", "--columns": "2" },
   overview: {
     ...entrance,
-    animationDuration: duration.mark,
     animationFillMode: "backwards",
     animationDelay: {
       default: duration.stagger,
@@ -273,29 +295,50 @@ export const styles = stylex.create({
     filter: "drop-shadow(0 9px 9px oklch(22% .06 var(--hue) / .25))",
   },
   number: {
-    display: "block",
-    textAlign: "center",
-    color: colors.mutedForeground,
+    position: "absolute",
+    insetBlockStart: space["3"],
+    insetInlineStart: space["3"],
+    paddingInline: space["2"],
+    borderRadius: radius.full,
+    backgroundColor: `color-mix(in oklab, ${colors.card} 68%, transparent)`,
+    color: colors.foreground,
+    fontFamily: font.sans,
     fontSize: font.textXs,
-    letterSpacing: ".12em",
+    lineHeight: "1.375rem",
+    letterSpacing: ".06em",
     fontVariantNumeric: "tabular-nums",
     fontWeight: font.weightMedium,
-    marginBlockStart: space["3"],
   },
   body: {
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     paddingInline: space["5"],
-    paddingBlockStart: space["2"],
-    paddingBlockEnd: space["4"],
+    paddingBlock: space["4"],
     gap: space["2"],
   },
-  copy: {
+  copy: { ...copy, margin: 0, flexGrow: 1 },
+  statement: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    gap: space["1"],
+  },
+  // In the middle of the room under a picture this large, however little it says.
+  heroStatement: { flexGrow: 0 },
+  headline: {
     ...copy,
     margin: 0,
-    flexGrow: 1,
-    minHeight: `calc(2 * ${font.textBaseLine})`,
+    fontWeight: font.weightSemibold,
+    textWrap: "balance",
+  },
+  detail: {
+    ...copy,
+    margin: 0,
+    color: colors.mutedForeground,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    textWrap: "pretty",
   },
   field: {
     ...copy,
@@ -308,10 +351,13 @@ export const styles = stylex.create({
     resize: "none",
     outline: { default: "none", [media.forcedColors]: "1px solid CanvasText" },
     fieldSizing: "content",
+    // Five lines, then it scrolls in itself: one card never pushes the rest off the page.
+    maxHeight: `calc(5 * ${font.textBaseLine})`,
+    overflowY: "auto",
     caretColor: colors.foreground,
   },
   writing: { outline: `2px solid ${colors.ring}`, outlineOffset: "2px" },
-  open: {
+  cover: {
     position: "absolute",
     inset: 0,
     padding: 0,
@@ -321,6 +367,19 @@ export const styles = stylex.create({
     cursor: "text",
     outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
     outlineOffset: "3px",
+  },
+  // A ring round the card that just changed, gone again by itself.
+  renewed: {
+    position: "absolute",
+    inset: 0,
+    borderRadius: "25px",
+    outline: `2px solid ${colors.ring}`,
+    outlineOffset: "2px",
+    pointerEvents: "none",
+    opacity: 0,
+    animationName: { default: renew, [media.reducedMotion]: "none" },
+    animationDuration: "1.8s",
+    animationTimingFunction: duration.ease,
   },
   clickable: { cursor: "pointer" },
   invite: {
@@ -368,13 +427,12 @@ export const styles = stylex.create({
   corner: {
     position: "absolute",
     insetBlockStart: space["2"],
+    insetInlineEnd: space["2"],
     display: "flex",
     borderRadius: radius.full,
-    backgroundColor: colors.card,
-    color: colors.mutedForeground,
+    backgroundColor: `color-mix(in oklab, ${colors.card} 82%, transparent)`,
+    color: colors.foreground,
   },
-  pencil: { insetInlineStart: space["2"] },
-  bin: { insetInlineEnd: space["2"] },
   deck: {
     position: "relative",
     width: "100%",
@@ -384,9 +442,8 @@ export const styles = stylex.create({
   },
   behind: {
     ...edge,
-    animationDelay: "var(--deal, 0s)",
-    animationFillMode: "backwards",
     ...entrance,
+    animationDuration: duration.arrive,
     animationName: { default: fan, [media.reducedMotion]: "none" },
     position: "absolute",
     inset: "3% 0 0",
@@ -409,59 +466,64 @@ export const styles = stylex.create({
     insetBlockStart: 0,
     pointerEvents: "none",
     animationName: { default: retire, [media.reducedMotion]: "none" },
-    animationDuration: duration.mark,
+    animationDuration: duration.open,
     animationFillMode: "both",
     animationTimingFunction: duration.easeInOut,
   },
   hero: {
     ...entrance,
-    animationDelay: "var(--deal, 0s)",
-    animationFillMode: "backwards",
+    animationDuration: duration.arrive,
     zIndex: 1,
     animationName: { default: present, [media.reducedMotion]: "none" },
     width: "100%",
     maxWidth: "28rem",
     boxShadow: `0 2px 4px ${colors.shadowColorFaint}, 0 18px 44px -12px ${colors.shadowColorSoft}`,
   },
-  heroBand: { height: "clamp(10.5rem, 20vh, 11.5rem)" },
+  // Both give way on a low window, so Next is never under its edge.
+  heroBand: {
+    height: {
+      default: "clamp(10.5rem, 20vh, 11.5rem)",
+      [media.sm]: "clamp(7rem, 26vh - 2.6rem, 11.5rem)",
+    },
+  },
   heroEmblem: {
     width: "106px",
     height: "106px",
     ...entrance,
     animationName: { default: lift, [media.reducedMotion]: "none" },
-    animationDuration: duration.ui,
-    animationDelay: `calc(var(--deal, 0s) + ${duration.stagger} / 2)`,
+    animationDuration: duration.arrive,
+    animationDelay: duration.stagger,
     animationFillMode: "backwards",
   },
   heroBody: {
     ...entrance,
     animationName: { default: read, [media.reducedMotion]: "none" },
-    animationDuration: duration.mark,
-    animationDelay: `calc(var(--deal, 0s) + ${duration.stagger})`,
+    animationDuration: duration.arrive,
+    animationDelay: `calc(2 * ${duration.stagger})`,
     animationFillMode: "backwards",
     display: "flex",
     flexDirection: "column",
     paddingBlock: space["6"],
     paddingInline: { default: space["6"], [media.sm]: space["8"] },
     justifyContent: "center",
-    minHeight: { default: "11.5rem", [media.sm]: "13rem" },
-    gap: space["3"],
-    paddingBlockStart: space["2"],
+    minHeight: {
+      default: "9.5rem",
+      [media.sm]: "clamp(8.5rem, 22vh, 11rem)",
+    },
   },
-  heroCopy: {
-    ...copy,
+  heroHeadline: {
     fontSize: { default: font.textLg, [media.sm]: font.headingSm },
-    lineHeight: 1.45,
-    textAlign: "center",
-    textWrap: "balance",
-    margin: 0,
+    lineHeight: 1.35,
   },
-  firstCard: { "--deal": deal },
+  heroDetail: {
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    marginBlockStart: space["1"],
+  },
   showcase: {
     ...entrance,
     animationName: { default: fade, [media.reducedMotion]: "none" },
-    animationDelay: deal,
-    animationFillMode: "backwards",
+    animationDuration: duration.arrive,
     paddingBlockStart: {
       default: 0,
       [media.sm]: "clamp(0.5rem, 6vh - 2rem, 3rem)",
@@ -492,7 +554,6 @@ export const styles = stylex.create({
   fraction: { marginInlineStart: space["2"] },
   pagination: {
     ...row,
-    marginBlockStart: space["3"],
     fontSize: font.textSm,
     fontVariantNumeric: "tabular-nums",
     color: colors.mutedForeground,
@@ -502,26 +563,21 @@ export const styles = stylex.create({
     flexDirection: { default: "column", [media.sm]: "row-reverse" },
     alignItems: { default: "stretch", [media.sm]: "center" },
     gap: space["3"],
-    marginBlockStart: space["4"],
   },
-  composer: {
-    maxWidth: "42rem",
-    marginInline: "auto",
-    marginBlockStart: space["4"],
-  },
-  undo: {
-    ...row,
-    ...edge,
-
-    width: "fit-content",
-    marginInline: "auto",
-    paddingInline: space["3"],
-    paddingBlock: space["1"],
-    borderRadius: radius.full,
-    backgroundColor: colors.card,
-    color: colors.foreground,
-    boxShadow: shadow.md,
-    fontSize: font.textSm,
+  foot: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["3"],
+    // Never half out of sight: where the cards run on, it holds at the foot and they go under it.
+    position: { default: "static", [roomy]: "sticky" },
+    insetBlockEnd: 0,
+    zIndex: 1,
+    paddingBlockStart: space["2"],
+    paddingBlockEnd: { default: 0, [roomy]: space["5"] },
+    backgroundImage: {
+      default: "none",
+      [roomy]: `linear-gradient(to top, ${colors.background} 80%, transparent)`,
+    },
   },
 });
 export const washes = stylex.create({

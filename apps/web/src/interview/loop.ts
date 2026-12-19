@@ -79,7 +79,7 @@ import {
   withoutPointChoices,
 } from "./summary-picks.ts";
 import type { SummaryPick, Choice } from "./summary-picks.ts";
-import { pointChange, pointsOf } from "./summary-points.ts";
+import { pointChange, pointsAfterNote, pointsOf } from "./summary-points.ts";
 import type { PointChange, SummaryPoint } from "./summary-points.ts";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 import type { LoopWords } from "./words.ts";
@@ -748,7 +748,7 @@ const muteQuietly = async (session: Live, muted: boolean): Promise<void> => {
 
 /**
  * His summary asks its answer, and the two buttons under it give it: their
- * microphone and our own ear rest until they choose to change something, so
+ * microphone and our own ear rest, also while they type what to change, so
  * talk around them never reaches him or the transcript.
  */
 let summaryHeld = false;
@@ -818,7 +818,7 @@ const holdForSummary = (held: boolean): void => {
 
 /**
  * His summary is said, and he asks whether it is right: they answer under it, with the buttons,
- * and nothing more is listened to until they want to change something. From here its cards are
+ * and nothing more is listened to, but for a change in a research interview. From here its cards are
  * theirs: what he says unasked is no summary, until he goes to sum up again (`livePart`).
  */
 const summaryAsked = (): void => {
@@ -845,7 +845,7 @@ const summaryAsked = (): void => {
       picks: voiceOnly ? undefined : picks,
     },
   });
-  holdForSummary(!summary.changing);
+  holdForSummary(!summary.changing || !voiceOnly);
 };
 
 /** His voice never came to the summary he was told to say, so it was over before: the line stands, and they are asked. */
@@ -878,6 +878,49 @@ const saidBefore = (lines: number): VoiceLine[] =>
       typed === true ? { from, text, typed } : { from, text }
     );
 
+/** The facts his summary is of: those still in, beyond what they picked on its cards. */
+const factsNow = (): InterviewFact[] =>
+  progressNow().facts.filter((fact) => !fact.out && !preference(fact));
+
+/**
+ * He changed what he wrote down from `was`, and the cards of the summary that stands say so at
+ * once: what they agree to is what is kept. Something new stands there only as they tell him what
+ * to change.
+ */
+const cardsFollow = (was: readonly InterviewFact[]): void => {
+  const { summary } = state;
+  if (summary === null) {
+    return;
+  }
+  // The facts moved on from how they stood as a point was taken out: Undo would bring those back.
+  const standing = { ...summary, removed: null };
+  if (summary.points === null || summary.agreed) {
+    set({ summary: standing });
+    return;
+  }
+  const points = pointsAfterNote(
+    summary.points,
+    was,
+    factsNow(),
+    summaryChanging
+  );
+  const same = new Set(points.map(({ id, text }) => `${id} ${text}`));
+  for (const point of summary.points) {
+    if (!same.has(`${point.id} ${point.text}`)) {
+      update((progress) => withoutPointChoices(progress, point));
+    }
+  }
+  set({
+    summary: {
+      ...standing,
+      points,
+      picks: summary.picks?.filter(({ id }) =>
+        points.some((point) => point.id === id)
+      ),
+    },
+  });
+};
+
 /**
  * What the agent wrote down with its `note` tool, kept as far as it holds
  * (notes.ts `checkedNotes`): checked against this conversation as the
@@ -885,6 +928,7 @@ const saidBefore = (lines: number): VoiceLine[] =>
  */
 const notedLive = (noted: unknown, said: readonly VoiceLine[]): string => {
   const before = progressNow();
+  const factsBefore = factsNow();
   const { turn, left: leftOut } = checkedNotes(
     noted,
     said,
@@ -906,13 +950,8 @@ const notedLive = (noted: unknown, said: readonly VoiceLine[]): string => {
       checkIns.areas.set(fact.id, area);
     }
   }
-  if (
-    state.summary !== null &&
-    state.summary.removed !== null &&
-    added.length + turn.changes.length > 0
-  ) {
-    // The facts moved on from how they stood as the point was taken out: Undo would bring those back.
-    set({ summary: { ...state.summary, removed: null } });
+  if (added.length + turn.changes.length > 0) {
+    cardsFollow(factsBefore);
   }
   if (added.length > 0) {
     checkIns.unnoted = 0;
@@ -2106,8 +2145,9 @@ const converseForChange = (): void => {
 };
 
 /**
- * They want to change something in his summary by telling him: he listens again, and they say or
- * type it. With no conversation open, one opens for it, the summary standing meanwhile.
+ * They want to change something in his summary by telling him. They type it, the microphone resting
+ * on; a research interview has nothing to type in, and there he listens again. With no conversation
+ * open, one opens for it, the summary standing meanwhile.
  */
 export const changeSummary = (): void => {
   if (state.summary === null) {
@@ -2127,7 +2167,7 @@ export const changeSummary = (): void => {
       removed: null,
     },
   });
-  holdForSummary(false);
+  holdForSummary(!voiceOnly);
   // One already on its way is "thinking": never a second beside it.
   if (live === null && on && state.doing !== "thinking") {
     converseForChange();
@@ -2198,9 +2238,6 @@ export const pickSummaryPoint = ({ id, choice }: SummaryPick): void => {
     },
   });
 };
-
-const factsNow = (): InterviewFact[] =>
-  progressNow().facts.filter((fact) => !fact.out && !preference(fact));
 
 /** They put a point of the summary right on its card: it, and what he wrote down of it, say so now. */
 export const editSummaryPoint = (id: string, text: string): void => {

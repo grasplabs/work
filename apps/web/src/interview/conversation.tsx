@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
 import { useShell, useSummaryReady } from "./band.tsx";
+import { ChangeField } from "./change-field.tsx";
 import { Composer, SaveTrouble } from "./composer.tsx";
 import { Countdown } from "./countdown.tsx";
 import { Guide } from "./guide.tsx";
@@ -219,7 +220,7 @@ export const Conversation = ({
   // His summary, once he begins it, has the whole tray; not while they pause in it.
   const ready = useSummaryReady(!guiding && !paused && loop.summary !== null);
   const summary = ready ? loop.summary : null;
-  // The answer box follows the cards while they tell him what to change.
+  // While they tell him what to change, they type it in his cloud: no box, and nothing to talk with.
   const changing = summary?.changing === true;
   const slot = (element: HTMLDivElement | null) =>
     paused || element === null ? undefined : watchHeight(element, setBoxHeight);
@@ -240,7 +241,7 @@ export const Conversation = ({
   const clock = <Countdown left={left} />;
   const answerBox = (
     <TalkBox height={paused ? boxHeight : null} ref={slot}>
-      {paused || (summary !== null && !changing) ? null : box}
+      {paused ? null : box}
     </TalkBox>
   );
   return (
@@ -275,7 +276,14 @@ export const Conversation = ({
           // And the conversation goes on: its minutes, and the press on him that pauses it.
           {...(changing ? { clock, onPause } : {})}
         >
-          {changing ? answerBox : null}
+          {research === null ? (
+            <>
+              <SaveTrouble />
+              <ChangeField onSend={sendTyped} onTyping={typingNow} />
+            </>
+          ) : (
+            box
+          )}
         </SpokenSummary>
       )}
     </>

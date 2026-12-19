@@ -7096,7 +7096,6 @@ msgstr "Context used"
 #: src/interview/page.tsx
 #: src/interview/role.tsx
 #: src/interview/start.tsx
-#: src/interview/summary.tsx
 #: src/onboarding/company-step.tsx
 #: src/onboarding/documents-step.tsx
 #: src/onboarding/leads-step.tsx
@@ -18595,6 +18594,10 @@ msgstr "Put {name} back at position {position} of {total}."
 msgid "Put {name} down at position {position} of {total}."
 msgstr "Put {name} down at position {position} of {total}."
 
+#: src/interview/summary.tsx
+msgid "Put back what you removed"
+msgstr "Put back what you removed"
+
 #: src/settings/instruction-file.tsx
 msgid "Put my changes aside"
 msgstr "Put my changes aside"
@@ -21331,6 +21334,7 @@ msgstr "Select every team a reminder can go to"
 #: src/apps/app-plan-view.tsx
 #: src/brain/interview-links.tsx
 #: src/chat/approval-parts.tsx
+#: src/interview/change-field.tsx
 #: src/interview/rating.tsx
 msgid "Send"
 msgstr "Send"
@@ -21829,7 +21833,6 @@ msgstr "Show again: “{title}”"
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
-#: src/interview/summary.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show all"
 msgstr "Show all"
@@ -27185,6 +27188,7 @@ msgstr "Type instead"
 msgid "Type the removed App's name exactly to erase its data."
 msgstr "Type the removed App's name exactly to erase its data."
 
+#: src/interview/change-field.tsx
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
 msgstr "Type your answer…"
@@ -30150,6 +30154,7 @@ msgctxt "the answer a person gives a decision"
 msgid "Your answer"
 msgstr "Your answer"
 
+#: src/interview/change-field.tsx
 #: src/interview/composer.tsx
 msgctxt "the person interviewed"
 msgid "Your answer"

@@ -7096,7 +7096,6 @@ msgstr "Contexto usado"
 #: src/interview/page.tsx
 #: src/interview/role.tsx
 #: src/interview/start.tsx
-#: src/interview/summary.tsx
 #: src/onboarding/company-step.tsx
 #: src/onboarding/documents-step.tsx
 #: src/onboarding/leads-step.tsx
@@ -18595,6 +18594,10 @@ msgstr "Se devolvió {name} a la posición {position} de {total}."
 msgid "Put {name} down at position {position} of {total}."
 msgstr "Se soltó {name} en la posición {position} de {total}."
 
+#: src/interview/summary.tsx
+msgid "Put back what you removed"
+msgstr "Recupera lo que has eliminado"
+
 #: src/settings/instruction-file.tsx
 msgid "Put my changes aside"
 msgstr "Apartar mis cambios"
@@ -21331,6 +21334,7 @@ msgstr "Seleccionar todos los equipos a los que puede ir un recordatorio"
 #: src/apps/app-plan-view.tsx
 #: src/brain/interview-links.tsx
 #: src/chat/approval-parts.tsx
+#: src/interview/change-field.tsx
 #: src/interview/rating.tsx
 msgid "Send"
 msgstr "Enviar"
@@ -21829,7 +21833,6 @@ msgstr "Volver a mostrar: «{title}»"
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
-#: src/interview/summary.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show all"
 msgstr "Mostrar todo"
@@ -27185,6 +27188,7 @@ msgstr "Prefiero escribir"
 msgid "Type the removed App's name exactly to erase its data."
 msgstr "Escribe el nombre exacto de la App eliminada para borrar sus datos."
 
+#: src/interview/change-field.tsx
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
 msgstr "Escribe tu respuesta…"
@@ -30150,6 +30154,7 @@ msgctxt "the answer a person gives a decision"
 msgid "Your answer"
 msgstr "Tu respuesta"
 
+#: src/interview/change-field.tsx
 #: src/interview/composer.tsx
 msgctxt "the person interviewed"
 msgid "Your answer"

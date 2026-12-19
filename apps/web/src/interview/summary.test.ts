@@ -6,6 +6,7 @@ import { freshProgress, withPointChange } from "./progress.ts";
 import { summaryArt } from "./summary-art.ts";
 import { nextChoice } from "./summary-picks.ts";
 import {
+  pointsAfterNote,
   pointsOf,
   pointChange,
   summaryIn,
@@ -181,6 +182,67 @@ describe(pointChange, () => {
       "f1 None do. team",
       "f2 You send it to Sam. team",
     ]);
+  });
+});
+
+describe(pointsAfterNote, () => {
+  const exact = fact("f1", "You check the invoice in Exact.");
+  const sam = fact("f2", "You send it to Sam.");
+  const month = fact("f3", "About 400 a month.");
+  const facts = [exact, sam, month];
+  const points = summaryArt([
+    {
+      id: "1-0",
+      text: "You check the invoice in Exact first, then you send it to Sam, who approves it.",
+    },
+    { id: "1-80", text: "You handle about 400 in a month." },
+  ]);
+  const texts = (now: InterviewFact[], adding = true) =>
+    pointsAfterNote(points, facts, now, adding).map(({ text }) => text);
+
+  it("changes in his sentence what changed, and leaves the rest of it and every other point", () => {
+    expect(
+      texts([exact, fact("f2", "You send it to Kim in finance."), month])
+    ).toStrictEqual([
+      "You check the invoice in Exact first, then you send it to Kim in finance, who approves it.",
+      points[1]?.text,
+    ]);
+    expect(texts([exact, sam, fact("f3", "About 900 a month.")])).toStrictEqual(
+      [points[0]?.text, "You handle about 900 in a month."]
+    );
+  });
+
+  it("says what he wrote down instead where his sentence hasn't the words that changed", () => {
+    expect(
+      texts([exact, fact("f2", "Kim approves everything."), month])
+    ).toStrictEqual([
+      "You check the invoice in Exact. Kim approves everything.",
+      points[1]?.text,
+    ]);
+  });
+
+  it("never takes part of a word for what changed", () => {
+    const all = fact("f9", "You call all suppliers.");
+    const said = summaryArt([{ id: "1-0", text: "You call the suppliers." }]);
+    expect(
+      pointsAfterNote(
+        said,
+        [all],
+        [fact("f9", "You call big suppliers.")],
+        true
+      ).map(({ text }) => text)
+    ).toStrictEqual(["You call big suppliers."]);
+  });
+
+  it("takes a point out with the last fact under it, never the last point, and adds one for what is new when asked", () => {
+    expect(texts([exact, sam])).toStrictEqual([points[0]?.text]);
+    expect(texts([])).toStrictEqual([points[0]?.text]);
+    const more = [...facts, fact("f4", "You call the bank on Fridays.")];
+    expect(texts(more)).toStrictEqual([
+      ...points.map(({ text }) => text),
+      "You call the bank on Fridays.",
+    ]);
+    expect(texts(more, false)).toHaveLength(2);
   });
 });
 

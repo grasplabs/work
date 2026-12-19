@@ -222,7 +222,7 @@ describe("from the guide to the conversation", () => {
 });
 
 describe("the jump to the summary", () => {
-  it("glides down to the right beside the summary, even if redirected mid-flight", () => {
+  it("glides down to the right beside the summary in his own time, in one sweep, even if redirected mid-flight", () => {
     const destination = standing({
       id: "summary",
       rect: { x: 1300, y: 770, width: 108, height: 108 },
@@ -230,13 +230,16 @@ describe("the jump to the summary", () => {
     });
     for (const moving of [false, true]) {
       const move = moved(["talk", stage], "summary", destination, moving);
-      expect(move.span).toBeLessThanOrEqual(300);
-      const middle = move.at(stage, destination, move.span / 2);
-      expect(middle.x).toBeGreaterThan(stage.x);
-      expect(middle.ground).toBeGreaterThan(stage.ground);
-      expect(move.at(stage, destination, move.span * 0.85).x).toBeLessThan(
-        destination.x
+      expect(move.span).toBeGreaterThanOrEqual(1200);
+      const way = Array.from({ length: 61 }, (_, frame) =>
+        move.at(stage, destination, (move.span * frame) / 60)
       );
+      // Never back, and never a leap: no frame takes more than a tenth of the way.
+      const steps = way
+        .slice(1)
+        .map(({ x }, frame) => x - (way[frame]?.x ?? 0));
+      expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...steps)).toBeLessThan((destination.x - stage.x) / 10);
       expect(move.at(stage, destination, move.span)).toMatchObject({
         x: destination.x,
         ground: destination.ground,

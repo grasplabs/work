@@ -711,11 +711,12 @@ describe("the voice as the interview starts", () => {
   it("asks whether his summary and his answer to a change are right though their words come once his voice is over", async () => {
     const { Conversation } = await import("@elevenlabs/client");
     const sdk: { startSession: StartAgent } = Conversation;
+    const setMicMuted = vi.fn<(muted: boolean) => void>();
     const start = vi.spyOn(sdk, "startSession").mockResolvedValue({
       sendContextualUpdate: vi.fn<() => void>(),
       sendUserMessage: vi.fn<() => void>(),
       sendUserActivity: vi.fn<() => void>(),
-      setMicMuted: vi.fn<() => void>(),
+      setMicMuted,
       setVolume: vi.fn<() => void>(),
       getOutputVolume: () => 0,
       endSession: async () => {
@@ -761,9 +762,15 @@ describe("the voice as the interview starts", () => {
     await saysLate(
       "Thank you, here is my summary. Every morning you check each new invoice against its order in Exact, line by line. When it is right, you send it to Sam for approval. Is that right, or would you like to change something?"
     );
+    // He comes to his corner, and introduces the two.
+    await after(3000);
     act(() => {
-      button("Show all")?.click();
+      button("Next")?.click();
     });
+    act(() => {
+      button("See overview")?.click();
+    });
+    await after(1000);
     const summed = {
       yes: button("Yes, that's right") !== undefined,
       edits: button("Edit point 2") !== undefined,
@@ -771,9 +778,12 @@ describe("the voice as the interview starts", () => {
     act(() => {
       button("Change something")?.click();
     });
+    // They type it: their microphone rests on.
+    const muted = setMicMuted.mock.lastCall;
     await saysLate("Sure, what would you like to change?");
     expect({
       summed,
+      muted,
       yes: button("Yes, that's right") !== undefined,
       back: button("Back") !== undefined,
       answer: document.body.textContent.includes(
@@ -781,6 +791,7 @@ describe("the voice as the interview starts", () => {
       ),
     }).toStrictEqual({
       summed: { yes: true, edits: true },
+      muted: [true],
       yes: true,
       back: true,
       answer: true,

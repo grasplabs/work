@@ -150,7 +150,8 @@ const styles = stylex.create({
     width: "100%",
   },
   roomShell: {
-    animationDuration: duration.leave,
+    // How long it clears for the summary (`useSummaryReady`, band.tsx).
+    animationDuration: duration.open,
     "--bar": { default: bar, [short]: "3rem" },
     // The room Stephen stands in, let go of where a keyboard or a phone on its side leaves none.
     "--perch": {

@@ -31,10 +31,11 @@ import { Actions, UnderTray, useShell } from "./band.tsx";
 import { Page, Words } from "./calm.tsx";
 import { ground } from "./interview.stylex.ts";
 import { budgetMinutes } from "./progress.ts";
-import { outline } from "./speech-cloud.ts";
+import { inkWords, outline } from "./speech-cloud.ts";
 import { stephenGround, greetingAt } from "./stephen-moves.ts";
 import { StephenSpot } from "./stephen-spot.tsx";
 import { Title } from "./title.tsx";
+import { WordsInCloud } from "./words-in-cloud.tsx";
 
 // The welcome, scheduling a reminder and pausing. The promise about their answers
 // stays outside the tray, with its full terms one press away.
@@ -102,7 +103,6 @@ const styles = stylex.create({
     },
   }),
   stephen: { width: orbSide, height: orbSide },
-  word: { display: "inline-block", maxWidth: "100%", overflowWrap: "anywhere" },
   words: {
     position: "relative",
     overflowY: "auto",
@@ -196,17 +196,6 @@ const Answers = ({
   );
 };
 
-/** Lay the whole sentence out once. Only the ink arrives word by word. */
-const WordsInCloud = ({ text }: { text: string }) =>
-  Array.from(text.matchAll(/\S+/gu), ({ index, 0: word }) => (
-    <span key={index}>
-      {index === 0 ? "" : " "}
-      <span data-word="" {...stylex.props(styles.word)}>
-        {word}
-      </span>
-    </span>
-  ));
-
 const useCloud = () => {
   const [streaming, setStreaming] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -267,43 +256,12 @@ const useCloud = () => {
           }
         )
       );
-      let at = delay + (compact ? 210 : 260);
+      const at = delay + (compact ? 210 : 260);
       say = window.setTimeout(() => {
         setSpeaking(true);
       }, at);
-      for (const word of card.querySelectorAll<HTMLElement>("[data-word]")) {
-        const text = word.textContent;
-        if (
-          word.closest("h1") === null &&
-          word.parentElement?.previousElementSibling === null
-        ) {
-          at += 290;
-        }
-        animations.push(
-          word.animate(
-            [
-              {
-                opacity: 0,
-                transform: "translateY(.26em)",
-                filter: "blur(2.5px)",
-              },
-              { opacity: 1, transform: "none", filter: "none" },
-            ],
-            {
-              delay: at,
-              duration: 300,
-              easing: "cubic-bezier(.22,1,.36,1)",
-              fill: "backwards",
-            }
-          )
-        );
-        const wait = /[,—]$/u.test(text)
-          ? 115
-          : 30 + Math.min(28, text.length * 3);
-        const last = word.parentElement?.nextElementSibling === null;
-        const pause = /[.?!]$/u.test(text) && text !== "(max." ? 190 : wait;
-        at += last ? 50 : pause;
-      }
+      const ink = inkWords(card, at);
+      animations.push(...ink.animations);
       // Follow the last word's actual finish, including a throttled tab.
       animations.at(-1)?.addEventListener(
         "finish",
@@ -314,7 +272,7 @@ const useCloud = () => {
       );
       rest = window.setTimeout(() => {
         setSpeaking(false);
-      }, at + 90);
+      }, ink.until + 90);
     }
     return () => {
       clearTimeout(say);

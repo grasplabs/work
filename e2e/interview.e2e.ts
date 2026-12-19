@@ -234,7 +234,9 @@ test("someone has their interview typed, stops for now and carries on, puts the 
     name: "Here’s what I wrote down",
   });
   await expect(summary).toContainText("you send it to Sam");
-  await summary.getByRole("button", { name: "Show all" }).click();
+  // He introduces the cards one by one; Next goes on sooner.
+  await summary.getByRole("button", { name: "Next" }).click();
+  await summary.getByRole("button", { name: "See overview" }).click();
   await page.setViewportSize({ width: 375, height: 667 });
   const lastCard = summary.getByRole("listitem").last();
   const artwork = async () =>
@@ -247,6 +249,7 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   const before = await artwork();
   await summary.getByRole("button", { name: "Remove point 1" }).click();
   expect(await artwork()).toStrictEqual(before);
+  await expect(summary.getByRole("status")).toHaveText("Removed.");
   await summary.getByRole("button", { name: "Undo" }).click();
   await page.getByRole("button", { name: "Change something" }).click();
   await expect(answer).toBeInViewport();
@@ -425,7 +428,8 @@ test("someone removes a line of theirs, it is never told to the agent again, and
     name: "Here’s what I wrote down",
   });
   await expect(summary).toContainText("only you know");
-  await summary.getByRole("button", { name: "Show all" }).click();
+  // He goes through the cards by himself, to the last one.
+  await summary.getByRole("button", { name: "See overview" }).click();
   await page.getByRole("button", { name: "Yes, that's right" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Ria." })

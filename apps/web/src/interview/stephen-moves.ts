@@ -5,7 +5,8 @@ import { clamp, ease, mix } from "../agents/orb/engine.ts";
 // shapes the sphere itself from the same pose. Two journeys are acted out,
 // with a wind-up a person has time to see: off the tray's edge into the
 // conversation, and from the summary to his thanks, a turn and a jump for
-// joy. Any other way is one short hop. A journey interrupted, by another
+// joy. To the summary's corner he glides, in no hurry. Any other way is one
+// short hop. A journey interrupted, by another
 // place to be, goes on as a hop from the very pose on screen.
 
 /** Where the ground is in the Orb's box, from its top (0) to its bottom (1): the underside of the sphere. */
@@ -90,6 +91,7 @@ export interface Move {
 
 // A gentle crouch, then buoyant flight and soft settle. Redirecting mid-air skips the crouch.
 const takeoff = 0.08;
+const touchdown = 0.74;
 
 /** The shadow through the flight (0 to 1): gone as he leaves, back under him on the last of the way down. */
 const contactAt = (from: Contact, to: Contact, t: number): Contact =>
@@ -126,18 +128,10 @@ const hopping = (
   from: Pose,
   to: Pose,
   progress: number,
-  span: number,
-  gliding = false
+  span: number
 ): Pose => {
-  // Give the long diagonal to the summary the whole beat, without a wind-up or bounce.
-  const touchdown = gliding ? 1 : 0.74;
-  if (gliding && progress >= 1) {
-    return to;
-  }
   const wait =
-    gliding || from.lift > 0 || Math.hypot(from.vx, from.vy) > 0.02
-      ? 0
-      : takeoff;
+    from.lift > 0 || Math.hypot(from.vx, from.vy) > 0.02 ? 0 : takeoff;
   if (progress < wait) {
     return {
       ...from,
@@ -190,7 +184,7 @@ const hopping = (
     lift: from.lift * (1 - glide) + extra * arc,
     stretch:
       mix(wait === 0 ? from.stretch : 0.9, 1, ease(0, 0.3, t)) +
-      (gliding ? 0.035 : 0.11) * arc * ease(0, 0.3, t),
+      0.11 * arc * ease(0, 0.3, t),
     lean:
       mix(from.lean, 8.5 * clamp(dx / 120, -1, 1), ease(0, 0.42, t)) *
       (1 - ease(0.55, 1, t)),
@@ -389,6 +383,102 @@ const enter: Move = {
         ],
         ms
       ),
+    };
+  }),
+};
+
+// ---- To the corner of the summary ------------------------------------------------------------------
+
+/** When he is there, in ms; the rest of the glide he settles. */
+const cornerAt = 1300;
+
+/** Slow out of his place, quickest early on, and a long while coming to rest. */
+const drifting = (t: number): number => {
+  const u = 1 - (1 - t) ** 1.3;
+  return u ** 3 * (10 - 15 * u + 6 * u * u);
+};
+
+/**
+ * From the conversation to the corner beside the cards: one long curve, across first and down
+ * after, a breath off the ground, leaning into it and coming upright as he lands.
+ */
+export const toCorner: Move = {
+  span: 1560,
+  at: paced((from, to, ms) => {
+    const t = clamp(ms / cornerAt);
+    const across = drifting(t);
+    const down = drifting(clamp((ms - 90) / (cornerAt - 90)));
+    const side = sideOf(from, to);
+    const distance = Math.hypot(to.x - from.x, to.ground - from.ground);
+    // Cut off on another way, he carries its speed into this one and lets it go.
+    const carry = ms * (1 - t) ** 3;
+    const room = Math.max(
+      0,
+      Math.min(from.ground, to.ground) - Math.max(from.size, to.size) * overFeet
+    );
+    const height = Math.min(clamp(distance * 0.06, 8, 40), room);
+    const back = 1 - ease(0, 0.5, t);
+    return {
+      ...to,
+      x: mix(from.x, to.x, across) + clamp(from.vx, -0.6, 0.6) * carry,
+      ground:
+        mix(from.ground, to.ground, down) + clamp(from.vy, -0.6, 0.6) * carry,
+      size: mix(from.size, to.size, across),
+      lift: from.lift * back + height * Math.sin(Math.PI * across),
+      stretch: through(
+        [
+          [0, from.stretch],
+          [190, 0.97],
+          [550, 1.035],
+          [1180, 1.005],
+          [1310, 0.965],
+          [1440, 1.008],
+          [1560, 1],
+        ],
+        ms
+      ),
+      lean: through(
+        [
+          [0, from.lean],
+          [450, 6.5 * side],
+          [980, 2.5 * side],
+          [1300, -1.5 * side],
+          [1560, 0],
+        ],
+        ms
+      ),
+      yaw: leftOfTurn(from.yaw) * back,
+      roll: from.roll * back,
+      gazeX: side,
+      gazeY: to.ground > from.ground ? -0.6 : 0.4,
+      gaze: through(
+        [
+          [0, 0],
+          [260, 0.9],
+          [920, 0.7],
+          [1340, 0],
+        ],
+        ms
+      ),
+      excitement: through(
+        [
+          [0, from.excitement],
+          [500, 0.3],
+          [1200, 0],
+        ],
+        ms
+      ),
+      smile: through(
+        [
+          [0, from.smile],
+          [360, 0],
+          [1130, 0],
+          [1330, 0.7],
+          [1560, to.smile],
+        ],
+        ms
+      ),
+      contact: contactAt(from.contact, to.contact, t),
     };
   }),
 };
@@ -596,8 +686,7 @@ export const entersRoom = (from: string, to: string) =>
 export const moveFor = (
   was: { id: string; pose: Pose; moving: boolean },
   id: string,
-  to: Pose,
-  summarySpan = 300
+  to: Pose
 ): Move | null => {
   const from = was.pose;
   // This move also runs the letter clock, even when both spots coincide.
@@ -605,11 +694,7 @@ export const moveFor = (
     return enter;
   }
   if (id === "summary") {
-    return {
-      span: summarySpan,
-      at: (start, end, ms) =>
-        hopping(start, end, clamp(ms / summarySpan), summarySpan, true),
-    };
+    return toCorner;
   }
   if (was.moving) {
     return hop(hopSpan(from, to));

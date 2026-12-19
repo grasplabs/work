@@ -200,3 +200,86 @@ export const pointChange = (
     added: first === undefined ? text : null,
   };
 };
+
+/** The words of a sentence, in order, without how it ends. */
+const wordsInTurn = (text: string): string[] =>
+  text.replace(/[\s.!?…]+$/u, "").split(/\s+/u);
+
+/**
+ * `sentence` with what changed from `was` to `now` changed in it, and the rest of it as he said it:
+ * "…then you send it to Sam, who…" when Sam is Kim now. Null when what changed is not in it, in
+ * those words and once: then only the fact itself says it for certain.
+ */
+const reworded = (
+  sentence: string,
+  was: string,
+  now: string
+): string | null => {
+  const from = wordsInTurn(was);
+  const to = wordsInTurn(now);
+  while (from.length > 0 && from[0] === to[0]) {
+    from.shift();
+    to.shift();
+  }
+  while (from.length > 0 && from.at(-1) === to.at(-1)) {
+    from.pop();
+    to.pop();
+  }
+  const gone = from.join(" ");
+  const parts = sentence.split(gone);
+  const [before, after] = parts;
+  return gone.length < 3 ||
+    to.length === 0 ||
+    parts.length !== 2 ||
+    before === undefined ||
+    after === undefined ||
+    /[\p{L}\p{N}]$/u.test(before) ||
+    /^[\p{L}\p{N}]/u.test(after)
+    ? null
+    : `${before}${to.join(" ")}${after}`;
+};
+
+/**
+ * The points once he changed what he wrote down, from the facts `was` to `now`: the point a
+ * changed fact is under says it as it is now, and one that stood for nothing else than what is out
+ * goes, never the last. A fact under none of them that is new, or says something else now, is a
+ * point of its own at the end, if `adding`.
+ */
+export const pointsAfterNote = (
+  points: readonly SummaryPoint[],
+  was: readonly InterviewFact[],
+  now: readonly InterviewFact[],
+  adding: boolean
+): SummaryPoint[] => {
+  const textNow = new Map(now.map(({ id, text }) => [id, text]));
+  const under = factsByPoint(points, was);
+  const kept = points.flatMap((point, at) => {
+    const held = under[at] ?? [];
+    const changed = held.filter(({ id, text }) => textNow.get(id) !== text);
+    const left = held.flatMap(({ id }) => textNow.get(id) ?? []);
+    if (changed.length === 0) {
+      return [point];
+    }
+    if (left.length === 0) {
+      return [];
+    }
+    let said: string | null = point.text;
+    for (const { id, text } of changed) {
+      const next = textNow.get(id);
+      said =
+        said === null || next === undefined ? null : reworded(said, text, next);
+    }
+    return [{ ...point, text: said ?? left.join(" ") }];
+  });
+  const shown = new Set(under.flat().map(({ id }) => id));
+  const before = new Map(was.map(({ id, text }) => [id, text]));
+  const next = kept.length === 0 ? points.slice(0, 1) : kept;
+  if (adding) {
+    for (const { id, text } of now) {
+      if (!shown.has(id) && before.get(id) !== text) {
+        next.push(...summaryArt([...next, { id, text }]).slice(-1));
+      }
+    }
+  }
+  return next;
+};

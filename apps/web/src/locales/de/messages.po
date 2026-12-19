@@ -7096,7 +7096,6 @@ msgstr "Genutzter Kontext"
 #: src/interview/page.tsx
 #: src/interview/role.tsx
 #: src/interview/start.tsx
-#: src/interview/summary.tsx
 #: src/onboarding/company-step.tsx
 #: src/onboarding/documents-step.tsx
 #: src/onboarding/leads-step.tsx
@@ -18595,6 +18594,10 @@ msgstr "{name} zurück an Position {position} von {total} gelegt."
 msgid "Put {name} down at position {position} of {total}."
 msgstr "{name} an Position {position} von {total} abgelegt."
 
+#: src/interview/summary.tsx
+msgid "Put back what you removed"
+msgstr "Das Entfernte zurückholen"
+
 #: src/settings/instruction-file.tsx
 msgid "Put my changes aside"
 msgstr "Meine Änderungen beiseitelegen"
@@ -21331,6 +21334,7 @@ msgstr "Jedes Team auswählen, an das eine Erinnerung gehen kann"
 #: src/apps/app-plan-view.tsx
 #: src/brain/interview-links.tsx
 #: src/chat/approval-parts.tsx
+#: src/interview/change-field.tsx
 #: src/interview/rating.tsx
 msgid "Send"
 msgstr "Senden"
@@ -21829,7 +21833,6 @@ msgstr "Wieder anzeigen: „{title}“"
 #: src/chat/sidebar-chats.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-list-foot.tsx
-#: src/interview/summary.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Show all"
 msgstr "Alles anzeigen"
@@ -27185,6 +27188,7 @@ msgstr "Lieber tippen"
 msgid "Type the removed App's name exactly to erase its data."
 msgstr "Geben Sie den Namen der entfernten App exakt ein, um ihre Daten zu löschen."
 
+#: src/interview/change-field.tsx
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
 msgstr "Tipp deine Antwort…"
@@ -30150,6 +30154,7 @@ msgctxt "the answer a person gives a decision"
 msgid "Your answer"
 msgstr "Ihre Antwort"
 
+#: src/interview/change-field.tsx
 #: src/interview/composer.tsx
 msgctxt "the person interviewed"
 msgid "Your answer"

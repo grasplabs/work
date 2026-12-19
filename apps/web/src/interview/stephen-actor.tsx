@@ -446,22 +446,7 @@ export const StephenActor = ({
       } else if (before !== null) {
         const entering = entersRoom(before.id, target.id);
         const moving = before.jump !== null;
-        // The heading waits one glide (duration.open) before it fades in.
-        const span =
-          target.id === "summary"
-            ? Number(
-                getComputedStyle(target.element).animationDuration.replace(
-                  /s$/u,
-                  ""
-                )
-              ) * 1000
-            : 0;
-        const move = moveFor(
-          { ...before, moving },
-          target.id,
-          to,
-          span || undefined
-        );
+        const move = moveFor({ ...before, moving }, target.id, to);
         jump =
           move === null
             ? null
@@ -533,6 +518,15 @@ export const StephenActor = ({
       }
     };
     draw(start);
+    const leaving = jump;
+    if (leaving?.start === start && target.id === "summary") {
+      // The summary is laid out as he leaves for it: a late first frame costs him nothing of the glide.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame((now) => {
+        leaving.start = now;
+        draw(now);
+      });
+    }
     return () => {
       cancelAnimationFrame(frame);
     };

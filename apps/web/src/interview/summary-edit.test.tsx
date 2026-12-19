@@ -28,6 +28,7 @@ import { z } from "zod";
 import { agentSockets } from "./agent-socket.ts";
 import { leaveInterview } from "./api.ts";
 import { FrameContext } from "./band.tsx";
+import { splitCardText } from "./card-text.ts";
 import { Conversation } from "./conversation.tsx";
 import {
   holdInterview,
@@ -57,13 +58,14 @@ import { useLoopWords } from "./words.ts";
 //
 // - A card changed on screen only, and the fact under it agreed to as it
 //   was; or another fact than the one it says changed with it.
+// - He writes down what they typed, and the card goes on saying what it
+//   said: they agree to other words than they read.
 // - What they were writing lost as they press yes, or kept as they cancel.
 // - His "What would you like to change?" taken for the change itself: the
-//   box gone and the microphone off before they said anything.
+//   box gone before they said anything.
 // - Something he says unasked, or his note of it, taken for the summary
 //   anew: what they put right on the cards gone, or a point put back with
 //   facts as they were before he changed them.
-// - Switching back to voice while they change something: the summary gone.
 // - The focus lost as the card or the button they pressed goes.
 // - The conversation over while they read: the summary gone from under
 //   them, or "Change something" leading nowhere.
@@ -114,7 +116,7 @@ const reading: InterviewProgress = {
 
 const summary =
   "Thank you, here is my summary. Every morning you check each new invoice against its order in Exact, line by line. When it is right, you send it to Sam for approval. You handle about 400 invoices in a month. Is that right, or would you like to change something?";
-const cards = [
+const cards: [string, string, string] = [
   "Every morning you check each new invoice against its order in Exact, line by line.",
   "When it is right, you send it to Sam for approval.",
   "You handle about 400 invoices in a month.",
@@ -201,9 +203,16 @@ const says = async (text: string): Promise<void> => {
   });
 };
 
+/** A card's words as it shows them: its title, and under it what more there is to say. */
+const onCard = (text: string): string => {
+  const { title, detail } = splitCardText(text);
+  return detail === null ? title : `${title} ${detail}`;
+};
+
 const shown = (): string[] =>
   [...document.querySelectorAll("ol > li")].map(
-    (card) => card.querySelector("p, textarea")?.textContent ?? ""
+    (card) =>
+      card.querySelector("[data-statement], textarea")?.textContent ?? ""
   );
 
 const labelled = (name: string): HTMLButtonElement | undefined =>
@@ -228,13 +237,15 @@ const focused = () =>
 
 const field = (): HTMLTextAreaElement | null =>
   document.querySelector("ol textarea");
-const answerBox = (): Element | null =>
-  document.querySelector('[data-guide="answer"]');
+const answerBox = (): HTMLTextAreaElement | null =>
+  document.querySelector('section textarea[aria-label="Your answer"]');
 
-const write = async (words: string, key?: string): Promise<void> => {
-  const open = field();
+const writeIn = async (
+  open: HTMLTextAreaElement | null,
+  words: string
+): Promise<void> => {
   if (open === null) {
-    throw new Error("No point is open");
+    throw new Error("Nothing is open to write in");
   }
   await doing(() => {
     Object.getOwnPropertyDescriptor(
@@ -243,9 +254,14 @@ const write = async (words: string, key?: string): Promise<void> => {
     )?.set?.call(open, words);
     open.dispatchEvent(new Event("input", { bubbles: true }));
   });
+};
+
+const write = async (words: string, key?: string): Promise<void> => {
+  const open = field();
+  await writeIn(open, words);
   if (key !== undefined) {
     await doing(() => {
-      open.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      open?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
     });
   }
 };
@@ -273,42 +289,33 @@ const untouched = [
   "f3 About 400 invoices a month. | 400 invoices a month.",
 ];
 
-/** The browser's audio, as far as hearing that the microphone is quiet. */
-class FakeAudioContext {
-  destination = {};
-  state = "suspended";
+/** He has glided to his corner, and the title has come in: the cards are dealt. */
+const dealt = async () => {
+  await doing(() => {
+    // Nothing to press: it comes by itself.
+  }, 2700);
+};
 
-  createAnalyser() {
-    return {
-      context: this,
-      fftSize: 1024,
-      getByteTimeDomainData: (into: Uint8Array) => into.fill(128),
-    };
-  }
+/** The last card he introduced is gone, and all of them are dealt. */
+const cleared = async () => {
+  await doing(() => {
+    vi.advanceTimersByTime(220);
+  });
+};
 
-  createMediaStreamSource() {
-    return {
-      context: this,
-      connect: () => {
-        // Nothing is played here.
-      },
-    };
+/** Through the cards he introduces one by one, to all of them side by side. */
+const throughCards = async () => {
+  await dealt();
+  while (labelled("See overview") === undefined) {
+    // oxlint-disable-next-line no-await-in-loop -- Each card comes once the one before it has gone.
+    await press("Next");
   }
-
-  async resume(): Promise<void> {
-    this.state = "running";
-    await Promise.resolve();
-  }
-
-  async close(): Promise<void> {
-    this.state = "closed";
-    await Promise.resolve();
-  }
-}
+  await press("See overview", 220);
+};
 
 const overview = async () => {
   await says(summary);
-  await press("Show all");
+  await throughCards();
 };
 
 const returnWith = async (...records: string[]) => {
@@ -330,13 +337,15 @@ const returnWith = async (...records: string[]) => {
   });
 };
 
+/** Long enough to have read the card he shows. */
 const beat = async () => {
   await doing(() => {
-    vi.advanceTimersByTime(2600);
+    vi.advanceTimersByTime(4000);
   });
 };
 const spotlight = () =>
-  document.querySelector("section [aria-live=polite] p")?.textContent;
+  document.querySelector("section [aria-live=polite] [data-statement]")
+    ?.textContent;
 
 const toggle = async (at: number, label: string) => {
   const card = document.querySelectorAll("ol > li").item(at);
@@ -356,6 +365,36 @@ const selected = () =>
   );
 const cloud = () => document.querySelector("section output")?.textContent;
 
+/** Every button on the page, by its words. */
+const buttons = () =>
+  [...document.querySelectorAll("section button")].map(
+    ({ textContent }) => textContent
+  );
+
+/** The first card's title, and what stands under it. */
+const parts = () => {
+  const card = document.querySelector("ol > li [data-statement]");
+  return [
+    card?.querySelector("h2")?.textContent,
+    card?.querySelector("p")?.textContent,
+  ];
+};
+
+/** What they can answer him in his cloud. */
+const replies = () =>
+  [
+    ...(document
+      .querySelector("section output")
+      ?.parentElement?.querySelectorAll("button") ?? []),
+  ].map((button) => button.getAttribute("aria-label") ?? button.textContent);
+
+/** He has said that it is removed, and goes on to what he asks. */
+const heard = async () => {
+  await doing(() => {
+    vi.advanceTimersByTime(5000);
+  });
+};
+
 const savedDrop = "Most frustrating — You send it to Sam.";
 
 const returnWithDrop = async () => {
@@ -366,7 +405,7 @@ const returnWithDrop = async () => {
       "You send it to Sam."
     )
   );
-  await press("Show all");
+  await throughCards();
   expect(selected()).toStrictEqual([null, "Most frustrating", null]);
 };
 
@@ -460,34 +499,42 @@ describe("the summary they put right", () => {
     document.body.replaceChildren();
   });
 
-  it("introduces each card in turn, then leaves every point open for editing", async () => {
+  it("introduces each card in turn once he stands in his corner, then leaves every point open for editing", async () => {
     await says(summary);
+    // The room is his as he glides over: no card yet, and nothing to press.
     expect({ first: spotlight(), words: cloud() }).toStrictEqual({
-      first: cards[0],
+      first: undefined,
       words:
         "Here’s what I wrote down. Nothing is shared until you approve it.",
     });
 
+    await dealt();
+    expect(spotlight()).toBe(onCard(cards[0]));
     await beat();
-    expect(spotlight()).toBe(cards[1]);
+    expect(spotlight()).toBe(onCard(cards[1]));
     await beat();
-    expect(spotlight()).toBe(cards[2]);
+    expect(spotlight()).toBe(onCard(cards[2]));
     await beat();
-    expect(shown()).toStrictEqual(cards);
-    expect(labelled("Change something")).toBeDefined();
+    await cleared();
+    expect({
+      shown: shown(),
+      change: labelled("Change something") !== undefined,
+    }).toStrictEqual({ shown: cards.map(onCard), change: true });
   });
 
-  it("lets them step at their own pace or skip from any card", async () => {
+  it("goes on sooner with Next, the one thing to press, and by itself after that", async () => {
     await says(summary);
+    await dealt();
+    expect(buttons()).toStrictEqual(["Next"]);
     await press("Next");
-    await doing(() => {
-      vi.advanceTimersByTime(9000);
+    expect(spotlight()).toBe(onCard(cards[1]));
+    await beat();
+    expect({ card: spotlight(), buttons: buttons() }).toStrictEqual({
+      card: onCard(cards[2]),
+      buttons: ["See overview"],
     });
-    expect(
-      document.querySelector("section [aria-live=polite] p")?.textContent
-    ).toBe(cards[1]);
-    await press("Show all");
-    expect(shown()).toStrictEqual(cards);
+    await press("See overview", 220);
+    expect(shown()).toStrictEqual(cards.map(onCard));
   });
 
   it("goes straight to all cards when motion is reduced", async () => {
@@ -495,7 +542,7 @@ describe("the summary they put right", () => {
     Object.defineProperty(reduce, "matches", { value: true });
     vi.spyOn(window, "matchMedia").mockReturnValue(reduce);
     await says(summary);
-    expect(shown()).toStrictEqual(cards);
+    expect(shown()).toStrictEqual(cards.map(onCard));
   });
 
   it("keeps picks across pages and restores the last page with Undo", async () => {
@@ -505,22 +552,25 @@ describe("the summary they put right", () => {
         `Every morning you review the outstanding invoices for supplier ${index + 1}.`
     );
     await says(`${long.join(" ")} Is that right?`);
+    await dealt();
     const first = spotlight();
+    // So many are not all introduced: a taste, then all of them.
     await beat();
+    await cleared();
     const pageOne = shown();
     await toggle(0, "Most frustrating");
     await press("Next");
     const pageTwo = shown();
     await press("Next");
     expect([first, pageOne, pageTwo, shown()]).toStrictEqual([
-      long[0],
-      long.slice(0, 8),
-      long.slice(8, 16),
-      long.slice(16),
+      onCard(long[0] ?? ""),
+      long.slice(0, 8).map(onCard),
+      long.slice(8, 16).map(onCard),
+      long.slice(16).map(onCard),
     ]);
     await toggle(0, "Least relevant");
     await press("Remove point 17");
-    expect(shown()).toStrictEqual(long.slice(8, 16));
+    expect(shown()).toStrictEqual(long.slice(8, 16).map(onCard));
     await press("Undo");
     expect(selected()).toStrictEqual(["Least relevant"]);
     await press("Previous");
@@ -585,6 +635,7 @@ describe("the summary they put right", () => {
   it("skips either prompt, resumes on request and reviews a single card directly", async () => {
     await overview();
     await press("Remove point 3");
+    await heard();
     await press("Skip");
     expect(cloud()).toContain("All set");
     await press("Change picks");
@@ -595,6 +646,7 @@ describe("the summary they put right", () => {
     await toggle(1, "Least relevant");
     expect(selected()).toStrictEqual(["Most frustrating", "Least relevant"]);
     await press("Remove point 1");
+    await heard();
     expect(cloud()).toContain("All set");
     await toggle(0, "Edit");
     expect(field()?.value).toBe(cards[1]);
@@ -691,7 +743,7 @@ describe("the summary they put right", () => {
     const drop = `Most frustrating — ${cards[1]}`;
     await returnWith(keep, drop);
     await says(summary.replace("Every morning", "Every afternoon"));
-    await press("Show all");
+    await throughCards();
     expect(selected()).toStrictEqual([null, "Most frustrating", null]);
     await press("Yes, that's right", 5000);
     await approval.promise;
@@ -884,12 +936,12 @@ describe("the summary they put right", () => {
 
   it("puts a card right in place with Enter, with the one fact it says and no other, and leaves both with Escape", async () => {
     await overview();
-    expect(shown()).toStrictEqual(cards);
+    expect(shown()).toStrictEqual(cards.map(onCard));
     await press("Edit point 2");
     expect(field()?.value).toBe(cards[1]);
     await write("You send it to Nobody.", "Escape");
     expect({ shown: shown(), facts: factsIn() }).toStrictEqual({
-      shown: cards,
+      shown: cards.map(onCard),
       facts: untouched,
     });
 
@@ -906,7 +958,7 @@ describe("the summary they put right", () => {
       yes: labelled("Yes, that's right") !== undefined,
       focus: document.activeElement?.getAttribute("aria-label"),
     }).toStrictEqual({
-      shown: [cards[0], right, cards[2]],
+      shown: [cards[0], right, cards[2]].map(onCard),
       facts: [untouched[0], `f2 ${right} | ${right}`, untouched[2]],
       open: null,
       saved: right,
@@ -923,11 +975,13 @@ describe("the summary they put right", () => {
     await press("Edit point 3");
     await write("You handle about 900 invoices in a month.");
     await press("Cancel");
-    expect(shown()).toStrictEqual(cards);
+    expect(shown()).toStrictEqual(cards.map(onCard));
     await press("Edit point 3");
     await write("You handle about 900 invoices in a month.");
     await press("Save");
-    expect(shown()[2]).toBe("You handle about 900 invoices in a month.");
+    expect(shown()[2]).toBe(
+      onCard("You handle about 900 invoices in a month.")
+    );
     expect(progressNow().facts[2]?.text).toBe(
       "You handle about 900 invoices in a month."
     );
@@ -940,12 +994,12 @@ describe("the summary they put right", () => {
       shown: shown(),
       out: progressNow().facts.map(({ out }) => out === true),
     }).toStrictEqual({
-      shown: [cards[0], cards[2]],
+      shown: [cards[0], cards[2]].map(onCard),
       out: [false, true, false],
     });
     await press("Undo");
     expect({ shown: shown(), facts: factsIn() }).toStrictEqual({
-      shown: cards,
+      shown: cards.map(onCard),
       facts: untouched,
     });
 
@@ -953,9 +1007,51 @@ describe("the summary they put right", () => {
     await press("Remove point 1");
     await press("Remove point 1");
     expect({ shown: shown(), facts: factsIn() }).toStrictEqual({
-      shown: [cards[2]],
+      shown: [onCard(cards[2])],
       facts: [untouched[2]],
     });
+  });
+
+  it("splits a card in its title and the rest, edits the whole sentence, and splits it anew", async () => {
+    await overview();
+    await press("Edit point 1");
+    const right =
+      "Chasing missing supplier invoices takes about two hours every week, most of it around month-end close.";
+    await write(right, "Enter");
+    expect(parts()).toStrictEqual([
+      "Chasing missing supplier invoices",
+      "Takes about two hours every week, most of it around month-end close.",
+    ]);
+    await press("Edit point 1");
+    expect(field()?.value).toBe(right);
+    await write("You chase missing invoices.", "Enter");
+    expect(parts()).toStrictEqual(["You chase missing invoices", undefined]);
+  });
+
+  it("says in his cloud what is removed, with Undo beside it, and goes on with Undo still there", async () => {
+    await overview();
+    const asks = cloud();
+    await press("Remove point 2");
+    expect({ says: cloud(), replies: replies() }).toStrictEqual({
+      says: "Removed.",
+      replies: ["Undo"],
+    });
+    await heard();
+    expect({ says: cloud(), replies: replies() }).toStrictEqual({
+      says: asks,
+      replies: ["Skip", "Undo"],
+    });
+
+    // A pick is answered at once, however fresh the removal.
+    await press("Undo");
+    await press("Remove point 2");
+    await toggle(0, "Most frustrating");
+    expect({ says: cloud(), replies: replies() }).toStrictEqual({
+      says: "Got it. Now click the card that’s least relevant — or skip straight to approve.",
+      replies: ["Skip", "Undo"],
+    });
+    await press("Undo");
+    expect(shown()).toStrictEqual(cards.map(onCard));
   });
 
   it("agrees to the facts as they put them right, what they were still writing included", async () => {
@@ -1017,7 +1113,12 @@ describe("the summary they put right", () => {
       answer: document.body.textContent.includes(
         "Sure, what would you like to change?"
       ),
-    }).toStrictEqual({ box: true, yes: true, shown: cards, answer: true });
+    }).toStrictEqual({
+      box: true,
+      yes: true,
+      shown: cards.map(onCard),
+      answer: true,
+    });
 
     // A card can be put right meanwhile, and the box put away again.
     await press("Edit point 2");
@@ -1028,14 +1129,18 @@ describe("the summary they put right", () => {
       box: answerBox(),
       shown: shown()[1],
       again: labelled("Change something") !== undefined,
-    }).toStrictEqual({ box: null, shown: "You send it to Kim.", again: true });
+    }).toStrictEqual({
+      box: null,
+      shown: onCard("You send it to Kim."),
+      again: true,
+    });
   });
 
   it("leaves what they put right when he sums up again unasked, and takes it anew once he goes to", async () => {
     await overview();
     await press("Edit point 2");
     await write("You send it to Kim.", "Enter");
-    const right = [cards[0], "You send it to Kim.", cards[2]];
+    const right = [cards[0], "You send it to Kim.", cards[2]].map(onCard);
     // Long, a summary by its own words, and asking: but they asked for none.
     await says(`Just to be sure. ${summary}`);
     expect(shown()).toStrictEqual(right);
@@ -1051,11 +1156,13 @@ describe("the summary they put right", () => {
       agents.at(-1)?.calls(partFunction, { part: "readback" });
     });
     await says(summary.replace("Sam", "Kim"));
-    expect(shown()).toStrictEqual([
-      cards[0],
-      "When it is right, you send it to Kim for approval.",
-      cards[2],
-    ]);
+    expect(shown()).toStrictEqual(
+      [
+        cards[0],
+        "When it is right, you send it to Kim for approval.",
+        cards[2],
+      ].map(onCard)
+    );
   });
 
   it("stays where they scrolled to as he answers a change, and opens at its top for the summary anew", async () => {
@@ -1083,53 +1190,90 @@ describe("the summary they put right", () => {
     });
   });
 
-  it("keeps the cards and opens one conversation out loud when they go back to voice in a change, however often they press", async () => {
+  it("takes a change typed in his cloud, sent once, with nothing there to talk with", async () => {
     await overview();
-    const given = Promise.withResolvers<object>();
-    let asks = 0;
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: {
-        getUserMedia: async () => {
-          asks += 1;
-          return await given.promise;
-        },
-      },
-    });
-    vi.stubGlobal("RTCPeerConnection", vi.fn());
-    vi.stubGlobal("AudioContext", FakeAudioContext);
-    await press("Edit point 2");
-    await write("You send it to Kim.", "Enter");
     await press("Change something");
-    await press("Switch back to voice");
-    await press("Switch back to voice");
-    const tracks = [
-      {
-        enabled: true,
-        stop: () => {
-          // Let go of.
-        },
-      },
-    ];
+    const box = answerBox();
+    const inCloud = () =>
+      [...(box?.closest("form")?.querySelectorAll("button") ?? [])].map(
+        ({ textContent }) => textContent
+      );
+    expect({ focus: document.activeElement, buttons: inCloud() }).toStrictEqual(
+      { focus: box, buttons: [] }
+    );
+    await writeIn(box, "Not Sam: I send it to Kim.");
+    expect(inCloud()).toStrictEqual(["Send"]);
     await doing(() => {
-      given.resolve({ getTracks: () => tracks, getAudioTracks: () => tracks });
-    }, 1000);
-    expect({
-      asks,
-      textOnly,
-      mode: progressNow().mode,
-      shown: shown(),
-      box: answerBox() !== null,
-      yes: labelled("Yes, that's right") !== undefined,
-    }).toStrictEqual({
-      asks: 1,
-      textOnly: [true, false],
-      mode: "talk",
-      shown: [cards[0], "You send it to Kim.", cards[2]],
-      box: true,
-      yes: true,
+      labelled("Send")?.click();
+      labelled("Send")?.click();
     });
-    Reflect.deleteProperty(navigator, "mediaDevices");
+    expect({
+      heard: agents
+        .at(-1)
+        ?.heard.filter(({ text }) => text === "Not Sam: I send it to Kim.")
+        .length,
+      left: box?.value,
+      focus: document.activeElement,
+    }).toStrictEqual({ heard: 1, left: "", focus: box });
+  });
+
+  it("puts the card right as he writes down what they typed, adds one for what is new, and they agree to just that", async () => {
+    await overview();
+    await toggle(1, "Most frustrating");
+    await press("Change something");
+    const box = answerBox();
+    await writeIn(
+      box,
+      "Not Sam, I send it to Kim. And on Fridays I call the bank."
+    );
+    await press("Send");
+    await doing(() => {
+      agents.at(-1)?.calls(noteFunction, {
+        facts: [
+          {
+            tag: "step",
+            text: "On Fridays you call the bank.",
+            record: "Calls the bank on Fridays.",
+            quote: "on Fridays I call the bank",
+          },
+        ],
+        changes: [
+          {
+            id: "f2",
+            text: "You send it to Kim.",
+            record: "Sends it to Kim.",
+          },
+        ],
+      });
+    });
+    await says("Done, it says Kim now. Is it right like this?");
+    expect({
+      cards: shown(),
+      picked: selected(),
+      says: cloud(),
+      // They can go on typing.
+      focus: document.activeElement,
+    }).toStrictEqual({
+      cards: [
+        cards[0],
+        "When it is right, you send it to Kim for approval.",
+        cards[2],
+        "On Fridays you call the bank.",
+      ].map(onCard),
+      picked: [null, "Most frustrating", null, null],
+      says: "Done, it says Kim now. Is it right like this?",
+      focus: box,
+    });
+
+    await press("Yes, that's right", 5000);
+    await approval.promise;
+    expect(progressNow().facts.map(({ text }) => text)).toStrictEqual([
+      "You check each invoice in Exact.",
+      "You send it to Kim.",
+      "About 400 invoices a month.",
+      "On Fridays you call the bank.",
+      "Most frustrating — When it is right, you send it to Kim for approval.",
+    ]);
   });
 
   it("hands the focus on as the bin and Undo go: to Undo from the keyboard alone, then to the card put back", async () => {
@@ -1198,7 +1342,7 @@ describe("the summary they put right", () => {
       // Nothing is opened again for someone who only reads.
       opened: agents.length,
     }).toStrictEqual({
-      shown: "You send it to Kim in finance.",
+      shown: onCard("You send it to Kim in finance."),
       fact: "You send it to Kim in finance.",
       opened: 1,
     });
@@ -1235,11 +1379,11 @@ describe("the summary they put right", () => {
       shown: shown(),
       yes: labelled("Yes, that's right") !== undefined,
     }).toStrictEqual({
-      meanwhile: { box: true, yes: true, shown: cards },
+      meanwhile: { box: true, yes: true, shown: cards.map(onCard) },
       opened: 2,
       heard: true,
       answer: true,
-      shown: cards,
+      shown: cards.map(onCard),
       yes: true,
     });
   });
