@@ -5859,6 +5859,7 @@ export const teammates = sqliteTable(
     name: text("name"),
     role: text("role"),
     hue: text("hue"),
+    shape: text("shape"),
     starter: text("starter"),
     outsideMail: text("outside_mail"),
     erasureFloor: integer("erasure_floor").notNull().default(0),
@@ -5880,11 +5881,11 @@ export const teammates = sqliteTable(
     ),
     check(
       "teammates_valid_3",
-      sql`(state='erased' and owner_id is null and backup_id is null and name is null and role is null and starter is null and hue is null and outside_mail is null) or (state!='erased' and name is not null and role is not null and starter is not null and hue is not null and outside_mail is not null)`
+      sql`(state='erased' and owner_id is null and backup_id is null and name is null and role is null and starter is null and shape is null and hue is null and outside_mail is null) or (state!='erased' and name is not null and role is not null and starter is not null and shape is not null and hue is not null and outside_mail is not null)`
     ),
     check(
       "teammates_valid_4",
-      sql`starter in ('answers','quotes','demos') and hue in ('meadow','coral','ocean','iris','amber','rose') and outside_mail in ('review','off')`
+      sql`starter in ('answers','quotes','demos') and shape in ('orb','oval','squircle','pill','triangle','hex','cloud','drop') and hue in ('espresso','coral','tangerine','amber','leaf','mint','cobalt','violet','rose','slate') and outside_mail in ('review','off')`
     ),
   ]
 );
@@ -5898,11 +5899,13 @@ export const teammateDrafts = sqliteTable(
     syncVersion: integer("sync_version").notNull(),
     state: text("state").notNull(),
     failure: text("failure"),
-    dueAt: integer("due_at"),
+    requesterKey: text("requester_key"),
+    requestedAt: integer("requested_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.teammateId, t.draftId] }),
+    index("teammate_requests_idx").on(t.requesterKey, t.requestedAt, t.draftId),
     index("teammate_drafts_teammate_id_state_updated_at_draft_id_idx").on(
       t.teammateId,
       t.state,
@@ -5911,7 +5914,7 @@ export const teammateDrafts = sqliteTable(
     ),
     check(
       "teammate_drafts_valid_0",
-      sql`sync_version>0 and state in ('writing','review','dismissed') and (failure is null or failure='writing')`
+      sql`sync_version>0 and state in ('writing','review','dismissed','done') and (failure is null or failure in ('writing','prices'))`
     ),
   ]
 );

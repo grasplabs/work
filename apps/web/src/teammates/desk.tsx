@@ -352,6 +352,7 @@ const ProfileFields = ({
   const [value, setValue] = useState({
     name: profile.name,
     hue: profile.hue,
+    shape: profile.shape,
     role: profile.role,
   });
   return (
@@ -474,6 +475,7 @@ const Details = ({ profile, people, viewer, books }: Props) => {
                     name: profile.name,
                     role: profile.role,
                     hue: profile.hue,
+                    shape: profile.shape,
                     outsideMail: on ? "review" : "off",
                   },
                 });

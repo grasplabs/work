@@ -11,7 +11,9 @@ CREATE TABLE `drafts` (
 	`state` text NOT NULL,
 	`revision` integer NOT NULL,
 	`epoch` integer NOT NULL,
-	`generation` integer NOT NULL,
+	`copied_by` text,
+	`copied_at` integer,
+	`settled_at` integer,
 	`attempt` text,
 	`lease_until` integer,
 	`body` text,
@@ -27,30 +29,29 @@ CREATE TABLE `drafts` (
 	FOREIGN KEY (`thread_id`) REFERENCES `threads`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`message_id`) REFERENCES `messages`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`thread_id`,`message_id`) REFERENCES `messages`(`thread_id`,`id`) ON UPDATE no action ON DELETE cascade,
-	CONSTRAINT "drafts_valid_0" CHECK(state in ('writing','review','dismissed') and revision>0 and epoch>0 and generation>0 and sync_version>0 and sync_attempts>=0),
+	CONSTRAINT "drafts_history" CHECK((copied_at is null)=(copied_by is null) and (state in ('done','dismissed'))=(settled_at is not null)),
+	CONSTRAINT "drafts_valid_0" CHECK(state in ('writing','review','dismissed','done') and revision>0 and epoch>0 and sync_version>0 and sync_attempts>=0),
 	CONSTRAINT "drafts_valid_1" CHECK((state='writing')=(attempt is not null) and (state='writing')=(lease_until is not null)),
-	CONSTRAINT "drafts_valid_2" CHECK(json_valid(reasons) and (proof is null or json_valid(proof)) and (failure is null or failure='writing'))
+	CONSTRAINT "drafts_valid_2" CHECK(json_valid(reasons) and (proof is null or json_valid(proof)) and (failure is null or failure in ('writing','prices')))
 );
 --> statement-breakpoint
 CREATE INDEX `drafts_state_lease_until_idx` ON `drafts` (`state`,`lease_until`);--> statement-breakpoint
 CREATE INDEX `drafts_sync_due_id_idx` ON `drafts` (`sync_due`,`id`);--> statement-breakpoint
 CREATE INDEX `drafts_sync_version_idx` ON `drafts` (`sync_version`);--> statement-breakpoint
 CREATE INDEX `drafts_thread_id_updated_at_id_idx` ON `drafts` (`thread_id`,`updated_at`,`id`);--> statement-breakpoint
+CREATE INDEX `drafts_copied_by_idx` ON `drafts` (`copied_by`);--> statement-breakpoint
 CREATE INDEX `drafts_decided_by_idx` ON `drafts` (`decided_by`);--> statement-breakpoint
-CREATE UNIQUE INDEX `drafts_open_thread` ON `drafts` (`thread_id`) WHERE state!='dismissed';--> statement-breakpoint
+CREATE UNIQUE INDEX `drafts_open_thread` ON `drafts` (`thread_id`) WHERE state in ('review','writing');--> statement-breakpoint
 CREATE TABLE `erasure_cleanup` (
 	`kind` text NOT NULL,
 	`lookup` text NOT NULL,
 	`operation_id` text NOT NULL,
 	`floor` integer,
-	`cursor` text,
-	`due_at` integer,
-	`attempts` integer DEFAULT 0 NOT NULL,
 	PRIMARY KEY(`kind`, `lookup`),
-	CONSTRAINT "erasure_cleanup_valid_0" CHECK(attempts>=0 and kind in ('person','address','teammate','projection','request','thread'))
+	CONSTRAINT "erasure_cleanup_valid_0" CHECK(kind in ('person','address','projection','request'))
 );
 --> statement-breakpoint
-CREATE INDEX `erasure_cleanup_due_at_operation_id_idx` ON `erasure_cleanup` (`due_at`,`operation_id`);--> statement-breakpoint
+CREATE INDEX `erasure_cleanup_operation_id_idx` ON `erasure_cleanup` (`operation_id`);--> statement-breakpoint
 CREATE TABLE `messages` (
 	`id` text PRIMARY KEY NOT NULL,
 	`thread_id` text NOT NULL,

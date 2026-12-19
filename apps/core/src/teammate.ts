@@ -59,7 +59,12 @@ interface Draft extends Record<string, SqlStorageValue> {
   attempt: string | null;
   state: Card["state"];
   lease_until: number | null;
-  generation: number;
+  copied_by: string | null;
+  copied_at: number | null;
+  settled_at: number | null;
+  decided_by: string | null;
+  created_at: number;
+  message_id: string;
   body: string | null;
   proof: string | null;
   reasons: string;
@@ -379,11 +384,10 @@ export class Teammate extends CoreObject {
             now
           );
           this.#sql.exec(
-            "insert into drafts(id,thread_id,message_id,state,revision,epoch,generation,attempt,lease_until,reasons,sync_version,sync_due,created_at,updated_at) values(?,?,?,'writing',1,1,?,?,?,?,?,?,?,?)",
+            "insert into drafts(id,thread_id,message_id,state,revision,epoch,attempt,lease_until,reasons,sync_version,sync_due,created_at,updated_at) values(?,?,?,'writing',1,1,?,?,?,?,?,?,?)",
             draftId,
             thread,
             id,
-            generation,
             attempt,
             now + 120_000,
             JSON.stringify([target.person === null ? "outside" : "internal"]),
@@ -450,6 +454,7 @@ export class Teammate extends CoreObject {
           name: row.name,
           role: row.role,
           hue: row.hue,
+          shape: row.shape,
           starter: row.starter,
           playbook: book.body,
           outsideMail: row.outside_mail,
@@ -584,6 +589,7 @@ export class Teammate extends CoreObject {
       ...key,
       name: row.name,
       hue: row.hue,
+      shape: row.shape,
       state: current.state,
       revision: current.revision,
       failure: current.failure,
@@ -749,9 +755,9 @@ export class Teammate extends CoreObject {
         ),
         () => {
           this.#sql.exec(
-            "update drafts set state=?,revision=revision+1,generation=?,attempt=?,lease_until=?,decided_by=?,sync_version=?,sync_due=?,updated_at=?,failure=null where id=?",
+            "update drafts set state=?,revision=revision+1,settled_at=?,attempt=?,lease_until=?,decided_by=?,sync_version=?,sync_due=?,updated_at=?,failure=null where id=?",
             redraft ? "writing" : "dismissed",
-            key.generation,
+            redraft ? null : now,
             redraft ? crypto.randomUUID() : null,
             redraft ? now + 120_000 : null,
             by.userId,
@@ -773,13 +779,15 @@ export class Teammate extends CoreObject {
     const [d] = this.#sql
       .exec<{
         teammate_id: string;
+        author: string | null;
+        created_at: number;
         sync_version: number;
         state: string;
         failure: string | null;
         updated_at: number;
         sync_attempts: number;
       }>(
-        "select teammate_id,sync_version,state,failure,updated_at,sync_attempts from drafts,meta where id=? and sync_due is not null",
+        "select teammate_id,sync_version,state,failure,updated_at,sync_attempts,d.created_at,m.person_id author from drafts d join messages m on m.id=d.message_id cross join meta where d.id=? and sync_due is not null",
         id
       )
       .toArray();
@@ -788,7 +796,7 @@ export class Teammate extends CoreObject {
     }
     try {
       const projected = await this.env.DB.prepare(
-        `insert into teammate_drafts(teammate_id,draft_id,sync_version,state,failure,updated_at) select ?,?,?,?,?,? where exists(select 1 from teammates where id=? and state!='erased' and erasure_floor<?) on conflict(teammate_id,draft_id) do update set sync_version=excluded.sync_version,state=excluded.state,failure=excluded.failure,updated_at=excluded.updated_at where excluded.sync_version>teammate_drafts.sync_version`
+        `insert into teammate_drafts(teammate_id,draft_id,sync_version,state,failure,updated_at,requester_key,requested_at) select ?,?,?,?,?,?,?,? where exists(select 1 from teammates where id=? and state!='erased' and erasure_floor<?) on conflict(teammate_id,draft_id) do update set sync_version=excluded.sync_version,state=excluded.state,failure=excluded.failure,requester_key=excluded.requester_key,updated_at=excluded.updated_at where excluded.sync_version>teammate_drafts.sync_version`
       )
         .bind(
           d.teammate_id,
@@ -797,6 +805,10 @@ export class Teammate extends CoreObject {
           d.state,
           d.failure,
           d.updated_at,
+          d.author === null
+            ? null
+            : await digest(this.env, ["requests", d.author]),
+          d.created_at,
           d.teammate_id,
           d.sync_version
         )
@@ -1025,7 +1037,7 @@ export class Teammate extends CoreObject {
           .bind(floor, id),
         db
           .prepare(
-            "delete from teammate_drafts where teammate_id=? and sync_version<=? and (state='dismissed' or draft_id in (select value from json_each(?)))"
+            "delete from teammate_drafts where teammate_id=? and sync_version<=? and draft_id in (select value from json_each(?))"
           )
           .bind(id, floor, JSON.stringify(ids.map((item) => item.lookup))),
       ]);

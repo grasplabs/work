@@ -45,10 +45,31 @@ const subject = teammateText(255);
 const playbook = teammateText(20_000, true);
 const task = teammateText(4000, true);
 const email = z.email().max(254).toLowerCase();
-const hue = z.enum(["meadow", "coral", "ocean", "iris", "amber", "rose"]);
+const hue = z.enum([
+  "espresso",
+  "coral",
+  "tangerine",
+  "amber",
+  "leaf",
+  "mint",
+  "cobalt",
+  "violet",
+  "rose",
+  "slate",
+]);
+const shape = z.enum([
+  "orb",
+  "oval",
+  "squircle",
+  "pill",
+  "triangle",
+  "hex",
+  "cloud",
+  "drop",
+]);
 const starter = z.enum(["answers", "quotes", "demos"]);
 const outsideMail = z.enum(["review", "off"]);
-const profile = z.strictObject({ name, role, hue, outsideMail });
+const profile = z.strictObject({ name, role, hue, shape, outsideMail });
 const setup = profile.extend({ starter, playbook });
 const sample = z.strictObject({ to: email, subject, message: task });
 const generation = z.int().positive();
@@ -128,6 +149,7 @@ export type Input<K extends keyof typeof teammateInputs> = z.output<
 >;
 export type Setup = z.infer<typeof setup>;
 export type Starter = Setup["starter"];
+export type Shape = Setup["shape"];
 export type Hue = Setup["hue"];
 export type Sample = z.infer<typeof sample>;
 export type Key = z.infer<typeof key>;
@@ -135,12 +157,15 @@ export type Decision = z.infer<typeof decision>;
 export type Public = Omit<Setup, "playbook" | "outsideMail"> &
   Pick<Key, "teammateId"> & {
     ownerId: string | null;
+    ownerName: string | null;
     state: "active" | "paused";
   };
 export type Profile = Public &
   Key & {
     rights: (keyof typeof teammateInputs)[];
+    calendar: "none" | "active" | null;
     management: {
+      backupName: string | null;
       backupId: string | null;
       outsideMail: Setup["outsideMail"];
     } | null;

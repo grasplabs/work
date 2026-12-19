@@ -68,6 +68,10 @@ export interface Row {
   role: string;
   starter: Public["starter"];
   hue: Public["hue"];
+  shape: Public["shape"];
+  owner_name: string | null;
+  backup_name: string | null;
+  calendar: number;
   owner_id: string | null;
   backup_id: string | null;
   outside_mail: "review" | "off";
@@ -81,9 +85,12 @@ export const publicOf = (row: Row): Public => ({
   role: row.role,
   starter: row.starter,
   hue: row.hue,
+  shape: row.shape,
+  ownerName: row.owner_name,
   ownerId: row.owner_id,
   state: row.state,
 });
+export const names = sql`(select name from users where id=teammates.owner_id) owner_name,(select name from users where id=teammates.backup_id) backup_name`;
 export const live = async (
   env: Env,
   user: string,
@@ -92,7 +99,7 @@ export const live = async (
   active = false
 ) => {
   const row = await drizzle(env.DB).get<Row & { admin: number }>(
-    sql`select *,${eligible(user, true)} as admin from teammates where id=${key.teammateId} and state!='erased' and ${eligible(user)} and (owner_id is null or ${eligible(sql`teammates.owner_id`)})`
+    sql`select *,${names},exists(select 1 from permissions p where p.subject_type='teammate' and p.subject_id=teammates.id and p.requested_by=teammates.owner_id and p.status='active') calendar,${eligible(user, true)} as admin from teammates where id=${key.teammateId} and state!='erased' and ${eligible(user)} and (owner_id is null or ${eligible(sql`teammates.owner_id`)})`
   );
   if (row === undefined) {
     return refuse("not_found");
@@ -116,6 +123,7 @@ export const profileOf = (
   user: string
 ): Profile => {
   const owner = row.owner_id === user;
+  const calendar = row.calendar ? "active" : "none";
   const rights: Profile["rights"] = [];
   if (row.state === "active") {
     rights.push("assign");
@@ -136,9 +144,14 @@ export const profileOf = (
     ...publicOf(row),
     generation: row.generation,
     rights,
+    calendar: owner || row.backup_id === user ? calendar : null,
     management:
       owner || row.admin
-        ? { backupId: row.backup_id, outsideMail: row.outside_mail }
+        ? {
+            backupId: row.backup_id,
+            backupName: row.backup_name,
+            outsideMail: row.outside_mail,
+          }
         : null,
   };
 };
@@ -248,6 +261,7 @@ export const createProfile = async (
           name: input.name,
           role: input.role,
           hue: input.hue,
+          shape: input.shape,
           starter: input.starter,
           outsideMail: input.outsideMail,
           erasureFloor: 0,
@@ -319,7 +333,7 @@ export const changeProfile = async (
   ) {
     return refuse("invalid");
   }
-  const { name, role, hue, outsideMail } =
+  const { name, role, hue, shape, outsideMail } =
     "profile" in input
       ? input.profile
       : { ...row, outsideMail: row.outside_mail };
@@ -329,6 +343,7 @@ export const changeProfile = async (
       name === row.name,
       role === row.role,
       hue === row.hue,
+      shape === row.shape,
       outsideMail === row.outside_mail,
       state === row.state,
       ownerId === row.owner_id,
@@ -360,6 +375,7 @@ export const changeProfile = async (
         name,
         role,
         hue,
+        shape,
         outsideMail,
         generation: input.generation + 1,
         updatedAt: Date.now(),
@@ -438,6 +454,7 @@ export const eraseProfile = async (
           generation: key.generation + 1,
           name: null,
           hue: null,
+          shape: null,
           role: null,
           starter: null,
           outsideMail: null,

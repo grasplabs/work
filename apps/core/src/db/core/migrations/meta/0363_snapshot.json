@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "5fc6e629-a499-4f52-a8fd-62a3fffb1ed1",
+  "id": "7d32b47e-6329-4bd9-a6fd-40dc16008e3a",
   "prevId": "1eae13a9-1344-4c70-ac6c-792ef8e633aa",
   "tables": {
     "access_revocations": {
@@ -11002,11 +11002,18 @@
           "notNull": false,
           "autoincrement": false
         },
-        "due_at": {
-          "name": "due_at",
-          "type": "integer",
+        "requester_key": {
+          "name": "requester_key",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
+          "autoincrement": false
+        },
+        "requested_at": {
+          "name": "requested_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
           "autoincrement": false
         },
         "updated_at": {
@@ -11018,6 +11025,15 @@
         }
       },
       "indexes": {
+        "teammate_requests_idx": {
+          "name": "teammate_requests_idx",
+          "columns": [
+            "requester_key",
+            "requested_at",
+            "draft_id"
+          ],
+          "isUnique": false
+        },
         "teammate_drafts_teammate_id_state_updated_at_draft_id_idx": {
           "name": "teammate_drafts_teammate_id_state_updated_at_draft_id_idx",
           "columns": [
@@ -11057,7 +11073,7 @@
       "checkConstraints": {
         "teammate_drafts_valid_0": {
           "name": "teammate_drafts_valid_0",
-          "value": "sync_version>0 and state in ('writing','review','dismissed') and (failure is null or failure='writing')"
+          "value": "sync_version>0 and state in ('writing','review','dismissed','done') and (failure is null or failure in ('writing','prices'))"
         }
       }
     },
@@ -11267,6 +11283,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "shape": {
+          "name": "shape",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "starter": {
           "name": "starter",
           "type": "text",
@@ -11358,11 +11381,11 @@
         },
         "teammates_valid_3": {
           "name": "teammates_valid_3",
-          "value": "(state='erased' and owner_id is null and backup_id is null and name is null and role is null and starter is null and hue is null and outside_mail is null) or (state!='erased' and name is not null and role is not null and starter is not null and hue is not null and outside_mail is not null)"
+          "value": "(state='erased' and owner_id is null and backup_id is null and name is null and role is null and starter is null and shape is null and hue is null and outside_mail is null) or (state!='erased' and name is not null and role is not null and starter is not null and shape is not null and hue is not null and outside_mail is not null)"
         },
         "teammates_valid_4": {
           "name": "teammates_valid_4",
-          "value": "starter in ('answers','quotes','demos') and hue in ('meadow','coral','ocean','iris','amber','rose') and outside_mail in ('review','off')"
+          "value": "starter in ('answers','quotes','demos') and shape in ('orb','oval','squircle','pill','triangle','hex','cloud','drop') and hue in ('espresso','coral','tangerine','amber','leaf','mint','cobalt','violet','rose','slate') and outside_mail in ('review','off')"
         }
       }
     },

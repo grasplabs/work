@@ -11,7 +11,8 @@ export const setup = {
   name: "Ada",
   role: "Answer Writer",
   starter: "answers",
-  hue: "meadow",
+  hue: "leaf",
+  shape: "oval",
   outsideMail: "review",
   playbook: "Ask for missing details.",
 } as const;

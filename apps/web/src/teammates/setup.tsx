@@ -34,7 +34,7 @@ export const useStarters = () => {
     {
       starter: "answers",
       name: "Ada",
-      hue: "meadow",
+      hue: "leaf",
       role: t`Answer Writer`,
       about: t`Answers questions using company reference documents.`,
       playbook: t`Answer directly. Check the policy and ask for missing details.`,
@@ -52,7 +52,7 @@ export const useStarters = () => {
     {
       starter: "demos",
       name: "Finn",
-      hue: "ocean",
+      hue: "cobalt",
       role: t`Demo Desk`,
       about: t`Suggests suitable times for product demos.`,
       playbook: t`Offer two verified times with the time zone. Never book.`,
@@ -125,7 +125,7 @@ export const BackupNote = () => (
     </Trans>
   </p>
 );
-type Look = Pick<Setup, "name" | "role" | "hue">;
+type Look = Pick<Setup, "name" | "role" | "hue" | "shape">;
 export const Appearance = ({
   setup,
   setSetup,
@@ -135,10 +135,14 @@ export const Appearance = ({
 }) => {
   const { t } = useLingui();
   const hues: Record<Hue, string> = {
-    meadow: t`Meadow`,
+    espresso: t`Espresso`,
+    mint: t`Mint`,
+    tangerine: t`Tangerine`,
+    slate: t`Slate`,
+    leaf: t`Leaf`,
     coral: t`Coral`,
-    ocean: t`Ocean`,
-    iris: t`Iris`,
+    cobalt: t`Cobalt`,
+    violet: t`Violet`,
     amber: t`Amber`,
     rose: t`Rose`,
   };
@@ -151,9 +155,13 @@ export const Appearance = ({
           onChange={(event) => {
             const choices: Hue[] = [
               "coral",
-              "meadow",
-              "ocean",
-              "iris",
+              "espresso",
+              "mint",
+              "tangerine",
+              "slate",
+              "leaf",
+              "cobalt",
+              "violet",
               "amber",
               "rose",
             ];
@@ -211,6 +219,9 @@ export const Creator = ({
   const [setup, setSetup] = useState<Setup>({
     name: initial.name,
     hue: initial.hue,
+    shape: ({ answers: "oval", quotes: "drop", demos: "squircle" } as const)[
+      initial.starter
+    ],
     role: initial.role,
     starter: initial.starter,
     playbook: initial.playbook,

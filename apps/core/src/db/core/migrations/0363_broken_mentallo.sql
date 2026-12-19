@@ -4,13 +4,15 @@ CREATE TABLE `teammate_drafts` (
 	`sync_version` integer NOT NULL,
 	`state` text NOT NULL,
 	`failure` text,
-	`due_at` integer,
+	`requester_key` text,
+	`requested_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
 	PRIMARY KEY(`teammate_id`, `draft_id`),
 	FOREIGN KEY (`teammate_id`) REFERENCES `teammates`(`id`) ON UPDATE no action ON DELETE no action,
-	CONSTRAINT "teammate_drafts_valid_0" CHECK(sync_version>0 and state in ('writing','review','dismissed') and (failure is null or failure='writing'))
+	CONSTRAINT "teammate_drafts_valid_0" CHECK(sync_version>0 and state in ('writing','review','dismissed','done') and (failure is null or failure in ('writing','prices')))
 );
 --> statement-breakpoint
+CREATE INDEX `teammate_requests_idx` ON `teammate_drafts` (`requester_key`,`requested_at`,`draft_id`);--> statement-breakpoint
 CREATE INDEX `teammate_drafts_teammate_id_state_updated_at_draft_id_idx` ON `teammate_drafts` (`teammate_id`,`state`,`updated_at`,`draft_id`);--> statement-breakpoint
 CREATE TABLE `teammate_erasures` (
 	`teammate_id` text NOT NULL,
@@ -42,6 +44,7 @@ CREATE TABLE `teammates` (
 	`name` text,
 	`role` text,
 	`hue` text,
+	`shape` text,
 	`starter` text,
 	`outside_mail` text,
 	`erasure_floor` integer DEFAULT 0 NOT NULL,
@@ -50,8 +53,8 @@ CREATE TABLE `teammates` (
 	CONSTRAINT "teammates_valid_0" CHECK(state in ('active','paused','erased') and generation>0 and erasure_floor>=0),
 	CONSTRAINT "teammates_valid_1" CHECK(state!='active' or owner_id is not null),
 	CONSTRAINT "teammates_valid_2" CHECK(backup_id is null or (owner_id is not null and backup_id!=owner_id)),
-	CONSTRAINT "teammates_valid_3" CHECK((state='erased' and owner_id is null and backup_id is null and name is null and role is null and starter is null and hue is null and outside_mail is null) or (state!='erased' and name is not null and role is not null and starter is not null and hue is not null and outside_mail is not null)),
-	CONSTRAINT "teammates_valid_4" CHECK(starter in ('answers','quotes','demos') and hue in ('meadow','coral','ocean','iris','amber','rose') and outside_mail in ('review','off'))
+	CONSTRAINT "teammates_valid_3" CHECK((state='erased' and owner_id is null and backup_id is null and name is null and role is null and starter is null and shape is null and hue is null and outside_mail is null) or (state!='erased' and name is not null and role is not null and starter is not null and shape is not null and hue is not null and outside_mail is not null)),
+	CONSTRAINT "teammates_valid_4" CHECK(starter in ('answers','quotes','demos') and shape in ('orb','oval','squircle','pill','triangle','hex','cloud','drop') and hue in ('espresso','coral','tangerine','amber','leaf','mint','cobalt','violet','rose','slate') and outside_mail in ('review','off'))
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `teammates_create_key_unique` ON `teammates` (`create_key`);--> statement-breakpoint
@@ -90,4 +93,33 @@ BEGIN
     backup_id=NULL, state=CASE WHEN owner_id=NEW.user_id THEN 'paused' ELSE state END,
     owner_id=CASE WHEN owner_id=NEW.user_id THEN NULL ELSE owner_id END
     WHERE owner_id=NEW.user_id OR backup_id=NEW.user_id;
+END;
+--> statement-breakpoint
+CREATE TRIGGER teammate_ban AFTER UPDATE OF banned ON users
+WHEN NEW.banned=1 AND OLD.banned IS NOT 1
+BEGIN
+  UPDATE permissions SET status='revoked', revoked_at=unixepoch()*1000
+    WHERE subject_type='teammate' AND status!='revoked' AND
+      (requested_by=NEW.id OR subject_id IN (SELECT id FROM teammates WHERE owner_id=NEW.id));
+  UPDATE teammates SET generation=generation+1, updated_at=unixepoch()*1000,
+    backup_id=NULL, state=CASE WHEN owner_id=NEW.id THEN 'paused' ELSE state END,
+    owner_id=CASE WHEN owner_id=NEW.id THEN NULL ELSE owner_id END
+    WHERE owner_id=NEW.id OR backup_id=NEW.id;
+END;
+--> statement-breakpoint
+-- The member and ban triggers run outside profile RPCs. Record their
+-- automatic role loss beside the write, without storing the lost identity.
+CREATE TRIGGER teammate_role_loss AFTER UPDATE OF owner_id,backup_id ON teammates
+WHEN NEW.state!='erased' AND (
+  (OLD.owner_id IS NOT NULL AND NEW.owner_id IS NULL) OR
+  (OLD.backup_id IS NOT NULL AND NEW.backup_id IS NULL AND NEW.owner_id IS OLD.owner_id
+   AND (EXISTS (SELECT 1 FROM users WHERE id=OLD.backup_id AND banned=1)
+        OR EXISTS (SELECT 1 FROM members WHERE user_id=OLD.backup_id AND organization_id='organization' AND role='guest'))))
+BEGIN
+  INSERT INTO audit_outbox(id,event,created_at)
+  SELECT event_id,json_object('id',event_id,'at',strftime('%Y-%m-%dT%H:%M:%fZ','now'),'source','core',
+    'actor',json_object('type','system'),'action','teammate.changed',
+    'target',json_object('type','teammate','id',NEW.id),'provenance',json_array(),
+    'detail',json_object('generation',NEW.generation,'field',CASE WHEN NEW.owner_id IS NULL THEN 'owner' ELSE 'backup' END)),unixepoch()*1000
+  FROM (SELECT lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)||'-8'||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6))) event_id LIMIT 1);
 END;

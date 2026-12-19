@@ -586,7 +586,7 @@ describe("Teammates", () => {
     const [first] = desks;
 
     await env.DB.prepare(
-      "with recursive ids(n) as (values(1) union all select n+1 from ids where n<4997) insert into teammates(id,create_key,create_hash,state,generation,owner_id,name,role,hue,starter,outside_mail,created_at,updated_at) select 'unused-'||n,'unused-'||n,'unused','active',1,?,'Unused','Writer','ocean','answers','review',1,1 from ids"
+      "with recursive ids(n) as (values(1) union all select n+1 from ids where n<4997) insert into teammates(id,create_key,create_hash,state,generation,owner_id,name,role,hue,shape,starter,outside_mail,created_at,updated_at) select 'unused-'||n,'unused-'||n,'unused','active',1,?,'Unused','Writer','cobalt','oval','answers','review',1,1 from ids"
     )
       .bind(admin.userId)
       .run();

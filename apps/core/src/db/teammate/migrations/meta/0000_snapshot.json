@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "0ce7dac8-d505-48f7-b079-c77c64fa1c39",
+  "id": "7dd5da23-c031-4b36-becb-c99dcbaef008",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "audit_outbox": {
@@ -80,11 +80,25 @@
           "notNull": true,
           "autoincrement": false
         },
-        "generation": {
-          "name": "generation",
+        "copied_by": {
+          "name": "copied_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "copied_at": {
+          "name": "copied_at",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "settled_at": {
+          "name": "settled_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         },
         "attempt": {
@@ -206,6 +220,13 @@
           ],
           "isUnique": false
         },
+        "drafts_copied_by_idx": {
+          "name": "drafts_copied_by_idx",
+          "columns": [
+            "copied_by"
+          ],
+          "isUnique": false
+        },
         "drafts_decided_by_idx": {
           "name": "drafts_decided_by_idx",
           "columns": [
@@ -219,7 +240,7 @@
             "thread_id"
           ],
           "isUnique": true,
-          "where": "state!='dismissed'"
+          "where": "state in ('review','writing')"
         }
       },
       "foreignKeys": {
@@ -268,9 +289,13 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {
+        "drafts_history": {
+          "name": "drafts_history",
+          "value": "(copied_at is null)=(copied_by is null) and (state in ('done','dismissed'))=(settled_at is not null)"
+        },
         "drafts_valid_0": {
           "name": "drafts_valid_0",
-          "value": "state in ('writing','review','dismissed') and revision>0 and epoch>0 and generation>0 and sync_version>0 and sync_attempts>=0"
+          "value": "state in ('writing','review','dismissed','done') and revision>0 and epoch>0 and sync_version>0 and sync_attempts>=0"
         },
         "drafts_valid_1": {
           "name": "drafts_valid_1",
@@ -278,7 +303,7 @@
         },
         "drafts_valid_2": {
           "name": "drafts_valid_2",
-          "value": "json_valid(reasons) and (proof is null or json_valid(proof)) and (failure is null or failure='writing')"
+          "value": "json_valid(reasons) and (proof is null or json_valid(proof)) and (failure is null or failure in ('writing','prices'))"
         }
       }
     },
@@ -312,35 +337,12 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "cursor": {
-          "name": "cursor",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "due_at": {
-          "name": "due_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
         }
       },
       "indexes": {
-        "erasure_cleanup_due_at_operation_id_idx": {
-          "name": "erasure_cleanup_due_at_operation_id_idx",
+        "erasure_cleanup_operation_id_idx": {
+          "name": "erasure_cleanup_operation_id_idx",
           "columns": [
-            "due_at",
             "operation_id"
           ],
           "isUnique": false
@@ -360,7 +362,7 @@
       "checkConstraints": {
         "erasure_cleanup_valid_0": {
           "name": "erasure_cleanup_valid_0",
-          "value": "attempts>=0 and kind in ('person','address','teammate','projection','request','thread')"
+          "value": "kind in ('person','address','projection','request')"
         }
       }
     },

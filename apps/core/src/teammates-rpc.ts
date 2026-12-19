@@ -19,6 +19,7 @@ import {
   createProfile,
   eligible,
   live,
+  names,
   profileOf,
   publicOf,
   refuse,
@@ -94,7 +95,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       const rows = await drizzle(this.#env.DB).all<
         Row & { sort: string | number }
       >(
-        sql`select *,${sort} sort from teammates where state!='erased' and ${mine ? sql`(owner_id=${by.userId} or backup_id=${by.userId})` : sql`1`} and ${key.ownerId === undefined ? sql`1` : sql`owner_id=${key.ownerId}`} and instr(lower(name||' '||role),lower(${key.query ?? ""})) and (${sort},id)>(${page.at ?? (mine ? 0 : "")},${page.id}) order by sort,id limit ${page.limit + 1}`
+        sql`select *,${names},${sort} sort from teammates where state!='erased' and ${mine ? sql`(owner_id=${by.userId} or backup_id=${by.userId})` : sql`1`} and ${key.ownerId === undefined ? sql`1` : sql`owner_id=${key.ownerId}`} and instr(lower(name||' '||role),lower(${key.query ?? ""})) and (${sort},id)>(${page.at ?? (mine ? 0 : "")},${page.id}) order by sort,id limit ${page.limit + 1}`
       );
       const result = await page.finish(rows, (item) => [item.sort, item.id]);
       await rightsOf(this.#env, by.userId);
@@ -158,6 +159,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
           name: row.name,
           role: row.role,
           hue: row.hue,
+          shape: row.shape,
           outsideMail: row.outside_mail,
           starter: row.starter,
           playbook: book.body,

@@ -100,7 +100,9 @@ export const drafts = sqliteTable(
     state: text("state").notNull(),
     revision: integer("revision").notNull(),
     epoch: integer("epoch").notNull(),
-    generation: integer("generation").notNull(),
+    copiedBy: text("copied_by"),
+    copiedAt: integer("copied_at"),
+    settledAt: integer("settled_at"),
     attempt: text("attempt"),
     leaseUntil: integer("lease_until"),
     body: text("body"),
@@ -123,10 +125,15 @@ export const drafts = sqliteTable(
       t.updatedAt,
       t.id
     ),
+    index("drafts_copied_by_idx").on(t.copiedBy),
+    check(
+      "drafts_history",
+      sql`(copied_at is null)=(copied_by is null) and (state in ('done','dismissed'))=(settled_at is not null)`
+    ),
     index("drafts_decided_by_idx").on(t.decidedBy),
     check(
       "drafts_valid_0",
-      sql`state in ('writing','review','dismissed') and revision>0 and epoch>0 and generation>0 and sync_version>0 and sync_attempts>=0`
+      sql`state in ('writing','review','dismissed','done') and revision>0 and epoch>0 and sync_version>0 and sync_attempts>=0`
     ),
     check(
       "drafts_valid_1",
@@ -134,11 +141,11 @@ export const drafts = sqliteTable(
     ),
     check(
       "drafts_valid_2",
-      sql`json_valid(reasons) and (proof is null or json_valid(proof)) and (failure is null or failure='writing')`
+      sql`json_valid(reasons) and (proof is null or json_valid(proof)) and (failure is null or failure in ('writing','prices'))`
     ),
     uniqueIndex("drafts_open_thread")
       .on(t.threadId)
-      .where(sql`state!='dismissed'`),
+      .where(sql`state in ('review','writing')`),
     foreignKey({
       columns: [t.threadId, t.messageId],
       foreignColumns: [messages.threadId, messages.id],
@@ -168,16 +175,13 @@ export const erasureCleanup = sqliteTable(
     lookup: text("lookup").notNull(),
     operationId: text("operation_id").notNull(),
     floor: integer("floor"),
-    cursor: text("cursor"),
-    dueAt: integer("due_at"),
-    attempts: integer("attempts").notNull().default(0),
   },
   (t) => [
     primaryKey({ columns: [t.kind, t.lookup] }),
-    index("erasure_cleanup_due_at_operation_id_idx").on(t.dueAt, t.operationId),
+    index("erasure_cleanup_operation_id_idx").on(t.operationId),
     check(
       "erasure_cleanup_valid_0",
-      sql`attempts>=0 and kind in ('person','address','teammate','projection','request','thread')`
+      sql`kind in ('person','address','projection','request')`
     ),
   ]
 );

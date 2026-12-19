@@ -4,7 +4,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
-import { permissions, teammates, sessions, users } from "../db/core/schema.ts";
+import { sessions, users } from "../db/core/schema.ts";
 
 // A ban is Better Auth's (its admin plugin's `banned`, `banReason` and
 // `banExpires` on the user, and when it began, core's own `banned_at`): the admin plugin refuses every new session of someone
@@ -57,31 +57,6 @@ export const banStatements = (
   return {
     banning,
     statements: [
-      db
-        .update(permissions)
-        .set({ status: "revoked", revokedAt: at })
-        .where(
-          sql`subject_type='teammate' and status!='revoked' and (${banning(permissions.requestedBy)} or subject_id in (select id from teammates where ${banning(teammates.ownerId)}))`
-        ),
-
-      db
-        .update(teammates)
-        .set({
-          state: "paused",
-          ownerId: null,
-          backupId: null,
-          generation: sql`generation+1`,
-          updatedAt: at.getTime(),
-        })
-        .where(banning(teammates.ownerId)),
-      db
-        .update(teammates)
-        .set({
-          backupId: null,
-          generation: sql`generation+1`,
-          updatedAt: at.getTime(),
-        })
-        .where(banning(teammates.backupId)),
       db
         .update(users)
         .set({
