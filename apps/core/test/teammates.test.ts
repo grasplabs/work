@@ -34,7 +34,7 @@ import { setup, work, reviewAssignment, reviewed } from "./teammate-review.ts";
 const answerFor = (
   body: string,
   language = "en",
-  lines: { item: string; quantity: number }[] = []
+  lines: { item: string; quantity: number; rows: string[] }[] = []
 ) =>
   says(
     JSON.stringify({
@@ -603,7 +603,8 @@ describe("Teammates", () => {
       usedSlots: [],
       lines: [
         {
-          item: "Seats",
+          item: "seats",
+          rows: ["Seats"],
           quantity: 3,
         },
       ],
@@ -899,35 +900,40 @@ describe("Desk review", () => {
         "On 12 January our team of 25 people asked for 12 oak desks.\nOn 3 Dec Jane wrote: hello",
         "oak desks",
         "Oak desk;€1.234,56",
+        "Oak desk",
       ],
       [
         "nl",
         "Kunt u een offerte sturen voor 12 bureaus?",
         "bureaus",
         "Bureau;EUR;1.234,56",
+        "Bureau",
       ],
       [
         "de",
         "Können Sie ein Angebot für 12 Tische schicken?",
         "Tische",
         "Tische;€;1.234,56",
+        "Tische",
       ],
       [
         "es",
         "¿Puede enviar una oferta para 12 mesas?",
         "mesas",
         "Mesa;1.234,56 €",
+        "Mesa",
       ],
       [
         "fr",
         "Pouvez-vous faire un devis pour 12 bureaux ?",
         "bureaux",
         'Bureaux,EUR,"1,234.56"',
+        "Bureaux",
       ],
     ] as const;
     const provider = await fakeProvider(
-      ...cases.map(([language, , item]) =>
-        answerFor("OK", language, [{ item, quantity: 12 }])
+      ...cases.map(([language, , item, , name]) =>
+        answerFor("OK", language, [{ item, quantity: 12, rows: [name] }])
       )
     );
     for (const [, task, , row] of cases) {
@@ -958,6 +964,110 @@ describe("Desk review", () => {
     );
   });
 
+  it("uses only a unique named row for plural requests and accepts Excel's repeated euro sign", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      starter: "quotes",
+      key: crypto.randomUUID(),
+    });
+    const cases = [
+      ["en", "shelves", "Shelf", "€ 1,234.56"],
+      ["nl", "stoelen", "Stoel", "€ 1.234,56"],
+      ["de", "Stühle", "Stuhl", "1.234,56 €"],
+      ["fr", "bureaux", "Bureau", "1 234,56 €"],
+      ["es", "luces", "Luz", "€1.234,56"],
+    ] as const;
+    await fakeProvider(
+      ...cases.map(([language, item, name]) =>
+        answerFor("OK", language, [{ item, quantity: 6, rows: [name] }])
+      )
+    );
+    for (const [, item, name, price] of cases) {
+      const task = `6 ${item}`;
+      // oxlint-disable-next-line no-await-in-loop -- consume one scripted answer per language
+      const receipt = await api.assign({
+        ...work,
+        teammateId,
+        generation,
+        task,
+        files: [
+          { ...attachment("Our delivery address."), name: "notes.txt" },
+          attachment(`${name};EUR;${price}`),
+        ],
+        key: crypto.randomUUID(),
+      });
+      // oxlint-disable-next-line no-await-in-loop -- settle the quote before changing languages
+      const card = await reviewed(api, {
+        teammateId,
+        generation,
+        draftId: receipt.draftId ?? "",
+      });
+      expect(card).toMatchObject({
+        failure: null,
+        unreadableFiles: [],
+        lines: [{ asked: task, item: name, quantity: 6 }],
+        sources: [
+          { name: "notes.txt", cited: false },
+          { name: "prices.csv", cited: true },
+        ],
+      });
+      expect(card.block.replaceAll(/\D/gu, "")).toBe("6123456740736740736");
+    }
+  });
+
+  it("withholds prices for absent, invented or ambiguous rows and inconsistent currency symbols", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      starter: "quotes",
+      key: crypto.randomUUID(),
+    });
+    const scenarios = [
+      { rows: [], list: "Stoel;EUR;89,50" },
+      { rows: ["Bureau"], list: "Stoel;EUR;89,50" },
+      {
+        rows: ["Stoel", "Klapstoel"],
+        list: "Stoel;EUR;89,50\nKlapstoel;EUR;60",
+      },
+      { rows: ["Stoel"], list: "Stoel;EUR;89,50\nStoel;EUR;60" },
+      { rows: ["Stoel"], list: "Stoel;USD;€ 89,50" },
+    ];
+    await fakeProvider(
+      ...scenarios.map(({ rows }) =>
+        answerFor("Welke stoel?", "nl", [
+          { item: "stoelen", quantity: 6, rows },
+        ])
+      )
+    );
+    for (const { list } of scenarios) {
+      // oxlint-disable-next-line no-await-in-loop -- consume one scripted proposal per case
+      const receipt = await api.assign({
+        ...work,
+        teammateId,
+        generation,
+        task: "6 stoelen",
+        files: [attachment(list)],
+        key: crypto.randomUUID(),
+      });
+      // oxlint-disable-next-line no-await-in-loop -- settle each failed quote before the next
+      const card = await reviewed(api, {
+        teammateId,
+        generation,
+        draftId: receipt.draftId ?? "",
+      });
+      expect(card).toMatchObject({
+        body: "Welke stoel?",
+        block: "",
+        failure: "prices",
+        lines: [],
+      });
+      expect(card.unmatched).toContain("6 stoelen");
+    }
+  });
+
   it("withholds the sum when quantities disagree, repeat or have unclear prices", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -966,7 +1076,7 @@ describe("Desk review", () => {
       starter: "quotes",
       key: crypto.randomUUID(),
     });
-    const line = { item: "Oak desk", quantity: 5 };
+    const line = { item: "oak desks", quantity: 5, rows: ["Oak desk"] };
     const reply = answerFor("Please confirm.", "en", [line]);
     await fakeProvider(
       reply,
@@ -1054,13 +1164,15 @@ describe("Desk review", () => {
     const key = { teammateId, generation };
     const body = "Here is the quote.";
     const requested = answerFor(body, "en", [
-      { item: "oak desks", quantity: 12 },
-      { item: "office chairs", quantity: 12 },
+      { item: "oak desks", quantity: 12, rows: ["Oak desk"] },
+      { item: "office chairs", quantity: 12, rows: ["Office chair"] },
     ]);
     await fakeProvider(
       requested,
       requested,
-      answerFor(body, "en", [{ item: "desks", quantity: 12 }])
+      answerFor(body, "en", [
+        { item: "desks", quantity: 12, rows: ["Oak desk"] },
+      ])
     );
     const task =
       "Could you quote 12 oak desks and twelve office chairs for one year?";
