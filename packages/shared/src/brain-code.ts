@@ -187,13 +187,12 @@ export const entityAttributes = {
   },
 } as const satisfies Record<EntityKind, Record<string, AttributeRule>>;
 
-/** The attributes of the kind `K`, or of any kind when taken together. */
-export type AttributeOf<K extends EntityKind> = {
-  [Kind in K]: keyof (typeof entityAttributes)[Kind];
-}[K];
-export type MemoryAttribute = AttributeOf<EntityKind>;
+/** Every attribute name the Brain can file a memory under. */
+export type MemoryAttribute = {
+  [Kind in EntityKind]: keyof (typeof entityAttributes)[Kind];
+}[EntityKind];
 
-/** One entry per kind and attribute, retaining each kind's declaration order. */
+/** The rules in declaration order, including names used by more than one kind. */
 export const attributeEntries = entityKinds.flatMap((kind) =>
   Object.entries<AttributeRule>(entityAttributes[kind])
 );
@@ -205,14 +204,15 @@ const attributeNames = [
 /** All names once, alphabetically. Each kind keeps its own order above. */
 // SAFETY: MemoryAttribute is the union of these exact keys.
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-export const memoryAttributes = attributeNames as readonly MemoryAttribute[];
+const memoryAttributes = attributeNames as readonly MemoryAttribute[];
 
 export const memoryAttributeSchema = z.enum(memoryAttributes);
 
-// Check the proposed name before extraction can drop an invalid filing.
 const personalAttributes = new Set(
   attributeEntries.flatMap(([name, rule]) => (rule.ownWordOnly ? [name] : []))
 );
+
+/** An attribute marked personal for one kind stays personal for every kind. */
 export const isPersonalAttribute = (name: string | null | undefined): boolean =>
   personalAttributes.has(name ?? "");
 

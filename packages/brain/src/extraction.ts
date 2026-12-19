@@ -473,6 +473,7 @@ const memoryOf = (
   proposed: ProposedMemory
 ): NewMemory | undefined => {
   const { quote } = proposed;
+  // Check the name before filingOf can drop an attribute with no value.
   const instructs =
     !drawnTypes.has(proposed.type) || isPersonalAttribute(proposed.attribute);
   if (instructs || !kinds.has(proposed.about) || !isQuoted(seen, quote)) {

@@ -53,10 +53,6 @@ export type BrainMemoryOutcome = "done" | "nothing";
 // shared one; their ids are the store's own, so each is named with its
 // store.
 
-export {
-  entityKinds as brainEntityKinds,
-  memoryAttributes as brainMemoryAttributes,
-} from "./brain-code.ts";
 export type {
   EntityKind as BrainEntityKind,
   MemoryAttribute as BrainMemoryAttribute,
