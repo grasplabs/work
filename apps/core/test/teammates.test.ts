@@ -508,7 +508,8 @@ describe("Teammates", () => {
           lines: [],
           noReplyReason: null,
         })
-      )
+      ),
+      answerFor("Which times suit you?")
     );
     await api.assign({
       ...key,
@@ -526,7 +527,13 @@ describe("Teammates", () => {
       requested.calendar,
       current.calendar,
       card.slots.length,
-    ]).toStrictEqual(["none", "active", 2]);
+      card.timesUntil,
+    ]).toStrictEqual([
+      "none",
+      "active",
+      2,
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/u),
+    ]);
     await expect(
       outcome(
         api.copyDraft({
@@ -563,13 +570,33 @@ describe("Teammates", () => {
       stale: { body: null, slots: [], copied: null, reviewReason: "changed" },
     });
     await setStart(card.slots[0]?.start ?? "");
+    const later = await api.assign({
+      ...key,
+      ...work,
+      task: "Can we meet next year?",
+      suggestTimes: true,
+      key: crypto.randomUUID(),
+    });
+    const laterKey = { teammateId, draftId: later.draftId ?? "" };
+    const noMatch = await reviewed(api, { ...key, ...laterKey });
     const revoked = await api.calendar({ ...key, revoke: connectionId });
+    const after = await api.draft({
+      ...laterKey,
+      generation: revoked.generation,
+    });
     const removed = await api.draft({
       teammateId,
       generation: revoked.generation,
       draftId,
     });
     expect({
+      timesUntil: removed.timesUntil,
+      noMatch: [
+        noMatch.slots,
+        noMatch.timesUntil,
+        after.timesUntil,
+        after.body,
+      ],
       body: removed.body,
       slots: removed.slots,
       copied: removed.copied,
@@ -577,6 +604,13 @@ describe("Teammates", () => {
       offered: publicView.offersTimes,
       private: publicView.calendar,
     }).toStrictEqual({
+      timesUntil: null,
+      noMatch: [
+        [],
+        expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/u),
+        null,
+        "Which times suit you?",
+      ],
       offered: true,
       private: null,
       body: null,
@@ -813,7 +847,7 @@ describe("Teammates", () => {
   });
 
   it("spreads half-hour openings across working days in local time over a clock change", () => {
-    const slots = demoSlots(
+    const { slots, timesUntil } = demoSlots(
       [
         {
           start: Date.parse("2026-03-27T08:00:00Z"),
@@ -823,6 +857,11 @@ describe("Teammates", () => {
       Date.parse("2026-03-27T06:00:00Z"),
       "Europe/Amsterdam"
     );
+    expect(timesUntil).toBe("2026-04-03");
+    expect(
+      demoSlots([], Date.parse("2026-12-29T02:00:00Z"), "America/Los_Angeles")
+        .timesUntil
+    ).toBe("2027-01-04");
     expect(slots.map((slot) => slot.start)).toStrictEqual([
       "2026-03-27T08:30:00.000Z",
       "2026-03-30T07:00:00.000Z",

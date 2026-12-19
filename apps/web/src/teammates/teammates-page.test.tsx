@@ -103,6 +103,7 @@ const draftOf = (n: number, who: string): Card => ({
   failure: null,
   sources: [],
   slots: [],
+  timesUntil: null,
   actions: ["dismissDraft", "finishDraft", "redraft", "copyDraft"],
   updatedAt: at,
   requester: anna,

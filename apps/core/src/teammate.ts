@@ -761,12 +761,17 @@ export class Teammate extends CoreObject {
   }
   async #covered(proof: Proof | null, key: Key, row: Row) {
     const { stillCovered } = await import("./teammate-calendar.ts");
-    return (
-      proof === null ||
-      proof.slots.length === 0 ||
-      (proof.slots.every((slot) => Date.parse(slot.start) > Date.now()) &&
-        (await stillCovered(this.env, key, row.owner_id, proof.grantIds)))
-    );
+    if (proof === null || proof.grantIds.length === 0) {
+      return proof;
+    }
+    if (
+      proof.slots.every((slot) => Date.parse(slot.start) > Date.now()) &&
+      (await stillCovered(this.env, key, row.owner_id, proof.grantIds))
+    ) {
+      return proof;
+    }
+    // A reply asking for availability can stand without its calendar window.
+    return proof.slots.length ? null : { ...proof, timesUntil: null };
   }
   async #settled(draft: Draft) {
     return draft.settled_at === null
@@ -822,14 +827,14 @@ export class Teammate extends CoreObject {
     if (this.#draft(draft.id).revision !== draft.revision) {
       return refuse("conflict");
     }
-    const current =
-      covered &&
+    const visible =
       checked?.state === "current" &&
-      proof?.bookVersion === this.#book().version &&
-      proof.role === row.role;
-    const visible = current ? proof : null;
+      covered?.bookVersion === this.#book().version &&
+      covered.role === row.role
+        ? covered
+        : null;
     const reasons = stored<Reason[]>(draft.reasons, "array");
-    if (proof && !current) {
+    if (proof && !visible) {
       reasons.unshift("changed");
     }
     const sources = previews(
@@ -896,6 +901,7 @@ export class Teammate extends CoreObject {
       failure: draft.failure,
       sources,
       slots: visible?.slots ?? [],
+      timesUntil: visible?.timesUntil ?? null,
       actions,
       updatedAt: iso(draft.updated_at),
     };

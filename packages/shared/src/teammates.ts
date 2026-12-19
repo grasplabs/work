@@ -267,6 +267,8 @@ export type Card = Decision & {
   failure: "writing" | "prices" | null;
   sources: Preview[];
   slots: Slot[];
+  /** Last day checked for suggestions, inclusive, in the company time zone. */
+  timesUntil: string | null;
   actions: (
     | "redraft"
     | "dismissDraft"
