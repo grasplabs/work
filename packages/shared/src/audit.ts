@@ -36,7 +36,7 @@ const detailKeyPattern = /^[a-z][a-zA-Z0-9_.]{0,63}$/u;
 const actionPattern = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/u;
 
 /**
- * Who did something: a person, an agent acting for one, part of an App (its
+ * Who did something: a person, an agent, a teammate, part of an App (its
  * pages or server code), the platform itself (a run of an independent
  * workflow among it: `delegateActorOf`), or Grasp staff (whose access is
  * always logged). Strict: an actor with a member this release doesn't
@@ -76,6 +76,18 @@ export const auditActorSchema = z.discriminatedUnion("type", [
      * it (core's admin-snapshot.ts), for they have no user here.
      */
     via: z.literal("console").optional(),
+  }),
+  // Readers first. Connect deploys before core, so no writer may use
+  // this actor until the client has received the reader release.
+  z.strictObject({
+    type: z.literal("teammate"),
+    teammateId: identifierSchema
+      .regex(
+        /^tm_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u
+      )
+      .brand<"TeammateId">(),
+    ownerId: identifierSchema.brand<"UserId">(),
+    generation: z.int().positive(),
   }),
   z.strictObject({ type: z.literal("system") }),
 ]);

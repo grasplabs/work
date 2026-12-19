@@ -8013,6 +8013,10 @@ msgstr "Deleted an old release of an App"
 msgid "Deleted entries past their retention"
 msgstr "Deleted entries past their retention"
 
+#: src/activity/audit-entry.ts
+msgid "Deleted teammate"
+msgstr "Deleted teammate"
+
 #: src/activity/audit-words.ts
 msgid "Deleted the company's own connector"
 msgstr "Deleted the company's own connector"
@@ -10775,6 +10779,10 @@ msgstr "Generate images, video, and audio"
 #: src/connections/descriptions.ts
 msgid "Generate videos and images from prompts"
 msgstr "Generate videos and images from prompts"
+
+#: src/activity/audit-event.tsx
+msgid "Generation"
+msgstr "Generation"
 
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
@@ -17558,6 +17566,10 @@ msgctxt "who answers for an app"
 msgid "Owner"
 msgstr "Owner"
 
+#: src/activity/audit-event.tsx
+msgid "Owner ID"
+msgstr "Owner ID"
+
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Owns"
@@ -23473,6 +23485,16 @@ msgstr "Team size unknown"
 #: src/brain/brain.ts
 msgid "Team size unknown."
 msgstr "Team size unknown."
+
+#: src/activity/audit-entry.ts
+#: src/activity/audit-event.tsx
+#: src/apps/app-data.tsx
+msgid "Teammate"
+msgstr "Teammate"
+
+#: src/activity/audit-log.tsx
+msgid "Teammates"
+msgstr "Teammates"
 
 #: src/brain/brain.ts
 #: src/brain/interview-teams.tsx

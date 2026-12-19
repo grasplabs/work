@@ -85,6 +85,8 @@ export type {
 } from "./brain-host/source-listing.ts";
 
 // Recall and access to previously returned evidence
+export { companyEvidenceAs } from "./brain-host/evidence.ts";
+export type { Check, Evidence, Pin } from "./brain-host/evidence.ts";
 export { codeRecallOf, memoryKeyOf } from "./brain-host/recall-contract.ts";
 export type {
   MemorySaid,

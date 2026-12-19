@@ -20,6 +20,10 @@ import {
   sourceKeyOf,
 } from "../src/brain.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
+import {
+  checkCompanyEvidence,
+  readCompanyEvidence,
+} from "../src/company-evidence.ts";
 import { brainRecords, teamMembers } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
@@ -165,6 +169,37 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
     await expect(
       Promise.all([...statements, ...tools].map(recordState))
     ).resolves.toStrictEqual(["erased", "erased", "erased", "erased"]);
+  });
+
+  it("distinguishes a failed standing check from withdrawal before record erasure finishes", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const source = document("Pricing");
+    const statement = fact(source.id, "Sapphire costs 25.");
+    await admin.api.brain.addRecords([source, statement]);
+    const query = { question: "Sapphire", nowMs: Date.UTC(2026, 11, 19) };
+    const evidence = await readCompanyEvidence(env, admin.userId, query);
+    expect(evidence).toHaveLength(1);
+    const input = { pins: evidence.map(({ pin }) => pin), nowMs: query.nowMs };
+    const offline = {
+      ...env,
+      DB: steppedDb([
+        [
+          /brain_records/u,
+          async () => await Promise.reject(new Error("D1 unavailable")),
+        ],
+      ]),
+    };
+    await expect(
+      checkCompanyEvidence(offline, admin.userId, input)
+    ).resolves.toStrictEqual({ state: "unavailable", evidence: [] });
+    const unavailable = await failingBrain(admin.session, "eraseSource");
+    await unavailable.forget({ statements: [statement.id] });
+    await expect(
+      readCompanyEvidence(env, admin.userId, query)
+    ).resolves.toStrictEqual([]);
+    await expect(
+      checkCompanyEvidence(env, admin.userId, input)
+    ).resolves.toStrictEqual({ state: "withdrawn", evidence: [] });
   });
 
   it("withholds only records on a failed access check and lets exports retry", async () => {

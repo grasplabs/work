@@ -104,7 +104,11 @@ const toldOf = (
  * back. One standing with no week known is not old, as its Knowledge tab
  * says nothing of it.
  */
-export const toldStanding = (env: Env, now: number) => {
+export const toldStanding = (
+  env: Env,
+  now: number,
+  failure: "deny" | "retry" = "deny"
+) => {
   const heard = new Map<string, string | null>();
   const of = async (
     sources: readonly string[]
@@ -113,7 +117,7 @@ export const toldStanding = (env: Env, now: number) => {
       const source = toldOf(key);
       return source === undefined ? [] : [source];
     });
-    const withheld = await recordAccess(env).withheld(sources);
+    const withheld = await recordAccess(env).withheld(sources, failure);
     if (told.length === 0) {
       return withheld;
     }

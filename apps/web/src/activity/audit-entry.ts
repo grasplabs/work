@@ -35,6 +35,16 @@ export const actorOf = (
     const name = personName(directory, actor.userId);
     return { label: i18n._(msg`${name} (Grasp staff)`), id: actor.userId };
   }
+  if (actor.type === "teammate") {
+    const id = actor.teammateId;
+    return {
+      id,
+      label:
+        directory.deletedTeammates?.has(id) === true
+          ? i18n._(msg`Deleted teammate`)
+          : i18n._(msg`Teammate`),
+    };
+  }
   if (actor.type === "agent") {
     const { agentId } = actor;
     // Its name where the page read it; "Agent <id>" where it didn't.
@@ -81,6 +91,7 @@ export const entryWords = (
 /** The icon for who did it, where they have no face: an agent, an App, Grasp. */
 export const actorIcon = (actor: AuditActor): IconData => {
   switch (actor.type) {
+    case "teammate":
     case "agent": {
       return WandSparklesIcon;
     }
