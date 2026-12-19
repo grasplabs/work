@@ -5,7 +5,7 @@ import type {
   WrittenMemory,
   WrittenPage,
 } from "./contract.ts";
-import type { resolveIdentity } from "./identity.ts";
+import type { IdentityPage, resolveIdentity } from "./identity.ts";
 import {
   checkIdentitySize,
   forIdentityRead,
@@ -65,11 +65,15 @@ const writerBudget = (paging = false) => {
   // A withdrawal has no cursor and must prove every match atomically.
   const limit = 16 * maxIdentityRows;
   let resolved = 0;
+  const page: IdentityPage | undefined = paging
+    ? {
+        accepted: 0,
+        canStart: () => !page?.failure && resolved <= limit - maxIdentityRows,
+      }
+    : undefined;
   return {
     seeks: 0,
-    page: paging
-      ? { accepted: 0, canStart: () => resolved <= limit - maxIdentityRows }
-      : undefined,
+    page,
     onBatch: ({
       mapping,
       evidenceRows,
@@ -140,28 +144,36 @@ const readableRowsSql = memoriesSql({
   order: "m.row",
 });
 
+// Keep only completely resolved reports, including both ends of a
+// relation. A report the writer can no longer read still has a place
+// on the page, but contributes no private evidence to their view.
 const checkedGroup = (
-  sql: SqlStorage,
-  at: number,
   group: WrittenRow[],
-  readers: string,
-  company: string | undefined,
-  budget: ReturnType<typeof writerBudget>
+  budget: ReturnType<typeof writerBudget>,
+  walk: (seeds: number[]) => Map<number, number>,
+  hasPrefix: boolean,
+  visible?: ReadonlySet<number>
 ) => {
   const before = budget.page?.accepted ?? 0;
-  const seeds = group.flatMap(({ entity, object }) =>
-    object === null ? [entity] : [entity, object]
-  );
-  const mapping = sharedMapping(sql, at, seeds, readers, company, budget);
-  let accepted = (budget.page?.accepted ?? 0) - before;
-  const requested = [];
-  for (const { row, object } of group) {
-    accepted -= object === null ? 1 : 2;
-    if (accepted < 0) {
-      break;
+  const seeds: number[] = [];
+  const ends = group.map(({ entity, object }) => {
+    if (!visible || visible.has(entity)) {
+      seeds.push(entity);
     }
-    requested.push(row);
+    if (object !== null && (!visible || visible.has(object))) {
+      seeds.push(object);
+    }
+    return seeds.length;
+  });
+  const mapping = walk(seeds);
+  const accepted = (budget.page?.accepted ?? 0) - before;
+  const stop = ends.findIndex((end) => end > accepted);
+  if (stop === 0 && !hasPrefix && budget.page?.failure) {
+    throw budget.page.failure;
   }
+  const requested = group
+    .slice(0, stop === -1 ? group.length : stop)
+    .map(({ row }) => row);
   return { mapping, requested };
 };
 
@@ -195,13 +207,15 @@ const checkBatch = (
       break;
     }
     const { requested, mapping } = checkedGroup(
-      sql,
-      at,
       group,
-      readers,
-      commonGroup,
-      budget
+      budget,
+      (seeds) => sharedMapping(sql, at, seeds, readers, commonGroup, budget),
+      hasPrefix || first !== batch[0]
     );
+    if (!requested.length) {
+      end = Math.min(end, batch.indexOf(first));
+      break;
+    }
     const current = projection(sql, [...mapping], {
       wholePairs: false,
       eligible: `m.lineage=(SELECT lineage FROM main.memories WHERE row=?1 ->> 0)
@@ -307,7 +321,21 @@ export const listWritten = (
   }
   // The actual reader may have more aliases than the shared view.
   // Limit this projection too, before revealing any memory text.
-  const requested = rows.slice(0, limit).map(({ row }) => row);
+  const selected = rows.slice(0, limit);
+  const requested = selected.map(({ row }) => row);
+  const actual = writerBudget(true);
+  const mapVisible = (visible: ReadonlySet<number>) => {
+    const checked = checkedGroup(
+      selected,
+      actual,
+      (seeds) =>
+        identityMapping(sql, reader, at, seeds, undefined, false, actual),
+      false,
+      visible
+    );
+    requested.length = checked.requested.length;
+    return checked.mapping;
+  };
   const readable = new Map(
     memoryRows(
       sql,
@@ -315,7 +343,7 @@ export const listWritten = (
         ...readableRowsSql,
         scope: {
           wholePairs: false,
-          written: { requested, budget: { seeks: 0 } },
+          written: { requested, budget: actual, mapVisible },
         },
       },
       JSON.stringify(requested),
@@ -350,6 +378,7 @@ const earlierCopies = `FROM memories taken
     CROSS JOIN memories m INDEXED BY memories_writer_copy_idx
     WHERE taken.id=?1 AND m.writer_subject=taken.writer_subject AND m.writer_subject IS NOT NULL
       AND m.attribute IS taken.attribute AND ${copyKey("m")} IS ${copyKey("taken")}
+      AND (m.one_value=1 OR (m.object IS NULL)=(taken.object IS NULL))
       AND m.row<taken.row AND m.retired_at IS NULL AND m.lineage=taken.lineage
       AND ${unerasedSql("m")} AND ${covers("m.readers", "taken.readers", "?2")}`;
 
@@ -378,8 +407,9 @@ const matchesCopy = (
   object: number | null
 ) =>
   matches(mapping, entity, target.entity) &&
-  (object === null ||
-    (target.object !== null && matches(mapping, object, target.object)));
+  (object === null
+    ? target.object === null
+    : target.object !== null && matches(mapping, object, target.object));
 
 // Seek from the earlier side. An unrelated team need never resolve
 // the target's aliases. Reuse a completed component within the same
@@ -393,6 +423,7 @@ const matchingCopies = (
 ) => {
   // Keep the peer probes outside DISTINCT, once per pair even when
   // the writer restated it thousands of times (LIMIT blocks pushdown).
+  // Check the fixed target too, before walking any unrelated hubs.
   const candidates = sql.exec<{
     audienceId: number;
     readers: string;
@@ -406,8 +437,8 @@ const matchingCopies = (
        AND (m.entity<>taken.entity OR (m.one_value=0 AND m.object IS NOT taken.object))
        LIMIT -1
      ) c CROSS JOIN reader_sets r ON r.id=c.audienceId
-     WHERE (c.entity=?3 OR ${hasPeer("c.entity")})
-       AND (c.object IS NULL OR c.object=?4 OR ${hasPeer("c.object")})
+     WHERE (c.entity=?3 OR (${hasPeer("?3")} AND ${hasPeer("c.entity")}))
+       AND (c.object IS NULL OR c.object=?4 OR (${hasPeer("?4")} AND ${hasPeer("c.object")}))
      ORDER BY c.audienceId`,
     id,
     company ?? null,

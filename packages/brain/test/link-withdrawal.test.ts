@@ -700,6 +700,19 @@ const erasePerson = async (...emails: string[]): Promise<void> => {
   });
 };
 
+const writtenIds = async (
+  writer: string,
+  reader: Reader,
+  commonGroup?: string
+) => {
+  const { memories } = await shared().listWritten({
+    writer,
+    reader,
+    commonGroup,
+  });
+  return memories.map(({ id }) => id);
+};
+
 /** Retires `memory`, the writer's, as `reader` may read it. */
 const retire = async (memory: string, reader: Reader): Promise<void> => {
   await shared().retireMemory({
@@ -1283,6 +1296,225 @@ describe("a link whose evidence is erased", () => {
           memories: [...old.memories, ...latest.memories],
         })
       ).resolves.toStrictEqual(kept);
+    }
+  );
+
+  it.each([
+    "directory first",
+    "directory last",
+    "namesake first",
+    "namesake last",
+    "split",
+    "separate keys",
+  ])(
+    "checks a team mention against one live company anchor (%s)",
+    async (mode) => {
+      const { jan, email, access, reader } = people();
+      const company = unique("company");
+      const everyone = audience(company);
+      const writer = unique("writer");
+      const both = readerOf(writer, company, ...reader.groups);
+      const identified = person(jan, email);
+      const address = { ...identified, names: [] };
+      const directory = async () => {
+        if (mode === "split") {
+          const second = await add(
+            everyone,
+            [address],
+            [byWriter("First address")]
+          );
+          await add(
+            everyone,
+            [identified, { key: "q", kind: "person", id: second.entities.p }],
+            [byWriter("Namesakes", { object: "q" })]
+          );
+        } else if (mode.startsWith("namesake")) {
+          await add(
+            everyone,
+            [person(jan, `${unique("other")}@example.test`)],
+            [byWriter("Namesake")]
+          );
+        } else if (mode === "separate keys") {
+          await add(everyone, [address], [byWriter("Address only")]);
+        } else {
+          await add(
+            everyone,
+            [
+              {
+                ...identified,
+                identifiers: [
+                  { type: "email", value: email },
+                  { type: "ref", value: unique("crm:jan") },
+                ],
+              },
+            ],
+            [byWriter("Directory")]
+          );
+        }
+      };
+      const protectedCopy = mode === "split" || mode === "separate keys";
+      const mention = mode.startsWith("directory") ? address : identified;
+      const subject = protectedCopy ? person(jan) : mention;
+      const report = async (value: string) => {
+        const { memories } = await add(
+          everyone,
+          [subject],
+          [
+            byWriter(value, {
+              attribute: "role",
+              value,
+              basis: { kind: "writer", writer },
+            }),
+            // A second lineage keeps identical identifiers on independent anchors.
+            byWriter("Directory entry"),
+          ]
+        );
+        return memories.slice(0, 1);
+      };
+      if (!mode.endsWith("last")) {
+        await directory();
+      }
+      const old = await report("Sales");
+      const latest = await report("VP");
+      if (mode.endsWith("last")) {
+        await directory();
+      }
+      await add(access, [identified], [byWriter("Team directory")]);
+      const ids = [...old, ...latest];
+      const list = async () => await writtenIds(writer, both, company);
+      const current = async (view: Reader) => {
+        const [original] = await shared().readableMemories({
+          reader: view,
+          memories: old,
+        });
+        const card = await shared().readMemories({
+          reader: view,
+          entity: original?.about ?? "",
+        });
+        return card.memories
+          .filter(({ id }) => ids.includes(id))
+          .map(({ id }) => id);
+      };
+      const before = await list();
+      const team = await current(both);
+      const general = await current(readerOf(writer, company));
+      await shared().retireWritten({
+        writer,
+        memory: latest[0] ?? "",
+        commonGroup: company,
+        change: unique("withdraw"),
+      });
+      const kept = protectedCopy ? old : [];
+      expect({
+        general,
+        team,
+        before,
+        after: await list(),
+        remaining: await readableIds(shared(), { reader: both, memories: ids }),
+      }).toStrictEqual({
+        general: latest,
+        team: mode === "split" ? old : latest,
+        before: [...kept, ...latest],
+        after: kept,
+        remaining: kept,
+      });
+    }
+  );
+
+  it.each([false, true])(
+    "keeps a free statement separate from a relation with identical words (relation first %s)",
+    async (relationFirst) => {
+      const { jan, anna, reader, access } = people();
+      const writer = unique("writer");
+      const report = async (relation: boolean) =>
+        await add(
+          access,
+          [person(jan), ...(relation ? [{ ...person(anna), key: "q" }] : [])],
+          [
+            byWriter("At work", {
+              basis: { kind: "writer", writer },
+              ...(relation ? { object: "q" } : {}),
+            }),
+          ]
+        );
+      const old = await report(relationFirst);
+      const other = await report(!relationFirst);
+      const latest = await report(!relationFirst);
+      const list = async () => await writtenIds(writer, reader);
+      await expect(list()).resolves.toStrictEqual([
+        ...old.memories,
+        ...latest.memories,
+      ]);
+      await shared().retireWritten({
+        writer,
+        memory: latest.memories[0] ?? "",
+        change: unique("take back"),
+      });
+      await expect(list()).resolves.toStrictEqual(old.memories);
+      await expect(
+        readableIds(shared(), {
+          reader,
+          memories: [...old.memories, ...other.memories, ...latest.memories],
+        })
+      ).resolves.toStrictEqual(old.memories);
+    }
+  );
+
+  it.each([false, true])(
+    "keeps a team role independent of a retired company address (matching team first %s)",
+    async (matchingFirst) => {
+      const { jan, email, reader, access } = people();
+      const company = unique("company");
+      const writer = unique("writer");
+      const everyone = audience(company);
+      const sales = unique("sales");
+      const both = readerOf(writer, company, sales, ...reader.groups);
+      const role = (value: string) =>
+        byWriter(value, {
+          attribute: "role",
+          value,
+          basis: { kind: "writer", writer },
+        });
+      await add(everyone, [person(jan, email)], [byWriter("Directory")]);
+      const match = async () =>
+        await add(audience(sales), [person(jan, email)], [role("Sales")]);
+      const first = matchingFirst ? await match() : undefined;
+      const separate = await add(
+        access,
+        [{ ...person(jan, `${unique("other")}@example.test`), names: [] }],
+        [role("Support")]
+      );
+      const past = await add(
+        everyone,
+        [person(jan, email, separate.entities.p)],
+        [byWriter("Old address")],
+        { reader: both }
+      );
+      await retire(past.memories[0] ?? "", both);
+      const earlier = first ?? (await match());
+      const latest = await add(everyone, [person(jan, email)], [role("VP")]);
+      const list = async () => await writtenIds(writer, both, company);
+      await expect(list()).resolves.toStrictEqual([
+        ...separate.memories,
+        ...latest.memories,
+      ]);
+      await shared().retireWritten({
+        writer,
+        memory: latest.memories[0] ?? "",
+        commonGroup: company,
+        change: unique("withdraw"),
+      });
+      await expect(list()).resolves.toStrictEqual(separate.memories);
+      await expect(
+        readableIds(shared(), {
+          reader: both,
+          memories: [
+            ...earlier.memories,
+            ...separate.memories,
+            ...latest.memories,
+          ],
+        })
+      ).resolves.toStrictEqual(separate.memories);
     }
   );
 
