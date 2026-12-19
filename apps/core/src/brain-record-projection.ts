@@ -1,6 +1,7 @@
 import {
   brainRecordSchema,
   brainRecordsMaxPerCall,
+  staffListSource,
 } from "@grasp-os/shared/brain-records";
 import type { BrainRecord } from "@grasp-os/shared/brain-records";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
@@ -23,7 +24,29 @@ import { inList } from "./db/d1.ts";
 // A stale add cannot acknowledge over an erase, and the ledger refuses
 // late adds even when the erase reached the store first.
 
-type Source = Extract<BrainRecord, { type: "source" }>;
+type Source = Pick<
+  Extract<BrainRecord, { type: "source" }>,
+  "kind" | "title" | "teamIds"
+>;
+
+const sourceOf = (
+  record: BrainRecord,
+  parent: string | null
+): Source | undefined => {
+  if (parent !== null) {
+    const source = brainRecordSchema.parse(JSON.parse(parent));
+    return source.type === "source" ? source : undefined;
+  }
+  if (record.type === "source") {
+    return record;
+  }
+  // Only the staff list is a non-conversation source held by onboarding.
+  // Its existence was checked on intake. Never infer a missing source's audience.
+  if ("sourceId" in record && record.sourceId === staffListSource.id) {
+    return { ...staffListSource, teamIds: [] };
+  }
+  return undefined;
+};
 
 /** Both audiences must allow the read. An empty intersection is nobody. */
 const readersOf = (
@@ -122,18 +145,15 @@ const project = async (env: Env, row: Pending): Promise<string | null> => {
     return null;
   }
   let record: BrainRecord;
-  let parent: BrainRecord;
+  let parent: Source | undefined;
   try {
     record = brainRecordSchema.parse(JSON.parse(row.body));
-    parent =
-      row.parent === null
-        ? record
-        : brainRecordSchema.parse(JSON.parse(row.parent));
+    parent = sourceOf(record, row.parent);
   } catch (error) {
     log.error("brain.record_unreadable", { errorName: errorName(error) });
     return null;
   }
-  if (parent.type !== "source") {
+  if (!parent) {
     return null;
   }
   const item = passage(record, parent);

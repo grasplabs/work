@@ -9,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { recordSource } from "../src/brain-origins.ts";
+import { recordAccess } from "../src/brain-record-access.ts";
 import { forModel } from "../src/brain-search.ts";
 import {
   coversBrainReads,
@@ -16,6 +17,7 @@ import {
   eraseSource,
   recallAs,
   readSourceVersionAs,
+  sourceKeyOf,
 } from "../src/brain.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainRecords, teamMembers } from "../src/db/core/schema.ts";
@@ -25,10 +27,12 @@ import {
   erasedSources,
   readableSources,
 } from "../src/history-access.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { answering } from "./chat-env-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
 import { teamsMade } from "./members-teams.ts";
+import { steppedDb } from "./racing-db.ts";
 import { openRpc, signedInApi, unique } from "./sign-in.ts";
 
 // A source and its statements can name different audiences. No title,
@@ -63,6 +67,16 @@ const search = async (person: string, question: string) =>
     personal: true,
   });
 
+const visibleRosterFacts = async (person: string) => {
+  const pack = await search(person, "garnet amethyst zircon opal");
+  return pack.items.map(({ text }) => text).toSorted();
+};
+
+const recordState = async ({ id }: { id: string }) =>
+  await brainOf(inJurisdiction(env, env.BRAIN_STORE)).keyState(
+    sourceKeyOf(await recordSource(id))
+  );
+
 const failingBrain = async (
   session: string,
   method: "addSource" | "eraseSource"
@@ -81,6 +95,94 @@ const failingBrain = async (
 };
 
 describe("organizational records in Brain search", { timeout: 60_000 }, () => {
+  it("limits staff list facts and tools to their audiences and erases withdrawn keys", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const team = unique();
+    await admin.api.onboarding.saveRoster(
+      await teamsMade({
+        teams: [{ id: team, name: "Finance", lead: null }],
+        people: [{ id: "ann", name: "Ann", team, title: "Accountant" }],
+      })
+    );
+    const db = drizzle(env.DB);
+    await db.insert(teamMembers).values({
+      id: crypto.randomUUID(),
+      teamId: team,
+      userId: member.userId,
+      createdAt: new Date(),
+    });
+    const roster = "src-roster";
+    const statements = [
+      fact(roster, "Count garnet weekly."),
+      fact(roster, "Check amethyst monthly.", [team]),
+    ];
+    const tools = [
+      { type: "tool", id: unique(), sourceId: roster, name: "Zircon" },
+      {
+        type: "tool",
+        id: unique(),
+        sourceId: roster,
+        name: "Opal",
+        teamIds: [team],
+      },
+    ] satisfies BrainRecordInput[];
+    await admin.api.brain.addRecords([...statements, ...tools]);
+    const company = [
+      "Staff list\nCount garnet weekly.",
+      "Staff list\nTool: Zircon",
+    ];
+    const restricted = [
+      "Staff list\nCheck amethyst monthly.",
+      "Staff list\nTool: Opal",
+    ];
+    await expect(visibleRosterFacts(admin.userId)).resolves.toStrictEqual(
+      company
+    );
+    await expect(visibleRosterFacts(member.userId)).resolves.toStrictEqual(
+      [...company, ...restricted].toSorted()
+    );
+
+    const unavailable = await failingBrain(admin.session, "eraseSource");
+    await unavailable.forget({ statements: statements.map(({ id }) => id) });
+    await expect(visibleRosterFacts(member.userId)).resolves.toStrictEqual([
+      "Staff list\nTool: Opal",
+      "Staff list\nTool: Zircon",
+    ]);
+    // Only stored sources and statements are forget targets. Exercise
+    // the clock directly for roster tools with an erasure already owed.
+    await db
+      .update(brainRecords)
+      .set({ projection: "erase" })
+      .where(
+        inArray(
+          brainRecords.id,
+          tools.map(({ id }) => id)
+        )
+      );
+    await runClockTask("brain.record_forgets");
+    await expect(visibleRosterFacts(member.userId)).resolves.toStrictEqual([]);
+    await expect(
+      Promise.all([...statements, ...tools].map(recordState))
+    ).resolves.toStrictEqual(["erased", "erased", "erased", "erased"]);
+  });
+
+  it("withholds only records on a failed access check and lets exports retry", async () => {
+    const failure = new Error("D1 unavailable");
+    const access = recordAccess({
+      DB: steppedDb([
+        [/brain_records/u, async () => await Promise.reject(failure)],
+      ]),
+    });
+    const keys = ["record:first", "upload:guide", "record:second"];
+    await expect(access.withheld(keys)).resolves.toStrictEqual(
+      new Set(["record:first", "record:second"])
+    );
+    await expect(access.withheld(keys, "retry")).rejects.toMatchObject({
+      cause: failure,
+    });
+  });
+
   it("uses the intersection of the source and fact audiences for search and pinned reads", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
@@ -227,6 +329,17 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
 
   it("keeps conversations, roles, collection details and gaps out of search", async () => {
     const admin = await signedInApi(idp, "admin");
+    const store = onboardingStore(env);
+    await store.saveKickoff(
+      {
+        transcript: "We run a shipping company.",
+        fileName: null,
+        reading: { fields: {}, ask: {}, teams: [] },
+      },
+      { type: "system" },
+      await store.purgeMark()
+    );
+    const kickoff = fact("src-kickoff", "Beryl");
     const source = document("Ordering guide");
     const chat = { ...document("Jasper"), kind: "chat" } as const;
     const interview = { ...document("Malachite"), kind: "interview" } as const;
@@ -236,6 +349,7 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
       fact(chat.id, "Spinel"),
       interview,
       fact(interview.id, "Topaz"),
+      kickoff,
       {
         type: "gap",
         id: unique(),
@@ -247,9 +361,10 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
     ]);
     const privateFacts = await search(
       admin.userId,
-      "malachite sapphire emerald topaz azurite jasper spinel"
+      "malachite sapphire emerald topaz azurite jasper spinel beryl"
     );
     expect(privateFacts.items).toHaveLength(0);
+    await expect(recordState(kickoff)).resolves.toBe("free");
   });
 
   it("retries a failed addition and appends facts without duplicating a replay", async () => {
@@ -330,10 +445,18 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
   it("settles only erasures during a forget and leaves unrelated additions for the clock", async () => {
     const admin = await signedInApi(idp, "admin");
     const source = document("Aventurine guide");
-    await admin.api.brain.addRecords([source]);
+    const tool = {
+      type: "tool",
+      id: unique(),
+      sourceId: source.id,
+      name: "Zircon",
+    } as const;
+    await admin.api.brain.addRecords([source, tool]);
+    await expect(recordState(tool)).resolves.toBe("held");
     const failing = await failingBrain(admin.session, "addSource");
     await failing.addRecords([document("Kyanite manual")]);
     await admin.api.brain.forget({ source: source.id });
+    await expect(recordState(tool)).resolves.toBe("erased");
     const before = await search(admin.userId, "aventurine kyanite");
     expect(before.items).toHaveLength(0);
     await runClockTask("brain.record_forgets");

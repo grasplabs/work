@@ -1,3 +1,4 @@
+import { errorName, log } from "@grasp-os/shared/log";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
@@ -28,19 +29,30 @@ export const owedRecordErasures = async (
 
 export const recordAccess = (env: Pick<Env, "DB">) => ({
   prefixes: [{ prefix: recordPrefix }],
-  async withheld(keys: Iterable<string>): Promise<Set<string>> {
+  async withheld(
+    keys: Iterable<string>,
+    failure: "deny" | "retry" = "deny"
+  ): Promise<Set<string>> {
     const records = [...keys].filter((key) => key.startsWith(recordPrefix));
     if (records.length === 0) {
       return new Set();
     }
-    const missing = await drizzle(env.DB).all<{ source: string }>(sql`
-      SELECT value AS source FROM json_each(${JSON.stringify(records)})
-      WHERE NOT EXISTS (
-        SELECT 1 FROM ${brainRecords}
-        WHERE ${brainRecords.projectedSource} = value
-          AND ${brainRecords.projection} IS NULL
-          AND ${brainRecords.forgottenAt} IS NULL
-      )`);
-    return new Set(missing.map(({ source }) => source));
+    try {
+      const missing = await drizzle(env.DB).all<{ source: string }>(sql`
+        SELECT value AS source FROM json_each(${JSON.stringify(records)})
+        WHERE NOT EXISTS (
+          SELECT 1 FROM ${brainRecords}
+          WHERE ${brainRecords.projectedSource} = value
+            AND ${brainRecords.projection} IS NULL
+            AND ${brainRecords.forgottenAt} IS NULL
+        )`);
+      return new Set(missing.map(({ source }) => source));
+    } catch (error) {
+      if (failure === "retry") {
+        throw error;
+      }
+      log.warn("brain.record_access_failed", { errorName: errorName(error) });
+      return new Set(records);
+    }
   },
 });
