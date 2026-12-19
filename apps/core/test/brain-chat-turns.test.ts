@@ -10,6 +10,7 @@ import type {
   SourceErasure,
 } from "@grasp-os/brain/contract";
 import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
+import { oversizedChatQuestion } from "@grasp-os/shared/brain-sources";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
@@ -41,7 +42,7 @@ import {
   workBrain,
 } from "../src/brain.ts";
 import type { Producers, SourceRef } from "../src/brain.ts";
-import { chatTurnOf, oversizedChatQuestion } from "../src/chat-source-keys.ts";
+import { chatTurnOf } from "../src/chat-source-keys.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";

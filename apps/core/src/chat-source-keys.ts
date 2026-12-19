@@ -14,8 +14,6 @@ export const chatsOf = (personId: string): string => {
   return `${personId}/`;
 };
 
-export { oversizedChatQuestion } from "@grasp-os/shared/brain-sources";
-
 /** A chat turn's source, read back into its parts: undefined for any other id. */
 export const chatTurnOf = (
   id: string

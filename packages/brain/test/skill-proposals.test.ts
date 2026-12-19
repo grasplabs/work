@@ -218,6 +218,21 @@ describe("skill proposals", () => {
     }).toStrictEqual({ sources: sources.toSorted(), calls: 1, listed: [] });
   });
 
+  it("requires substantive steps even when three chats repeat the exact request", async () => {
+    await accessExcept();
+    const model = draftingModel();
+    const repeat = async (question: string, answer: number) => {
+      await Promise.all(
+        ["a", "b", "c"].map(async (id) => await chatTurn(id, question, answer))
+      );
+      await tick(model.ask);
+    };
+    await repeat("Go, then stop.............", 1);
+    expect(model.asked).toHaveLength(0);
+    await repeat("Check the totals, then write the weekly report.", 2);
+    expect(model.asked).toHaveLength(1);
+  });
+
   it("checks a withdrawn chat at model send and erases linked declines", async () => {
     const [first] = await Promise.all(
       questions.map(
@@ -250,6 +265,35 @@ describe("skill proposals", () => {
     }).toStrictEqual({ sent: 1, links: 2 });
     await own().eraseSource({ source: first, reason: "deleted" });
     await expect(naming(first)).resolves.toBe(0);
+  });
+
+  it("keeps a closing delimiter on its own line and refuses a superseded change when refining", async () => {
+    await accessExcept();
+    const source = "skill:person:weekly-report";
+    const save = async (change: string, text: string) =>
+      await own().addInstructions({
+        source,
+        change,
+        text,
+        access: { kind: "owner", person },
+      });
+    await save("original", drafted);
+    await save("first", `${drafted}Check the date.`);
+    await save("second", drafted.slice(0, drafted.lastIndexOf("---") + 3));
+    await tick(draftingModel().ask);
+    const [proposal] = await own().skillProposals({ reader: readerOf() });
+    if (!proposal) {
+      throw new Error("Expected a refinement");
+    }
+    expect(proposal.text).toBe(drafted);
+    // Reusing a prior change with the same text deterministically hits the
+    // version conflict that a concurrent save can cause after the open check.
+    await expect(
+      settling(proposal, { source, change: "original" })
+    ).rejects.toThrow(staleProposal);
+    await expect(
+      settling(proposal, { source, change: "proposal-current" })
+    ).resolves.toMatchObject({ version: 4 });
   });
 
   it("does not send a superseded skill or apply a draft to a different target", async () => {

@@ -3215,7 +3215,7 @@ msgstr "Añadiendo"
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "Adding this skill keeps the instructions private, even if you delete the chats."
-msgstr "Al añadir esta habilidad, las instrucciones se guardan en privado aunque elimines los chats."
+msgstr "Al añadir esta skill, las instrucciones se guardan en privado aunque elimines los chats."
 
 #: src/apps/app-webhooks.tsx
 #: src/drafts/publish-popover.tsx
@@ -29952,8 +29952,8 @@ msgid "You don't have permission to do this."
 msgstr "No tienes permiso para hacer esto."
 
 #: src/brain/skill-doc-dialog.tsx
-msgid "You edited this skill twice. Applying this draft replaces version {version}."
-msgstr "Has editado esta habilidad dos veces. Si aplicas este borrador, sustituirás la versión {version}."
+msgid "You edited this skill multiple times. Applying this draft replaces version {version}."
+msgstr "Has editado esta skill varias veces. Si aplicas este borrador, sustituirás la versión {version}."
 
 #: ../research/client/enroll.tsx
 msgid "You get their background and facts once you open your link."

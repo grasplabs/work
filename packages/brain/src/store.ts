@@ -71,6 +71,7 @@ import {
   aboutListRequestSchema,
   stillDeleting,
   staleProposal,
+  staleVersion,
   storeErased as erasedWhole,
   storeKindOf,
   storeUnsupported,
@@ -397,6 +398,9 @@ export const ledgerRetryMs = 30_000;
  * minute, as the host's clock ticks the shared store.
  */
 const alarmWaitMs = 60_000;
+
+const needsProposalAccess = (key: string) =>
+  key.startsWith("chat:") || key.startsWith("skill:");
 
 /** A tick's time: a valid date. */
 const tickAtSchema = z.date();
@@ -1045,7 +1049,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
           { indexed: false }
         );
         if (this.#kind.kind === "person") {
-          queueRefinement(this.ctx.storage, added, version);
+          await queueRefinement(this.ctx.storage, added, version);
         }
         return {
           source: added,
@@ -2833,7 +2837,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const visible = await Promise.all(
       drafts.map(async (draft) => {
         const keys = draft.restsOn.map(({ source }) => source);
-        if (!keys.some((key) => key.startsWith("chat:"))) {
+        if (!keys.some(needsProposalAccess)) {
           return [draft];
         }
         const withheld = await this.personalAccess?.withheld(
@@ -2884,25 +2888,37 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         );
         if (
           (withheld?.size ?? 0) > 0 ||
-          (withheld === undefined &&
-            keys.some((key) => key.startsWith("chat:")))
+          (withheld === undefined && keys.some(needsProposalAccess))
         ) {
           throw new Error(staleProposal);
         }
       };
-      return await this.#unlessErasedMeanwhile(
-        async () =>
-          await addVersion(
-            this.#sources,
-            {
-              ...add,
-              after: target?.version ?? null,
-              text: draft.text,
-              access: { kind: "owner", person },
-            },
-            { indexed: false, proposal: { checkAccess, settle } }
-          )
-      );
+      try {
+        return await this.#unlessErasedMeanwhile(
+          async () =>
+            await addVersion(
+              this.#sources,
+              {
+                ...add,
+                after: target?.version ?? null,
+                text: draft.text,
+                access: { kind: "owner", person },
+              },
+              { indexed: false, proposal: { checkAccess, settle } }
+            )
+        );
+      } catch (error) {
+        // A concurrent edit invalidates the reviewed version. Only a new
+        // skill can fail because its name is already taken.
+        if (
+          target !== undefined &&
+          error instanceof Error &&
+          error.message === staleVersion
+        ) {
+          throw new Error(staleProposal, { cause: error });
+        }
+        throw error;
+      }
     });
   }
 

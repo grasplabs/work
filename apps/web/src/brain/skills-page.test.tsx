@@ -835,7 +835,7 @@ describe("the skills page", () => {
           ...draft,
           basis: {
             kind: "edits",
-            version: 3,
+            version: 8,
             current: "Original weekly instructions.",
           },
         },
@@ -853,7 +853,9 @@ describe("the skills page", () => {
       chats: chat.includes("three private chats"),
       before: review.includes("Original weekly instructions."),
       after: review.includes(draft.text),
-      version: review.includes("replaces version 3"),
+      version: review.includes(
+        "multiple times. Applying this draft replaces version 8"
+      ),
       calls: changes(calls),
     }).toStrictEqual({
       retention: true,

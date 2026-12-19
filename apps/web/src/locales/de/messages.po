@@ -3215,7 +3215,7 @@ msgstr "Wird hinzugefügt"
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "Adding this skill keeps the instructions private, even if you delete the chats."
-msgstr "Wenn du diese Fähigkeit hinzufügst, bleiben die Anweisungen privat gespeichert, auch wenn du die Chats löschst."
+msgstr "Wenn Sie diesen Skill hinzufügen, bleiben die Anweisungen privat, auch wenn Sie die Chats löschen."
 
 #: src/apps/app-webhooks.tsx
 #: src/drafts/publish-popover.tsx
@@ -29952,8 +29952,8 @@ msgid "You don't have permission to do this."
 msgstr "Sie haben keine Berechtigung, das zu tun."
 
 #: src/brain/skill-doc-dialog.tsx
-msgid "You edited this skill twice. Applying this draft replaces version {version}."
-msgstr "Du hast diese Fähigkeit zweimal bearbeitet. Wenn du diesen Entwurf übernimmst, ersetzt er Version {version}."
+msgid "You edited this skill multiple times. Applying this draft replaces version {version}."
+msgstr "Sie haben diesen Skill mehrmals bearbeitet. Wenn Sie diesen Entwurf übernehmen, ersetzt er Version {version}."
 
 #: ../research/client/enroll.tsx
 msgid "You get their background and facts once you open your link."
@@ -30018,7 +30018,7 @@ msgstr "Sie haben keinen Zugriff mehr auf Grasp."
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "You requested this procedure in three private chats."
-msgstr "Du hast in drei privaten Chats um diesen Ablauf gebeten."
+msgstr "Sie haben in drei privaten Chats um diesen Ablauf gebeten."
 
 #. {host} is the web address of the sign-in page, e.g. login.example.com.
 #: src/connections/connect-dialog.tsx

@@ -188,11 +188,12 @@ export const procedureSamples = (
     FROM recent r JOIN chunks c ON c.version_row=r.row AND c.position=0
     JOIN source_versions v ON v.row=r.row
     WHERE r.groups>=3 AND r.position<=3 AND c.text<>?7
-    ORDER BY r.latest DESC,r.file,r.position LIMIT ${listPageMax}`,
+    ORDER BY r.latest DESC,r.file,r.position LIMIT ${listPageMax - (listPageMax % 3)}`,
       ...bindings,
       aliases
     )
-    .toArray();
+    .toArray()
+    .filter(({ opening }) => substantive(opening));
 };
 
 /** The caller takes bounded pages and releases the cursor on the first match. */

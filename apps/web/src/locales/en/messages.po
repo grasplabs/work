@@ -29952,8 +29952,8 @@ msgid "You don't have permission to do this."
 msgstr "You don't have permission to do this."
 
 #: src/brain/skill-doc-dialog.tsx
-msgid "You edited this skill twice. Applying this draft replaces version {version}."
-msgstr "You edited this skill twice. Applying this draft replaces version {version}."
+msgid "You edited this skill multiple times. Applying this draft replaces version {version}."
+msgstr "You edited this skill multiple times. Applying this draft replaces version {version}."
 
 #: ../research/client/enroll.tsx
 msgid "You get their background and facts once you open your link."

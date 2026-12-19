@@ -13,6 +13,8 @@ import type {
   Speaker,
 } from "@grasp-os/brain/contract";
 import { errorName, log } from "@grasp-os/shared/log";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberRole } from "../auth/identity.ts";
@@ -22,6 +24,7 @@ import { withheldRunsOf } from "../brain-run-access.ts";
 import { owedForgetsOf } from "../capture-generations.ts";
 import { chatTurnOf } from "../chat-source-keys.ts";
 import { connectionOwnersOf } from "../connection-owners.ts";
+import { skillDeletions } from "../db/core/schema.ts";
 import { workspace } from "../durable-objects.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { refusedOr } from "../refused.ts";
@@ -107,11 +110,23 @@ const canPropose = async (env: Env, person: string, sources: string[]) => {
   if (erased.has(person) || (await memberRole(env, person)) === undefined) {
     return false;
   }
-  if (
-    sources.length === 1 &&
-    sources[0]?.startsWith("skill:person:") === true
-  ) {
-    return true;
+  if (sources.length === 1) {
+    const skill = skillOfKey(sources[0] ?? "");
+    if (skill?.scope !== "person") {
+      return false;
+    }
+    // removeOwnSkill records the deletion before erasing the store's copy.
+    const deletion = await drizzle(env.DB)
+      .select({ name: skillDeletions.name })
+      .from(skillDeletions)
+      .where(
+        and(
+          eq(skillDeletions.personId, person),
+          eq(skillDeletions.name, skill.name)
+        )
+      )
+      .get();
+    return deletion === undefined;
   }
   const chats = sources.flatMap((key) => {
     const turn = key.startsWith("chat:")

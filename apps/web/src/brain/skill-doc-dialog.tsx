@@ -554,7 +554,7 @@ const Basis = ({ proposal }: { proposal: SkillProposal }) => {
   }
   if (proposal.basis.kind === "edits") {
     const { version } = proposal.basis;
-    return t`You edited this skill twice. Applying this draft replaces version ${version}.`;
+    return t`You edited this skill multiple times. Applying this draft replaces version ${version}.`;
   }
   const workflow = proposal.basis.workflow.name;
   const { version } = proposal.basis;
