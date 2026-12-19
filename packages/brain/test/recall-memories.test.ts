@@ -376,6 +376,65 @@ describe("recall through memories", () => {
     );
   });
 
+  it("uses only the reader's current identity evidence on the far end of an account relation", async () => {
+    const company = unique("company");
+    const team = unique("team");
+    const reader = readerOf("ann", company, team);
+    const email = { type: "email" as const, value: `${word()}@example.test` };
+    const ref = { type: "ref" as const, value: unique("crm:report") };
+    const name = word();
+    const question = `What is the role of the account owner for ${name}?`;
+    await remember(
+      audience(company),
+      [
+        { key: "a", kind: "customer", names: [name] },
+        { key: "p", kind: "person", identifiers: [email] },
+      ],
+      [
+        fact("a", "Assigned to Lee", {
+          attribute: "account_owner",
+          object: "p",
+        }),
+        ...Array.from({ length: 25 }, (_, i) => fact("a", `Detail ${i}`)),
+      ]
+    );
+    const role = "Head of purchasing";
+    await remember(
+      audience(company),
+      [{ key: "p", kind: "person", identifiers: [ref] }],
+      [
+        fact("p", role, {
+          attribute: "role",
+          value: role,
+          validFrom: new Date("2090-01-01"),
+        }),
+      ]
+    );
+    const link = await remember(
+      audience(team),
+      [{ key: "p", kind: "person", identifiers: [email, ref] }],
+      [fact("p", "Directory", {}, "ann")]
+    );
+    const at = async (as: Reader, year: number) =>
+      statementsOf(
+        await recallAs(as, question, { asOf: new Date(Date.UTC(year, 0, 1)) })
+      );
+    await expect(at(reader, 2089)).resolves.not.toContain(role);
+    await expect(at(readerOf("pat", company), 2091)).resolves.not.toContain(
+      role
+    );
+    await expect(at(reader, 2091)).resolves.toStrictEqual(
+      expect.arrayContaining(["Assigned to Lee", role])
+    );
+    await shared().retireMemory({
+      reader,
+      memory: link.memories[0] ?? "",
+      writer: "ann",
+      change: crypto.randomUUID(),
+    });
+    await expect(at(reader, 2091)).resolves.not.toContain(role);
+  });
+
   it("distinguishes ordinary words from explicit names and lowercase proper names", async () => {
     const group = unique("team");
     const reader = readerOf("ann", group);
@@ -395,6 +454,14 @@ describe("recall through memories", () => {
       "The",
       "Legal",
       "Customer Service",
+      "Google",
+      "Amsterdam",
+      "Office",
+      "Finance",
+      "Notas",
+      "Notities",
+      "Notizen",
+      "Assistance",
     ];
     await remember(
       audience(group),
@@ -420,6 +487,9 @@ describe("recall through memories", () => {
       "help@example.com",
       "customer service",
       "who is eva? bob ada utrecht amersfoort polaris acme",
+      "google amsterdam",
+      "office finance notas notities notizen assistance",
+      "when will it start?",
     ];
     const found = await Promise.all(questions.map(ask));
     expect(found.map((hits) => hits.toSorted())).toStrictEqual([
@@ -432,6 +502,9 @@ describe("recall through memories", () => {
       ["Support"],
       ["Customer Service"],
       ["Acme", "Ada", "Amersfoort", "Bob", "Eva", "Polaris", "Utrecht"],
+      ["Amsterdam", "Google"],
+      [],
+      [],
     ]);
   });
 
@@ -1859,7 +1932,7 @@ describe("recall through memories, the names a question holds", () => {
     "x´y",
     "x",
     "y",
-    "ﬁne",
+    "ﬁnley",
     "İstanbul",
     "a",
     "b",

@@ -436,7 +436,8 @@ const contestedIn = (sides: readonly MemoryOf[]): boolean => {
  * The memory ways' lists, merged over the stores as one store's
  * statements order them (memories.ts, recall-memories.ts): by words, more
  * of the question's telling words first, then more as written; along
- * entities, the nearest step first; each then as `byMemory`, the first
+ * entities, requested paths and attributes before distance. Within
+ * each rank use `byMemory`, taking the first
  * `recallLimit` of all, the order each store cut its own in. A contested
  * memory carries every side found, including a linked one-value fact
  * from the reader's own store. Keep store-local ids for pins and citations.

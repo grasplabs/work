@@ -106,6 +106,24 @@ const possessive = /['’]s$/iu;
 const contraction =
   /^(?:it|he|she|that|there|here|what|who|where|when|why|how|let)['’]s$/iu;
 
+const vocabulary = memoryAttributeSchema.options.map((attribute) => ({
+  attribute,
+  parts: attribute.split("_"),
+  aliases: sequenceOf(attributeAliases[attribute] ?? ""),
+}));
+const attributeWords = new Set(
+  vocabulary.flatMap(({ parts, aliases }) => [...parts, ...aliases])
+);
+const requestedAttributes = (words: Set<string>) =>
+  new Set<string>(
+    vocabulary.flatMap(({ attribute, parts, aliases }) =>
+      parts.every((word) => words.has(word)) ||
+      aliases.some((word) => words.has(word))
+        ? [attribute]
+        : []
+    )
+  );
+
 const qualifiers = new Set<string>([
   ...entityKinds,
   ...sequenceOf(
@@ -117,41 +135,55 @@ const qualifiers = new Set<string>([
 // An acronym can disambiguate even a function word ("IT" versus "it").
 // Short personal names and scripts without case need no capital letter.
 const nameCues = (words: string[], bare: string[]) => {
-  const cues = new Map<string, boolean>();
+  const cues = new Map<string, "acronym" | "capital" | "qualified">();
   const folded = bare.map(foldName);
   for (const [index, raw] of bare.entries()) {
     const name = contraction.test(raw) ? raw : raw.replace(possessive, "");
     const previous = words[index - 1];
-    const acronym = /^\p{Lu}{2,}$/u.test(name);
-    if (
-      acronym ||
-      (/^\p{Lu}/u.test(name) &&
-        previous !== undefined &&
-        !/[.!?…][\p{Pe}\p{Pf}"']*$/u.test(previous)) ||
-      qualifiers.has(folded[index + 1] ?? "") ||
-      qualifiers.has(folded[index - 1] ?? "")
+    const key = foldName(name);
+    if (/^\p{Lu}{2,}$/u.test(name)) {
+      cues.set(key, "acronym");
+    } else if (
+      /^\p{Lu}/u.test(name) &&
+      previous !== undefined &&
+      !/[.!?…][\p{Pe}\p{Pf}"']*$/u.test(previous) &&
+      cues.get(key) !== "acronym"
     ) {
-      const key = foldName(name);
-      cues.set(key, acronym || cues.get(key) === true);
+      cues.set(key, "capital");
+    } else if (
+      !cues.has(key) &&
+      (qualifiers.has(folded[index + 1] ?? "") ||
+        qualifiers.has(folded[index - 1] ?? ""))
+    ) {
+      cues.set(key, "qualified");
     }
   }
   return cues;
 };
 
-const nameWord = (word: string, cues: Map<string, boolean>) => {
-  const explicit = cues.has(word);
-  if (!hasTellingWord(word) && cues.get(word) !== true) {
-    return [word, "stop"] as const;
+// A short personal name can be a stop word in another language. A
+// deliberate capital names the person ("Who is Will?", "Wie is Ben?").
+const nameWord = (word: string, cues: ReturnType<typeof nameCues>) => {
+  const cue = cues.get(word);
+  if (!hasTellingWord(word) && cue !== "acronym") {
+    return [
+      word,
+      cue === "capital" && word.length >= 3 ? "person" : "stop",
+    ] as const;
   }
-  if (explicit) {
+  if (cue) {
     return [word, "name"] as const;
   }
-  if (commonWords.has(word) || qualifiers.has(word)) {
+  if (
+    commonWords.has(word) ||
+    qualifiers.has(word) ||
+    attributeWords.has(word)
+  ) {
     return [word, "common"] as const;
   }
   return [
     word,
-    /^\p{Script=Latin}{1,3}$/u.test(word) ? "short" : "name",
+    /^\p{Script=Latin}{1,3}$/u.test(word) ? "person" : "name",
   ] as const;
 };
 
@@ -261,7 +293,7 @@ runs (form, next, run, cue) AS (
       AND entity_names.folded < runs.run || '!'
   )
 ),
-sought AS MATERIALIZED (SELECT DISTINCT run, cue FROM runs WHERE cue IN ('name','short')),
+sought AS MATERIALIZED (SELECT DISTINCT run, cue FROM runs WHERE cue IN ('name','person')),
 held AS MATERIALIZED (
   SELECT entity_names.entity AS entity, entity_names.memory AS memory, sought.cue AS cue
   FROM sought CROSS JOIN entity_names
@@ -278,7 +310,7 @@ SELECT held.entity AS entity, subject.id AS id, NULL AS linked,
 FROM held
 CROSS JOIN entities AS subject ON subject.row = held.entity
 CROSS JOIN memories AS m ON m.row = held.memory
-WHERE (held.cue <> 'short' OR subject.kind='person')
+WHERE (held.cue <> 'person' OR subject.kind='person')
   AND m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
   AND ${visibleSql("m")}
 GROUP BY held.entity`;
@@ -423,9 +455,10 @@ reached AS MATERIALIZED (
     AND m.entity NOT IN (SELECT entity FROM before)
     AND (m.object IS NULL OR m.object NOT IN (SELECT entity FROM before))`,
     order: "m.row",
-    columns: ", m.object AS object_row",
+    columns:
+      ", m.object AS object_row, about.kind AS subject_kind, object.kind AS object_kind",
     outer: candidatesOuter(
-      ", entity_row, about, object, object_row, attribute, CASE WHEN one_value AND object IS NULL THEN attribute END AS scalar"
+      ", entity_row, about, object, object_row, subject_kind, object_kind, attribute, CASE WHEN one_value AND object IS NULL THEN attribute END AS scalar"
     ),
   }).statement,
 };
@@ -650,6 +683,8 @@ const subjectsOf = (
 type StepCandidate = CandidateRow & {
   priority: number;
   object_row: number | null;
+  subject_kind: string;
+  object_kind: string | null;
   about: string;
   attribute: string | null;
   entity_row: number;
@@ -726,7 +761,8 @@ const directSubjects = (
       (linking === "shared" && named.length <= recallLimit) ||
       byWords.has(id) ||
       byRank.has(entity) ||
-      (linked !== null && (byShared.has(linked) || incoming.has(id)))
+      incoming.has(id) ||
+      (linked !== null && byShared.has(linked))
     ) {
       direct.push(subject);
     } else if (linking === "shared") {
@@ -791,19 +827,6 @@ const linkedPaths = () => {
 const targetsMax = 6;
 const answersMax = 4;
 
-const requestedAttributes = (question: string) => {
-  const words = new Set(sequenceOf(question));
-  return new Set<string>(
-    memoryAttributeSchema.options.filter(
-      (attribute) =>
-        attribute.split("_").every((word) => words.has(word)) ||
-        sequenceOf(attributeAliases[attribute] ?? "").some((word) =>
-          words.has(word)
-        )
-    )
-  );
-};
-
 // Each seek starts at an anchor of a visible neighbour. Read only the
 // requested attributes, never all facts on that neighbour. The reverse
 // index has no attribute prefix, so skip hubs before seeking incoming
@@ -851,11 +874,21 @@ const answersOf = (
 
 const neighboursOf = (
   ranked: StepCandidate[],
-  reached: ReadonlySet<number>
+  reached: ReadonlySet<number>,
+  terms: ReadonlySet<string>
 ) => {
   const bridges = new Map<string, StepCandidate>();
   const targets: number[] = [];
-  for (const edge of ranked) {
+  const requestedKind = (edge: StepCandidate) =>
+    terms.has(
+      reached.has(edge.entity_row)
+        ? (edge.object_kind ?? "")
+        : edge.subject_kind
+    );
+  const relations = ranked.filter((hit) => hit.object !== null);
+  for (const edge of relations.toSorted(
+    (a, b) => Number(requestedKind(b)) - Number(requestedKind(a))
+  )) {
     if (edge.object === null || edge.object_row === null) {
       continue;
     }
@@ -881,7 +914,8 @@ const directedPaths = (
   question: string,
   words: Reached[]
 ) => {
-  const attributes = requestedAttributes(question);
+  const terms = new Set(sequenceOf(question));
+  const attributes = requestedAttributes(terms);
   if (
     !attributes.size &&
     (!words.length || termsOf(question).telling.length < 2)
@@ -894,7 +928,7 @@ const directedPaths = (
     }
   }
   ranked.sort((a, b) => b.priority - a.priority);
-  const { bridges, targets } = neighboursOf(ranked, reached);
+  const { bridges, targets } = neighboursOf(ranked, reached, terms);
   if (targets.length === 0) {
     return [];
   }
