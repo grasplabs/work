@@ -607,13 +607,13 @@ describe("the cited pack", () => {
       atTheLast: await cited(atTheLastVersion),
       beforeAnything: await cited(new Date(0)),
     }).toStrictEqual({
-      now: [of(rewritten, 2, "final text"), of(widened, 2, "widened final")],
+      now: [of(widened, 2, "widened final"), of(rewritten, 2, "final text")],
       beforeRewrite: [of(rewritten, 1, "first draft")],
       beforeNarrowing: [of(rewritten, 2, "final text")],
       beforeWidening: [of(rewritten, 2, "final text")],
       atTheLast: [
-        of(rewritten, 2, "final text"),
         of(widened, 2, "widened final"),
+        of(rewritten, 2, "final text"),
       ],
       beforeAnything: [],
     });

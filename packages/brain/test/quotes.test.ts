@@ -301,8 +301,8 @@ describe("a memory whose quote left its source", () => {
     const reader = readerOf(group);
     const source = unique("doc");
     const name = unique("Acme");
-    // A run without whitespace far past a chunk: cut inside a word.
-    const text = `${name}: ${"顧客は毎月カードで支払い、三月に更新します。".repeat(200)}`;
+    // No whitespace or sentence boundary to prefer over a cut inside a word.
+    const text = `${name}: ${"顧客は毎月カードで支払い、三月に更新します、".repeat(200)}`;
     const whole = sequenceOf(text);
     const joined = chunksOf(text).flatMap((chunk) => sequenceOf(chunk.text));
     const split = whole.findIndex((word, index) => joined[index] !== word);
