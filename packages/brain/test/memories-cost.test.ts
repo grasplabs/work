@@ -196,6 +196,12 @@ const add = async (
 const finding = async (stub: Store, reader: Reader, question: string) =>
   await stub.find({ question, reader, budget: { tokens: 20_000 } });
 
+const namedPerson = (key: string, ...names: string[]): NewEntity => ({
+  key,
+  kind: "person",
+  names,
+});
+
 const account = (key: string): NewEntity => ({
   key,
   kind: "customer",
@@ -2454,6 +2460,73 @@ describe("what reading memories costs", () => {
       });
     }
   );
+
+  it("keeps both roles when a team repeats the names of one end of a relation", async () => {
+    const { stub } = await countedStore();
+    const commonGroup = "company";
+    const writer = "writer";
+    const reader = readerOf(writer, commonGroup, "sales");
+    const aliases = ["Beta One", "Shared Nick"];
+    await add(
+      stub,
+      commonGroup,
+      [
+        {
+          ...namedPerson("one", "Alpha One", "Beta One"),
+          identifiers: [{ type: "email", value: "one@x" }],
+        },
+        {
+          ...namedPerson("two", "Gamma Two"),
+          identifiers: [{ type: "email", value: "two@x" }],
+        },
+        namedPerson("alpha", "Alpha One"),
+        namedPerson("beta", ...aliases),
+        namedPerson("gamma", "Gamma Two", "Shared Nick"),
+      ],
+      [
+        fact("one", "First contact", {}, "directory"),
+        fact("two", "Second contact", {}, "directory"),
+        fact(
+          "alpha",
+          "Reports to Beta",
+          { attribute: "manager", object: "beta" },
+          "directory"
+        ),
+        fact("gamma", "Second contact's alias", {}, "directory"),
+      ]
+    );
+    const role = async (name: string, value: string) =>
+      await add(
+        stub,
+        commonGroup,
+        [namedPerson("p", name)],
+        [fact("p", value, { attribute: "role", value })]
+      );
+    const first = await role("Shared Nick", "Sales");
+    const next = await role("Gamma Two", "Operations");
+    // The relation keeps Beta apart from Alpha. The team entry can join
+    // Alpha instead, leaving two possible holders of Shared Nick.
+    await add(
+      stub,
+      "sales",
+      [namedPerson("p", ...aliases)],
+      [fact("p", "Team entry", {}, "directory")]
+    );
+    const memories = [...first.memories, ...next.memories];
+    const visible = await stub.readableMemories({ reader, memories });
+    expect(new Set(visible.map(({ about }) => about)).size).toBe(2);
+    const listed = await stub.listWritten({ writer, reader, commonGroup });
+    await stub.retireWritten({
+      writer,
+      commonGroup,
+      memory: next.memories[0] ?? "",
+      change: "withdraw",
+    });
+    expect({
+      listed: listed.memories.map(({ id }) => id),
+      remaining: await readableIds(stub, { reader, memories }),
+    }).toStrictEqual({ listed: memories, remaining: first.memories });
+  });
 
   it("pages from a relationship through independent reports with large team directories", async () => {
     const { stub, measureSql } = await countedStore();

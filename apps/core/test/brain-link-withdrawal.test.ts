@@ -1330,7 +1330,13 @@ describe("a chat's recall that linked a private note to a shared card", () => {
     }
   );
 
-  it.each(["direct", "unranked", "name first", "words first"] as const)(
+  it.each([
+    "direct",
+    "unranked",
+    "name first",
+    "words first",
+    "shared",
+  ] as const)(
     "rechecks the placement of a disputed report beyond the name witness (%s)",
     async (mode) => {
       const member = await signedInApi(idp, "user");
@@ -1346,7 +1352,7 @@ describe("a chat's recall that linked a private note to a shared card", () => {
         about: Omit<NewEntity, "key" | "kind">,
         statement: string,
         basis: NewMemory["basis"],
-        role: boolean
+        role?: string
       ) =>
         await shared().addMemories({
           change: crypto.randomUUID(),
@@ -1359,30 +1365,50 @@ describe("a chat's recall that linked a private note to a shared card", () => {
               speaker: { kind: "system" },
               statement,
               basis,
-              ...(role && { attribute: "role" as const, value: "Purchasing" }),
+              ...(role !== undefined && {
+                attribute: "role" as const,
+                value: role,
+              }),
             },
           ],
         });
-      const contact = await company(
-        { names: [name], identifiers: [email] },
-        "Directory contact",
-        { kind: "writer", writer: "directory" },
-        mode === "direct"
-      );
+      const upload = async (text: string) => {
+        const source = `upload:${crypto.randomUUID()}`;
+        const { version } = await shared().addSource({
+          source,
+          change: crypto.randomUUID(),
+          text,
+          access: { kind: "audience", group: "company" },
+        });
+        return { kind: "source" as const, source, version, quote: text };
+      };
+      const sharedOnly = mode === "shared";
+      const directoryEntry = async () => {
+        const about = { names: [name], identifiers: [email] };
+        if (sharedOnly) {
+          const basis = await upload("Sales");
+          return {
+            contact: await company(about, "Sales", basis, "Sales"),
+            source: basis.source,
+          };
+        }
+        const contact = await company(
+          about,
+          "Directory contact",
+          { kind: "writer", writer: "directory" },
+          mode === "direct" ? "Purchasing" : undefined
+        );
+        return { contact, source: null };
+      };
+      const { contact, source } = await directoryEntry();
       const topic = `ceramics${tag}`;
       const statement = `Purchasing ${topic}`;
-      const source = `upload:${crypto.randomUUID()}`;
-      const { version } = await shared().addSource({
-        source,
-        change: crypto.randomUUID(),
-        text: statement,
-        access: { kind: "audience", group: "company" },
-      });
+      const basis = await upload(statement);
       const report = await company(
         { identifiers: [reference] },
         statement,
-        { kind: "source", source, version, quote: statement },
-        true
+        basis,
+        "Purchasing"
       );
       const bridge = await remember(
         sales,
@@ -1402,9 +1428,10 @@ describe("a chat's recall that linked a private note to a shared card", () => {
         }
       );
       const unranked = mode === "unranked";
-      const right = unranked
+      const correction = unranked
         ? `Leads manufacturing ${topic}`
         : "Leads manufacturing";
+      const right = sharedOnly ? "Sales" : correction;
       if (unranked) {
         const reports = Array.from({ length: 10 }, (_, i) => ({
           key: String(i),
@@ -1445,21 +1472,24 @@ describe("a chat's recall that linked a private note to a shared card", () => {
           })),
         });
       }
-      await member.api.brainMemories.correct({
-        wrong: {
-          store: "shared",
-          entity: contact.entities.p ?? "",
-          memory: (mode === "direct" ? contact : report).memories[0] ?? "",
-        },
-        right,
-        change: crypto.randomUUID(),
-      });
+      if (!sharedOnly) {
+        await member.api.brainMemories.correct({
+          wrong: {
+            store: "shared",
+            entity: contact.entities.p ?? "",
+            memory: (mode === "direct" ? contact : report).memories[0] ?? "",
+          },
+          right,
+          change: crypto.randomUUID(),
+        });
+      }
       const byWords = `${topic} overview`;
       const [question, follow] = (
         {
           direct: [`${name} ${topic}`, null],
           unranked: [`${name} ${topic}`, null],
           "name first": [name, byWords],
+          shared: [name, byWords],
           "words first": [byWords, name],
         } as const
       )[mode];
@@ -1488,11 +1518,11 @@ describe("a chat's recall that linked a private note to a shared card", () => {
       const next = follow === null ? null : await search.prepareNext(follow);
       const turn = next ? await next.read() : first;
       const remaining = turn
-        .without(new Set([source]))
+        .without(new Set([source ?? basis.source]))
         .pack.memories.map((memory) => memory.statement);
       expect(remaining).not.toContain(right);
       expect(remaining).not.toContain(statement);
-      const { provider, ask } = await chatOf(
+      const { provider, ask, stub, chat } = await chatOf(
         member.userId,
         says("Hello."),
         says("Noted."),
@@ -1507,6 +1537,17 @@ describe("a chat's recall that linked a private note to a shared card", () => {
       await ask(question);
       const sent = () => JSON.stringify(provider.requests.at(-1)?.body);
       const before = sent();
+      const pins = turn.resting.map(brainRestingMemoryRead);
+      const access = sharedOnly
+        ? {
+            disputed: turn.pack.contested.flatMap((group) => group.memories),
+            company: await brainReadsFit(env, member.userId, pins),
+            sales: await brainReadsFit(env, member.userId, pins, [sales]),
+          }
+        : null;
+      await expect(
+        chatObjectOf(stub, chat.id).isPrivateRead()
+      ).resolves.toBeTruthy();
       await shared().retireMemory({
         memory: bridge.memory,
         reader: { person: member.userId, groups: ["company", `team:${sales}`] },
@@ -1517,6 +1558,7 @@ describe("a chat's recall that linked a private note to a shared card", () => {
       await brainWorkedNow();
       await ask("Thank you!");
       expect({
+        access,
         groups: turn.pack.contested.map(({ about }) => about),
         sides: turn.pack.memories
           .filter(({ contested }) => contested)
@@ -1524,12 +1566,22 @@ describe("a chat's recall that linked a private note to a shared card", () => {
           .toSorted(),
         before: [before.includes(right), before.includes(statement)],
         replay: sent().includes(statement),
-        team: [...turn.resting, ...turn.standing].some(
+        team: (sharedOnly
+          ? turn.resting
+          : [...turn.resting, ...turn.standing]
+        ).some(
           (pin) =>
             pin.memory === report.memories[0] &&
             pin.basis.about === contact.entities.p
         ),
       }).toStrictEqual({
+        access: sharedOnly
+          ? {
+              disputed: [...report.memories, ...contact.memories],
+              company: false,
+              sales: true,
+            }
+          : null,
         groups: [contact.entities.p],
         sides: [
           right,

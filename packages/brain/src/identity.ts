@@ -762,7 +762,8 @@ const distinguishes = `(
 const repeatWitnesses = (
   evidence: Evidence[],
   card: (row: number) => number,
-  identified: ReadonlySet<number>
+  identified: ReadonlySet<number>,
+  constrained: ReadonlySet<number>
 ) => {
   const components = new Map<number, number>();
   const root = rootOf(components);
@@ -821,7 +822,9 @@ const repeatWitnesses = (
     if (identified.has(row) || !divided.has(root(row))) {
       // oxlint-disable-next-line no-bitwise -- any subset is safe here
       stable |= bit;
-    } else {
+    } else if (!constrained.has(row)) {
+      // A relation may have blocked this anchor's join. Even an exact
+      // repeat without that relation can join and introduce a tie.
       const size = sizes.get(row) ?? 0;
       if (size > 1) {
         strict.add(root(row));
@@ -868,12 +871,14 @@ const uncertainMatches = (
   evidence: Evidence[],
   pairs: (readonly [number, number])[],
   card: (row: number) => number,
-  identified: ReadonlySet<number>
+  identified: ReadonlySet<number>,
+  constrained: ReadonlySet<number>
 ) => {
   const { anchors, keys, root, consistent, strict, repeats } = repeatWitnesses(
     evidence,
     card,
-    identified
+    identified,
+    constrained
   );
   const active = (row: number) => consistent.has(root(row));
   // A nonempty group audience on the memory and both versions can
@@ -1372,6 +1377,8 @@ const resolveEvidence = (
     ids.size > 1
       ? distinctEnds(sql, audience, [...ids.keys()], bindings, apart)
       : [];
+  // Keep the original relation ends before joins move them to roots.
+  const constrained = new Set(apart.keys());
   // Replacement records end facts. Only live evidence joins subjects.
   const identified = new Set<number>();
   const joinHolders = (rows: Iterable<number>) => {
@@ -1457,7 +1464,8 @@ const resolveEvidence = (
       evidence,
       pairs,
       root,
-      identified
+      identified,
+      constrained
     );
     evidenceRows = Math.max(evidenceRows, checked);
     for (const [index, [row, to]] of mapping.entries()) {

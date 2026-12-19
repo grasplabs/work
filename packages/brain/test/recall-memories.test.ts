@@ -13,6 +13,7 @@ import type { Pack, Reader } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { packAcross } from "../src/across.ts";
 import { foldName } from "../src/entities.ts";
 import { hubRelationsMax, stepsMax } from "../src/recall-memories.ts";
 import {
@@ -357,6 +358,94 @@ describe("recall through memories", () => {
       [`${name} renews in March`, "The renewal is due in June"].toSorted()
     );
   });
+
+  it.each(["shared", "personal"])(
+    "packs a report with its %s rival when only the first search joins their cards",
+    async (rival) => {
+      const company = unique("company");
+      const team = unique("team");
+      const person = unique("reader");
+      const name = `${word()} ${word()}`;
+      const topic = word();
+      const email = { type: "email" as const, value: `${word()}@example.test` };
+      const ref = { type: "ref" as const, value: unique("crm:report") };
+      const sales = fact("p", "Sales", { attribute: "role", value: "Sales" });
+      const contact = await remember(
+        audience(company),
+        [{ key: "p", kind: "person", names: [name], identifiers: [email] }],
+        [rival === "shared" ? sales : fact("p", "Contact")]
+      );
+      const report = await remember(
+        audience(company),
+        [{ key: "p", kind: "person", identifiers: [ref] }],
+        [
+          fact(
+            "p",
+            `Purchasing ${topic}`,
+            { attribute: "role", value: "Purchasing" },
+            "crm"
+          ),
+        ]
+      );
+      await remember(
+        audience(team),
+        [{ key: "p", kind: "person", identifiers: [email, ref] }],
+        [fact("p", "Directory")]
+      );
+      const budget = { tokens: 1800 };
+      const findings = [
+        await shared().find({
+          reader: readerOf(person, company, team),
+          question: name,
+          budget,
+        }),
+      ];
+      if (rival === "personal") {
+        const own = env.BRAIN_STORE.getByName(`person:${person}`);
+        const prefix = "shared:";
+        const linked = contact.entities.p ?? "";
+        await own.addMemories({
+          change: crypto.randomUUID(),
+          access: { kind: "owner", person },
+          entities: [
+            {
+              key: "p",
+              kind: "person",
+              identifiers: [{ type: "ref", value: prefix + linked }],
+            },
+          ],
+          memories: [sales],
+        });
+        findings.push(
+          await own.find({
+            reader: readerOf(person),
+            question: name,
+            budget,
+            links: { prefix, ranked: [linked], others: [] },
+          })
+        );
+      }
+      const second = await shared().find({
+        reader: readerOf(person, company),
+        question: topic,
+        budget,
+      });
+      const pack = (tokens: number) =>
+        packAcross(topic, tokens, [second], { question: name, findings });
+      const whole = pack(budget.tokens);
+      const hit = whole.memories.find((m) => m.memory === report.memories[0]);
+      if (!hit) {
+        throw new Error("Missing purchasing report");
+      }
+      expect(hit.about).toBe(report.entities.p);
+      expect(whole.contested.map((group) => group.about)).toStrictEqual([
+        contact.entities.p,
+      ]);
+      expect(statementsOf(pack(packMemoryTokens(hit)))).not.toContain(
+        hit.statement
+      );
+    }
+  );
 
   // A contested fact is packed with every side or none: never some of its
   // sides listed as the whole fact. At every budget, alone and with

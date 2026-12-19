@@ -302,6 +302,18 @@ const factsOf = (
       }
     }
   }
+  // A company-only search can split a dispute the team search found.
+  // Keep the disputed placement unless an explicit link already chose it.
+  const contestedIds = new Set<string>();
+  for (const memory of all) {
+    if (memory.store === 0 && memory.contested) {
+      const key = memoryKeyOf(memory);
+      contestedIds.add(key);
+      if (!links.has(key)) {
+        links.set(key, memory.about);
+      }
+    }
+  }
   // The two searches may have ranked the same report on different
   // cards. Use the placement the correction names across both rankings,
   // even when neither hit needed an explicit link in its own search.
@@ -319,6 +331,7 @@ const factsOf = (
     const linked = links.get(linkKey(memory));
     if (linked !== undefined) {
       memory.linkedAbout = linked;
+      memory.contested ||= contestedIds.has(memoryKeyOf(memory));
     }
   }
   const distinct = new Map(all.map((memory) => [memoryKeyOf(memory), memory]));
@@ -328,13 +341,14 @@ const factsOf = (
   return { words, entities, facts };
 };
 
-/** Whether `memory`, one of the fact `sides`, is contested: as it says, or by another store's side of another value. */
+/** Either search can report a dispute, or the stores can disagree. */
 const contestedIn = (memory: MemoryOf, sides: readonly MemoryOf[]): boolean =>
   memory.contested ||
   sides.some(
     (other) =>
-      other.store !== memory.store &&
-      foldName(other.value ?? "") !== foldName(memory.value ?? "")
+      other.contested ||
+      (other.store !== memory.store &&
+        foldName(other.value ?? "") !== foldName(memory.value ?? ""))
   );
 
 /**
