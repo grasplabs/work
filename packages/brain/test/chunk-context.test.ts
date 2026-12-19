@@ -46,7 +46,7 @@ const migrate = async () => {
           stems
         );
       }
-      for (const statement of migrations.migrations.m0039.split(
+      for (const statement of migrations.migrations.m0043.split(
         "--> statement-breakpoint"
       )) {
         sql.exec(statement);

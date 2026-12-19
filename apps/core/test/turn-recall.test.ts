@@ -422,7 +422,7 @@ const handedSchema = z.object({
     z.object({
       source: z.string(),
       version: z.number(),
-      added: z.iso.datetime(),
+      date: z.iso.datetime(),
       kind: z.string(),
       match: z.enum(["exact", "words", "meaning"]),
     })
@@ -451,17 +451,6 @@ const handedIn = (body: unknown) => {
   return handedSchema.parse(returnedOf(handed.slice(handed.indexOf("{"))));
 };
 
-/** A part of the handbook's first passage, as recall gives it. */
-const handbookPassage = (text: string, whole = false): RecalledItem => ({
-  source: { producer: "upload", id: "handbook" },
-  version: 1,
-  position: 0,
-  text,
-  whole,
-  addedAt: 0,
-  found: "words",
-});
-
 /** Whether `events`, an append's, hold a recall's `ok`. */
 const holdsRecalled = (events: unknown): boolean =>
   Array.isArray(events) &&
@@ -477,8 +466,12 @@ describe("the recall before a chat's question", setUpTime, () => {
     const matches = ["exact", "meaning", "words", "stop words"] as const;
     const { evidence } = forModel(
       {
-        items: matches.map((found, position) => ({
-          ...handbookPassage("Delivery."),
+        items: matches.map((found, position): RecalledItem => ({
+          source: { producer: "upload", id: "handbook" },
+          version: 1,
+          text: "Delivery.",
+          whole: true,
+          addedAt: 0,
           position,
           found,
         })),
@@ -863,7 +856,7 @@ describe("the recall before a chat's question", setUpTime, () => {
         source: `upload:${source.id}`,
         version: 1,
         kind: "upload",
-        added: version?.addedAt.toISOString(),
+        date: version?.addedAt.toISOString(),
         match: "words",
       }
     );

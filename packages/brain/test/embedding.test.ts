@@ -545,7 +545,7 @@ describe("embedding through the queue", () => {
       (name) => `[${name} > Freight]\n${body}`
     );
     expect(asked.filter((text) => text.endsWith(body))).toStrictEqual(inputs);
-    await expect(placesFound("anna", "Freight")).resolves.toEqual(
+    await expect(placesFound("anna", "Freight")).resolves.toStrictEqual(
       expect.arrayContaining(["Rotterdam@1#1", "Utrecht@1#1"])
     );
 
