@@ -184,6 +184,28 @@ describe("automatic passage recall", () => {
     );
   });
 
+  it("keeps a focused passage ahead of forty longer hits on slightly rarer terms", async () => {
+    const terms = ["harbor", "ferry", "cargo", "bridge"];
+    await Promise.all([
+      ...terms.flatMap((term) =>
+        Array.from(
+          { length: recallLimit },
+          async (_, i) => await add(`${term}-${i}`, term.padEnd(550, " x"))
+        )
+      ),
+      ...Array.from(
+        { length: recallLimit + 1 },
+        async (_, i) => await add(`dock-${i}`, "Dock.")
+      ),
+    ]);
+    const asked = request(`${terms.join(" ")} dock`);
+    const finding = await shared().find(asked);
+    expect(finding.words).toHaveLength(4 * recallLimit);
+    expect(packAcross(asked.question, 3000, [finding]).items[0]?.text).toBe(
+      "Dock."
+    );
+  });
+
   it("bounds combinations and carries only one copy of the term metadata for checked records", async () => {
     const terms =
       "dock crane harbor lighthouse cargo ferry bridge tunnel railway velvet depot river orchard compass lantern anchor".split(

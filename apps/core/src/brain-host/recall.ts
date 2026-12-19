@@ -356,13 +356,16 @@ const includeCounterparts = (
   // Keep the company's placement for handover. Group disputes by the
   // subject the person's correction actually links to, even when only
   // their team knows that two company cards name the same person.
-  const subjects = new Map(counterparts.map(({ id, about }) => [id, about]));
+  const subjects = new Map(counterparts.map((hit) => [hit.id, hit]));
   const seen = new Set<string>();
   for (const hit of Object.values(kept).flat()) {
     seen.add(hit.id);
-    const subject = subjects.get(hit.id);
-    if (subject !== undefined && subject !== hit.about) {
-      hit.linkedAbout = subject;
+    const counterpart = subjects.get(hit.id);
+    if (counterpart) {
+      hit.contested ||= counterpart.contested;
+      if (counterpart.about !== hit.about) {
+        hit.linkedAbout = counterpart.about;
+      }
     }
   }
   for (const hit of counterparts) {
@@ -430,21 +433,6 @@ const companyFinding = async (
   shared: Finding,
   restricted: RestrictedHits
 ): Promise<Finding> => {
-  // A short list can still have lost a public neighbour in the
-  // Hamming shortlist, before rescoring and applying the score floor.
-  const company = await store.find({
-    question: request.question,
-    mode: "automatic",
-    budget: request.budget,
-    reader,
-    rankConfirmationsFor: request.reader.person ?? undefined,
-    ...(request.meaning && { meaning: request.meaning }),
-    ...(request.asOf === undefined ? {} : { asOf: request.asOf }),
-    ...(request.only === undefined ? {} : { only: request.only }),
-    ...(request.checked === undefined ? {} : { checked: request.checked }),
-  });
-  // This search already applied company access. A public hit may have
-  // fallen outside the wider reader's limit without any restricted rival.
   const matched = matchedMemories(shared);
   const excluded = restrictedFacts(matched, restricted.memories);
   const common = (hit: Memory) => !excluded(hit);
@@ -452,15 +440,38 @@ const companyFinding = async (
   // Keep the person's direct facts available to contest a linked correction,
   // without ranking them or bringing back incidental team hits.
   const direct = new Set(shared.subjects.map(({ entity }) => entity));
+  const counterparts = matched.filter(
+    (hit) =>
+      hit.object === null &&
+      hit.attribute !== null &&
+      (direct.has(hit.about) || hit.contested) &&
+      !restricted.memories.has(hit.id) &&
+      common(hit)
+  );
+  // A team link can join two public reports. Only keep such a dispute
+  // when the wider search found every side and all are public.
+  const attachedDisputes = counterparts
+    .filter((hit) => hit.contested)
+    .map(({ id }) => id);
+  // A short list can still have lost a public neighbour in the
+  // Hamming shortlist, before rescoring and applying the score floor.
+  const company = await store.find({
+    question: request.question,
+    mode: "automatic",
+    budget: request.budget,
+    reader,
+    currentFor: request.reader,
+    ...(attachedDisputes.length > 0 && { attachedDisputes }),
+    ...(request.meaning && { meaning: request.meaning }),
+    ...(request.asOf === undefined ? {} : { asOf: request.asOf }),
+    ...(request.only === undefined ? {} : { only: request.only }),
+    ...(request.checked === undefined ? {} : { checked: request.checked }),
+  });
   const kept = {
     words: company.memories.words.filter(common),
     entities: company.memories.entities.filter(common),
     rivals: company.memories.rivals.filter(common),
   };
-  const counterparts = matched.filter(
-    (hit) =>
-      hit.object === null && hit.attribute !== null && direct.has(hit.about)
-  );
   includeCounterparts(kept, counterparts);
   return {
     ...company,
@@ -485,7 +496,7 @@ export const sharedForTurn = async (
   reader: Reader,
   shared: Finding
 ): Promise<TurnFinding> => {
-  if (foundNothing(shared)) {
+  if (!request.meaning && foundNothing(shared)) {
     return shared;
   }
   const minimum = Math.min(2, termsOf(request.question).telling.length);
@@ -682,7 +693,13 @@ const findingsOf = async (
       subjects: [...subjects],
     });
     shared.subjects.push(...extra.subjects);
-    includeCounterparts(shared.memories, extra.rivals);
+    // Keep the witness for replay, but only the personal search may use
+    // these extra rivals. The fallback classified the original hits only.
+    const linked = {
+      ...shared,
+      memories: { ...shared.memories, rivals: [...shared.memories.rivals] },
+    };
+    includeCounterparts(linked.memories, extra.rivals);
     if (extra.subjects.length !== subjects.size) {
       // A witness disappeared between reads. Rebuild the walk from
       // verified seeds alone: even a distant hit may have depended on
@@ -690,8 +707,9 @@ const findingsOf = async (
       const verified = await findOwn(
         extra.subjects.map(({ entity }) => entity)
       );
-      return [shared, withheldLinks(verified.local, verified.links)];
+      return [linked, withheldLinks(verified.local, verified.links)];
     }
+    return [linked, withheldLinks(local, links)];
   }
   return [shared, withheldLinks(local, links)];
 };
@@ -882,7 +900,7 @@ const packedAs = async (
   const findings = await findingsOf(env, request, shared);
   const fallback =
     company && restricted
-      ? fallbackFor(store, request, company, findings[0], restricted)
+      ? fallbackFor(store, request, company, shared, restricted)
       : undefined;
   const packed = await checkedPack(
     personId,

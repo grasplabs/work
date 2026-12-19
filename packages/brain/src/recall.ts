@@ -18,11 +18,15 @@ import { exactsOf } from "./exact.ts";
 import type { Exact } from "./exact.ts";
 import { forIdentityRead } from "./identity.ts";
 import { readMoment } from "./memories.ts";
-import { charactersPerStop } from "./order.ts";
+import { charactersPerStop, maxLengthPenalty } from "./order.ts";
 import { readAtOf } from "./read-at.ts";
 import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
-import { findMemories, memoriesByTheirWords } from "./recall-memories.ts";
+import {
+  currentFactsFor,
+  findMemories,
+  memoriesByTheirWords,
+} from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
 import { nearChunks } from "./vectors.ts";
 import { termsOf } from "./words.ts";
@@ -215,7 +219,8 @@ weights AS MATERIALIZED (
   LEFT JOIN frequency ON term = asked.key
 ),
 ranked AS (
-  SELECT scored.*, rank() OVER (ORDER BY words DESC, scored.exact DESC) AS coverage,
+  SELECT scored.*, stops * ${charactersPerStop} - length(chunks.text) AS phrasing,
+    rank() OVER (ORDER BY words DESC, scored.exact DESC) AS coverage,
     row_number() OVER (
       PARTITION BY matches, verbatim
       ORDER BY stops * ${charactersPerStop} - length(chunks.text) DESC,
@@ -230,13 +235,14 @@ candidates AS (
   SELECT ranked.*,
     (SELECT sum(CASE WHEN value IN (SELECT value FROM json_each(verbatim))
       THEN 1.0 ELSE 0.5 END * weight)
-      FROM json_each(matches) JOIN weights ON term = value) AS rarity
+      FROM json_each(matches) JOIN weights ON term = value)
+      - ${maxLengthPenalty} * min(1.0, max(0.0, -phrasing * 1.0 / ${charactersPerStop})) AS score
   FROM ranked WHERE coverage <= ?4 AND place <= ?4
-  ORDER BY coverage, rarity DESC, place, matches, verbatim
+  ORDER BY coverage, score DESC, phrasing DESC, stops DESC, place, matches, verbatim
   LIMIT ?4 * 4
 ),
 listed AS (
-  SELECT candidates.*, row_number() OVER (ORDER BY coverage, rarity DESC, place, matches, verbatim) AS seq
+  SELECT candidates.*, row_number() OVER (ORDER BY coverage, score DESC, phrasing DESC, stops DESC, place, matches, verbatim) AS seq
   FROM candidates
 )
 SELECT ${chunkColumns}, listed.words, listed.stops, listed.exact,
@@ -729,7 +735,8 @@ export const find = (
     only,
     links,
     checked,
-    rankConfirmationsFor,
+    currentFor,
+    attachedDisputes,
   }: FindRequest,
   way: WayRunner,
   withheld?: ReadonlySet<string>
@@ -756,7 +763,7 @@ export const find = (
   const memorySearch = {
     reader,
     at: withMemories ? (asOf?.getTime() ?? readMoment(sql)) : 0,
-    rankConfirmationsFor,
+    rankConfirmationsFor: currentFor?.person ?? undefined,
   };
   const empty = {
     ...(search.automatic && { automatic: { counts: [] } }),
@@ -805,6 +812,15 @@ export const find = (
         way
       )
     : { subjects: [], memories: { words: [], entities: [], rivals: [] } };
+  if (currentFor) {
+    found.memories = currentFactsFor(
+      sql,
+      found.memories,
+      currentFor,
+      memorySearch.at,
+      new Set(attachedDisputes)
+    );
+  }
   return { ...words, ...exact, meaning: meant, ...found };
 };
 

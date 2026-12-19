@@ -3726,6 +3726,98 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     ).resolves.toBeFalsy();
   });
 
+  it.each(["same card", "different cards", "displaced dispute"])(
+    "checks a public status against a team update with no matching words (%s)",
+    async (placement) => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const { group, readers } = await teamOf(userId);
+      const reader = { person: userId, groups: ["company", group] };
+      const name = `Depot ${word()}`;
+      const question = "Check my mail";
+      const open = "Mail delivery starts on Monday.";
+      const closed = "Depot is permanently closed.";
+      const split = placement === "different cards";
+      const dispute = placement === "displaced dispute";
+      // The earlier team anchor is canonical only for the wider reader.
+      if (split) {
+        await rememberedAbout(group, name, [{ statement: word() }]);
+      }
+      const [id] = await rememberedAbout("company", name, [
+        { statement: open, status: "open" },
+      ]);
+      const search = {
+        question,
+        mode: "automatic" as const,
+        budget: turnRecallBudget,
+      };
+      const company = await shared().find({
+        ...search,
+        reader: { person: null, groups: ["company"] },
+      });
+      const before = await shared().find({ ...search, reader });
+      const [card] = before.memories.words;
+      expect({
+        id: card?.id,
+        same: card?.about === company.memories.words[0]?.about,
+      }).toStrictEqual({ id, same: !split });
+      await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "audience", group },
+        reader,
+        entities: [
+          {
+            key: "d",
+            kind: "customer",
+            id: card?.about ?? "",
+            names: [name],
+          },
+        ],
+        memories: [
+          {
+            about: "d",
+            type: "fact",
+            statement: closed,
+            attribute: "status",
+            value: "closed",
+            speaker: { kind: "system" },
+            basis: { kind: "writer", writer: dispute ? "ledger" : "crm" },
+          },
+        ],
+      });
+      const current = await shared().find({ ...search, reader });
+      expect(
+        current.memories.words
+          .filter((hit) => hit.id === id)
+          .map((hit) => hit.contested)
+      ).toStrictEqual(dispute ? [true] : []);
+      if (dispute) {
+        await rememberedAbout(
+          group,
+          word(),
+          Array.from({ length: recallLimit }, () => ({
+            statement: `Mail route ${word()}`,
+          }))
+        );
+      }
+      const wider = dispute
+        ? await shared().find({ ...search, reader })
+        : current;
+      expect({
+        full: wider.memories.words.length === recallLimit,
+        included: wider.memories.words.some((hit) => hit.id === id),
+      }).toMatchObject({ ...(dispute && { full: true }), included: false });
+      const independent = `Mail arrives at ${word()}.`;
+      cleanUpSources([await forEveryone(independent)], [], readers);
+      const { pack } = await startTurnRecallAs(env, userId, {
+        question,
+        personal: true,
+        budget: turnRecallBudget,
+      }).first;
+      expect(pack.items.map(({ text }) => text)).toContain(independent);
+      expect(pack.memories.map(({ memory }) => memory)).not.toContain(id);
+    }
+  );
+
   it("withholds both sides of an incidental dispute when the company knows a different card id", async () => {
     const question = "Check my mail";
     const chat = await recallingChat(
@@ -4076,7 +4168,7 @@ const companyStatus = async (
   };
 };
 
-const unrankedNamesake = async () => {
+const unrankedNamesake = async (teamStatus?: string) => {
   const person = await signedInWithRole(idp, "user");
   const { readers, group } = await teamOf(person.userId);
   const alias = word();
@@ -4124,6 +4216,25 @@ const unrankedNamesake = async () => {
     right,
     change: crypto.randomUUID(),
   });
+  if (teamStatus !== undefined) {
+    await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group },
+      reader: { person: person.userId, groups: ["company", group] },
+      entities: [{ key: "c", kind: "customer", names: [alias], id: corrected }],
+      memories: [
+        {
+          about: "c",
+          type: "fact",
+          statement: teamStatus,
+          attribute: "status",
+          value: teamStatus,
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: "crm" },
+        },
+      ],
+    });
+  }
   // Newer company facts on every other namesake fill the shared ranking.
   await shared().addMemories({
     change: crypto.randomUUID(),
@@ -4255,6 +4366,34 @@ describe("memories a recall handed over, read again", setUpTime, () => {
         memories: handed.memories.map(({ memory }) => memory),
       },
     ]);
+  });
+
+  it("leaves a linked team rival out when the last team passage is withheld", async () => {
+    const restricted = word();
+    const { person, alias, readers, right } =
+      await unrankedNamesake(restricted);
+    const question = `${alias} ${word()}`;
+    const source = await added(question, readers);
+    cleanUpSources([], [source], readers);
+    const key = `upload:${source.id}`;
+    const pass = await startTurnRecallAs(env, person.userId, {
+      question,
+      personal: true,
+      budget: turnRecallBudget,
+      withhold: {
+        prefixes: [key],
+        of: async () => await Promise.resolve(new Set<string>()),
+      },
+    }).first;
+    expect(pass.pack.items[0]?.source).toStrictEqual(source);
+    expect(pass.pack.memories.map(({ statement }) => statement)).toContain(
+      restricted
+    );
+    const { pack } = await pass.without(new Set([key]));
+    expect(pack.memories.map(({ statement }) => statement)).toStrictEqual([
+      right,
+    ]);
+    expect(pack.contested).toStrictEqual([]);
   });
 
   it("keeps an independent passage and contested fact when the other name loses its witness between reads", async () => {

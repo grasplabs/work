@@ -97,8 +97,9 @@ export const phrasingOf = (stops: number, length: number): number =>
 
 /** Keep the total swing below the log10(11/2) gap between a
  * common term and one ten times rarer, even with many stop words. */
+export const maxLengthPenalty = 0.7;
 export const lengthPenalty = (phrasing: number): number =>
-  0.7 * Math.min(1, Math.max(0, -phrasing / charactersPerStop));
+  maxLengthPenalty * Math.min(1, Math.max(0, -phrasing / charactersPerStop));
 
 /** Inverse document frequency among the readable hits of this question.
  * The largest posting count is a shared scale, independent of how the

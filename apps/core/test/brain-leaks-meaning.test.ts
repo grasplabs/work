@@ -107,7 +107,7 @@ describe(
       await brainWorkForgotten();
     });
 
-    it("recovers a public neighbour displaced before rescoring a short list", async () => {
+    it("recovers a public neighbour displaced before rescoring without any word hits", async () => {
       const store = sharedStore();
       const model = { name: "shortlist", build: "1" };
       const codes = { name: vectorModelNameOf(model), centre: [0, 0] };
@@ -150,13 +150,6 @@ describe(
           chunk: { source: "upload:team", version: 1, position },
           vector: [0.01, 1],
         })),
-      });
-      // A word match keeps the wider search nonempty.
-      await store.addSource({
-        source: "upload:word",
-        change: "word",
-        access: { kind: "audience", group: "company" },
-        text: "Crane.",
       });
       const wider = await store.find(request);
       expect(wider.meaning).toStrictEqual([]);

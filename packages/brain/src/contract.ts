@@ -555,10 +555,14 @@ export const recallRequestSchema = z
   );
 export type RecallRequest = z.infer<typeof recallRequestSchema>;
 
-// Only a private search narrowed to groups needs a separate tie-break.
-// The reader alone decides access and which confirmations qualify.
+// A search narrowed to groups may still need the original reader's
+// confirmation preference and current facts. Only the narrower reader
+// grants access to results.
 export const findRequestSchema = recallRequestSchema.safeExtend({
-  rankConfirmationsFor: principalSchema.optional(),
+  currentFor: readerSchema.optional(),
+  // Public reports the host is attaching together as a complete dispute
+  // when the original reader alone can link their cards.
+  attachedDisputes: z.array(memoryIdSchema).optional(),
 });
 export type FindRequest = z.infer<typeof findRequestSchema>;
 

@@ -10,6 +10,7 @@ import type {
 } from "./contract.ts";
 import { foldIdentifier, foldName } from "./entities.ts";
 import {
+  forIdentityRead,
   identityBatches,
   identityMapping,
   resolveIdentity,
@@ -1005,6 +1006,81 @@ export const memoriesByTheirWords = (
     context: null,
   }));
 
+const factKey = (hit: Reached) => `${hit.about}:${hit.attribute}`;
+
+// A correction can miss the question entirely, or the wider reader's
+// ranking may have cut the fact. Rejudge each single-value fact by id
+// in the original reader's identity projection, in this same snapshot.
+// Keep the narrower placement and drop a disputed group as a whole.
+export const currentFactsFor = (
+  sql: SqlStorage,
+  memories: Finding["memories"],
+  reader: Reader,
+  at: number,
+  attached: ReadonlySet<string>
+): Finding["memories"] => {
+  const hits = new Map(
+    [...memories.words, ...memories.entities, ...memories.rivals]
+      .filter(({ attribute }) => attribute !== null)
+      .map((hit) => [hit.id, hit])
+  );
+  if (hits.size === 0) {
+    return memories;
+  }
+  const singles = sql
+    .exec<{ row: number; id: string }>(
+      "SELECT row, id FROM memories WHERE id IN (SELECT value FROM json_each(?)) AND one_value = 1",
+      JSON.stringify([...hits.keys()])
+    )
+    .toArray();
+  const wider = forIdentityRead(reader);
+  const current = identityBatches(singles, (batch) =>
+    chosenMemories(
+      sql,
+      batch.map(({ row }) => row),
+      wider,
+      at
+    )
+  );
+  // The host can supply both sides of a dispute across public cards.
+  // Check that it has every side in this snapshot before relying on it.
+  const search = { reader: wider, at };
+  const joined = current
+    .filter((row) => row.contested === 1 && attached.has(row.id))
+    .map((row) => foundOf(row, search, {}));
+  const incomplete = new Set(
+    rivalsOf(sql, joined, search)
+      .filter(({ id }) => !attached.has(id))
+      .map(factKey)
+  );
+  const complete = new Set(
+    joined.filter((hit) => !incomplete.has(factKey(hit))).map(({ id }) => id)
+  );
+  const eligible = new Set(
+    current
+      .filter(
+        (row) =>
+          row.contested === 0 ||
+          hits.get(row.id)?.contested === true ||
+          complete.has(row.id)
+      )
+      .map(({ id }) => id)
+  );
+  const excluded = new Set<string>();
+  for (const { id } of singles) {
+    const hit = hits.get(id);
+    if (hit && !eligible.has(id)) {
+      excluded.add(factKey(hit));
+    }
+  }
+  const kept = (hit: FoundMemory) => !excluded.has(factKey(hit));
+  return {
+    words: memories.words.filter(kept),
+    entities: memories.entities.filter(kept),
+    rivals: memories.rivals.filter(kept),
+  };
+};
+
 /**
  * The memories the reader may read for `question` as of `at`
  * (milliseconds): those its words found (`words`, from
@@ -1055,7 +1131,6 @@ export const findMemories = (
     withPassages ? { ...hit, context: contextOf(sql, hit) } : hit;
   // Only an actual dispute in the ranked results needs its other sides'
   // surrounding chunks. Possible cross-store matches keep their quotes.
-  const factKey = (hit: Reached) => `${hit.about}:${hit.attribute}`;
   const disputes = new Set(ranked.filter((hit) => hit.contested).map(factKey));
   return {
     ...matched,
