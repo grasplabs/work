@@ -1310,6 +1310,7 @@ describe("a person's own store", () => {
 
   it("wakes itself for its queue once the queue's pause is over, not before", async () => {
     await add(own(), "Before the pause", theirs());
+    await expect(runDurableObjectAlarm(own())).resolves.toBeTruthy();
     const until = Date.now() + 20 * 60_000;
     // The queue's model said to wait (work.ts rule 1), as its bucket keeps it.
     await runInDurableObject(own(), async (_instance, state) => {
@@ -1537,6 +1538,10 @@ const settled = async (
   return kept;
 };
 
+const addSkippedPassage = (sql: SqlStorage, build: string, hash: string) => {
+  sql.exec("INSERT INTO unembeddable (model, hash) VALUES (?, ?)", build, hash);
+};
+
 /** The model the store last saw is `name`, its walk over, as a tick with it leaves it. */
 const sawModel = async (name: string, who = person): Promise<void> => {
   await inStore((sql) => {
@@ -1625,20 +1630,25 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
     await noAlarm(who);
     await own(who).eraseSource({ source: kept.source, reason: "deleted" });
   },
-  // The full vectors of its current version's passages, once embedded,
-  // go to the sweep (removal.ts).
+  // Removing just one source leaves a partial block to repack.
   removeSources: async (who) => {
-    const kept = await add(own(who), "To remove", theirs(who));
+    const removed = await add(own(who), "To remove", theirs(who));
+    const text = Array.from({ length: 15 }, (_, index) =>
+      `Passage ${index} about the supplier and its invoice. `.repeat(18)
+    ).join("\n\n");
+    const kept = await add(own(who), text, theirs(who));
+    const chunks = [
+      { ...removed, position: 0 },
+      ...Array.from({ length: 15 }, (_, position) => ({ ...kept, position })),
+    ];
+    await own(who).putVectors({
+      model: { name: "m@1", centre: [0] },
+      vectors: chunks.map((chunk) => ({ chunk, vector: [1] })),
+    });
+    await sawModel("m@1", who);
     await tick(who);
-    await inStore((sql) => {
-      sql.exec(
-        `INSERT INTO vector_files (model, hash, written_at, unheld)
-        SELECT 'm@1', hash, ?, 0 FROM chunks WHERE hash IS NOT NULL`,
-        Date.now()
-      );
-    }, who);
     await noAlarm(who);
-    await own(who).removeSources({ sources: [kept.source] });
+    await own(who).removeSources({ sources: [removed.source] });
   },
   // A tick that deletes an erased version lets its file go to the sweep.
   work: async (who) => {
@@ -1723,6 +1733,7 @@ const leavingNone = [
   "writerEpoch",
   "erasureStatus",
   "expireEvents",
+  "retireEventTeams",
   "observedRoutines",
   "exportFile",
   "exportStatus",
@@ -1859,6 +1870,69 @@ describe("a person's own store's alarm", () => {
       await expect(alarmOf(own(who))).resolves.not.toBeNull();
     }
   );
+
+  it("purges only its own old vector files one page per alarm and stops listing across restarts", async () => {
+    const prefix = `${await ownPrefix()}vectors/`;
+    const sharedKey = `vectors/model/${await sha256(person)}`;
+    const bucket = env.BRAIN_OBJECTS;
+    await bucket.put(sharedKey, "shared");
+    await Promise.all(
+      Array.from(
+        { length: 101 },
+        async (_, index) =>
+          await bucket.put(`${prefix}model/${index}`, "personal")
+      )
+    );
+    await add(own(), "Keep this source", theirs());
+    const lists: string[] = [];
+    const observe = async () => {
+      await swapBucket(
+        own(),
+        Object.fromEntries(
+          r2Calls.map((name) => [
+            name,
+            name === "list"
+              ? async (options: R2ListOptions) => {
+                  lists.push(options.prefix ?? "");
+                  return await bucket.list(options);
+                }
+              : async (...args: unknown[]) => await r2(name, args),
+          ])
+        )
+      );
+    };
+    await observe();
+    await expect(runDurableObjectAlarm(own())).resolves.toBeTruthy();
+    await expect(keysUnder(prefix)).resolves.toHaveLength(1);
+    await expect(runDurableObjectAlarm(own())).resolves.toBeTruthy();
+    const sharedVector = await bucket.get(sharedKey);
+    expect({
+      remaining: await keysUnder(prefix),
+      shared: await sharedVector?.text(),
+      alarm: await alarmOf(own()),
+    }).toStrictEqual({ remaining: [], shared: "shared", alarm: null });
+    await tick();
+    await kill(own());
+    await observe();
+    await tick();
+    expect(lists).toStrictEqual([prefix, prefix]);
+  });
+
+  it("retries the last page of old vectors after a failed delete and a restart", async () => {
+    const prefix = `${await ownPrefix()}vectors/`;
+    const key = `${prefix}model/hash`;
+    await env.BRAIN_OBJECTS.put(key, "personal");
+    await add(own(), "Still held", theirs());
+    await breakBucket(own(), ["delete"]);
+    await tick();
+    await expect(keysUnder(prefix)).resolves.toStrictEqual([key]);
+    await expect(own().workOverview()).resolves.toMatchObject({
+      stepsFailed: { sweep: { reason: "failed" } },
+    });
+    await kill(own());
+    await tick();
+    await expect(keysUnder(prefix)).resolves.toStrictEqual([]);
+  });
 
   it("is not armed while the store has nothing to do: no model shipped, a model seen and done, or a paused queue with nothing in it", async () => {
     const asleep: Record<string, number | null> = {};
@@ -1999,6 +2073,7 @@ describe("a person's own store's alarm", () => {
     const marking = await alarmOf(own());
 
     person = `person-${crypto.randomUUID()}`;
+    await settled();
     await add(own(), "Rebuilt, then parked for good", theirs());
     await inStore((sql) => {
       sql.exec(
@@ -2022,42 +2097,19 @@ describe("a person's own store's alarm", () => {
     });
   });
 
-  // The model's codes can be gone before its last files or skipped
-  // passages. Either alone must keep the store awake.
-  it.each([
-    ["m@1", "vector"],
-    ["m@3", "vector"],
-    ["m@1", "unembeddable"],
-    ["m@3", "unembeddable"],
-  ] as const)(
-    "is armed to finish dropping %s's remaining %s",
-    async (model, kind) => {
+  // Skipped passages may outlive the last code of a replaced model.
+  it.each(["m@1", "m@3"])(
+    "is armed to finish dropping %s's remaining skipped passages",
+    async (model) => {
       await settled();
       await sawModel("m@2");
-      const addPassage = (sql: SqlStorage, build: string, hash: string) => {
-        if (kind === "vector") {
-          sql.exec(
-            `INSERT INTO vector_files (model, hash, written_at, unheld)
-            VALUES (?, ?, ?, 0)`,
-            build,
-            hash,
-            Date.now()
-          );
-        } else {
-          sql.exec(
-            "INSERT INTO unembeddable (model, hash) VALUES (?, ?)",
-            build,
-            hash
-          );
-        }
-      };
       // The alarm check should skip all the current build's passages.
       const rowsReadBy = await countRowsRead(own());
       const check = async () => await own().repackVectors();
       const before = await rowsReadBy(check);
       await inStore((sql) => {
         for (let index = 0; index < 32; index += 1) {
-          addPassage(sql, "m@2", String(index));
+          addSkippedPassage(sql, "m@2", String(index));
         }
       });
       const after = await rowsReadBy(check);
@@ -2066,27 +2118,12 @@ describe("a person's own store's alarm", () => {
       await expect(alarmOf(own())).resolves.toBeNull();
 
       await inStore((sql) => {
-        addPassage(sql, model, "remaining");
+        addSkippedPassage(sql, model, "remaining");
       });
       await check();
       await expect(alarmOf(own())).resolves.not.toBeNull();
     }
   );
-
-  // An old model's drop is over and its vectors are let go: the sweep's.
-  it("is armed for vectors a dropped model let go", async () => {
-    await settled();
-    await sawModel("m@1");
-    await inStore((sql) => {
-      sql.exec(
-        `INSERT INTO vector_files (model, hash, written_at, in_doubt_until, unheld)
-        VALUES ('old@1', 'let-go', ?, NULL, 1)`,
-        Date.now()
-      );
-    });
-    await own().repackVectors();
-    await expect(alarmOf(own())).resolves.not.toBeNull();
-  });
 
   // A call that did what it was asked but couldn't set the alarm says so in
   // its own words, never the storage's; repeating it is safe.

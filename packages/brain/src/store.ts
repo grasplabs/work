@@ -51,6 +51,7 @@ import {
   proposalRequestSchema,
   proposalSettleSchema,
   proposalsRequestSchema,
+  retiredTeamsPerPage,
   sharedPersonErasureSchema,
   writerErasureSchema,
   readableMemoriesRequestSchema,
@@ -72,6 +73,7 @@ import {
   storeKindOf,
   storeUnsupported,
   vectorModelNameOf,
+  vectorModelSchema,
   vectorSearchSchema,
   writtenRequestSchema,
   vectorsToPutSchema,
@@ -220,7 +222,7 @@ import {
   sourcesWithoutCurrent,
 } from "./erasure.ts";
 import type { ErasureStore } from "./erasure.ts";
-import { addEvents, expireEvents } from "./events.ts";
+import { addEvents, expireEvents, retireEventTeams } from "./events.ts";
 import {
   exportFile,
   exportStatus,
@@ -233,9 +235,10 @@ import {
 import {
   filesPrefix,
   hashOf,
+  oldVectorsPrefix,
+  purgeVectorFiles,
   sweepDueAt,
   sweepFiles,
-  vectorsPrefix,
 } from "./files.ts";
 import { enqueueHandOvers } from "./handover.ts";
 import { linksPending, relinkLost } from "./links.ts";
@@ -290,6 +293,7 @@ import {
 import type { SourcesStore } from "./sources.ts";
 import {
   putVectors,
+  compactTails,
   repackDue,
   repackVectors,
   searchVectors,
@@ -1730,13 +1734,25 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return observedRoutines(this.ctx.storage.sql);
   }
 
-  /** Deletes every event past its time (events.ts), by the store's clock. */
-  async expireEvents(): Promise<void> {
+  /** Commit retention before the host reads the next page of retired teams. */
+  async expireEvents(): Promise<string | null> {
     if (this.#kind.kind === "person") {
       throw new Error(sharedOnly);
     }
     await this.#readyToWrite();
-    expireEvents(this.ctx.storage.sql, Date.now());
+    return expireEvents(this.ctx.storage, Date.now());
+  }
+
+  async retireEventTeams(teams: string[], next?: string | null): Promise<void> {
+    if (this.#kind.kind === "person") {
+      throw new Error(sharedOnly);
+    }
+    await this.#readyToWrite();
+    retireEventTeams(
+      this.ctx.storage,
+      checked(z.array(principalSchema).max(retiredTeamsPerPage), teams),
+      checked(principalSchema.nullish(), next)
+    );
   }
 
   /**
@@ -1891,7 +1907,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       const quiet = this.#inFlight.size === 0;
       const emptied = await deleteStoreObjects(this.#bucket, [
         filesPrefix,
-        vectorsPrefix,
+        // Remove with purgeVectorFiles once all pre-0039 caches are empty.
+        oldVectorsPrefix,
         ledgerPrefix,
         exportsPrefix,
       ]);
@@ -1998,6 +2015,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       tickAt,
       {
         model,
+        centre: checked(
+          vectorModelSchema.shape.centre.optional(),
+          embedders.centre
+        ),
         embed: async (request) => await embedders.embed(request),
       },
       tokens,
@@ -2028,7 +2049,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     await this.#confirm(tickAt);
     this.#erase(tickAt);
     await this.#sweep(tickAt);
-    this.#repack(tickAt);
+    this.#repack(tickAt, embedders.model);
     this.#reindex(tickAt);
     await this.#catchUp(tickAt);
     this.#embedding(tickAt, embedders.model);
@@ -2163,9 +2184,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    *
    * - erasure.ts `erasureDue`: a ledger entry to write, hidden versions to
    *   delete;
-   * - files.ts `sweepDueAt`: a file or a vector nothing holds, once its
-   *   grace is over, and the sweep's own wait after a failure;
-   * - vectors.ts `repackDue`: removed codes to repack;
+   * - files.ts `sweepDueAt`: old vector files or a file nothing holds
+   *   past its grace, and the sweep's own wait after a failure;
+   * - vectors.ts `repackDue`: removed codes or tails to pack;
    * - words.ts `wordsRebuilding`: word indexes behind their rules;
    * - catch-up.ts `catchUpDue`: a source not judged against its current
    *   version, or memories above the mark of those judged;
@@ -2196,7 +2217,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     ) {
       return now;
     }
-    const sweep = sweepDueAt(sql);
+    const sweep = sweepDueAt(storage);
     const due = [
       sweep === null ? null : Math.max(sweep, this.#sweepAfter),
       queueDueAt(storage),
@@ -2351,9 +2372,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   }
 
   /**
-   * Up to `repackPerTick` blocks of vector codes repacked, each in its own
-   * transaction, so one that fails leaves the block as it was. A failure
-   * ends this tick's repacking and never reaches the queue: the lowest
+   * Repack marked blocks first, then use the rest of `repackPerTick` to
+   * compact tails into partial blocks, one transaction per block or group.
+   * A failure leaves that block or group as it was and ends this
+   * tick's repacking without stopping the queue: the lowest
    * marked block is taken first, so one that keeps failing would
    * otherwise stop the queue every tick. It is tried again next tick, and
    * the overview shows when it last failed until one succeeds. So a block
@@ -2361,13 +2383,23 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * until it is fixed; the queue still runs, searches stay exact (removed
    * codes are skipped, only kept longer), and staff see it.
    */
-  #repack(at: Date): void {
+  #repack(at: Date, model: Embedders["model"]): void {
     try {
-      for (let repacked = 0; repacked < repackPerTick; repacked += 1) {
-        if (!this.#repackOne()) {
+      let remaining = repackPerTick;
+      while (remaining > 0) {
+        const result = this.#repackOne();
+        if (result !== "none") {
+          remaining -= 1;
+        }
+        if (result !== "more") {
           break;
         }
       }
+      compactTails(
+        this.ctx.storage,
+        model === null ? null : vectorModelNameOf(model),
+        remaining
+      );
       this.#stepsFailed.repack = null;
     } catch {
       // Nothing of the error is kept: the block stays marked.
@@ -2414,13 +2446,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   /**
    * One batch of the sweep of files nothing points at (files.ts: at most
    * 100, one bulk delete in R2), while the store takes nothing else, so no
-   * add notes a file the sweep is deleting. It holds the store for one R2
-   * call, at most `sweepDeleteMs` (10 s), so it runs every tick when files
-   * are due, and a backlog clears a hundred a minute. Nothing it throws
-   * reaches the tick: inside `blockConcurrencyWhile` a throw would reset
-   * the store. One that timed out or failed waits a quarter of an hour
-   * before the next, so a bucket that hangs holds the store 10 s a
-   * quarter of an hour at most.
+   * add notes a file the sweep is deleting. Until the pre-0039 cache is
+   * gone it then purges one page of old vectors. Each batch waits up to
+   * `sweepDeleteMs` (10 s), together under workerd's 30 s limit.
+   * Nothing it throws reaches the tick: inside `blockConcurrencyWhile` a
+   * throw would reset the store. A timeout or failure waits a quarter of
+   * an hour before the next sweep.
    */
   async #sweep(at: Date): Promise<void> {
     if (at.getTime() < this.#sweepAfter) {
@@ -2428,9 +2459,18 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
     const outcome = await this.ctx.blockConcurrencyWhile(async () => {
       try {
-        return await sweepFiles(this.ctx.storage, this.#db, this.#bucket, at);
-      } catch {
-        return "failed" as const;
+        const bucket = this.#bucket;
+        const files = await sweepFiles(this.#db, bucket, at);
+        if (files === "timed_out") {
+          return files;
+        }
+        return (await purgeVectorFiles(this.ctx.storage, bucket))
+          ? "swept"
+          : files;
+      } catch (error) {
+        return error instanceof DOMException && error.name === "TimeoutError"
+          ? ("timed_out" as const)
+          : ("failed" as const);
       }
     });
     // Only a sweep that reached R2 and had its answer clears the last
@@ -2801,7 +2841,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async repackVectors(): Promise<boolean> {
     return await this.#changing(async () => {
       await this.#ready();
-      return this.#schema && this.#repackOne();
+      return this.#schema && this.#repackOne() === "more";
     });
   }
 
@@ -3153,8 +3193,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       : null;
   }
 
-  /** One block repacked, in its own transaction: true when more are left. */
-  #repackOne(): boolean {
+  /** Repack one marked block, if any, in its own transaction. */
+  #repackOne(): ReturnType<typeof repackVectors> {
     return this.ctx.storage.transactionSync(() =>
       repackVectors(this.ctx.storage.sql)
     );

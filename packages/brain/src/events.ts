@@ -22,13 +22,16 @@ import { jsonSlices, sqliteStringMaxBytes } from "./sql-lists.ts";
 // - A late write after an erasure: the erasure closes the person's tags in
 //   the transaction that deletes their events, and an add under a closed
 //   tag keeps nothing (`eraseEventsIn`, `addEvents`).
+// - A team deleted while a drain is in flight: the host replays its
+//   retired IDs on the clock. Team tags are prefixed to keep them apart
+//   from hex MACs and survive a key change.
 // - An erasure undone by a restore of the store's storage: it is part of
 //   the person's erasure in the shared store, whose ledger entry names
 //   the tags and the key they were made under (erasure.ts
 //   `erasePersonShared`); a replay applies it again, as the erasure
 //   itself did.
 // - Tags no erasure can compute: the host names the key it made them
-//   with, and a call under another key deletes every event and closed tag
+//   with, and a call under another key deletes every event and closed person tag
 //   first (`underKey`).
 // - Brought back by a restore: an export holds neither events nor closed
 //   tags (exports.ts reads neither), since events are short-lived activity
@@ -51,11 +54,11 @@ export const tagSlices = (tags: readonly string[]): string[] =>
   jsonSlices(tags, tagsPerStatement);
 
 /** An hour, in milliseconds: what an event's time is kept to. */
-const hourMs = 60 * 60 * 1000;
+export const eventHourMs = 60 * 60 * 1000;
 
 /**
  * The store under the host's key `keyId`, in the caller's transaction:
- * when it last saw another, every event and closed tag is deleted first,
+ * when it last saw another, every event and closed person tag is deleted first,
  * as no erasure could compute their tags again, and `keyId` kept. So a
  * rotation of the host's key drops what was kept under the old one (at
  * most `eventsKeptMs` of it) and leaves nothing an erasure can't find; and
@@ -71,7 +74,7 @@ const underKey = (sql: SqlStorage, keyId: string): void => {
   }
   if (kept !== undefined) {
     sql.exec("DELETE FROM events");
-    sql.exec("DELETE FROM closed_event_tags");
+    sql.exec("DELETE FROM closed_event_tags WHERE who NOT GLOB 'group:*'");
   }
   sql.exec(
     "INSERT INTO event_key (row, id) VALUES (1, ?) ON CONFLICT (row) DO UPDATE SET id = excluded.id",
@@ -97,12 +100,12 @@ export const addEvents = (
     underKey(storage.sql, keyId);
     for (const { key, team, step, system, writes, item, who, at } of events) {
       const happened =
-        Math.floor(Math.min(Date.parse(at), now) / hourMs) * hourMs;
+        Math.floor(Math.min(Date.parse(at), now) / eventHourMs) * eventHourMs;
       if (happened >= oldest) {
         storage.sql.exec(
           `INSERT INTO events (key, team, step, system, writes, item, who, at)
           SELECT ?, ?, ?, ?, ?, ?, ?, ?
-          WHERE NOT EXISTS (SELECT 1 FROM closed_event_tags WHERE who = ?)
+          WHERE NOT EXISTS (SELECT 1 FROM closed_event_tags WHERE who IN (?, 'group:' || ?))
           ON CONFLICT (key, team) DO NOTHING`,
           key,
           team,
@@ -112,20 +115,56 @@ export const addEvents = (
           item,
           who,
           happened,
-          who
+          who,
+          team
         );
       }
     }
   });
 };
 
-/**
- * Deletes every event older than `eventsKeptMs` as of `now`, and every
- * closed tag as old: no event under it can arrive later than that.
- */
-export const expireEvents = (sql: SqlStorage, now: number): void => {
-  sql.exec("DELETE FROM events WHERE at < ?", now - eventsKeptMs);
-  sql.exec("DELETE FROM closed_event_tags WHERE at < ?", now - eventsKeptMs);
+const retirementCursor = "events.retirementCursor";
+
+/** Only person tags expire. A retired team can never be reused. */
+export const expireEvents = (
+  storage: DurableObjectStorage,
+  now: number
+): string | null => {
+  storage.transactionSync(() => {
+    storage.sql.exec("DELETE FROM events WHERE at < ?", now - eventsKeptMs);
+    storage.sql.exec(
+      "DELETE FROM closed_event_tags WHERE at < ? AND who NOT GLOB 'group:*'",
+      now - eventsKeptMs
+    );
+  });
+  return storage.kv.get<string | null>(retirementCursor) ?? null;
+};
+
+/** Commit the page and its progress together. A failed page is safe to repeat. */
+export const retireEventTeams = (
+  storage: DurableObjectStorage,
+  teams: readonly string[],
+  next: string | null | undefined
+): void => {
+  storage.transactionSync(() => {
+    if (teams.length > 0) {
+      const listed = JSON.stringify(teams);
+      storage.sql.exec(
+        "DELETE FROM events WHERE team IN (SELECT value FROM json_each(?))",
+        listed
+      );
+      // Keep permanent tags outside the expiry index's range as they accumulate.
+      storage.sql.exec(
+        `INSERT OR IGNORE INTO closed_event_tags (who, at)
+         SELECT 'group:' || value, ? FROM json_each(?)`,
+        Number.MAX_SAFE_INTEGER,
+        listed
+      );
+    }
+    if (next !== undefined) {
+      storage.kv.put(retirementCursor, next);
+    }
+  });
 };
 
 /**

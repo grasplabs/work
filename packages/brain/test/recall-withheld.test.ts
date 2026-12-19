@@ -1,7 +1,14 @@
 import type { RecallRequest } from "@grasp-os/brain/contract";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import {
   exactCandidatesMax,
@@ -287,5 +294,260 @@ describe("recall after a personal source loses access", () => {
       "run:packed",
       "tail",
     ]);
+  });
+});
+
+// A hidden turn must neither supply a representative nor connect visible
+// questions. The store's own alarm has no embedder, so only these codes exist.
+const question = async (
+  group: string,
+  text: string,
+  vector?: number[],
+  turn = 1,
+  modelName = name
+) => {
+  const source = `run:${group}/${turn}`;
+  const { version } = await store().addSource({
+    group: `run:${group}`,
+    source,
+    change: "answer",
+    text,
+    access: { kind: "owner", person: reader.person },
+  });
+  if (vector) {
+    await store().putVectors({
+      model: { name: modelName, centre: [0, 0] },
+      vectors: [{ chunk: { source, version, position: 0 }, vector }],
+    });
+  }
+  return source;
+};
+
+const placeholder = "The original question was too large.";
+const repeated = async (target = store(), person = reader.person) => {
+  using copies = await target.repeatedSources({
+    reader: { person, groups: [] },
+    prefix: "run:",
+    placeholder,
+  });
+  return await copies.next();
+};
+const refunds = "What's our refund policy for EU customers?";
+const policy = "How do EU customer refunds work?";
+
+// More distinct codes than the semantic limit, all in one chat so they
+// cannot make a repeat of their own.
+const shipmentQuestions = async (group: string, modelName: string) => {
+  for (let turn = 1; turn <= 150; turn += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- write successive turns of one chat
+    await question(
+      group,
+      `Where is shipment number ${turn} now?`,
+      [0, 1],
+      turn,
+      modelName
+    );
+  }
+};
+
+describe("repeated personal questions", () => {
+  beforeEach(async () => {
+    await reset();
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("counts a chat once across paraphrases and exact retries, using a stable representative", async () => {
+    await question("first", refunds, [1, 0]);
+    vi.setSystemTime(Date.now() + 1);
+    const second = await question("second", policy, [
+      0.83,
+      Math.sqrt(1 - 0.83 ** 2),
+    ]);
+    await question("unrelated", "When will the warehouse reopen?", [
+      0.81,
+      -Math.sqrt(1 - 0.81 ** 2),
+    ]);
+    await question(
+      "other-build",
+      "How are refunds made in Europe?",
+      [1, 0],
+      1,
+      "other@2"
+    );
+    await question("missing", placeholder, [1, 0]);
+    const before = await repeated();
+    expect(before).toHaveLength(2);
+    const [representative] = before;
+    expect(representative?.opening).toBe(refunds);
+    vi.setSystemTime(Date.now() + 1);
+    const retry = await question("first", policy, undefined, 2);
+    const after = await repeated();
+    expect(after.map(({ source }) => source)).toStrictEqual([retry, second]);
+    // This paraphrase sorts before both existing files by SHA-256.
+    vi.setSystemTime(Date.now() + 1);
+    const later = await question(
+      "first",
+      "Can EU customers get a refund?",
+      [1, 0],
+      3
+    );
+    const updated = await repeated();
+    expect(updated.map(({ source }) => source)).toStrictEqual([later, second]);
+    vi.setSystemTime(Date.now() + 1);
+    const copy = await question("first", refunds, [1, 0], 4);
+    const retried = await repeated();
+    expect(retried.map(({ source }) => source)).toStrictEqual([copy, second]);
+    for (const row of [...before, ...after, ...updated, ...retried]) {
+      expect(row).toMatchObject({
+        file: representative?.file,
+        opening: representative?.opening,
+        groups: 2,
+      });
+    }
+  });
+
+  it("omits repeated placeholders even when one copy has no embedding", async () => {
+    await question("missing", placeholder, [1, 0]);
+    await question("also-missing", placeholder);
+    await expect(repeated()).resolves.toStrictEqual([]);
+  });
+
+  it("chooses the closer question even when the weaker match came first and sorts first by file", async () => {
+    await question("weak", refunds, [0.83, Math.sqrt(1 - 0.83 ** 2)]);
+    vi.setSystemTime(Date.now() + 1);
+    const close = await question("close", "How are refunds made in Europe?", [
+      0.99,
+      -Math.sqrt(1 - 0.99 ** 2),
+    ]);
+    vi.setSystemTime(Date.now() + 1);
+    const latest = await question("latest", policy, [1, 0]);
+    const matches = await repeated();
+    expect(matches.map(({ source }) => source)).toStrictEqual([latest, close]);
+  });
+
+  it("requires a whole-file match for requests with a shared first chunk", async () => {
+    const text = passages("dispatch", 2);
+    const first = await question("first", text, [1, 0]);
+    await question("different", `${text} and returns`, [1, 0]);
+    await question("short", passages("dispatch", 1), [1, 0]);
+    await expect(repeated()).resolves.toStrictEqual([]);
+    vi.setSystemTime(Date.now() + 1);
+    const copy = await question("copy", text);
+    const matches = await repeated();
+    expect(matches.map(({ source }) => source)).toStrictEqual([copy, first]);
+  });
+
+  it("uses whole files without embeddings and ages out both kinds of evidence", async () => {
+    await question("first", refunds);
+    await question("second", policy);
+    await expect(repeated()).resolves.toStrictEqual([]);
+    await question("exact", refunds, [1, 0]);
+    await expect(repeated()).resolves.toHaveLength(2);
+    await question("similar", policy, [1, 0]);
+    vi.setSystemTime(Date.now() + 60 * 24 * 60 * 60 * 1000);
+    await expect(repeated()).resolves.toHaveLength(4);
+    vi.setSystemTime(Date.now() + 1);
+    await question("new", refunds, [1, 0]);
+    await expect(repeated()).resolves.toStrictEqual([]);
+  });
+
+  it("keeps distant questions apart even when the earliest question is close to both", async () => {
+    const bridge = [1, 0];
+    const removed = await question(
+      "removed",
+      "How do we handle orders from the EU?",
+      bridge
+    );
+    vi.setSystemTime(Date.now() + 1);
+    const first = await question("first", policy, [
+      0.85,
+      Math.sqrt(1 - 0.85 ** 2),
+    ]);
+    vi.setSystemTime(Date.now() + 1);
+    const shipping = "How do we ship items within Europe?";
+    const second = await question("second", shipping, [
+      0.85,
+      -Math.sqrt(1 - 0.85 ** 2),
+    ]);
+    const pair = await repeated();
+    expect(pair.map(({ source }) => source)).toStrictEqual([first, removed]);
+    vi.setSystemTime(Date.now() + 1);
+    const copy = await question("copy", shipping);
+    const erased = await question(
+      "erased",
+      "What are our European shipping policies?",
+      bridge
+    );
+    const hidden = await question(
+      "hidden",
+      "What policies apply to European customers?",
+      bridge
+    );
+    const visible = await repeated();
+    expect(visible.map(({ source, groups }) => [source, groups])).toStrictEqual(
+      [
+        [hidden, 4],
+        [erased, 4],
+        [first, 4],
+        [removed, 4],
+        [copy, 2],
+        [second, 2],
+      ]
+    );
+    await store().removeSources({ sources: [removed] });
+    await store().eraseSource({ source: erased, reason: "deleted" });
+    await withdraw();
+    const remaining = await repeated();
+    expect(remaining.map(({ source }) => source)).toStrictEqual([copy, second]);
+  });
+
+  it("reserves semantic places for readable questions and still counts older exact copies", async () => {
+    await question("one", refunds, [1, 0]);
+    await question("two", policy, [1, 0]);
+    await question("three", refunds);
+    const expected = await repeated();
+    expect(expected).toHaveLength(3);
+    vi.setSystemTime(Date.now() + 1);
+    await shipmentQuestions("hidden", name);
+    const exact = await repeated();
+    expect(exact.map(({ source }) => source)).toStrictEqual([
+      "run:three/1",
+      "run:one/1",
+    ]);
+    await withdraw();
+    await expect(repeated()).resolves.toStrictEqual(expected);
+  });
+
+  it("keeps active codes in the candidate window while a new model rebuilds", async () => {
+    await question("one", refunds, [1, 0]);
+    await question("two", policy, [1, 0]);
+    const expected = await repeated();
+    expect(expected).toHaveLength(2);
+    vi.setSystemTime(Date.now() + 1);
+    await shipmentQuestions("shipments", "previous@1");
+    await expect(repeated()).resolves.toStrictEqual([]);
+    await runInDurableObject(store(), (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO embedding_state (id, model, walked_to, walked, rebuilt) VALUES (1, ?, 0, 0, 0)",
+        name
+      );
+    });
+    await expect(repeated()).resolves.toStrictEqual(expected);
+  });
+
+  it("refuses shared stores and a reader claiming someone else's personal store", async () => {
+    await question("first", refunds, [1, 0]);
+    await question("second", policy, [1, 0]);
+    await expect(repeated()).resolves.toHaveLength(2);
+    await expect(repeated(store(), "other")).rejects.toThrow(
+      "only the person whose it is"
+    );
+    await expect(repeated(env.BRAIN_STORE.getByName("brain"))).rejects.toThrow(
+      "only a person's own store"
+    );
   });
 });

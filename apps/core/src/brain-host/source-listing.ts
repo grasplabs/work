@@ -472,6 +472,7 @@ export const repeatedChatRequestsAs = async function* repeatedChatRequestsAs(
   using copies = await ownBrain(env, person).repeatedSources({
     reader: { person, groups: [] },
     prefix: sourceKeyOf({ producer: "chat", id: chatsOf(person) }),
+    placeholder: oversizedChatQuestion,
   });
   // Only hold the current request, even when it crosses a page boundary.
   let current: string | undefined;

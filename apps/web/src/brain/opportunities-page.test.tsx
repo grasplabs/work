@@ -1962,7 +1962,7 @@ describe("Opportunities", () => {
     openRowNamed(title);
     await settle();
     const evidence =
-      "Team activity shows each pair of consecutive actions for at least five people. Different pairs may involve different people.";
+      "At least five teammates completed this sequence of actions.";
     const panel = sidePanel();
     expect(panel?.textContent).toContain(evidence);
     expect(panel?.textContent).toContain(

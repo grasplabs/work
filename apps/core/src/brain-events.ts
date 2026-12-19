@@ -1,7 +1,7 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { errorFields, log } from "@grasp-os/shared/log";
 
-import { recordEvents } from "./brain.ts";
+import { recordEvents, retireTeamEvents } from "./brain.ts";
 import type { ObservedStep } from "./brain.ts";
 
 // The tool calls made through Grasp, as the Brain's events (GRA-1763):
@@ -20,7 +20,8 @@ import type { ObservedStep } from "./brain.ts";
 //   Never its input or its answer.
 // - No item: what a call names as read is a record for a native tool,
 //   but for a connector's its connector and tool (connect's policy.ts
-//   `withProvenance`), which no item is. The sync's events carry items.
+//   `withProvenance`), which no item is. This also distinguishes a call
+//   that only reads from a passive sync change, which carries an item.
 // - Keyed by its audit event, so a drain that runs twice keeps it once.
 
 /** The step a drained audit event is, if it is a call made for a person. */
@@ -68,5 +69,17 @@ export const recordCallEvents = async (
     await recordEvents(env, steps);
   } catch (error) {
     log.error("brain.events.record_failed", errorFields(error));
+  }
+};
+
+/** The team is already gone. The clock repeats this even if the hook never ran. */
+export const teamEventsDeleted = async (
+  env: Env,
+  teamId: string
+): Promise<void> => {
+  try {
+    await retireTeamEvents(env, teamId);
+  } catch (error) {
+    log.error("brain.events.retirement_failed", errorFields(error));
   }
 };

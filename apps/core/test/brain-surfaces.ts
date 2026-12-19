@@ -4896,13 +4896,6 @@ export const coreProbes = {
       async () => await Promise.resolve(coreBrain.recallQuestionMaxLength)
     ),
   ],
-  // A number, the most events one add takes: the same for everyone.
-  eventsPerAddMax: async () => [
-    await answer(
-      "the most events one add takes",
-      async () => await Promise.resolve(coreBrain.eventsPerAddMax)
-    ),
-  ],
   // A number, the longest group name the Brain takes: the same for everyone.
   principalMaxLength: async () => [
     await answer(
@@ -5130,6 +5123,11 @@ export const coreProbes = {
       ]),
     ];
   },
+  retireTeamEvents: async () => [
+    await answer("retiring a team", async () => {
+      await coreBrain.retireTeamEvents(env, crypto.randomUUID());
+    }),
+  ],
   expireEvents: async ({ personId, markers }) => {
     await coreBrain.recordEvents(env, [
       {
@@ -12314,6 +12312,16 @@ export const storeProbes = {
       ),
     ];
   },
+  retireEventTeams: async ({ personId }) => [
+    await answer("retiring a team in the shared store", async () => {
+      await store().retireEventTeams([`team:${crypto.randomUUID()}`]);
+    }),
+    await answer("retiring a team in a personal store", async () => {
+      await personalStore(personId).retireEventTeams([
+        `team:${crypto.randomUUID()}`,
+      ]);
+    }),
+  ],
   expireEvents: async ({ personId }) => [
     await answer("an expiry", async () => {
       await store().expireEvents();

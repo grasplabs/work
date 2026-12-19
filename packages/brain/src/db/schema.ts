@@ -233,8 +233,8 @@ export const chunks = sqliteTable(
     position: integer().notNull(),
     text: text().notNull(),
     /**
-     * The SHA-256 of its text, in hex: the key of its vectors in the
-     * bucket (embedding.ts). Written with every chunk; a chunk without
+     * The SHA-256 of its text, in hex: the key for reusing codes across
+     * sources (embedding.ts). Written with every chunk; a chunk without
      * one is never embedded.
      */
     hash: text(),
@@ -322,9 +322,9 @@ export const vectorModels = sqliteTable("vector_models", {
 
 /**
  * Codes of one model and set of readers, packed: the chunks' rows (as
- * float64s) and their 1-bit codes, in the same order. Written once and
- * never changed (migration 0003): a repack writes a new block and deletes
- * the old one.
+ * float64s) and their 1-bit codes, in the same order. Maintenance may
+ * append slots to the group's one partial block (migration 0039).
+ * Removing a slot still requires a repack.
  */
 export const vectorBlocks = sqliteTable(
   "vector_blocks",
@@ -339,7 +339,30 @@ export const vectorBlocks = sqliteTable(
     chunks: blob({ mode: "buffer" }).notNull(),
     bits: blob({ mode: "buffer" }).notNull(),
   },
-  (table) => [index("vector_blocks_group_idx").on(table.model, table.readerSet)]
+  (table) => [
+    index("vector_blocks_group_idx").on(table.model, table.readerSet),
+    // 1,024 float64 chunk rows per full block (vectors.ts).
+    uniqueIndex("vector_blocks_partial_idx")
+      .on(table.model, table.readerSet)
+      .where(sql.raw("length(chunks) < 8192")),
+  ]
+);
+
+/** Groups with enough unpacked codes for maintenance to pack a partial block. */
+export const vectorTailWork = sqliteTable(
+  "vector_tail_work",
+  {
+    model: integer()
+      .notNull()
+      .references(() => vectorModels.id, { onDelete: "cascade" }),
+    readerSet: integer("reader_set")
+      .notNull()
+      .references(() => readerSets.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.model, table.readerSet] }),
+    index("vector_tail_work_readers_idx").on(table.readerSet),
+  ]
 );
 
 /**
@@ -378,6 +401,10 @@ export const vectorCodes = sqliteTable(
       table.readerSet,
       table.block
     ),
+    // Dropping a model takes its unpacked codes in bounded steps.
+    index("vector_codes_tail_idx")
+      .on(table.model, table.readerSet)
+      .where(sql.raw("block IS NULL")),
     // A repack takes a block's codes back.
     index("vector_codes_block_idx").on(table.block, table.slot),
   ]
@@ -647,35 +674,6 @@ export const embeddingState = sqliteTable(
 );
 
 /**
- * A passage's full vector in the bucket (embedding.ts), by its model and
- * its text's SHA-256, kept as `files` keeps original files: a row is
- * written before its object, so no object is ever in the bucket without
- * one, and the object is deleted only with its row, by the same sweep
- * (files.ts), past the same grace and doubt. `unheld` marks a row whose
- * text may no longer be in any current chunk, or whose object may not
- * have been wanted: the sweep checks again before it deletes.
- */
-export const vectorFiles = sqliteTable(
-  "vector_files",
-  {
-    model: text().notNull(),
-    hash: text().notNull(),
-    writtenAt: integer("written_at", { mode: "timestamp_ms" }).notNull(),
-    inDoubtUntil: integer("in_doubt_until", { mode: "timestamp_ms" }),
-    unheld: integer({ mode: "boolean" }).notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.model, table.hash] }),
-    // The rows of a text, whatever their model.
-    index("vector_files_hash_idx").on(table.hash),
-    // The sweep's candidates, the oldest first.
-    index("vector_files_unheld_idx")
-      .on(table.writtenAt)
-      .where(sql.raw("unheld = 1")),
-  ]
-);
-
-/**
  * A version an erasure hid, still to delete: found by nothing (recall,
  * history and current reads leave it out), deleted with everything it
  * holds by the tick (erasure.ts `eraseBatch`). One that failed to delete
@@ -752,7 +750,7 @@ export const unembeddable = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.model, table.hash] }),
     // A text's passages in every model, as a version that stops being
-    // current or is erased lets go of them (files.ts `releaseVectors`),
+    // current or is erased lets go of them (vectors.ts `forgetUnembeddable`),
     // without reading the whole table for each such version.
     index("unembeddable_hash_idx").on(table.hash),
   ]
@@ -1495,18 +1493,15 @@ export const events = sqliteTable(
 );
 
 /**
- * The tags of who took events (`events.who`) that an erasure closed
- * (events.ts `eraseEventsIn`): an add of an event under one is refused, so a
- * drain that read a person's teams before their erasure can't bring their
- * events back after it. Each is kept only as long as an event could live
- * (`eventsKeptMs` from `at`), then the expiry deletes it. Opaque without
- * the host's key.
+ * A late drain cannot bring events back after erasure. Person tags are
+ * hex MACs kept for `eventsKeptMs` after closure. Retired teams use
+ * `group:` followed by the team principal and stay closed across key changes.
  */
 export const closedEventTags = sqliteTable(
   "closed_event_tags",
   {
     who: text().primaryKey(),
-    /** When it was closed, in milliseconds. */
+    /** Closure time in milliseconds, or Number.MAX_SAFE_INTEGER for a permanent tag. */
     at: integer().notNull(),
   },
   (table) => [index("closed_event_tags_at_idx").on(table.at)]
@@ -1535,7 +1530,7 @@ export const personErasureEvents = sqliteTable(
  * Which of the host's keys the events' tags and keys are made with, by an
  * id of it the host gives (a MAC of a fixed label under it), never the
  * key: one row. A call under another id finds tags no erasure could
- * compute again, so it first deletes every event and closed tag
+ * compute again, so it first deletes every event and closed person tag
  * (events.ts `underKey`).
  */
 export const eventKey = sqliteTable(
