@@ -127,14 +127,16 @@ const vectorLayout = async () =>
       .one()
   );
 
+const tickRequest = (active: EmbedModel | null = model) => ({
+  at: new Date(),
+  ask: quietAsk,
+  embedders: { ...noEmbedders, model: active },
+  handOvers: noHandOvers,
+  contextTokens: null,
+});
+
 const tick = async (active: EmbedModel | null = model) => {
-  await store().work({
-    at: new Date(),
-    ask: quietAsk,
-    embedders: { ...noEmbedders, model: active },
-    handOvers: noHandOvers,
-    contextTokens: null,
-  });
+  await store().work(tickRequest(active));
 };
 
 const addFile = async (index: number, count: number, access: Access = own) => {
@@ -154,13 +156,15 @@ const addFile = async (index: number, count: number, access: Access = own) => {
   return source;
 };
 
+const searchRequest = (groups: string[]) => ({
+  model: vectorModelNameOf(model),
+  reader: { ...reader, groups },
+  vector: [3, -2, 1],
+  limit: 50,
+});
+
 const search = async (groups = reader.groups) =>
-  await store().searchVectors({
-    model: vectorModelNameOf(model),
-    reader: { ...reader, groups },
-    vector: [3, -2, 1],
-    limit: 50,
-  });
+  await store().searchVectors(searchRequest(groups));
 
 const blockSizes = async () =>
   await runInDurableObject(store(), (_instance, state) =>
@@ -184,19 +188,30 @@ describe("recall by meaning", () => {
       // oxlint-disable-next-line no-await-in-loop -- put each file's codes with its own readers
       await addFile(index, 20, { kind: "audience", group });
     }
-    await expect(vectorLayout()).resolves.toStrictEqual({
-      blocks: 0,
-      tail: 1000,
-    });
+    const initial = await vectorLayout();
     const before = await search(groups);
     const single = await search(groups.slice(0, 1));
     expect([before.chunks.length, single.chunks.length]).toStrictEqual([
       50, 20,
     ]);
-    await tick();
-    await expect(vectorLayout()).resolves.toMatchObject({
-      blocks: repackPerTick,
-    });
+    const during = await runInDurableObject(
+      store(),
+      async (instance, { storage }) => {
+        const ticking = instance.work(tickRequest());
+        await scheduler.wait(0);
+        const { packed } = storage.sql
+          .exec<{ packed: number }>(
+            "SELECT count(*) AS packed FROM vector_blocks"
+          )
+          .one();
+        const found = await instance.searchVectors(searchRequest(groups));
+        await ticking;
+        return { packed, found };
+      }
+    );
+    expect(during.packed).toBeGreaterThan(0);
+    expect(during.packed).toBeLessThan(repackPerTick);
+    const first = await vectorLayout();
     for (
       let done = repackPerTick;
       done < groups.length;
@@ -205,14 +220,16 @@ describe("recall by meaning", () => {
       // oxlint-disable-next-line no-await-in-loop -- each tick compacts a bounded number of groups
       await tick();
     }
-    await expect(vectorLayout()).resolves.toStrictEqual({
-      blocks: 50,
-      tail: 0,
+    expect({ initial, first, final: await vectorLayout() }).toStrictEqual({
+      initial: { blocks: 0, tail: 1000 },
+      first: { blocks: repackPerTick, tail: 1000 - 20 * repackPerTick },
+      final: { blocks: 50, tail: 0 },
     });
     expect([
+      during.found,
       await search(groups),
       await search(groups.slice(0, 1)),
-    ]).toStrictEqual([before, single]);
+    ]).toStrictEqual([before, before, single]);
   });
 
   it("waits for a known build before packing and uses the last known build during an outage", async () => {

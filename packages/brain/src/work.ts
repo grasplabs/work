@@ -190,6 +190,9 @@ const tickClaimMs = 4 * 60_000;
  */
 export const repackPerTick = 16;
 
+/** Finish a claim together, even if its last page takes us past this many items. */
+const itemsBeforeYield = 32;
+
 /** How often a tick looks for items added while its slots have room. */
 export const tickLookMs = 1000;
 
@@ -1060,7 +1063,7 @@ const claim = (
   state: WorkState,
   now: number
 ): Page[] => {
-  if (state.restarting || pausedAt(drizzle(storage), now)) {
+  if (state.forgotten || state.restarting || pausedAt(drizzle(storage), now)) {
     return [];
   }
   storage.sql.exec(returnParkedSql, now - workParkedMs, workParksMax);
@@ -1744,10 +1747,19 @@ export const workTick = async (
   const now = () => at.getTime() + (Date.now() - began);
   /** This tick's items under way, by ID. */
   const underWay = new Map<number, Promise<void>>();
+  let claimed = 0;
   for (;;) {
+    // When handlers need no I/O, racing their promises only runs microtasks.
+    // Give reads a turn before the next claim, then check time and state anew.
+    if (claimed >= itemsBeforeYield) {
+      // oxlint-disable-next-line no-await-in-loop -- yield between claims
+      await scheduler.wait(0);
+      claimed = 0;
+    }
     const claiming = Date.now() - began < tickClaimMs;
     if (claiming) {
       for (const page of claim(storage, state, now())) {
+        claimed += page.items.length;
         const run = runners
           .get(page.items[0]?.kind ?? "")
           ?.start(page.items.length);

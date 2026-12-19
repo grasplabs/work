@@ -555,26 +555,26 @@ const activeTails = `FROM vector_tail_work
   WHERE model = (SELECT id FROM vector_models
     WHERE name = coalesce(?1, (SELECT model FROM embedding_state)))`;
 
-/** Take only queued groups of the active build. Replaced builds are being dropped. */
+/** Compact up to `limit` groups of the active build. Whether another waits. */
 export const compactTails = (
   storage: DurableObjectStorage,
   model: string | null,
   limit: number
-): void => {
-  if (limit <= 0) {
-    return;
-  }
+): boolean => {
   const { sql } = storage;
-  const groups = sql.exec<VectorGroup>(
-    `SELECT model, reader_set ${activeTails} LIMIT ?2`,
-    model,
-    limit
-  );
-  for (const group of groups.toArray()) {
+  const groups = sql
+    .exec<VectorGroup>(
+      `SELECT model, reader_set ${activeTails} LIMIT ?2`,
+      model,
+      limit + 1
+    )
+    .toArray();
+  for (const group of groups.slice(0, limit)) {
     storage.transactionSync(() => {
       packTail(sql, group.model, group.reader_set, true);
     });
   }
+  return groups.length > limit;
 };
 
 const markedBlocksLeft = (sql: SqlStorage): boolean =>
