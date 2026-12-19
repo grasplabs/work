@@ -2,7 +2,7 @@ import type { Identifier, Speaker } from "./contract.ts";
 import { erasedConfirmer } from "./contract.ts";
 import { foldIdentifier } from "./entities.ts";
 import { hashOf } from "./files.ts";
-import { resolveIdentity } from "./identity.ts";
+import { resolveIdentity, IdentityLimitError } from "./identity.ts";
 
 // A person's erasure in the shared store (contract.ts
 // `erasePersonShared`; erasure.ts runs it through the ledger): erasing a
@@ -344,13 +344,23 @@ export const applyPerson = (
         kind === "person"
           ? { person: principal, groups: [] }
           : { person: null, groups: [principal] };
-      const identity = resolveIdentity(
-        sql,
-        reader,
-        Number.MAX_SAFE_INTEGER,
-        cards
-      );
-      for (const row of identity.membersOf(cards)) {
+      let members: number[];
+      try {
+        members = resolveIdentity(
+          sql,
+          reader,
+          Number.MAX_SAFE_INTEGER,
+          cards
+        ).membersOf(cards);
+      } catch (error) {
+        if (!(error instanceof IdentityLimitError)) {
+          throw error;
+        }
+        // Never infer identity from a partial walk. Exact holders and
+        // the person's own words still close, even for an oversized view.
+        continue;
+      }
+      for (const row of members) {
         if (!closedRows.has(row)) {
           closedRows.add(row);
           const { id } = sql

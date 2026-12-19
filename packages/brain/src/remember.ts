@@ -611,26 +611,37 @@ const placementOf = (
   plan: Planned | undefined,
   index: number
 ): Into => {
-  // A correction follows the one memory it replaces. Other facts in
-  // this add keep their own subject, even when they use the same key.
   const targets = into.replaced.get(index);
   const target = targets?.[0];
-  const subject =
-    target !== undefined && targets?.length === 1 && plan !== undefined
-      ? into.sql
-          .exec<{ entity: number; id: string }>(
-            "SELECT e.row AS entity,e.id FROM memories m JOIN entities e ON e.row=m.entity WHERE m.row=?",
-            target
-          )
-          .one()
-      : undefined;
-  return subject === undefined || plan === undefined
-    ? into
-    : {
-        ...into,
-        rows: into.rows.with(plan.about, subject.entity),
-        ids: into.ids.with(plan.about, subject.id),
-      };
+  if (plan === undefined || target === undefined || targets?.length !== 1) {
+    return into;
+  }
+  const about = into.entities[plan.about];
+  // Without matchable evidence the supplied id is the only subject.
+  if (
+    about === undefined ||
+    (about.identifiers.length === 0 &&
+      !about.names.some((name) => foldName(name).includes(" ")))
+  ) {
+    return into;
+  }
+  const { entity } = into.sql
+    .exec<{ entity: number }>("SELECT entity FROM memories WHERE row=?", target)
+    .one();
+  if (entity === into.rows[plan.about]) {
+    return into;
+  }
+  // An alias authorized the replacement. Its evidence can disappear.
+  // Keep the new assertion independent of both physical subjects.
+  const row = anchorOf(into.sql, { ...about, id: undefined }, null);
+  const { id } = into.sql
+    .exec<{ id: string }>("SELECT id FROM entities WHERE row=?", row)
+    .one();
+  return {
+    ...into,
+    rows: into.rows.with(plan.about, row),
+    ids: into.ids.with(plan.about, id),
+  };
 };
 
 /**

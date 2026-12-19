@@ -184,6 +184,84 @@ const finding = async (stub: Store, reader: Reader, question: string) =>
   await stub.find({ question, reader, budget: { tokens: 20_000 } });
 
 describe("what reading memories costs", () => {
+  it("pages unrelated people whose combined names exceed one identity walk", async () => {
+    const { stub } = await countedStore();
+    const group = word();
+    const reader = readerOf("reader", group);
+    const keys = Array.from({ length: 120 }, (_, i) => `person${i}`);
+    for (let part = 0; part < 4; part += 1) {
+      for (const batch of [keys.slice(0, 60), keys.slice(60)]) {
+        // oxlint-disable-next-line no-await-in-loop -- keep each person's first mention before their aliases
+        await add(
+          stub,
+          group,
+          batch.map((key) => ({
+            key,
+            kind: "person",
+            identifiers: [{ type: "email", value: `${key}@office.test` }],
+            names: Array.from(
+              { length: 20 },
+              (_, index) => `${key} alias ${part} ${index}`
+            ),
+          })),
+          batch.map((key) => fact(key, `Mention ${part}`))
+        );
+      }
+    }
+    const wide = await stub.findEntities({ reader, limit: 100 });
+    expect(wide.entities).toHaveLength(100);
+    const page = await stub.findEntities({ reader, limit: 2 });
+    expect(page.entities).toHaveLength(2);
+    expect(page.more).toBeTruthy();
+    const next = await stub.findEntities({
+      reader,
+      limit: 2,
+      after: page.next,
+    });
+    expect(
+      new Set([...page.entities, ...next.entities].map(({ id }) => id)).size
+    ).toBe(4);
+  });
+
+  it("seeks the hub once per key from a different anchor", async () => {
+    const { stub, rowsReadBy } = await countedStore();
+    const group = word();
+    const reader = readerOf("reader", group);
+    const { entities } = await add(
+      stub,
+      group,
+      [
+        { key: "hub", kind: "person" },
+        { key: "alias", kind: "person" },
+      ],
+      [fact("hub", "Headquarters"), fact("alias", "Office")]
+    );
+    const hub = { id: entities.hub ?? "", kind: "person" as const };
+    const probe = async () =>
+      await stub.addMemories({
+        change: crypto.randomUUID(),
+        access: audience(group),
+        reader,
+        entities: [
+          {
+            key: "alias",
+            kind: "person",
+            id: entities.alias ?? "",
+            names: ["Central office"],
+            identifiers: [{ type: "email", value: "office@hub.test" }],
+          },
+        ],
+        memories: [fact("alias", "The office is open")],
+      });
+    await hubRelations(stub, group, reader, hub, 100, "out");
+    const receipt = await probe();
+    expect(receipt.entities.alias).toBe(hub.id);
+    const few = await rowsReadBy(probe);
+    await hubRelations(stub, group, reader, hub, 4900, "out");
+    const many = await rowsReadBy(probe);
+    expect(many).toBeLessThanOrEqual(few + seekMargin);
+  });
+
   it("orders a late alias by its earliest visible mention across browse and search pages", async () => {
     const { stub } = await countedStore();
     const group = word();

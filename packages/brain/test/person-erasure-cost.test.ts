@@ -121,6 +121,63 @@ const rowsOfErasure = async (others: number): Promise<number> => {
 };
 
 describe("a person's erasure in the shared store", () => {
+  it("closes every exact anchor and the speaker's words across an oversized shared view", async () => {
+    const { stub } = await countedStore();
+    const identifier = { type: "email" as const, value: "anna@cost.test" };
+    const ids: string[] = [];
+    // Each add sees its own audience. Their common group sees more
+    // than 8,192 distinct names across the same person's anchors.
+    for (let part = 0; part < 5; part += 1) {
+      const keys = Array.from({ length: 90 }, (_, i) => `person${part}x${i}`);
+      // oxlint-disable-next-line no-await-in-loop -- write each audience separately
+      const added = await stub.addMemories({
+        change: `mention-${part}`,
+        access: { kind: "readers", groups: [group, `team:${part}`] },
+        entities: keys.map((key) => ({
+          key,
+          kind: "person",
+          identifiers: [identifier],
+          names: Array.from({ length: 20 }, (_, i) => `${key} name ${i}`),
+        })),
+        memories: keys.map((about) => ({
+          about,
+          type: "fact",
+          statement: about,
+          speaker: { kind: "system" },
+          basis: { kind: "writer", writer: "directory" },
+        })),
+      });
+      ids.push(...added.memories);
+    }
+    const other = await stub.addMemories({
+      change: "other",
+      access: { kind: "audience", group },
+      entities: [{ key: "office", kind: "customer", names: ["Office"] }],
+      memories: ["anna", "beth"].map((person) => ({
+        about: "office",
+        type: "fact",
+        statement: person,
+        speaker: { kind: "internal", person },
+        basis: { kind: "writer", writer: "directory" },
+      })),
+    });
+    await stub.erasePersonShared({
+      person: "anna",
+      identifiers: [identifier],
+      reason: "person_erased",
+    });
+    const reader = { person: "reader", groups: [group] };
+    const page = await stub.findEntities({ reader, identifier });
+    expect(page.entities).toStrictEqual([]);
+    const memories = await stub.readableMemories({
+      reader,
+      memories: [...ids, ...other.memories],
+    });
+    expect(memories.map(({ memory }) => memory)).toStrictEqual([
+      other.memories[1],
+    ]);
+  });
+
   it("reads rows linear in what is theirs, never in what others said or confirmed", async () => {
     const fewer = await rowsOfErasure(1000);
     const more = await rowsOfErasure(3000);

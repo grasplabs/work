@@ -12,6 +12,7 @@ import { resolveIdentity } from "./identity.ts";
 import {
   endedByVersionSql,
   memoriesSql,
+  subjectAnchorSql,
   memoryOf,
   memoryRows,
   outOnlySql,
@@ -196,7 +197,8 @@ LIMIT ?5`,
  * read that say something else, as `readMemories` orders them.
  */
 const rivalsSql = memoriesSql({
-  seeds: "SELECT ?1,NULL",
+  relations: "attribute",
+  anchors: subjectAnchorSql,
   base: `SELECT row FROM memories
     WHERE entity = ?1 AND attribute = ?6 AND value_key IS NOT ?7`,
   filter: "judged.is_current = 1",
