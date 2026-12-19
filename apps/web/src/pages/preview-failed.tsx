@@ -5,24 +5,23 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
-import { Icon, SparklesIcon, TriangleAlertIcon } from "@grasp-os/ui/lib/icons";
 import {
   colors,
   font,
   media,
-  radius,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-// A preview that failed, in its place in the App's workspace: one quiet
-// card in the middle of the canvas, rather than the failed page a page of
-// its own gets (frame/page-states.tsx), as the workspace's bar and chat
-// stand around it and the person is at work on the App.
+import { EmptyOrb } from "../agents/orb/empty-orb.tsx";
+
+// An App that doesn't work, in its place: one calm card in the middle of
+// the canvas, Grasp's broken Orb over it. Grasp draws it outside the App's
+// frame, so no App can stand in for it or for what it offers: the frame is
+// gone (frame-failure.tsx) or covered, unseen and inert (call-failed.tsx).
 
 const styles = stylex.create({
   // The canvas's soft ground. It grows with the card and never shrinks
@@ -40,25 +39,19 @@ const styles = stylex.create({
   card: { width: "100%", maxWidth: "26rem" },
   said: {
     display: "grid",
-    justifyItems: "start",
+    justifyItems: "center",
     rowGap: space[4],
     padding: space[5],
     fontFamily: font.sans,
-  },
-  mark: {
-    [iconVars.size]: size.iconTileIcon,
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: size.iconTile,
-    height: size.iconTile,
-    borderRadius: radius.lg,
-    cornerShape: radius.shape,
-    backgroundColor: colors.warningSubtle,
-    color: colors.warning,
+    textAlign: "center",
   },
   words: { display: "grid", rowGap: space[1] },
-  actions: { display: "flex", flexWrap: "wrap", gap: space[2] },
+  actions: {
+    display: "flex",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: space[2],
+  },
   // The card's foot, under a hairline of its own.
   foot: {
     borderTopWidth: size.hairline,
@@ -70,23 +63,24 @@ const styles = stylex.create({
 });
 
 /**
- * The card for a preview that failed: what happened (`title`), why
- * (`sentence`, when there is more to say than that), Try again
- * (`onRetry`) and Fix with Grasp (`onFix`) where each can help, and the
- * technical details folded at its foot (`children`).
+ * The card for an App that doesn't work: what happened (`title`), why
+ * (`sentence`, when there is more to say than that), what helps
+ * (`actions`, the one that helps most first), a quiet way past it
+ * (`onShowAnyway`) where the App still runs under it, and, for who builds
+ * it, the technical details folded at its foot (`children`).
  */
 export const PreviewFailed = ({
   title,
   sentence,
-  onRetry,
-  onFix,
+  actions,
+  onShowAnyway,
   children,
 }: {
   title: string;
   sentence: string | undefined;
-  onRetry: (() => void) | undefined;
-  onFix: (() => void) | undefined;
-  children: ReactNode;
+  actions?: ReactNode;
+  onShowAnyway?: (() => void) | undefined;
+  children?: ReactNode;
 }) => {
   const { t } = useLingui();
   return (
@@ -94,37 +88,32 @@ export const PreviewFailed = ({
       <Card asChild padding="none" style={styles.card}>
         <section>
           <div {...stylex.props(styles.said)}>
-            <span aria-hidden="true" {...stylex.props(styles.mark)}>
-              <Icon icon={TriangleAlertIcon} />
-            </span>
-            {/* Said as it appears: the preview failed while the person was
-                at work elsewhere in the workspace. */}
+            <EmptyOrb mood="broken" />
+            {/* Said as it appears: the App failed while the person was at
+                work elsewhere on the page. */}
             <div role="alert" {...stylex.props(styles.words)}>
               <CardTitle level={2}>{title}</CardTitle>
               {sentence === undefined ? null : (
                 <CardDescription>{sentence}</CardDescription>
               )}
             </div>
-            {onRetry === undefined && onFix === undefined ? null : (
-              <div {...stylex.props(styles.actions)}>
-                {onRetry === undefined ? null : (
-                  <Button onClick={onRetry}>{t`Try again`}</Button>
-                )}
-                {onFix === undefined ? null : (
-                  <Button onClick={onFix} variant="outline">
-                    <Icon icon={SparklesIcon} />
-                    {t`Fix with Grasp`}
-                  </Button>
-                )}
-              </div>
+            {actions === undefined || actions === null ? null : (
+              <div {...stylex.props(styles.actions)}>{actions}</div>
+            )}
+            {onShowAnyway === undefined ? null : (
+              <Button onClick={onShowAnyway} size="xs" variant="ghost">
+                {t`Show the app anyway`}
+              </Button>
             )}
           </div>
-          <div {...stylex.props(styles.foot)}>
-            <Collapsible>
-              <CollapsibleTrigger>{t`Technical details`}</CollapsibleTrigger>
-              <CollapsibleContent>{children}</CollapsibleContent>
-            </Collapsible>
-          </div>
+          {children === undefined ? null : (
+            <div {...stylex.props(styles.foot)}>
+              <Collapsible>
+                <CollapsibleTrigger>{t`Technical details`}</CollapsibleTrigger>
+                <CollapsibleContent>{children}</CollapsibleContent>
+              </Collapsible>
+            </div>
+          )}
         </section>
       </Card>
     </div>

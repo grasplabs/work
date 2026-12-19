@@ -25,12 +25,14 @@ import type {
 } from "@grasp-os/runtime/host";
 import type { RunHandle } from "@grasp-os/runtime/server";
 import { fileErrors } from "@grasp-os/shared/app-files";
+import { appErrors } from "@grasp-os/shared/apps";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { deadline as timeLimit, whenAborted } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { ErrorCategory } from "@grasp-os/shared/error-categories";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
+import type { CodedError } from "@grasp-os/shared/errors";
 import {
   appErrorDetailsMaxBytes,
   appErrorMessageMaxLength,
@@ -311,6 +313,13 @@ export interface Invocation {
   readonly authorize: () => Promise<WriterRoles>;
   /** How core binds the App's resources for this call; none bound without it. */
   readonly resources?: ResourceBindings;
+  /**
+   * Set for an App's preview of its own draft (draft-runs.ts), which binds
+   * nothing on purpose: what the App asks for past its store is refused as
+   * the preview's limit (`app.preview_side_effect`), never as a permission
+   * someone has to give (`unboundRefusal`).
+   */
+  readonly preview?: true;
   /**
    * Told what a query the caller named read, once its reads stand as one
    * state of the store (`readConsistently`): the generation of each table
@@ -2118,12 +2127,22 @@ const requireNotCancelled = (run: Run): void => {
 };
 
 /**
+ * Why `invocation` refuses what core bound nothing for: a permission
+ * someone has to give (`permission.unavailable`), or, in an App's preview
+ * of its draft, the preview's own limit, which no setting lifts.
+ */
+const unboundRefusal = ({ preview }: Invocation): CodedError =>
+  preview === true
+    ? appErrors.create("app.preview_side_effect")
+    : functionErrors.create("permission.unavailable");
+
+/**
  * One request of a resource the App declares, as `alias` names it, from
  * an action: only a use its declaration allows (`allowedRequest`), its
  * arguments JSON within the function input limit, through the binding
  * core resolved for it, which must be of the declared kind and serve the
- * declared contract (`permission.unavailable` otherwise, and without a
- * binding). Its answer is checked against the contract before App code
+ * declared contract (refused otherwise, and without a binding:
+ * `unboundRefusal`). Its answer is checked against the contract before App code
  * gets it. A provider's own failure reaches App code only as an expected
  * error the adapter raised (`effect.outcome_unknown` among them), never
  * as its message.
@@ -2194,7 +2213,7 @@ const resourceCall = async (
     bound.kind !== declaration["~binding"] ||
     bound.contract !== contract
   ) {
-    throw functionErrors.create("permission.unavailable");
+    throw unboundRefusal(run.invocation);
   }
   // Cancelled meanwhile: nothing is sent.
   requireNotCancelled(run);
@@ -2352,7 +2371,7 @@ const startCall = async (
   await admit(run.invocation);
   const starts = run.invocation.workflows;
   if (starts === undefined) {
-    throw functionErrors.create("permission.unavailable");
+    throw unboundRefusal(run.invocation);
   }
   // Cancelled, or past its deadline, as the gate was read: nothing is
   // started, and the start asks again just before it is admitted.
@@ -2414,7 +2433,7 @@ const notifyPeopleCall = async (
   await admit(run.invocation);
   const { notifyPeople: people } = run.invocation;
   if (people === undefined) {
-    throw functionErrors.create("permission.unavailable");
+    throw unboundRefusal(run.invocation);
   }
   requireNotCancelled(run);
   if (Date.now() >= run.invocation.deadline) {
@@ -3656,7 +3675,7 @@ const runMutation = async (
             if (alias === peopleAlias) {
               const { notifyPeople: people } = invocation;
               if (people === undefined) {
-                throw functionErrors.create("permission.unavailable");
+                throw unboundRefusal(invocation);
               }
               const [to, notification] = peopleArgs(method, callArgs);
               // Its place first, as a start's: the commit's bound counts
@@ -3683,7 +3702,7 @@ const runMutation = async (
               });
               const { eventSends } = invocation;
               if (eventSends === undefined) {
-                throw functionErrors.create("permission.unavailable");
+                throw unboundRefusal(invocation);
               }
               // Its place first, as a start's: the commit's bound counts
               // both, refused before core reads anything.
@@ -3737,7 +3756,7 @@ const runMutation = async (
             });
             const starts = invocation.workflows;
             if (starts === undefined) {
-              throw functionErrors.create("permission.unavailable");
+              throw unboundRefusal(invocation);
             }
             // Its place first, synchronously, so a start past the bound is
             // refused before the gate reads anything. Taken for good, the

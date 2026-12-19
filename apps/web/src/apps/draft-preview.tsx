@@ -1,10 +1,13 @@
 import type { PreviewStartReason } from "@grasp-os/shared/pages";
 import { useLingui } from "@lingui/react/macro";
+import type { Ref } from "react";
 
 import type { DraftHeard } from "../drafts/use-draft.ts";
+import type { FrameHelp } from "../pages/call-failed.tsx";
 import { FrameLoading } from "../pages/frame-cover.tsx";
+import type { FrameStatus } from "../pages/frame-status.tsx";
 import { PreviewFrame } from "../pages/page-frame.tsx";
-import type { FrameFix, FrameStatus, PageEnded } from "../pages/page-frame.tsx";
+import type { FrameGuard, PageEnded } from "../pages/page-frame.tsx";
 import type { ReadOnlyShown } from "./app-workspace.tsx";
 import { PreviewCanvas } from "./preview-canvas.tsx";
 import type { PreviewWidth } from "./preview-controls.tsx";
@@ -53,7 +56,8 @@ export const DraftPreview = ({
   onMoved,
   onRunning,
   onReload,
-  onFix,
+  help,
+  frame,
   onStatus,
   onCalled,
   onPages,
@@ -76,8 +80,10 @@ export const DraftPreview = ({
   onRunning?: () => void;
   /** Told each time its frame starts again (`PreviewFrame`). */
   onReload?: () => void;
-  /** Fix with Grasp, where the draft broke the preview (`PreviewFrame`). */
-  onFix?: FrameFix;
+  /** What helps where the App doesn't work (`PreviewFrame`). */
+  help?: FrameHelp | undefined;
+  /** Its frame's guard (`PreviewFrame`). */
+  frame?: Ref<FrameGuard> | undefined;
   /** Told what the frame is doing besides showing the App (`PreviewFrame`). */
   onStatus?: (status?: FrameStatus) => void;
   /** Told of each call of its page answered (`PreviewFrame`). */
@@ -108,7 +114,8 @@ export const DraftPreview = ({
         {...(onMoved === undefined ? {} : { onMoved })}
         {...(onRunning === undefined ? {} : { onRunning })}
         {...(onReload === undefined ? {} : { onReload })}
-        {...(onFix === undefined ? {} : { onFix })}
+        help={help}
+        ref={frame}
         {...(onStatus === undefined ? {} : { onStatus })}
       />
     </PreviewCanvas>

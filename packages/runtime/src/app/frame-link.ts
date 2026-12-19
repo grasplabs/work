@@ -22,7 +22,7 @@ import { channelFiles, fileChannel } from "./file-channel.ts";
 import { codeOf } from "./file-requests.ts";
 import type { CoreFetch } from "./file-requests.ts";
 import type { FileTransport } from "./file-transport.ts";
-import type { PageBridge } from "./page-bridge.ts";
+import type { FrameCall, PageBridge } from "./page-bridge.ts";
 
 // A frame's own link to its App, at the App's own address (core's
 // app-hosts.ts and app-frame-rpc.ts): its calls and live queries over one
@@ -522,13 +522,15 @@ const releaseQuietly = async (
   }
 };
 
-/** What a frame's transport tells its page of a preview's calls (`PageBridge.called`). */
+/** What a frame's transport tells its page of its calls (`PageBridge.called`). */
 export interface FrameCalls {
   /**
-   * A call was answered: the code it failed with, or null; or a call,
-   * live query or stream was refused: the refusal's code.
+   * How a call, live query or stream went: each call answered, refused or
+   * lost; a live query's first answer, then each time it starts or stops
+   * failing, and one let go of before it was answered; a stream refused,
+   * or ended with its answer.
    */
-  readonly called?: (code: string | null) => void;
+  readonly called?: (call: FrameCall) => void;
   /**
    * A card picture's frame alone: what answers its calls and live queries
    * in place of its App (`PageBridge.sample`).
@@ -536,9 +538,19 @@ export interface FrameCalls {
   readonly sample?: (request: string) => Promise<unknown>;
 }
 
-/** The code a call's answer failed with, or null. */
+/**
+ * The code a call's answer, a live query's snapshot or a stream's last
+ * frame failed with, or null.
+ */
 const failedWith = (answer: unknown): string | null => {
-  if (typeof answer !== "object" || answer === null || !("result" in answer)) {
+  if (typeof answer !== "object" || answer === null) {
+    return null;
+  }
+  if ("type" in answer && answer.type === "refused" && "error" in answer) {
+    const code = codeOf(answer.error);
+    return typeof code === "string" ? code : null;
+  }
+  if (!("result" in answer)) {
     return null;
   }
   const { result } = answer;
@@ -556,6 +568,102 @@ const failedWith = (answer: unknown): string | null => {
   return result.error.code;
 };
 
+/** The function `request` (a call's, as JSON text) asks, as far as it names one. */
+const askedOf = (request: string): Pick<FrameCall, "name" | "kind"> => {
+  try {
+    const parsed: unknown = JSON.parse(request);
+    const reference: unknown =
+      typeof parsed === "object" && parsed !== null
+        ? Reflect.get(parsed, "reference")
+        : undefined;
+    if (typeof reference !== "object" || reference === null) {
+      return { name: null, kind: null };
+    }
+    const name: unknown = Reflect.get(reference, "name");
+    const kind: unknown = Reflect.get(reference, "kind");
+    return {
+      name: typeof name === "string" ? name : null,
+      kind: typeof kind === "string" ? kind : null,
+    };
+  } catch {
+    return { name: null, kind: null };
+  }
+};
+
+/** One call, live query or stream of a frame under way (`followCalls`). */
+interface FollowedCall {
+  /** It was answered: the code it failed with, or null. */
+  answered: (code: string | null) => void;
+  /** It ended with no answer, if it had none yet. */
+  lost: () => void;
+}
+
+/**
+ * Follows a frame's calls for `called`: begins each with its request, and
+ * counts those that still wait for their first answer. A stream isn't
+ * counted: it may run on long after the page has all it needs.
+ */
+const followCalls = (
+  called: FrameCalls["called"]
+): ((request: string, counted: boolean) => FollowedCall) => {
+  if (called === undefined) {
+    const ignored: FollowedCall = {
+      answered: () => {
+        // Nobody asked.
+      },
+      lost: () => {
+        // Nobody asked.
+      },
+    };
+    return () => ignored;
+  }
+  let waiting = 0;
+  return (request, counted) => {
+    const asked = askedOf(request);
+    let pending = true;
+    waiting += counted ? 1 : 0;
+    const end = (outcome: FrameCall["outcome"], code: string | null): void => {
+      if (pending) {
+        pending = false;
+        waiting -= counted ? 1 : 0;
+      }
+      called({ ...asked, outcome, code, waiting });
+    };
+    return {
+      answered: (code) => {
+        end(code === null ? "succeeded" : "failed", code);
+      },
+      lost: () => {
+        if (pending) {
+          end("lost", null);
+        }
+      },
+    };
+  };
+};
+
+/**
+ * `ask`, what `call` follows: one core refuses (thrown, or its socket
+ * closed for a refusal) was answered with its code, as a failure is. A
+ * lost answer carries none.
+ */
+const told = async <T>(
+  call: FollowedCall,
+  ask: () => Promise<T>
+): Promise<T> => {
+  try {
+    return await ask();
+  } catch (error) {
+    const code = codeOf(error);
+    if (typeof code === "string") {
+      call.answered(code);
+    } else {
+      call.lost();
+    }
+    throw error;
+  }
+};
+
 /**
  * The session client's transport of a frame over `link`, its own link to
  * its App, with what is the page's alone asked of `page`: calls and live
@@ -571,6 +679,7 @@ export const frameTransport = (
   page: () => RpcStub<PageBridge>,
   { called, sample }: FrameCalls = {}
 ): ClientTransport => {
+  const follow = followCalls(called);
   const post = async (
     what: "stream" | "attach" | "cancel",
     request: string,
@@ -592,22 +701,6 @@ export const frameTransport = (
     }
     return response;
   };
-  /**
-   * `ask`, a call, live query or stream: one core refuses (thrown, or its
-   * socket closed for a refusal) tells `called` its code, as an answered
-   * failure does. A lost answer carries none, and tells nothing.
-   */
-  const told = async <T>(ask: () => Promise<T>): Promise<T> => {
-    try {
-      return await ask();
-    } catch (error) {
-      const code = codeOf(error);
-      if (typeof code === "string") {
-        called?.(code);
-      }
-      throw error;
-    }
-  };
   // Once: what renews the frame's cookie, which the page asks once core
   // refused a save at its address, followed with that cookie.
   void quietly(async () => {
@@ -619,9 +712,10 @@ export const frameTransport = (
         return await sample(request);
       }
       let answer: unknown;
+      const followed = follow(request, true);
       const held = link.hold();
       try {
-        answer = await told(async () => {
+        answer = await told(followed, async () => {
           const live = await link.live();
           try {
             return await live.call(request);
@@ -634,7 +728,7 @@ export const frameTransport = (
       } finally {
         held();
       }
-      called?.(failedWith(answer));
+      followed.answered(failedWith(answer));
       return await answerInWords(page, answer);
     },
     watch: async (request, onSnapshot, onLost) => {
@@ -662,24 +756,29 @@ export const frameTransport = (
           state.held[Symbol.dispose]();
         }
       };
+      const followed = follow(request, true);
+      // What the query last answered with: told once, until it changes.
+      let last: string | null | undefined;
       const callback = Object.assign(
         async (snapshot: unknown): Promise<unknown> => {
           const failed = failedWith(snapshot);
-          if (failed !== null) {
-            called?.(failed);
+          if (failed !== last) {
+            last = failed;
+            followed.answered(failed);
           }
           return onSnapshot(await answerInWords(page, snapshot));
         },
         {
           [Symbol.dispose]: (): void => {
             state.lost = true;
+            followed.lost();
             letGo();
             onLost(state.on !== undefined && link.closedAgain(state.on));
           },
         }
       );
       try {
-        await told(async () => {
+        await told(followed, async () => {
           const live = await link.live();
           state.on = live;
           try {
@@ -696,6 +795,7 @@ export const frameTransport = (
       }
       return {
         release: () => {
+          followed.lost();
           if (state.held !== undefined && !state.gone) {
             state.gone = true;
             void releaseQuietly(state.held);
@@ -705,7 +805,9 @@ export const frameTransport = (
     },
     stream: async (what, request, onFrame): Promise<StreamLink> => {
       const stop = new AbortController();
+      const followed = follow(request, false);
       const response = await told(
+        followed,
         async () => await post(what, request, stop.signal)
       );
       if (response.body === null) {
@@ -714,6 +816,9 @@ export const frameTransport = (
       void readFrames(
         response.body,
         async (frame) => {
+          if (isTerminal(frame)) {
+            followed.answered(failedWith(frame));
+          }
           onFrame(await answerInWords(page, frame));
         },
         stop.signal

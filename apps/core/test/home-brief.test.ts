@@ -8,15 +8,24 @@ import type {
 } from "@grasp-os/shared/home-preferences";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import type { SyncAbout } from "@grasp-os/shared/sync";
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 import { z } from "zod";
 
 import { runSync } from "../src/brain-sync.ts";
 import {
   addSource,
   brainStaffReport,
+  eraseOwnGroup,
+  eraseSource,
   ownSyncedReaderAs,
   rememberAs,
   removeSource,
@@ -37,6 +46,7 @@ import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { homeBriefClaimMs } from "../src/workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
+import { outbox, pageEvent } from "./brain-sync-outbox.ts";
 import { mockIdp } from "./idp.ts";
 import { connectorConnection, noSharedReads } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -228,6 +238,8 @@ const answering = ({
     thread: number;
     title: string;
     summary: string;
+    mergeIntoCardId?: string;
+    relatedThreads?: string[];
     dismissLabel?: string;
     expiresAt?: string;
   }[];
@@ -591,9 +603,464 @@ const syncOneMail = async (
   });
 };
 
+// These syncs leave automatic refresh work in the same queue later tests drain.
+const clearDueAfterTest = (userId: string) => {
+  onTestFinished(async () => {
+    await env.DB.prepare("DELETE FROM home_brief_due WHERE user_id = ?")
+      .bind(userId)
+      .run();
+  });
+};
+
 describe("a person's Home brief", slow, () => {
   beforeAll(async () => {
     await storeHomeSkills();
+  });
+
+  it("retries an interrupted mail erasure and fences a refresh holding the old brief", async () => {
+    const me = await signedInApi(idp, "user");
+    const { userId } = me;
+    clearDueAfterTest(userId);
+    const address = "erasure@acme.test";
+    const gmail = await gmailConnection(userId, address);
+    const source = crypto.randomUUID();
+    await choosing(me, [gmail]);
+    await syncOneMail(
+      gmail,
+      userId,
+      address,
+      source,
+      1,
+      "one",
+      "First",
+      "first"
+    );
+    await syncOneMail(
+      gmail,
+      userId,
+      address,
+      source,
+      2,
+      "two",
+      "Second",
+      "second"
+    );
+    await briefing(() =>
+      answering({
+        threads: [
+          {
+            thread: 1,
+            title: "Check second",
+            summary: "Check the second request.",
+          },
+          {
+            thread: 2,
+            title: "Check first",
+            summary: "Check the first request.",
+          },
+        ],
+      })
+    );
+    const own = objectOf(me);
+    const { brief } = await me.api.home.makeBrief();
+    const cached = await own.homeBriefThreads(userId);
+    const itemIds = await own.homeItemIds(
+      userId,
+      cached.map(({ threadKey }) => threadKey)
+    );
+    const cards = await own.homeCards(userId, itemIds);
+    expect(cards).toHaveLength(2);
+    const remaining = cards.find(({ entry }) => entry.subject === "Second");
+    const erased = cards.find(({ entry }) => entry.subject === "First");
+    if (!remaining || !erased) {
+      throw new Error("Missing mail cards");
+    }
+    const claims = cards.map(({ entry, state }) => ({ key: entry.key, state }));
+    await own.claimHomeCards(userId, "prepare", claims);
+    const now = Date.now();
+    await own.claimAutoHomeBrief(
+      userId,
+      "refresh",
+      homeBriefAutoMinIntervalMs,
+      now
+    );
+    const preferences = await own.homePreferences(userId);
+    const day = new Date(now).toISOString().slice(0, 10);
+    await own.reserveHomeSpend(userId, day, 42, null);
+    const spent = await own.homeSpendOn(userId, day);
+    const box = outbox({});
+    const deletion = pageEvent(
+      {
+        connectionId: gmail,
+        sequence: 3,
+        source,
+        sync: { type: "google-workspace/gmail", action: "gmail_list" },
+      },
+      { owner: userId },
+      [],
+      ["one"]
+    );
+    box.offer(deletion);
+    const interrupted = steeredObjects(env.WORKSPACES, {
+      eraseHomeSources: () => () => {
+        throw new Error("Workspace unavailable");
+      },
+    });
+    await runSync({
+      ...box.given,
+      // SAFETY: the same namespace with one RPC interrupted.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      WORKSPACES: interrupted as Env["WORKSPACES"],
+    });
+    const leaving = async () =>
+      await env.DB.prepare(
+        "SELECT leaving FROM brain_sync_items WHERE connection_id = ? AND item_id = 'one'"
+      )
+        .bind(gmail)
+        .first<string>("leaving");
+    const owed = await leaving();
+    const store = brainOf(inJurisdiction(env, env.BRAIN_STORE));
+    const key = erased.entry.cites[0]?.key ?? "";
+    expect({
+      owed,
+      state: await store.keyState(key),
+      done: box.acks.done,
+    }).toStrictEqual({
+      owed: key.slice("sync:".length),
+      state: "erased",
+      done: [],
+    });
+
+    await runSync(box.given);
+    const after = await own.homeBrief(userId);
+    const keptCards = await own.homeCards(userId, itemIds);
+    const published = await own.publishHomeBrief(
+      userId,
+      "refresh",
+      brief,
+      preferences.version,
+      cached
+    );
+    expect({
+      owed: await leaving(),
+      done: box.acks.done,
+      published,
+      making: after.making,
+      entries: after.brief?.entries,
+      count: after.brief?.sources[0]?.items,
+      decisions: await own.homeBriefThreads(userId),
+      cards: keptCards.map(({ entry, claimed }) => [entry.key, claimed]),
+      late: await own.claimHomeCards(userId, "late", claims),
+      preferences: await own.homePreferences(userId),
+      spent: await own.homeSpendOn(userId, day),
+      again: await own.claimAutoHomeBrief(
+        userId,
+        "again",
+        homeBriefAutoMinIntervalMs,
+        now
+      ),
+    }).toStrictEqual({
+      owed: null,
+      done: [deletion.id],
+      published: { status: "lapsed" },
+      making: false,
+      entries: [remaining.entry],
+      count: 1,
+      decisions: cached.filter(
+        ({ threadKey }) => threadKey === remaining.entry.key
+      ),
+      cards: [[remaining.entry.key, true]],
+      late: [],
+      preferences,
+      spent,
+      again: { status: "cooldown", retryAt: now + homeBriefAutoMinIntervalMs },
+    });
+  });
+
+  it("fences the first refresh during triage and keeps a returning message on replay", async () => {
+    const me = await signedInApi(idp, "user");
+    const { userId } = me;
+    clearDueAfterTest(userId);
+    const address = "return@acme.test";
+    const gmail = await gmailConnection(userId, address);
+    const source = crypto.randomUUID();
+    await choosing(me, [gmail]);
+    const receive = async (sequence: number) => {
+      await syncOneMail(
+        gmail,
+        userId,
+        address,
+        source,
+        sequence,
+        "message",
+        "Delivery",
+        "delivery"
+      );
+    };
+    await receive(1);
+    const before = await env.DB.prepare(
+      "SELECT key FROM brain_sync_items WHERE connection_id = ? AND item_id = 'message'"
+    )
+      .bind(gmail)
+      .first<string>("key");
+    const box = outbox({});
+    const deletion = pageEvent(
+      {
+        connectionId: gmail,
+        sequence: 2,
+        source,
+        sync: { type: "google-workspace/gmail", action: "gmail_list" },
+      },
+      { owner: userId },
+      [],
+      ["message"]
+    );
+    let deleting = true;
+    await briefing(async () => {
+      if (deleting) {
+        deleting = false;
+        box.offer(deletion);
+        await runSync(box.given);
+      }
+      return plainAnswer;
+    });
+    const first = await outcome(me.api.home.makeBrief());
+    const own = objectOf(me);
+    expect({
+      first,
+      done: box.acks.done,
+      snapshot: await own.homeBrief(userId),
+      decisions: await own.homeBriefThreads(userId),
+    }).toStrictEqual({
+      first: "home.brief_running",
+      done: [deletion.id],
+      snapshot: { brief: null, making: false },
+      decisions: [],
+    });
+    await receive(3);
+    const next = await me.api.home.makeBrief();
+    expect(next.brief?.entries[0]?.cites[0]?.key).toContain(`sync:${gmail}/2/`);
+    await own.eraseHomeSources(userId, { source: `sync:${before}` });
+    await expect(own.homeBrief(userId)).resolves.toStrictEqual({
+      brief: next.brief,
+      making: false,
+    });
+    await expect(own.homeBriefThreads(userId)).resolves.toHaveLength(1);
+  });
+
+  it.each(["message", "connection"])(
+    "rejects erased %s data on wake and publish after losing personal Brain storage",
+    async (erasure) => {
+      const me = await signedInApi(idp, "user");
+      const { userId } = me;
+      const { id } = await connectorConnection([], userId);
+      await choosing(me, [id]);
+      const key = await aMail(me, id);
+      await briefing(() => plainAnswer);
+      const own = objectOf(me);
+      const { brief } = await me.api.home.makeBrief();
+      const cached = await own.homeBriefThreads(userId);
+      expect(cached).toHaveLength(1);
+      await own.claimHomeBrief(userId, "old");
+      // The Workspace still has the snapshot from before the deletion.
+      await (erasure === "message"
+        ? eraseSource(env, {
+            source: { producer: "sync", id: key.slice("sync:".length) },
+            readers: { kind: "owner", personId: userId },
+            reason: "deleted",
+          })
+        : eraseOwnGroup(env, {
+            personId: userId,
+            group: { producer: "sync", id },
+            reason: "deleted",
+          }));
+      const personal = inJurisdiction(env, env.BRAIN_STORE).getByName(
+        `person:${userId}`
+      );
+      await runInDurableObject(personal, async (_instance, state) => {
+        await state.storage.deleteAll();
+      });
+      await evictDurableObject(personal);
+      await evictDurableObject(own);
+      const restored = objectOf(me);
+      const [snapshot, decisions] = await Promise.all([
+        restored.homeBrief(userId),
+        restored.homeBriefThreads(userId),
+      ]);
+      expect({
+        entries: snapshot.brief?.entries,
+        counts: snapshot.brief?.sources.map(({ items }) => items),
+        making: snapshot.making,
+        decisions,
+      }).toStrictEqual({
+        entries: [],
+        counts: erasure === "message" ? [0] : [],
+        making: false,
+        decisions: [],
+      });
+      // A fresh claim and only a cached decision. No explicit connection
+      // row tells the shared ledger which group the message belongs to.
+      await restored.claimHomeBrief(userId, "replay");
+      const { version } = await restored.homePreferences(userId);
+      await expect(
+        restored.publishHomeBrief(
+          userId,
+          "replay",
+          { ...brief, entries: [], sources: [] },
+          version,
+          cached
+        )
+      ).resolves.toStrictEqual({ status: "lapsed" });
+      await expect(restored.homeBriefThreads(userId)).resolves.toStrictEqual(
+        []
+      );
+    }
+  );
+
+  it.each(["primary", "already related", "newly related"])(
+    "forgets a refreshed card and decision when older mail from its %s thread is erased",
+    async (thread) => {
+      const me = await signedInApi(idp, "user");
+      const { userId } = me;
+      const { id } = await connectorConnection([], userId);
+      await choosing(me, [id]);
+      const now = Date.now();
+      const receive = async (name: string, minutesAgo: number) =>
+        await synced(
+          userId,
+          id,
+          "Please sign this contract.",
+          message({
+            thread: name,
+            at: new Date(now - minutesAgo * 60_000),
+            from: "lena@customer.test",
+            to: [String(me.person.email).toLowerCase()],
+            sent: false,
+            subject: name,
+          })
+        );
+      const primary = thread === "primary";
+      const older = await receive(primary ? "primary" : "related", 5);
+      if (!primary) {
+        await receive("related", 4);
+      }
+      const previous =
+        thread === "already related" ? await receive("primary", 3) : null;
+      let updating = false;
+      await briefing(() =>
+        answering({
+          threads: [
+            {
+              thread: 1,
+              title: updating ? "Sign today" : "Check the contract",
+              summary: "Check the attached contract.",
+              relatedThreads: primary ? [] : ["t2"],
+              ...(updating && primary ? { mergeIntoCardId: "c1" } : {}),
+            },
+          ],
+        })
+      );
+      await me.api.home.makeBrief();
+      // The next listing no longer has these messages. The older one
+      // is erased only after the refreshed decision has been published.
+      const leaving = previous === null ? [older] : [older, previous];
+      await Promise.all(
+        leaving.map(async (key) => {
+          await removeSource(env, {
+            source: { producer: "sync", id: key.slice("sync:".length) },
+            readers: { kind: "owner", personId: userId },
+          });
+        })
+      );
+      updating = true;
+      const latest = await receive("primary", 1);
+      const own = objectOf(me);
+      if (primary) {
+        await me.api.home.makeBrief();
+      } else {
+        // Reweigh both threads from scratch. Only the related citation
+        // links this new decision to either of the prior decisions.
+        const made = await makeHomeBrief(
+          env,
+          await me.api.whoami(),
+          reading([id]),
+          usableAs([{ id, account: null }]),
+          new Date(now)
+        );
+        const { version } = await own.homePreferences(userId);
+        await own.claimHomeBrief(userId, "merge");
+        await own.publishHomeBrief(
+          userId,
+          "merge",
+          made.brief,
+          version,
+          made.threadDecisions,
+          made.reads
+        );
+      }
+      const { brief } = await own.homeBrief(userId);
+      const [entry] = brief?.entries ?? [];
+      expect({
+        text: entry?.text,
+        latest: entry?.cites[0]?.key,
+        related: entry?.kind === "reply" && entry.related.length,
+      }).toStrictEqual({
+        text: primary ? "Check the contract" : "Sign today",
+        latest,
+        related: primary ? 0 : 1,
+      });
+      await expect(own.homeBriefThreads(userId)).resolves.toContainEqual(
+        expect.objectContaining({ entry })
+      );
+      await own.eraseHomeSources(userId, { source: older });
+      const after = await own.homeBrief(userId);
+      const decisions = await own.homeBriefThreads(userId);
+      expect(after.brief?.entries).toStrictEqual([]);
+      expect(decisions.map(({ threadKey }) => threadKey)).not.toContain(
+        entry?.key
+      );
+    }
+  );
+
+  it("removes a counted ignore and a meeting without touching other connections", async () => {
+    const me = await signedInApi(idp, "user");
+    const { userId } = me;
+    const { id: mail } = await connectorConnection([], userId);
+    const { id: calendar } = await connectorConnection([], userId);
+    await choosing(me, [mail, calendar]);
+    const key = await aMail(me, mail);
+    const start = new Date(Date.now() + 3_600_000).toISOString();
+    const meeting = await synced(
+      userId,
+      calendar,
+      "",
+      event(start, "Planning")
+    );
+    await briefing(() => answering({ threads: [] }));
+    const { brief } = await me.api.home.makeBrief();
+    const own = objectOf(me);
+    const decisions = await own.homeBriefThreads(userId);
+    expect({
+      verdicts: decisions.map(({ verdict }) => verdict),
+      counts: brief?.sources.map(({ items }) => items),
+    }).toStrictEqual({ verdicts: ["ignore"], counts: [1, 1] });
+    await own.eraseHomeSources(userId, { source: key });
+    const after = await own.homeBrief(userId);
+    expect({
+      entries: after.brief?.entries,
+      counts: after.brief?.sources.map(({ items }) => items),
+      decisions: await own.homeBriefThreads(userId),
+    }).toStrictEqual({
+      entries: brief?.entries,
+      counts: [0, 1],
+      decisions: [],
+    });
+    await own.eraseHomeSources(userId, { source: meeting });
+    const cleared = await own.homeBrief(userId);
+    expect({
+      entries: cleared.brief?.entries,
+      counts: cleared.brief?.sources.map(({ items }) => items),
+    }).toStrictEqual({ entries: [], counts: [0, 0] });
   });
 
   it("uses one word search for a full calendar and none for internal meetings alone", async () => {
@@ -2737,6 +3204,7 @@ describe("a person's Home brief", slow, () => {
     await mailAt(2, "marker-kept", false, "Latest name");
     const none = await make(changedAfterListing(kept), {
       brief: one.brief,
+      reads: one.reads,
       threadDecisions: [...prior.threadDecisions, ...one.threadDecisions],
     });
 

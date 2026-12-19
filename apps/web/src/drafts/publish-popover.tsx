@@ -75,7 +75,11 @@ import {
   DataChanges,
   FileChanges,
 } from "../apps/draft-changes.tsx";
-import { useWorkspaceSearch, versionSearch } from "../apps/workspace-search.ts";
+import {
+  useShownEnv,
+  useWorkspaceSearch,
+  versionSearch,
+} from "../apps/workspace-search.ts";
 import { formatList } from "../format.ts";
 import { checkUnfinished } from "./publish-review.ts";
 import type { Publishable, Review } from "./publish-review.ts";
@@ -266,7 +270,7 @@ const ChangesNotes = ({
 }: {
   review: Review;
   onAgain: () => void;
-  onFix: (problems: readonly DraftProblem[]) => void;
+  onFix: () => void;
 }) => {
   const { t } = useLingui();
   const unfinished = checkUnfinished(review);
@@ -279,12 +283,7 @@ const ChangesNotes = ({
         </CheckAgain>
       ) : null}
       {review.passed || unfinished ? null : (
-        <Problems
-          onFix={() => {
-            onFix(review.problems);
-          }}
-          problems={review.problems}
-        />
+        <Problems onFix={onFix} problems={review.problems} />
       )}
     </>
   );
@@ -294,8 +293,9 @@ const ChangesNotes = ({
 const LiveMenu = ({ app, onLeave }: { app: string; onLeave: () => void }) => {
   const { t } = useLingui();
   const held = useWorkspaceSearch();
+  const env = useShownEnv();
   if (
-    held.env === "live" &&
+    env === "live" &&
     held.point === undefined &&
     held.version === undefined
   ) {
@@ -537,7 +537,7 @@ export const PublishPopover = ({
   canPublish: boolean;
   onLink: () => void;
   onShare: () => void;
-  onFix: (problems: readonly DraftProblem[]) => void;
+  onFix: () => void;
   onPublish: () => void;
 }) => {
   const { t } = useLingui();

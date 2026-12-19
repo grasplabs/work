@@ -5,7 +5,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { OpenedApp } from "../apps/app-page.tsx";
 import { buildsApp } from "../apps/app-role.ts";
-import type { ReadOnlyShown } from "../apps/app-workspace.tsx";
+import type { ReadOnlyShown, WorkspaceEnv } from "../apps/app-workspace.tsx";
 import {
   validateWorkspaceSearch,
   workspaceSearch,
@@ -13,6 +13,7 @@ import {
 import type { AppSearch } from "../apps/workspace-search.ts";
 import { chatPresence } from "../chat/chat-presence.ts";
 import type { CoreConnection } from "../core-connection.ts";
+import { hasChanges } from "../drafts/use-draft.ts";
 import { PageLoading, PageNotLoaded } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -47,16 +48,17 @@ const AppRoute = () => {
       />
     );
   }
-  const { app, contents, workspace } = page.data;
+  const { app, contents, opensOn, workspace } = page.data;
   return (
     <OpenedApp
       app={app}
       back={{ label: t`Apps`, to: "/apps" }}
-      env={search.env ?? "draft"}
+      env={search.env}
       handedOver={search.chat}
       identity={identity}
       // Another App starts afresh: nothing the last one said stays.
       key={app.id}
+      opensOn={opensOn}
       pages={contents.pages}
       section={search.section}
       shown={shownOf(search)}
@@ -66,10 +68,29 @@ const AppRoute = () => {
   );
 };
 
+/**
+ * Which version of `app` its workspace opens on: the live App, unless its
+ * draft has changes, or there is nothing live. A draft that couldn't be read
+ * opens on the draft, whose own read says why.
+ */
+const opensOnOf = async (
+  core: CoreConnection,
+  { id, currentVersion, archived }: ViewedApp
+): Promise<WorkspaceEnv> => {
+  if (currentVersion === null || archived) {
+    return "draft";
+  }
+  const draft = await loadFromCore(
+    core,
+    async (session) => await session.drafts.get({ kind: "app", id })
+  );
+  return draft.state === "ready" && !hasChanges(draft.data) ? "live" : "draft";
+};
+
 /** What the workspace's preview opens on, of the route's match. */
 interface WorkspaceMatch {
   context: { core: CoreConnection };
-  loaderData?: Loaded<{ app: ViewedApp }> | undefined;
+  loaderData?: Loaded<{ app: ViewedApp; opensOn: WorkspaceEnv }> | undefined;
   params: { app: string };
   search: AppSearch;
 }
@@ -93,7 +114,8 @@ const openWorkspacePreview = (match: WorkspaceMatch, stays: boolean): void => {
     loaderData?.state === "ready" &&
     buildsApp(loaderData.data.app) &&
     !loaderData.data.app.archived &&
-    search.env === undefined
+    (shownOf(search) !== undefined ||
+      (search.env ?? loaderData.data.opensOn) === "draft")
   ) {
     openPreviewEarly(
       core,
@@ -147,9 +169,16 @@ export const Route = createFileRoute("/_shell/apps/$app")({
     // come fails the page, which says so with Try again, and is never kept
     // as a page read ahead.
     if (!buildsApp(loaded.data.app)) {
-      return { ...loaded, data: { ...loaded.data, workspace: undefined } };
+      const opensOn: WorkspaceEnv = "live";
+      return {
+        ...loaded,
+        data: { ...loaded.data, opensOn, workspace: undefined },
+      };
     }
-    const { AppWorkspace: workspace } = await appWorkspace();
-    return { ...loaded, data: { ...loaded.data, workspace } };
+    const [{ AppWorkspace: workspace }, opensOn] = await Promise.all([
+      appWorkspace(),
+      opensOnOf(core, loaded.data.app),
+    ]);
+    return { ...loaded, data: { ...loaded.data, opensOn, workspace } };
   },
 });

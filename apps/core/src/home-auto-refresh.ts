@@ -199,7 +199,7 @@ export const autoRefreshHomeBrief = async (
       const cachedMap = new Map(
         cached.map((decision) => [decision.threadKey, decision] as const)
       );
-      const { brief, threadDecisions } = await makeHomeBrief(
+      const { brief, threadDecisions, reads } = await makeHomeBrief(
         env,
         resolved.identity,
         homeChoicesOf(kept, usable),
@@ -218,7 +218,8 @@ export const autoRefreshHomeBrief = async (
         claim,
         brief,
         kept.version,
-        threadDecisions
+        threadDecisions,
+        reads
       );
     } catch (error) {
       try {

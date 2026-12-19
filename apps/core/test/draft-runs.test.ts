@@ -45,12 +45,12 @@ const { setUp } = previewDraftsOf(idp);
 
 /**
  * What the preview of App `app`'s draft at `revision` reported, once it
- * reported a problem, as the agent's check finds it.
+ * reported `count` problems, as the agent's check finds it.
  */
-const reportedOn = async (app: AppId, revision: number) =>
+const reportedOn = async (app: AppId, revision: number, count = 1) =>
   await vi.waitFor(async () => {
     const reports = await previewOf(app).reports(revision, 0);
-    expect(reports.problems).not.toStrictEqual([]);
+    expect(reports.problems.length).toBeGreaterThanOrEqual(count);
     return reports;
   });
 
@@ -131,30 +131,39 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
     });
   });
 
-  it("reaches no outside system, and keeps what the draft's code threw for the agent's check", async () => {
+  it("reaches no outside system, which the agent's check reads as a warning, beside what the draft's code threw", async () => {
     const { builder, app, revision } = await setUp();
     const at = { app, revision };
     const consulted = outcome(
       await previewCall(builder, app, await requestFor(at, "notes.consult"))
     );
+    await reportedOn(app, revision);
+    // What a preview can't reach is no mistake in the code: the check passes.
+    const { passed } = await builder.api.drafts.check({ kind: "app", id: app });
+    // Asked again, as a page that renders again does: one warning of it.
+    await previewCall(builder, app, await requestFor(at, "notes.consult"));
     const broken = outcome(
       await previewCall(builder, app, await requestFor(at, "notes.broken"))
     );
     // Kept behind the answer: there once the check looks.
-    const reports = await reportedOn(app, revision);
+    const reports = await reportedOn(app, revision, 2);
     expect({
       consulted,
+      passed,
       broken,
       seen: reports.seen,
-      problems: reports.problems.map(({ source, at: where }) => ({
-        source,
-        at: where,
-      })),
+      problems: reports.problems
+        .map(({ source, at: where, kind }) => ({ source, at: where, kind }))
+        .toSorted((a, b) => a.at.localeCompare(b.at)),
     }).toStrictEqual({
-      consulted: "permission.unavailable",
+      consulted: "app.preview_side_effect",
+      passed: true,
       broken: "internal.unexpected",
       seen: true,
-      problems: [{ source: "server", at: "notes.broken" }],
+      problems: [
+        { source: "server", at: "notes.broken", kind: "failed" },
+        { source: "server", at: "notes.consult", kind: "warning" },
+      ],
     });
   });
 

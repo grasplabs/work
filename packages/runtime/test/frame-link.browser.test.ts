@@ -565,7 +565,7 @@ describe("a frame's own link to its App", () => {
       [frameSocketCloseCodes.refused],
       undefined,
       {
-        called: (code) => {
+        called: ({ code }) => {
           told.push(code);
         },
       }
@@ -580,9 +580,9 @@ describe("a frame's own link to its App", () => {
   });
 
   it.each(["call", "live query", "stream"] as const)(
-    "tells the page of a %s core refused with role.forbidden, as of a call answered with a failure, and of none lost",
+    "tells the page of a %s core refused with role.forbidden, as of a call answered with a failure, and that one was lost",
     async (what) => {
-      const told: (string | null)[] = [];
+      const told: unknown[] = [];
       let lost = false;
       /** Core's refusal of the builder removed from the App; a lost answer, with no code, once `lost`. */
       const refuse = (): Error =>
@@ -619,22 +619,26 @@ describe("a frame's own link to its App", () => {
           await Promise.resolve(socket as RpcStub<PageFrameApi>),
       };
       const transport = frameTransport(link, wordingPage, {
-        called: (code) => {
-          told.push(code);
+        called: (call) => {
+          told.push(call);
         },
       });
+      const request = JSON.stringify({
+        reference: { name: "emails.top", kind: "action" },
+        args: { secret: "never told" },
+      });
       const asks = {
-        call: async () => await transport.call("{}"),
+        call: async () => await transport.call(request),
         "live query": async () =>
           await transport.watch(
-            "{}",
+            request,
             () => null,
             () => {
               // Never followed.
             }
           ),
         stream: async () =>
-          await transport.stream?.("stream", "{}", () => {
+          await transport.stream?.("stream", request, () => {
             // Never answered.
           }),
       };
@@ -645,20 +649,36 @@ describe("a frame's own link to its App", () => {
 
       expect({ refused, told }).toStrictEqual({
         refused: "role.forbidden",
-        told: ["role.forbidden"],
+        told: [
+          {
+            name: "emails.top",
+            kind: "action",
+            outcome: "failed",
+            code: "role.forbidden",
+            waiting: 0,
+          },
+          {
+            name: "emails.top",
+            kind: "action",
+            outcome: "lost",
+            code: null,
+            waiting: 0,
+          },
+        ],
       });
     }
   );
 
-  it("tells the page of a live query error snapshot without calling it on a value snapshot", async () => {
-    const told: (string | null)[] = [];
+  it("tells the page of a live query's first answer, then each time it starts or stops failing, and how many still wait", async () => {
+    const told: unknown[] = [];
     const seen: unknown[] = [];
     const socket: Pick<PageFrameApi, "call" | "watchQuery"> = {
       call: async () => await Promise.resolve({}),
       watchQuery: async (_request, onSnapshot) => {
         await onSnapshot({ revision: 1, result: { ok: true, value: ["a"] } });
+        await onSnapshot({ revision: 2, result: { ok: true, value: ["b"] } });
         await onSnapshot({
-          revision: 2,
+          revision: 3,
           result: {
             ok: false,
             error: {
@@ -689,10 +709,13 @@ describe("a frame's own link to its App", () => {
         await Promise.resolve(socket as RpcStub<PageFrameApi>),
     };
     const transport = frameTransport(link, wordingPage, {
-      called: (code) => {
-        told.push(code);
+      called: ({ outcome: went, code, waiting }) => {
+        told.push({ outcome: went, code, waiting });
       },
     });
+    const slow = Promise.withResolvers<unknown>();
+    socket.call = async () => await slow.promise;
+    const calling = transport.call("{}");
 
     const subscription = await transport.watch(
       "{}",
@@ -704,10 +727,16 @@ describe("a frame's own link to its App", () => {
       }
     );
     subscription.release();
+    slow.resolve({ result: { ok: true, value: null } });
+    await calling;
 
     expect({ told, snapshots: seen.length }).toStrictEqual({
-      told: ["app.preview_outdated"],
-      snapshots: 2,
+      told: [
+        { outcome: "succeeded", code: null, waiting: 1 },
+        { outcome: "failed", code: "app.preview_outdated", waiting: 1 },
+        { outcome: "succeeded", code: null, waiting: 0 },
+      ],
+      snapshots: 3,
     });
   });
 });

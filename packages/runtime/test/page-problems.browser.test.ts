@@ -105,6 +105,42 @@ describe("a frame's page reporting what went wrong as it runs", () => {
     ]);
   });
 
+  it("says only as a warning what a preview can't reach, however the App's code lets it through", () => {
+    const refusal = new GraspError({
+      code: "app.preview_side_effect",
+      message: "Not in a preview.",
+      category: "operational",
+      retryable: false,
+      requestId: null,
+    });
+    const kinds = (preview: boolean): string[] => {
+      const reported: string[] = [];
+      reportTo(({ kind, message }) => {
+        if (message.includes("Not in a preview.")) {
+          reported.push(kind);
+        }
+      });
+      const { error: logged } = console;
+      reportProblems(new URL("/app/routes.js", location.href).href, preview);
+      dispatchEvent(unhandled(refusal));
+      console.error = logged;
+      return reported;
+    };
+
+    // The listeners of each `reportProblems` hear it: a published App's
+    // page first, then a preview's beside it.
+    const published = kinds(false);
+    const beside = kinds(true);
+
+    expect({
+      published: published.at(-1),
+      beside: beside.at(-1),
+    }).toStrictEqual({
+      published: "rejection",
+      beside: "warning",
+    });
+  });
+
   it("asks to reopen rather than reset in place when Try again handles app.preview_outdated, and resets in place for other errors", async () => {
     const outdated = new GraspError({
       code: "app.preview_outdated",

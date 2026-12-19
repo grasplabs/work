@@ -48,22 +48,25 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 // is told the latest at once (core's draft-followers.ts), so it converges
 // on the newest build without asking for it.
 //
-// When a build fails, doesn't evaluate or fails to render, or the page
-// reports a problem, the frame keeps showing the last version that worked
-// and the page shows that the problem is being fixed: the agent hears of
-// it from the preview's reports (core's preview-reports.ts), never the
-// person as a stack trace. While a newer revision is on its way (the
+// When a build fails, doesn't evaluate or fails to render, the frame
+// keeps showing the last version that worked, and the page says so
+// (`fallback`); when the page reports a problem, it says that
+// (`problem`). Neither says that anyone is fixing it: only the App's chat
+// knows that (page-frame.tsx `FrameStatusLine`). The agent hears of it from
+// the preview's reports (core's preview-reports.ts), never the person as a
+// stack trace. While a newer revision is on its way (the
 // watch told it, its build not yet), the frame keeps showing the one it
 // has and the page says it is behind. Core builds again by itself a
 // build it stopped at a bound (`page.build_slow`), the page still behind,
 // and pushes that it failed only once it keeps stopping.
 
 /**
- * What the preview shows besides the page: whether a problem is being
- * fixed, or whether the frame shows an earlier build than the draft's
- * newest, which is on its way (`behind`).
+ * How the preview is: `healthy`; showing an earlier build than the draft's
+ * newest, which is being built (`behind`); showing a page that ran into a
+ * `problem`; or showing the last version that worked in place of a newer
+ * one that doesn't (`fallback`). Never whether anyone works on it.
  */
-export type PreviewHealth = "working" | "behind" | "fixing";
+export type PreviewHealth = "healthy" | "behind" | "problem" | "fallback";
 
 /**
  * Why the frame starts afresh: an update of another version of the App
@@ -80,7 +83,7 @@ export type PreviewReset = Extract<
 
 /** What the page does for a preview's updates. */
 export interface PreviewUpdatesHost {
-  /** Says whether a problem of the preview is being fixed. */
+  /** Says how the preview is now. */
   health: (health: PreviewHealth) => void;
   /** Starts the frame afresh: a build can't come in through Refresh. */
   reset: (why: PreviewReset) => void;
@@ -92,10 +95,10 @@ export interface PreviewUpdatesHost {
 
 /**
  * Whether `code`, why a build failed, says the draft's code doesn't build
- * (`buildFailed`), or core kept stopping on it (`page.build_slow`): a
- * problem being fixed.
+ * (`buildFailed`), or core kept stopping on it (`page.build_slow`): the
+ * frame shows an earlier version in its place.
  */
-const fixing = (code: string): boolean =>
+const unbuilt = (code: string): boolean =>
   buildFailed(code) || code === "page.build_slow";
 
 /** What the frame's receiver answers each version with. */
@@ -131,8 +134,8 @@ const newBytes = (
 /**
  * Takes the builds core pushes of the draft's revisions into one open
  * frame of its preview, opened at `opened`: `fallback` when that stands
- * in for the draft's page, which didn't build, so the problem is being
- * fixed until a build of a newer write comes; `behind` when a newer
+ * in for the draft's page, which didn't build, until a build of a newer
+ * write comes; `behind` when a newer
  * build of it is on its way, which may be of the same revision (built by
  * a newer release's compiler or kit).
  */
@@ -162,7 +165,7 @@ export class PreviewUpdates {
   #trying: PreviewAt | undefined;
   /** Whether the frame reported a problem while trying the build it is handed. */
   #troubled = false;
-  #health: PreviewHealth = "working";
+  #health: PreviewHealth = "healthy";
   /** The build the frame shows: the last that rendered. */
   #applied: PreviewRefresh;
   #evaluated: Evaluated;
@@ -186,7 +189,7 @@ export class PreviewUpdates {
       this.#health = "behind";
     }
     if (fallback) {
-      this.#health = "fixing";
+      this.#health = "fallback";
     }
     this.#applied = opened;
     this.#host = host;
@@ -227,9 +230,9 @@ export class PreviewUpdates {
       return;
     }
     this.#wanted = revision;
-    // Behind while a newer revision is on its way, unless a problem is
-    // being fixed: that says more.
-    if (revision > this.#shown && this.#health === "working") {
+    // Behind while a newer revision is on its way, unless something is
+    // wrong: that says more.
+    if (revision > this.#shown && this.#health === "healthy") {
       this.#say("behind");
     }
   }
@@ -251,8 +254,8 @@ export class PreviewUpdates {
       if (revision < this.#wanted) {
         return;
       }
-      if (fixing(built.failed)) {
-        this.#say("fixing");
+      if (unbuilt(built.failed)) {
+        this.#say("fallback");
       } else if (this.#pending === undefined) {
         // Anything else (no page left, the App gone) leaves the frame
         // as it is, nothing more on its way.
@@ -331,33 +334,37 @@ export class PreviewUpdates {
   }
 
   /**
-   * What the page says once a build shows with no problem of its own: a
-   * problem being fixed while what core pushed of the newest revision,
-   * past the one shown, is that it didn't build (`#newest`), else working.
+   * What the page says once a build shows with no problem of its own: that
+   * it stands in for the newest revision while what core pushed of that,
+   * past the one shown, is that it didn't build (`#newest`), else healthy.
    */
   #shownHealth(): PreviewHealth {
     const newest = this.#newest;
     return newest !== undefined &&
       newest.revision > this.#shown &&
       "failed" in newest.built &&
-      fixing(newest.built.failed)
-      ? "fixing"
-      : "working";
+      unbuilt(newest.built.failed)
+      ? "fallback"
+      : "healthy";
   }
 
-  /** What the page says once nothing more is on its way: what a problem being fixed leaves. */
+  /** What the page says once nothing more is on its way: what was wrong still is. */
   #settled(): PreviewHealth {
-    return this.#health === "fixing" ? "fixing" : "working";
+    return this.#health === "behind" ? "healthy" : this.#health;
   }
 
-  /** The frame reported a problem: it is being fixed. */
+  /** The frame reported a problem. */
   problem(): void {
     // Raised while the frame tries a build: that build has it, even
     // once it is applied (it rendered nothing, or logged an error).
     if (this.#trying !== undefined) {
       this.#troubled = true;
+    } else if (this.#health === "fallback") {
+      // The version standing in has its own problems: the newer one that
+      // doesn't work is still what there is to fix.
+      return;
     }
-    this.#say("fixing");
+    this.#say("problem");
   }
 
   /**
@@ -410,7 +417,7 @@ export class PreviewUpdates {
       this.#inHand = undefined;
       // Nothing more on its way: the frame shows what there is to show.
       if (this.#health === "behind" && this.#wanted <= this.#shown) {
-        this.#say("working");
+        this.#say("healthy");
       }
     }
   }
@@ -464,7 +471,7 @@ export class PreviewUpdates {
     }
     if (answer !== "applied") {
       // Not taken: the frame shows the last version that worked.
-      this.#say("fixing");
+      this.#say("fallback");
       return !this.#closed;
     }
     const moved = update.revision !== this.#shown;
@@ -475,7 +482,7 @@ export class PreviewUpdates {
     this.#host.pages?.(update.pages ?? []);
     // Once an update shows without a problem of its own, what the newest
     // revision's push says (`#shownHealth`): one it reported as it came in
-    // keeps the problem being fixed.
+    // keeps its problem.
     if (!this.#troubled) {
       this.#say(this.#shownHealth());
     }

@@ -108,6 +108,7 @@ export type { TurnPass, Withhold } from "./brain-host/recall.ts";
 export {
   coversBrainReads,
   erasedForGoodAs,
+  erasedHomeSources,
   personalSourceAccess,
   pinnedVersionRefSchema,
   readableMemoriesAs,

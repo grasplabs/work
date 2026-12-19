@@ -2343,7 +2343,7 @@ msgctxt "a webhook event: a version of the App went live"
 msgid "A new version is published"
 msgstr "Une nouvelle version est publiée"
 
-#: src/pages/page-frame.tsx
+#: src/pages/frame-status.tsx
 msgid "A new version is ready: it opens once your changes are saved."
 msgstr "Une nouvelle version est prête : elle s’ouvre dès que vos modifications sont enregistrées."
 
@@ -4054,6 +4054,10 @@ msgstr "App"
 #: src/connections/connection-list.tsx
 msgid "App {app}"
 msgstr "Application {app}"
+
+#: src/pages/frame-status.tsx
+msgid "App has a problem · Fix"
+msgstr "L’app a un problème · Corriger"
 
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.apps.$app.tsx
@@ -8781,6 +8785,14 @@ msgstr "Rédiger et programmer des publications sur les réseaux sociaux"
 msgid "Draft email broadcasts and manage subscribers"
 msgstr "Préparer des envois d'e-mails et gérer les abonnés"
 
+#: src/pages/frame-status.tsx
+msgid "Draft has a problem"
+msgstr "Le brouillon a un problème"
+
+#: src/pages/frame-status.tsx
+msgid "Draft has a problem · Fix"
+msgstr "Le brouillon a un problème · Corriger"
+
 #: src/connections/descriptions.ts
 msgid "Draft newsletters and manage email contacts"
 msgstr "Préparer des newsletters et gérer les contacts e-mail"
@@ -9458,6 +9470,10 @@ msgstr "Erreur"
 msgctxt "a tool's state"
 msgid "Error"
 msgstr "Erreur"
+
+#: src/apps/fix-with-grasp.ts
+msgid "Error code: {code}"
+msgstr "Code d’erreur : {code}"
 
 #: src/settings/ai-providers.tsx
 #: src/settings/org-card.tsx
@@ -10442,17 +10458,14 @@ msgstr "Cinq personnes ou plus ont demandé « {wording} » à Stephen et il ne 
 msgid "Fix it in the workflow"
 msgstr "Corriger dans le workflow"
 
-#: src/drafts/publish-review.ts
-msgid "Fix these problems the check found, so it can be published:"
-msgstr "Corrigez ces problèmes trouvés par la vérification pour pouvoir le publier :"
-
+#: src/apps/app-workspace.tsx
 #: src/drafts/publish-popover.tsx
 #: src/drafts/share-with-team.tsx
-#: src/pages/preview-failed.tsx
+#: src/pages/fix-button.tsx
 msgid "Fix with Grasp"
 msgstr "Corriger avec Grasp"
 
-#: src/pages/page-frame.tsx
+#: src/pages/frame-status.tsx
 msgid "Fixing a problem…"
 msgstr "Correction d’un problème…"
 
@@ -12573,6 +12586,10 @@ msgstr "Examiner traces, expériences et prompts d’applications d’IA"
 msgid "Inspect errors, stack traces, and releases"
 msgstr "Examiner les erreurs, traces de pile et versions"
 
+#: src/apps/fix-with-grasp.ts
+msgid "Inspect the App's build, code and diagnostics with your own check tools."
+msgstr "Examine le build, le code et les diagnostics de l’App avec tes propres outils de vérification."
+
 #: src/activity/audit-words.ts
 msgid "Installed Grasp's skills with a release"
 msgstr "A installé les skills de Grasp avec une version"
@@ -12727,6 +12744,10 @@ msgstr "Il ne répond plus à personne, et son horaire et ses réglages sont sup
 #: src/workflows/delete-workflow.tsx
 msgid "It can be deleted once nothing uses it: no other workflow calls it, no trigger or app starts it, and none of its runs is still going."
 msgstr "Il peut être supprimé dès que rien ne l’utilise : aucun autre workflow ne l’appelle, aucun déclencheur ni aucune app ne le démarre, et aucune de ses exécutions n’est en cours."
+
+#: src/pages/call-failed.tsx
+msgid "It can't reach something it needs, such as a connected app or the Brain."
+msgstr "Elle ne peut pas accéder à un élément dont elle a besoin, comme une application connectée ou le Brain."
 
 #: src/workflows/files-and-apps.tsx
 msgid "It can't start until you approve what each binding reaches, for the version it runs."
@@ -14905,9 +14926,13 @@ msgstr "Mes apps"
 msgid "My own work"
 msgstr "Mon propre travail"
 
-#: src/apps/app-workspace.tsx
-msgid "My version of the App didn't start. Find out why and fix it:"
-msgstr "Ma version de l’App n’a pas démarré. Trouve pourquoi et corrige-le :"
+#: src/apps/fix-with-grasp.ts
+msgid "My version of the App asks for data a preview can't reach. Add sample data for the preview, and keep the real data for the live App:"
+msgstr "Ma version de l’App demande des données qu’un aperçu ne peut pas atteindre. Ajoute des données d’exemple pour l’aperçu et garde les vraies données pour l’App en ligne :"
+
+#: src/apps/fix-with-grasp.ts
+msgid "My version of the App didn't work. Find out why and fix it:"
+msgstr "Ma version de l’App n’a pas fonctionné. Trouve pourquoi et corrige-le :"
 
 #: ../research/client/enroll.tsx
 msgid "Myself"
@@ -17199,6 +17224,10 @@ msgstr "Ouvrir ses étapes"
 msgid "Open link"
 msgstr "Ouvrir le lien"
 
+#: src/pages/call-failed.tsx
+msgid "Open Live"
+msgstr "Ouvrir En ligne"
+
 #: src/home/home-filtered.tsx
 msgid "Open original"
 msgstr "Ouvrir l’original"
@@ -17215,6 +17244,10 @@ msgstr "Questions ouvertes"
 #: src/brain/opportunity-assessments.tsx
 msgid "Open run"
 msgstr "Ouvrir l’exécution"
+
+#: src/apps/unbound-resources-banner.tsx
+msgid "Open settings"
+msgstr "Ouvrir les paramètres"
 
 #: src/brain/brain.ts
 msgid "Open since {date}. Until it is answered, this stays unknown, never zero."
@@ -17649,6 +17682,18 @@ msgstr "Une partie du journal d’audit archivé ne peut pas être lue. Choisiss
 #: src/routes/_shell.brain.sections.$sectionId.tsx
 msgid "Part of the brain not found"
 msgstr "Partie du brain introuvable"
+
+#: src/pages/call-failed.tsx
+msgid "Part of this app didn't work just now."
+msgstr "Une partie de cette app n’a pas fonctionné à l’instant."
+
+#: src/pages/call-failed.tsx
+msgid "Part of this app needs access it doesn't have yet."
+msgstr "Une partie de cette app a besoin d’un accès qu’elle n’a pas encore."
+
+#: src/pages/call-failed.tsx
+msgid "Part of this app needs real data, which previews can't reach yet."
+msgstr "Une partie de cette app a besoin de vraies données, que les aperçus ne peuvent pas encore atteindre."
 
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
@@ -18301,6 +18346,18 @@ msgstr "Aperçu : ne modifie rien, ne lit aucune donnée réelle"
 msgid "Previewed a file"
 msgstr "A prévisualisé un fichier"
 
+#: src/pages/call-failed.tsx
+msgid "Previews can't reach connected apps or company data yet. Ask Grasp to add sample data, or publish the app to use real data."
+msgstr "Les aperçus ne peuvent pas encore accéder aux applications connectées ni aux données de l’entreprise. Demandez à Grasp d’ajouter des données d’exemple, ou publiez l’app pour utiliser de vraies données."
+
+#: src/error-words.ts
+msgid "Previews can't reach connected apps or company data yet. Open Live or publish the app to use real data."
+msgstr "Les aperçus ne peuvent pas encore accéder aux applications connectées ni aux données de l’entreprise. Ouvrez En ligne ou publiez l’app pour utiliser de vraies données."
+
+#: src/pages/call-failed.tsx
+msgid "Previews can't reach connected apps or company data yet. Open Live to use real data."
+msgstr "Les aperçus ne peuvent pas encore accéder aux applications connectées ni aux données de l’entreprise. Ouvrez En ligne pour utiliser de vraies données."
+
 #: src/frame/ui-words.tsx
 msgctxt "the question before"
 msgid "Previous"
@@ -18801,6 +18858,10 @@ msgstr "A lu le rapport du Brain"
 #: src/settings/stephen-settings.tsx
 msgid "Read the company's"
 msgstr "Lire ce qui est à l'entreprise"
+
+#: src/apps/fix-with-grasp.ts
+msgid "Read the details with your check of the draft."
+msgstr "Lis les détails avec ta vérification du brouillon."
 
 #: src/activity/audit-words.ts
 msgid "Read the directory for the onboarding"
@@ -21857,6 +21918,10 @@ msgstr "Afficher ou masquer la barre latérale"
 msgid "Show password"
 msgstr "Afficher le mot de passe"
 
+#: src/pages/preview-failed.tsx
+msgid "Show the app anyway"
+msgstr "Afficher l’app quand même"
+
 #: src/frame/ui-words.tsx
 msgid "Show the choices"
 msgstr "Afficher les choix"
@@ -21893,6 +21958,14 @@ msgstr "Afficher ce que {name} a reçu"
 msgid "Showing {first} – {last} of {total} {unit}"
 msgstr "{first} – {last} sur {total} {unit}"
 
+#: src/pages/frame-status.tsx
+msgid "Showing last working version"
+msgstr "Dernière version fonctionnelle affichée"
+
+#: src/pages/frame-status.tsx
+msgid "Showing last working version · Fix"
+msgstr "Dernière version fonctionnelle affichée · Corriger"
+
 #: src/workflows/run-panel.tsx
 #: src/workflows/traces.tsx
 msgid "Showing the first part of this run"
@@ -21901,6 +21974,22 @@ msgstr "Affichage de la première partie de cette exécution"
 #: src/apps/app-settings.tsx
 msgid "Shown with the App. It opens the App to nobody: who may use it is who it is shared with."
 msgstr "Affiché avec l’application. Cela ne la rend accessible à personne : seules les personnes avec qui elle est partagée peuvent l’utiliser."
+
+#: src/apps/fix-with-grasp.ts
+msgid "Shown: Draft"
+msgstr "Affiché : Brouillon"
+
+#: src/apps/fix-with-grasp.ts
+msgid "Shown: Draft, revision {at}"
+msgstr "Affiché : Brouillon, révision {at}"
+
+#: src/apps/fix-with-grasp.ts
+msgid "Shown: Live"
+msgstr "Affiché : En ligne"
+
+#: src/apps/fix-with-grasp.ts
+msgid "Shown: Live, version {at}"
+msgstr "Affiché : En ligne, version {at}"
 
 #: src/frame/ui-words.tsx
 msgid "Sidebar"
@@ -22346,6 +22435,11 @@ msgstr "Quelqu’un a enregistré ce fichier depuis que vous avez commencé. Met
 msgid "Someone starts it, here or by asking Grasp."
 msgstr "Quelqu'un le lance, ici ou en demandant à Grasp."
 
+#: src/pages/call-failed.tsx
+#: src/pages/frame-failure.tsx
+msgid "Someone who builds it can check its settings."
+msgstr "Une personne qui la construit peut vérifier ses paramètres."
+
 #: src/brain/memory-words.tsx
 msgid "Someone's own word"
 msgstr "La parole de quelqu’un"
@@ -22357,6 +22451,14 @@ msgstr "La parole de quelqu’un"
 #: src/onboarding/sources-step.tsx
 msgid "Something else"
 msgstr "Autre chose"
+
+#: src/apps/fix-with-grasp.ts
+msgid "Something in my version of the App isn't working as it should. Find out why and fix it:"
+msgstr "Quelque chose dans ma version de l’App ne fonctionne pas comme prévu. Trouve pourquoi et corrige-le :"
+
+#: src/pages/call-failed.tsx
+msgid "Something in the app failed. Grasp can find out why and fix it."
+msgstr "Un élément de l’app a échoué. Grasp peut trouver pourquoi et le corriger."
 
 #: src/error-words.ts
 msgid "Something kept changing while the name was being freed up. Try again in a moment."
@@ -24087,6 +24189,10 @@ msgstr "Le chat n’a pas pu être exporté. Réessayez."
 msgid "The chat couldn't be renamed. Try again."
 msgstr "Impossible de renommer le chat. Réessayez."
 
+#: src/apps/fix-with-grasp.ts
+msgid "The check found problems in the draft. Fix them, so it can be published."
+msgstr "La vérification a trouvé des problèmes dans le brouillon. Corrige-les pour qu’il puisse être publié."
+
 #: ../research/client/enroll.tsx
 msgid "The check that you’re a person couldn’t load. Turn off anything that blocks it, or try another browser."
 msgstr "La vérification que vous êtes une personne n’a pas pu se charger. Désactivez ce qui la bloque, ou essayez un autre navigateur."
@@ -24405,6 +24511,14 @@ msgstr "Le responsable a parlé, et Grasp prépare les entretiens de l’équipe
 msgid "The link wasn't opened."
 msgstr "Le lien n’a pas été ouvert."
 
+#: src/apps/fix-with-grasp.ts
+msgid "The live App can't reach something it needs. Find out which access is missing, and fix it or tell me what to connect:"
+msgstr "L’App en ligne ne peut pas accéder à un élément dont elle a besoin. Trouve quel accès manque et corrige-le, ou dis-moi quoi connecter :"
+
+#: src/apps/fix-with-grasp.ts
+msgid "The live App isn't working as it should. Find out why and fix it in my version:"
+msgstr "L’App en ligne ne fonctionne pas comme prévu. Trouve pourquoi et corrige-le dans ma version :"
+
 #: src/workflows/workflow-flow.tsx
 msgid "The live workflow was published with an older version of Grasp, so this draft starts empty. Ask Grasp in the chat to rebuild it."
 msgstr "Le workflow en ligne a été publié avec une ancienne version de Grasp. Ce brouillon est donc vide au départ. Demandez à Grasp dans le chat de recréer le workflow."
@@ -24514,7 +24628,7 @@ msgstr "Les emplacements choisis dans {label} ont été modifiés entre-temps. V
 msgid "The preview didn't start"
 msgstr "L’aperçu n’a pas démarré"
 
-#: src/pages/page-frame.tsx
+#: src/pages/frame-status.tsx
 msgid "The preview started again to stay fast after many changes."
 msgstr "L’aperçu a redémarré pour rester rapide après de nombreuses modifications."
 
@@ -25169,6 +25283,15 @@ msgstr "Cette application a changé depuis que vous l’avez ouverte. Rechargez 
 msgid "This App changed. Reload to see its current version."
 msgstr "Cette application a changé. Rechargez pour voir sa version actuelle."
 
+#: src/pages/call-failed.tsx
+msgid "This app couldn't load its data"
+msgstr "Cette app n’a pas pu charger ses données"
+
+#: src/pages/call-failed.tsx
+#: src/pages/frame-failure.tsx
+msgid "This app couldn't load right now"
+msgstr "Cette app n’a pas pu se charger pour le moment"
+
 #: src/apps/app-settings.tsx
 msgid "This App doesn't use a connection yet."
 msgstr "Cette App n'utilise encore aucune connexion."
@@ -25234,6 +25357,10 @@ msgstr "Cette application conserve ce que des personnes extérieures à l’entr
 #: src/error-words.ts
 msgid "This App needed too much computing power and was stopped. Tell the person who built it."
 msgstr "Cette application a demandé trop de puissance de calcul et a été arrêtée. Prévenez la personne qui l’a créée."
+
+#: src/pages/call-failed.tsx
+msgid "This app needs access first"
+msgstr "Cette app a d’abord besoin d’un accès"
 
 #: src/apps/unbound-resources-banner.tsx
 msgid "This app needs access to {needed} before it can run."
@@ -25545,10 +25672,6 @@ msgstr "Ce document n’est plus là. Rechargez la page."
 #: src/workflows/step-inspector.tsx
 msgid "This doesn't pass yet"
 msgstr "Ceci ne passe pas encore la vérification"
-
-#: src/error-words.ts
-msgid "This doesn't work in a preview: it can't use connections, other Apps, workflows or the Brain. Publish the App to try it."
-msgstr "Cela ne fonctionne pas dans un aperçu : il ne peut pas utiliser de connexions, d’autres applications, de workflows ni le Brain. Publiez l’application pour l’essayer."
 
 #: src/error-words.ts
 msgid "This draft expired because the teammate's settings, sponsor, or status changed. Review the latest draft instead."
@@ -25927,6 +26050,10 @@ msgstr "Cette page n’existe pas dans l’application."
 msgid "This page has errors. Ask someone who builds the App to fix them."
 msgstr "Cette page contient des erreurs. Demandez à une personne qui crée l’application de les corriger."
 
+#: src/pages/frame-failure.tsx
+msgid "This page has errors. Grasp can find out why and fix them."
+msgstr "Cette page contient des erreurs. Grasp peut trouver pourquoi et les corriger."
+
 #: src/frame/page-states.tsx
 #: src/interview-routes.tsx
 msgid "This page is not here"
@@ -25980,6 +26107,10 @@ msgstr "Ce plan n’est plus là, ou il a déjà été construit."
 #: src/error-words.ts
 msgid "This plan needs a connection that isn't set up yet. Connect it, then choose Build it."
 msgstr "Ce plan a besoin d’une connexion qui n’est pas encore configurée. Connectez-la, puis choisissez Construire."
+
+#: src/pages/call-failed.tsx
+msgid "This preview can't show real data"
+msgstr "Cet aperçu ne peut pas afficher de vraies données"
 
 #: src/onboarding/ai-choice.tsx
 msgid "This provider has no model to offer yet."
@@ -26982,7 +27113,8 @@ msgstr "Try / En cas d’échec"
 #: src/onboarding/document-shelf.tsx
 #: src/onboarding/last-screen.tsx
 #: src/onboarding/sources-step.tsx
-#: src/pages/preview-failed.tsx
+#: src/pages/call-failed.tsx
+#: src/pages/frame-failure.tsx
 #: src/settings/sign-in-settings.tsx
 #: src/workflows/run-detail.tsx
 #: src/workflows/workflow-flow.tsx
@@ -27971,6 +28103,7 @@ msgstr "En attente de plus de voix"
 #: src/chat/answer-steps.tsx
 #: src/chat/chat-window.tsx
 #: src/chat/sidebar-chats.tsx
+#: src/pages/frame-status.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Waiting for you"
 msgstr "Vous attend"
@@ -28350,6 +28483,10 @@ msgstr "Ce que tout le monde dans l’entreprise peut lire dans le Cerveau, en l
 #: src/interview/role.tsx
 msgid "What experience taught you"
 msgstr "Ce que l’expérience vous a appris"
+
+#: src/apps/fix-with-grasp.ts
+msgid "What failed: {reason}"
+msgstr "Ce qui a échoué : {reason}"
 
 #: src/brain/work-knowledge.tsx
 #: src/interview/role.tsx
@@ -30111,7 +30248,7 @@ msgstr "Les horaires de votre réponse n’ont pas pu être vérifiés dans votr
 msgid "Your change didn't go through"
 msgstr "Votre modification n’a pas été appliquée"
 
-#: src/pages/page-frame.tsx
+#: src/pages/frame-status.tsx
 msgid "Your changes are coming…"
 msgstr "Vos modifications arrivent…"
 

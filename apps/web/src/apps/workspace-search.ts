@@ -1,4 +1,5 @@
 import { useMatch } from "@tanstack/react-router";
+import { createContext, use } from "react";
 
 import { settingsSectionOf } from "./settings-sections.ts";
 import type { AppSettingsSection } from "./settings-sections.ts";
@@ -20,7 +21,7 @@ export interface AppSearch {
   view?: SearchWorkspaceView | undefined;
   section?: AppSettingsSection | undefined;
   chat?: string | undefined;
-  env?: "live" | undefined;
+  env?: "draft" | "live" | undefined;
   point?: number | undefined;
   version?: number | undefined;
   width?: SearchPreviewWidth | undefined;
@@ -30,7 +31,7 @@ export interface AppSearch {
 export const versionSearch = (
   { view, width }: AppSearch,
   version: "draft" | "live"
-): AppSearch => ({ view, width, env: version === "live" ? "live" : undefined });
+): AppSearch => ({ view, width, env: version });
 
 /** What the workspace reads under `pages/`: nothing. */
 export const noSearch: AppSearch = {};
@@ -63,8 +64,9 @@ export const parseWorkspaceSearch = (
   // A chat to carry on beside the App: the App's own only where core says
   // it is about the App (chat/chat-subject.ts `useHandedOver`).
   chat: typeof search.chat === "string" ? search.chat : undefined,
-  // The live App rather than the draft, in Preview, Code and Data.
-  env: search.env === "live" ? "live" : undefined,
+  // The live App or the draft, in Preview, Code and Data; without one, the
+  // one the App opens on (`OpensOn`).
+  env: search.env === "live" || search.env === "draft" ? search.env : undefined,
   // A checkpoint of the draft, or a version, the preview shows read-only
   // (History's Preview).
   point: whole(search.point),
@@ -128,6 +130,14 @@ export const workspaceSearch = ({
   search: AppSearch | Readonly<Record<string, unknown>>;
 }): AppSearch => ("_splat" in params ? noSearch : parseWorkspaceSearch(search));
 
+/**
+ * Which version the App opened on, where the address names none: the live
+ * App, or the draft while it has changes or nothing is live. Decided as the
+ * person comes to it, and kept while they stay: no change of the draft
+ * turns the page under them.
+ */
+export const OpensOn = createContext<"draft" | "live">("draft");
+
 /** What `/apps/<id>`'s address currently asks of the workspace. */
 export const useWorkspaceSearch = (): AppSearch =>
   useMatch({
@@ -135,3 +145,9 @@ export const useWorkspaceSearch = (): AppSearch =>
     shouldThrow: false,
     select: workspaceSearch,
   }) ?? noSearch;
+
+/** Which version of the App the workspace shows now. */
+export const useShownEnv = (): "draft" | "live" => {
+  const opensOn = use(OpensOn);
+  return useWorkspaceSearch().env ?? opensOn;
+};

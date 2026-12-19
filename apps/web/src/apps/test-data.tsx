@@ -22,6 +22,15 @@ import { useCoreRead } from "./use-core-read.ts";
 // and in Data, that a change of the data model emptied it (core's
 // app-preview.ts `testStore`), which this browser remembers once closed.
 
+/** Why the App's chat can't be asked now, in the chat box's own words, if so. */
+export const useAskUnavailable = (): string | undefined => {
+  const { t } = useLingui();
+  const why = useGlobalChat().modelsUnavailable;
+  return why?.why === "provider"
+    ? t`Connect an AI provider to start asking`
+    : why?.text;
+};
+
 /**
  * Asking the App's chat for test data (true once it was sent), and why it
  * can't be asked now, in the chat box's own words, if so.
@@ -32,16 +41,13 @@ export const useAskForTestData = (): {
 } => {
   const { t } = useLingui();
   const chat = useGlobalChat();
-  const why = chat.modelsUnavailable;
+  const unavailable = useAskUnavailable();
   return {
     onAsk: async () =>
       await chat.ask(
         t`Add realistic test data to the App, a few records for each table, so I can try it.`
       ),
-    unavailable:
-      why?.why === "provider"
-        ? t`Connect an AI provider to start asking`
-        : why?.text,
+    unavailable,
   };
 };
 

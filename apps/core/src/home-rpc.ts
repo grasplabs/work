@@ -378,14 +378,21 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         own.homePreferences(person.userId),
         usableBy(this.#env, person),
       ]);
-      const claim = crypto.randomUUID();
-      if (!(await own.claimHomeBrief(person.userId, claim))) {
-        throw homePreferencesErrors.create("home.brief_running");
-      }
       const choices = homeChoicesOf(kept, usable);
       const enabledIds = choices.enabledConnectionIds.filter((id) =>
         usable.has(id)
       );
+      // A delta can erase a source and fence any outstanding refresh.
+      // Claim and read the cache only once those erasures have settled.
+      const unread = await syncPersonalHomeDelta(
+        this.#env,
+        person.userId,
+        enabledIds
+      );
+      const claim = crypto.randomUUID();
+      if (!(await own.claimHomeBrief(person.userId, claim))) {
+        throw homePreferencesErrors.create("home.brief_running");
+      }
       let published:
         | { status: "kept"; itemIds: string[] }
         | { status: "lapsed" | "changed" };
@@ -398,15 +405,7 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
         const cachedMap = new Map(
           cached.map((decision) => [decision.threadKey, decision])
         );
-        // Pull any freshly arrived mail or calendar items right away before
-        // building the brief; strictly non-fatal if connect is slow or
-        // limited: the brief then says which couldn't be.
-        const unread = await syncPersonalHomeDelta(
-          this.#env,
-          person.userId,
-          enabledIds
-        );
-        const { brief, threadDecisions } = await makeHomeBrief(
+        const { brief, threadDecisions, reads } = await makeHomeBrief(
           this.#env,
           person,
           choices,
@@ -421,7 +420,8 @@ export class HomeRpc extends CoreRpcTarget implements HomeApi {
           claim,
           brief,
           kept.version,
-          threadDecisions
+          threadDecisions,
+          reads
         );
       } catch (error) {
         // The last brief stays; the claim goes, so they can press again.
