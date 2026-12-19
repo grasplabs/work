@@ -724,6 +724,8 @@ export const verifyEvidenceBeforeSend = async (
     readonly checkPlaybookVersion?: boolean;
     /** Live external-recipient classification re-checked at approval/send time. */
     readonly externalRecipient?: boolean;
+    /** Whether the thread is a live known external thread for this recipient. */
+    readonly knownThread?: boolean;
   }
 ): Promise<{ ok: true } | { ok: false; reason: string }> => {
   const isExternal = options?.externalRecipient ?? evidence.externalRecipient;
@@ -735,6 +737,13 @@ export const verifyEvidenceBeforeSend = async (
       return { ok: false, reason: "contested_fact" };
     }
     if (isExternal && teammate.externalDisclosurePolicy === "confirm_each") {
+      return { ok: false, reason: "external_disclosure_blocked" };
+    }
+    if (
+      isExternal &&
+      teammate.externalDisclosurePolicy === "known_thread_allowed" &&
+      options.knownThread !== true
+    ) {
       return { ok: false, reason: "external_disclosure_blocked" };
     }
   }

@@ -1,3 +1,4 @@
+import { isExpectedError } from "@grasp-os/shared/errors";
 import { runIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type {
   WorkflowEvent,
@@ -162,24 +163,36 @@ export const runPinned = async (
           retries: { limit: 2, delay: 2000, backoff: "exponential" },
           timeout: 60_000,
         },
-        async () =>
-          await invokeTeammateFromWorkflow(env, {
-            workflowId: parsed.workflowId,
-            workflowRunId: parsed.workflowRunId,
-            teammateId: pin.principal,
-            task: parsed.task,
-            recipient: parsed.recipient,
-            subject: parsed.subject,
-            ...(parsed.threadId === undefined
-              ? {}
-              : { threadId: parsed.threadId }),
-            ...(parsed.requiredGrants === undefined
-              ? {}
-              : { requiredGrants: parsed.requiredGrants }),
-            ...(parsed.stepKey === undefined
-              ? {}
-              : { stepKey: parsed.stepKey }),
-          })
+        async () => {
+          try {
+            return await invokeTeammateFromWorkflow(env, {
+              workflowId: parsed.workflowId,
+              workflowRunId: parsed.workflowRunId,
+              teammateId: pin.principal,
+              expectedGeneration: pin.generation,
+              task: parsed.task,
+              recipient: parsed.recipient,
+              subject: parsed.subject,
+              ...(parsed.threadId === undefined
+                ? {}
+                : { threadId: parsed.threadId }),
+              ...(parsed.requiredGrants === undefined
+                ? {}
+                : { requiredGrants: parsed.requiredGrants }),
+              ...(parsed.stepKey === undefined
+                ? {}
+                : { stepKey: parsed.stepKey }),
+            });
+          } catch (error) {
+            if (isExpectedError(error)) {
+              const nonRetryable = new Error(error.message);
+              nonRetryable.name = "NonRetryableError";
+              Object.assign(nonRetryable, { code: error.code });
+              throw nonRetryable;
+            }
+            throw error;
+          }
+        }
       );
     }
     // A durable autonomous Teammate responsibility (e.g., 4-day quote follow-up).

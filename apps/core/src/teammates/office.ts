@@ -11,6 +11,7 @@ import {
   teammateProposalStatusSchema,
   teammateRequesterSchema,
   teammateTrustModeSchema,
+  trustPromotionRequirements,
 } from "@grasp-os/shared/teammates";
 import type {
   ExternalDisclosurePolicy,
@@ -30,7 +31,7 @@ import type {
   TeammateTrustMode,
   TeammateWaitingProposal,
 } from "@grasp-os/shared/teammates";
-import { and, eq, lt, ne } from "drizzle-orm";
+import { and, eq, lt, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -169,6 +170,10 @@ interface ProposalRow extends Record<string, SqlStorageValue> {
   proposal_hash: string;
   approved_hash: string | null;
   evidence_json: string;
+  task_instruction: string | null;
+  allowed_connection_actions_json: string | null;
+  was_autonomous: number;
+  dismissed_from_status: string | null;
   receipt_json: string | null;
   failure_code: string | null;
   created_at: number;
@@ -221,6 +226,7 @@ interface MetaRow extends Record<string, SqlStorageValue> {
   generation: number;
   erased_at: number | null;
   erased_reason: string | null;
+  erasure_pending: number;
   connect_fence_target: number;
   connect_fence_acked: number;
   alarm_backoff_attempts: number;
@@ -231,6 +237,7 @@ interface HomeSyncRow extends Record<string, SqlStorageValue> {
   proposal_id: string;
   action: string;
   waiting_status: string | null;
+  sync_version: number;
   attempts: number;
   next_attempt_at: number;
 }
@@ -288,7 +295,46 @@ export interface CreateOfficeProposalInput {
   readonly forcedAsksFirstReason: ForcedAsksFirstReason | null;
   readonly evidence: TeammateDraftEvidence;
   readonly triggerMessageId?: string | null;
+  readonly taskInstruction?: string | null;
+  readonly allowedConnectionActions?: ReadonlyMap<
+    string,
+    ReadonlySet<string>
+  > | null;
 }
+
+const allowedActionsRecordSchema = z.record(z.string(), z.array(z.string()));
+
+const serializeAllowedConnectionActions = (
+  allowed: ReadonlyMap<string, ReadonlySet<string>> | null | undefined
+): string | null => {
+  if (allowed === undefined || allowed === null) {
+    return null;
+  }
+  const obj: Record<string, string[]> = {};
+  for (const [connectionId, actions] of allowed.entries()) {
+    obj[connectionId] = [...actions].toSorted((a, b) => a.localeCompare(b));
+  }
+  return JSON.stringify(obj);
+};
+
+const parseAllowedConnectionActions = (
+  raw: string | null
+): Map<string, Set<string>> | undefined => {
+  if (raw === null) {
+    return undefined;
+  }
+  try {
+    const parsed = allowedActionsRecordSchema.parse(JSON.parse(raw));
+    const map = new Map<string, Set<string>>();
+    for (const [connectionId, actions] of Object.entries(parsed)) {
+      map.set(connectionId, new Set(actions));
+    }
+    return map;
+  } catch {
+    // Fail closed if serialized permission intersection is unreadable.
+    return new Map();
+  }
+};
 
 const codeOfError = (error: unknown): string | undefined => {
   if (typeof error === "object" && error !== null) {
@@ -499,6 +545,7 @@ export class AgentOffice extends CoreObject {
       generation,
       erased_at: null,
       erased_reason: null,
+      erasure_pending: 0,
       connect_fence_target: 0,
       connect_fence_acked: 0,
       alarm_backoff_attempts: 0,
@@ -621,9 +668,11 @@ export class AgentOffice extends CoreObject {
     const fencePending =
       meta !== undefined &&
       meta.connect_fence_target > meta.connect_fence_acked;
-    const fenceDue = fencePending
-      ? (meta.alarm_backoff_until ?? now + 5000)
-      : null;
+    const erasurePending = meta !== undefined && meta.erasure_pending === 1;
+    const fenceDue =
+      fencePending || erasurePending
+        ? (meta.alarm_backoff_until ?? now + 5000)
+        : null;
     const active =
       meta === undefined || meta.erased_at === null
         ? this.#nextActiveWorkDue()
@@ -647,8 +696,10 @@ export class AgentOffice extends CoreObject {
   }
 
   /**
-   * Queues a durable Home-index sync operation inside `transactionSync` so a
-   * transient D1 outage never strands or loses a Home card (self-heals on alarm).
+   * Queues a durable Home-index sync operation inside `transactionSync` with a
+   * monotonic `sync_version` so a transient D1 outage never strands a Home card
+   * and an in-flight stale drain can NEVER overwrite a newer revision, dismiss,
+   * or erasure!
    */
   #queueHomeSync(
     proposalId: string,
@@ -656,9 +707,15 @@ export class AgentOffice extends CoreObject {
     waitingStatus: TeammateWaitingProposal["status"] | null = null
   ): void {
     this.#sql().exec(
-      `INSERT OR REPLACE INTO office_home_sync
-        (proposal_id, action, waiting_status, attempts, next_attempt_at)
-       VALUES (?, ?, ?, 0, ?)`,
+      `INSERT INTO office_home_sync
+        (proposal_id, action, waiting_status, sync_version, attempts, next_attempt_at)
+       VALUES (?, ?, ?, 1, 0, ?)
+       ON CONFLICT(proposal_id) DO UPDATE SET
+         action = excluded.action,
+         waiting_status = excluded.waiting_status,
+         sync_version = office_home_sync.sync_version + 1,
+         attempts = 0,
+         next_attempt_at = excluded.next_attempt_at`,
       proposalId,
       action,
       waitingStatus,
@@ -666,30 +723,122 @@ export class AgentOffice extends CoreObject {
     );
   }
 
-  /**
-   * Drains due `office_home_sync` rows to D1 `teammate_pending_proposals`.
-   * Catches D1 errors and reschedules with exponential backoff (`5s -> 15s -> 60s`),
-   * NEVER throwing into a send path or downgrading a committed `sent` proposal.
-   */
-  async #drainHomeSync(
-    principalHint?:
+  #isProposalErased(proposalId: string): boolean {
+    const liveMeta = this.#meta();
+    if (liveMeta !== undefined && liveMeta.erased_at !== null) {
+      return true;
+    }
+    const [cleanup] = this.#sql()
+      .exec<{ proposal_id: string }>(
+        "SELECT proposal_id FROM office_erased_proposal_cleanup WHERE proposal_id = ?",
+        proposalId
+      )
+      .toArray();
+    return cleanup !== undefined;
+  }
+
+  async #drainOneHomeSyncItem(
+    item: HomeSyncRow,
+    ensureInfo: () => Promise<
       | (Pick<OfficePrincipalInfo, "name" | "handle" | "role" | "address"> & {
           readonly sponsor?: string;
         })
       | null
-  ): Promise<void> {
-    const now = Date.now();
-    const due = this.#sql()
-      .exec<HomeSyncRow>(
-        "SELECT * FROM office_home_sync WHERE next_attempt_at <= ? ORDER BY next_attempt_at ASC LIMIT 20",
-        now
+    >
+  ): Promise<boolean> {
+    const snapshotSyncVersion = item.sync_version;
+    if (item.action === "delete") {
+      await drizzle(this.env.DB)
+        .delete(teammatePendingProposals)
+        .where(eq(teammatePendingProposals.id, item.proposal_id));
+      const cleared = this.#sql()
+        .exec<{ proposal_id: string }>(
+          "DELETE FROM office_home_sync WHERE proposal_id = ? AND sync_version = ? RETURNING proposal_id",
+          item.proposal_id,
+          snapshotSyncVersion
+        )
+        .toArray();
+      return cleared.length === 0;
+    }
+    const proposal = this.getProposal(item.proposal_id);
+    const waitingStatus =
+      item.waiting_status === "pending" ||
+      item.waiting_status === "unknown_outcome" ||
+      item.waiting_status === "failed" ||
+      item.waiting_status === "sent_autonomously"
+        ? item.waiting_status
+        : null;
+    if (
+      proposal === null ||
+      waitingStatus === null ||
+      this.#isProposalErased(item.proposal_id)
+    ) {
+      await drizzle(this.env.DB)
+        .delete(teammatePendingProposals)
+        .where(eq(teammatePendingProposals.id, item.proposal_id));
+      this.#sql().exec(
+        "DELETE FROM office_home_sync WHERE proposal_id = ? AND sync_version = ?",
+        item.proposal_id,
+        snapshotSyncVersion
+      );
+      return false;
+    }
+    const resolved = await ensureInfo();
+    if (resolved === null) {
+      throw new Error("Principal metadata unavailable for Home sync");
+    }
+    await this.#indexForHome(proposal, resolved, waitingStatus);
+
+    // Re-verify live DO state AFTER the async D1 upsert!
+    const liveProposal = this.getProposal(item.proposal_id);
+    const [liveSync] = this.#sql()
+      .exec<{ sync_version: number }>(
+        "SELECT sync_version FROM office_home_sync WHERE proposal_id = ?",
+        item.proposal_id
       )
       .toArray();
-    if (due.length === 0) {
-      return;
+    if (liveProposal === null || this.#isProposalErased(item.proposal_id)) {
+      await drizzle(this.env.DB)
+        .delete(teammatePendingProposals)
+        .where(eq(teammatePendingProposals.id, item.proposal_id));
+      this.#sql().exec(
+        "DELETE FROM office_home_sync WHERE proposal_id = ? AND sync_version = ?",
+        item.proposal_id,
+        snapshotSyncVersion
+      );
+      return false;
     }
+    if (
+      liveSync !== undefined &&
+      liveSync.sync_version === snapshotSyncVersion &&
+      liveProposal.generation === proposal.generation &&
+      liveProposal.revision === proposal.revision
+    ) {
+      this.#sql().exec(
+        "DELETE FROM office_home_sync WHERE proposal_id = ? AND sync_version = ?",
+        item.proposal_id,
+        snapshotSyncVersion
+      );
+      return false;
+    }
+    return true;
+  }
 
-    let info = principalHint ?? null;
+  /**
+   * Drains due `office_home_sync` rows to D1 `teammate_pending_proposals`.
+   * Snapshots `(proposalId, revision, generation, status, syncVersion)` before
+   * awaiting D1, only clears the dirty flag when SQLite's `sync_version` still
+   * matches after the D1 write, immediately deletes D1 if the proposal was
+   * erased mid-flight, and re-drains immediately if a newer mutation landed.
+   */
+  async #drainHomeSync(
+    principalHint:
+      | (Pick<OfficePrincipalInfo, "name" | "handle" | "role" | "address"> & {
+          readonly sponsor?: string;
+        })
+      | null = null
+  ): Promise<void> {
+    let info = principalHint;
     const ensureInfo = async () => {
       if (info !== null) {
         return info;
@@ -715,62 +864,45 @@ export class AgentOffice extends CoreObject {
       return info;
     };
 
-    for (const item of due) {
-      try {
-        if (item.action === "delete") {
+    for (let pass = 0; pass < 4; pass += 1) {
+      const due = this.#sql()
+        .exec<HomeSyncRow>(
+          "SELECT * FROM office_home_sync WHERE next_attempt_at <= ? ORDER BY next_attempt_at ASC LIMIT 20",
+          Date.now()
+        )
+        .toArray();
+      if (due.length === 0) {
+        return;
+      }
+      let needsAnotherPass = false;
+      for (const item of due) {
+        try {
           // oxlint-disable-next-line no-await-in-loop -- sequential durable sync
-          await drizzle(this.env.DB)
-            .delete(teammatePendingProposals)
-            .where(eq(teammatePendingProposals.id, item.proposal_id));
+          if (await this.#drainOneHomeSyncItem(item, ensureInfo)) {
+            needsAnotherPass = true;
+          }
+        } catch (error) {
+          const delay = transientBackoffMs(item.attempts);
           this.#sql().exec(
-            "DELETE FROM office_home_sync WHERE proposal_id = ? AND action = 'delete'",
-            item.proposal_id
+            "UPDATE office_home_sync SET attempts = attempts + 1, next_attempt_at = ? WHERE proposal_id = ? AND sync_version = ?",
+            Date.now() + delay,
+            item.proposal_id,
+            item.sync_version
           );
-          continue;
+          this.#armAlarm();
+          log.warn("teammate.home_sync_retry_scheduled", {
+            proposalId: item.proposal_id,
+            action: item.action,
+            delayMs: delay,
+            ...errorFields(error),
+          });
         }
-        const proposal = this.getProposal(item.proposal_id);
-        const waitingStatus =
-          item.waiting_status === "pending" ||
-          item.waiting_status === "unknown_outcome" ||
-          item.waiting_status === "failed" ||
-          item.waiting_status === "sent_autonomously"
-            ? item.waiting_status
-            : null;
-        if (proposal === null || waitingStatus === null) {
-          this.#sql().exec(
-            "DELETE FROM office_home_sync WHERE proposal_id = ?",
-            item.proposal_id
-          );
-          continue;
-        }
-        // oxlint-disable-next-line no-await-in-loop -- sequential durable sync
-        const resolved = await ensureInfo();
-        if (resolved === null) {
-          throw new Error("Principal metadata unavailable for Home sync");
-        }
-        // oxlint-disable-next-line no-await-in-loop -- sequential durable sync
-        await this.#indexForHome(proposal, resolved, waitingStatus);
-        this.#sql().exec(
-          "DELETE FROM office_home_sync WHERE proposal_id = ? AND action = 'upsert' AND waiting_status = ?",
-          item.proposal_id,
-          waitingStatus
-        );
-      } catch (error) {
-        const delay = transientBackoffMs(item.attempts);
-        this.#sql().exec(
-          "UPDATE office_home_sync SET attempts = attempts + 1, next_attempt_at = ? WHERE proposal_id = ?",
-          Date.now() + delay,
-          item.proposal_id
-        );
-        this.#armAlarm();
-        log.warn("teammate.home_sync_retry_scheduled", {
-          proposalId: item.proposal_id,
-          action: item.action,
-          delayMs: delay,
-          ...errorFields(error),
-        });
+      }
+      if (!needsAnotherPass) {
+        return;
       }
     }
+    this.#armAlarm();
   }
 
   /** Durably records that Connect must be fenced to at least `generation` and arms alarm retry. */
@@ -863,10 +995,16 @@ export class AgentOffice extends CoreObject {
    * - Only confirmed `sent` (never `approved`, `sending`, or reconciled
    *   `unknown_outcome` with `reconciledAs === "happened"`) unedited human
    *   approvals increment `cleanApprovals` in the consecutive streak since the
-   *   last dismissal.
+   *   last quality dismissal.
    * - Edited human approvals (`approved_body !== draft_body`) do NOT increment
    *   `cleanApprovals` (human had to revise the draft).
-   * - Dismissals break the clean streak and increment `recentRejections`.
+   * - Dismissals of `failed` proposals (e.g., mail outages) are NOT quality
+   *   rejections and do NOT penalize trust or break the clean streak.
+   * - Quality dismissals (of `pending` drafts) break the clean streak and
+   *   increment `recentRejections` ONLY while they remain inside the clean
+   *   window (the most recent `trustPromotionRequirements.minCleanApprovals`
+   *   human quality decisions), so a teammate can recover after consecutive
+   *   clean approvals.
    * - Undoing a dismissal returns the row to `pending`, reversing its effect.
    */
   #computeTrustMetrics(generation: number): {
@@ -881,8 +1019,9 @@ export class AgentOffice extends CoreObject {
         approved_body: string | null;
         decided_by: string | null;
         receipt_json: string | null;
+        dismissed_from_status: string | null;
       }>(
-        `SELECT status, principal, draft_body, approved_body, decided_by, receipt_json
+        `SELECT status, principal, draft_body, approved_body, decided_by, receipt_json, dismissed_from_status
          FROM office_proposals
          WHERE generation = ? AND status IN ('sent', 'dismissed')
          ORDER BY seq DESC`,
@@ -890,12 +1029,21 @@ export class AgentOffice extends CoreObject {
       )
       .toArray();
 
+    const cleanWindowSize = trustPromotionRequirements.minCleanApprovals;
     let cleanApprovals = 0;
     let recentRejections = 0;
+    let qualityDecisionsSeen = 0;
     let streakOpen = true;
     for (const row of rows) {
       if (row.status === "dismissed") {
-        recentRejections += 1;
+        // Dismissing a failed mail-outage card is NOT a draft quality rejection.
+        if (row.dismissed_from_status === "failed") {
+          continue;
+        }
+        if (qualityDecisionsSeen < cleanWindowSize) {
+          recentRejections += 1;
+        }
+        qualityDecisionsSeen += 1;
         streakOpen = false;
         continue;
       }
@@ -914,11 +1062,15 @@ export class AgentOffice extends CoreObject {
       }
       const isHumanApproval =
         row.decided_by !== null && row.decided_by !== row.principal;
+      if (!isHumanApproval) {
+        continue;
+      }
       const isUnedited =
         row.approved_body === null || row.approved_body === row.draft_body;
-      if (streakOpen && isHumanApproval && isUnedited) {
+      if (streakOpen && isUnedited) {
         cleanApprovals += 1;
       }
+      qualityDecisionsSeen += 1;
     }
     return { cleanApprovals, recentRejections };
   }
@@ -1283,8 +1435,20 @@ export class AgentOffice extends CoreObject {
     contact?: string
   ): Promise<{ previousFollowUpRunId: string | null }> {
     await this.#assertNotErased(principal);
+    const normalizedContact = contact?.trim().toLowerCase();
+    const contactHash =
+      normalizedContact === undefined
+        ? null
+        : await emailHashOf(this.env, normalizedContact);
     let previousFollowUpRunId: string | null = null;
     this.ctx.storage.transactionSync(() => {
+      const liveMeta = this.#meta();
+      if (liveMeta !== undefined && liveMeta.erased_at !== null) {
+        throw teammateErrors.create("teammate.erased");
+      }
+      if (contactHash !== null && this.#isEmailHashErased(contactHash)) {
+        throw teammateErrors.create("teammate.erased");
+      }
       const [existing] = this.#sql()
         .exec<{ contact: string; follow_up_run_id: string | null }>(
           "SELECT contact, follow_up_run_id FROM office_threads WHERE thread_id = ?",
@@ -1293,8 +1457,8 @@ export class AgentOffice extends CoreObject {
         .toArray();
       if (
         existing !== undefined &&
-        contact !== undefined &&
-        existing.contact !== contact.trim().toLowerCase()
+        normalizedContact !== undefined &&
+        existing.contact !== normalizedContact
       ) {
         throw teammateErrors.create("teammate.forbidden");
       }
@@ -1317,6 +1481,22 @@ export class AgentOffice extends CoreObject {
     const [row] = this.#sql()
       .exec<{ known: number }>(
         "SELECT known FROM office_threads WHERE thread_id = ? AND contact = ? AND known = 1",
+        threadId,
+        contact.toLowerCase()
+      )
+      .toArray();
+    return row !== undefined;
+  }
+
+  /** Checks whether `(threadId, contact)` is a known EXTERNAL conversation. */
+  isKnownExternalThread(threadId: string, contact: string): boolean {
+    const meta = this.#meta();
+    if (meta?.erased_at !== null && meta !== undefined) {
+      return false;
+    }
+    const [row] = this.#sql()
+      .exec<{ known: number }>(
+        "SELECT known FROM office_threads WHERE thread_id = ? AND contact = ? AND known = 1 AND external = 1",
         threadId,
         contact.toLowerCase()
       )
@@ -1509,7 +1689,7 @@ export class AgentOffice extends CoreObject {
     return undefined;
   }
 
-  /** Counts autonomous outbound proposals sent on `threadId` in the last 24h. */
+  /** Counts autonomous outbound proposals (including `unknown_outcome` & reconciled autonomous sends) on `threadId` in the last 24h. */
   #recentAutoRepliesOnThread(threadId: string, principalId: string): number {
     const cutoff = Date.now() - 24 * 60 * 60 * 1000;
     const [row] = this.#sql()
@@ -1517,8 +1697,8 @@ export class AgentOffice extends CoreObject {
         `SELECT count(*) AS c
          FROM office_proposals
          WHERE thread_id = ?
-           AND decided_by = ?
-           AND status IN ('approved', 'sending', 'sent')
+           AND (was_autonomous = 1 OR decided_by = ?)
+           AND status IN ('approved', 'sending', 'sent', 'unknown_outcome')
            AND created_at >= ?`,
         threadId,
         principalId,
@@ -1860,6 +2040,9 @@ export class AgentOffice extends CoreObject {
         forcedAsksFirstReason = "auto_reply_cap";
       }
       const status: TeammateProposalStatus = autoSend ? "approved" : "pending";
+      const serializedAllowedActions = serializeAllowedConnectionActions(
+        input.allowedConnectionActions
+      );
       const inserted = this.#sql()
         .exec<{ id: string }>(
           `INSERT OR IGNORE INTO office_proposals (
@@ -1867,8 +2050,9 @@ export class AgentOffice extends CoreObject {
           status, trust_mode, effective_trust_mode, forced_asks_first_reason,
           thread_id, trigger_message_id, from_address, recipient, cc_json, subject,
           draft_body, approved_body, proposal_hash, approved_hash, evidence_json,
+          task_instruction, allowed_connection_actions_json, was_autonomous, dismissed_from_status,
           receipt_json, failure_code, created_at, updated_at, decided_at, decided_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?)
         RETURNING id`,
           input.id,
           revision,
@@ -1892,6 +2076,9 @@ export class AgentOffice extends CoreObject {
           hash,
           autoSend ? hash : null,
           JSON.stringify(input.evidence),
+          input.taskInstruction ?? null,
+          serializedAllowedActions,
+          autoSend ? 1 : 0,
           now,
           now,
           autoSend ? now : null,
@@ -2011,6 +2198,7 @@ export class AgentOffice extends CoreObject {
           status: waitingPayload.status,
           payload: JSON.stringify(waitingPayload),
         },
+        setWhere: sql`excluded.generation > ${teammatePendingProposals.generation} OR (excluded.generation = ${teammatePendingProposals.generation} AND excluded.revision >= ${teammatePendingProposals.revision})`,
       });
   }
 
@@ -2360,18 +2548,56 @@ export class AgentOffice extends CoreObject {
     proposalId: string,
     generation: number,
     revision: number
-  ): { principalId: string; row: ProposalRow } | null {
+  ): {
+    principalId: string;
+    row: ProposalRow | null;
+    invalidated: boolean;
+  } | null {
     const meta = this.#meta();
     if (meta !== undefined && meta.erased_at !== null) {
       return null;
     }
     if (meta !== undefined && meta.generation !== generation) {
-      this.#sql().exec(
-        "DELETE FROM office_dispatch_jobs WHERE proposal_id = ? AND generation = ? AND status = 'pending'",
-        proposalId,
-        generation
-      );
-      return null;
+      let invalidated = false;
+      this.ctx.storage.transactionSync(() => {
+        const updated = this.#sql()
+          .exec<{ id: string }>(
+            `UPDATE office_proposals
+             SET status = 'invalidated', failure_code = 'generation_fenced', updated_at = ?
+             WHERE id = ? AND status = 'approved' AND generation = ? AND revision = ?
+             RETURNING id`,
+            Date.now(),
+            proposalId,
+            generation,
+            revision
+          )
+          .toArray();
+        const deletedJob = this.#sql()
+          .exec<{ proposal_id: string }>(
+            "DELETE FROM office_dispatch_jobs WHERE proposal_id = ? AND generation = ? AND status = 'pending' RETURNING proposal_id",
+            proposalId,
+            generation
+          )
+          .toArray();
+        if (updated.length === 1 || deletedJob.length > 0) {
+          invalidated = true;
+          this.#queueHomeSync(proposalId, "delete");
+          this.#recordAudit(
+            "teammate.proposal.invalidated",
+            proposalId,
+            { type: "system" },
+            {
+              principal: meta.principal,
+              generation,
+              revision,
+              reason: "generation_fenced",
+            }
+          );
+        }
+      });
+      return invalidated
+        ? { principalId: meta.principal, row: null, invalidated: true }
+        : null;
     }
     const [job] = this.#sql()
       .exec<DispatchJobRow>(
@@ -2395,18 +2621,23 @@ export class AgentOffice extends CoreObject {
     ) {
       return null;
     }
-    return { principalId: meta?.principal ?? row.principal, row };
+    return {
+      principalId: meta?.principal ?? row.principal,
+      row,
+      invalidated: false,
+    };
   }
 
   /**
    * Direct dispatch path (`waitUntil` on approval, DO alarm on crash recovery
    * or bounded jittered retries).
    * Order of invariants:
-   * 1. Check live D1 principal active/generation/disclosure policy + erasure tombstone.
-   * 2. Run async `verifyEvidenceBeforeSend` BEFORE claiming the job.
-   * 3. Run ONE synchronous `transactionSync` CAS claim setting `status = 'in_flight'`
+   * 1. Check live D1 principal active/generation/sponsor `memberMayAct`/disclosure policy + erasure tombstone.
+   * 2. Run async `verifyEvidenceBeforeSend` (including live known-external-thread check for autonomous sends).
+   * 3. Re-run live D1 principal `memberMayAct`, recipient erasure, and live internal/external disclosure check
+   *    AFTER evidence verification (right before claiming the job) so nothing stale can slip through!
+   * 4. Run ONE synchronous `transactionSync` CAS claim setting `status = 'in_flight'`
    *    with a 60s lease and arming the DO alarm BEFORE any network await.
-   * 4. Re-check live generation/status/tombstone right before hitting the network.
    */
   async #dispatchProposal(
     proposalId: string,
@@ -2422,6 +2653,11 @@ export class AgentOffice extends CoreObject {
     if (candidate === null) {
       return;
     }
+    if (candidate.invalidated || candidate.row === null) {
+      this.#audit.deliverSoon();
+      await this.#drainHomeSync();
+      return;
+    }
     const initialRow = candidate.row;
 
     const activePrincipal = await this.#loadLivePrincipalForDispatch(
@@ -2435,7 +2671,7 @@ export class AgentOffice extends CoreObject {
       return;
     }
 
-    // Re-check recipient erasure & internal membership LIVE at send time!
+    // Re-check recipient erasure & internal membership LIVE before evidence verification!
     if (await isErasedEmail(this.env, initialRow.recipient)) {
       await this.#markDefinitiveFailure(
         initialRow,
@@ -2453,6 +2689,10 @@ export class AgentOffice extends CoreObject {
     const isHumanApproved =
       initialRow.decided_by !== null &&
       initialRow.decided_by !== initialRow.principal;
+    const knownExternalThread = this.isKnownExternalThread(
+      initialRow.thread_id,
+      initialRow.recipient
+    );
 
     const evidence = teammateDraftEvidenceSchema.parse(
       JSON.parse(initialRow.evidence_json)
@@ -2472,6 +2712,7 @@ export class AgentOffice extends CoreObject {
         // dispatch on a subsequent playbookVersion bump (e.g., `updatePlaybook`).
         checkPlaybookVersion: !isHumanApproved,
         externalRecipient: liveExternal,
+        knownThread: knownExternalThread,
       }
     );
     if (!verified.ok) {
@@ -2482,6 +2723,56 @@ export class AgentOffice extends CoreObject {
           ? "teammate.external_blocked"
           : "teammate.evidence_changed",
         verified.reason,
+        ["approved"]
+      );
+      return;
+    }
+
+    // Fresh authorization check AFTER async evidence verification (right before
+    // the final synchronous dispatch claim) so sponsor suspension/removal,
+    // generation advance, erasure, or colleague departure cannot slip through!
+    const freshPrincipal = await this.#loadLivePrincipalForDispatch(
+      candidate.principalId,
+      proposalId,
+      generation,
+      revision,
+      initialRow.sponsor
+    );
+    if (freshPrincipal === null) {
+      return;
+    }
+    if (await isErasedEmail(this.env, initialRow.recipient)) {
+      await this.#markDefinitiveFailure(
+        initialRow,
+        freshPrincipal,
+        "teammate.erased",
+        "recipient_erased",
+        ["approved"]
+      );
+      return;
+    }
+    const freshExternal = !(await isActiveInternalMemberEmail(
+      this.env,
+      initialRow.recipient
+    ));
+    const freshKnownExternal = this.isKnownExternalThread(
+      initialRow.thread_id,
+      initialRow.recipient
+    );
+    const externalBlocked =
+      freshExternal &&
+      (freshPrincipal.externalDisclosurePolicy === "never_external" ||
+        (!isHumanApproved &&
+          (freshPrincipal.externalDisclosurePolicy === "confirm_each" ||
+            (freshPrincipal.externalDisclosurePolicy ===
+              "known_thread_allowed" &&
+              !freshKnownExternal))));
+    if (externalBlocked) {
+      await this.#markDefinitiveFailure(
+        initialRow,
+        freshPrincipal,
+        "teammate.external_blocked",
+        "external_disclosure_blocked",
         ["approved"]
       );
       return;
@@ -2508,7 +2799,7 @@ export class AgentOffice extends CoreObject {
     };
     try {
       sent = await this.#sendExternal(
-        activePrincipal.name,
+        freshPrincipal.name,
         claimed.row,
         body,
         claimed.deliveryKey
@@ -2517,14 +2808,14 @@ export class AgentOffice extends CoreObject {
       await this.#handleDispatchError(
         error,
         claimed.row,
-        activePrincipal,
+        freshPrincipal,
         claimed.attempt
       );
       return;
     }
     await this.#recordDispatchSuccess(
       claimed.row,
-      activePrincipal,
+      freshPrincipal,
       recipientHash,
       body,
       claimed.deliveryKey,
@@ -2983,20 +3274,28 @@ export class AgentOffice extends CoreObject {
     const headers: Record<string, string> = {
       "Auto-Submitted": "auto-generated",
     };
-    const normalizedTrigger = normalizeMessageId(row.trigger_message_id);
-    const normalizedThread = normalizeMessageId(row.thread_id);
+    const normalizedTrigger = normalizeMessageId(
+      row.trigger_message_id,
+      stageDomain
+    );
+    const normalizedThread =
+      normalizeMessageId(row.thread_id, stageDomain) ??
+      `<${deliveryKey}@${stageDomain}>`;
     if (
       normalizedTrigger !== null &&
       rfcMessageIdPattern.test(normalizedTrigger)
     ) {
       headers["In-Reply-To"] = normalizedTrigger;
-      const refs = [normalizedThread, normalizedTrigger].filter(
-        (id): id is string => id !== null && rfcMessageIdPattern.test(id)
-      );
-      const uniqueRefs = [...new Set(refs)];
-      if (uniqueRefs.length > 0) {
-        headers.References = uniqueRefs.join(" ");
-      }
+    }
+    // Always emit a canonical `<...>` Message-ID in `References` — including on
+    // first-contact sends — so replies thread cleanly even after `"happened"`
+    // reconciliation of an `unknown_outcome` send!
+    const refs = [normalizedThread, normalizedTrigger].filter(
+      (id): id is string => id !== null && rfcMessageIdPattern.test(id)
+    );
+    const uniqueRefs = [...new Set(refs)];
+    if (uniqueRefs.length > 0) {
+      headers.References = uniqueRefs.join(" ");
     }
 
     if (this.env.EMAIL !== undefined) {
@@ -3082,7 +3381,7 @@ export class AgentOffice extends CoreObject {
       }
       const updated = this.#sql()
         .exec<{ id: string }>(
-          "UPDATE office_proposals SET status = 'dismissed', decided_at = ?, decided_by = ?, updated_at = ? WHERE id = ? AND status IN ('pending', 'failed') AND generation = ? RETURNING id",
+          "UPDATE office_proposals SET dismissed_from_status = status, status = 'dismissed', decided_at = ?, decided_by = ?, updated_at = ? WHERE id = ? AND status IN ('pending', 'failed') AND generation = ? RETURNING id",
           now,
           input.decidedBy,
           now,
@@ -3195,7 +3494,8 @@ export class AgentOffice extends CoreObject {
       const updated = this.#sql()
         .exec<{ id: string }>(
           `UPDATE office_proposals
-           SET status = 'pending', approved_body = NULL, approved_hash = NULL,
+           SET status = 'pending', dismissed_from_status = NULL,
+               approved_body = NULL, approved_hash = NULL,
                decided_at = NULL, decided_by = NULL, updated_at = ?
            WHERE id = ? AND status IN ('dismissed', 'approved') AND generation = ?
            RETURNING id`,
@@ -3303,6 +3603,7 @@ export class AgentOffice extends CoreObject {
         .exec<{ id: string }>(
           `UPDATE office_proposals
            SET revision = ?, sponsor = ?, trust_mode = ?, status = 'pending',
+               was_autonomous = 0, dismissed_from_status = NULL,
                draft_body = ?, approved_body = NULL, proposal_hash = ?,
                approved_hash = NULL, receipt_json = NULL, failure_code = NULL,
                decided_at = NULL, decided_by = NULL, updated_at = ?
@@ -3371,6 +3672,136 @@ export class AgentOffice extends CoreObject {
     return row;
   }
 
+  #commitRedraftedProposal(params: {
+    readonly principal: OfficePrincipalInfo;
+    readonly row: ProposalRow;
+    readonly generation: number;
+    readonly decidedBy: string;
+    readonly recipientHash: string;
+    readonly audience: TeammateAudience;
+    readonly forcedReason: ForcedAsksFirstReason;
+    readonly subject: string;
+    readonly body: string;
+    readonly evidence: TeammateDraftEvidence;
+    readonly nextRevision: number;
+    readonly nextHash: string;
+  }): void {
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      const liveMeta = this.#meta();
+      if (liveMeta?.erased_at !== null && liveMeta !== undefined) {
+        throw teammateErrors.create("teammate.erased");
+      }
+      if (liveMeta !== undefined && liveMeta.generation !== params.generation) {
+        throw teammateErrors.create("teammate.stale_generation");
+      }
+      if (this.#isEmailHashErased(params.recipientHash)) {
+        throw teammateErrors.create("teammate.erased");
+      }
+      const updated = this.#sql()
+        .exec<{ id: string }>(
+          `UPDATE office_proposals
+           SET revision = ?, generation = ?, sponsor = ?, audience_json = ?,
+               status = 'pending', trust_mode = ?, effective_trust_mode = 'asks_first',
+               forced_asks_first_reason = ?, was_autonomous = 0, dismissed_from_status = NULL,
+               subject = ?, draft_body = ?,
+               approved_body = NULL, proposal_hash = ?, approved_hash = NULL,
+               evidence_json = ?, receipt_json = NULL, failure_code = NULL,
+               decided_at = NULL, decided_by = NULL, updated_at = ?
+           WHERE id = ? AND status IN ('pending', 'failed', 'invalidated') AND revision = ?
+           RETURNING id`,
+          params.nextRevision,
+          params.generation,
+          params.principal.sponsor,
+          JSON.stringify(params.audience),
+          params.principal.trustMode,
+          params.forcedReason,
+          params.subject,
+          params.body,
+          params.nextHash,
+          JSON.stringify(params.evidence),
+          now,
+          params.row.id,
+          params.row.revision
+        )
+        .toArray();
+      if (updated.length !== 1) {
+        throw teammateErrors.create("teammate.not_pending");
+      }
+      this.#sql().exec(
+        "DELETE FROM office_dispatch_jobs WHERE proposal_id = ?",
+        params.row.id
+      );
+      this.#queueHomeSync(params.row.id, "upsert", "pending");
+      this.#recordAudit(
+        "teammate.proposal.redrafted",
+        params.row.id,
+        { type: "person", userId: params.decidedBy },
+        {
+          principal: params.principal.id,
+          generation: params.generation,
+          revision: params.nextRevision,
+          playbookVersion: params.evidence.playbookVersion,
+        }
+      );
+    });
+  }
+
+  #buildRedraftContext(
+    row: ProposalRow,
+    principal: OfficePrincipalInfo,
+    recipient: string,
+    liveExternal: boolean
+  ) {
+    const requester = teammateRequesterSchema.parse(
+      JSON.parse(row.requester_json)
+    );
+    const audience: TeammateAudience = liveExternal
+      ? {
+          type: "external",
+          addresses: [recipient],
+          policy: principal.externalDisclosurePolicy,
+        }
+      : { type: "company" };
+    const threadHistory = this.getThreadMessages(row.thread_id, recipient);
+    const knownThread = this.isKnownThread(row.thread_id, recipient);
+    const localPlaybook = this.getPlaybook();
+    const latestInbound = [...threadHistory]
+      .toReversed()
+      .find((msg) => msg.direction === "inbound");
+    const taskInstruction = row.task_instruction ?? undefined;
+    const allowedConnectionActions = parseAllowedConnectionActions(
+      row.allowed_connection_actions_json
+    );
+    return {
+      requester,
+      audience,
+      draftInput: {
+        teammate: principal,
+        requester,
+        audience,
+        threadId: row.thread_id,
+        threadHistory,
+        latestMessage: {
+          from: recipient,
+          subject: latestInbound?.subject ?? row.subject,
+          // Never feed the teammate's own previous draft back in as mail from the recipient!
+          body: latestInbound?.body ?? taskInstruction ?? row.subject,
+          messageId: latestInbound?.messageId ?? row.trigger_message_id,
+          badge:
+            latestInbound?.badge ?? (liveExternal ? "outside" : "verified"),
+        },
+        knownThread,
+        externalRecipient: liveExternal,
+        playbookOverride: localPlaybook,
+        ...(taskInstruction === undefined ? {} : { taskInstruction }),
+        ...(allowedConnectionActions === undefined
+          ? {}
+          : { allowedConnectionActions }),
+      },
+    };
+  }
+
   /**
    * Re-runs drafting for a `pending`, `failed`, or `invalidated` proposal with
    * fresh Brain, Calendar, and Playbook evidence, minting a fresh revision
@@ -3410,42 +3841,20 @@ export class AgentOffice extends CoreObject {
       this.env,
       recipient
     ));
-    const requester = teammateRequesterSchema.parse(
-      JSON.parse(row.requester_json)
+    const { requester, audience, draftInput } = this.#buildRedraftContext(
+      row,
+      input.principal,
+      recipient,
+      liveExternal
     );
-    const audience: TeammateAudience = liveExternal
-      ? {
-          type: "external",
-          addresses: [recipient],
-          policy: input.principal.externalDisclosurePolicy,
-        }
-      : { type: "company" };
-
-    const threadHistory = this.getThreadMessages(row.thread_id, recipient);
-    const knownThread = this.isKnownThread(row.thread_id, recipient);
-    const localPlaybook = this.getPlaybook();
-    const latestInbound = [...threadHistory]
-      .toReversed()
-      .find((msg) => msg.direction === "inbound");
 
     const ownEnv = withOwnObject(this.env, this.ctx, this);
-    const drafted = await draftTeammateReply(ownEnv, {
-      teammate: input.principal,
-      requester,
-      audience,
-      threadId: row.thread_id,
-      threadHistory,
-      latestMessage: {
-        from: recipient,
-        subject: latestInbound?.subject ?? row.subject,
-        body: latestInbound?.body ?? row.draft_body,
-        messageId: latestInbound?.messageId ?? row.trigger_message_id,
-        badge: latestInbound?.badge ?? (liveExternal ? "outside" : "verified"),
-      },
-      knownThread,
-      externalRecipient: liveExternal,
-      playbookOverride: localPlaybook,
-    });
+    const drafted = await draftTeammateReply(ownEnv, draftInput);
+
+    const forcedReason: ForcedAsksFirstReason =
+      requester.type === "workflow" && liveExternal
+        ? (drafted.forcedAsksFirstReason ?? "workflow_external_write")
+        : (drafted.forcedAsksFirstReason ?? "default_asks_first");
 
     const nextRevision = row.revision + 1;
     const cc = z.array(z.string()).parse(JSON.parse(row.cc_json));
@@ -3464,63 +3873,19 @@ export class AgentOffice extends CoreObject {
       trustMode: input.principal.trustMode,
     });
 
-    const now = Date.now();
-    this.ctx.storage.transactionSync(() => {
-      const liveMeta = this.#meta();
-      if (liveMeta?.erased_at !== null && liveMeta !== undefined) {
-        throw teammateErrors.create("teammate.erased");
-      }
-      if (liveMeta !== undefined && liveMeta.generation !== input.generation) {
-        throw teammateErrors.create("teammate.stale_generation");
-      }
-      if (this.#isEmailHashErased(recipientHash)) {
-        throw teammateErrors.create("teammate.erased");
-      }
-      const updated = this.#sql()
-        .exec<{ id: string }>(
-          `UPDATE office_proposals
-           SET revision = ?, generation = ?, sponsor = ?, audience_json = ?,
-               status = 'pending', trust_mode = ?, effective_trust_mode = 'asks_first',
-               forced_asks_first_reason = ?, subject = ?, draft_body = ?,
-               approved_body = NULL, proposal_hash = ?, approved_hash = NULL,
-               evidence_json = ?, receipt_json = NULL, failure_code = NULL,
-               decided_at = NULL, decided_by = NULL, updated_at = ?
-           WHERE id = ? AND status IN ('pending', 'failed', 'invalidated') AND revision = ?
-           RETURNING id`,
-          nextRevision,
-          input.generation,
-          input.principal.sponsor,
-          JSON.stringify(audience),
-          input.principal.trustMode,
-          drafted.forcedAsksFirstReason ?? "default_asks_first",
-          drafted.subject,
-          drafted.body,
-          nextHash,
-          JSON.stringify(drafted.evidence),
-          now,
-          row.id,
-          row.revision
-        )
-        .toArray();
-      if (updated.length !== 1) {
-        throw teammateErrors.create("teammate.not_pending");
-      }
-      this.#sql().exec(
-        "DELETE FROM office_dispatch_jobs WHERE proposal_id = ?",
-        row.id
-      );
-      this.#queueHomeSync(row.id, "upsert", "pending");
-      this.#recordAudit(
-        "teammate.proposal.redrafted",
-        row.id,
-        { type: "person", userId: input.decidedBy },
-        {
-          principal: input.principal.id,
-          generation: input.generation,
-          revision: nextRevision,
-          playbookVersion: drafted.evidence.playbookVersion,
-        }
-      );
+    this.#commitRedraftedProposal({
+      principal: input.principal,
+      row,
+      generation: input.generation,
+      decidedBy: input.decidedBy,
+      recipientHash,
+      audience,
+      forcedReason,
+      subject: drafted.subject,
+      body: drafted.body,
+      evidence: drafted.evidence,
+      nextRevision,
+      nextHash,
     });
     this.#audit.deliverSoon();
 
@@ -3533,16 +3898,21 @@ export class AgentOffice extends CoreObject {
   }
 
   /**
-   * Explicitly reconciles an `unknown_outcome` delivery:
+   * Explicitly reconciles an `unknown_outcome` delivery bound to exact
+   * `(generation, revision)`:
    * - `happened`: marks proposal `sent` with reconciled receipt, records the
-   *   outbound message & known thread so replies don't bounce, and does NOT
-   *   count reconciliation as a clean approval toward trust promotion.
-   * - `not_happened`: marks proposal `failed` so sponsor may mint a fresh revision.
+   *   outbound message & known thread matching `#sendExternal`'s canonical
+   *   `References` ID, preserves `was_autonomous` for the 24h auto-reply cap,
+   *   and does NOT count reconciliation as a clean approval toward trust.
+   * - `not_happened`: marks proposal `failed` on the current generation/sponsor
+   *   so the sponsor may retry/redraft, or `invalidated` (removed cleanly from
+   *   Home) when reconciling an older generation after pause/sponsor transfer.
    */
   async reconcileUnknownOutcome(input: {
     principal: OfficePrincipalInfo;
     proposalId: string;
     generation: number;
+    revision: number;
     outcome: "happened" | "not_happened";
     decidedBy: string;
   }): Promise<TeammateProposal> {
@@ -3562,6 +3932,12 @@ export class AgentOffice extends CoreObject {
       }
       if (row.status !== "unknown_outcome") {
         throw teammateErrors.create("teammate.not_unknown_outcome");
+      }
+      if (
+        row.generation !== input.generation ||
+        row.revision !== input.revision
+      ) {
+        throw teammateErrors.create("teammate.conflict");
       }
       reconciledGeneration = row.generation;
       if (input.outcome === "happened") {
@@ -3584,27 +3960,29 @@ export class AgentOffice extends CoreObject {
             `UPDATE office_proposals
              SET status = 'sent', receipt_json = ?, failure_code = NULL,
                  decided_at = ?, decided_by = ?, updated_at = ?
-             WHERE id = ? AND status = 'unknown_outcome' AND revision = ?
+             WHERE id = ? AND status = 'unknown_outcome' AND generation = ? AND revision = ?
              RETURNING id`,
             JSON.stringify(receipt),
             now,
             input.decidedBy,
             now,
             row.id,
-            row.revision
+            input.generation,
+            input.revision
           )
           .toArray();
         if (updated.length !== 1) {
-          throw teammateErrors.create("teammate.not_unknown_outcome");
+          throw teammateErrors.create("teammate.conflict");
         }
         this.#sql().exec(
-          "UPDATE office_dispatch_jobs SET status = 'done' WHERE proposal_id = ? AND revision = ?",
+          "UPDATE office_dispatch_jobs SET status = 'done' WHERE proposal_id = ? AND generation = ? AND revision = ?",
           row.id,
-          row.revision
+          input.generation,
+          input.revision
         );
 
-        // Record the reconciled outbound message & known thread so replies
-        // to first-contact sends don't bounce as unknown threads!
+        // Record the reconciled outbound message & known thread matching the
+        // canonical `<...>` ID emitted in `#sendExternal`'s `References` header!
         const recipientLower = row.recipient.toLowerCase();
         const body = row.approved_body ?? row.draft_body;
         const evidence = teammateDraftEvidenceSchema.parse(
@@ -3622,7 +4000,7 @@ export class AgentOffice extends CoreObject {
         ) {
           const reconciledMsgId =
             normalizeMessageId(row.thread_id, stageDomain) ??
-            `<reconciled-${deliveryKey}@${stageDomain}>`;
+            `<${deliveryKey}@${stageDomain}>`;
           this.#sql().exec(
             `INSERT OR IGNORE INTO office_messages
               (id, thread_id, direction, sender, recipient, subject, body, message_id, in_reply_to, badge, created_at)
@@ -3656,29 +4034,40 @@ export class AgentOffice extends CoreObject {
         }
         this.#queueHomeSync(row.id, "delete");
       } else {
+        const staleGenerationOrSponsor =
+          row.generation !== input.principal.generation ||
+          row.sponsor !== input.principal.sponsor;
+        const nextStatus = staleGenerationOrSponsor ? "invalidated" : "failed";
         const updated = this.#sql()
           .exec<{ id: string }>(
             `UPDATE office_proposals
-             SET status = 'failed', failure_code = 'reconciled.not_happened',
+             SET status = ?, failure_code = 'reconciled.not_happened',
                  decided_at = ?, decided_by = ?, updated_at = ?
-             WHERE id = ? AND status = 'unknown_outcome' AND revision = ?
+             WHERE id = ? AND status = 'unknown_outcome' AND generation = ? AND revision = ?
              RETURNING id`,
+            nextStatus,
             now,
             input.decidedBy,
             now,
             row.id,
-            row.revision
+            input.generation,
+            input.revision
           )
           .toArray();
         if (updated.length !== 1) {
-          throw teammateErrors.create("teammate.not_unknown_outcome");
+          throw teammateErrors.create("teammate.conflict");
         }
         this.#sql().exec(
-          "UPDATE office_dispatch_jobs SET status = 'failed', last_error = 'reconciled.not_happened' WHERE proposal_id = ? AND revision = ?",
+          "UPDATE office_dispatch_jobs SET status = 'failed', last_error = 'reconciled.not_happened' WHERE proposal_id = ? AND generation = ? AND revision = ?",
           row.id,
-          row.revision
+          input.generation,
+          input.revision
         );
-        this.#queueHomeSync(row.id, "upsert", "failed");
+        if (staleGenerationOrSponsor) {
+          this.#queueHomeSync(row.id, "delete");
+        } else {
+          this.#queueHomeSync(row.id, "upsert", "failed");
+        }
       }
       this.#recordAudit(
         "teammate.proposal.reconciled",
@@ -3686,6 +4075,7 @@ export class AgentOffice extends CoreObject {
         { type: "person", userId: input.decidedBy },
         {
           principal: input.principal.id,
+          generation: row.generation,
           revision: row.revision,
           outcome: input.outcome,
         }
@@ -3704,8 +4094,8 @@ export class AgentOffice extends CoreObject {
 
   /**
    * Full resumable GDPR erasure of this AgentOffice with permanent tombstone
-   * guard. Audit outbox and Connect fence retries continue draining via alarm
-   * until empty.
+   * guard. Audit outbox, D1 Home cleanup (`erasure_pending`), and Connect fence
+   * retries continue draining via alarm until empty.
    */
   async eraseOffice(
     principal: TeammateId,
@@ -3716,6 +4106,9 @@ export class AgentOffice extends CoreObject {
     this.ctx.storage.transactionSync(() => {
       const alreadyErased = this.#meta()?.erased_at !== null;
       this.#applyLocalTombstone(principal, reason);
+      this.#sql().exec(
+        "UPDATE office_meta SET erasure_pending = 1 WHERE singleton = 1"
+      );
       if (fenceGeneration !== undefined) {
         this.#sql().exec(
           "UPDATE office_meta SET generation = max(generation, ?), connect_fence_target = max(connect_fence_target, ?) WHERE singleton = 1",
@@ -3733,9 +4126,17 @@ export class AgentOffice extends CoreObject {
       }
     });
     this.#audit.deliverSoon();
-    await drizzle(this.env.DB)
-      .delete(teammatePendingProposals)
-      .where(eq(teammatePendingProposals.principal, principal));
+    try {
+      await drizzle(this.env.DB)
+        .delete(teammatePendingProposals)
+        .where(eq(teammatePendingProposals.principal, principal));
+      this.#sql().exec(
+        "UPDATE office_meta SET erasure_pending = 0 WHERE singleton = 1"
+      );
+    } catch (error) {
+      this.#armAlarm();
+      throw error;
+    }
     await this.#audit.drain();
     this.#armAlarm();
   }
@@ -3878,6 +4279,21 @@ export class AgentOffice extends CoreObject {
       await this.#audit.drain();
       await this.#drainConnectFence();
       const meta = this.#meta();
+      if (meta !== undefined && meta.erasure_pending === 1) {
+        try {
+          await drizzle(this.env.DB)
+            .delete(teammatePendingProposals)
+            .where(eq(teammatePendingProposals.principal, meta.principal));
+          this.#sql().exec(
+            "UPDATE office_meta SET erasure_pending = 0 WHERE singleton = 1"
+          );
+        } catch (error) {
+          log.warn("teammate.alarm_erasure_cleanup_failed", {
+            principal: meta.principal,
+            ...errorFields(error),
+          });
+        }
+      }
       if (meta === undefined || meta.erased_at !== null) {
         return;
       }

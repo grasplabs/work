@@ -52,20 +52,34 @@ import type {
   UpdatePlaybookInput,
   UpdateTeammateInput,
 } from "@grasp-os/shared/teammates";
-import { and, desc, eq, gte, inArray, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  gte,
+  inArray,
+  lte,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxed, outboxedIfChanged } from "../audit-outbox.ts";
 import { memberOf } from "../auth/identity.ts";
 import {
+  personErasures,
   teammateErasures,
   teammateFollowUpRuns,
   teammatePendingProposals,
   teammatePrincipals,
 } from "../db/core/schema.ts";
+import { insertWhere } from "../db/insert-where.ts";
 import { agentOffice } from "../durable-objects.ts";
-import { isErasedEmail } from "../erased-people.ts";
+import { emailHashOf, erasedAddress, isErasedEmail } from "../erased-people.ts";
 import { mailInbox } from "../mail.ts";
 import { runEngine } from "../workflows/engine.ts";
 import { receiveEmail } from "../workflows/inbound-email.ts";
@@ -830,11 +844,143 @@ export const demoteTeammateTrust = async (
   return await getTeammate(env, person, current.id);
 };
 
+/** Completes all idempotent cleanup steps for an erased Teammate and clears `erasurePending`. */
+const finishTeammateErasure = async (
+  env: Env,
+  principal: {
+    readonly id: TeammateId;
+    readonly address: string;
+    readonly generation: number;
+  },
+  options: {
+    readonly reason: string;
+    readonly byUserId: string;
+    readonly now: Date;
+  }
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  // Write permanent D1 tombstone and clear pending projections (idempotent on retry).
+  await db.batch([
+    db
+      .insert(teammateErasures)
+      .values({
+        principal: principal.id,
+        address: principal.address,
+        erasedBy: options.byUserId,
+        reason: options.reason,
+        erasedAt: options.now,
+      })
+      .onConflictDoNothing(),
+    db
+      .delete(teammatePendingProposals)
+      .where(eq(teammatePendingProposals.principal, principal.id)),
+  ]);
+
+  // Terminate AND remove follow-up runs on WORKFLOW_RUNS so contact/subject/contextNote
+  // are deleted immediately instead of retained 30 days. Never swallow errors!
+  const activeRuns = await db
+    .select({ id: teammateFollowUpRuns.id })
+    .from(teammateFollowUpRuns)
+    .where(eq(teammateFollowUpRuns.principal, principal.id))
+    .all();
+  const engine = runEngine(env);
+  for (const run of activeRuns) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential resumable cleanup
+    await engine.terminate(run.id);
+    // oxlint-disable-next-line no-await-in-loop -- sequential resumable cleanup
+    await engine.remove(run.id);
+  }
+  if (activeRuns.length > 0) {
+    await db
+      .update(teammateFollowUpRuns)
+      .set({
+        contact: "erased",
+        contactHash: null,
+        subject: "erased",
+        contextNote: null,
+        status: "terminated",
+        outcome: "erased",
+        updatedAt: options.now,
+      })
+      .where(eq(teammateFollowUpRuns.principal, principal.id));
+  }
+
+  // Erase the AgentOffice first (recording durable erasurePending + Connect fence
+  // target in DO), then propagate Connect fence (fails closed if Connect is
+  // unreachable while DO alarm + clock sweep keep retrying!).
+  await agentOffice(env, principal.id).eraseOffice(
+    principal.id,
+    options.reason,
+    options.byUserId,
+    principal.generation
+  );
+  await propagateConnectFence(env, principal.id, principal.generation);
+
+  await db
+    .update(teammatePrincipals)
+    .set({ erasurePending: 0, updatedAt: new Date() })
+    .where(eq(teammatePrincipals.id, principal.id));
+};
+
+/**
+ * Resumes any interrupted `eraseTeammate` operations recorded with
+ * `erasure_pending = 1`, called periodically by core's maintenance clock.
+ */
+export const resumePendingTeammateErasures = async (
+  env: Env
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const pending = await db
+    .select({
+      id: teammatePrincipals.id,
+      address: teammatePrincipals.address,
+      generation: teammatePrincipals.generation,
+      sponsor: teammatePrincipals.sponsor,
+    })
+    .from(teammatePrincipals)
+    .where(eq(teammatePrincipals.erasurePending, 1))
+    .limit(10)
+    .all();
+  for (const row of pending) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- bounded sequential recovery
+      const tombstone = await db
+        .select({
+          reason: teammateErasures.reason,
+          erasedBy: teammateErasures.erasedBy,
+        })
+        .from(teammateErasures)
+        .where(eq(teammateErasures.principal, row.id))
+        .get();
+      // oxlint-disable-next-line no-await-in-loop -- bounded sequential recovery
+      await finishTeammateErasure(
+        env,
+        {
+          id: teammateIdSchema.parse(row.id),
+          address: row.address,
+          generation: row.generation,
+        },
+        {
+          reason: tombstone?.reason ?? "erasure_resume",
+          byUserId: tombstone?.erasedBy ?? row.sponsor,
+          now: new Date(),
+        }
+      );
+    } catch (error) {
+      log.warn("teammate.erasure_resume_failed", {
+        principal: row.id,
+        ...errorFields(error),
+      });
+    }
+  }
+};
+
 /**
  * Full, resumable GDPR erasure of a Teammate and its AgentOffice DO:
  * - Resumable even if a prior attempt wrote the D1 tombstone before DO cleanup
- *   finished (does NOT reject retries with `teammate.erased`).
- * - Deletes pending D1 projections, terminates & scrubs follow-up runs,
+ *   finished (does NOT reject retries with `teammate.erased`), and automatically
+ *   resumed by the maintenance clock while `erasure_pending = 1`.
+ * - Deletes pending D1 projections, terminates & removes follow-up runs,
  *   propagates Connect revocation fence, and erases the AgentOffice DO.
  */
 export const eraseTeammate = async (
@@ -866,12 +1012,14 @@ export const eraseTeammate = async (
   if (current.status !== "erased") {
     // Enforce steward + expected `generation` CAS inside the D1 write so a
     // concurrent sponsor transfer cannot let the former sponsor erase or
-    // overwrite a newer generation!
+    // overwrite a newer generation! Also set `erasurePending = 1` and record
+    // the tombstone atomically so any crash resumes automatically.
     const [updated] = await auditedBatch(env, db, [
       db
         .update(teammatePrincipals)
         .set({
           status: "erased",
+          erasurePending: 1,
           trustMode: "asks_first",
           generation: nextGeneration,
           cleanApprovals: 0,
@@ -894,67 +1042,43 @@ export const eraseTeammate = async (
         target: { type: "teammate", id: current.id },
         detail: { reason },
       }),
+      insertWhere(
+        db,
+        teammateErasures,
+        {
+          principal: current.id,
+          address: current.address,
+          erasedBy: person.userId,
+          reason,
+          erasedAt: now,
+        },
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(teammatePrincipals)
+            .where(
+              and(
+                eq(teammatePrincipals.id, current.id),
+                eq(teammatePrincipals.status, "erased")
+              )
+            )
+        )
+      ).onConflictDoNothing(),
     ]);
     if (updated.meta.changes === 0) {
       throw teammateErrors.create("teammate.conflict");
     }
   }
 
-  // Write permanent D1 tombstone and clear pending projections (idempotent on retry).
-  await db.batch([
-    db
-      .insert(teammateErasures)
-      .values({
-        principal: current.id,
-        address: current.address,
-        erasedBy: person.userId,
-        reason,
-        erasedAt: now,
-      })
-      .onConflictDoNothing(),
-    db
-      .delete(teammatePendingProposals)
-      .where(eq(teammatePendingProposals.principal, current.id)),
-  ]);
-
-  // Terminate AND remove follow-up runs on WORKFLOW_RUNS so contact/subject/contextNote
-  // are deleted immediately instead of retained 30 days. Never swallow errors!
-  const activeRuns = await db
-    .select({ id: teammateFollowUpRuns.id })
-    .from(teammateFollowUpRuns)
-    .where(eq(teammateFollowUpRuns.principal, current.id))
-    .all();
-  const engine = runEngine(env);
-  for (const run of activeRuns) {
-    // oxlint-disable-next-line no-await-in-loop -- sequential resumable cleanup
-    await engine.terminate(run.id);
-    // oxlint-disable-next-line no-await-in-loop -- sequential resumable cleanup
-    await engine.remove(run.id);
-  }
-  if (activeRuns.length > 0) {
-    await db
-      .update(teammateFollowUpRuns)
-      .set({
-        contact: "erased",
-        subject: "erased",
-        contextNote: null,
-        status: "terminated",
-        outcome: "erased",
-        updatedAt: now,
-      })
-      .where(eq(teammateFollowUpRuns.principal, current.id));
-  }
-
-  // Erase the AgentOffice first (recording durable Connect fence target in DO),
-  // then propagate Connect fence (fails closed if Connect is unreachable while
-  // DO alarm keeps retrying!).
-  await agentOffice(env, current.id).eraseOffice(
-    current.id,
-    reason,
-    person.userId,
-    nextGeneration
+  await finishTeammateErasure(
+    env,
+    {
+      id: teammateIdSchema.parse(current.id),
+      address: current.address,
+      generation: nextGeneration,
+    },
+    { reason, byUserId: person.userId, now }
   );
-  await propagateConnectFence(env, current.id, nextGeneration);
 };
 
 /**
@@ -1271,6 +1395,7 @@ export const reconcileTeammateProposal = async (
     principal: toPrincipalInfo(current),
     proposalId: input.proposalId,
     generation: input.generation,
+    revision: input.revision,
     outcome: input.outcome,
     decidedBy: person.userId,
   });
@@ -1446,24 +1571,56 @@ export const startTeammateFollowUp = async (
       );
   }
 
-  await auditedBatch(env, db, [
-    db.insert(teammateFollowUpRuns).values({
-      id: runId,
-      principal: current.id,
-      threadId: input.threadId,
-      contact,
-      subject: input.subject,
-      contextNote: input.contextNote ?? null,
-      generation: current.generation,
-      status: "queued",
-      sequence: 0,
-      outcome: null,
-      proposalId: null,
-      waitUntil,
-      createdAt: now,
-      updatedAt: now,
-    }),
-    outboxed(db, {
+  const contactHash = await emailHashOf(env, contact);
+  const [inserted] = await auditedBatch(env, db, [
+    insertWhere(
+      db,
+      teammateFollowUpRuns,
+      {
+        id: runId,
+        principal: current.id,
+        threadId: input.threadId,
+        contact,
+        contactHash,
+        subject: input.subject,
+        contextNote: input.contextNote ?? null,
+        generation: current.generation,
+        status: "queued",
+        sequence: 0,
+        outcome: null,
+        proposalId: null,
+        waitUntil,
+        createdAt: now,
+        updatedAt: now,
+      },
+      and(
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(personErasures)
+            .where(erasedAddress(contactHash))
+        ),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(teammateErasures)
+            .where(eq(teammateErasures.principal, current.id))
+        ),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(teammatePrincipals)
+            .where(
+              and(
+                eq(teammatePrincipals.id, current.id),
+                eq(teammatePrincipals.status, "active"),
+                eq(teammatePrincipals.generation, current.generation)
+              )
+            )
+        )
+      )
+    ),
+    outboxedIfChanged(db, {
       actor: actorOf(person),
       action: "teammate.follow_up.started",
       target: { type: "teammate", id: current.id },
@@ -1474,8 +1631,29 @@ export const startTeammateFollowUp = async (
       },
     }),
   ]);
+  if (inserted.meta.changes === 0) {
+    if (
+      (await isErasedEmail(env, contact)) ||
+      (await office.isPersonErased(contact))
+    ) {
+      throw teammateErrors.create("teammate.erased");
+    }
+    throw teammateErrors.create("teammate.conflict");
+  }
 
-  await office.setThreadFollowUpRun(current.id, input.threadId, runId, contact);
+  try {
+    await office.setThreadFollowUpRun(
+      current.id,
+      input.threadId,
+      runId,
+      contact
+    );
+  } catch (error) {
+    await db
+      .delete(teammateFollowUpRuns)
+      .where(eq(teammateFollowUpRuns.id, runId));
+    throw error;
+  }
 
   await engine.createTeammate({
     id: runId,

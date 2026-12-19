@@ -192,6 +192,9 @@ export const runTeammateFollowUp = async (
         (await isErasedEmail(env, runRow.contact)) ||
         (await office.isPersonErased(runRow.contact))
       ) {
+        // Scrub plaintext PII immediately while intentionally preserving
+        // `contactHash` so `person-erasure.ts` still finds and removes this
+        // Workerflow run from `WORKFLOW_RUNS` immediately.
         await db
           .update(teammateFollowUpRuns)
           .set({
@@ -241,6 +244,9 @@ export const runTeammateFollowUp = async (
           }
         : { type: "company" as const };
 
+      const taskInstruction =
+        runRow.contextNote ??
+        "Follow up politely on our earlier message since the prospect has not replied yet.";
       const drafted = await draftTeammateReply(env, {
         teammate: principalInfo,
         requester,
@@ -258,9 +264,7 @@ export const runTeammateFollowUp = async (
         },
         knownThread: true,
         externalRecipient: external,
-        taskInstruction:
-          runRow.contextNote ??
-          "Follow up politely on our earlier message since the prospect has not replied yet.",
+        taskInstruction,
       });
 
       const hash = await sha256Hex(`${runId}:${String(pin.generation)}`);
@@ -279,6 +283,7 @@ export const runTeammateFollowUp = async (
           drafted.forcedAsksFirstReason ?? "workflow_external_write",
         evidence: drafted.evidence,
         triggerMessageId: latestMessageId,
+        taskInstruction,
       });
 
       await office.setThreadFollowUpRun(

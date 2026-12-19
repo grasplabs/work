@@ -2705,6 +2705,7 @@ msgstr "Bevestigen"
 #: src/home/home-teammate-body.tsx
 msgid "Acknowledged: {title}"
 msgstr "Bevestigd: {title}"
+
 #: ../research/client/info.tsx
 msgid "Across visits, Grasp keeps your first screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
 msgstr "Grasp bewaart voor alle bezoeken samen de schermgroottecategorie van je eerste bezoek, de geschatte spreektijd, pauzes, overlap, reactietijden en eventuele problemen met je microfoon of verbinding. Deze metingen bevatten geen audio."
@@ -14452,10 +14453,6 @@ msgstr "Gemarkeerd als niet verzonden: {title}"
 msgid "Marked sent: {title}"
 msgstr "Gemarkeerd als verzonden: {title}"
 
-#: src/activity/audit-words.ts
-msgid "Marked which tools of a connected app only read"
-msgstr "Aangegeven welke tools van een gekoppelde app alleen lezen"
-
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Marketing"
@@ -19164,6 +19161,14 @@ msgstr "Opnieuw"
 #: src/frame/ui-words.tsx
 msgid "Redone"
 msgstr "Opnieuw gedaan"
+
+#: src/home/home-teammate-body.tsx
+msgid "Redraft"
+msgstr "Opnieuw opstellen"
+
+#: src/home/home-teammate-body.tsx
+msgid "Redrafted: {title}"
+msgstr "Opnieuw opgesteld: {title}"
 
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx

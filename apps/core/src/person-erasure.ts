@@ -532,7 +532,7 @@ const teammates: ErasureStep = {
   area: "teammates",
   erase: async (env, userId) => {
     const db = drizzle(env.DB);
-    const [[erasure], [person], activeTeammates] = await db.batch([
+    const [[erasure], [person], allTeammates] = await db.batch([
       db
         .select({ requestedBy: personErasures.requestedBy })
         .from(personErasures)
@@ -543,14 +543,17 @@ const teammates: ErasureStep = {
           id: teammatePrincipals.id,
           sponsor: teammatePrincipals.sponsor,
           generation: teammatePrincipals.generation,
+          status: teammatePrincipals.status,
         })
-        .from(teammatePrincipals)
-        .where(ne(teammatePrincipals.status, "erased")),
+        .from(teammatePrincipals),
     ]);
+    const replacementEmail = erasedEmail(userId).toLowerCase();
     const email =
-      person?.email !== undefined && !person.email.startsWith("erased-")
+      person?.email !== undefined &&
+      person.email.toLowerCase() !== replacementEmail
         ? person.email.toLowerCase()
         : null;
+    const contactHash = email === null ? null : await emailHashOf(env, email);
     const actor: AuditActor =
       erasure === undefined
         ? { type: "system" }
@@ -561,19 +564,23 @@ const teammates: ErasureStep = {
     const cleanupByOffice: { id: string; proposalIds: string[] }[] = [];
     const sponsoredPrincipalIds: string[] = [];
 
-    for (const tm of activeTeammates) {
+    for (const tm of allTeammates) {
       if (tm.sponsor === userId) {
         sponsoredPrincipalIds.push(tm.id);
-        // oxlint-disable-next-line no-await-in-loop -- sequential CAS fence per sponsored Teammate
-        await pauseSponsoredTeammateForErasure(
-          env,
-          tm.id,
-          userId,
-          actor,
-          erasure?.requestedBy,
-          now
-        );
+        if (tm.status !== "erased") {
+          // oxlint-disable-next-line no-await-in-loop -- sequential CAS fence per sponsored Teammate
+          await pauseSponsoredTeammateForErasure(
+            env,
+            tm.id,
+            userId,
+            actor,
+            erasure?.requestedBy,
+            now
+          );
+        }
       }
+      // Always wipe every AgentOffice, including `status === "erased"`, in case
+      // an earlier `eraseTeammate` call was interrupted before `eraseOffice`.
       // oxlint-disable-next-line no-await-in-loop -- one Teammate office at a time
       const erased = await agentOffice(env, tm.id).eraseForPerson(
         userId,
@@ -589,12 +596,18 @@ const teammates: ErasureStep = {
     }
 
     // Terminate AND remove any follow-up runs addressed to the erased person's
-    // email or belonging to a Teammate they sponsored so Workerflow PII is
-    // deleted immediately (never retained 30 days, never swallowing errors!).
+    // email (matching either plaintext or deployment-keyed `contact_hash`, even
+    // if the run already scrubbed its plaintext `contact`) or belonging to a
+    // Teammate they sponsored so Workerflow PII is deleted immediately.
     const followUpConditions: SQL[] = [];
     if (email !== null) {
       followUpConditions.push(
         sql`lower(${teammateFollowUpRuns.contact}) = ${email}`
+      );
+    }
+    if (contactHash !== null) {
+      followUpConditions.push(
+        eq(teammateFollowUpRuns.contactHash, contactHash)
       );
     }
     if (sponsoredPrincipalIds.length > 0) {
@@ -637,6 +650,7 @@ const teammates: ErasureStep = {
               .update(teammateFollowUpRuns)
               .set({
                 contact: "erased",
+                contactHash: null,
                 subject: "erased",
                 contextNote: null,
                 status: "terminated",

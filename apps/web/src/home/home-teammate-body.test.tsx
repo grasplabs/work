@@ -18,8 +18,8 @@ const verdictsByStatus: Record<
   TeammateWaitingProposal["status"],
   TeammateProposalItem["verdicts"]
 > = {
-  pending: ["approve", "dismiss"],
-  failed: ["retry", "dismiss"],
+  pending: ["approve", "redraft", "dismiss"],
+  failed: ["retry", "redraft", "dismiss"],
   sent_autonomously: ["acknowledge"],
   unknown_outcome: ["reconcile"],
 };
@@ -132,7 +132,40 @@ describe("Home teammate action card controls", () => {
     ]);
   });
 
-  it("renders Sent / Not sent on unknown_outcome items and submits reconcile verdicts", async () => {
+  it("renders Redraft on pending and failed proposals and submits redraft verdict", async () => {
+    const homePending = await openHome({ items: [proposalItem("pending")] });
+    await press(buttonIn(staged(), "Redraft"));
+    closeHome();
+
+    const homeFailed = await openHome({ items: [proposalItem("failed")] });
+    await press(buttonIn(staged(), "Redraft"));
+
+    expect({
+      pending: homePending.asked.settle,
+      failed: homeFailed.asked.settle,
+    }).toStrictEqual({
+      pending: [
+        {
+          kind: "teammateProposal",
+          principal: "tm_nova_home",
+          proposalId: "prop_pending",
+          generation: 2,
+          verdict: "redraft",
+        },
+      ],
+      failed: [
+        {
+          kind: "teammateProposal",
+          principal: "tm_nova_home",
+          proposalId: "prop_failed",
+          generation: 2,
+          verdict: "redraft",
+        },
+      ],
+    });
+  });
+
+  it("renders Sent / Not sent on unknown_outcome items and submits revision-bound reconcile verdicts", async () => {
     const home = await openHome({ items: [proposalItem("unknown_outcome")] });
     const card = staged();
     expect(buttonIn(card, "Not sent")).toBeTruthy();
@@ -144,6 +177,7 @@ describe("Home teammate action card controls", () => {
         principal: "tm_nova_home",
         proposalId: "prop_unknown_outcome",
         generation: 2,
+        revision: 1,
         verdict: "reconcile",
         outcome: "happened",
       },

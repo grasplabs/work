@@ -54,6 +54,7 @@ import {
   readerGroupRequestsPerTick,
 } from "./source-readers.ts";
 import { sweepSpokenLines } from "./speech-cache.ts";
+import { resumePendingTeammateErasures } from "./teammates/service.ts";
 import { workflowClocks, workflowTasks } from "./workflow-clock.ts";
 import { sweepCandidateRuns } from "./workflows/candidate-runs.ts";
 import { sweepConnectorTriggerHolds } from "./workflows/connector-triggers.ts";
@@ -113,6 +114,11 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   },
   { name: "members.disconnects", period: "minute", run: retryDisconnects },
   { name: "members.erasures", period: "minute", run: retryErasures },
+  {
+    name: "teammates.erasures",
+    period: "minute",
+    run: resumePendingTeammateErasures,
+  },
   // Shared uploads their uploaders removed, whose removal from the Brain,
   // or its record, is still owed (src/brain-uploads.ts).
   {

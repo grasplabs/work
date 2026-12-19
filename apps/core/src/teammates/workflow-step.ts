@@ -24,6 +24,7 @@ import {
 } from "../db/core/schema.ts";
 import { agentOffice } from "../durable-objects.ts";
 import { isErasedEmail } from "../erased-people.ts";
+import { runEngine } from "../workflows/engine.ts";
 import { draftTeammateReply } from "./draft.ts";
 import {
   isActiveInternalMemberEmail,
@@ -61,6 +62,8 @@ export interface InvokeTeammateFromWorkflowInput {
   }[];
   /** Deterministic step key so retries reuse the same proposal ID. */
   readonly stepKey?: string;
+  /** Pinned generation from `WORKFLOW_RUNS` dispatch; mismatched generation fails closed. */
+  readonly expectedGeneration?: number;
 }
 
 const parseActions = (raw: string): string[] => {
@@ -186,6 +189,28 @@ const loadActiveTeammateForStep = async (
   return teammate;
 };
 
+const assertRequiredGrants = (
+  grants: ReadonlyMap<string, ReadonlySet<string>>,
+  requiredGrants: InvokeTeammateFromWorkflowInput["requiredGrants"]
+): void => {
+  for (const req of requiredGrants ?? []) {
+    const allowedActions = grants.get(req.connectionId);
+    if (allowedActions === undefined || !allowedActions.has(req.action)) {
+      throw permissionErrors.create("permission.denied", {
+        action: req.action,
+      });
+    }
+  }
+};
+
+const parseCalendarConnectionIds = (raw: string): string[] => {
+  try {
+    return z.array(z.string()).parse(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+};
+
 /**
  * Invokes an autonomous Teammate as a workflow step, honoring the strict
  * intersection of workflow and Teammate permissions and hold-by-default on
@@ -196,6 +221,12 @@ export const invokeTeammateFromWorkflow = async (
   input: InvokeTeammateFromWorkflowInput
 ): Promise<WorkflowTeammateStepResult> => {
   const teammate = await loadActiveTeammateForStep(env, input.teammateId);
+  if (
+    input.expectedGeneration !== undefined &&
+    teammate.generation !== input.expectedGeneration
+  ) {
+    throw teammateErrors.create("teammate.stale_generation");
+  }
 
   // Compute strict permission intersection between calling workflow & Teammate.
   const intersection = await intersectWorkflowAndTeammatePermissions(
@@ -203,24 +234,11 @@ export const invokeTeammateFromWorkflow = async (
     input.workflowId,
     input.teammateId
   );
+  assertRequiredGrants(intersection.grants, input.requiredGrants);
 
-  for (const req of input.requiredGrants ?? []) {
-    const allowedActions = intersection.grants.get(req.connectionId);
-    if (allowedActions === undefined || !allowedActions.has(req.action)) {
-      throw permissionErrors.create("permission.denied", {
-        action: req.action,
-      });
-    }
-  }
-
-  let calendarConnectionIds: string[] = [];
-  try {
-    calendarConnectionIds = z
-      .array(z.string())
-      .parse(JSON.parse(teammate.calendarConnectionIds));
-  } catch {
-    calendarConnectionIds = [];
-  }
+  const calendarConnectionIds = parseCalendarConnectionIds(
+    teammate.calendarConnectionIds
+  );
 
   const recipient = input.recipient.trim().toLowerCase();
   // Derive `external` strictly server-side from active member identity (never trust caller flag!).
@@ -321,6 +339,8 @@ export const invokeTeammateFromWorkflow = async (
     forcedAsksFirstReason,
     evidence: drafted.evidence,
     triggerMessageId: threadHistory.at(-1)?.messageId ?? null,
+    taskInstruction: input.task,
+    allowedConnectionActions: intersection.grants,
   });
 
   return {
@@ -334,5 +354,76 @@ export const invokeTeammateFromWorkflow = async (
     audience,
     draftBody: proposal.draftBody,
     proposalHash: proposal.proposalHash,
+  };
+};
+
+/**
+ * Schedules a durable Teammate workflow step on `WORKFLOW_RUNS` with an
+ * explicit `workflow_step` pin bound to the Teammate's current generation.
+ * Enforces active non-erased Teammate, person erasure, thread ownership, and
+ * workflow-to-Teammate permission intersection before creating the run.
+ */
+export const scheduleTeammateWorkflowStep = async (
+  env: Env,
+  input: Omit<InvokeTeammateFromWorkflowInput, "expectedGeneration"> & {
+    readonly stepRunId?: string;
+  }
+): Promise<{
+  readonly runId: string;
+  readonly teammateId: TeammateId;
+  readonly generation: number;
+}> => {
+  const teammate = await loadActiveTeammateForStep(env, input.teammateId);
+  const intersection = await intersectWorkflowAndTeammatePermissions(
+    env,
+    input.workflowId,
+    input.teammateId
+  );
+  assertRequiredGrants(intersection.grants, input.requiredGrants);
+  const recipient = input.recipient.trim().toLowerCase();
+  const office = agentOffice(env, teammate.id);
+  if (
+    (await isErasedEmail(env, recipient)) ||
+    (await office.isPersonErased(recipient))
+  ) {
+    throw teammateErrors.create("teammate.erased");
+  }
+  if (input.threadId !== undefined) {
+    await office.assertThreadOwner(input.threadId, recipient);
+  }
+
+  const runDigest = await sha256Hex(
+    JSON.stringify([
+      input.workflowId,
+      input.workflowRunId,
+      input.teammateId,
+      input.stepKey ?? input.threadId ?? recipient,
+    ])
+  );
+  const runId = input.stepRunId ?? `tmwf_${runDigest.slice(0, 32)}`;
+  await runEngine(env).createTeammate({
+    id: runId,
+    pinned: {
+      principal: teammateIdSchema.parse(teammate.id),
+      kind: "workflow_step",
+      generation: teammate.generation,
+    },
+    input: {
+      workflowId: input.workflowId,
+      workflowRunId: input.workflowRunId,
+      task: input.task,
+      recipient,
+      subject: input.subject,
+      ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+      ...(input.requiredGrants === undefined
+        ? {}
+        : { requiredGrants: [...input.requiredGrants] }),
+      ...(input.stepKey === undefined ? {} : { stepKey: input.stepKey }),
+    },
+  });
+  return {
+    runId,
+    teammateId: teammateIdSchema.parse(teammate.id),
+    generation: teammate.generation,
   };
 };

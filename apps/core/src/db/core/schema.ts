@@ -5854,6 +5854,7 @@ export const teammatePrincipals = sqliteTable(
     status: text({ enum: ["active", "paused", "erased"] })
       .notNull()
       .default("active"),
+    erasurePending: integer("erasure_pending").notNull().default(0),
     generation: integer().notNull().default(1),
     trustMode: text("trust_mode", {
       enum: ["asks_first", "does_it_then_tells_you"],
@@ -5933,6 +5934,7 @@ export const teammateFollowUpRuns = sqliteTable(
       .references(() => teammatePrincipals.id, { onDelete: "cascade" }),
     threadId: text("thread_id").notNull(),
     contact: text().notNull(),
+    contactHash: text("contact_hash"),
     subject: text().notNull(),
     contextNote: text("context_note"),
     generation: integer().notNull(),
@@ -5950,6 +5952,7 @@ export const teammateFollowUpRuns = sqliteTable(
       table.threadId,
       table.status
     ),
+    index("teammate_follow_up_contact_hash_idx").on(table.contactHash),
   ]
 );
 

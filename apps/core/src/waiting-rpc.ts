@@ -714,19 +714,26 @@ const parts: Parts = {
     const proposals = await teammates.pendingForSponsor();
     const verdictsFor = (
       status: (typeof proposals)[number]["status"]
-    ): ("approve" | "dismiss" | "reconcile" | "retry" | "acknowledge")[] => {
+    ): (
+      | "approve"
+      | "dismiss"
+      | "reconcile"
+      | "retry"
+      | "acknowledge"
+      | "redraft"
+    )[] => {
       switch (status) {
         case "unknown_outcome": {
           return ["reconcile"];
         }
         case "failed": {
-          return ["retry", "dismiss"];
+          return ["retry", "redraft", "dismiss"];
         }
         case "sent_autonomously": {
           return ["acknowledge"];
         }
         case "pending": {
-          return ["approve", "dismiss"];
+          return ["approve", "redraft", "dismiss"];
         }
         default: {
           return status satisfies never;
@@ -1843,6 +1850,7 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
             teammateId: verdict.principal,
             proposalId: verdict.proposalId,
             generation: verdict.generation,
+            revision: verdict.revision,
             outcome: verdict.outcome,
           });
         }

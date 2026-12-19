@@ -30,7 +30,8 @@ const PendingAnswers = ({
   proposal: TeammateProposalItem["proposal"];
 }) => {
   const { t } = useLingui();
-  const answers = useYesNo(act, item, {
+  const { title } = item;
+  const [decline, approve] = useYesNo(act, item, {
     yes: {
       kind: "teammateProposal",
       principal: proposal.principal,
@@ -49,6 +50,25 @@ const PendingAnswers = ({
     },
     yesLabel: t`Send it`,
   });
+  const redraft: Answer = {
+    label: t`Redraft`,
+    onPress: () => {
+      void act.settle(
+        give({
+          kind: "teammateProposal",
+          principal: proposal.principal,
+          proposalId: proposal.id,
+          generation: proposal.generation,
+          verdict: "redraft",
+        }),
+        t`Redrafted: ${title}`,
+        "answered"
+      );
+    },
+  };
+  const answers = [decline, redraft, approve].filter(
+    (answer): answer is Answer => answer !== undefined
+  );
   return <HomeAnswers act={act} answers={answers} />;
 };
 
@@ -86,6 +106,16 @@ export const TeammateProposalBody = ({
         },
       },
       {
+        label: t`Redraft`,
+        onPress: () => {
+          void act.settle(
+            give({ ...base, verdict: "redraft" }),
+            t`Redrafted: ${title}`,
+            "answered"
+          );
+        },
+      },
+      {
         label: t`Retry`,
         primary: true,
         filled: true,
@@ -118,7 +148,12 @@ export const TeammateProposalBody = ({
         label: t`Not sent`,
         onPress: () => {
           void act.settle(
-            give({ ...base, verdict: "reconcile", outcome: "not_happened" }),
+            give({
+              ...base,
+              revision: proposal.revision,
+              verdict: "reconcile",
+              outcome: "not_happened",
+            }),
             t`Marked not sent: ${title}`,
             "answered"
           );
@@ -130,7 +165,12 @@ export const TeammateProposalBody = ({
         filled: true,
         onPress: () => {
           void act.settle(
-            give({ ...base, verdict: "reconcile", outcome: "happened" }),
+            give({
+              ...base,
+              revision: proposal.revision,
+              verdict: "reconcile",
+              outcome: "happened",
+            }),
             t`Marked sent: ${title}`,
             "answered"
           );

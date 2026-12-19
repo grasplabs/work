@@ -644,6 +644,7 @@ export const reconcileUnknownOutcomeSchema = z.strictObject({
   teammateId: teammateIdSchema,
   proposalId: identifierSchema,
   generation: z.int().positive(),
+  revision: z.int().positive(),
   outcome: z.enum(["happened", "not_happened"]),
 });
 export type ReconcileUnknownOutcomeInput = z.input<

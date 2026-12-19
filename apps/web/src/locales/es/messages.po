@@ -2705,6 +2705,7 @@ msgstr "Entendido"
 #: src/home/home-teammate-body.tsx
 msgid "Acknowledged: {title}"
 msgstr "Confirmado: {title}"
+
 #: ../research/client/info.tsx
 msgid "Across visits, Grasp keeps your first screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
 msgstr "Grasp guarda la categoría de tamaño de pantalla de tu primera visita y, a lo largo de todas tus visitas, el tiempo de habla estimado, las pausas, los solapamientos, los tiempos de respuesta y los posibles problemas de micrófono o conexión. Estas mediciones no contienen audio."
@@ -14452,10 +14453,6 @@ msgstr "Marcado como no enviado: {title}"
 msgid "Marked sent: {title}"
 msgstr "Marcado como enviado: {title}"
 
-#: src/activity/audit-words.ts
-msgid "Marked which tools of a connected app only read"
-msgstr "Marcó qué herramientas de una aplicación conectada solo leen"
-
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Marketing"
@@ -19164,6 +19161,14 @@ msgstr "Rehacer"
 #: src/frame/ui-words.tsx
 msgid "Redone"
 msgstr "Rehecho"
+
+#: src/home/home-teammate-body.tsx
+msgid "Redraft"
+msgstr "Volver a redactar"
+
+#: src/home/home-teammate-body.tsx
+msgid "Redrafted: {title}"
+msgstr "Vuelto a redactar: {title}"
 
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx

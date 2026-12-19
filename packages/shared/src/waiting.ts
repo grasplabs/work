@@ -262,7 +262,14 @@ export const briefItemIdPattern = /^brief:[0-9a-f]{64}$/u;
 /** A Teammate draft, failed send, autonomous receipt, or unknown-outcome delivery in Home. */
 export interface TeammateProposalItem extends ItemBase {
   kind: "teammateProposal";
-  verdicts: ("approve" | "dismiss" | "reconcile" | "retry" | "acknowledge")[];
+  verdicts: (
+    | "approve"
+    | "dismiss"
+    | "reconcile"
+    | "retry"
+    | "acknowledge"
+    | "redraft"
+  )[];
   proposal: TeammateWaitingProposal;
 }
 
@@ -534,6 +541,7 @@ export const waitingVerdictSchema = z.union([
     principal: teammateIdSchema,
     proposalId: identifierSchema,
     generation: z.int().positive(),
+    revision: z.int().positive(),
     verdict: z.literal("reconcile"),
     outcome: z.enum(["happened", "not_happened"]),
   }),
