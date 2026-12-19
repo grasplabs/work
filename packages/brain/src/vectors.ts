@@ -549,6 +549,12 @@ const repack = (sql: SqlStorage, marked: MarkedBlock): void => {
   packTail(sql, marked.model, marked.reader_set);
 };
 
+// With no host model use the last build the store saw. If neither is
+// known, leave the tails queued without waking the store just for them.
+const activeTails = `FROM vector_tail_work
+  WHERE model = (SELECT id FROM vector_models
+    WHERE name = coalesce(?1, (SELECT model FROM embedding_state)))`;
+
 /** Take only queued groups of the active build. Replaced builds are being dropped. */
 export const compactTails = (
   storage: DurableObjectStorage,
@@ -559,18 +565,11 @@ export const compactTails = (
     return;
   }
   const { sql } = storage;
-  const groups =
-    model === null
-      ? sql.exec<VectorGroup>(
-          "SELECT model, reader_set FROM vector_tail_work LIMIT ?1",
-          limit
-        )
-      : sql.exec<VectorGroup>(
-          `SELECT model, reader_set FROM vector_tail_work
-        WHERE model = (SELECT id FROM vector_models WHERE name = ?1) LIMIT ?2`,
-          model,
-          limit
-        );
+  const groups = sql.exec<VectorGroup>(
+    `SELECT model, reader_set ${activeTails} LIMIT ?2`,
+    model,
+    limit
+  );
   for (const group of groups.toArray()) {
     storage.transactionSync(() => {
       packTail(sql, group.model, group.reader_set, true);
@@ -584,7 +583,7 @@ const markedBlocksLeft = (sql: SqlStorage): boolean =>
 /** Keep the store awake for both removed codes and partial blocks. */
 export const repackDue = (sql: SqlStorage): boolean =>
   markedBlocksLeft(sql) ||
-  sql.exec("SELECT 1 FROM vector_tail_work LIMIT 1").toArray().length > 0;
+  sql.exec(`SELECT 1 ${activeTails} LIMIT 1`, null).toArray().length > 0;
 
 /** Repacks one marked block in the caller's transaction, if one is waiting. */
 export const repackVectors = (sql: SqlStorage): "none" | "last" | "more" => {

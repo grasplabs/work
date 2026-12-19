@@ -1,3 +1,4 @@
+import { withinTime } from "@grasp-os/shared/deadline";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
@@ -51,14 +52,51 @@ export const fileKeyOf = (hash: string): string => `${filesPrefix}${hash}`;
 /** A file no version points at: what the sweep deletes, past its grace. */
 const unreferencedFile = "refs = 0";
 
-/** When the oldest unreferenced file reaches its grace, or null. */
-export const sweepDueAt = (store: SqlStorage): number | null =>
-  store
+// Remove this purge and the whole-store erasure prefix together in the
+// first release after every deployment has emptied its pre-0039 vector cache.
+export const oldVectorsPrefix = "vectors/";
+const vectorsPurgedKey = "brain.vectorsPurged";
+
+/**
+ * No writer uses this prefix after 0039. Always take the first page so a
+ * failed or interrupted delete is safe to repeat. Only a successful last
+ * page ends the purge, even if the store restarts between ticks.
+ */
+export const purgeVectorFiles = async (
+  storage: DurableObjectStorage,
+  bucket: BrainBucket
+): Promise<boolean> => {
+  if (storage.kv.get(vectorsPurgedKey) === true) {
+    return false;
+  }
+  const done = await withinTime(async () => {
+    const page = await bucket.list({
+      prefix: oldVectorsPrefix,
+      limit: sweepBatch,
+    });
+    if (page.objects.length > 0) {
+      await bucket.delete(page.objects.map(({ key }) => key));
+    }
+    return !page.truncated;
+  }, sweepDeleteMs);
+  if (done) {
+    storage.kv.put(vectorsPurgedKey, true);
+  }
+  return true;
+};
+
+/** Due now while purging, otherwise when the oldest unreferenced file reaches its grace. */
+export const sweepDueAt = (storage: DurableObjectStorage): number | null => {
+  if (storage.kv.get(vectorsPurgedKey) !== true) {
+    return 0;
+  }
+  return storage.sql
     .exec<{ at: number | null }>(
       `SELECT min(written_at) + ? AS at FROM files WHERE ${unreferencedFile}`,
       fileGraceMs
     )
     .one().at;
+};
 
 /** The SHA-256 of `bytes`, in hex. */
 export const hashOf = async (bytes: Uint8Array): Promise<string> => {

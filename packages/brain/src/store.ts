@@ -231,7 +231,14 @@ import {
   latestExportStatus,
   startExport,
 } from "./exports.ts";
-import { filesPrefix, hashOf, sweepDueAt, sweepFiles } from "./files.ts";
+import {
+  filesPrefix,
+  hashOf,
+  oldVectorsPrefix,
+  purgeVectorFiles,
+  sweepDueAt,
+  sweepFiles,
+} from "./files.ts";
 import { enqueueHandOvers } from "./handover.ts";
 import { linksPending, relinkLost } from "./links.ts";
 import { listAbout, listSources, listVersions } from "./listing.ts";
@@ -1887,8 +1894,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       const quiet = this.#inFlight.size === 0;
       const emptied = await deleteStoreObjects(this.#bucket, [
         filesPrefix,
-        // Whole-store erasure also covers objects written before migration 0039.
-        "vectors/",
+        // Remove with purgeVectorFiles once all pre-0039 caches are empty.
+        oldVectorsPrefix,
         ledgerPrefix,
         exportsPrefix,
       ]);
@@ -2164,8 +2171,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    *
    * - erasure.ts `erasureDue`: a ledger entry to write, hidden versions to
    *   delete;
-   * - files.ts `sweepDueAt`: a file nothing holds, once its
-   *   grace is over, and the sweep's own wait after a failure;
+   * - files.ts `sweepDueAt`: old vector files or a file nothing holds
+   *   past its grace, and the sweep's own wait after a failure;
    * - vectors.ts `repackDue`: removed codes or tails to pack;
    * - words.ts `wordsRebuilding`: word indexes behind their rules;
    * - catch-up.ts `catchUpDue`: a source not judged against its current
@@ -2197,7 +2204,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     ) {
       return now;
     }
-    const sweep = sweepDueAt(sql);
+    const sweep = sweepDueAt(storage);
     const due = [
       sweep === null ? null : Math.max(sweep, this.#sweepAfter),
       queueDueAt(storage),
@@ -2426,13 +2433,12 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   /**
    * One batch of the sweep of files nothing points at (files.ts: at most
    * 100, one bulk delete in R2), while the store takes nothing else, so no
-   * add notes a file the sweep is deleting. It holds the store for one R2
-   * call, at most `sweepDeleteMs` (10 s), so it runs every tick when files
-   * are due, and a backlog clears a hundred a minute. Nothing it throws
-   * reaches the tick: inside `blockConcurrencyWhile` a throw would reset
-   * the store. One that timed out or failed waits a quarter of an hour
-   * before the next, so a bucket that hangs holds the store 10 s a
-   * quarter of an hour at most.
+   * add notes a file the sweep is deleting. Until the pre-0039 cache is
+   * gone it then purges one page of old vectors. Each batch waits up to
+   * `sweepDeleteMs` (10 s), together under workerd's 30 s limit.
+   * Nothing it throws reaches the tick: inside `blockConcurrencyWhile` a
+   * throw would reset the store. A timeout or failure waits a quarter of
+   * an hour before the next sweep.
    */
   async #sweep(at: Date): Promise<void> {
     if (at.getTime() < this.#sweepAfter) {
@@ -2440,9 +2446,18 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
     const outcome = await this.ctx.blockConcurrencyWhile(async () => {
       try {
-        return await sweepFiles(this.#db, this.#bucket, at);
-      } catch {
-        return "failed" as const;
+        const bucket = this.#bucket;
+        const files = await sweepFiles(this.#db, bucket, at);
+        if (files === "timed_out") {
+          return files;
+        }
+        return (await purgeVectorFiles(this.ctx.storage, bucket))
+          ? "swept"
+          : files;
+      } catch (error) {
+        return error instanceof DOMException && error.name === "TimeoutError"
+          ? ("timed_out" as const)
+          : ("failed" as const);
       }
     });
     // Only a sweep that reached R2 and had its answer clears the last

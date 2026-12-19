@@ -1310,6 +1310,7 @@ describe("a person's own store", () => {
 
   it("wakes itself for its queue once the queue's pause is over, not before", async () => {
     await add(own(), "Before the pause", theirs());
+    await expect(runDurableObjectAlarm(own())).resolves.toBeTruthy();
     const until = Date.now() + 20 * 60_000;
     // The queue's model said to wait (work.ts rule 1), as its bucket keeps it.
     await runInDurableObject(own(), async (_instance, state) => {
@@ -1644,6 +1645,7 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
       model: { name: "m@1", centre: [0] },
       vectors: chunks.map((chunk) => ({ chunk, vector: [1] })),
     });
+    await sawModel("m@1", who);
     await tick(who);
     await noAlarm(who);
     await own(who).removeSources({ sources: [removed.source] });
@@ -1868,6 +1870,69 @@ describe("a person's own store's alarm", () => {
     }
   );
 
+  it("purges only its own old vector files one page per alarm and stops listing across restarts", async () => {
+    const prefix = `${await ownPrefix()}vectors/`;
+    const sharedKey = `vectors/model/${await sha256(person)}`;
+    const bucket = env.BRAIN_OBJECTS;
+    await bucket.put(sharedKey, "shared");
+    await Promise.all(
+      Array.from(
+        { length: 101 },
+        async (_, index) =>
+          await bucket.put(`${prefix}model/${index}`, "personal")
+      )
+    );
+    await add(own(), "Keep this source", theirs());
+    const lists: string[] = [];
+    const observe = async () => {
+      await swapBucket(
+        own(),
+        Object.fromEntries(
+          r2Calls.map((name) => [
+            name,
+            name === "list"
+              ? async (options: R2ListOptions) => {
+                  lists.push(options.prefix ?? "");
+                  return await bucket.list(options);
+                }
+              : async (...args: unknown[]) => await r2(name, args),
+          ])
+        )
+      );
+    };
+    await observe();
+    await expect(runDurableObjectAlarm(own())).resolves.toBeTruthy();
+    await expect(keysUnder(prefix)).resolves.toHaveLength(1);
+    await expect(runDurableObjectAlarm(own())).resolves.toBeTruthy();
+    const sharedVector = await bucket.get(sharedKey);
+    expect({
+      remaining: await keysUnder(prefix),
+      shared: await sharedVector?.text(),
+      alarm: await alarmOf(own()),
+    }).toStrictEqual({ remaining: [], shared: "shared", alarm: null });
+    await tick();
+    await kill(own());
+    await observe();
+    await tick();
+    expect(lists).toStrictEqual([prefix, prefix]);
+  });
+
+  it("retries the last page of old vectors after a failed delete and a restart", async () => {
+    const prefix = `${await ownPrefix()}vectors/`;
+    const key = `${prefix}model/hash`;
+    await env.BRAIN_OBJECTS.put(key, "personal");
+    await add(own(), "Still held", theirs());
+    await breakBucket(own(), ["delete"]);
+    await tick();
+    await expect(keysUnder(prefix)).resolves.toStrictEqual([key]);
+    await expect(own().workOverview()).resolves.toMatchObject({
+      stepsFailed: { sweep: { reason: "failed" } },
+    });
+    await kill(own());
+    await tick();
+    await expect(keysUnder(prefix)).resolves.toStrictEqual([]);
+  });
+
   it("is not armed while the store has nothing to do: no model shipped, a model seen and done, or a paused queue with nothing in it", async () => {
     const asleep: Record<string, number | null> = {};
     await settled();
@@ -2007,6 +2072,7 @@ describe("a person's own store's alarm", () => {
     const marking = await alarmOf(own());
 
     person = `person-${crypto.randomUUID()}`;
+    await settled();
     await add(own(), "Rebuilt, then parked for good", theirs());
     await inStore((sql) => {
       sql.exec(

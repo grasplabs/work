@@ -127,11 +127,11 @@ const vectorLayout = async () =>
       .one()
   );
 
-const tick = async () => {
+const tick = async (active: EmbedModel | null = model) => {
   await store().work({
     at: new Date(),
     ask: quietAsk,
-    embedders: noEmbedders,
+    embedders: { ...noEmbedders, model: active },
     handOvers: noHandOvers,
     contextTokens: null,
   });
@@ -215,6 +215,17 @@ describe("recall by meaning", () => {
     ]).toStrictEqual([before, single]);
   });
 
+  it("waits for a known build before packing and uses the last known build during an outage", async () => {
+    await addFile(0, 20);
+    await tick(null);
+    await expect(blockSizes()).resolves.toStrictEqual([]);
+    await tick();
+    await expect(blockSizes()).resolves.toStrictEqual([20]);
+    await addFile(1, 20);
+    await tick(null);
+    await expect(blockSizes()).resolves.toStrictEqual([40]);
+  });
+
   it("fills a partial block across ticks before starting the next one", async () => {
     await addFile(0, 20);
     await tick();
@@ -270,6 +281,7 @@ describe("recall by meaning", () => {
 
   it("cancels pending work when erasure leaves a small tail in a live reader set", async () => {
     await addFile(0, 15);
+    await tick();
     const erased = await addFile(1, 1);
     const due = async () =>
       await runInDurableObject(store(), (_instance, { storage }) =>
