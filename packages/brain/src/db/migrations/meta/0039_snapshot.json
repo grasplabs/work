@@ -3108,6 +3108,15 @@
             "reader_set"
           ],
           "isUnique": false
+        },
+        "vector_blocks_partial_idx": {
+          "name": "vector_blocks_partial_idx",
+          "columns": [
+            "model",
+            "reader_set"
+          ],
+          "isUnique": true,
+          "where": "length(chunks) < 8192"
         }
       },
       "foreignKeys": {
@@ -3391,6 +3400,73 @@
             "slot"
           ],
           "name": "vector_removed_block_slot_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "vector_tail_work": {
+      "name": "vector_tail_work",
+      "columns": {
+        "model": {
+          "name": "model",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "reader_set": {
+          "name": "reader_set",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "vector_tail_work_readers_idx": {
+          "name": "vector_tail_work_readers_idx",
+          "columns": [
+            "reader_set"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "vector_tail_work_model_vector_models_id_fk": {
+          "name": "vector_tail_work_model_vector_models_id_fk",
+          "tableFrom": "vector_tail_work",
+          "tableTo": "vector_models",
+          "columnsFrom": [
+            "model"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "vector_tail_work_reader_set_reader_sets_id_fk": {
+          "name": "vector_tail_work_reader_set_reader_sets_id_fk",
+          "tableFrom": "vector_tail_work",
+          "tableTo": "reader_sets",
+          "columnsFrom": [
+            "reader_set"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "vector_tail_work_model_reader_set_pk": {
+          "columns": [
+            "model",
+            "reader_set"
+          ],
+          "name": "vector_tail_work_model_reader_set_pk"
         }
       },
       "uniqueConstraints": {},

@@ -341,20 +341,56 @@ describe("embedding through the queue", () => {
 
   it("copies identical codes across sources without calling the embedder again or accessing vector objects", async () => {
     const calls = await vectorTraffic();
-    const text = textOf("Utrecht", 3);
+    const count = embedBatch + 4;
+    const text = textOf("Utrecht", count);
     await add("first", text, readBy("anna"));
     await tick(embeddersOf(int8));
     const first = await codes();
-    expect([first.length, asked.length]).toStrictEqual([3, 3]);
+    expect([first.length, asked.length]).toStrictEqual([count, count]);
     asked.length = 0;
     const version = await add("second", text, readBy("bert"));
     await tick(embeddersOf(int8));
-    expect(asked).toStrictEqual([]);
-    expect(calls).toStrictEqual([]);
+    await tick(embeddersOf(int8));
     await expect(codes()).resolves.toStrictEqual([...first, ...first]);
-    await expect(
-      placesFound("bert", paragraph("Utrecht", 1))
-    ).resolves.toStrictEqual(placesOf("second", version, 3));
+    const question = paragraph("Utrecht", 1);
+    const recipient = await found("bert", question);
+    await expect(placesFound("bert", question)).resolves.toStrictEqual(
+      placesOf("second", version, count)
+    );
+    await store().eraseSource({ source: "first", reason: "deleted" });
+    await tick(embeddersOf(int8));
+    expect({
+      codes: await codes(),
+      bert: await found("bert", question),
+      anna: await found("anna", question),
+      asked,
+      calls,
+    }).toStrictEqual({
+      codes: first,
+      bert: recipient,
+      anna: [],
+      asked: [],
+      calls: [],
+    });
+  });
+
+  it("packs only the active build during a model upgrade", async () => {
+    await add("doc", textOf("Leiden", embedBatch), readBy("anna"));
+    await tick(embeddersOf(int8));
+    await runInDurableObject(store(), (_instance, { storage }) => {
+      storage.sql.exec("CREATE TABLE packed_models (name TEXT)");
+      storage.sql
+        .exec(`CREATE TRIGGER record_pack AFTER INSERT ON vector_blocks BEGIN
+        INSERT INTO packed_models SELECT name FROM vector_models WHERE id = NEW.model;
+      END`);
+    });
+    const upgrade = embeddersOf(float, env.OTHER_EMBEDDER);
+    await tick(upgrade);
+    await tick(upgrade);
+    const packed = await runInDurableObject(store(), (_instance, { storage }) =>
+      storage.sql.exec("SELECT name FROM packed_models").toArray()
+    );
+    expect(packed).toStrictEqual([{ name: vectorModelNameOf(float) }]);
   });
 
   it("uses a build's fixed centre for binary codes and keeps the original direction for scoring", async () => {

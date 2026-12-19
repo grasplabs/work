@@ -322,9 +322,9 @@ export const vectorModels = sqliteTable("vector_models", {
 
 /**
  * Codes of one model and set of readers, packed: the chunks' rows (as
- * float64s) and their 1-bit codes, in the same order. Written once and
- * never changed (migration 0003): a repack writes a new block and deletes
- * the old one.
+ * float64s) and their 1-bit codes, in the same order. Maintenance may
+ * append slots to the group's one partial block (migration 0039).
+ * Removing a slot still requires a repack.
  */
 export const vectorBlocks = sqliteTable(
   "vector_blocks",
@@ -339,7 +339,30 @@ export const vectorBlocks = sqliteTable(
     chunks: blob({ mode: "buffer" }).notNull(),
     bits: blob({ mode: "buffer" }).notNull(),
   },
-  (table) => [index("vector_blocks_group_idx").on(table.model, table.readerSet)]
+  (table) => [
+    index("vector_blocks_group_idx").on(table.model, table.readerSet),
+    // 1,024 float64 chunk rows per full block (vectors.ts).
+    uniqueIndex("vector_blocks_partial_idx")
+      .on(table.model, table.readerSet)
+      .where(sql.raw("length(chunks) < 8192")),
+  ]
+);
+
+/** Groups with enough unpacked codes for maintenance to pack a partial block. */
+export const vectorTailWork = sqliteTable(
+  "vector_tail_work",
+  {
+    model: integer()
+      .notNull()
+      .references(() => vectorModels.id, { onDelete: "cascade" }),
+    readerSet: integer("reader_set")
+      .notNull()
+      .references(() => readerSets.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.model, table.readerSet] }),
+    index("vector_tail_work_readers_idx").on(table.readerSet),
+  ]
 );
 
 /**
@@ -378,7 +401,7 @@ export const vectorCodes = sqliteTable(
       table.readerSet,
       table.block
     ),
-    // Maintenance visits only unpacked codes, grouped without sorting.
+    // Dropping a model takes its unpacked codes in bounded steps.
     index("vector_codes_tail_idx")
       .on(table.model, table.readerSet)
       .where(sql.raw("block IS NULL")),

@@ -220,65 +220,123 @@ JOIN chunks ON chunks.version_row = source_versions.row
 WHERE source_versions.source = ?1 AND source_versions.version = ?2
   AND chunks.position = ?3 AND (?4 IS NULL OR chunks.hash = ?4)`;
 
-/**
- * Packs the tail of the group of `model` and `readerSet` into blocks of
- * at most `blockSize`, oldest chunks first. Maintenance takes partial blocks too.
- */
-const packTail = (
+interface PartialBlock extends Record<string, SqlStorageValue> {
+  id: number;
+  slots: number;
+}
+
+/** Append only new slots. Existing codes and removal marks keep their offsets. */
+const packCodes = (
   sql: SqlStorage,
   model: number,
   readerSet: number,
-  minimum = blockSize
+  count: number,
+  partial?: PartialBlock
 ): void => {
-  for (;;) {
-    // Counted first, from the index: most puts leave a tail to grow.
-    const { size } = sql
-      .exec<{ size: number }>(
-        `SELECT count(*) AS size FROM vector_codes
-        WHERE model = ? AND reader_set = ? AND block IS NULL`,
-        model,
-        readerSet
-      )
-      .one();
-    if (size < minimum) {
-      return;
-    }
-    const tail = sql
-      .exec<{ chunk: number; bits: ArrayBuffer }>(
-        `SELECT chunk, bits FROM vector_codes
-        WHERE model = ? AND reader_set = ? AND block IS NULL
-        ORDER BY chunk LIMIT ?`,
-        model,
-        readerSet,
-        blockSize
-      )
-      .toArray();
-    const words = tail[0] === undefined ? 0 : tail[0].bits.byteLength / 4;
-    const rows = new Float64Array(tail.length);
-    const bits = new Uint32Array(tail.length * words);
-    for (const [slot, code] of tail.entries()) {
-      rows[slot] = code.chunk;
-      bits.set(new Uint32Array(code.bits), slot * words);
-    }
-    const { id } = sql
+  const tail = sql
+    .exec<{ chunk: number; bits: ArrayBuffer }>(
+      `SELECT chunk, bits FROM vector_codes
+      WHERE model = ?1 AND reader_set = ?2 AND block IS NULL
+      ORDER BY chunk LIMIT ?3`,
+      model,
+      readerSet,
+      count
+    )
+    .toArray();
+  const words = tail[0] === undefined ? 0 : tail[0].bits.byteLength / 4;
+  const rows = new Float64Array(count);
+  const bits = new Uint32Array(count * words);
+  for (const [slot, code] of tail.entries()) {
+    rows[slot] = code.chunk;
+    bits.set(new Uint32Array(code.bits), slot * words);
+  }
+  const { id } =
+    partial ??
+    sql
       .exec<{ id: number }>(
         `INSERT INTO vector_blocks (model, reader_set, chunks, bits)
-        VALUES (?, ?, ?, ?) RETURNING id`,
+      VALUES (?1, ?2, ?3, ?4) RETURNING id`,
         model,
         readerSet,
         bytesOf(rows),
         bytesOf(bits)
       )
       .one();
-    for (const [slot, code] of tail.entries()) {
-      sql.exec(
-        "UPDATE vector_codes SET block = ?, slot = ? WHERE chunk = ? AND model = ?",
-        id,
-        slot,
-        code.chunk,
-        model
-      );
-    }
+  if (partial !== undefined) {
+    sql.exec(
+      `UPDATE vector_blocks SET chunks = CAST(chunks || ?1 AS BLOB),
+        bits = CAST(bits || ?2 AS BLOB) WHERE id = ?3`,
+      bytesOf(rows),
+      bytesOf(bits),
+      id
+    );
+  }
+  for (const [slot, code] of tail.entries()) {
+    sql.exec(
+      "UPDATE vector_codes SET block = ?1, slot = ?2 WHERE chunk = ?3 AND model = ?4",
+      id,
+      (partial?.slots ?? 0) + slot,
+      code.chunk,
+      model
+    );
+  }
+};
+
+/**
+ * Puts and repacks take full blocks immediately and schedule only tails
+ * big enough for maintenance. Maintenance fills the one partial block
+ * before starting another, even when only a few codes spill over.
+ */
+const packTail = (
+  sql: SqlStorage,
+  model: number,
+  readerSet: number,
+  compact = false
+): void => {
+  let { size } = sql
+    .exec<{ size: number }>(
+      `SELECT count(*) AS size FROM vector_codes
+      WHERE model = ?1 AND reader_set = ?2 AND block IS NULL`,
+      model,
+      readerSet
+    )
+    .one();
+  while (size >= blockSize) {
+    packCodes(sql, model, readerSet, blockSize);
+    size -= blockSize;
+  }
+  if (size >= partialBlockSize && !compact) {
+    sql.exec(
+      "INSERT OR IGNORE INTO vector_tail_work (model, reader_set) VALUES (?1, ?2)",
+      model,
+      readerSet
+    );
+    return;
+  }
+  sql.exec(
+    "DELETE FROM vector_tail_work WHERE model = ?1 AND reader_set = ?2",
+    model,
+    readerSet
+  );
+  if (size < partialBlockSize) {
+    return;
+  }
+  const partial = sql
+    .exec<PartialBlock>(
+      `SELECT id, length(chunks) / 8 AS slots FROM vector_blocks
+      WHERE model = ?1 AND reader_set = ?2 AND length(chunks) < ${blockSize * 8}`,
+      model,
+      readerSet
+    )
+    .toArray()
+    .at(0);
+  if (partial !== undefined) {
+    const count = Math.min(size, blockSize - partial.slots);
+    packCodes(sql, model, readerSet, count, partial);
+    size -= count;
+  }
+  if (size > 0) {
+    packCodes(sql, model, readerSet, size);
   }
 };
 
@@ -413,6 +471,16 @@ export const removeVectorsOf = (
     "DELETE FROM vector_codes WHERE chunk IN (SELECT row FROM chunks WHERE version_row = ?)",
     versionRow
   );
+  // The reader set can outlive this version. Cancel work for tails
+  // that just fell below the packing threshold.
+  sql.exec(
+    `DELETE FROM vector_tail_work
+    WHERE reader_set = (SELECT reader_set FROM source_versions WHERE row = ?1)
+      AND NOT EXISTS (SELECT 1 FROM vector_codes
+        WHERE model = vector_tail_work.model AND reader_set = vector_tail_work.reader_set
+          AND block IS NULL LIMIT 1 OFFSET ${partialBlockSize - 1})`,
+    versionRow
+  );
   const emptied = `SELECT value FROM json_each(?) WHERE NOT EXISTS (
     SELECT 1 FROM vector_codes WHERE vector_codes.block = json_each.value)`;
   sql.exec(`DELETE FROM vector_removed WHERE block IN (${emptied})`, blocks);
@@ -445,11 +513,14 @@ export const forgetUnembeddable = (
   );
 };
 
-/** A block holding removed codes: its id, model and set of readers. */
-interface MarkedBlock extends Record<string, SqlStorageValue> {
-  block: number;
+interface VectorGroup extends Record<string, SqlStorageValue> {
   model: number;
   reader_set: number;
+}
+
+/** A block holding removed codes: its id, model and set of readers. */
+interface MarkedBlock extends VectorGroup {
+  block: number;
 }
 
 /**
@@ -478,27 +549,31 @@ const repack = (sql: SqlStorage, marked: MarkedBlock): void => {
   packTail(sql, marked.model, marked.reader_set);
 };
 
-/**
- * Only unpacked rows, in group order. One pass for the tick's whole budget.
- * Skip replaced builds: a tick would otherwise pack codes it is about to drop.
- */
-const tailsSql = `SELECT model, reader_set FROM vector_codes INDEXED BY vector_codes_tail_idx
-  WHERE block IS NULL AND model IN (SELECT id FROM vector_models WHERE ?1 IS NULL OR name = ?1)
-  GROUP BY model, reader_set HAVING count(*) >= ${partialBlockSize}
-  LIMIT ?`;
-
+/** Take only queued groups of the active build. Replaced builds are being dropped. */
 export const compactTails = (
   storage: DurableObjectStorage,
   model: string | null,
   limit: number
 ): void => {
+  if (limit <= 0) {
+    return;
+  }
   const { sql } = storage;
-  const groups = sql
-    .exec<{ model: number; reader_set: number }>(tailsSql, model, limit)
-    .toArray();
-  for (const group of groups) {
+  const groups =
+    model === null
+      ? sql.exec<VectorGroup>(
+          "SELECT model, reader_set FROM vector_tail_work LIMIT ?1",
+          limit
+        )
+      : sql.exec<VectorGroup>(
+          `SELECT model, reader_set FROM vector_tail_work
+        WHERE model = (SELECT id FROM vector_models WHERE name = ?1) LIMIT ?2`,
+          model,
+          limit
+        );
+  for (const group of groups.toArray()) {
     storage.transactionSync(() => {
-      packTail(sql, group.model, group.reader_set, partialBlockSize);
+      packTail(sql, group.model, group.reader_set, true);
     });
   }
 };
@@ -508,19 +583,17 @@ const markedBlocksLeft = (sql: SqlStorage): boolean =>
 
 /** Keep the store awake for both removed codes and partial blocks. */
 export const repackDue = (sql: SqlStorage): boolean =>
-  markedBlocksLeft(sql) || sql.exec(tailsSql, null, 1).toArray().length > 0;
+  markedBlocksLeft(sql) ||
+  sql.exec("SELECT 1 FROM vector_tail_work LIMIT 1").toArray().length > 0;
 
-/**
- * Repacks one block holding removed codes. Run it in one transaction.
- * True when another block holds removed codes.
- */
-export const repackVectors = (sql: SqlStorage): boolean => {
+/** Repacks one marked block in the caller's transaction, if one is waiting. */
+export const repackVectors = (sql: SqlStorage): "none" | "last" | "more" => {
   const marked = sql.exec<MarkedBlock>(nextMarkedSql).toArray().at(0);
   if (marked === undefined) {
-    return false;
+    return "none";
   }
   repack(sql, marked);
-  return markedBlocksLeft(sql);
+  return markedBlocksLeft(sql) ? "more" : "last";
 };
 
 /**

@@ -2352,9 +2352,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   }
 
   /**
-   * Up to `repackPerTick` blocks of vector codes repacked, each in its own
-   * transaction, so one that fails leaves the block as it was. A failure
-   * ends this tick's repacking and never reaches the queue: the lowest
+   * Repack marked blocks first, then use the rest of `repackPerTick` to
+   * compact tails into partial blocks, one transaction per block or group.
+   * A failure leaves that block or group as it was and ends this
+   * tick's repacking without stopping the queue: the lowest
    * marked block is taken first, so one that keeps failing would
    * otherwise stop the queue every tick. It is tried again next tick, and
    * the overview shows when it last failed until one succeeds. So a block
@@ -2364,16 +2365,21 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    */
   #repack(at: Date, model: Embedders["model"]): void {
     try {
-      for (let repacked = 0; repacked < repackPerTick; repacked += 1) {
-        if (!this.#repackOne()) {
-          compactTails(
-            this.ctx.storage,
-            model === null ? null : vectorModelNameOf(model),
-            repackPerTick - repacked - 1
-          );
+      let remaining = repackPerTick;
+      while (remaining > 0) {
+        const result = this.#repackOne();
+        if (result !== "none") {
+          remaining -= 1;
+        }
+        if (result !== "more") {
           break;
         }
       }
+      compactTails(
+        this.ctx.storage,
+        model === null ? null : vectorModelNameOf(model),
+        remaining
+      );
       this.#stepsFailed.repack = null;
     } catch {
       // Nothing of the error is kept: the block stays marked.
@@ -2807,7 +2813,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async repackVectors(): Promise<boolean> {
     return await this.#changing(async () => {
       await this.#ready();
-      return this.#schema && this.#repackOne();
+      return this.#schema && this.#repackOne() === "more";
     });
   }
 
@@ -3159,8 +3165,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       : null;
   }
 
-  /** One block repacked, in its own transaction: true when more are left. */
-  #repackOne(): boolean {
+  /** Repack one marked block, if any, in its own transaction. */
+  #repackOne(): ReturnType<typeof repackVectors> {
     return this.ctx.storage.transactionSync(() =>
       repackVectors(this.ctx.storage.sql)
     );
