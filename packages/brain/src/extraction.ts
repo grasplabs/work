@@ -12,6 +12,7 @@ import {
   extractSchema,
   entityKinds,
   identifierSchema,
+  isPersonalAttribute,
   memoryTypes,
   namesPerEntityMax,
   newEntitySchema,
@@ -231,16 +232,13 @@ const excerptVerdictSchema = z.strictObject({
 /** The memory types extraction draws: never a preference or an instruction. */
 const drawnTypes = new Set<string>(["fact", "decision"]);
 
-/** The attributes that are preferences or instructions by their name: never drawn. */
-const instructingAttributes = new Set(["preference", "instruction"]);
-
 /** The attributes of each kind, as the instructions list them: those extraction may draw. */
 const attributeList = entityKinds
   .map((kind) => {
     const rules: Readonly<Record<string, AttributeRule>> =
       entityAttributes[kind];
     const named = Object.entries(rules)
-      .filter(([name]) => !instructingAttributes.has(name))
+      .filter(([name]) => !isPersonalAttribute(name))
       .map(([name, { relation }]) =>
         relation === undefined
           ? name
@@ -476,8 +474,7 @@ const memoryOf = (
 ): NewMemory | undefined => {
   const { quote } = proposed;
   const instructs =
-    !drawnTypes.has(proposed.type) ||
-    instructingAttributes.has(proposed.attribute ?? "");
+    !drawnTypes.has(proposed.type) || isPersonalAttribute(proposed.attribute);
   if (instructs || !kinds.has(proposed.about) || !isQuoted(seen, quote)) {
     return undefined;
   }

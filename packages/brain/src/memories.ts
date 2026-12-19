@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   factSidesShown,
+  memoryAttributeSchema,
   memoryTypes,
   recallLimit,
   speakerSchema,
@@ -563,7 +564,10 @@ export const memoryOf = (row: MemoryRow): Memory => {
   return {
     id: row.id,
     about: row.about,
-    attribute: row.attribute,
+    attribute:
+      row.attribute === null
+        ? null
+        : memoryAttributeSchema.parse(row.attribute),
     object: row.object,
     value: row.value,
     type: memoryTypeSchema.parse(row.type),
@@ -1050,7 +1054,7 @@ export const listContested = (
     const key = JSON.stringify([row.entity_row, row.attribute]);
     const fact = facts.get(key) ?? {
       about: row.about,
-      attribute: row.attribute ?? "",
+      attribute: memoryAttributeSchema.parse(row.attribute),
       memories: [],
       more: false,
       first: Number(row.fact_first),

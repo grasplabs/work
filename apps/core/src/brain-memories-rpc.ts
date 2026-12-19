@@ -6,7 +6,6 @@ import type {
   BrainEntityListed,
   BrainEntityRef,
   BrainMemoriesApi,
-  BrainMemoryAttribute,
   BrainMemoryOutcome,
   BrainMemoryPage,
   BrainMemoryPageNext,
@@ -130,13 +129,6 @@ const placeOut = (
         ...(place.after === undefined ? {} : { after: cursorOut(place.after) }),
       };
 
-/** An attribute as the page names it: the Brain's own, which shared's list names (brain.ts holds them equal). */
-const attributeOut = (attribute: string): BrainMemoryAttribute =>
-  // SAFETY: the Brain files a memory only under an attribute of its own
-  // list, and brain.ts holds shared's list equal to it.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  attribute as BrainMemoryAttribute;
-
 export const entityOut = ({
   store,
   id,
@@ -177,8 +169,7 @@ export const memoryOut = (
   store: memory.store,
   id: memory.id,
   about: memory.about,
-  // The Brain's attributes, which the shared list names (brain-memories.ts).
-  attribute: memory.attribute === null ? null : attributeOut(memory.attribute),
+  attribute: memory.attribute,
   object: memory.object,
   value: memory.value,
   type: memory.type,
@@ -272,7 +263,7 @@ export class BrainMemoriesRpc
       return {
         facts: page.items.map(({ about, attribute, sides, more }) => ({
           about: entityOut(about),
-          attribute: attributeOut(attribute),
+          attribute,
           sides: sides.map((each) => memoryOut(person.userId, each)),
           more,
         })),

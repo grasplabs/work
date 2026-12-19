@@ -4,6 +4,7 @@ import {
   entityKinds,
   identifierSchema,
   isMemoryUseTime,
+  isPersonalAttribute,
   memoryIdSchema,
   memoryText,
   namesPerEntityMax,
@@ -18,6 +19,7 @@ import type {
   AttributeRule,
   EntityId,
   EntityKind,
+  MemoryAttribute,
   MemoryId,
 } from "@grasp-os/shared/brain-code";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
@@ -2222,10 +2224,6 @@ export interface VectorsFound {
 // visible only to a reader who can read a memory that mentions it with
 // them.
 
-/** The attributes of the kind `K`. */
-export type AttributeOf<K extends EntityKind> =
-  keyof (typeof entityAttributes)[K] & string;
-
 /** The rule of `attribute` for an entity of `kind`, or none when it isn't listed. */
 export const attributeRuleOf = (
   kind: EntityKind,
@@ -2380,8 +2378,7 @@ const isPersonsOwnWordOnly = (
 ): boolean =>
   type === "instruction" ||
   type === "preference" ||
-  attribute === "instruction" ||
-  attribute === "preference";
+  isPersonalAttribute(attribute);
 
 /**
  * A memory to add: what it is about (an entity's key in the add), filed
@@ -2527,7 +2524,7 @@ export interface AddedMemories {
 export interface Memory {
   id: MemoryId;
   about: EntityId;
-  attribute: string | null;
+  attribute: MemoryAttribute | null;
   object: EntityId | null;
   value: string | null;
   type: MemoryType;
@@ -2664,7 +2661,7 @@ export const factSidesShown = 10;
  */
 export interface ContestedFact {
   about: EntityId;
-  attribute: string;
+  attribute: MemoryAttribute;
   memories: Memory[];
   more: boolean;
 }
@@ -3200,7 +3197,7 @@ export type CardRequest = z.input<typeof cardRequestSchema>;
  * contested one: each side with its source), and whether it is contested.
  */
 export interface CardAttribute {
-  attribute: string;
+  attribute: MemoryAttribute;
   memories: Memory[];
   contested: boolean;
 }
@@ -3211,7 +3208,7 @@ export interface CardAttribute {
  * about (`about`) or what it relates to (`object`).
  */
 export interface CardRelation {
-  attribute: string | null;
+  attribute: MemoryAttribute | null;
   side: "about" | "object";
   other: Entity;
   memory: Memory;
@@ -3304,7 +3301,7 @@ export interface FoundMemory extends Memory {
 export interface PackMemory {
   memory: MemoryId;
   about: EntityId;
-  attribute: string | null;
+  attribute: MemoryAttribute | null;
   object: EntityId | null;
   /**
    * What it says, as a kind. An instruction is in a pack only for its
@@ -3333,7 +3330,7 @@ export interface PackMemory {
  */
 export interface PackContested {
   about: EntityId;
-  attribute: string;
+  attribute: MemoryAttribute;
   memories: MemoryId[];
 }
 

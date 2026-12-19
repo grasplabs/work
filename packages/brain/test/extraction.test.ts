@@ -433,6 +433,14 @@ const instructingProposal = (name: string) => ({
       quote: `${name} prefers mail`,
     },
     {
+      // Dropping an attribute with no value must never turn a preference into a fact.
+      about: "p",
+      attribute: "preference",
+      type: "fact",
+      statement: `${name} prefers mail.`,
+      quote: `${name} prefers mail`,
+    },
+    {
       about: "p",
       attribute: "role",
       value: "buyer",

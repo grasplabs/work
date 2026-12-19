@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import type { EntityKind as BrainEntityKind } from "./brain-code.ts";
+import type {
+  EntityKind as BrainEntityKind,
+  MemoryAttribute as BrainMemoryAttribute,
+} from "./brain-code.ts";
 import type { BrainSourceProducer } from "./brain-sources.ts";
 import { defineErrorFamily } from "./errors.ts";
 
@@ -50,61 +53,14 @@ export type BrainMemoryOutcome = "done" | "nothing";
 // shared one; their ids are the store's own, so each is named with its
 // store.
 
-export { entityKinds as brainEntityKinds } from "./brain-code.ts";
-export type { EntityKind as BrainEntityKind } from "./brain-code.ts";
-
-/** Every attribute a memory can be filed under, of any kind, as the Brain's contract lists them. */
-export const brainMemoryAttributes = [
-  "account_owner",
-  "availability",
-  "complaint",
-  "contact",
-  "contract_end",
-  "contract_value",
-  "cost",
-  "customer",
-  "deadline",
-  "decision",
-  "definition",
-  "description",
-  "duration",
-  "employer",
-  "evidence",
-  "expertise",
-  "feature",
-  "frequency",
-  "goal",
-  "industry",
-  "instruction",
-  "language",
-  "lead",
-  "location",
-  "manager",
-  "member",
-  "next_step",
-  "owner",
-  "owns",
-  "preference",
-  "price",
-  "promise",
-  "purpose",
-  "renewal_date",
-  "requirement",
-  "responsibility",
-  "role",
-  "status",
-  "step",
-  "supplies",
-  "synonym",
-  "team",
-  "terms",
-  "trigger",
-  "used_by",
-  "uses",
-  "variant",
-  "wait",
-] as const;
-export type BrainMemoryAttribute = (typeof brainMemoryAttributes)[number];
+export {
+  entityKinds as brainEntityKinds,
+  memoryAttributes as brainMemoryAttributes,
+} from "./brain-code.ts";
+export type {
+  EntityKind as BrainEntityKind,
+  MemoryAttribute as BrainMemoryAttribute,
+} from "./brain-code.ts";
 
 /**
  * A store's own place in one of its listings, its times as ISO 8601. Made

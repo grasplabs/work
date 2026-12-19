@@ -65,6 +65,8 @@ export type EntityKind = (typeof entityKinds)[number];
 export interface AttributeRule {
   readonly values: "one" | "many";
   readonly relation?: readonly EntityKind[];
+  /** Only a person's own word may be filed under this name, even as a fact. */
+  readonly ownWordOnly?: true;
 }
 
 /**
@@ -99,8 +101,8 @@ export const entityAttributes = {
         "connection",
       ],
     },
-    preference: { values: "many" },
-    instruction: { values: "many" },
+    preference: { values: "many", ownWordOnly: true },
+    instruction: { values: "many", ownWordOnly: true },
   },
   team: {
     purpose: { values: "one" },
@@ -184,6 +186,35 @@ export const entityAttributes = {
     synonym: { values: "many" },
   },
 } as const satisfies Record<EntityKind, Record<string, AttributeRule>>;
+
+/** The attributes of the kind `K`, or of any kind when taken together. */
+export type AttributeOf<K extends EntityKind> = {
+  [Kind in K]: keyof (typeof entityAttributes)[Kind];
+}[K];
+export type MemoryAttribute = AttributeOf<EntityKind>;
+
+/** One entry per kind and attribute, retaining each kind's declaration order. */
+export const attributeEntries = entityKinds.flatMap((kind) =>
+  Object.entries<AttributeRule>(entityAttributes[kind])
+);
+
+const attributeNames = [
+  ...new Set(attributeEntries.map(([name]) => name)),
+].toSorted();
+
+/** All names once, alphabetically. Each kind keeps its own order above. */
+// SAFETY: MemoryAttribute is the union of these exact keys.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+export const memoryAttributes = attributeNames as readonly MemoryAttribute[];
+
+export const memoryAttributeSchema = z.enum(memoryAttributes);
+
+// Check the proposed name before extraction can drop an invalid filing.
+const personalAttributes = new Set(
+  attributeEntries.flatMap(([name, rule]) => (rule.ownWordOnly ? [name] : []))
+);
+export const isPersonalAttribute = (name: string | null | undefined): boolean =>
+  personalAttributes.has(name ?? "");
 
 /** Most names, and most identifiers, an entity of an add gives. */
 export const namesPerEntityMax = 20;

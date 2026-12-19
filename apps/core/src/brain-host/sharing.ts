@@ -1,6 +1,7 @@
 import {
   changeReused,
   entityIdSchema,
+  isPersonalAttribute,
   memoryIdSchema,
   memoryTypes,
   writtenCursorSchema,
@@ -43,16 +44,6 @@ import { checked, idSchema, teamPrefix } from "./validation.ts";
 
 /** The types a person may share: what is true, never how Grasp acts for them. */
 const shareableTypes: ReadonlySet<MemoryType> = new Set(["fact", "decision"]);
-
-/**
- * The attributes a person never shares, whatever its type: how Grasp acts
- * for them (contract.ts `isPersonsOwnWordOnly`), which would steer
- * colleagues' agents.
- */
-const personalAttributes: ReadonlySet<string> = new Set([
-  "instruction",
-  "preference",
-]);
 
 /** A moment as the page shows it and sends it back: ISO 8601, or null for none. */
 const shownMoment = z.iso.datetime().nullable();
@@ -101,7 +92,7 @@ const isShareable = (
   kind !== "person" &&
   object === null &&
   shareableTypes.has(type) &&
-  (attribute === null || !personalAttributes.has(attribute));
+  !isPersonalAttribute(attribute);
 
 /** `at` as the page shows a moment (`shownMoment`). */
 const momentShown = (at: Date | null): string | null =>
