@@ -538,7 +538,7 @@ export const addVersion = async (
     over: groups ? await subjectsOver(added.source) : [],
     hash: await hashOf(body),
     readers: readerSetKeyOf(added.access),
-    chunks: indexed ? await prepareChunks(added.text) : [],
+    chunks: indexed ? await prepareChunks(added.text, added.title) : [],
   };
   if (isErased(storage.sql, adding.subject)) {
     throw new Error(erasedSource);

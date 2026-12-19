@@ -1420,6 +1420,7 @@ const add = async (
       source: sourceRefOf(claimed.key),
       change,
       text,
+      title: item.title.toWellFormed(),
       readers:
         plan.store === "own"
           ? { kind: "owner", personId: ownerOf(source) }

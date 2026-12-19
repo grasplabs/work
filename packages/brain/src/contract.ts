@@ -29,6 +29,7 @@ import {
 import { skillNameSchema } from "@grasp-os/shared/skills";
 import { syncAboutSchema } from "@grasp-os/shared/sync";
 import type { SyncAbout } from "@grasp-os/shared/sync";
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { z } from "zod";
 
 import type { BrainStore } from "./store.ts";
@@ -292,6 +293,12 @@ const notBlank = /\S/u;
 export const isSourceText = (text: unknown): text is string =>
   wellFormedString().safeParse(text).success && notBlank.test(String(text));
 
+/** A producer's title for passage context, such as a mail subject or file name. */
+export const sourceTitleSchema = wellFormedString()
+  .trim()
+  .max(syncItemLimits.titleLength)
+  .optional();
+
 /**
  * A version of a source to add: which source, the change it is, its text,
  * who may read this version; in a person's own store alone, the group it
@@ -303,6 +310,7 @@ export const newSourceSchema = z.strictObject({
   source: sourceIdSchema,
   change: changeKeySchema,
   group: sourceIdSchema.optional(),
+  title: sourceTitleSchema,
   /** Private facts of a synced message or event, refreshed even for unchanged text. */
   about: syncAboutSchema.optional(),
   text: wellFormedString()
@@ -380,7 +388,14 @@ export const instructionsTextSchema = wellFormedString()
 // a person over the version they saw (`after`), never a read that a later
 // one may hold off.
 export const newInstructionsSchema = newSourceSchema
-  .omit({ about: true, extract: true, group: true, readAt: true, thread: true })
+  .omit({
+    about: true,
+    extract: true,
+    group: true,
+    readAt: true,
+    thread: true,
+    title: true,
+  })
   .extend({
     text: instructionsTextSchema,
     /**
