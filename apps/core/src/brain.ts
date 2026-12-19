@@ -222,6 +222,7 @@ export {
   audienceKeyOf,
   audienceOf,
   eraseOwnSkill,
+  ownSkillProposalPages,
   ownSkillProposalsAs,
   ownSkillTextOf,
   proposeOwnSkill,

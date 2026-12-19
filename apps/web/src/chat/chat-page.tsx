@@ -232,15 +232,24 @@ export const ChatPage = ({
               seen
             />
             <div {...stylex.props(chatColumn.foot, readingStyles.column)}>
-              {summary &&
-              chat.view.loaded &&
-              !chat.view.running &&
-              !summary.running &&
-              !summary.waiting &&
-              !arriving &&
-              !identity.staff ? (
-                <ChatSkillSuggestion userId={identity.userId} chatId={chatId} />
-              ) : null}
+              {identity.staff ? null : (
+                <ChatSkillSuggestion
+                  key={JSON.stringify([identity.userId, chatId])}
+                  userId={identity.userId}
+                  chatId={chatId}
+                  idle={
+                    !!summary &&
+                    chat.view.loaded &&
+                    !chat.view.running &&
+                    !summary.running &&
+                    !summary.waiting &&
+                    !arriving
+                  }
+                  onHide={() => {
+                    boxOf(page.current)?.focus();
+                  }}
+                />
+              )}
               <ChatFooter chat={chat} inColumn listening />
             </div>
           </>

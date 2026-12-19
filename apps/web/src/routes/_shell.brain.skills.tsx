@@ -19,8 +19,15 @@ interface SkillsSearch {
 const Skills = () => {
   const { opportunity } = Route.useLoaderData();
   const { proposal } = Route.useSearch();
+  const navigate = Route.useNavigate();
   return (
-    <SkillsPage key={proposal} proposal={proposal} opportunity={opportunity} />
+    <SkillsPage
+      proposal={proposal}
+      opportunity={opportunity}
+      onProposalDone={() => {
+        void navigate({ search: {}, replace: true });
+      }}
+    />
   );
 };
 

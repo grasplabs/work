@@ -1,3 +1,4 @@
+import type { OpportunityHighlight } from "@grasp-os/shared/opportunities";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Button } from "@grasp-os/ui/components/button";
@@ -9,29 +10,63 @@ import {
 } from "@grasp-os/ui/components/item";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
+import type { RefObject } from "react";
 
 import { useChatRemovalRevision } from "../chat/chat-list.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { useTabShown } from "../use-tab-shown.ts";
+import { titleOf } from "./opportunity-drafts.ts";
 
-type Suggestion =
-  | { key: string; routine?: never }
-  | { key: string; routine: string; name: string };
+type Suggestion = { key: string; routine?: never } | OpportunityHighlight;
 interface Surface {
   userId: string;
   chatId?: string;
+  onHide: () => void;
 }
+
+const OpportunityReason = ({
+  reason,
+}: Pick<OpportunityHighlight, "reason">) => {
+  if (reason === "repeated") {
+    return (
+      <Trans>
+        At least five teammates completed this sequence more than once.
+      </Trans>
+    );
+  }
+  if (reason === "shared-system") {
+    return (
+      <Trans>
+        The team’s interviews and activity have at least one system in common.
+      </Trans>
+    );
+  }
+  const hours = Math.round(reason.hoursPerWeek);
+  return (
+    <Plural
+      value={hours}
+      one="The team spends an estimated # hour a week on this."
+      other="The team spends an estimated # hours a week on this."
+    />
+  );
+};
 
 const day = 24 * 60 * 60 * 1000;
 
 // Keep only opaque receipts on this browser. Never persist a chat id,
 // draft, routine or title. A local hide has no effect on anyone's review.
-const SuggestionRow = ({ userId, chatId }: Surface) => {
-  const { t } = useLingui();
+const SuggestionRow = ({
+  userId,
+  chatId,
+  unreadRef,
+  onHide,
+}: Surface & { unreadRef?: RefObject<string | undefined> }) => {
+  const visible = useTabShown();
+  const { t, i18n } = useLingui();
   const core = useCore();
   const [shown, setShown] = useState<Suggestion>();
   useEffect(() => {
@@ -51,7 +86,8 @@ const SuggestionRow = ({ userId, chatId }: Surface) => {
           core,
           async (session) => {
             if (chatId === undefined) {
-              const { highlight } = await session.opportunities.discovery();
+              const { highlight } =
+                await session.opportunities.discovery("highlight");
               return highlight;
             }
             const key = await session.skills.suggestedSkill(chatId);
@@ -59,7 +95,12 @@ const SuggestionRow = ({ userId, chatId }: Surface) => {
           },
           left.signal
         );
-        if (left.signal.aborted || loaded.state !== "ready") {
+        if (left.signal.aborted) {
+          return;
+        }
+        // A tab can outlive Home's daily snapshot.
+        setShown(undefined);
+        if (loaded.state !== "ready") {
           return;
         }
         if (chatId === undefined) {
@@ -70,23 +111,35 @@ const SuggestionRow = ({ userId, chatId }: Surface) => {
           return;
         }
         const receipt = `grasp.brain.shown:${userId}:${suggestion.key}`;
-        if (localStorage.getItem(receipt) === null) {
-          localStorage.setItem(receipt, "1");
+        // An idle chat may remount after a reconnect, a turn or a tab
+        // switch. Only restore this visit's prompt after a fresh check.
+        const seen = localStorage.getItem(receipt);
+        if (
+          seen === null ||
+          (seen === "shown" && unreadRef?.current === suggestion.key)
+        ) {
+          localStorage.setItem(receipt, "shown");
+          if (unreadRef !== undefined) {
+            unreadRef.current = suggestion.key;
+          }
           setShown(suggestion);
         }
       } catch {
         // With storage blocked, stay quiet instead of asking repeatedly.
       }
     };
-    void read();
+    if (visible) {
+      void read();
+    }
     return () => {
       left.abort();
     };
-  }, [core, userId, chatId]);
+  }, [core, userId, chatId, unreadRef, visible]);
   if (shown === undefined) {
     return null;
   }
-  const name = shown.routine === undefined ? undefined : shown.name;
+  const name =
+    shown.routine === undefined ? undefined : titleOf(shown, i18n.locale);
   return (
     <Item size="xs">
       <ItemContent>
@@ -114,12 +167,29 @@ const SuggestionRow = ({ userId, chatId }: Surface) => {
             )}
           </TextLink>
         </ItemDescription>
+        {shown.routine === undefined ? null : (
+          <ItemDescription>
+            <OpportunityReason reason={shown.reason} />
+          </ItemDescription>
+        )}
       </ItemContent>
       <ItemActions>
         <Button
           aria-label={t`Hide this suggestion`}
           onClick={() => {
+            try {
+              localStorage.setItem(
+                `grasp.brain.shown:${userId}:${shown.key}`,
+                "hidden"
+              );
+            } catch {
+              // Storage can be withdrawn after the suggestion was shown.
+            }
+            if (unreadRef !== undefined) {
+              unreadRef.current = undefined;
+            }
             setShown(undefined);
+            onHide();
           }}
           size="icon-xs"
           variant="ghost"
@@ -131,18 +201,36 @@ const SuggestionRow = ({ userId, chatId }: Surface) => {
   );
 };
 
-export const ChatSkillSuggestion = ({ userId, chatId }: Required<Surface>) => {
+export const ChatSkillSuggestion = ({
+  userId,
+  chatId,
+  idle,
+  onHide,
+}: Required<Surface> & { idle: boolean }) => {
+  const unreadRef = useRef<string | undefined>(undefined);
   const removals = useChatRemovalRevision();
-  return useTabShown() ? (
+  return useTabShown() && idle ? (
     <SuggestionRow
-      key={JSON.stringify([userId, chatId, removals])}
+      key={removals}
       userId={userId}
       chatId={chatId}
+      unreadRef={unreadRef}
+      onHide={onHide}
     />
   ) : null;
 };
 
-export const HomeOpportunity = ({ identity }: { identity: Identity }) =>
-  useTabShown() && isAdmin(identity.role) && !identity.staff ? (
-    <SuggestionRow key={identity.userId} userId={identity.userId} />
+export const HomeOpportunity = ({
+  identity,
+  onHide,
+}: {
+  identity: Identity;
+  onHide: () => void;
+}) =>
+  isAdmin(identity.role) && !identity.staff ? (
+    <SuggestionRow
+      key={identity.userId}
+      userId={identity.userId}
+      onHide={onHide}
+    />
   ) : null;

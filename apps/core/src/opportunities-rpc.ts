@@ -16,7 +16,7 @@ import type {
   OpportunityDiscovery,
   WorkflowOutcome,
 } from "@grasp-os/shared/opportunities";
-import type { z } from "zod";
+import { z } from "zod";
 
 import {
   dismissOpportunity,
@@ -61,10 +61,15 @@ export class OpportunitiesRpc
     this.#check = check;
   }
 
-  async discovery(): Promise<OpportunityDiscovery> {
+  async discovery(mode: unknown): Promise<OpportunityDiscovery> {
     return await withPerson(
       this.#check,
-      async (person) => await discoverOpportunities(this.#env, person)
+      async (person) =>
+        await discoverOpportunities(
+          this.#env,
+          person,
+          parsed(z.enum(["pending", "highlight"]), mode)
+        )
     );
   }
 

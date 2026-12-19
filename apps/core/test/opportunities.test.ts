@@ -11,7 +11,7 @@ import { recordEvents } from "../src/brain.ts";
 import { eraseOwedOnboardingSources } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
-import { proposerOf } from "../src/opportunities.ts";
+import { discoverOpportunities, proposerOf } from "../src/opportunities.ts";
 import { publishApp } from "./app-definitions.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
@@ -538,7 +538,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     };
     const read = async () => await api.opportunities.workflowOutcome(proposal);
     const before = await read();
-    const offered = await api.opportunities.discovery();
+    const offered = await api.opportunities.discovery("highlight");
     const draft = await outcome(api.opportunities.linkWorkflow(link));
     const published = await publishAs(admin, workflow.id, greetingOf());
     const stale = await outcome(
@@ -554,13 +554,15 @@ describe("opportunities", { timeout: 120_000 }, () => {
     expect({
       before,
       offered: offered.highlight?.routine,
-      adopted: await api.opportunities.discovery(),
+      reason: offered.highlight?.reason,
+      adopted: await api.opportunities.discovery("highlight"),
       draft,
       stale,
       attempts: attempts.toSorted(),
     }).toStrictEqual({
       before: null,
       offered: tickets.routine,
+      reason: { hoursPerWeek: 16.8 },
       adopted: { pending: false, highlight: null },
       draft: "brain.opportunity_changed",
       stale: "brain.opportunity_changed",
@@ -738,7 +740,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
       )
     );
     expect({
-      discovery: await staff.opportunities.discovery(),
+      discovery: await staff.opportunities.discovery("highlight"),
       source: staffList.find(({ routine }) => routine === tickets.routine)
         ?.drawingSource,
       refusedLinks,
@@ -1323,7 +1325,9 @@ describe("opportunities", { timeout: 120_000 }, () => {
       await proposed([], tried);
     }
     // A Home or Library read must leave the abandoned work asleep.
-    await expect(api.opportunities.discovery()).resolves.toStrictEqual({
+    await expect(
+      api.opportunities.discovery("highlight")
+    ).resolves.toStrictEqual({
       pending: false,
       highlight: null,
     });
@@ -1543,17 +1547,75 @@ describe("opportunities", { timeout: 120_000 }, () => {
     });
   });
 
+  it("shows new evidence in the Library but only recommends solved work again after restoration", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "workflow", systems: ["Zendesk"] })]);
+    const admin = await signedInApi(idp, "admin");
+    const { api } = admin;
+    const { tickets } = await ticketsOf(api, ids);
+    if (!tickets) {
+      throw new Error("Missing ticket proposal.");
+    }
+    const { routine, evidence } = tickets;
+    const before = await api.opportunities.discovery("highlight");
+    expect(before.highlight?.routine).toBe(routine);
+    await api.opportunities.dismiss({ routine, evidence, reason: "solved" });
+    const people = await membersOf(5);
+    await teamAs(ids.team, "Ops", ...people);
+    await recordEvents(
+      env,
+      eachTook(
+        people,
+        { step: "tickets.read", system: "zendesk", writes: false },
+        { step: "mail.send", system: "microsoft", writes: true }
+      )
+    );
+    const changed = await ticketsOf(api, ids);
+    expect(changed.tickets).toMatchObject({
+      routine,
+      basis: "both",
+      dismissed: false,
+      form: "workflow",
+    });
+    await expect(api.opportunities.discovery("pending")).resolves.toStrictEqual(
+      { pending: true, highlight: null }
+    );
+    await expect(
+      api.opportunities.discovery("highlight")
+    ).resolves.toStrictEqual({ pending: true, highlight: null });
+    await api.opportunities.restore({ routine, evidence });
+    const restored = await api.opportunities.discovery("highlight");
+    expect({
+      routine: restored.highlight?.routine,
+      changed: restored.highlight?.key !== before.highlight?.key,
+    }).toStrictEqual({ routine, changed: true });
+    await erasedBy(admin, people[0] ?? "");
+  });
+
+  it("keeps a connection-only recommendation in the list without offering a disabled action", async () => {
+    const { ids } = await drawnTeam();
+    await proposed([proposing({ form: "connection" })]);
+    const { api } = await signedInApi(idp, "admin");
+    const { tickets } = await ticketsOf(api, ids);
+    expect(tickets?.form).toBe("connection");
+    await expect(api.opportunities.discovery("pending")).resolves.toStrictEqual(
+      { pending: false, highlight: null }
+    );
+  });
+
   it("mark a dismissed opportunity for every admin until its evidence changes or an admin restores it", async () => {
     const { ids, sam } = await drawnTeam();
     await proposed([proposing({ form: "workflow" })]);
     const { api } = await signedInApi(idp, "admin");
-    const initial = await api.opportunities.discovery();
+    const initial = await api.opportunities.discovery("highlight");
     const demoted = await signedInApi(idp, "admin");
-    await demoted.api.opportunities.discovery();
+    await demoted.api.opportunities.discovery("highlight");
     await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
       .bind(demoted.userId)
       .run();
-    const lost = await demoted.api.opportunities.discovery().catch(refusalCode);
+    const lost = await demoted.api.opportunities
+      .discovery("highlight")
+      .catch(refusalCode);
     const other = await signedInApi(idp, "admin");
     const { tickets } = await ticketsOf(api, ids);
     if (tickets === undefined) {
@@ -1562,14 +1624,18 @@ describe("opportunities", { timeout: 120_000 }, () => {
     const at = { routine: tickets.routine, evidence: tickets.evidence };
     await api.opportunities.dismiss(at);
     const dismissed = await ticketsOf(other.api, ids);
-    await expect(other.api.opportunities.discovery()).resolves.toStrictEqual({
+    await expect(
+      other.api.opportunities.discovery("highlight")
+    ).resolves.toStrictEqual({
       pending: false,
       highlight: null,
     });
     // The other admin restores it, and dismisses it again.
     await other.api.opportunities.restore(at);
     const restored = await ticketsOf(api, ids);
-    await expect(api.opportunities.discovery()).resolves.toStrictEqual(initial);
+    await expect(
+      api.opportunities.discovery("highlight")
+    ).resolves.toStrictEqual(initial);
     await other.api.opportunities.dismiss(at);
     // Sam adds to his interview, and the tickets are drawn anew, their
     // last step told otherwise: new evidence.
@@ -1584,7 +1650,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     await drawTickets(ids, "Close the ticket once answered.");
     await proposed([proposing({ form: "workflow" })]);
     const redrawn = await ticketsOf(api, ids);
-    const changed = await api.opportunities.discovery();
+    const changed = await api.opportunities.discovery("highlight");
     expect([
       initial.highlight?.routine,
       changed.highlight?.routine,
@@ -1708,6 +1774,76 @@ describe("opportunities", { timeout: 120_000 }, () => {
     }).toStrictEqual({ written: 1, swept: 0, kept: 0 });
   });
 
+  it("respects a dismissal or demotion that lands while Connect is listing shared systems", async () => {
+    const { admin, people, read, get, cards } = await observedMail();
+    const connection = await connectedAccount(
+      admin,
+      "google",
+      `mail-${crypto.randomUUID()}`
+    );
+    const yesterday = new Date(Date.now() - 24 * 3_600_000);
+    await recordEvents(
+      env,
+      eachTook(people, read, get, 0).map((event) => ({
+        ...event,
+        at: yesterday,
+      }))
+    );
+    const [card] = await cards();
+    if (!card) {
+      throw new Error("Missing observed routine.");
+    }
+    const { routine, evidence } = card;
+    const other = await signedInApi(idp, "admin");
+    const me = await other.api.whoami();
+    const competing = async (change: () => Promise<void>) =>
+      await discoverOpportunities(
+        {
+          ...env,
+          CONNECT: new Proxy(env.CONNECT, {
+            get(target, property): unknown {
+              if (property !== "listConnections") {
+                return Reflect.get(target, property);
+              }
+              return async (
+                ...args: Parameters<typeof target.listConnections>
+              ) => {
+                const result = await target.listConnections(...args);
+                await change();
+                return result;
+              };
+            },
+          }),
+        },
+        me,
+        "highlight"
+      );
+    await expect(
+      admin.api.opportunities.discovery("highlight")
+    ).resolves.toMatchObject({ highlight: { routine } });
+    const dismissed = await competing(async () => {
+      await admin.api.opportunities.dismiss({ routine, evidence });
+    });
+    await admin.api.opportunities.restore({ routine, evidence });
+    const demoted = await competing(async () => {
+      await env.DB.prepare("UPDATE members SET role = 'user' WHERE user_id = ?")
+        .bind(me.userId)
+        .run();
+    });
+    const none = { pending: false, highlight: null };
+    expect({ dismissed, demoted }).toStrictEqual({
+      dismissed: none,
+      demoted: none,
+    });
+    await expect(
+      competing(() => {
+        throw new Error("A demoted reader reached Connect.");
+      })
+    ).resolves.toStrictEqual(none);
+    await admin.api.connections.disconnect(connection);
+    await erasedBy(admin, people[0] ?? "");
+  });
+
   it("suggests exploring only observed actions offered by active shared connections", async () => {
     const { admin, people, read, get, cards } = await observedMail();
     await expect(cards()).resolves.toMatchObject([
@@ -1722,7 +1858,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     expect({
       calls: requests.length,
       source: result[0]?.drawingSource,
-      discovery: await admin.api.opportunities.discovery(),
+      discovery: await admin.api.opportunities.discovery("highlight"),
     }).toStrictEqual({
       calls: 0,
       source: undefined,
@@ -1743,6 +1879,15 @@ describe("opportunities", { timeout: 120_000 }, () => {
         covers: null,
       },
     ]);
+    const yesterday = new Date(Date.now() - 24 * 3_600_000);
+    await recordEvents(
+      env,
+      eachTook(people, read, get, 0).map((event) => ({
+        ...event,
+        at: yesterday,
+      }))
+    );
+    const repeated = await admin.api.opportunities.discovery("highlight");
     const workflow = await admin.api.workflowResources.create(
       `mail-${unique()}`
     );
@@ -1754,13 +1899,16 @@ describe("opportunities", { timeout: 120_000 }, () => {
       binding: "MAIL",
     });
     const [related] = await cards();
+    const covered = await admin.api.opportunities.discovery("highlight");
     await admin.api.permissions.revoke(grant);
     const [revoked] = await cards();
     expect([
       result[0]?.relatedAutomation,
+      repeated.highlight?.reason,
       related?.relatedAutomation,
+      covered.highlight,
       revoked?.relatedAutomation,
-    ]).toStrictEqual([undefined, true, undefined]);
+    ]).toStrictEqual([undefined, "repeated", true, null, undefined]);
 
     await recordEvents(
       env,
@@ -2195,8 +2343,24 @@ describe("opportunities", { timeout: 120_000 }, () => {
       ],
       sam
     );
-    await drawTickets(ids);
+    // A routine described without counts can qualify on a shared system
+    // alone. Do not invent a time estimate or infer repeated activity.
+    const reply = fiveToldReply(ids);
+    const details = drawnSchema.parse(
+      JSON.parse("text" in reply ? reply.text : "{}")
+    );
+    await answering(
+      [proposing({ ...details, numbers: [] })],
+      async () => await store.drawNext()
+    );
+    await intake(ids, [zendeskClaim]);
+    await proposed([proposing({ form: "workflow" })]);
     const paired = await listed();
+    await expect(
+      admin.api.opportunities.discovery("highlight")
+    ).resolves.toMatchObject({
+      highlight: { routine: paired[0]?.routine, reason: "shared-system" },
+    });
     await erasedBy(admin, ops[0] ?? "");
 
     expect(observed).toMatchObject([
@@ -2513,7 +2677,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
     const { api } = await signedInApi(idp, "user");
     const at = { routine: "a", evidence: "b" };
     expect({
-      discovery: await outcome(api.opportunities.discovery()),
+      discovery: await outcome(api.opportunities.discovery("highlight")),
       list: await outcome(api.opportunities.list()),
       dismiss: await outcome(api.opportunities.dismiss(at)),
       restore: await outcome(api.opportunities.restore(at)),

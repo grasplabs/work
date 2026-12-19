@@ -792,6 +792,23 @@ describe("Opportunities", () => {
     });
   });
 
+  it("drops a link hidden since Home loaded but still opens it from Hidden", async () => {
+    const { router } = await shown(
+      [proposed(1, "closing the month", "workflow", 9, { dismissed: true })],
+      undefined,
+      "/brain/opportunities?opportunity=work-1"
+    );
+    await settle();
+    expect({
+      panel: sidePanel(),
+      search: router.state.location.searchStr,
+    }).toStrictEqual({ panel: null, search: "" });
+    pickTab("Hidden");
+    openRowNamed("Closing the month");
+    await settle();
+    expect(sidePanel()?.textContent).toContain("Show again");
+  });
+
   it("shows each row's title, team and rounded savings, and opens full details in the side panel", async () => {
     const { router } = await shown([
       proposed(1, "closing the month", "workflow", 9.4, {

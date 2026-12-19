@@ -2873,25 +2873,29 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       );
       return withheld?.size === 0;
     };
-    if (discovery !== undefined) {
-      let page = discovery;
-      for (;;) {
-        const [draft] = listProposals(sql, page);
-        if (!draft) {
-          return [];
-        }
-        // The host can yield to settlement or erasure while checking access.
-        // oxlint-disable-next-line no-await-in-loop -- stop at the first readable draft
-        const allowed = await visible(draft);
-        if (allowed && isOpenProposal(sql, reader.person, draft)) {
-          return [draft];
-        }
-        page = { chat: discovery.chat, after: draft.key };
+    let page = discovery;
+    for (;;) {
+      const drafts = listProposals(sql, page);
+      const last = drafts.at(-1);
+      if (!last) {
+        return [];
       }
+      // Access is checked per draft. An erased store has no tables to
+      // consult on resumption, even to advance past a withheld page.
+      // oxlint-disable-next-line no-await-in-loop -- one page of access checks at a time
+      const allowed = await Promise.all(drafts.map(visible));
+      if (this.#erased) {
+        return [];
+      }
+      const open = drafts.filter(
+        (draft, index) =>
+          allowed[index] === true && isOpenProposal(sql, reader.person, draft)
+      );
+      if (open.length > 0 || discovery === undefined) {
+        return open;
+      }
+      page = { chat: discovery.chat, after: last.key };
     }
-    const drafts = listProposals(sql);
-    const allowed = await Promise.all(drafts.map(visible));
-    return drafts.filter((_, index) => allowed[index] === true);
   }
 
   /**

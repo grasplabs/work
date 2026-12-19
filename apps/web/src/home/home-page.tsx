@@ -549,7 +549,12 @@ export const HomePage = ({
                 }}
                 onBack={onBack}
               />
-              <HomeOpportunity identity={identity} />
+              <HomeOpportunity
+                identity={identity}
+                onHide={() => {
+                  leftCol.current?.focus({ preventScroll: true });
+                }}
+              />
               <HomeConnectMore
                 key={identity.userId}
                 identity={identity}

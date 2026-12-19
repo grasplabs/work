@@ -425,7 +425,7 @@ export const rpcParamNames: ParamNames = {
   "OpportunitiesRpc": {
     "assessRun": ["assessment"],
     "assessableRuns": ["page"],
-    "discovery": [],
+    "discovery": ["mode"],
     "dismiss": ["dismissal"],
     "linkWorkflow": ["link"],
     "list": [],

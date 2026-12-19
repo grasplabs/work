@@ -4791,6 +4791,23 @@ export const coreProbes = {
       ),
     ];
   },
+  ownSkillProposalPages: async (probing) => {
+    const { person } = await strangersProposal(probing);
+    const read = async (reader = probing.personId) => {
+      const cards = [];
+      for await (const page of coreBrain.ownSkillProposalPages(env, reader)) {
+        cards.push(...page);
+      }
+      return cards;
+    };
+    return [
+      await answer("the reader's own suggestions", async () => await read()),
+      await answer(
+        "the marked draft as its non-member owner",
+        async () => await read(person)
+      ),
+    ];
+  },
   // Settles in the reader's own store alone: someone else's key answers as
   // one nobody proposed, and their proposal stays open.
   settleOwnSkillProposal: async (probing) => {

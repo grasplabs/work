@@ -1156,7 +1156,11 @@ export const OpportunitiesPage = ({
   const selected =
     currentOpened === undefined
       ? undefined
-      : all.find(({ routine }) => routine === currentOpened);
+      : all.find(
+          ({ routine, dismissed: hidden }) =>
+            routine === currentOpened &&
+            (!hidden || activeTab === "hidden" || busy)
+        );
 
   // Drop a stale ?opportunity= link once core's list is ready and doesn't hold it.
   const openAction = useRef(onOpen);

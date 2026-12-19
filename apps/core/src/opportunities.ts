@@ -9,6 +9,7 @@ import type {
   Opportunity,
   OpportunityDismissal,
   OpportunityDiscovery,
+  OpportunityHighlight,
   OpportunityReference,
   SeenRoutine,
 } from "@grasp-os/shared/opportunities";
@@ -20,7 +21,7 @@ import { z } from "zod";
 
 import { listApps } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { memberRole } from "./auth/identity.ts";
+import { nameableRole } from "./auth/identity.ts";
 import { observedRoutinesOf } from "./brain.ts";
 import type { SeenInTeam } from "./brain.ts";
 import { personOf } from "./connections.ts";
@@ -357,13 +358,21 @@ const propose = async (
 const keyOf = (first: string, second: string): string =>
   `${first}\u0000${second}`;
 
-/** The kept proposals and dismissals, by routine and evidence. */
+const proposalsOf = async (env: Env) => {
+  const proposals = await drizzle(env.DB).select().from(opportunityProposals);
+  return new Map(
+    proposals.flatMap(({ routine, evidence, proposal }) => {
+      const parsed = proposalSchema.safeParse(JSON.parse(proposal));
+      return parsed.success
+        ? [[keyOf(routine, evidence), parsed.data] as const]
+        : [];
+    })
+  );
+};
+
+/** Read the decisions after matching systems, as that can wait on Connect. */
 const keptOf = async (env: Env) => {
-  const db = drizzle(env.DB);
-  const [proposals, dismissals] = await Promise.all([
-    db.select().from(opportunityProposals),
-    db.select().from(opportunityDismissals),
-  ]);
+  const dismissals = await drizzle(env.DB).select().from(opportunityDismissals);
   const history = new Map<string, "hidden" | "solved">();
   for (const { routine, reason } of dismissals) {
     if (reason === "solved" || !history.has(routine)) {
@@ -372,14 +381,6 @@ const keptOf = async (env: Env) => {
   }
   return {
     history,
-    proposals: new Map(
-      proposals.flatMap(({ routine, evidence, proposal }) => {
-        const parsed = proposalSchema.safeParse(JSON.parse(proposal));
-        return parsed.success
-          ? [[keyOf(routine, evidence), parsed.data] as const]
-          : [];
-      })
-    ),
     dismissed: new Set(
       dismissals.map(({ routine, evidence }) => keyOf(routine, evidence))
     ),
@@ -927,22 +928,13 @@ const prioritized = (
   );
 };
 
-// Discovery must never requeue model calls. Use the same live ranking,
-// evidence, dismissal and adoption records as the full page.
-const rankedOpportunities = async (env: Env, admin: Identity) => {
-  const store = onboardingStore(env);
-  const [drawings, doers, own] = await Promise.all([
-    store.standingDrawings(),
-    store.doersOfWorkflows(),
-    store.ownCountsOfWorkflows(),
-  ]);
-  const kept = await keptOf(env);
-  const listed = await listApps(env, admin);
-  const appNames = new Map(listed.map(({ id, name }) => [String(id), name]));
-  const { entries: catalog } = await env.CONNECT.catalog();
-  const [observed, memberTeams] = await Promise.all([
-    observedRoutinesOf(env),
-    teamsWithMembers(env),
+const activityOf = async (env: Env, full: boolean) => {
+  const observed = await observedRoutinesOf(env);
+  // Only the list needs setup details when no activity needs matching.
+  const matchSystems = full || observed.length > 0;
+  const [{ entries: catalog }, memberTeams] = await Promise.all([
+    matchSystems ? env.CONNECT.catalog() : { entries: [] },
+    matchSystems ? teamsWithMembers(env) : [],
   ]);
   // A team deleted since shows nothing it was seen doing.
   const memberTeamIds = new Set(memberTeams.map(({ id }) => id));
@@ -952,7 +944,29 @@ const rankedOpportunities = async (env: Env, admin: Identity) => {
       routine,
       systems: routine.steps.map(({ system }) => systemOf(catalog, system)),
     }));
-  const roster = await store.companyTeams();
+  return { seen, catalog, memberTeams };
+};
+
+// Discovery must never requeue model calls. Use the same live ranking,
+// evidence, dismissal and adoption records as the full page.
+const opportunitiesOf = async (
+  env: Env,
+  admin: Identity,
+  mode: "list" | "pending" | "highlight"
+) => {
+  const full = mode === "list";
+  const store = onboardingStore(env);
+  const [drawings, doers, own] = await Promise.all([
+    store.standingDrawings(),
+    mode === "pending" ? {} : store.doersOfWorkflows(),
+    mode === "pending" ? {} : store.ownCountsOfWorkflows(),
+  ]);
+  const proposals = await proposalsOf(env);
+  // Discovery excludes all covered proposals and needs no display names.
+  const listed = full ? await listApps(env, admin) : [];
+  const appNames = new Map(listed.map(({ id, name }) => [String(id), name]));
+  const { seen, catalog, memberTeams } = await activityOf(env, full);
+  const roster = full ? await store.companyTeams() : undefined;
   // A team's display name: Settings › Members wins when both have the id, so a rename shows here too.
   const teamNames = new Map<string, string>([
     ...(roster?.teams ?? []).map(({ id, name }) => [id, name] as const),
@@ -968,27 +982,24 @@ const rankedOpportunities = async (env: Env, admin: Identity) => {
       drawing,
       text: drawingText(drawing),
       told:
-        kept.proposals.get(keyOf(drawing.workflow, drawing.source))?.systems ??
-        null,
+        proposals.get(keyOf(drawing.workflow, drawing.source))?.systems ?? null,
     }));
   const pairs = pairsOf(described, seen);
   const paired = new Set(pairs.values());
   const unmatched = seen.filter((one) => !paired.has(one));
-  const needed = new Set(
-    unmatched.flatMap(({ systems }) => systems.map(({ id }) => id))
-  );
-  const connected = await connectedSystemsOf(env, admin, catalog, needed);
-  const opportunities: Opportunity[] = [];
-  for (const each of unmatched) {
-    // oxlint-disable-next-line no-await-in-loop -- one hash at a time
-    const opportunity = await seenOnlyOf(each, catalog, connected);
-    opportunities.push({
-      ...opportunity,
-      ...namedTeam(opportunity.team),
-      dismissed: kept.dismissed.has(
-        keyOf(opportunity.routine, opportunity.evidence)
-      ),
-    });
+  const cards: Omit<Opportunity, "dismissed">[] = [];
+  let descriptions: string[] = [];
+  if (full || unmatched.length > 0) {
+    const needed = new Set(
+      unmatched.flatMap(({ systems }) => systems.map(({ id }) => id))
+    );
+    const connected = await connectedSystemsOf(env, admin, catalog, needed);
+    ({ descriptions } = connected);
+    for (const each of unmatched) {
+      // oxlint-disable-next-line no-await-in-loop -- one hash at a time
+      const opportunity = await seenOnlyOf(each, catalog, connected);
+      cards.push({ ...opportunity, ...namedTeam(opportunity.team) });
+    }
   }
   for (const description of described) {
     const { drawing } = description;
@@ -996,7 +1007,7 @@ const rankedOpportunities = async (env: Env, admin: Identity) => {
     // Only what is kept: the proposal is asked apart (`proposerOf`), never
     // here. A change naming no App, or pointing at an App removed since,
     // proposes nothing any more: there is nothing to change.
-    const held = kept.proposals.get(key) ?? null;
+    const held = proposals.get(key) ?? null;
     const proposal =
       held !== null &&
       ((held.form === "change" && held.covers === null) ||
@@ -1005,39 +1016,39 @@ const rankedOpportunities = async (env: Env, admin: Identity) => {
         : held;
     const pair = pairs.get(drawing);
     const opportunity = {
-      ...opportunityOf(
-        drawing,
-        proposal,
-        appNames,
-        connected.descriptions,
-        doers,
-        own
-      ),
+      ...opportunityOf(drawing, proposal, appNames, descriptions, doers, own),
       ...namedTeam(drawing.team),
       ...(trackable(admin, proposal) ? { drawingSource: drawing.source } : {}),
     };
     if (pair === undefined) {
-      opportunities.push({
-        ...opportunity,
-        dismissed: kept.dismissed.has(key),
-      });
+      cards.push(opportunity);
       continue;
     }
     const { seenOnly, toldOnly } = comparisonOf(description, pair);
     // oxlint-disable-next-line no-await-in-loop -- one hash at a time
     const evidence = await pairedEvidenceOf(drawing, pair);
-    opportunities.push({
+    cards.push({
       ...opportunity,
       evidence,
       basis: "both",
       seen: seenRoutineOf(pair, catalog),
       differs: { seenOnly, toldOnly },
-      dismissed: kept.dismissed.has(keyOf(drawing.workflow, evidence)),
     });
   }
-  const feedback = await workflowFeedback(env, admin);
+  const [feedback, kept] = await Promise.all([
+    workflowFeedback(env, admin),
+    keptOf(env),
+  ]);
+  const opportunities = cards.map((card) => ({
+    ...card,
+    dismissed: kept.dismissed.has(keyOf(card.routine, card.evidence)),
+  }));
   return {
-    ranked: prioritized(opportunities, kept.history, feedback),
+    cards:
+      mode === "pending"
+        ? opportunities
+        : prioritized(opportunities, kept.history, feedback),
+    history: kept.history,
     feedback,
   };
 };
@@ -1056,50 +1067,71 @@ export const listOpportunities = async (
   // An admin looking makes every proposal given up owed again: the
   // onboarding's alarm asks it once more, as before, never this request.
   await store.proposalsWanted();
-  const { ranked } = await rankedOpportunities(env, admin);
-  return ranked;
+  const { cards } = await opportunitiesOf(env, admin, "list");
+  return cards;
+};
+
+// Prefer the workload estimate. Interviews and activity can share a system
+// even when the observed steps differ from the ones the team described.
+const firstHighlight = (
+  pending: readonly Opportunity[],
+  history: ReadonlyMap<string, "hidden" | "solved">
+): { card: Opportunity; reason: OpportunityHighlight["reason"] } | null => {
+  for (const card of pending) {
+    if (card.form !== "workflow" || history.get(card.routine) === "solved") {
+      continue;
+    }
+    if (card.hoursPerWeek !== null && card.hoursPerWeek >= 1) {
+      return { card, reason: { hoursPerWeek: card.hoursPerWeek } };
+    }
+    if (card.basis === "both") {
+      return { card, reason: "shared-system" };
+    }
+    if (card.seen?.repeated === true) {
+      return { card, reason: "repeated" };
+    }
+  }
+  return null;
 };
 
 /** No staff sign-ins or cached admin grants. Only unadopted suggestions,
  * with corroboration, repeated activity or substantial weekly work for Home. */
 export const discoverOpportunities = async (
   env: Env,
-  admin: Identity
+  admin: Identity,
+  mode: "pending" | "highlight"
 ): Promise<OpportunityDiscovery> => {
   requireAdmin(admin);
   const none = { pending: false, highlight: null };
-  if (admin.staff) {
+  if (admin.staff || (await nameableRole(env, admin.userId)) !== "admin") {
     return none;
   }
-  const { ranked, feedback } = await rankedOpportunities(env, admin);
+  const { cards, feedback, history } = await opportunitiesOf(env, admin, mode);
   const linked = new Set(
     feedback.map((row) => keyOf(row.routine, row.drawingSource))
   );
-  const pending = ranked.filter(
+  const pending = cards.filter(
     (card) =>
       !card.dismissed &&
       card.form !== null &&
+      card.form !== "connection" &&
       card.covers === null &&
       card.relatedAutomation !== true &&
       (card.drawingSource === undefined ||
         !linked.has(keyOf(card.routine, card.drawingSource)))
   );
-  const best = pending.find(
-    (card) =>
-      card.form === "workflow" &&
-      (card.basis === "both" ||
-        card.seen?.repeated === true ||
-        (card.hoursPerWeek ?? 0) >= 1)
-  );
+  const best = mode === "highlight" ? firstHighlight(pending, history) : null;
   const highlight =
-    best === undefined
+    best === null
       ? null
       : {
-          routine: best.routine,
-          name: best.name,
-          key: await sha256Hex(keyOf(best.routine, best.evidence)),
+          routine: best.card.routine,
+          name: best.card.name,
+          ...(best.card.local === undefined ? {} : { local: best.card.local }),
+          key: await sha256Hex(keyOf(best.card.routine, best.card.evidence)),
+          reason: best.reason,
         };
-  return (await memberRole(env, admin.userId)) === "admin"
+  return (await nameableRole(env, admin.userId)) === "admin"
     ? { pending: pending.length > 0, highlight }
     : none;
 };

@@ -556,7 +556,8 @@ describe("Home", () => {
     const highlight = {
       routine: "orders",
       name: "Order reports",
-      key: "evidence",
+      key: "a".repeat(64),
+      reason: { hoursPerWeek: 16.8 },
     };
     const discovery = vi.fn<() => Promise<OpportunityDiscovery>>(
       async () => await Promise.resolve({ pending: true, highlight })
@@ -566,8 +567,21 @@ describe("Home", () => {
     await home.become(admin);
     const link = 'a[href="/brain/opportunities?opportunity=orders"]';
     await untilShown(link);
+    const visible = vi.spyOn(document, "visibilityState", "get");
+    for (const state of ["hidden", "visible"] as const) {
+      visible.mockReturnValue(state);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    }
+    visible.mockRestore();
+    const prompt = document.querySelector(link)?.closest('[data-slot="item"]');
+    expect(prompt?.textContent).toContain(
+      "The team spends an estimated 17 hours a week on this."
+    );
     const before = counts();
     await press(buttonIn(document, "Hide this suggestion"));
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
     await home.leave();
     await home.comeBack();
     expect({
@@ -580,6 +594,78 @@ describe("Home", () => {
       reads: 1,
     });
   });
+
+  it("withdraws a visible automation prompt when the admin loses access", async () => {
+    const discovery = vi.fn<() => Promise<OpportunityDiscovery>>(
+      async () =>
+        await Promise.resolve({
+          pending: true,
+          highlight: {
+            name: "orders",
+            routine: "orders",
+            key: "a".repeat(64),
+            reason: "repeated",
+          },
+        })
+    );
+    const home = await openHome({
+      who: { ...admin, staff: true },
+      items: [],
+      discovery,
+    });
+    expect(discovery).not.toHaveBeenCalled();
+    await home.become(admin);
+    const link = 'a[href="/brain/opportunities?opportunity=orders"]';
+    await untilShown(link);
+    await home.become(person);
+    expect(document.querySelector(link)).toBeNull();
+    expect(discovery).toHaveBeenCalledExactlyOnceWith("highlight");
+  });
+
+  it.each([
+    {
+      reason: "repeated",
+      explanation:
+        "At least five teammates completed this sequence more than once.",
+    },
+    {
+      reason: "shared-system",
+      explanation:
+        "The team’s interviews and activity have at least one system in common.",
+    },
+    {
+      reason: { hoursPerWeek: 1 },
+      explanation: "The team spends an estimated 1 hour a week on this.",
+    },
+  ] as const)(
+    "explains the automation link with $explanation",
+    async ({ reason, explanation }) => {
+      await openHome({
+        who: admin,
+        items: [],
+        discovery: async () =>
+          await Promise.resolve({
+            pending: true,
+            highlight: {
+              routine: "orders",
+              name: "order reports",
+              local: "Bestelrapporten",
+              key: "a".repeat(64),
+              reason,
+            },
+          }),
+      });
+      const link = 'a[href="/brain/opportunities?opportunity=orders"]';
+      await untilShown(link);
+      const action = document.querySelector(link);
+      expect(action?.textContent).toBe(
+        "See how to automate “Order reports (Bestelrapporten)”"
+      );
+      expect(action?.closest('[data-slot="item"]')?.textContent).toContain(
+        explanation
+      );
+    }
+  );
 
   it("offers a member only apps they can connect, never one connected already, and connects the chosen one in its own dialog", async () => {
     const { asked } = await openHome({

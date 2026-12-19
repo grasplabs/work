@@ -637,7 +637,7 @@ export const listProposals = (
   const query =
     discovery === undefined
       ? "ORDER BY drafted_at, key"
-      : `AND key > ? ${filter} ORDER BY key LIMIT 1`;
+      : `AND key > ? ${filter} ORDER BY key LIMIT 4`;
   const args = discovery === undefined ? [] : [discovery.after ?? ""];
   if (chat !== undefined) {
     args.push(`${chat}/`, `${chat}0`);

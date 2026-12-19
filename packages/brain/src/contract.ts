@@ -2003,7 +2003,7 @@ export type ProposalSources = (subject: string) => Promise<SourceId[]>;
 
 /** The open proposals of a person's own store, asked by that person. */
 export const proposalsRequestSchema = z.strictObject({
-  /** One readable draft at a time, optionally only for a particular chat group. */
+  /** A small page of readable drafts, optionally only for a particular chat group. */
   discovery: z
     .strictObject({
       after: proposalKeySchema.optional(),

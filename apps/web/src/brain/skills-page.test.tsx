@@ -27,6 +27,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { logoOf } from "../connections/saved-logos.ts";
+import { Route as skillsRoute } from "../routes/_shell.brain.skills.tsx";
 import { SkillsPage } from "./skills-page.tsx";
 
 // The skills page, against core's `skills` as the page reaches it over
@@ -162,6 +163,7 @@ const shown = async ({
   teamSkills = [],
   from,
   requested,
+  beforeProposals,
   proposed = [],
   more = [],
 }: {
@@ -194,6 +196,7 @@ const shown = async ({
   /** The skills proposed to the person. */
   proposed?: SkillProposal[];
   requested?: string;
+  beforeProposals?: Promise<boolean>;
 }) => {
   const calls: string[] = [];
   const saved: string[] = [];
@@ -207,7 +210,7 @@ const shown = async ({
   let overviews = 0;
   const skills = {
     proposals: async (): Promise<SkillProposal[]> => {
-      await Promise.resolve();
+      await beforeProposals;
       return [...proposals];
     },
     acceptProposal: async (key: string) => {
@@ -362,7 +365,6 @@ const shown = async ({
     path: "/",
     component: () => (
       <SkillsPage
-        proposal={requested}
         onTryInChat={(text) => {
           tried.push(text);
         }}
@@ -374,9 +376,20 @@ const shown = async ({
       />
     ),
   });
+  // Exercise the real validation and replacement of a linked proposal.
+  const linked = () => {
+    const place = { path: "/brain/skills", getParentRoute: () => rootRoute };
+    return skillsRoute.update({ ...place, pendingMs: 0 });
+  };
   const router = createRouter({
-    routeTree: rootRoute.addChildren([page]),
-    history: createMemoryHistory(),
+    routeTree: rootRoute.addChildren([
+      requested === undefined ? page : linked(),
+    ]),
+    history: createMemoryHistory({
+      initialEntries: [
+        requested === undefined ? "/" : `/brain/skills?proposal=${requested}`,
+      ],
+    }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -391,7 +404,13 @@ const shown = async ({
     await router.load();
   });
   await settle();
-  return { calls, saved, tried, catalogReads: () => catalogReads };
+  return {
+    calls,
+    saved,
+    tried,
+    link: () => router.state.location.searchStr,
+    catalogReads: () => catalogReads,
+  };
 };
 
 /** The calls that change something, in order: no reads. */
@@ -829,12 +848,60 @@ describe("the skills page", () => {
     });
   });
 
-  it("leaves a replacement draft in the library when the linked draft is gone", async () => {
-    const { calls, tried } = await shown({
+  it.each(["close", "accept"])(
+    "opens the exact linked chat draft for review and clears the link on %s",
+    async (action) => {
+      const key = "a".repeat(64);
+      const { calls, tried, link } = await shown({
+        admin: false,
+        requested: key,
+        proposed: [
+          proposalOf("b".repeat(64), "weekly-report"),
+          { ...proposalOf(key, "monthly-report"), basis: { kind: "chats" } },
+        ],
+      });
+      expect({ title: title(), changes: changes(calls), tried }).toStrictEqual({
+        title: "Monthly report Skill",
+        changes: [],
+        tried: [],
+      });
+      await (action === "close" ? closeDialog() : inDialog("Add skill"));
+      expect({ link: link(), changes: changes(calls) }).toStrictEqual({
+        link: "",
+        changes: action === "close" ? [] : [`accept ${key}`],
+      });
+    }
+  );
+
+  it("keeps a skill being written when a linked draft arrives late", async () => {
+    const ready = Promise.withResolvers<boolean>();
+    const key = "a".repeat(64);
+    const { link } = await shown({
       admin: false,
-      requested: "old",
-      proposed: [proposalOf("new", "weekly-report")],
+      requested: key,
+      beforeProposals: ready.promise,
+      proposed: [proposalOf(key, "monthly-report")],
     });
+    await press(buttons("New skill")[0]);
+    await enter("Name", "Order reports");
+    await act(async () => {
+      ready.resolve(true);
+      await ready.promise;
+    });
+    await settle();
+    expect({ name: field("Name").value, link: link() }).toStrictEqual({
+      name: "order-reports",
+      link: "",
+    });
+  });
+
+  it("leaves a replacement draft in the library when the linked draft is gone", async () => {
+    const { calls, tried, link } = await shown({
+      admin: false,
+      requested: "a".repeat(64),
+      proposed: [proposalOf("b".repeat(64), "weekly-report")],
+    });
+    expect(link()).toBe("");
     expect({
       listed: !!card("Weekly report"),
       opened: dialog(),
@@ -852,7 +919,6 @@ describe("the skills page", () => {
     const draft = proposalOf("edit", "weekly-report");
     const { calls } = await shown({
       admin: false,
-      requested: "chat",
       proposed: [
         {
           ...draft,
@@ -865,6 +931,7 @@ describe("the skills page", () => {
         { ...proposalOf("chat", "monthly-report"), basis: { kind: "chats" } },
       ],
     });
+    await press(card("Monthly report"));
     const chat = dialogText();
     await closeDialog();
     await press(card("Weekly report"));

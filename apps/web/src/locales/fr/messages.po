@@ -978,6 +978,10 @@ msgstr "{hours, plural, one {~# h/sem.} other {~# h/sem.}}"
 msgid "{hours, plural, one {About # hour a week} other {About # hours a week}}"
 msgstr "{hours, plural, one {Environ # heure par semaine} other {Environ # heures par semaine}}"
 
+#: src/brain/brain-suggestion.tsx
+msgid "{hours, plural, one {The team spends an estimated # hour a week on this.} other {The team spends an estimated # hours a week on this.}}"
+msgstr "{hours, plural, one {L’équipe y consacre environ # heure par semaine.} other {L’équipe y consacre environ # heures par semaine.}}"
+
 #: src/brain/thinking/use-thinking.ts
 msgid "{hours} of the {all} hours a week"
 msgstr "{hours} des {all} heures par semaine"
@@ -4762,6 +4766,7 @@ msgctxt "who wrote a message"
 msgid "Assistant"
 msgstr "Assistant"
 
+#: src/brain/brain-suggestion.tsx
 #: src/brain/opportunities-page.tsx
 msgid "At least five teammates completed this sequence more than once."
 msgstr "Au moins cinq membres de l’équipe ont effectué cette suite d’actions plusieurs fois."
@@ -24782,6 +24787,7 @@ msgstr "l’équipe dans {field}"
 msgid "The team in {field}"
 msgstr "L’équipe dans {field}"
 
+#: src/brain/brain-suggestion.tsx
 #: src/brain/opportunities-page.tsx
 msgid "The team’s interviews and activity have at least one system in common."
 msgstr "Les entretiens et l’activité de l’équipe ont au moins un système en commun."

@@ -13,6 +13,7 @@ import { chatSource, runSource } from "./brain-origins.ts";
 import { holdsWorkflowSql, withheldRunsOf } from "./brain-run-access.ts";
 import {
   addOwnSkill,
+  ownSkillProposalPages,
   ownSkillProposalsAs,
   ownSkillTextOf,
   proposeOwnSkill,
@@ -457,20 +458,16 @@ export const suggestedSkill = async (
     chatId === undefined
       ? undefined
       : sourceKeyOf(chatSource(by.userId, chatId));
-  let after: string | undefined;
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- skip drafts no longer actionable, without loading the library
-    const [own] = await ownSkillProposalsAs(env, by.userId, { after, chat });
-    if (!own) {
-      return null;
-    }
-    // oxlint-disable-next-line no-await-in-loop -- each candidate needs its current audience and name checked
-    const [proposal] = await availableProposals(env, by, [own]);
-    if (proposal && (chat === undefined || proposal.basis.kind === "chats")) {
+  for await (const page of ownSkillProposalPages(env, by.userId, chat)) {
+    const available = await availableProposals(env, by, page);
+    const proposal = available.find(
+      ({ basis }) => chat === undefined || basis.kind === "chats"
+    );
+    if (proposal) {
       return proposal.key;
     }
-    after = own.draft.key;
   }
+  return null;
 };
 
 /** The key of the draft the person saw. */

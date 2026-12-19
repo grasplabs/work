@@ -238,7 +238,7 @@ const drafts = (request: SentRequest): boolean =>
  * nothing for the Brain's extraction of the runs. Records draft requests.
  */
 const draftingProvider = async (
-  name: string,
+  name: string | (() => string),
   {
     numbered = false,
     decline = false,
@@ -254,7 +254,7 @@ const draftingProvider = async (
       return {
         text: decline
           ? "NO_SKILL"
-          : `---\nname: ${name}\ndescription: When you ask for the weekly report.\n---\nAsk which week, then send it.${draft}`,
+          : `---\nname: ${typeof name === "string" ? name : name()}\ndescription: When you ask for the weekly report.\n---\nAsk which week, then send it.${draft}`,
         inputTokens: 50,
         outputTokens: 20,
       };
@@ -427,6 +427,8 @@ describe("skill proposals", setUpTime, () => {
       also: await api.skills.suggestedSkill(third.id),
       unrelated: await api.skills.suggestedSkill(unrelated.id),
       malformed: await api.skills.suggestedSkill(`${first.id}/1`),
+      tooLong: await api.skills.suggestedSkill("a".repeat(256)),
+      malformedText: await api.skills.suggestedSkill("\uD800"),
       stranger: await other.api.skills.suggestedSkill(first.id),
     }).toStrictEqual({
       library: proposal?.key,
@@ -434,6 +436,8 @@ describe("skill proposals", setUpTime, () => {
       also: proposal?.key,
       unrelated: null,
       malformed: null,
+      tooLong: null,
+      malformedText: null,
       stranger: null,
     });
     await add(first.id, 3);
@@ -917,6 +921,37 @@ describe("skill proposals", setUpTime, () => {
       lost: { sent: 0, draft: [], listed: [], added: "skills.not_found" },
       back: [proposal?.key],
     });
+  });
+
+  it("finds a later actionable draft past a page of skills already in use", async () => {
+    const taken = `weekly-report-${unique()}`;
+    const available = `monthly-report-${unique()}`;
+    let name = taken;
+    await draftingProvider(() => name);
+    const builder = await person("builder");
+    const ada = await person("user");
+    const workflow = await workflowOf(builder.by, [ada.userId]);
+    await runs(ada.by, workflow.id, 5);
+    const store = ownStore(ada.userId);
+    const queue = async (prefix: string) => {
+      await store.proposeSkill({
+        person: ada.userId,
+        key: prefix.repeat(64),
+        about: workflow.name,
+        subject: `${workflow.id}@1`,
+      });
+    };
+    await Promise.all(["1", "2", "3", "4"].map(queue));
+    await handedOver(ada.userId);
+    const early = await ada.api.skills.proposals();
+    expect(early.length).toBeGreaterThanOrEqual(4);
+    await saveReport(ada.api, taken)("My way.");
+    name = available;
+    await queue("f");
+    await handedOver(ada.userId);
+    const later = await ada.api.skills.proposals();
+    expect(later).toMatchObject([{ name: available }]);
+    await expect(ada.api.skills.suggestedSkill()).resolves.toBe(later[0]?.key);
   });
 
   it("never shows or adds a proposal named as a skill of the person's own, which keeps its text", async () => {
