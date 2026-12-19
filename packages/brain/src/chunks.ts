@@ -57,12 +57,11 @@ const cutOf = (text: string, limit: number): number => {
   return end > 0 ? end : String.fromCodePoint(text.codePointAt(0) ?? 0).length;
 };
 
-const headingStart = /^ {0,3}#{1,3}(?:[ \t]|$)/mu;
+const headingStart = /^ {0,3}(?:#{1,3}(?:[ \t]|$)|(?:=+|-+)[ \t]*$)/mu;
 const contextMax = 100;
 
 /** Sync writes the title (mail subject) as a standalone opening line. */
-const titleOf = (text: string): string => {
-  const opening = text.split(paragraphBreak, 1)[0]?.trim() ?? "";
+const titleOf = (opening: string): string => {
   if (opening.includes("\n") || opening.startsWith("#")) {
     return "";
   }
@@ -81,38 +80,107 @@ interface Section {
   path: string[];
 }
 
-/** Only document headings set context. A code sample or quote never does. */
+interface Heading {
+  start: number;
+  end: number;
+  depth: number;
+  label: string;
+}
+
+// Outside the full parser's budget, scan only heading and fence lines.
+// Never parse inline delimiters, even in a heading's label.
+const scannedHeadings = function* scannedHeadings(
+  text: string
+): Generator<Heading> {
+  let fence = "";
+  let previous: { start: number; label: string } | undefined;
+  for (const line of text.matchAll(/[^\r\n]*(?:\r\n?|\n|$)/gu)) {
+    const start = line.index;
+    const end = start + line[0].length;
+    const value = line[0].trimEnd();
+    const marker = /^ {0,3}(?:`{3,}|~{3,})/u.exec(value);
+    const run = marker?.[0].trimStart() ?? "";
+    if (fence) {
+      if (run.startsWith(fence) && marker?.[0] === value) {
+        fence = "";
+      }
+      continue;
+    }
+    if (
+      marker &&
+      (!run.startsWith("`") || !value.slice(marker[0].length).includes("`"))
+    ) {
+      fence = run;
+      previous = undefined;
+      continue;
+    }
+    const hashes = /^ {0,3}#{1,3}(?=[ \t]|$)/u.exec(value);
+    if (hashes) {
+      const label = value
+        .slice(hashes[0].length)
+        .replace(/[ \t]#+$/u, "")
+        .trim();
+      yield { start, end, depth: hashes[0].trimStart().length, label };
+      previous = undefined;
+    } else if (previous && /^ {0,3}(?:=+|-+)$/u.test(value)) {
+      yield { ...previous, end, depth: value.endsWith("=") ? 1 : 2 };
+      previous = undefined;
+    } else {
+      previous = /^ {0,3}[^ \t>#]/u.test(value)
+        ? { start, label: value.trimStart() }
+        : undefined;
+    }
+  }
+};
+
+const headingsOf = function* headingsOf(text: string): Generator<Heading> {
+  if (!headingStart.test(text)) {
+    return;
+  }
+  if (!withinMarkdownLimits(text)) {
+    yield* scannedHeadings(text);
+    return;
+  }
+  for (const node of fromMarkdown(text).children) {
+    if (node.type !== "heading" || node.depth > 3 || !node.position) {
+      continue;
+    }
+    const { start, end } = node.position;
+    const first = node.children[0]?.position?.start.offset;
+    const last = node.children.at(-1)?.position?.end.offset;
+    if (start.offset !== undefined && end.offset !== undefined) {
+      yield {
+        start: start.offset,
+        end: end.offset,
+        depth: node.depth,
+        label:
+          first === undefined || last === undefined
+            ? ""
+            : text.slice(first, last),
+      };
+    }
+  }
+};
+
+/** Keep consecutive headings with their first paragraph. */
 const sectionsOf = (text: string): Section[] => {
-  const title = titleOf(text);
+  const opening = text.split(paragraphBreak, 1)[0] ?? "";
+  const title = titleOf(opening.trim());
   const stack = [title];
   const sections: Section[] = [];
   let start = 0;
-  let hasBody = false;
-  if (headingStart.test(text) && withinMarkdownLimits(text)) {
-    for (const node of fromMarkdown(text).children) {
-      const offset = node.position?.start.offset;
-      if (
-        node.type !== "heading" ||
-        node.depth > 3 ||
-        offset === undefined ||
-        text[offset] !== "#"
-      ) {
-        hasBody ||= offset !== 0 || !title;
-        continue;
-      }
-      // Keep consecutive headings with their first paragraph.
-      if (hasBody) {
-        sections.push({ text: text.slice(start, offset), path: [...stack] });
-        start = offset;
-        hasBody = false;
-      }
-      const first = node.children[0]?.position?.start.offset;
-      const last = node.children.at(-1)?.position?.end.offset;
-      stack.length = node.depth;
-      stack.push(
-        first === undefined || last === undefined ? "" : text.slice(first, last)
-      );
+  let previousEnd = title ? opening.length : 0;
+  for (const { start: offset, end, depth, label } of headingsOf(text)) {
+    if (text.slice(previousEnd, offset).trim()) {
+      sections.push({
+        text: text.slice(start, offset),
+        path: [...stack],
+      });
+      start = offset;
     }
+    previousEnd = end;
+    stack.length = depth;
+    stack.push(label);
   }
   sections.push({ text: text.slice(start), path: stack });
   return sections;
@@ -153,14 +221,19 @@ const splitAt = (
     ...sentences().segment(window),
   ].toReversed()) {
     const end = index + segment.trimEnd().length;
-    if (end < cut / 2) {
+    if (end < limit / 2) {
       break;
     }
     if (sentenceEnd.test(segment.trimEnd())) {
-      return {
-        end,
-        next: index > 0 && sizeOf(segment) <= overlapMax ? index : end,
-      };
+      // Share a sentence only if the next word fits beside it. Otherwise
+      // the next cut would emit just that sentence before a long token.
+      const following = /^\s*\S+/u.exec(text.slice(end, end + limit + 1));
+      const overlap =
+        index > 0 &&
+        sizeOf(segment) <= overlapMax &&
+        following !== null &&
+        sizeOf(segment.trimEnd() + following[0]) <= limit;
+      return { end, next: overlap ? index : end };
     }
   }
   return { end: cut, next: cut };

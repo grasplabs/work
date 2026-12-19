@@ -310,7 +310,8 @@ LIMIT ?4`;
  * each with the parts (by index) within whose most it is (`parts`), and
  * those whose most it is the first past (`past`), which are capped. The
  * cap counts only what the reader may read, in the one statement that
- * checks access: `near` only orders what `found` holds. A date's
+ * checks access: `near` only orders what `found` holds. Both match only
+ * the body column, the text exact verification will read. A date's
  * candidates are the chunks that mention one of its days (`chunk_days`):
  * the same day, of the same year or of none written on either side.
  * With the prefixes of the sources the host checks (bound at `checks`:
@@ -339,7 +340,7 @@ found AS (
   CROSS JOIN blocks
   CROSS JOIN chunk_words
   JOIN chunks ON chunks.row = chunk_words.rowid${scope}
-    AND chunk_words MATCH asked.query
+    AND chunk_words.text MATCH asked.query
     AND chunk_words.rowid BETWEEN blocks.first AND blocks.last
   UNION
   SELECT chunks.row AS row, dated.key AS part
@@ -356,7 +357,7 @@ near AS (
   FROM asked
   CROSS JOIN blocks
   CROSS JOIN chunk_words
-  WHERE chunk_words MATCH asked.near
+  WHERE chunk_words.text MATCH asked.near
     AND chunk_words.rowid BETWEEN blocks.first AND blocks.last
 ),
 ranked AS${checks === undefined ? "" : " MATERIALIZED"} (

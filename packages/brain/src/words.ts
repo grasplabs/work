@@ -425,9 +425,19 @@ export const indexWords = (
   memo: WordMemo,
   context = ""
 ): void => {
-  const { words, stems } = indexedOf(context + text, memo);
-  sql.exec("INSERT INTO chunk_words (rowid, text) VALUES (?, ?)", row, words);
-  sql.exec("INSERT INTO chunk_stems (rowid, stems) VALUES (?, ?)", row, stems);
+  const body = indexedOf(text, memo);
+  const prefix = context ? indexedOf(context, memo) : undefined;
+  sql.exec(
+    "INSERT INTO chunk_words (rowid, text, context) VALUES (?, ?, ?)",
+    row,
+    body.words,
+    prefix?.words ?? ""
+  );
+  sql.exec(
+    "INSERT INTO chunk_stems (rowid, stems) VALUES (?, ?)",
+    row,
+    prefix ? `${prefix.stems} ${body.stems}` : body.stems
+  );
   indexDays(sql, row, text);
 };
 

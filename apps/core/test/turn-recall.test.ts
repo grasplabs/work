@@ -22,7 +22,7 @@ import { chatAgentId, recordRunReads } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { captureGroupOf } from "../src/brain-origins.ts";
-import { turnRecallMethod } from "../src/brain-search.ts";
+import { forModel, turnRecallMethod } from "../src/brain-search.ts";
 import {
   addSource,
   correctAs,
@@ -427,7 +427,7 @@ const handedSchema = z.object({
       version: z.number(),
       date: z.iso.datetime(),
       kind: z.string(),
-      match: z.enum(["exact", "words", "meaning", "entity"]),
+      match: z.enum(["exact", "words", "meaning"]),
     })
   ),
   memories: z.array(
@@ -476,6 +476,30 @@ const holdsRecalled = (events: unknown): boolean =>
   );
 
 describe("the recall before a chat's question", setUpTime, () => {
+  it("reports how each passage was found, grouping stop words with word matches", () => {
+    const matches = ["exact", "meaning", "words", "stop words"] as const;
+    const { evidence } = forModel(
+      {
+        items: matches.map((found, position) => ({
+          ...handbookPassage("Delivery."),
+          position,
+          found,
+        })),
+        memories: [],
+        contested: [],
+        notFound: [],
+        truncated: false,
+      },
+      new Set()
+    );
+    expect(evidence.map(({ match }) => match)).toStrictEqual([
+      "exact",
+      "meaning",
+      "words",
+      "words",
+    ]);
+  });
+
   it("skips the analysis for a first message and any sufficient follow-up, and waits only for a thin follow-up before letting it go", async () => {
     const depot = word();
     const fact = `Depot ${depot} opens at seven`;
