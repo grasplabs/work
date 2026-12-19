@@ -18,14 +18,7 @@ import { modelIdentity } from "@grasp-os/embed/model-files";
 import { bulkEmbedders, embedWithPool } from "@grasp-os/embed/pool";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import {
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
   floatModel,
@@ -37,9 +30,8 @@ import type {
   BreakableEmbedder,
   Breakage,
 } from "../../embed/test/test-models.ts";
-import { fileGraceMs, vectorModelNameOf } from "../src/contract.ts";
-import { bucketCallMs, embedBatch } from "../src/embedding.ts";
-import { hashOf, sweepDeleteMs, vectorKeyOf } from "../src/files.ts";
+import { vectorModelNameOf } from "../src/contract.ts";
+import { embedBatch } from "../src/embedding.ts";
 import { workAttemptsMax } from "../src/work.ts";
 import { countRowsRead } from "./rows-read.ts";
 
@@ -189,139 +181,43 @@ const placesOf = (source: string, version: number, count: number): string[] =>
     (_, position) => `${source}@${version}#${position}`
   ).toSorted();
 
-/** Runs `run` with the clock `ms` ahead: the store's too, in this isolate. */
-const withDateAhead = async (ms: number, run: () => Promise<void>) => {
-  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
-  try {
-    await run();
-  } finally {
-    vi.useRealTimers();
-  }
-};
-
-const encoder = new TextEncoder();
-
-/** How many of `texts` have a vector by `model` in the bucket. */
-const vectorsKept = async (
-  model: EmbedModel,
-  texts: readonly string[]
-): Promise<number> => {
-  const kept = await Promise.all(
-    texts.map(async (text) => {
-      const key = vectorKeyOf(
-        vectorModelNameOf(model),
-        await hashOf(encoder.encode(text))
-      );
-      return (await env.BRAIN_OBJECTS.head(key)) !== null;
-    })
-  );
-  return kept.filter(Boolean).length;
-};
-
-/** How often `until` looks, and how many times before it gives up: 10 s. */
-const untilEveryMs = 20;
-const untilLooks = 500;
-
-/**
- * Waits until `open` says so, failing with `what` after 10 s. It waits by
- * the runtime's `scheduler.wait`, which faked timers leave real.
- */
-const until = async (open: () => boolean, what: string): Promise<void> => {
-  for (let look = 0; !open(); look += 1) {
-    if (look === untilLooks) {
-      throw new Error(`Waited 10 s for ${what}`);
-    }
-    // oxlint-disable-next-line no-await-in-loop -- until released
-    await scheduler.wait(untilEveryMs);
-  }
-};
-
-/**
- * Runs `run` with the clock and the timers faked, from `ms` ahead: the
- * store's too, in this isolate. Only the store moves them on (`holding`):
- * workerd fires a Durable Object's timer only in that object's context.
- */
-const withTimersFaked = async (ms: number, run: () => Promise<void>) => {
-  vi.useFakeTimers({
-    toFake: ["Date", "setTimeout", "clearTimeout"],
-    now: Date.now() + ms,
-  });
-  try {
-    await run();
-  } finally {
-    vi.useRealTimers();
-  }
-};
-
-/**
- * Has this test's store reach the bucket through one that holds what
- * `hold` names until released: deletes that never land, or writes of
- * vectors that never answer (they land once released). Each held call
- * first moves the faked clock and timers (`withTimersFaked`) on by the ms
- * `hold` gives it: the store's deadline for the call passes, as if the
- * bucket had kept it waiting that long. Notes vector reads and writes.
- */
-const holding = async (hold: { deletes?: number; puts?: number }) => {
-  const puts: string[] = [];
-  const gets: string[] = [];
-  const release = {
-    deletes: hold.deletes === undefined,
-    puts: hold.puts === undefined,
-  };
-  /** Writes landed: a count, as no request may wait on another's promise. */
-  const writes = { landed: 0 };
+/** Observe only vector traffic, allowing ordinary source and ledger I/O. */
+const vectorTraffic = async () => {
+  const calls: string[] = [];
   const real = env.BRAIN_OBJECTS;
   const bucket = {
     get: async (key: string) => {
       if (key.startsWith("vectors/")) {
-        gets.push(key);
+        calls.push(`get ${key}`);
       }
       return await real.get(key);
     },
+    put: async (key: string, value: ArrayBuffer | string) => {
+      if (key.startsWith("vectors/")) {
+        calls.push(`put ${key}`);
+      }
+      return await real.put(key, value);
+    },
     head: async (key: string) => await real.head(key),
     list: async (options?: R2ListOptions) => await real.list(options),
-    put: async (key: string, value: ArrayBuffer | string) => {
-      if (!key.startsWith("vectors/")) {
-        return await real.put(key, value);
-      }
-      puts.push(key);
-      if (!release.puts) {
-        await vi.advanceTimersByTimeAsync(hold.puts ?? 0);
-      }
-      await until(() => release.puts, "the test to release a vector write");
-      const written = await real.put(key, value);
-      writes.landed += 1;
-      return written;
-    },
     delete: async (keys: string | string[]) => {
-      if (!release.deletes) {
-        await vi.advanceTimersByTimeAsync(hold.deletes ?? 0);
-      }
-      await until(() => release.deletes, "the test to release a delete");
       await real.delete(keys);
     },
   };
   await runInDurableObject(store(), (instance) => {
     Reflect.set(instance, "env", { ...env, BRAIN_OBJECTS: bucket });
   });
-  return {
-    gets,
-    puts,
-    releaseDeletes: () => {
-      release.deletes = true;
-    },
-    releasePuts: () => {
-      release.puts = true;
-    },
-    /** Every write asked for so far, landed. */
-    landed: async () => {
-      await until(
-        () => writes.landed === puts.length,
-        "every vector write asked to land"
-      );
-    },
-  };
+  return calls;
 };
+
+const codes = async () =>
+  await runInDurableObject(store(), (_instance, state) =>
+    state.storage.sql
+      .exec(
+        "SELECT bits, fine, inverse_length FROM vector_codes ORDER BY chunk"
+      )
+      .toArray()
+  );
 
 /** What a test of the rebuild compares of an overview. */
 const counts = (overview: EmbeddingOverview) => ({
@@ -443,30 +339,79 @@ describe("embedding through the queue", () => {
     expect(many - few).toBeLessThanOrEqual(3);
   });
 
-  it("runs the model once for a text, however many sources and versions hold it", async () => {
-    const { gets } = await holding({});
-    const text = textOf("Utrecht", 3);
+  it("copies identical codes across sources without calling the embedder again or accessing vector objects", async () => {
+    const calls = await vectorTraffic();
+    const count = embedBatch + 4;
+    const text = textOf("Utrecht", count);
     await add("first", text, readBy("anna"));
     await tick(embeddersOf(int8));
-    const once = asked.length;
-    const firstReads = gets.length;
-
+    const first = await codes();
+    expect([first.length, asked.length]).toStrictEqual([count, count]);
+    asked.length = 0;
     const version = await add("second", text, readBy("bert"));
     await tick(embeddersOf(int8));
-
+    await tick(embeddersOf(int8));
+    await expect(codes()).resolves.toStrictEqual([...first, ...first]);
+    const question = paragraph("Utrecht", 1);
+    const recipient = await found("bert", question);
+    await expect(placesFound("bert", question)).resolves.toStrictEqual(
+      placesOf("second", version, count)
+    );
+    await store().eraseSource({ source: "first", reason: "deleted" });
+    await tick(embeddersOf(int8));
     expect({
-      once,
-      firstReads,
-      reusedReads: gets.length - firstReads,
-      after: asked.length,
-      bert: await placesFound("bert", paragraph("Utrecht", 1)),
+      codes: await codes(),
+      bert: await found("bert", question),
+      anna: await found("anna", question),
+      asked,
+      calls,
     }).toStrictEqual({
-      once: 3,
-      firstReads: 0,
-      reusedReads: 3,
-      after: 3,
-      bert: placesOf("second", version, 3),
+      codes: first,
+      bert: recipient,
+      anna: [],
+      asked: [],
+      calls: [],
     });
+  });
+
+  it("packs only the active build during a model upgrade", async () => {
+    await add("doc", textOf("Leiden", embedBatch), readBy("anna"));
+    await tick(embeddersOf(int8));
+    await runInDurableObject(store(), (_instance, { storage }) => {
+      storage.sql.exec("CREATE TABLE packed_models (name TEXT)");
+      storage.sql
+        .exec(`CREATE TRIGGER record_pack AFTER INSERT ON vector_blocks BEGIN
+        INSERT INTO packed_models SELECT name FROM vector_models WHERE id = NEW.model;
+      END`);
+    });
+    const upgrade = embeddersOf(float, env.OTHER_EMBEDDER);
+    await tick(upgrade);
+    await tick(upgrade);
+    const packed = await runInDurableObject(store(), (_instance, { storage }) =>
+      storage.sql.exec("SELECT name FROM packed_models").toArray()
+    );
+    expect(packed).toStrictEqual([{ name: vectorModelNameOf(float) }]);
+  });
+
+  it("uses a build's fixed centre for binary codes and keeps the original direction for scoring", async () => {
+    const centre = [0.6, -0.5];
+    const model = await modelIdentity({ ...int8Model, centre });
+    expect(model.build).not.toBe(int8.build);
+    await expect(
+      modelIdentity({ ...int8Model, centre })
+    ).resolves.toStrictEqual(model);
+    await add("doc", "One passage", readBy("anna"));
+    await tick({
+      model,
+      centre,
+      embed: async () => {
+        await Promise.resolve();
+        return { kind: "vectors", model, results: [[0.5, -0.25]] };
+      },
+    });
+    const [code] = await codes();
+    expect(code?.bits).toStrictEqual(Uint32Array.of(2).buffer);
+    expect(code?.fine).toStrictEqual(Int8Array.of(127, -63).buffer);
   });
 
   it("finds a source by meaning only for its new readers once its readers change, those taken off finding nothing from the moment of the change", async () => {
@@ -487,14 +432,14 @@ describe("embedding through the queue", () => {
       rightAfter,
       anna: await placesFound("anna", paragraph("Delft", 0)),
       bert: await placesFound("bert", paragraph("Delft", 0)),
-      // The same text: its vectors are kept, the model isn't run again.
+      // The last live copy went with the previous version.
       passagesEmbedded: asked.length,
     }).toStrictEqual({
       before: 2,
       rightAfter: { anna: [], bert: [] },
       anna: [],
       bert: placesOf("doc", version, 2),
-      passagesEmbedded: 2,
+      passagesEmbedded: 4,
     });
   });
 
@@ -686,7 +631,6 @@ describe("embedding through the queue", () => {
   });
 
   it("after a change of model, keeps recall by words answering, finds by the new build once the rebuild is over, and removes the old build's vectors", async () => {
-    const haarlem = [0, 1, 2].map((index) => paragraph("Haarlem", index));
     const version = await add("doc", textOf("Haarlem", 3), readBy("anna"));
     await tick(embeddersOf(int8));
     const held = gate();
@@ -714,11 +658,6 @@ describe("embedding through the queue", () => {
     const ticked = await ticking;
     // The rebuild marked done, and the old build's codes removed.
     await tick(embeddersOf(float, env.OTHER_EMBEDDER));
-    const oldKept = await vectorsKept(int8, haarlem);
-    // Its vectors, by the sweep, once the grace is over.
-    await withDateAhead(fileGraceMs + 60_000, async () => {
-      await tick(embeddersOf(float, env.OTHER_EMBEDDER));
-    });
     expect({
       during,
       ticked,
@@ -730,9 +669,6 @@ describe("embedding through the queue", () => {
         env.OTHER_EMBEDDER
       ),
       oldBuild: await placesFound("anna", paragraph("Haarlem", 0)),
-      oldKept,
-      oldVectors: await vectorsKept(int8, haarlem),
-      newVectors: await vectorsKept(float, haarlem),
     }).toStrictEqual({
       during: {
         embedding: {
@@ -757,9 +693,6 @@ describe("embedding through the queue", () => {
       },
       newBuild: placesOf("doc", version, 3),
       oldBuild: [],
-      oldKept: 3,
-      oldVectors: 0,
-      newVectors: 3,
     });
   });
 
@@ -936,73 +869,6 @@ describe("embedding through the queue", () => {
     }).toStrictEqual({ version: 1, lateAtOne: false, freshAtOne: true });
   });
 
-  it("keeps a vector write it stopped waiting for in the sweep's sight, so a late landing is swept, never left behind", async () => {
-    const text = paragraph("Nunspeet", 0);
-    const key = vectorKeyOf(
-      vectorModelNameOf(int8),
-      await hashOf(encoder.encode(text))
-    );
-    // Its writes answer only once released, past the run's wait for them.
-    const held = await holding({ puts: bucketCallMs });
-    const ticked: string[] = [];
-    await withTimersFaked(0, async () => {
-      await add("doc", text, readBy("anna"));
-      // Its write never answers: the run stops waiting, and fails.
-      ticked.push(await tickNoting(embeddersOf(int8)));
-      await add("doc", paragraph("Nunspeet", 1), readBy("anna"));
-      // A sweep a little less than the grace after the run stopped
-      // waiting: the row is not due. That run's write never answers too.
-      vi.setSystemTime(Date.now() + fileGraceMs - 5000);
-      ticked.push(await tickNoting(embeddersOf(int8)));
-      held.releasePuts();
-      await held.landed();
-      // Past the grace: the late object, and its row, go.
-      vi.setSystemTime(Date.now() + fileGraceMs + 60_000);
-      await tick(embeddersOf(int8));
-    });
-
-    expect({
-      ticked,
-      late: await env.BRAIN_OBJECTS.head(key),
-    }).toStrictEqual({ ticked: ["ended", "ended"], late: null });
-  });
-
-  it("neither reads nor writes a vector object a sweep's late delete may still land on, embedding its passage with the model meanwhile", async () => {
-    const text = paragraph("Kampen", 0);
-    await add("doc", text, readBy("anna"));
-    await tick(embeddersOf(int8));
-    await add("doc", paragraph("Kampen", 1), readBy("anna"));
-    await tick(embeddersOf(int8));
-    const key = vectorKeyOf(
-      vectorModelNameOf(int8),
-      await hashOf(encoder.encode(text))
-    );
-    const held = await holding({ deletes: sweepDeleteMs });
-    // The sweep takes the replaced passage's vector, and R2 never
-    // answers its delete: the sweep gives up, the object is in doubt.
-    await withTimersFaked(fileGraceMs + 60_000, async () => {
-      await tick(embeddersOf(int8));
-    });
-    asked.length = 0;
-
-    const version = await add("again", text, readBy("anna"));
-    await tick(embeddersOf(int8));
-    const stillThere = (await env.BRAIN_OBJECTS.head(key)) !== null;
-    held.releaseDeletes();
-
-    expect({
-      stillThere,
-      embeddedByTheModel: asked.includes(text),
-      written: held.puts.includes(key),
-      anna: await placesFound("anna", text),
-    }).toStrictEqual({
-      stillThere: true,
-      embeddedByTheModel: true,
-      written: false,
-      anna: [...placesOf("again", version, 1), "doc@2#0"].toSorted(),
-    });
-  });
-
   it("stays rebuilt while new sources wait or park, and is not while what a rebuild put on the queue is parked", async () => {
     await add("first", textOf("Tiel", 1), readBy("anna"));
     await tick(embeddersOf(int8));
@@ -1041,25 +907,17 @@ describe("embedding through the queue", () => {
     });
   });
 
-  it("deletes the vectors of a replaced version's passages once the grace is over, keeping those a current chunk holds", async () => {
+  it("releases a replaced version's codes and embeds its new passages", async () => {
     const kept = paragraph("Ede", 0);
     const replaced = paragraph("Ede", 1);
     const added = paragraph("Ede", 2);
     await add("doc", [kept, replaced].join("\n\n"), readBy("anna"));
     await tick(embeddersOf(int8));
+    await expect(codes()).resolves.toHaveLength(2);
     await add("doc", [kept, added].join("\n\n"), readBy("anna"));
+    await expect(codes()).resolves.toHaveLength(0);
     await tick(embeddersOf(int8));
-    const beforeGrace = await vectorsKept(int8, [kept, replaced, added]);
-
-    await withDateAhead(fileGraceMs + 60_000, async () => {
-      await tick(embeddersOf(int8));
-    });
-
-    expect({
-      beforeGrace,
-      kept: await vectorsKept(int8, [kept, added]),
-      replaced: await vectorsKept(int8, [replaced]),
-    }).toStrictEqual({ beforeGrace: 3, kept: 2, replaced: 0 });
+    await expect(codes()).resolves.toHaveLength(2);
   });
 
   it("writes no vector for a chunk replaced while its batch ran", async () => {
@@ -1072,20 +930,14 @@ describe("embedding through the queue", () => {
     await add("doc", newer, readBy("anna"));
     held.open();
     await ticking;
-    const written = await vectorsKept(int8, [gone]);
-
-    await withDateAhead(fileGraceMs + 60_000, async () => {
-      await tick(embeddersOf(int8));
-    });
-
-    expect({
-      written,
-      gone: await vectorsKept(int8, [gone]),
-      newer: await vectorsKept(int8, [newer]),
-    }).toStrictEqual({ written: 0, gone: 0, newer: 1 });
+    await tick(embeddersOf(int8));
+    await expect(codes()).resolves.toHaveLength(1);
+    await expect(placesFound("anna", newer)).resolves.toStrictEqual(
+      placesOf("doc", 2, 1)
+    );
   });
 
-  it("keeps nothing of a reply with a vector that isn't one, in the bucket or the store", async () => {
+  it("keeps nothing of a reply with a vector that isn't one", async () => {
     const texts = [0, 1, 2].map((index) => paragraph("Maastricht", index));
     await add("doc", texts.join("\n\n"), readBy("anna"));
     const pool = embeddersOf(int8);
@@ -1107,8 +959,9 @@ describe("embedding through the queue", () => {
     await tick(broken);
 
     const { embedded } = await embeddingNow();
+    const kept = await codes();
     expect({
-      kept: await vectorsKept(int8, texts),
+      kept: kept.length,
       embedded,
     }).toStrictEqual({ kept: 0, embedded: 0 });
   });
@@ -1283,18 +1136,10 @@ describe("embedding through the queue", () => {
     held.open();
     await ticking;
 
-    const hash = await hashOf(encoder.encode(text));
-    const rows = await runInDurableObject(store(), (_instance, state) =>
-      state.storage.sql
-        .exec("SELECT 1 FROM vector_files WHERE hash = ?", hash)
-        .toArray()
-    );
-    const { waiting } = await store().workOverview();
-    expect({
-      rows: rows.length,
-      object: await vectorsKept(int8, [text]),
-      waiting,
-    }).toStrictEqual({ rows: 0, object: 0, waiting: [] });
+    await expect(codes()).resolves.toHaveLength(0);
+    await expect(store().workOverview()).resolves.toMatchObject({
+      waiting: [],
+    });
   });
 
   it("keeps no verdict of another build than the host's: a passage is passed over only on its own build's word", async () => {

@@ -1369,10 +1369,8 @@ export interface ErasuresOverview {
  * the store last saw it at a tick: counts only, never a passage.
  *
  * A replaced build goes in the background once the rebuild's walk is
- * over: its codes 16 blocks a tick (16,384 codes), its full vectors in the
- * bucket by the file sweep, at most 400 a tick (files.ts). So about
- * 300,000 vectors of a replaced build clear in roughly half a day at a
- * tick a minute; meanwhile they are never searched.
+ * over, up to 16 blocks and 1,024 unpacked codes a tick. Recall never
+ * searches the replaced build.
  */
 export interface EmbeddingOverview {
   /** The model and its build (`vectorModelNameOf`); null while the host runs none, so nothing is embedded. */
@@ -1450,6 +1448,8 @@ export type EmbedReply = z.infer<typeof embedReplySchema>;
  * so), and a way to embed passages with it.
  */
 export interface Embedders {
+  /** The build's fixed corpus mean, when measured. Otherwise use the origin. */
+  centre?: number[] | undefined;
   model: EmbedModel | null;
   embed: (request: EmbedRequest) => Promise<EmbedReply>;
 }

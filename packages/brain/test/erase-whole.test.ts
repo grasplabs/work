@@ -5,7 +5,7 @@
 // has passed since the record's moment, and the listing is empty. A write
 // still on its way a grace on moves the moment and restarts the store: two
 // graces at most. GRA-1839 (review round 5), GRA-1866.
-import type { Access, EmbedModel } from "@grasp-os/brain/contract";
+import type { Access } from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -146,22 +146,15 @@ const quietAsk = async () => {
   return { kind: "answer" as const, text: "", model: "test/model" };
 };
 
-const model: EmbedModel = { name: "erase-test", build: "1" };
-
-/** One tick of `person`'s store, its embedders answering every text with a vector. */
-const tick = async (person: string, embedding = false): Promise<void> => {
+const tick = async (person: string): Promise<void> => {
   await own(person).work({
     ask: quietAsk,
     at: new Date(),
     embedders: {
-      model: embedding ? model : null,
-      embed: async ({ texts }) => {
+      model: null,
+      embed: async () => {
         await Promise.resolve();
-        return {
-          kind: "vectors",
-          model,
-          results: texts.map(() => [1, 0, 0, 0]),
-        };
+        return { kind: "unavailable" };
       },
     },
     handOvers: {
@@ -265,35 +258,6 @@ describe("a person's own store erased whole, against writes that land late", () 
         called(own(person).eraseSource({ source, reason: "retention" })),
       ]);
       await Promise.allSettled([tick(person)]);
-      await expect(erasedPastHeldWrite(person, held)).resolves.toStrictEqual(
-        expected
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  // A vector write the embedding's handler stopped waiting for
-  // (embedding.ts `bucketCall`, 10 s).
-  it("isn't done while a vector write its handler stopped waiting for is on its way", async () => {
-    const person = unique();
-    await own(person).addSource({
-      source: `test:${unique()}`,
-      change: unique(),
-      text: "Mine alone, to embed",
-      access: alone(person),
-    });
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    try {
-      const held = await holdWrite(
-        person,
-        (key) => key.includes("/vectors/"),
-        11_000
-      );
-      for (let ticks = 0; ticks < 4 && !held.held; ticks += 1) {
-        // oxlint-disable-next-line no-await-in-loop -- a tick at a time
-        await Promise.allSettled([tick(person, true)]);
-      }
       await expect(erasedPastHeldWrite(person, held)).resolves.toStrictEqual(
         expected
       );

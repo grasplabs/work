@@ -248,6 +248,7 @@ export interface WorkContext {
    */
   embedders: {
     model: EmbedModel | null;
+    centre: Embedders["centre"];
     embed: (texts: string[]) => Promise<EmbedReply>;
   };
   /** The host's Brain bucket, where the store keeps what it keeps in R2. */
@@ -1555,6 +1556,7 @@ const runItem = async (
           ),
         embedders: {
           model: host.embedders.model,
+          centre: host.embedders.centre,
           embed: async (texts) =>
             await embedWithin(host.embedders, texts, attempt),
         },
