@@ -268,7 +268,7 @@ export const recallFor = async (
           ? await grantTeamsOf(env, caller.permissionId)
           : [],
     });
-    // Expose only SDK fields, without the agent's read time.
+    // The SDK includes the version number but omits when it was added or read.
     const pack = handedAs(brainCatalog.recall.output, {
       notFound: recalled.notFound,
       truncated: recalled.truncated,
@@ -430,7 +430,7 @@ export const whoKnowsFor = async (
       company: !reachesTeams,
     });
     const uploads = passages.items.flatMap(
-      ({ source, ...item }): UploadPassage[] =>
+      ({ source, addedAt: _addedAt, ...item }): UploadPassage[] =>
         source.producer === "upload"
           ? [{ ...item, source: { producer: "upload", id: source.id } }]
           : []

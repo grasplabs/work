@@ -232,8 +232,10 @@ export const chunks = sqliteTable(
     /** The chunk's place in its version, from 0. */
     position: integer().notNull(),
     text: text().notNull(),
+    /** Prefix for word indexing and embedding only. */
+    context: text().notNull().default(""),
     /**
-     * The SHA-256 of its text, in hex: the key for reusing codes across
+     * The SHA-256 of context + text, in hex: the key for reusing codes across
      * sources (embedding.ts). Written with every chunk; a chunk without
      * one is never embedded.
      */

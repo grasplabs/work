@@ -29,6 +29,7 @@ import {
 import { skillNameSchema } from "@grasp-os/shared/skills";
 import { syncAboutSchema } from "@grasp-os/shared/sync";
 import type { SyncAbout } from "@grasp-os/shared/sync";
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { z } from "zod";
 
 import type { BrainStore } from "./store.ts";
@@ -132,7 +133,7 @@ export const recallLimit = 10;
 /**
  * Most chunks the exact way checks in code for each exact part: of those
  * the reader may read that hold all its words, the likeliest to hold it in
- * a row first (exact.ts `near`), then the shortest, then the newest. A
+ * a row first (exact.ts `near`), then the newest, then the shortest. A
  * part with more such chunks is capped: what lies past them is unknown,
  * so that part, and only that one, is never reported not found. A capped
  * part can still be missed in a long chunk where its words first appear
@@ -292,6 +293,12 @@ const notBlank = /\S/u;
 export const isSourceText = (text: unknown): text is string =>
   wellFormedString().safeParse(text).success && notBlank.test(String(text));
 
+/** A producer's title for passage context, such as a mail subject or file name. */
+export const sourceTitleSchema = wellFormedString()
+  .trim()
+  .max(syncItemLimits.titleLength)
+  .optional();
+
 /**
  * A version of a source to add: which source, the change it is, its text,
  * who may read this version; in a person's own store alone, the group it
@@ -303,6 +310,7 @@ export const newSourceSchema = z.strictObject({
   source: sourceIdSchema,
   change: changeKeySchema,
   group: sourceIdSchema.optional(),
+  title: sourceTitleSchema,
   /** Private facts of a synced message or event, refreshed even for unchanged text. */
   about: syncAboutSchema.optional(),
   text: wellFormedString()
@@ -380,7 +388,14 @@ export const instructionsTextSchema = wellFormedString()
 // a person over the version they saw (`after`), never a read that a later
 // one may hold off.
 export const newInstructionsSchema = newSourceSchema
-  .omit({ about: true, extract: true, group: true, readAt: true, thread: true })
+  .omit({
+    about: true,
+    extract: true,
+    group: true,
+    readAt: true,
+    thread: true,
+    title: true,
+  })
   .extend({
     text: instructionsTextSchema,
     /**
@@ -639,6 +654,8 @@ export interface PackItem extends SourceVersionRef {
   text: string;
   whole: boolean;
   found: FoundBy;
+  /** When this version was added, in milliseconds since the epoch. */
+  addedAt: number;
   /**
    * When the version this is of was last read where it lives, in
    * milliseconds since the epoch: the latest of its producer's read times
@@ -674,6 +691,7 @@ export interface Pack {
  * its citation and its text.
  */
 export interface FoundPassage extends SourceVersionRef {
+  addedAt: number;
   row: number;
   position: number;
   text: string;
@@ -693,7 +711,6 @@ export interface FoundPassage extends SourceVersionRef {
  */
 export interface OrderedPassage extends FoundPassage {
   length: number;
-  addedAt: number;
 }
 
 /**
@@ -715,11 +732,15 @@ export interface Finding {
   }[];
   /**
    * The passages holding the question's telling words, best first, at
-   * most `recallLimit`, with how many of its telling words each holds in
-   * any form, how many of its stop words, and how many telling words as
-   * written.
+   * most `recallLimit`. Count terms in the body and including the breadcrumb
+   * in any form. Stop words and exact forms count only in the body.
    */
-  words: (OrderedPassage & { words: number; stops: number; exact: number })[];
+  words: (OrderedPassage & {
+    bodyWords: number;
+    words: number;
+    stops: number;
+    exact: number;
+  })[];
   /**
    * When the telling words found fewer than `recallLimit`: the passages
    * only its stop words find, best first, as many as were missing, with
@@ -758,7 +779,7 @@ export interface Finding {
    * The passages nearest the question's vector, nearest first, with their
    * cosine and when their version was added, which ties are ordered by.
    */
-  meaning: (FoundPassage & { score: number; addedAt: number })[];
+  meaning: (FoundPassage & { score: number })[];
   /**
    * The memories found: by their statement's words, best first, at most
    * `recallLimit`; along the relations of the entities the question
@@ -835,7 +856,7 @@ export const packItemTokens = ({
   version,
   position,
   text,
-}: PackItem): number =>
+}: Pick<PackItem, "source" | "version" | "position" | "text">): number =>
   tokensOf(text) + tokensOf(`${source} ${version} ${position}`);
 
 /** A version to read whole, and who reads it. */
@@ -3392,11 +3413,11 @@ export interface Brain {
    * versions the reader may read: words (those holding the question's
    * telling words in any of their forms, best first: more of them, then
    * more of its commonest words, the stop words of English, Dutch, German,
-   * French and Spanish, then more of them as asked, then shorter, then
-   * newer; passages holding only its commonest words after them, and only
+   * French and Spanish, then more of them as asked, then newer, then
+   * shorter; passages holding only its commonest words after them, and only
    * when the others are fewer than the limit), and exact (for each of its
    * IDs and quoted phrases, the passages holding it as written, in
-   * the words way's order, then shorter, then newer). Given the question's
+   * the words way's order, then newer, then shorter). Given the question's
    * vector (`meaning`), a third: the passages whose vectors of that model
    * and build are nearest it (as `searchVectors`, at most `recallLimit`),
    * of those at least its `floor` near; none when the store holds no

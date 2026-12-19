@@ -107,6 +107,26 @@ const add = async (
   });
 };
 
+/** Equally relevant passages in both stores, the longer team note newer. */
+const addPersonalAndTeamNotes = async (
+  person: string,
+  team: string,
+  word: string,
+  source: SourceRef
+) => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-01") });
+  try {
+    await add(source, `Their own ${word}`, { kind: "owner", personId: person });
+    vi.setSystemTime(new Date("2026-03-02"));
+    await add(newSource(), `The team's ${word} and more`, {
+      kind: "team",
+      teamId: team,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+};
+
 /**
  * Core's env with the store named `name` failing its `method` on the
  * calls numbered in `failing` (from 1), as a store out of reach would:
@@ -321,14 +341,7 @@ describe("what one person alone may read, in their own store", () => {
     const [person, colleague] = await Promise.all([member(), member()]);
     const team = await teamOf(person, colleague);
     const word = markerWord();
-    await add(newSource(), `Their own ${word}`, {
-      kind: "owner",
-      personId: person,
-    });
-    await add(newSource(), `The team's ${word} and more`, {
-      kind: "team",
-      teamId: team,
-    });
+    await addPersonalAndTeamNotes(person, team, word, newSource());
     const theirStore = `person:${person}`;
 
     const theirOwn = await addressedBy(
@@ -349,7 +362,7 @@ describe("what one person alone may read, in their own store", () => {
       colleagues: colleagues.value,
       colleaguesAddressed: colleagues.names.includes(theirStore),
     }).toStrictEqual({
-      own: [`Their own ${word}`, `The team's ${word} and more`],
+      own: [`The team's ${word} and more`, `Their own ${word}`],
       ownAddressed: true,
       asApp: [`The team's ${word} and more`],
       asAppAddressed: false,
@@ -813,11 +826,7 @@ describe("erasing a person", () => {
     const word = markerWord();
     const source = newSource();
     const readers: SourceReaders = { kind: "owner", personId: person };
-    await add(source, `Their own ${word}`, readers);
-    await add(newSource(), `The team's ${word} and more`, {
-      kind: "team",
-      teamId: team,
-    });
+    await addPersonalAndTeamNotes(person, team, word, source);
     // Their instruction file, two versions, in their own store alone.
     const file: InstructionFile = { scope: "person", personId: person };
     for (const [after, text] of [
@@ -878,7 +887,7 @@ describe("erasing a person", () => {
         .catch(() => true),
     }).toStrictEqual({
       answers: ["still_deleting", "still_deleting", "erased"],
-      beforeErasure: [`Their own ${word}`, `The team's ${word} and more`],
+      beforeErasure: [`The team's ${word} and more`, `Their own ${word}`],
       whileDeleting: [`The team's ${word} and more`],
       afterwards: [`The team's ${word} and more`],
       fileBefore: [[2, "Call me by my first name"]],
