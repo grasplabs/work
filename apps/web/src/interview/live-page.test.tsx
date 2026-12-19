@@ -672,7 +672,7 @@ describe("the interview page in its live conversation", () => {
       await speaks("nl");
       const read = {
         cards: cards(),
-        yes: document.body.textContent.includes("Yes, that's right"),
+        answers: document.body.textContent.includes("Looks good"),
         paused: document.body.textContent.includes("Paused"),
         events: [...core.events],
       };
@@ -680,7 +680,7 @@ describe("the interview page in its live conversation", () => {
       expect({ read, cards: cards(), events: core.events }).toStrictEqual({
         read: {
           cards: asPutRight,
-          yes: true,
+          answers: true,
           paused: false,
           events: ["resume"],
         },
@@ -708,12 +708,8 @@ describe("the interview page in its live conversation", () => {
     it("lets his goodbye be once they agreed, and thanks them", async () => {
       await opened(underWay);
       await summedUp();
-      await act(async () => {
-        [...document.querySelectorAll("button")]
-          .find(({ textContent }) => textContent === "Yes, that's right")
-          ?.click();
-        await vi.advanceTimersByTimeAsync(0);
-      });
+      await press("Looks good");
+      await press("Skip");
       await speaks("nl");
       await after(5000);
       expect({

@@ -77,24 +77,22 @@ export const availableChoices =
     );
   };
 
-// Only unpicked cards can take the next preference. A full interview may
-// still have room to replace a wish saved on an earlier visit.
+// What to ask them to pick next, if anything. Only unpicked cards can take it, and a full interview
+// may still have room to replace a wish saved on an earlier visit.
 export const nextChoice = (
   points: SummaryPoint[],
   picks: SummaryPick[],
   available: CanPick
-) => {
+): Choice | null => {
   const next = (["drop", "keep"] as const).find(
     (choice) => !picks.some((pick) => pick.choice === choice)
   );
-  if (!next) {
-    return "review";
-  }
-  return points.some(
-    ({ id }) => !picks.some((pick) => pick.id === id) && available(id, next)
-  )
+  return next &&
+    points.some(
+      ({ id }) => !picks.some((pick) => pick.id === id) && available(id, next)
+    )
     ? next
-    : "full";
+    : null;
 };
 
 // A reload can find choices saved during a goodbye. Resolve them in

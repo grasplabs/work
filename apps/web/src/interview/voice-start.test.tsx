@@ -772,7 +772,7 @@ describe("the voice as the interview starts", () => {
     });
     await after(1000);
     const summed = {
-      yes: button("Yes, that's right") !== undefined,
+      answers: button("Looks good") !== undefined,
       edits: button("Edit point 2") !== undefined,
     };
     act(() => {
@@ -784,15 +784,15 @@ describe("the voice as the interview starts", () => {
     expect({
       summed,
       muted,
-      yes: button("Yes, that's right") !== undefined,
+      answers: button("Looks good") !== undefined,
       back: button("Back") !== undefined,
       answer: document.body.textContent.includes(
         "Sure, what would you like to change?"
       ),
     }).toStrictEqual({
-      summed: { yes: true, edits: true },
+      summed: { answers: true, edits: true },
       muted: [true],
-      yes: true,
+      answers: true,
       back: true,
       answer: true,
     });

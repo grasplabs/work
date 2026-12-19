@@ -88,7 +88,8 @@ test("an employee has their interview by typing on a phone, agrees to it, and de
     name: "Here’s what I wrote down",
   });
   await expect(shown).toContainText("you send it to Sam");
-  await page.getByRole("button", { name: "Yes, that's right" }).click();
+  await page.getByRole("button", { name: "Looks good" }).click();
+  await shown.getByRole("button", { name: "Skip" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Mila." })
   ).toBeVisible();

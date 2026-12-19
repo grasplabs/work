@@ -3482,8 +3482,8 @@ msgid "All runs"
 msgstr "Alle runs"
 
 #: src/interview/summary.tsx
-msgid "All set. Click any card to tweak the wording, or approve when it looks right."
-msgstr "Duidelijk. Klik op een kaartje om iets aan te passen, of keur goed als het klopt."
+msgid "All set — ready to save?"
+msgstr "Helemaal goed — klaar om op te slaan?"
 
 #: src/frame/ui-words.tsx
 msgid "All steps done"
@@ -5583,10 +5583,6 @@ msgstr "Pas hem aan, pauzeer of verwijder hem wanneer je wilt."
 msgid "Change name and look"
 msgstr "Naam en uiterlijk wijzigen"
 
-#: src/interview/summary.tsx
-msgid "Change picks"
-msgstr "Keuzes wijzigen"
-
 #: src/frame/ui-words.tsx
 msgid "Change picture"
 msgstr "Afbeelding wijzigen"
@@ -6011,6 +6007,10 @@ msgstr "Builds, logs en mislukte tests bekijken"
 msgid "Check data alerts, tables, and lineage"
 msgstr "Datameldingen, tabellen en dataherkomst bekijken"
 
+#: src/interview/summary.tsx
+msgid "Check if this looks right — click any card to fix it, or tell me what to change."
+msgstr "Kijk of dit klopt — klik op een kaartje om het aan te passen, of vertel me wat anders moet."
+
 #: src/connections/descriptions.ts
 msgid "Check keywords, backlinks, and site authority"
 msgstr "Zoekwoorden, backlinks en de autoriteit van websites bekijken"
@@ -6414,10 +6414,6 @@ msgstr "Gewist"
 #: src/frame/ui-words.tsx
 msgid "Click or drop a picture."
 msgstr "Klik of sleep een afbeelding hierheen."
-
-#: src/interview/summary.tsx
-msgid "Click the card that frustrates you most — we’ll tackle that first."
-msgstr "Klik op het kaartje waar je je het meest aan stoort — dat pakken we als eerste aan."
 
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-form.tsx
@@ -11073,8 +11069,8 @@ msgid "Got it."
 msgstr "Genoteerd."
 
 #: src/interview/summary.tsx
-msgid "Got it. Now click the card that’s least relevant — or skip straight to approve."
-msgstr "Genoteerd. Klik nu op het kaartje dat het minst relevant is — of ga direct door."
+msgid "Got it. Now click the card that’s least relevant — or skip to finish."
+msgstr "Genoteerd. Klik nu op het kaartje dat het minst relevant is — of sla over om af te ronden."
 
 #: src/activity/pending.tsx
 msgid "Grant {who}?"
@@ -11794,6 +11790,10 @@ msgstr "Helder, dan gaan we verder in het Nederlands."
 #: src/onboarding/setup-steps.tsx
 msgid "Great, we’re using our built-in system. The AI is ready."
 msgstr "Helder, we gebruiken ons eigen systeem. De AI staat klaar."
+
+#: src/interview/summary.tsx
+msgid "Great. Before we wrap up, click the card that frustrates you most."
+msgstr "Top. Nog één ding voor we afronden: klik op het kaartje waar je je het meest aan stoort."
 
 #: src/settings/backdrop-settings.tsx
 msgctxt "a chat background"
@@ -14205,6 +14205,10 @@ msgstr "Verdiept zich in {topic}"
 #: src/chat/working-words.tsx
 msgid "Looking up {topic}"
 msgstr "Zoekt {topic} op"
+
+#: src/interview/summary.tsx
+msgid "Looks good"
+msgstr "Klopt helemaal"
 
 #: src/home/home-filtered.tsx
 msgid "Looks routine, with no action needed."
@@ -23746,9 +23750,17 @@ msgstr "Dat kon niet worden opgeschreven. Zeg het nog een keer, of typ het."
 msgid "That didn’t go through. Try again."
 msgstr "Dat is niet gelukt. Probeer het opnieuw."
 
+#: src/interview/summary.tsx
+msgid "That didn’t make much sense, so I kept the previous wording — click the card to rewrite it or hit the bin to remove it."
+msgstr "Dat sloeg niet echt ergens op, dus ik heb de vorige tekst laten staan — klik op het kaartje om het te herschrijven, of op de prullenbak om het te verwijderen."
+
 #: src/onboarding/step-voice.tsx
 msgid "That didn’t work. You can see what happened at the top."
 msgstr "Dat is niet gelukt. Bovenaan zie je wat er misging."
+
+#: src/interview/summary.tsx
+msgid "That doesn’t really make sense — write what you meant, or remove this card instead."
+msgstr "Dat slaat niet echt ergens op — schrijf op wat je bedoelt, of verwijder dit kaartje."
 
 #: src/frame/ui-words.tsx
 msgid "That file is empty."
@@ -30427,10 +30439,6 @@ msgstr "Je interview is gewijzigd. Laad de pagina opnieuw om verder te gaan."
 #: src/error-words.ts
 msgid "Your interview is already open in another window. Close it there, then try again."
 msgstr "Je interview staat al open in een ander venster. Sluit het daar en probeer het dan opnieuw."
-
-#: src/interview/summary.tsx
-msgid "Your interview is full. You can still edit the cards or approve the summary."
-msgstr "Je interview is vol. Je kunt de kaartjes nog aanpassen of de samenvatting goedkeuren."
 
 #: ../research/client/results.tsx
 msgid "Your interview is saved. We couldn’t score the interviewer. You can check again later."

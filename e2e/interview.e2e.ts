@@ -251,6 +251,21 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   expect(await artwork()).toStrictEqual(before);
   await expect(summary.getByRole("status")).toHaveText("Removed.");
   await summary.getByRole("button", { name: "Undo" }).click();
+  // A card takes no nonsense: it stays open, and he says so.
+  await summary
+    .getByRole("button", { name: "Edit", exact: true })
+    .last()
+    .click();
+  const open = summary.getByRole("listitem").getByRole("textbox");
+  await open.fill(".");
+  await open.press("Enter");
+  await expect(summary.getByRole("status")).toContainText(
+    "doesn’t really make sense"
+  );
+  await open.press("Escape");
+  await expect(summary.getByRole("status")).toContainText(
+    "Check if this looks right"
+  );
   await page.getByRole("button", { name: "Change something" }).click();
   await expect(answer).toBeInViewport();
   await answer.fill("Not Sam: I send it to Kim in finance.");
@@ -259,6 +274,8 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   const task = summary
     .getByRole("listitem")
     .filter({ hasText: "Kim in finance" });
+  // The cards are right now; only then does he ask for their picks.
+  await page.getByRole("button", { name: "Looks good" }).click();
   await expect(summary.getByRole("status")).toContainText(
     "frustrates you most"
   );
@@ -269,10 +286,10 @@ test("someone has their interview typed, stops for now and carries on, puts the 
   await summary
     .getByRole("button", { name: "Least relevant", pressed: true })
     .click();
-  await summary.getByRole("button", { name: "Skip" }).click();
-  await expect(summary.getByRole("status")).toContainText("All set");
+  await expect(summary.getByRole("status")).toContainText("least relevant");
   await expect(summary.getByRole("status")).toBeInViewport({ ratio: 1 });
-  await page.getByRole("button", { name: "Yes, that's right" }).click();
+  // Skip leaves the second pick, and agrees.
+  await summary.getByRole("button", { name: "Skip" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Noor." })
   ).toBeVisible();
@@ -430,7 +447,8 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   await expect(summary).toContainText("only you know");
   // He goes through the cards by himself, to the last one.
   await summary.getByRole("button", { name: "See overview" }).click();
-  await page.getByRole("button", { name: "Yes, that's right" }).click();
+  await page.getByRole("button", { name: "Looks good" }).click();
+  await summary.getByRole("button", { name: "Skip" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Ria." })
   ).toBeVisible();
@@ -447,7 +465,8 @@ test("someone removes a line of theirs, it is never told to the agent again, and
   await expect(summary.getByRole("list")).toContainText(
     "you book each of them in Exact"
   );
-  await page.getByRole("button", { name: "Yes, that's right" }).click();
+  await page.getByRole("button", { name: "Looks good" }).click();
+  await summary.getByRole("button", { name: "Skip" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Ria." })
   ).toBeVisible();

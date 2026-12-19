@@ -112,6 +112,64 @@ export const pointsOf = (line: string, round: number): SummaryPoint[] => {
   );
 };
 
+/** A fact says at least this much, in letters and digits: "3 uur" does, "ok" does not. */
+const leastSaid = 4;
+
+/**
+ * What fingers leave on a keyboard and no word of the interview's languages holds: three neighbours
+ * on its middle or bottom row with no vowel among them, or five on its top row ("property" has four
+ * of those, "hoofdstuk" ends on "fds" turned round, so neither counts).
+ */
+const mashed =
+  /sdf|dfg|fgh|ghj|hjk|jkl|lkj|kjh|jhg|hgf|gfd|sfd|fdg|zxc|xcv|cvb|vbn|mnb|bvc|vcx|cxz|qwert|werty|ertyu|rtyui|tyuio|yuiop|azert|zerty|wertz|ertzu|poiuy|oiuyt|iuytr|uytre|ytrew/u;
+
+/** More consonants in a row than even "Geschichtsschreibung" has, its "ch" and "sch" each one sound. */
+const crowded = /[bcdfghjklmnpqrstvwxz]{6}/u;
+
+type Wordlike = "word" | "unsure" | "mashed";
+
+/** Whether `word` can be one. A short one without a vowel may be "btw" as well as a slip. */
+const wordlike = (word: string): Wordlike => {
+  const plain = word.normalize("NFD").replaceAll(/\p{M}/gu, "").toLowerCase();
+  if (plain.length === 1) {
+    return "unsure";
+  }
+  if (new Set(plain).size === 1 || mashed.test(plain)) {
+    return "mashed";
+  }
+  // Another script has vowels of its own, or writes none.
+  if (!/^\p{Script=Latin}+$/u.test(plain)) {
+    return "word";
+  }
+  if (!/[aeiouyœæø]/u.test(plain)) {
+    if (plain.length > 5) {
+      return "mashed";
+    }
+    return word === word.toUpperCase() ? "word" : "unsure";
+  }
+  return crowded.test(plain.replaceAll(/sch|ch|st|ng|pf/gu, "s"))
+    ? "mashed"
+    : "word";
+};
+
+/**
+ * Whether `text` can be a point of someone's work at all, in any of the interview's languages. It
+ * only turns away what no one could mean: nothing, signs or figures alone, a letter held down, keys
+ * hit at random. What it can't tell it takes: a real answer refused is worse than an odd one kept.
+ */
+export const isSensiblePoint = (text: string): boolean => {
+  const said = text.match(/[\p{L}\p{N}]/gu) ?? [];
+  const letters: Record<Wordlike, number> = { word: 0, unsure: 0, mashed: 0 };
+  for (const [word] of text.matchAll(/[\p{L}\p{M}]+/gu)) {
+    letters[wordlike(word)] += word.length;
+  }
+  return (
+    said.length >= leastSaid &&
+    letters.word > 0 &&
+    letters.word >= letters.mashed
+  );
+};
+
 const wordsIn = (text: string): Set<string> =>
   new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu));
 

@@ -3482,8 +3482,8 @@ msgid "All runs"
 msgstr "All runs"
 
 #: src/interview/summary.tsx
-msgid "All set. Click any card to tweak the wording, or approve when it looks right."
-msgstr "All set. Click any card to tweak the wording, or approve when it looks right."
+msgid "All set — ready to save?"
+msgstr "All set — ready to save?"
 
 #: src/frame/ui-words.tsx
 msgid "All steps done"
@@ -5583,10 +5583,6 @@ msgstr "Change it, pause it or delete it anytime."
 msgid "Change name and look"
 msgstr "Change name and look"
 
-#: src/interview/summary.tsx
-msgid "Change picks"
-msgstr "Change picks"
-
 #: src/frame/ui-words.tsx
 msgid "Change picture"
 msgstr "Change picture"
@@ -6011,6 +6007,10 @@ msgstr "Check builds, logs, and test failures"
 msgid "Check data alerts, tables, and lineage"
 msgstr "Check data alerts, tables, and lineage"
 
+#: src/interview/summary.tsx
+msgid "Check if this looks right — click any card to fix it, or tell me what to change."
+msgstr "Check if this looks right — click any card to fix it, or tell me what to change."
+
 #: src/connections/descriptions.ts
 msgid "Check keywords, backlinks, and site authority"
 msgstr "Check keywords, backlinks, and site authority"
@@ -6414,10 +6414,6 @@ msgstr "Cleared"
 #: src/frame/ui-words.tsx
 msgid "Click or drop a picture."
 msgstr "Click or drop a picture."
-
-#: src/interview/summary.tsx
-msgid "Click the card that frustrates you most — we’ll tackle that first."
-msgstr "Click the card that frustrates you most — we’ll tackle that first."
 
 #: src/connections/connect-dialog.tsx
 #: src/connections/connector-form.tsx
@@ -11073,8 +11069,8 @@ msgid "Got it."
 msgstr "Got it."
 
 #: src/interview/summary.tsx
-msgid "Got it. Now click the card that’s least relevant — or skip straight to approve."
-msgstr "Got it. Now click the card that’s least relevant — or skip straight to approve."
+msgid "Got it. Now click the card that’s least relevant — or skip to finish."
+msgstr "Got it. Now click the card that’s least relevant — or skip to finish."
 
 #: src/activity/pending.tsx
 msgid "Grant {who}?"
@@ -11794,6 +11790,10 @@ msgstr "Great, we’ll continue in English."
 #: src/onboarding/setup-steps.tsx
 msgid "Great, we’re using our built-in system. The AI is ready."
 msgstr "Great, we’re using our built-in system. The AI is ready."
+
+#: src/interview/summary.tsx
+msgid "Great. Before we wrap up, click the card that frustrates you most."
+msgstr "Great. Before we wrap up, click the card that frustrates you most."
 
 #: src/settings/backdrop-settings.tsx
 msgctxt "a chat background"
@@ -14205,6 +14205,10 @@ msgstr "Looking into {topic}"
 #: src/chat/working-words.tsx
 msgid "Looking up {topic}"
 msgstr "Looking up {topic}"
+
+#: src/interview/summary.tsx
+msgid "Looks good"
+msgstr "Looks good"
 
 #: src/home/home-filtered.tsx
 msgid "Looks routine, with no action needed."
@@ -23746,9 +23750,17 @@ msgstr "That couldn't be written down. Say it once more, or type it."
 msgid "That didn’t go through. Try again."
 msgstr "That didn’t go through. Try again."
 
+#: src/interview/summary.tsx
+msgid "That didn’t make much sense, so I kept the previous wording — click the card to rewrite it or hit the bin to remove it."
+msgstr "That didn’t make much sense, so I kept the previous wording — click the card to rewrite it or hit the bin to remove it."
+
 #: src/onboarding/step-voice.tsx
 msgid "That didn’t work. You can see what happened at the top."
 msgstr "That didn’t work. You can see what happened at the top."
+
+#: src/interview/summary.tsx
+msgid "That doesn’t really make sense — write what you meant, or remove this card instead."
+msgstr "That doesn’t really make sense — write what you meant, or remove this card instead."
 
 #: src/frame/ui-words.tsx
 msgid "That file is empty."
@@ -30427,10 +30439,6 @@ msgstr "Your interview has changed. Reload the page to continue."
 #: src/error-words.ts
 msgid "Your interview is already open in another window. Close it there, then try again."
 msgstr "Your interview is already open in another window. Close it there, then try again."
-
-#: src/interview/summary.tsx
-msgid "Your interview is full. You can still edit the cards or approve the summary."
-msgstr "Your interview is full. You can still edit the cards or approve the summary."
 
 #: ../research/client/results.tsx
 msgid "Your interview is saved. We couldn’t score the interviewer. You can check again later."

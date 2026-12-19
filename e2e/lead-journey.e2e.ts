@@ -114,7 +114,8 @@ test("a lead has their interview about their team, agrees to its summary, and th
     name: "Here’s what I wrote down",
   });
   await expect(summary).toContainText("you plan the rota");
-  await page.getByRole("button", { name: "Yes, that's right" }).click();
+  await page.getByRole("button", { name: "Looks good" }).click();
+  await summary.getByRole("button", { name: "Skip" }).click();
   await expect(
     page.getByRole("heading", { name: "Thank you, Lea." })
   ).toBeVisible();

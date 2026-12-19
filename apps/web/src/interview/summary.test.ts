@@ -6,6 +6,7 @@ import { freshProgress, withPointChange } from "./progress.ts";
 import { summaryArt } from "./summary-art.ts";
 import { nextChoice } from "./summary-picks.ts";
 import {
+  isSensiblePoint,
   pointsAfterNote,
   pointsOf,
   pointChange,
@@ -185,6 +186,68 @@ describe(pointChange, () => {
   });
 });
 
+describe(isSensiblePoint, () => {
+  it.each([
+    "",
+    "   ",
+    ".",
+    "...",
+    "???",
+    "— !",
+    "123",
+    "12.500",
+    "a",
+    "ok",
+    "xx",
+    "aaaaa",
+    "aaaa bbbb",
+    "a b c d e",
+    "asdf",
+    "asdfghjkl",
+    "qwerty",
+    "dfgerfgaesfasedfes",
+    "sdfsdf sdfsdf",
+    "aslkdjfalskdjf",
+    "kjhgkjhg",
+    "ok dfgerfgaesfasedfes",
+  ])("turns away %j", (text) => {
+    expect(isSensiblePoint(text)).toBeFalsy();
+  });
+
+  it.each([
+    "No CRM",
+    "No crm",
+    "We use SAP.",
+    "Chasing PO approvals",
+    "HR, CRM, BTW",
+    "3 uur",
+    "5 min",
+    "€400 per month",
+    "Property expertise",
+    "Strengths",
+    "Elke vrijdag doe ik de btw-aangifte.",
+    "Geen zzp'ers",
+    "Hoofdstuk schrijven",
+    "Angstschreeuw",
+    "Bedrijfsdoelen",
+    "Je belt de klant.",
+    "Geschichtsschreibung",
+    "Geschäftspflichten",
+    "Durchschnittspreis prüfen",
+    "Wertvolle Konzerttickets",
+    "Du prüfst die Rechnungen.",
+    "Uso SAP",
+    "Envías la nómina a RR. HH.",
+    "Añadir años",
+    "Vous relancez les fournisseurs.",
+    "Où ça ?",
+    "Œuvres à vérifier",
+    "Проверка счетов",
+  ])("takes %j", (text) => {
+    expect(isSensiblePoint(text)).toBeTruthy();
+  });
+});
+
 describe(pointsAfterNote, () => {
   const exact = fact("f1", "You check the invoice in Exact.");
   const sam = fact("f2", "You send it to Sam.");
@@ -333,7 +396,7 @@ describe(nextChoice, () => {
         [{ id: first.id, choice: "drop" }],
         (id) => id === first.id
       )
-    ).toBe("full");
+    ).toBeNull();
     expect(
       nextChoice(
         points,

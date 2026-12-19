@@ -25,7 +25,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
 import { workIcons } from "../work-icons/index.ts";
 import { FrameContext } from "./band.tsx";
@@ -40,6 +40,7 @@ import {
   removeSummaryPoint,
   pickSummaryPoint,
   restoreSummaryPoint,
+  settlePoint,
   typingNow,
   useLoop,
 } from "./loop.ts";
@@ -50,7 +51,12 @@ import { StephenSpot } from "./stephen-spot.tsx";
 import type { SummaryArt } from "./summary-art.ts";
 import type { CanPick, Choice } from "./summary-picks.ts";
 import { availableChoices, nextChoice } from "./summary-picks.ts";
-import { pointsOf, summaryIn, summaryPoints } from "./summary-points.ts";
+import {
+  isSensiblePoint,
+  pointsOf,
+  summaryIn,
+  summaryPoints,
+} from "./summary-points.ts";
 import type { SummaryPoint } from "./summary-points.ts";
 import {
   Gloss,
@@ -72,23 +78,72 @@ type SummaryState = NonNullable<ReturnType<typeof useLoop>["summary"]>;
 /** How a point's editor was closed: from the keyboard, the card takes the focus back. */
 type Closed = "keyboard" | "pointer";
 
+/** A press that leaves the focus where it is: an open card keeps its words until the press itself. */
+const keepFocus = (event: MouseEvent) => {
+  event.preventDefault();
+};
+
+const RemoveButton = ({
+  number,
+  only,
+  onRemove,
+  onMouseDown,
+}: {
+  number: number;
+  /** It is the last one: that stays. */
+  only: boolean;
+  onRemove: (how: Closed) => void;
+  onMouseDown?: (event: MouseEvent) => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <Button
+      aria-label={t`Remove point ${number}`}
+      disabled={only}
+      focusableWhenDisabled
+      onClick={(event) => {
+        onRemove(event.detail === 0 ? "keyboard" : "pointer");
+      }}
+      onMouseDown={onMouseDown}
+      size="icon-sm"
+      tooltip={only ? t`Your summary needs at least one point.` : t`Remove`}
+      variant="ghost"
+    >
+      <Icon icon={TrashIcon} />
+    </Button>
+  );
+};
+
+/** What they wrote made no sense: the card is still open for it, or says again what it said. */
+type Refusal = "open" | "reverted";
+
 /**
  * A point open to put right in its own card: the words as they stand. Enter
- * keeps them, as does going elsewhere; Escape leaves them as they were.
+ * keeps them, as does going elsewhere; Escape leaves them as they were. Words
+ * that make no sense are never kept: on Enter the card stays open for better
+ * ones, or to be removed after all.
  */
 const PointEditor = ({
   id,
   number,
+  only,
   text,
   onClose,
+  onRefused,
+  onRemove,
 }: {
   id: string;
   number: number;
+  only: boolean;
   text: string;
   onClose: (closed: Closed) => void;
+  onRefused: (refusal: Refusal) => void;
+  onRemove: (how: Closed) => void;
 }) => {
   const { t } = useLingui();
   const [words, setWords] = useState(text);
+  const [refused, setRefused] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
   const body = useRef<HTMLDivElement>(null);
   // The card grows with what they write, up to the field's own height: Save stays in view.
   useLayoutEffect(() => {
@@ -106,21 +161,34 @@ const PointEditor = ({
   }, []);
   // Closed once: as it goes, the field may still tell that it lost the focus.
   const closed = useRef(false);
-  const close = (how: Closed, keep: boolean) => {
-    if (closed.current) {
-      return;
-    }
+  const close = (how: Closed) => {
     closed.current = true;
-    if (keep) {
+    onClose(how);
+  };
+  /** Keeps the words, unless they make no sense: then it stays open if it may, and answers false. */
+  const keep = (how: Closed, refusal: Refusal): boolean => {
+    if (closed.current) {
+      return true;
+    }
+    const sensible = words.trim() === text || isSensiblePoint(words);
+    if (!sensible && refusal === "open") {
+      setRefused(true);
+      field.current?.focus();
+      onRefused(refusal);
+      return false;
+    }
+    if (sensible) {
       editSummaryPoint(id, words);
     }
-    onClose(how);
+    close(how);
+    if (!sensible) {
+      onRefused(refusal);
+    }
+    return true;
   };
   // Their yes to the summary, however it is pressed, is to what they were writing too.
   useEffect(() =>
-    onSettleEdit(() => {
-      close("pointer", true);
-    })
+    onSettleEdit((how) => keep("pointer", how === "stay" ? "open" : "reverted"))
   );
   return (
     <div
@@ -128,11 +196,13 @@ const PointEditor = ({
       {...stylex.props(styles.body)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
-          close("pointer", true);
+          keep("pointer", "reverted");
         }
       }}
     >
       <textarea
+        ref={field}
+        aria-invalid={refused && !isSensiblePoint(words)}
         aria-label={t`Point ${number}`}
         autoFocus
         maxLength={interviewLimits.fact}
@@ -151,10 +221,10 @@ const PointEditor = ({
           }
           if (event.key === "Escape") {
             event.preventDefault();
-            close("keyboard", false);
+            close("keyboard");
           } else if (event.key === "Enter" && !event.shiftKey) {
             event.preventDefault();
-            close("keyboard", true);
+            keep("keyboard", "open");
           }
         }}
         rows={1}
@@ -162,19 +232,33 @@ const PointEditor = ({
         {...stylex.props(styles.copy, styles.field)}
       />
       <span {...stylex.props(styles.tools)}>
+        {refused ? (
+          <RemoveButton
+            number={number}
+            only={only}
+            onMouseDown={keepFocus}
+            onRemove={(how) => {
+              closed.current = true;
+              onRemove(how);
+            }}
+          />
+        ) : null}
         {[
-          { keep: false, label: t`Cancel` },
-          { keep: true, label: t`Save` },
-        ].map(({ keep, label }) => (
+          { saves: false, label: t`Cancel` },
+          { saves: true, label: t`Save` },
+        ].map(({ saves, label }) => (
           <Button
             key={label}
             onClick={(event) => {
-              close(event.detail === 0 ? "keyboard" : "pointer", keep);
+              const how = event.detail === 0 ? "keyboard" : "pointer";
+              if (saves) {
+                keep(how, "open");
+              } else {
+                close(how);
+              }
             }}
-            // The field keeps the focus until the press itself: losing it would keep what Cancel leaves.
-            onMouseDown={(event) => {
-              event.preventDefault();
-            }}
+            // Losing the focus before the press would keep what Cancel leaves.
+            onMouseDown={keepFocus}
             size="xs"
             variant="ghost"
           >
@@ -270,6 +354,8 @@ const NoteCard = ({
   changed,
   snap,
   onRemoved,
+  onWriting,
+  onRefused,
   choice,
   onPick,
 }: {
@@ -282,7 +368,10 @@ const NoteCard = ({
   /** He is changing cards with a snap of his fingers, this one among them or not. */
   snap: Snapping | null;
   onRemoved: (how: Closed) => void;
-  choice: Choice | undefined;
+  /** They open it to write in, or are done with that. */
+  onWriting: () => void;
+  onRefused: (refusal: Refusal) => void;
+  choice: Choice | null;
   onPick: (id: string, choice: Choice) => void;
 }) => {
   const { t } = useLingui();
@@ -300,6 +389,11 @@ const NoteCard = ({
   const writing = own && state === "writing";
   const edit = () => {
     setState("writing");
+    onWriting();
+  };
+  const remove = (how: Closed) => {
+    onRemoved(how);
+    removeSummaryPoint(id);
   };
   const overlay = useRef<HTMLButtonElement>(null);
   const pick = choice && (chosen ?? choice);
@@ -323,10 +417,14 @@ const NoteCard = ({
         <PointEditor
           id={id}
           number={number}
+          only={only}
           text={text}
           onClose={(how) => {
             setState(how === "keyboard" ? "back" : "resting");
+            onWriting();
           }}
+          onRefused={onRefused}
+          onRemove={remove}
         />
       ) : (
         <div {...stylex.props(styles.body)}>
@@ -357,22 +455,7 @@ const NoteCard = ({
                 >
                   <Icon icon={PencilIcon} />
                 </Button>
-                <Button
-                  aria-label={t`Remove point ${number}`}
-                  disabled={only}
-                  focusableWhenDisabled
-                  onClick={(event) => {
-                    onRemoved(event.detail === 0 ? "keyboard" : "pointer");
-                    removeSummaryPoint(id);
-                  }}
-                  size="icon-sm"
-                  tooltip={
-                    only ? t`Your summary needs at least one point.` : t`Remove`
-                  }
-                  variant="ghost"
-                >
-                  <Icon icon={TrashIcon} />
-                </Button>
+                <RemoveButton number={number} only={only} onRemove={remove} />
               </span>
               {chosen ? (
                 <button
@@ -503,7 +586,11 @@ const SpeechCloud = ({
   );
 };
 
-type Step = "present" | "review" | "full" | Choice;
+/**
+ * Where they are: he introduces the cards; they check them and put them right; he asks for the two
+ * picks; or both are in, and only their yes is left.
+ */
+type Step = "present" | "check" | Choice | "picked";
 
 const usePrompt = (summary: SummaryState, step: Step, seenRound: number) => {
   const { t } = useLingui();
@@ -522,10 +609,10 @@ const usePrompt = (summary: SummaryState, step: Step, seenRound: number) => {
   }
   return {
     present: t`Here’s what I wrote down. Nothing is shared until you approve it.`,
-    drop: t`Click the card that frustrates you most — we’ll tackle that first.`,
-    keep: t`Got it. Now click the card that’s least relevant — or skip straight to approve.`,
-    full: t`Your interview is full. You can still edit the cards or approve the summary.`,
-    review: t`All set. Click any card to tweak the wording, or approve when it looks right.`,
+    check: t`Check if this looks right — click any card to fix it, or tell me what to change.`,
+    drop: t`Great. Before we wrap up, click the card that frustrates you most.`,
+    keep: t`Got it. Now click the card that’s least relevant — or skip to finish.`,
+    picked: t`All set — ready to save?`,
   }[step];
 };
 
@@ -762,51 +849,86 @@ const useRemoved = (summary: SummaryState) => {
 
 const pageSize = 8;
 
+/** The pick to ask them for next, if there is one that can be taken. */
+const useNextPick = (summary: SummaryState, available: CanPick) => {
+  const research = useResearch();
+  const points = summary.points ?? [];
+  return research !== null || summary.agreed || points.length < 2
+    ? null
+    : nextChoice(points, summary.picks ?? [], available);
+};
+
+/**
+ * First they check the cards, and only once those look right does he ask which frustrates them most
+ * and which matters least. With no pick to ask for, their yes comes at once.
+ */
 const useRanking = (
   summary: SummaryState,
   overview: boolean,
   available: CanPick
 ) => {
-  const { t } = useLingui();
-  const research = useResearch();
-  const [skipped, setSkipped] = useState(false);
-  const points = summary.points ?? [];
+  // The cards they said look right. Once he changes one or sums up again, they check anew.
+  const [checked, setChecked] = useState<Pick<
+    SummaryState,
+    "round" | "rewritten"
+  > | null>(null);
+  const next = useNextPick(summary, available);
+  const { round, rewritten, changing } = summary;
   const ranking =
-    research === null &&
-    !summary.agreed &&
-    !summary.changing &&
-    points.length > 1;
-  const next =
-    ranking && !skipped
-      ? nextChoice(points, summary.picks ?? [], available)
-      : "review";
-  const step = !overview || !summary.points ? "present" : next;
-  const choice = step === "drop" || step === "keep" ? step : undefined;
-  // Back leaves a reply they already saw behind. A later reply has its own round.
+    !changing && checked?.round === round && checked.rewritten === rewritten;
+  // Going on leaves a reply they already saw behind. A later reply has its own round.
   const [seenRound, setSeenRound] = useState(0);
-  if (summary.changing && seenRound !== summary.round) {
-    setSeenRound(summary.round);
+  if ((changing || ranking) && seenRound !== round) {
+    setSeenRound(round);
   }
-  const message = usePrompt(summary, step, seenRound);
-  const action =
-    choice || (ranking && skipped && step === "review") ? (
-      <Button
-        size="xs"
-        variant="outline"
-        onClick={() => {
-          setSeenRound(summary.round);
-          setSkipped(!skipped);
-        }}
-      >
-        {skipped ? t`Change picks` : t`Skip`}
-      </Button>
-    ) : null;
-  const onPick = (id: string, value: Choice) => {
-    setSeenRound(summary.round);
-    setSkipped(false);
-    pickSummaryPoint({ id, choice: value });
+  const step = ranking ? (next ?? "picked") : "check";
+  return {
+    ranking,
+    /** The pick he asks for now. */
+    choice: ranking ? next : null,
+    /** There is a pick to ask for before their yes. */
+    asksFirst: !ranking && next !== null,
+    setRanking: (on: boolean) => {
+      setChecked(on ? { round, rewritten } : null);
+    },
+    prompt: usePrompt(
+      summary,
+      overview && summary.points ? step : "present",
+      seenRound
+    ),
   };
-  return { choice, message, action, onPick };
+};
+
+/** What he says when what they wrote on a card makes no sense, until they go on with something else. */
+const useObjection = (summary: SummaryState) => {
+  const { t } = useLingui();
+  const [objection, setObjection] = useState<{
+    refusal: Refusal;
+    round: number;
+    /** Each one is said anew. */
+    count: number;
+  } | null>(null);
+  const standing =
+    !summary.agreed && objection?.round === summary.round ? objection : null;
+  return {
+    objection: standing && {
+      saying: `${standing.refusal} ${standing.count}`,
+      message: {
+        open: t`That doesn’t really make sense — write what you meant, or remove this card instead.`,
+        reverted: t`That didn’t make much sense, so I kept the previous wording — click the card to rewrite it or hit the bin to remove it.`,
+      }[standing.refusal],
+    },
+    object: (refusal: Refusal) => {
+      setObjection((was) => ({
+        refusal,
+        round: summary.round,
+        count: (was?.count ?? 0) + 1,
+      }));
+    },
+    letGo: () => {
+      setObjection(null);
+    },
+  };
 };
 
 /** The first point of `points` that the `others` lack, or say otherwise. */
@@ -979,6 +1101,44 @@ const useSnapLine = (snap: Snapping | null) => {
       })}`;
 };
 
+/**
+ * What he says: that he is about to change a card, what is wrong with what they wrote, what is
+ * removed, else the `prompt` of where they are.
+ */
+const useSaying = (
+  summary: SummaryState,
+  snap: Snapping | null,
+  prompt: string
+) => {
+  const { t } = useLingui();
+  const snapLine = useSnapLine(snap);
+  const { removed, saying: removing, goOn } = useRemoved(summary);
+  const { objection, object, letGo } = useObjection(summary);
+  // What he answers to a change waits until he has made it.
+  const message =
+    snapLine ?? objection?.message ?? (removing ? t`Removed.` : prompt);
+  return {
+    removed,
+    removing,
+    message,
+    // Two points taken out one after the other are each said so.
+    saying:
+      objection?.saying ??
+      (removing ? `removed ${removed?.point.id}` : message),
+    /** What they wrote makes no sense, which comes before anything he was saying. */
+    object: (refusal: Refusal) => {
+      goOn();
+      object(refusal);
+    },
+    letGo,
+    /** They go on with something else: what he said of the last thing has been said. */
+    moveOn: () => {
+      goOn();
+      letGo();
+    },
+  };
+};
+
 /** He himself, beside his cloud: pressing him pauses. While they change things, his hand is near. */
 const Stephen = ({
   changing,
@@ -1020,40 +1180,83 @@ const columns = (count: number) => {
   return count >= 7 && styles.quads;
 };
 
-/** Their yes, and the way to tell him what to change. */
+/**
+ * Their yes, and the way to tell him what to change. While there are picks to ask for, "Looks good"
+ * comes first, and their yes once both are in.
+ */
 const Answers = ({
   summary,
   answerable,
   snapping,
+  ranking,
+  asking,
+  asksFirst,
+  onAnswer,
+  onRanking,
 }: {
   summary: SummaryState;
   /** He has asked whether it is right. */
   answerable: boolean;
   /** The cards are on their way to other words: nobody agrees to what they haven't seen. */
   snapping: boolean;
+  /** They have said the cards look right, and are past checking them. */
+  ranking: boolean;
+  /** He asks for a pick: that is their answer, or Skip in his cloud. */
+  asking: boolean;
+  /** He has a pick to ask for before their yes. */
+  asksFirst: boolean;
+  onAnswer: () => void;
+  onRanking: (on: boolean, how: Closed) => void;
 }) => {
   const { t } = useLingui();
-  return answerable ? (
+  if (!answerable) {
+    return null;
+  }
+  const back = ranking || summary.changing;
+  return (
     <>
-      <Button
-        disabled={snapping}
-        focusableWhenDisabled
-        onClick={() => {
-          agreeToSummary();
-        }}
-        size="lg"
-        status={summary.agreed ? "loading" : "idle"}
-      >{t`Yes, that's right`}</Button>
+      {asking ? null : (
+        <Button
+          disabled={snapping}
+          focusableWhenDisabled
+          onClick={(event) => {
+            if (!asksFirst) {
+              agreeToSummary();
+            } else if (settlePoint()) {
+              onAnswer();
+              if (summary.changing) {
+                closeSummaryChange();
+              }
+              onRanking(true, event.detail === 0 ? "keyboard" : "pointer");
+            }
+          }}
+          // A card still open takes its words with the press, or says why it can't.
+          onMouseDown={keepFocus}
+          size="lg"
+          status={summary.agreed ? "loading" : "idle"}
+        >
+          {asksFirst ? t`Looks good` : t`Yes, that's right`}
+        </Button>
+      )}
       <Button
         disabled={summary.agreed}
-        onClick={summary.changing ? closeSummaryChange : changeSummary}
+        onClick={(event) => {
+          onAnswer();
+          if (ranking) {
+            onRanking(false, event.detail === 0 ? "keyboard" : "pointer");
+          } else if (summary.changing) {
+            closeSummaryChange();
+          } else {
+            changeSummary();
+          }
+        }}
         size="lg"
         variant="outline"
       >
-        {summary.changing ? t`Back` : t`Change something`}
+        {back ? t`Back` : t`Change something`}
       </Button>
     </>
-  ) : null;
+  );
 };
 
 const SummaryCards = ({
@@ -1098,21 +1301,16 @@ const SummaryCards = ({
     summary.rewritten,
     overview && !summary.agreed
   );
-  const snapLine = useSnapLine(snap);
   const { page, pages, goTo, changed, book, points, start, visible } =
     useSummaryPage(summary, snap);
   const count = visible.length;
-  const {
-    choice,
-    message: prompt,
-    action,
-    onPick,
-  } = useRanking(summary, overview, available);
-  const { removed, saying: removing, goOn } = useRemoved(summary);
-  // What he answers to a change waits until he has made it.
-  const message = snapLine ?? (removing ? t`Removed.` : prompt);
-  // Two points taken out one after the other are each said so.
-  const saying = removing ? `removed ${removed?.point.id}` : message;
+  const { ranking, choice, asksFirst, setRanking, prompt } = useRanking(
+    summary,
+    overview,
+    available
+  );
+  const { removed, removing, message, saying, object, letGo, moveOn } =
+    useSaying(summary, snap, prompt);
   const [streaming, setStreaming] = useState(false);
   return (
     <section
@@ -1152,11 +1350,16 @@ const SummaryCards = ({
                     restored={point.id === restored}
                     changed={point.id === changed}
                     snap={snap}
-                    onRemoved={setRemovedBy}
+                    onRemoved={(how) => {
+                      letGo();
+                      setRemovedBy(how);
+                    }}
+                    onWriting={letGo}
+                    onRefused={object}
                     choice={choice}
                     onPick={(id, value) => {
-                      goOn();
-                      onPick(id, value);
+                      moveOn();
+                      pickSummaryPoint({ id, choice: value });
                     }}
                     summary={summary}
                   />
@@ -1167,6 +1370,19 @@ const SummaryCards = ({
                 <div {...stylex.props(styles.actions)}>
                   <Answers
                     answerable={answerable}
+                    asking={choice !== null}
+                    asksFirst={asksFirst}
+                    onAnswer={moveOn}
+                    onRanking={(on, how) => {
+                      setRanking(on);
+                      // "Looks good" goes: from the keyboard, the first card has the focus next.
+                      if (on && how === "keyboard") {
+                        book.current
+                          ?.querySelector<HTMLElement>("ol button")
+                          ?.focus();
+                      }
+                    }}
+                    ranking={ranking}
                     snapping={snap !== null}
                     summary={summary}
                   />
@@ -1196,13 +1412,24 @@ const SummaryCards = ({
           <Replies
             focused={removedBy === "keyboard"}
             onUndo={() => {
+              letGo();
               setRestored(removed?.point.id ?? null);
               restoreSummaryPoint();
             }}
             removed={removed}
             removing={removing}
           >
-            {action}
+            {choice === null ? null : (
+              // The cards are right, they said: without a pick, that is their yes.
+              <Button
+                onClick={() => {
+                  agreeToSummary();
+                }}
+                onMouseDown={keepFocus}
+                size="xs"
+                variant="outline"
+              >{t`Skip`}</Button>
+            )}
           </Replies>
           {summary.changing ? children : null}
         </SpeechCloud>

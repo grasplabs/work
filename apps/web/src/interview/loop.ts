@@ -79,7 +79,12 @@ import {
   withoutPointChoices,
 } from "./summary-picks.ts";
 import type { SummaryPick, Choice } from "./summary-picks.ts";
-import { pointChange, pointsAfterNote, pointsOf } from "./summary-points.ts";
+import {
+  isSensiblePoint,
+  pointChange,
+  pointsAfterNote,
+  pointsOf,
+} from "./summary-points.ts";
 import type { PointChange, SummaryPoint } from "./summary-points.ts";
 import { leadsIn, summaryChars } from "./summary-words.ts";
 import type { LoopWords } from "./words.ts";
@@ -125,6 +130,13 @@ interface RemovedPoint {
   point: SummaryPoint;
   facts: InterviewFact[];
 }
+
+/**
+ * Keeps the point they are writing in, and closes it. What makes no sense is never kept: asked with
+ * "stay" it stays open for them to put right, and this answers false; with "close" the card says
+ * what it said before.
+ */
+type SettleEdit = (how: "stay" | "close") => boolean;
 
 /** What Stephen is doing, and what is on screen with it. */
 export interface LoopState {
@@ -757,7 +769,7 @@ let summaryHeld = false;
 /** They asked to change something in his summary: what he says next answers it. */
 let summaryChanging = false;
 /** Keeps the point they are still writing in, if they are (`onSettleEdit`). */
-let settleEdit: (() => void) | null = null;
+let settleEdit: SettleEdit | null = null;
 /** They agreed to his summary: nothing he says after it takes its place. */
 let summaryAgreed = false;
 /** He finished his goodbye line after they agreed to his summary. */
@@ -1105,7 +1117,7 @@ const standSummary = (
     heldSince ??= Date.now();
   }
   // What they were still writing in a point is kept, as he puts his points anew.
-  settleEdit?.();
+  settleEdit?.("close");
   summaryChanging = false;
   // Till they are asked, what more comes of it is it still.
   liveSumsUp = true;
@@ -1443,7 +1455,7 @@ const saveChoices = (
 
 // Paused can approve only what survives leaving the conversation.
 export const saveSummaryBeforePause = (): void => {
-  settleEdit?.();
+  settleEdit?.("close");
   update((progress) => saveChoices(progress, state.summary));
 };
 
@@ -1461,7 +1473,7 @@ export const doneNow = async (): Promise<void> => {
   toldTimeUp = false;
   sumUpOnJoin = false;
   forgetCheckIns();
-  settleEdit?.();
+  settleEdit?.("close");
   update((progress) => approved(saveChoices(progress, state.summary)));
   approveWhenKept();
   setStoppedNow(false);
@@ -1519,7 +1531,7 @@ const toEnd = async (): Promise<void> => {
   endingInterview = true;
   clearSummaryEndTimer();
   try {
-    settleEdit?.();
+    settleEdit?.("close");
     const { summary } = state;
     const count = liveCount;
     show("thinking");
@@ -2109,7 +2121,7 @@ export const sendTyped = (text: string): void => {
  * A point they are writing in is kept with `settle` before their yes goes, or before he puts his
  * points anew; until what this returns is called.
  */
-export const onSettleEdit = (settle: () => void): (() => void) => {
+export const onSettleEdit = (settle: SettleEdit): (() => void) => {
   settleEdit = settle;
   return () => {
     if (settleEdit === settle) {
@@ -2118,9 +2130,14 @@ export const onSettleEdit = (settle: () => void): (() => void) => {
   };
 };
 
+/** Keeps the point they are still writing in; false while that makes no sense, and stays open. */
+export const settlePoint = (): boolean => settleEdit?.("stay") ?? true;
+
 /** They agree with the summary as it stands: their yes goes to him, as said. */
 export const agreeToSummary = (): void => {
-  settleEdit?.();
+  if (!settlePoint()) {
+    return;
+  }
   // Once: a second press (a double click) would send him a second yes.
   if (!on || words === null || state.summary === null || summaryAgreed) {
     return;
@@ -2248,12 +2265,15 @@ export const pickSummaryPoint = ({ id, choice }: SummaryPick): void => {
   });
 };
 
-/** They put a point of the summary right on its card: it, and what he wrote down of it, say so now. */
+/**
+ * They put a point of the summary right on its card: it, and what he wrote down of it, say so now.
+ * Words that can't be one (`isSensiblePoint`) change neither.
+ */
 export const editSummaryPoint = (id: string, text: string): void => {
   const found = pointNow(id);
   // As long as a fact is kept: what they agree to is what is kept.
   const kept = text.trim().slice(0, interviewLimits.fact).trim();
-  if (found === null || kept === "" || kept === found.point.text) {
+  if (found === null || kept === found.point.text || !isSensiblePoint(kept)) {
     return;
   }
   const { summary, points, at, point } = found;
@@ -2261,7 +2281,7 @@ export const editSummaryPoint = (id: string, text: string): void => {
   keepPointChange(
     point,
     pointChange(points, at, kept, factsNow()),
-    `They put your summary right on the page. Instead of "${point.text}" it now says "${kept}".`
+    `They edited a summary card on the page from "${point.text}" to "${kept}". If the new wording is unclear or contradicts what they told you earlier, briefly ask them to clarify; otherwise, or once they agree to the summary, accept it.`
   );
   set({
     summary: { ...summary, points: points.with(at, { id, art, text: kept }) },
