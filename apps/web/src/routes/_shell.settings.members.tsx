@@ -394,10 +394,10 @@ const MemberActions = ({
               <AlertDialogHeader>
                 <AlertDialogTitle>{t`Remove ${name}?`}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  {t`They are signed out everywhere, their personal connections are disconnected, and they cannot sign in again.`}
+                  {t`They are signed out everywhere, their personal connections are disconnected, and they cannot sign in again.`}{" "}
+                  <LeftBehind userId={member.userId} />
                 </AlertDialogDescription>
               </AlertDialogHeader>
-              <LeftBehind userId={member.userId} />
               <AlertDialogFooter>
                 <AlertDialogCancel />
                 <Button

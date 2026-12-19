@@ -414,8 +414,8 @@ msgid "{count, plural, =0 {No sources} one {# source} other {# sources}}"
 msgstr "{count, plural, =0 {Geen bronnen} one {# bron} other {# bronnen}}"
 
 #: src/home/home-handover-body.tsx
-msgid "{count, plural, =0 {Nothing waits to be checked. {name} is paused until you wake it up.} one {# reply waits to be checked. {name} is paused until you wake it up.} other {# replies wait to be checked. {name} is paused until you wake it up.}}"
-msgstr "{count, plural, =0 {Er wacht niets op controle. {name} staat op pauze tot je het wakker maakt.} one {# antwoord wacht op controle. {name} staat op pauze tot je het wakker maakt.} other {# antwoorden wachten op controle. {name} staat op pauze tot je het wakker maakt.}}"
+msgid "{count, plural, =0 {Nothing waits to be checked.} one {# reply waits to be checked.} other {# replies wait to be checked.}}"
+msgstr "{count, plural, =0 {Er wacht niets op controle.} one {# antwoord wacht op controle.} other {# antwoorden wachten op controle.}}"
 
 #: src/connections/remove-connector.tsx
 msgid "{count, plural, =0 {The connector is removed for everyone at your company. No account is connected to it.} one {The connector is removed for everyone at your company, and the # account connected to it is disconnected.} other {The connector is removed for everyone at your company, and the # accounts connected to it are disconnected.}}"

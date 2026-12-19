@@ -19,9 +19,9 @@ export const HomeHandoverBody = ({
   const { teammateId, generation, name, ownerId, waiting } = teammate;
   const count = waiting ?? 0;
   const left = plural(count, {
-    0: `Nothing waits to be checked. ${name} is paused until you wake it up.`,
-    one: `# reply waits to be checked. ${name} is paused until you wake it up.`,
-    other: `# replies wait to be checked. ${name} is paused until you wake it up.`,
+    0: `Nothing waits to be checked.`,
+    one: `# reply waits to be checked.`,
+    other: `# replies wait to be checked.`,
   });
   return (
     <>
