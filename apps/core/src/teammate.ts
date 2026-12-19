@@ -1010,12 +1010,28 @@ export class Teammate extends CoreObject {
               draft.id
             );
           }
-          if (added.length) {
+          const removed = key.removeFiles ?? [];
+          if (added.length || removed.length) {
+            const current = stored<Reference[]>(draft.files, "array");
+            if (removed.some((index) => index >= current.length)) {
+              refuse("invalid");
+            }
             const files = [
-              ...stored<Reference[]>(draft.files, "array"),
+              ...current.filter((_, index) => !removed.includes(index)),
               ...added,
             ];
             validateReferences(files);
+            if (removed.length) {
+              // Neither a new prompt nor a failed redraft may reuse content
+              // derived from a reference the reviewer removed.
+              this.#sql.exec(
+                "update drafts set body=null,proof=null,failure=null,reasons=? where id=?",
+                JSON.stringify([
+                  draft.audience === "outside" ? "outside" : "internal",
+                ]),
+                draft.id
+              );
+            }
             this.#sql.exec(
               "update messages set files=? where id=?",
               JSON.stringify(files),

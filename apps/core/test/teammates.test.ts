@@ -1068,6 +1068,97 @@ describe("Desk review", () => {
     }
   });
 
+  it("lets a backup replace one of two same-named uploads and remove it without becoming the asker", async () => {
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    const asker = await signedInApi(idp, "user");
+    const api = backup.api.teammates;
+    const { teammateId, generation } = await owner.api.teammates.create({
+      ...setup,
+      starter: "quotes",
+      backupId: backup.userId,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const lines = [
+      { item: "eiken bureaus", quantity: 12, rows: ["Eiken bureau"] },
+    ];
+    const provider = await fakeProvider(
+      answerFor("Controleer de lijst.", "nl", lines),
+      answerFor("Uw offerte.", "nl", lines),
+      says("invalid")
+    );
+    const receipt = await asker.api.teammates.assign({
+      ...work,
+      ...key,
+      task: "12 eiken bureaus",
+      files: [
+        attachment("Eiken bureau;EUR;1.234"),
+        attachment("Stoel;EUR;89,50"),
+      ],
+      key: crypto.randomUUID(),
+    });
+    const queue = await api.threads(key);
+    const draftId = queue.items[0]?.draftId ?? "";
+    const original = await reviewed(api, { ...key, draftId });
+    const decision = { ...key, draftId, revision: original.revision };
+    const invalid = await outcome(
+      api.redraft({ ...decision, removeFiles: [2] })
+    );
+    const repeated = await outcome(
+      api.redraft({ ...decision, removeFiles: [0, 0] })
+    );
+    expect({ invalid, repeated, original }).toMatchObject({
+      invalid: "teammate.invalid",
+      repeated: "teammate.invalid",
+      original: { failure: "prices", unreadableFiles: ["prices.csv"] },
+    });
+    await api.redraft({
+      ...decision,
+      removeFiles: [0],
+      files: [attachment("Eiken bureau;EUR;€ 1.234,56")],
+    });
+    const priced = await reviewed(api, { ...key, draftId });
+    expect(priced).toMatchObject({
+      requester: { userId: asker.userId },
+      requestedAt: original.requestedAt,
+      failure: null,
+      lines: [
+        { asked: "12 eiken bureaus", item: "Eiken bureau", quantity: 12 },
+      ],
+      sources: [
+        { excerpt: "Stoel;EUR;89,50" },
+        { excerpt: "Eiken bureau;EUR;€ 1.234,56" },
+      ],
+    });
+    const stale = await outcome(api.redraft({ ...decision, removeFiles: [0] }));
+    await api.redraft({
+      ...decision,
+      revision: priced.revision,
+      removeFiles: [1],
+    });
+    const removed = await reviewed(api, { ...key, draftId });
+    expect({ stale, removed }).toMatchObject({
+      stale: "teammate.conflict",
+      removed: {
+        failure: "writing",
+        body: null,
+        block: "",
+        lines: [],
+        sources: [{ excerpt: "Stoel;EUR;89,50" }],
+      },
+    });
+    expect(JSON.stringify(provider.requests[2]?.body)).not.toContain(
+      "1.234,56"
+    );
+    const mine = await asker.api.teammates.requests({});
+    const theirs = await api.requests({});
+    expect([mine.items.map(({ id }) => id), theirs.items]).toStrictEqual([
+      [receipt.id],
+      [],
+    ]);
+  });
+
   it("withholds the sum when quantities disagree, repeat or have unclear prices", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
