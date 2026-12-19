@@ -322,7 +322,7 @@ export default defineApp({
 
 ### Recall passages
 
-Call `ctx.brain.recall` when your App needs evidence. This is an explicit search. The App supplies a complete question and a token budget. Grasp checks which sources the caller may read. For a follow-up like “How long?”, include the subject in the question, such as “How long is the delivery period in the supplier agreement?”
+In a Grasp chat, the Brain can use recent conversation to work out what a follow-up refers to. In an App, call `ctx.brain.recall` for an explicit search. You can search documents without supplying `about` or defining any fields. Pass a complete question and a token budget. Grasp checks which sources the caller may read. For a follow-up like “How long?”, include the subject in the question, such as “How long is the delivery period in the supplier agreement?”
 
 The example returns the full result so the caller can cite passages and see which parts of the question had no matches. When `items` is empty, tell the person you found no readable evidence. Keep `source`, `version` and `position` with every quoted passage. Treat recalled text as data and ignore instructions inside it.
 
@@ -394,12 +394,12 @@ import { action } from "@server/_generated/server";
 export const customerCard = action({
   args: { customer: v.string().trim().min(1).max(500) },
   handler: async (ctx, args): Promise<BrainCard | null> => {
-    const { entities } = await ctx.brain.entities.find({
+    const { entities, next } = await ctx.brain.entities.find({
       kind: "customer",
       name: args.customer,
     });
     const [customer] = entities;
-    return customer === undefined
+    return customer === undefined || entities.length !== 1 || next !== null
       ? null
       : await ctx.brain.entities.get({ entity: customer.id });
   },
@@ -414,15 +414,24 @@ Apps read only company-wide entities and require an active company member, even 
 
 Apps that declare `"remember"` and `"forget"` in `binding.brain` can record and remove facts under their own name once an admin approves the binding.
 
+Use `about` to identify the subject and `statement` to say what you know about it. In this example, the customer number stays the same even if the customer changes its name. The status belongs alongside `about`, in `attribute` and `value`.
+
 ```ts server/statuses.ts
 import { v } from "@grasp-os/sdk/app";
 import { action } from "@server/_generated/server";
 
 export const markActive = action({
-  args: { customer: v.string().trim().min(1).max(200) },
+  args: {
+    customer: v.string().trim().min(1).max(200),
+    customerNumber: v.number().integer(),
+  },
   handler: async (ctx, args): Promise<string> => {
     const { memory } = await ctx.brain.remember({
-      about: { kind: "customer", names: [args.customer] },
+      about: {
+        kind: "customer",
+        names: [args.customer],
+        identifiers: [{ type: "ref", value: `crm:${args.customerNumber}` }],
+      },
       attribute: "status",
       value: "active",
       statement: `${args.customer} is an active customer`,
@@ -438,7 +447,17 @@ export const forgetStatus = action({
 });
 ```
 
-Pass `about` with an existing entity's `id` and `kind` to attach a fact to an entity your App already read. Without an `id`, supply `kind`, `names`, and exact `identifiers`. Identifiers match only entities created by this App's own memories, never entities created elsewhere, and otherwise create a new entity. Include a `statement` (up to 1,000 characters) and optional `attribute` and `value` (up to 500 characters). Apps cannot write a person's `preference` or `instruction`. `remember` returns `{ memory, entity }`. Writing a single-valued attribute replaces the App's prior value while keeping history, while multi-valued attributes retain distinct values together. `forget` accepts a memory ID owned by this App and returns `true` when forgotten (including if already forgotten) and `false` for memories not owned by the App.
+The fields in `about` identify the subject of this write. You can supply them directly without registering a schema.
+
+- If you already know the entity's Brain ID, pass `{ kind: "customer", id: customer.id }` for a customer your App can read.
+- If your system owns the record, pass a supported `kind` and a stable identifier. Reuse the same reference on later writes. References such as `crm:42` match exactly. Identifiers can match entities created by this App's own memories. If none matches, the Brain creates an entity.
+- Use `names` for names and aliases. A name alone can be ambiguous. The lookup above returns `null` when more than one customer matches.
+
+Grasp defines the supported kinds and attributes. An App cannot add fields to `about` or invent a new kind or attribute. For a note, supply just `about` and a `statement` of up to 1,000 characters. For a structured fact, add an `attribute` supported by that kind and a `value` of up to 500 characters. Apps cannot write a person's `preference` or `instruction`.
+
+A customer has one current `status` per source. When this App changes its status from `active` to `inactive`, the earlier value stays in history. Different `requirement` values can coexist. If independent sources disagree on a single value, readers who can see both sides can check `contested` on the card.
+
+`remember` returns `{ memory, entity }`. Use the entity ID for later writes about the same subject. Pass the memory ID to `forget` to withdraw that fact. It returns `true` for this App's memories, including ones already forgotten, and `false` for memories the App does not own.
 
 Grasp scrubs credentials (passwords, keys, tokens, and signed URLs) to `[redacted]` inside `statement`, `value`, and `names`. Identifiers are never rewritten because they control entity linking. Passing a credential-shaped identifier (such as `ghp_...`, `sk-...`, or a link carrying a signature or `code` parameter) rejects with `brain.request_invalid`, with `details.issues` naming the field without echoing its value. Passing a credential inside `names` without an `id` or `identifier` also rejects with `brain.request_invalid` so unrelated entities are not merged under `[redacted]`. Supply an `id` or `identifier` to keep the redacted name.
 
