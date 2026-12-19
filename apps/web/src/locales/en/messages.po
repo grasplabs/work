@@ -12908,6 +12908,14 @@ msgstr "It may have been renamed or removed."
 msgid "It may read the name, email and teams of everyone in the organization."
 msgstr "It may read the name, email and teams of everyone in the organization."
 
+#: src/pages/call-failed.tsx
+msgid "It needs something only the live app can use. Open Live to see it work."
+msgstr "It needs something only the live app can use. Open Live to see it work."
+
+#: src/pages/call-failed.tsx
+msgid "It needs something only the live app can use. Publish the app to see it work."
+msgstr "It needs something only the live app can use. Publish the app to see it work."
+
 #: src/agents/agent-wakes.tsx
 msgid "It only reads. What it wants to change waits in that person's chat."
 msgstr "It only reads. What it wants to change waits in that person's chat."
@@ -14239,6 +14247,10 @@ msgstr "Made for"
 msgid "Made on {date}."
 msgstr "Made on {date}."
 
+#: src/apps/preview-controls.tsx
+msgid "Made-up mail and meetings to try the app. Live uses your own."
+msgstr "Made-up mail and meetings to try the app. Live uses your own."
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Madrid"
@@ -14937,10 +14949,6 @@ msgstr "My apps"
 #: ../research/client/enroll.tsx
 msgid "My own work"
 msgstr "My own work"
-
-#: src/apps/fix-with-grasp.ts
-msgid "My version of the App asks for data a preview can't reach. Add sample data for the preview, and keep the real data for the live App:"
-msgstr "My version of the App asks for data a preview can't reach. Add sample data for the preview, and keep the real data for the live App:"
 
 #: src/apps/fix-with-grasp.ts
 msgid "My version of the App didn't work. Find out why and fix it:"
@@ -16543,6 +16551,10 @@ msgstr "Nothing to run yet"
 msgid "Nothing was added. Fix these rows and try again."
 msgstr "Nothing was added. Fix these rows and try again."
 
+#: src/pages/call-failed.tsx
+msgid "Nothing was sent or changed: it's a draft."
+msgstr "Nothing was sent or changed: it's a draft."
+
 #: src/brain/brain.ts
 #: src/workflows/step-inspector.tsx
 msgid "Nothing yet"
@@ -17679,6 +17691,10 @@ msgstr "Paris"
 msgid "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
 msgstr "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
 
+#: src/apps/fix-with-grasp.ts
+msgid "Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app what shows once it's live, and add no made-up data to the code:"
+msgstr "Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app what shows once it's live, and add no made-up data to the code:"
+
 #: src/error-words.ts
 msgid "Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where."
 msgstr "Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where."
@@ -17696,8 +17712,8 @@ msgid "Part of this app needs access it doesn't have yet."
 msgstr "Part of this app needs access it doesn't have yet."
 
 #: src/pages/call-failed.tsx
-msgid "Part of this app needs real data, which previews can't reach yet."
-msgstr "Part of this app needs real data, which previews can't reach yet."
+msgid "Part of this app works only once it's live."
+msgstr "Part of this app works only once it's live."
 
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
@@ -18361,18 +18377,6 @@ msgstr "Preview: changes nothing, reads no real data"
 #: src/activity/audit-words.ts
 msgid "Previewed a file"
 msgstr "Previewed a file"
-
-#: src/pages/call-failed.tsx
-msgid "Previews can't reach connected apps or company data yet. Ask Grasp to add sample data, or publish the app to use real data."
-msgstr "Previews can't reach connected apps or company data yet. Ask Grasp to add sample data, or publish the app to use real data."
-
-#: src/error-words.ts
-msgid "Previews can't reach connected apps or company data yet. Open Live or publish the app to use real data."
-msgstr "Previews can't reach connected apps or company data yet. Open Live or publish the app to use real data."
-
-#: src/pages/call-failed.tsx
-msgid "Previews can't reach connected apps or company data yet. Open Live to use real data."
-msgstr "Previews can't reach connected apps or company data yet. Open Live to use real data."
 
 #: src/frame/ui-words.tsx
 msgctxt "the question before"
@@ -20575,6 +20579,10 @@ msgstr "Sam, like everyone who uses the App, can change any record in {table}."
 #: src/apps/access-view.tsx
 msgid "Sam, like everyone who uses the App, sees every record in {table}."
 msgstr "Sam, like everyone who uses the App, sees every record in {table}."
+
+#: src/apps/preview-controls.tsx
+msgid "Sample data"
+msgstr "Sample data"
 
 #: src/agents/agent-page.tsx
 #: src/apps/field-editor.tsx
@@ -24371,6 +24379,18 @@ msgstr "The draft doesn't pass yet: ask Grasp in the chat to fix it. Its steps s
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
 msgstr "The draft has errors. Ask Grasp in the chat to fix them."
 
+#: src/pages/call-failed.tsx
+msgid "The draft has no sample data for this"
+msgstr "The draft has no sample data for this"
+
+#: src/error-words.ts
+msgid "The draft has no sample data for this. Publish the app to use the real thing."
+msgstr "The draft has no sample data for this. Publish the app to use the real thing."
+
+#: src/error-words.ts
+msgid "The draft sends and changes nothing. Publish the app to do this for real."
+msgstr "The draft sends and changes nothing. Publish the app to do this for real."
+
 #: src/workflows/workflow-menu.tsx
 msgid "The email trigger needs approval."
 msgstr "The email trigger needs approval."
@@ -26107,10 +26127,6 @@ msgstr "This plan is no longer here, or it was already built."
 #: src/error-words.ts
 msgid "This plan needs a connection that isn't set up yet. Connect it, then choose Build it."
 msgstr "This plan needs a connection that isn't set up yet. Connect it, then choose Build it."
-
-#: src/pages/call-failed.tsx
-msgid "This preview can't show real data"
-msgstr "This preview can't show real data"
 
 #: src/onboarding/ai-choice.tsx
 msgid "This provider has no model to offer yet."

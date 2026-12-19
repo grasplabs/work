@@ -1,3 +1,4 @@
+import { definitionText } from "@grasp-os/runtime/definition";
 import { expect } from "@playwright/test";
 import type {
   FrameLocator,
@@ -11,6 +12,7 @@ import { countingPage } from "../apps/core/test/counting-page.ts";
 import { contactsApp } from "./contacts-app.ts";
 import { test } from "./csp.ts";
 import { writeDraft } from "./draft-writes.ts";
+import { mailApp } from "./mail-app.ts";
 import { contactsChanged, modelScripts } from "./model-scripts.ts";
 import { emptyChat } from "./new-chats.ts";
 import { apiOf, peopleIn } from "./people.ts";
@@ -254,6 +256,85 @@ test("an App's own chat writes its page and server code, and its workspace previ
       name: "Code of src/routes/index.tsx",
     });
     await expect(code).toContainText("Add more");
+  } finally {
+    core[Symbol.dispose]();
+  }
+});
+
+test("a draft that reads mail opens working on sample data, says so, and sends nothing; published, it asks for its access", async ({
+  pageOf,
+}) => {
+  const { builder } = peopleIn("chatPreview");
+  const { core, api } = apiOf(builder);
+  const tag = crypto.randomUUID().slice(0, 8);
+  const name = `Front desk ${tag}`;
+  try {
+    const app = await api.apps.create({ name });
+    const { definition, files } = mailApp();
+    await writeDraft(
+      api,
+      builder.userId,
+      await emptyChat(api, `Build ${tag}`),
+      app.id,
+      files,
+      definitionText(definition)
+    );
+    const page = await pageOf(builder);
+    await page.goto(`/apps/${app.id}`);
+
+    // It opens working, with nothing pressed: mail, and meetings to come.
+    const preview = page.getByRole("region", { name: `${name}, your version` });
+    const frame = preview.frameLocator("iframe");
+    const mail = frame.getByRole("region", { name: "Unread mail" });
+    const invoice = mail.getByRole("button", {
+      name: "Invoice 2044 needs your approval",
+    });
+    await expect(invoice).toBeVisible({ timeout: 30_000 });
+    await expect(
+      frame.getByRole("region", { name: "This week" }).getByRole("listitem")
+    ).not.toHaveCount(0);
+    // Beside the choice of versions: whose mail it isn't, and where theirs is.
+    const pill = page.getByRole("button", { name: "Sample data", exact: true });
+    await pill.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(pill).toBeFocused();
+    await expect(page.getByRole("tooltip")).toContainText(
+      "Made-up mail and meetings to try the app. Live uses your own."
+    );
+
+    // The message it lists opens; a reply is refused, never said to be sent.
+    await invoice.click();
+    await frame.getByRole("button", { name: "Reply", exact: true }).click();
+    await expect(
+      preview.getByText("Nothing was sent or changed: it's a draft.")
+    ).toBeVisible();
+    await expect(invoice).toBeVisible();
+
+    // A phone's bar says it too.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(pill).toBeInViewport({ ratio: 1 });
+
+    // Published, it shows nothing made up: it asks for the access it needs.
+    await publishApp(api, app.id, mailApp());
+    await page.goto(`/apps/${app.id}?env=live`);
+    const live = page.getByRole("region", {
+      name: `${name}, as your team sees it`,
+    });
+    await expect(
+      live.getByText("Part of this app needs access it doesn't have yet.")
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(
+      live.getByRole("link", { name: "Open Connections" })
+    ).toBeVisible();
+    await expect(invoice).toHaveCount(0);
+    await expect(pill).toHaveCount(0);
+
+    // Its draft needs none of that: it still works, on its sample data.
+    await page.getByRole("button", { name: "Draft", exact: true }).click();
+    await expect(invoice).toBeVisible({ timeout: 30_000 });
+    await expect(pill).toBeVisible();
+    await expect(page.getByText("This app needs access to")).toHaveCount(0);
   } finally {
     core[Symbol.dispose]();
   }

@@ -22,6 +22,11 @@ import {
 } from "@grasp-os/ui/components/popover";
 import { Text } from "@grasp-os/ui/components/text";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import {
   ArrowUpRightIcon,
   ChevronDownIcon,
   Icon,
@@ -238,7 +243,8 @@ const opensOf = (
  * The preview's controls as the workspace holds them: how wide it is
  * drawn, where in the App it is (`at`, which the frame follows and tells
  * of its own moves through `onMoved`), the pages of the build its frame
- * shows (`onPages`, as the frame opens and takes each build), and each
+ * shows, and whether it reads sample data (`onPages`, as the frame opens
+ * and takes each build), and each
  * Reload, which starts it afresh where it was (`reloads`, a key).
  * `theirs` when it shows what the team sees, else the builders' draft, or
  * a checkpoint or a version read-only (`shown`), which has no page of its
@@ -281,15 +287,16 @@ export const usePreviewControls = (
   const [told, setTold] = useState<{
     of: string;
     pages: readonly string[];
+    sampleData: boolean;
   }>();
   if (of !== seenOf) {
     setSeenOf(of);
     setTold(undefined);
   }
-  const pages = !pageless && told?.of === of ? told.pages : [];
+  const build = !pageless && told?.of === of ? told : undefined;
   const controls: PreviewControlsProps = {
     opens: opensOf(app.id, theirs, shown),
-    pages,
+    pages: build?.pages ?? [],
     at,
     width,
     onPage: setAt,
@@ -299,11 +306,12 @@ export const usePreviewControls = (
   };
   return {
     controls,
+    sampleData: build?.sampleData === true,
     width,
     at,
     onMoved: setAt,
-    onPages: (built: readonly string[]) => {
-      setTold({ of, pages: built });
+    onPages: (built: readonly string[], sampleData = false) => {
+      setTold({ of, pages: built, sampleData });
     },
     reloads,
   };
@@ -323,6 +331,26 @@ export interface PreviewControlsProps {
   onPage: (page: string) => void;
   onReload: () => void;
 }
+
+/**
+ * That the draft shows mail or a calendar Grasp made up, beside the choice
+ * of Draft or Live, on a phone's bar too: who sees it there must never take
+ * it for their own. Why, and where their own is, on hover, on focus and on
+ * a tap: there is nothing else to press it for.
+ */
+export const SampleData = () => {
+  const { t } = useLingui();
+  return (
+    <Tooltip toggleable>
+      <TooltipTrigger asChild>
+        <Button size="xs" variant="secondary">{t`Sample data`}</Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {t`Made-up mail and meetings to try the app. Live uses your own.`}
+      </TooltipContent>
+    </Tooltip>
+  );
+};
 
 /** Each width's icon, as its choice and the group's button show it. */
 const widthIcons: Readonly<Record<PreviewWidth, IconData>> = {

@@ -34,7 +34,7 @@ const followed = () => {
 
 const sandboxed: CallTrouble = {
   cause: "sandbox",
-  code: "app.preview_side_effect",
+  code: "app.preview_no_sample",
   name: "emails.top",
   blocking: true,
 };
@@ -54,13 +54,15 @@ describe(CallHealth, () => {
     });
   });
 
-  it("says first what Grasp can fix in the App's code, then the access it misses, then the preview's limit", () => {
+  it("says first what Grasp can fix in the App's code, then the access it misses, then the draft's limits, a refused change last", () => {
     const { health, told } = followed();
-    health.called(query("a", "app.preview_side_effect"));
-    health.called(query("b", "permission.unavailable"));
-    health.called(query("c", "internal.unexpected"));
+    health.called(query("a", "app.preview_side_effect", { kind: "action" }));
+    health.called(query("b", "app.preview_no_sample"));
+    health.called(query("c", "permission.unavailable"));
+    health.called(query("d", "internal.unexpected"));
 
     expect(told.map((each) => each?.cause)).toStrictEqual([
+      "change",
       "sandbox",
       "unavailable",
       "error",

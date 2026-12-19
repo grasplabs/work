@@ -12908,6 +12908,14 @@ msgstr "Misschien is het hernoemd of verwijderd."
 msgid "It may read the name, email and teams of everyone in the organization."
 msgstr "Ze kan de naam, het e-mailadres en de teams van iedereen in de organisatie lezen."
 
+#: src/pages/call-failed.tsx
+msgid "It needs something only the live app can use. Open Live to see it work."
+msgstr "De app heeft iets nodig dat alleen de live app kan gebruiken. Open Live om het te zien werken."
+
+#: src/pages/call-failed.tsx
+msgid "It needs something only the live app can use. Publish the app to see it work."
+msgstr "De app heeft iets nodig dat alleen de live app kan gebruiken. Publiceer de app om het te zien werken."
+
 #: src/agents/agent-wakes.tsx
 msgid "It only reads. What it wants to change waits in that person's chat."
 msgstr "Hij leest alleen. Wat hij wil veranderen, wacht in de chat van die persoon."
@@ -14239,6 +14247,10 @@ msgstr "Gemaakt voor"
 msgid "Made on {date}."
 msgstr "Gemaakt op {date}."
 
+#: src/apps/preview-controls.tsx
+msgid "Made-up mail and meetings to try the app. Live uses your own."
+msgstr "Verzonnen mail en afspraken om de app uit te proberen. Live gebruikt je eigen."
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Madrid"
@@ -14937,10 +14949,6 @@ msgstr "Mijn apps"
 #: ../research/client/enroll.tsx
 msgid "My own work"
 msgstr "Mijn eigen werk"
-
-#: src/apps/fix-with-grasp.ts
-msgid "My version of the App asks for data a preview can't reach. Add sample data for the preview, and keep the real data for the live App:"
-msgstr "Mijn versie van de App vraagt om gegevens waar een voorbeeld niet bij kan. Voeg voorbeeldgegevens toe voor het voorbeeld en houd de echte gegevens voor de live App:"
 
 #: src/apps/fix-with-grasp.ts
 msgid "My version of the App didn't work. Find out why and fix it:"
@@ -16543,6 +16551,10 @@ msgstr "Nog niets om uit te voeren"
 msgid "Nothing was added. Fix these rows and try again."
 msgstr "Er is niets toegevoegd. Corrigeer deze rijen en probeer het opnieuw."
 
+#: src/pages/call-failed.tsx
+msgid "Nothing was sent or changed: it's a draft."
+msgstr "Niets verstuurd of gewijzigd: dit is een concept."
+
 #: src/brain/brain.ts
 #: src/workflows/step-inspector.tsx
 msgid "Nothing yet"
@@ -17679,6 +17691,10 @@ msgstr "Parijs"
 msgid "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
 msgstr "Een deel van Home kon niet worden geladen, dus er kunnen items ontbreken. Laad de pagina opnieuw om het nog eens te proberen."
 
+#: src/apps/fix-with-grasp.ts
+msgid "Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app what shows once it's live, and add no made-up data to the code:"
+msgstr "Een deel van mijn versie van de app vraagt om iets wat een concept niet kan. Laat de rest zonder dat werken, zeg in de app duidelijk wat er te zien is als hij live staat en zet geen verzonnen gegevens in de code:"
+
 #: src/error-words.ts
 msgid "Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where."
 msgstr "Een deel van de gearchiveerde audittrail kan niet worden gelezen. Kies Nu controleren onder Integriteit en archief om te zien waar."
@@ -17696,8 +17712,8 @@ msgid "Part of this app needs access it doesn't have yet."
 msgstr "Een deel van deze app heeft toegang nodig die nog ontbreekt."
 
 #: src/pages/call-failed.tsx
-msgid "Part of this app needs real data, which previews can't reach yet."
-msgstr "Een deel van deze app heeft echte gegevens nodig, waar voorbeelden nog niet bij kunnen."
+msgid "Part of this app works only once it's live."
+msgstr "Een deel van deze app werkt pas als hij live staat."
 
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
@@ -18361,18 +18377,6 @@ msgstr "Voorbeeld: wijzigt niets, leest geen echte gegevens"
 #: src/activity/audit-words.ts
 msgid "Previewed a file"
 msgstr "Een voorbeeld van een bestand bekeken"
-
-#: src/pages/call-failed.tsx
-msgid "Previews can't reach connected apps or company data yet. Ask Grasp to add sample data, or publish the app to use real data."
-msgstr "Voorbeelden kunnen nog niet bij gekoppelde apps of bedrijfsgegevens. Vraag Grasp om voorbeeldgegevens toe te voegen, of publiceer de app om echte gegevens te gebruiken."
-
-#: src/error-words.ts
-msgid "Previews can't reach connected apps or company data yet. Open Live or publish the app to use real data."
-msgstr "Voorbeelden kunnen nog niet bij gekoppelde apps of bedrijfsgegevens. Open Live of publiceer de app om echte gegevens te gebruiken."
-
-#: src/pages/call-failed.tsx
-msgid "Previews can't reach connected apps or company data yet. Open Live to use real data."
-msgstr "Voorbeelden kunnen nog niet bij gekoppelde apps of bedrijfsgegevens. Open Live om echte gegevens te gebruiken."
 
 #: src/frame/ui-words.tsx
 msgctxt "the question before"
@@ -20575,6 +20579,10 @@ msgstr "Sam kan, net als iedereen die de App gebruikt, elk record in {table} wij
 #: src/apps/access-view.tsx
 msgid "Sam, like everyone who uses the App, sees every record in {table}."
 msgstr "Sam ziet, net als iedereen die de App gebruikt, elk record in {table}."
+
+#: src/apps/preview-controls.tsx
+msgid "Sample data"
+msgstr "Voorbeeldgegevens"
 
 #: src/agents/agent-page.tsx
 #: src/apps/field-editor.tsx
@@ -24371,6 +24379,18 @@ msgstr "Het concept slaagt nog niet: vraag Grasp in de chat om het op te lossen.
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
 msgstr "Het concept bevat fouten. Vraag Grasp in de chat om ze te verbeteren."
 
+#: src/pages/call-failed.tsx
+msgid "The draft has no sample data for this"
+msgstr "Het concept heeft hier geen voorbeeldgegevens voor"
+
+#: src/error-words.ts
+msgid "The draft has no sample data for this. Publish the app to use the real thing."
+msgstr "Het concept heeft hier geen voorbeeldgegevens voor. Publiceer de app om de echte gegevens te gebruiken."
+
+#: src/error-words.ts
+msgid "The draft sends and changes nothing. Publish the app to do this for real."
+msgstr "Het concept verstuurt en wijzigt niets. Publiceer de app om dit echt te doen."
+
 #: src/workflows/workflow-menu.tsx
 msgid "The email trigger needs approval."
 msgstr "De e-mailtrigger heeft goedkeuring nodig."
@@ -26107,10 +26127,6 @@ msgstr "Dit plan is er niet meer, of het is al gebouwd."
 #: src/error-words.ts
 msgid "This plan needs a connection that isn't set up yet. Connect it, then choose Build it."
 msgstr "Dit plan heeft een koppeling nodig die nog niet is ingesteld. Koppel die en kies dan Bouwen."
-
-#: src/pages/call-failed.tsx
-msgid "This preview can't show real data"
-msgstr "Dit voorbeeld kan geen echte gegevens tonen"
 
 #: src/onboarding/ai-choice.tsx
 msgid "This provider has no model to offer yet."

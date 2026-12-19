@@ -790,7 +790,9 @@ export const appErrors = defineErrorFamily({
   "app.picture_invalid":
     "Choose a PNG, JPEG or WebP image of up to 2 MB and 4000 pixels on each side.",
   "app.preview_side_effect":
-    "Previews can't reach connected apps or company data yet. Open Live or publish the App to use real data.",
+    "A draft sends nothing and changes nothing outside itself. Publish the app to do this for real.",
+  "app.preview_no_sample":
+    "The draft has no sample data for this, so nothing was read or sent. Publish the app to use the real thing.",
 });
 
 /**

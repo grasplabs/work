@@ -12908,6 +12908,14 @@ msgstr "Cet élément a peut-être été renommé ou supprimé."
 msgid "It may read the name, email and teams of everyone in the organization."
 msgstr "Elle peut lire le nom, l’adresse e-mail et les équipes de toutes les personnes de l’organisation."
 
+#: src/pages/call-failed.tsx
+msgid "It needs something only the live app can use. Open Live to see it work."
+msgstr "Elle a besoin de quelque chose que seule l’app en ligne peut utiliser. Ouvrez En ligne pour la voir fonctionner."
+
+#: src/pages/call-failed.tsx
+msgid "It needs something only the live app can use. Publish the app to see it work."
+msgstr "Elle a besoin de quelque chose que seule l’app en ligne peut utiliser. Publiez l’app pour la voir fonctionner."
+
 #: src/agents/agent-wakes.tsx
 msgid "It only reads. What it wants to change waits in that person's chat."
 msgstr "Il ne fait que lire. Ce qu'il veut changer attend dans le chat de cette personne."
@@ -14239,6 +14247,10 @@ msgstr "Faite pour"
 msgid "Made on {date}."
 msgstr "Créée le {date}."
 
+#: src/apps/preview-controls.tsx
+msgid "Made-up mail and meetings to try the app. Live uses your own."
+msgstr "Des e-mails et réunions inventés pour essayer l’app. En ligne, elle utilise les vôtres."
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Madrid"
@@ -14937,10 +14949,6 @@ msgstr "Mes apps"
 #: ../research/client/enroll.tsx
 msgid "My own work"
 msgstr "Mon propre travail"
-
-#: src/apps/fix-with-grasp.ts
-msgid "My version of the App asks for data a preview can't reach. Add sample data for the preview, and keep the real data for the live App:"
-msgstr "Ma version de l’App demande des données qu’un aperçu ne peut pas atteindre. Ajoute des données d’exemple pour l’aperçu et garde les vraies données pour l’App en ligne :"
 
 #: src/apps/fix-with-grasp.ts
 msgid "My version of the App didn't work. Find out why and fix it:"
@@ -16543,6 +16551,10 @@ msgstr "Rien à exécuter pour l’instant"
 msgid "Nothing was added. Fix these rows and try again."
 msgstr "Rien n'a été ajouté. Corrigez ces lignes et réessayez."
 
+#: src/pages/call-failed.tsx
+msgid "Nothing was sent or changed: it's a draft."
+msgstr "Rien n’a été envoyé ni modifié : c’est un brouillon."
+
 #: src/brain/brain.ts
 #: src/workflows/step-inspector.tsx
 msgid "Nothing yet"
@@ -17679,6 +17691,10 @@ msgstr "Paris"
 msgid "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
 msgstr "Une partie de l’accueil n’a pas pu être chargée, certains éléments peuvent donc manquer. Rechargez la page pour réessayer."
 
+#: src/apps/fix-with-grasp.ts
+msgid "Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app what shows once it's live, and add no made-up data to the code:"
+msgstr "Une partie de ma version de l’app demande quelque chose qu’un brouillon ne peut pas faire. Fais fonctionner le reste sans, dis clairement dans l’app ce qui s’affichera une fois en ligne, et n’ajoute aucune donnée inventée au code :"
+
 #: src/error-words.ts
 msgid "Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where."
 msgstr "Une partie du journal d’audit archivé ne peut pas être lue. Choisissez Vérifier maintenant sous Intégrité et archives pour voir où."
@@ -17696,8 +17712,8 @@ msgid "Part of this app needs access it doesn't have yet."
 msgstr "Une partie de cette app a besoin d’un accès qu’elle n’a pas encore."
 
 #: src/pages/call-failed.tsx
-msgid "Part of this app needs real data, which previews can't reach yet."
-msgstr "Une partie de cette app a besoin de vraies données, que les aperçus ne peuvent pas encore atteindre."
+msgid "Part of this app works only once it's live."
+msgstr "Une partie de cette app ne fonctionne qu’une fois en ligne."
 
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
@@ -18361,18 +18377,6 @@ msgstr "Aperçu : ne modifie rien, ne lit aucune donnée réelle"
 #: src/activity/audit-words.ts
 msgid "Previewed a file"
 msgstr "A prévisualisé un fichier"
-
-#: src/pages/call-failed.tsx
-msgid "Previews can't reach connected apps or company data yet. Ask Grasp to add sample data, or publish the app to use real data."
-msgstr "Les aperçus ne peuvent pas encore accéder aux applications connectées ni aux données de l’entreprise. Demandez à Grasp d’ajouter des données d’exemple, ou publiez l’app pour utiliser de vraies données."
-
-#: src/error-words.ts
-msgid "Previews can't reach connected apps or company data yet. Open Live or publish the app to use real data."
-msgstr "Les aperçus ne peuvent pas encore accéder aux applications connectées ni aux données de l’entreprise. Ouvrez En ligne ou publiez l’app pour utiliser de vraies données."
-
-#: src/pages/call-failed.tsx
-msgid "Previews can't reach connected apps or company data yet. Open Live to use real data."
-msgstr "Les aperçus ne peuvent pas encore accéder aux applications connectées ni aux données de l’entreprise. Ouvrez En ligne pour utiliser de vraies données."
 
 #: src/frame/ui-words.tsx
 msgctxt "the question before"
@@ -20575,6 +20579,10 @@ msgstr "Sam, comme tous ceux qui utilisent l’App, peut modifier tout enregistr
 #: src/apps/access-view.tsx
 msgid "Sam, like everyone who uses the App, sees every record in {table}."
 msgstr "Sam, comme tous ceux qui utilisent l’App, voit tous les enregistrements de {table}."
+
+#: src/apps/preview-controls.tsx
+msgid "Sample data"
+msgstr "Données d’exemple"
 
 #: src/agents/agent-page.tsx
 #: src/apps/field-editor.tsx
@@ -24371,6 +24379,18 @@ msgstr "Le brouillon ne passe pas encore : demandez à Grasp dans le chat de le 
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
 msgstr "Le brouillon contient des erreurs. Demandez à Grasp dans le chat de les corriger."
 
+#: src/pages/call-failed.tsx
+msgid "The draft has no sample data for this"
+msgstr "Le brouillon n’a pas de données d’exemple pour cela"
+
+#: src/error-words.ts
+msgid "The draft has no sample data for this. Publish the app to use the real thing."
+msgstr "Le brouillon n’a pas de données d’exemple pour cela. Publiez l’app pour utiliser les vraies données."
+
+#: src/error-words.ts
+msgid "The draft sends and changes nothing. Publish the app to do this for real."
+msgstr "Le brouillon n’envoie et ne modifie rien. Publiez l’app pour le faire vraiment."
+
 #: src/workflows/workflow-menu.tsx
 msgid "The email trigger needs approval."
 msgstr "Le déclencheur d’e-mail doit être approuvé."
@@ -26107,10 +26127,6 @@ msgstr "Ce plan n’est plus là, ou il a déjà été construit."
 #: src/error-words.ts
 msgid "This plan needs a connection that isn't set up yet. Connect it, then choose Build it."
 msgstr "Ce plan a besoin d’une connexion qui n’est pas encore configurée. Connectez-la, puis choisissez Construire."
-
-#: src/pages/call-failed.tsx
-msgid "This preview can't show real data"
-msgstr "Cet aperçu ne peut pas afficher de vraies données"
 
 #: src/onboarding/ai-choice.tsx
 msgid "This provider has no model to offer yet."

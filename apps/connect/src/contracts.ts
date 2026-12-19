@@ -1,4 +1,5 @@
 import { generatedContracts } from "@grasp-os/runtime/connector";
+import type { ContractAction } from "@grasp-os/runtime/connector";
 import {
   actionShapeRequestSchema,
   connectErrors,
@@ -50,6 +51,41 @@ import {
 // connector release, a server changing a tool) stops the binding until an
 // admin approves it again. No contract describes what the connection
 // can't do.
+//
+// An App's draft has no connection, and runs on sample data (core's
+// sample-resources.ts), checked against the contract the live App's answers
+// are: asked with no connection, only a native contract is answered, as the
+// release's manifests describe it. It tells nothing of the client's.
+
+/** The contract `contract` as `actions`, its connector's own, describe it. */
+const describedContract = (
+  contract: string,
+  served: ReadonlyMap<string, ContractAction>
+): ConnectorContract => {
+  const actions: Record<string, ConnectorContractAction> = {};
+  for (const [action, { tool, declared }] of served) {
+    actions[action] = {
+      tool,
+      readOnly: declared.readOnly,
+      input: JSON.stringify(declared.contract.input),
+      output: JSON.stringify(declared.contract.output),
+      ...(declared.answersFile === true ? { answersFile: true as const } : {}),
+      ...(declared.takesFiles === true ? { takesFiles: true as const } : {}),
+    };
+  }
+  return { contract, actions };
+};
+
+/** The native contract `contract` as this release describes it, if it has one. */
+const releasedContract = (contract: string): ConnectorContract | undefined => {
+  for (const manifest of releaseManifests()) {
+    const served = generatedContracts(manifest).get(contract);
+    if (served !== undefined) {
+      return describedContract(contract, served);
+    }
+  }
+  return undefined;
+};
 
 /** A native connection's contract `contract`, if its connector serves it. */
 const nativeContract = async (
@@ -74,22 +110,12 @@ const nativeContract = async (
   ) {
     return undefined;
   }
-  const actions: Record<string, ConnectorContractAction> = {};
-  for (const [action, { tool, declared }] of served) {
-    actions[action] = {
-      tool,
-      readOnly: declared.readOnly,
-      input: JSON.stringify(declared.contract.input),
-      output: JSON.stringify(declared.contract.output),
-      ...(declared.answersFile === true ? { answersFile: true as const } : {}),
-      ...(declared.takesFiles === true ? { takesFiles: true as const } : {}),
-    };
-  }
-  return { contract, actions };
+  return describedContract(contract, served);
 };
 
 /**
- * The contract `request` names, as its connection serves it now; or
+ * The contract `request` names, as its connection serves it now, or, naming
+ * none, as this release describes it (`releasedContract`); or
  * `connect.contract_not_found`, or `connect.server_unavailable` when a
  * connector's server can't be reached to read it.
  */
@@ -102,6 +128,13 @@ export const connectorContract = async (
     throw connectErrors.create("connect.invalid");
   }
   const { contract, connectionId } = parsed.data;
+  if (connectionId === undefined) {
+    const released = releasedContract(contract);
+    if (released === undefined) {
+      throw connectErrors.create("connect.contract_not_found");
+    }
+    return released;
+  }
   const connection = await drizzle(env.DB)
     .select()
     .from(connections)

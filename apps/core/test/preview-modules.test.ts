@@ -1082,7 +1082,7 @@ describe(
                 1,
                 { code: keptCode, pages: ["/"] },
                 undefined,
-                kept
+                { ...kept, sampleData: false }
               ),
               assets: packageAssetNames(keptCode.packages),
               graphs: [],

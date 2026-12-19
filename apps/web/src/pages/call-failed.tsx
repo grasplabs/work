@@ -12,7 +12,7 @@ import { PreviewFailed } from "./preview-failed.tsx";
 // What Grasp says over an App that runs while calls of its server code
 // fail (call-health.ts): a card in its place while nothing of it works,
 // one line above it once some of it does. Both name the cause and offer
-// first what helps with it: the live App where a preview can't go, the
+// first what helps with it: the live App for what a draft never does, the
 // connection a live App misses, Grasp's help with everything else. Someone
 // who only uses the App hears that it doesn't load and may try again:
 // never why, and nothing that builds it.
@@ -67,9 +67,10 @@ const CallActions = ({
   if (help === undefined) {
     return retry(true);
   }
-  const first =
-    (cause === "unavailable" ? help.access?.(size) : undefined) ??
-    (cause === "sandbox" && help.onOpenLive !== undefined ? (
+  // What a draft never does, the live App does: nothing is broken to fix.
+  const limit = cause === "sandbox" || cause === "change";
+  if (limit && help.onOpenLive !== undefined) {
+    return (
       <Button
         onClick={() => {
           help.onOpenLive?.();
@@ -79,7 +80,12 @@ const CallActions = ({
       >
         {t`Open Live`}
       </Button>
-    ) : undefined);
+    );
+  }
+  if (cause === "change") {
+    return null;
+  }
+  const first = cause === "unavailable" ? help.access?.(size) : undefined;
   const follows = first !== undefined;
   return (
     <>
@@ -109,13 +115,13 @@ export const CallFailedCard = ({
   const { t } = useLingui();
   const cause = causeIn(trouble.cause, preview);
   const said = (): { title: string; sentence: string } => {
-    if (cause === "sandbox") {
+    if (cause === "sandbox" || cause === "change") {
       return {
-        title: t`This preview can't show real data`,
+        title: t`The draft has no sample data for this`,
         sentence:
           help?.onOpenLive === undefined
-            ? t`Previews can't reach connected apps or company data yet. Ask Grasp to add sample data, or publish the app to use real data.`
-            : t`Previews can't reach connected apps or company data yet. Open Live to use real data.`,
+            ? t`It needs something only the live app can use. Publish the app to see it work.`
+            : t`It needs something only the live app can use. Open Live to see it work.`,
       };
     }
     if (help === undefined && !preview) {
@@ -160,8 +166,11 @@ export const CallFailedStrip = ({
   const { t } = useLingui();
   const cause = causeIn(trouble.cause, preview);
   const said = (): string => {
+    if (cause === "change") {
+      return t`Nothing was sent or changed: it's a draft.`;
+    }
     if (cause === "sandbox") {
-      return t`Part of this app needs real data, which previews can't reach yet.`;
+      return t`Part of this app works only once it's live.`;
     }
     return cause === "unavailable" && help !== undefined
       ? t`Part of this app needs access it doesn't have yet.`
@@ -173,7 +182,10 @@ export const CallFailedStrip = ({
       live="polite"
       onClose={onClose}
       style={style}
-      variant="warning"
+      // A draft's limit is how drafts work: no warning, as nothing is broken.
+      variant={
+        cause === "sandbox" || cause === "change" ? "default" : "warning"
+      }
     >
       <AlertTitle>{said()}</AlertTitle>
       <AlertAction>

@@ -315,9 +315,10 @@ export interface Invocation {
   readonly resources?: ResourceBindings;
   /**
    * Set for an App's preview of its own draft (draft-runs.ts), which binds
-   * nothing on purpose: what the App asks for past its store is refused as
-   * the preview's limit (`app.preview_side_effect`), never as a permission
-   * someone has to give (`unboundRefusal`).
+   * sample data alone (sample-resources.ts): what the App asks for past it
+   * is refused as the preview's limit (`app.preview_no_sample`, or
+   * `app.preview_side_effect` for a change), never as a permission someone
+   * has to give (`unboundRefusal`).
    */
   readonly preview?: true;
   /**
@@ -2031,23 +2032,34 @@ const isBrainWriteRefusal = (
 ): code is keyof typeof brainWriteRefusals =>
   code !== undefined && Object.hasOwn(brainWriteRefusals, code);
 
+/** What a refusal its code alone says becomes; undefined for any other. */
+const plainRefusal = (code: string | undefined): CodedError | undefined => {
+  if (code === "permission.denied") {
+    return functionErrors.create("permission.unavailable");
+  }
+  // A workflow run's attempt let go of before the request left core
+  // (`BindingCaller.requireHolds`): nothing was sent.
+  if (code === "execution.stale_attempt") {
+    return executionErrors.create("execution.stale_attempt");
+  }
+  // What a draft's preview never does, or has no sample data for
+  // (sample-resources.ts).
+  if (code === "app.preview_side_effect" || code === "app.preview_no_sample") {
+    return appErrors.create(code);
+  }
+  // What a binding's adapter, core's own code, says of a request it
+  // refused or couldn't complete, each in the function host's own words.
+  return isAdapterRefusal(code) ? functionErrors.create(code) : undefined;
+};
+
 const providerFailure = (error: unknown, requestId: string): Error => {
   const code = isExpectedError(error) ? error.code : undefined;
   if (code === "effect.outcome_unknown" || code === "connect.outcome_unknown") {
     return hostError(effectErrors.create("effect.outcome_unknown"));
   }
-  if (code === "permission.denied") {
-    return hostError(functionErrors.create("permission.unavailable"));
-  }
-  // A workflow run's attempt let go of before the request left core
-  // (`BindingCaller.requireHolds`): nothing was sent.
-  if (code === "execution.stale_attempt") {
-    return hostError(executionErrors.create("execution.stale_attempt"));
-  }
-  // What a binding's adapter, core's own code, says of a request it
-  // refused or couldn't complete, each in the function host's own words.
-  if (isAdapterRefusal(code)) {
-    return hostError(functionErrors.create(code));
+  const refusal = plainRefusal(code);
+  if (refusal !== undefined) {
+    return hostError(refusal);
   }
   // Why its code may not write to the Brain, with what names it.
   if (isBrainWriteRefusal(code)) {
@@ -2129,11 +2141,17 @@ const requireNotCancelled = (run: Run): void => {
 /**
  * Why `invocation` refuses what core bound nothing for: a permission
  * someone has to give (`permission.unavailable`), or, in an App's preview
- * of its draft, the preview's own limit, which no setting lifts.
+ * of its draft, the preview's own limit (`limit`), which no setting lifts:
+ * a start or a message it never sends, or what it has no sample data for.
  */
-const unboundRefusal = ({ preview }: Invocation): CodedError =>
+const unboundRefusal = (
+  { preview }: Invocation,
+  limit:
+    | "app.preview_side_effect"
+    | "app.preview_no_sample" = "app.preview_side_effect"
+): CodedError =>
   preview === true
-    ? appErrors.create("app.preview_side_effect")
+    ? appErrors.create(limit)
     : functionErrors.create("permission.unavailable");
 
 /**
@@ -2213,7 +2231,7 @@ const resourceCall = async (
     bound.kind !== declaration["~binding"] ||
     bound.contract !== contract
   ) {
-    throw unboundRefusal(run.invocation);
+    throw unboundRefusal(run.invocation, "app.preview_no_sample");
   }
   // Cancelled meanwhile: nothing is sent.
   requireNotCancelled(run);

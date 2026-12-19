@@ -651,6 +651,11 @@ export type DraftCall = (
    * `DraftRun.current`).
    */
   olderBuild?: true;
+  /**
+   * It read sample mail or a sample calendar (sample-resources.ts), never
+   * anyone's own: what the agent may not tell the person it checked.
+   */
+  sampleData?: true;
 };
 
 /**
@@ -1829,6 +1834,7 @@ export class BuildApi extends RunApi {
         // What the draft's code threw, for the agent's own call: as data
         // in its tool's result, never in any page's answer.
         let thrown: string | undefined;
+        let sampled = false;
         const answer = await callDraft(
           this.env,
           by,
@@ -1843,9 +1849,16 @@ export class BuildApi extends RunApi {
             thrown: (message) => {
               thrown = message;
             },
+            onSample: () => {
+              sampled = true;
+            },
           }
         );
-        return answeredBy(run, functionCall(answer, thrown));
+        const called = functionCall(answer, thrown);
+        return answeredBy(
+          run,
+          sampled ? { ...called, sampleData: true } : called
+        );
       },
       (called) => ({
         app: typeof app === "string" ? app : null,
@@ -1964,12 +1977,18 @@ const writeAnswer = obj({ ...writtenProperties, saved: savedHashes });
 
 /** A call of the draft's preview, as it answered. */
 const previewAnswer = union([
-  obj({ ok: lit(true), answer: unknown(), olderBuild: opt(lit(true)) }),
+  obj({
+    ok: lit(true),
+    answer: unknown(),
+    olderBuild: opt(lit(true)),
+    sampleData: opt(lit(true)),
+  }),
   obj({
     ok: lit(false),
     code: str(),
     message: str(),
     olderBuild: opt(lit(true)),
+    sampleData: opt(lit(true)),
   }),
 ]);
 
@@ -2853,6 +2872,14 @@ A connection's declared actions are typed methods of its alias:
 is called as \`await ctx.connections.mail.list({ ... })\` from an action
 (a name with \`-\` in camel case: \`send-mail\` as \`sendMail\`).
 There's no \`.call(name, args)\`.
+Until the App is published, reads of mail and calendars (Google's and
+Microsoft's) answer sample data: made-up messages and meetings around
+today, of \`you@example.com\` whichever mailbox is asked for. They honour
+the request, so a search, a page and an unknown ID behave as in the live
+App. Never add sample data of your own to the App's code, nor look for
+Grasp's. Read as the page opens, not only behind a button, so the person
+sees the App work at once; and tell them it shows sample data, and that
+their own shows once the App is published and its permissions approved.
 
 Never write a URL, key or token into code: the App reaches other
 systems only through its connections.`,
@@ -2939,7 +2966,7 @@ systems only through its connections.`,
       name: "buildCall",
       callers: ["code"],
       description:
-        "Calls the draft as a page would, to see it run, in a preview that never touches the App's live data: `method` is a public function's path (`\"notes.create\"`) and `args` its input object. It runs on what the preview shows, sealed as a release: your newest change once it passed its check; until then the last build that did, and the answer says `olderBuild: true`, so it tells you nothing of your newest change: check and fix it first. On the App's preview's one store of test data, which its builders share and which keeps what calls write across your writes until a builder resets it, with no connections, Brain or models: a call that needs one fails with `app.preview_side_effect`, the preview's limit, which no setting or permission lifts; what it wrote with `console`, in the next `tools.buildCheck`'s `preview.logs`. A failure the draft's to fix comes back as `ok: false`: a path that names none of its functions, code that doesn't seal (`message` names why: each diagnostic as `file:line: message`, or what its registration threw), or a function's own failure as the preview answered it (a contract it broke, say); anything else (no draft, a refusal of the call) is thrown.",
+        "Calls the draft as a page would, to see it run, in a preview that never touches the App's live data: `method` is a public function's path (`\"notes.create\"`) and `args` its input object. It runs on what the preview shows, sealed as a release: your newest change once it passed its check; until then the last build that did, and the answer says `olderBuild: true`, so it tells you nothing of your newest change: check and fix it first. On the App's preview's one store of test data, which its builders share and which keeps what calls write across your writes until a builder resets it. A connection's reads of mail and calendars (Google's and Microsoft's) answer sample data Grasp made up, and the answer says `sampleData: true`: nobody's mail or calendar was read, so never tell the person you checked theirs, or that something in it is real; test data a call stored from it is made up too. A call that sends or changes something outside the App fails with `app.preview_side_effect`, and one with no sample data (any other connection, the Brain, a model) with `app.preview_no_sample`: the preview's limits, which no setting or permission lifts; what it wrote with `console`, in the next `tools.buildCheck`'s `preview.logs`. A failure the draft's to fix comes back as `ok: false`: a path that names none of its functions, code that doesn't seal (`message` names why: each diagnostic as `file:line: message`, or what its registration threw), or a function's own failure as the preview answered it (a contract it broke, say); anything else (no draft, a refusal of the call) is thrown.",
       parameters: obj({ app: appParameter, ...previewCall }),
       returns: previewAnswer,
       run: async ({ env, scope }, { app, method, args }) =>
@@ -2961,7 +2988,7 @@ systems only through its connections.`,
       name: "buildCheck",
       callers: ["code"],
       description:
-        "Checks the draft as publishing it does, and waits for it: its builds (types and lint included) and what its pages ran into so far in the App's preview (runtime errors), which its builders share. The check of your turn tells you how many problems the preview ran into: read them here, as data. A preview problem fails it but a `warning` (React's development warnings, or a call that needed what a preview can't reach); `preview.seen` is false when nobody has the preview open, so its pages weren't run: say so, or `tools.buildCall` the server yourself. A preview reaches nothing outside it: a function's call through a permission (a connection, the Brain, a model) and a page's workflow run reject with `app.preview_side_effect`. That isn't a missing permission or a mistake in your code: never tell the person to change a setting for it. Handle it as a failed call, as a page must live, and say that the real data shows once the App is live. You never publish: once it passes, tell the person their draft is ready, and a builder of the App publishes it in Grasp.",
+        "Checks the draft as publishing it does, and waits for it: its builds (types and lint included) and what its pages ran into so far in the App's preview (runtime errors), which its builders share. The check of your turn tells you how many problems the preview ran into: read them here, as data. A preview problem fails it but a `warning` (React's development warnings, or a call that needed what a preview can't reach); `preview.seen` is false when nobody has the preview open, so its pages weren't run: say so, or `tools.buildCall` the server yourself. A preview reaches nothing outside it: its mail and calendars (Google's and Microsoft's) are sample data, marked so beside the preview, what sends or changes something and a page's workflow run reject with `app.preview_side_effect`, and what has no sample data (any other connection, the Brain, a model) with `app.preview_no_sample`. Neither is a missing permission or a mistake in your code: never tell the person to change a setting for it. Handle it as a failed call, as a page must live, so the rest of the page still works, and say that the person's own data shows once the App is live. You never publish: once it passes, tell the person their draft is ready, and a builder of the App publishes it in Grasp.",
       parameters: obj({ app: appParameter }),
       returns: obj({
         passed: bool(),

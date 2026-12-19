@@ -1,15 +1,16 @@
 // What an App's preview of its draft can't reach: it runs on a store of
-// test data, with no connection, Brain or model bound (core's
-// draft-runs.ts).
+// test data and reads sample mail and calendars, with no connection, Brain
+// or model bound (core's draft-runs.ts, sample-resources.ts).
 
 /**
  * The refusals of what a draft's code asked for past the preview's own
- * store: the preview's limit, or a permission nobody gave. The draft's
+ * store: the preview's limits, or a permission nobody gave. The draft's
  * check shows them as warnings and never fails on them, as code that uses a
  * connection is no mistake.
  */
 const codes: ReadonlySet<unknown> = new Set([
   "app.preview_side_effect",
+  "app.preview_no_sample",
   "permission.unavailable",
 ]);
 

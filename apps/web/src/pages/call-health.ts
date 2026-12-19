@@ -17,12 +17,13 @@ import { submissionErrors } from "@grasp-os/shared/submissions";
 
 /**
  * Why a call failed, as the page can help with it:
- * - `sandbox`: it asked for what a preview never reaches;
+ * - `sandbox`: it asked a preview for what it has no sample data for;
+ * - `change`: it asked a preview to send or change something outside it;
  * - `unavailable`: for a connection, the Brain or a model the App isn't
  *   given;
  * - `error`: the App's own code, or the platform, failed.
  */
-export type CallCause = "sandbox" | "unavailable" | "error";
+export type CallCause = "sandbox" | "change" | "unavailable" | "error";
 
 /** What fails of a running App's calls now. */
 export interface CallTrouble {
@@ -43,7 +44,8 @@ export interface CallTrouble {
 
 /** The refusals the page has words of its own for. */
 const refusals: Readonly<Record<string, CallCause>> = {
-  "app.preview_side_effect": "sandbox",
+  "app.preview_no_sample": "sandbox",
+  "app.preview_side_effect": "change",
   "permission.unavailable": "unavailable",
 };
 
@@ -92,7 +94,12 @@ const nameMost = 128;
 const failingMost = 50;
 
 /** Which trouble the page says first: what Grasp can fix in the App's code. */
-const order: readonly CallCause[] = ["error", "unavailable", "sandbox"];
+const order: readonly CallCause[] = [
+  "error",
+  "unavailable",
+  "sandbox",
+  "change",
+];
 
 /** A preview's build as failures are kept by it; none for a live App's. */
 const buildKey = (at: PreviewAt | undefined): string | undefined =>

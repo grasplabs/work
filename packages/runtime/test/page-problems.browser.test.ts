@@ -107,7 +107,7 @@ describe("a frame's page reporting what went wrong as it runs", () => {
 
   it("says only as a warning what a preview can't reach, however the App's code lets it through", () => {
     const refusal = new GraspError({
-      code: "app.preview_side_effect",
+      code: "app.preview_no_sample",
       message: "Not in a preview.",
       category: "operational",
       retryable: false,

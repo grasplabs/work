@@ -582,6 +582,12 @@ export interface PreviewRefresh {
    */
   pages: string[];
   /**
+   * Whether the App reads mail or a calendar, which its preview answers
+   * with sample data Grasp made up (core's sample-resources.ts): what the
+   * preview says beside its controls.
+   */
+  sampleData: boolean;
+  /**
    * The App's version it is of, when it shows one rather than the draft's
    * changes: a draft that changes nothing shows the App's latest, as does
    * a frame in place of a draft whose pages don't build.
@@ -615,7 +621,7 @@ export interface PreviewProblem {
    * `warning`: what a draft's check shows and never fails on: a
    * `console.error` call of the kit's, such as React's development
    * warnings, or a call that asked for what a preview can't reach
-   * (`app.preview_side_effect`, `permission.unavailable`).
+   * (`isOutOfReach` in preview-reach.ts).
    */
   kind: "error" | "rejection" | "console" | "failed" | "warning";
   message: string;

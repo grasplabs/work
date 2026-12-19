@@ -1446,6 +1446,7 @@ const deskRefresh: PreviewRefresh = {
   css: "",
   kit: [],
   kitOpened: 0,
+  sampleData: false,
   packages: {},
   pages: ["/"],
   appVersion: 1,
@@ -3057,7 +3058,7 @@ describe(AppWorkspace, () => {
     ]);
   });
 
-  it("covers a draft none of whose calls worked with Grasp's own card, until one does: Open Live first where the App is live, Fix with Grasp where it isn't", async () => {
+  it("covers a draft none of whose calls worked with Grasp's own card, until one does: Open Live where the App is live, as nothing of it is broken, Fix with Grasp where it isn't", async () => {
     const seen: Record<string, unknown> = {};
     for (const [name, currentVersion] of [
       ["published", 1],
@@ -3082,7 +3083,7 @@ describe(AppWorkspace, () => {
       await settled();
       // oxlint-disable-next-line no-await-in-loop -- see above
       const bridge = bridgeOf(await startFrame());
-      const refused = callOf("emails.top", "app.preview_side_effect");
+      const refused = callOf("emails.top", "app.preview_no_sample");
       // oxlint-disable-next-line no-await-in-loop -- see above
       await tells(bridge, refused);
       const covered = recovery("Invoices, your version");
@@ -3098,14 +3099,14 @@ describe(AppWorkspace, () => {
     }
 
     const after = { frame: "shown", card: null, line: null };
-    const title = "This preview can't show real data";
+    const title = "The draft has no sample data for this";
     expect(seen).toStrictEqual({
       published: {
         covered: {
           frame: "covered",
           card: {
             title,
-            acts: ["Open Live", "Fix with Grasp", "Show the app anyway"],
+            acts: ["Open Live", "Show the app anyway"],
           },
           line: null,
         },
@@ -3122,6 +3123,78 @@ describe(AppWorkspace, () => {
         status: "",
         after,
       },
+    });
+  });
+
+  it("says beside its choice of versions that a draft shows sample data, why on focus, and over the App that its press sent nothing", async () => {
+    const seen: Record<string, unknown> = {};
+    for (const sampleData of [true, false]) {
+      const core = new PreviewingCore(undefined, {
+        ...deskOfDraft,
+        refresh: { ...deskOfDraft.refresh, sampleData },
+      });
+      socketsTo(core);
+      // oxlint-disable-next-line no-await-in-loop -- one workspace after the other
+      await opened(
+        fakeApps({ currentVersion: null }).apps,
+        builder,
+        "chat-sampled",
+        async () => await Promise.resolve(watching())
+      );
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await act(async () => {
+        await core.reached;
+      });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await settled();
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      const bridge = bridgeOf(await startFrame());
+      const pill = [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-slot="app-shell-header"] button'
+        ),
+      ].find((each) => nameOf(each) === "Sample data");
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await act(async () => {
+        pill?.focus();
+        await Promise.resolve();
+      });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await settled();
+      const why = [...document.querySelectorAll('[role="tooltip"]')].some(
+        (each) =>
+          each.textContent.includes(
+            "Made-up mail and meetings to try the app. Live uses your own."
+          )
+      );
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await tells(bridge, {
+        ...callOf("emails.send", "app.preview_side_effect"),
+        kind: "action",
+      });
+      seen[String(sampleData)] = {
+        pill: pill !== undefined,
+        why,
+        sent: recovery("Invoices, your version"),
+      };
+      takenDown();
+    }
+
+    const sent = {
+      frame: "shown",
+      card: null,
+      line: {
+        says: "Nothing was sent or changed: it's a draft.",
+        acts: ["Dismiss"],
+      },
+    };
+    expect(seen).toStrictEqual({
+      true: {
+        pill: true,
+        why: true,
+        sent,
+      },
+      false: { pill: false, why: false, sent },
     });
   });
 

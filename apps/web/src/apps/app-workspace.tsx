@@ -96,6 +96,7 @@ import { PreviewCanvas } from "./preview-canvas.tsx";
 import {
   PreviewControls,
   shownKey,
+  SampleData,
   usePreviewControls,
 } from "./preview-controls.tsx";
 import type {
@@ -344,6 +345,7 @@ const WorkspaceBar = ({
   settingUp = false,
   onShared,
   preview,
+  sampleData = false,
   status,
   repair,
   version,
@@ -358,6 +360,8 @@ const WorkspaceBar = ({
   team?: boolean;
   /** The preview's own controls, beside the views while it shows. */
   preview?: PreviewControlsProps | undefined;
+  /** Whether what the preview shows reads sample data (`usePreviewControls`). */
+  sampleData?: boolean;
   /** What the preview's frame is doing besides showing the App. */
   status?: FrameStatus | undefined;
   /** The App's chat, and asking it to fix the App; none for an archived one. */
@@ -416,11 +420,14 @@ const WorkspaceBar = ({
         previewing ? (
           <>
             {version === undefined ? null : <PreviewVersion env={version} />}
+            {sampleData ? <SampleData /> : null}
             <PreviewControls {...preview} />
           </>
         ) : undefined
       }
-      wrapCenter={version !== undefined}
+      // What a phone's bar still says, on a row of its own: which version
+      // shows, and that its data is made up.
+      wrapCenter={version !== undefined || sampleData}
       name={app.name}
       seamless
       // What the preview is doing, after its controls, never over the App:
@@ -813,8 +820,8 @@ const PreviewArea = ({
   onChanged: () => void;
   /** Told where the App's router went, for the bar to say. */
   onMoved: (href: string) => void;
-  /** Told the pages of the build its frame shows, for the bar to list. */
-  onPages: (pages: readonly string[]) => void;
+  /** Told the pages of the build its frame shows, and whether it reads sample data, for the bar to say. */
+  onPages: (pages: readonly string[], sampleData?: boolean) => void;
   /** Told what its frame is doing besides showing the App. */
   onStatus: (status?: FrameStatus) => void;
   /** What helps where the App doesn't work. */
@@ -1356,12 +1363,16 @@ const isPagelessDraft = ({
 const stanceOn = (view: WorkspaceView, theirs: boolean): PageStance =>
   theirs && view !== "settings" ? "live" : "building";
 
-/** Shown above a published App's workspace preview when resources aren't served yet. */
+/**
+ * Shown above what the team sees of a published App when resources aren't
+ * served yet: never above the draft, which runs on sample data and needs
+ * none of them.
+ */
 const WorkspaceResourcesBanner = ({
   app,
   identity,
   view,
-  shown,
+  theirs,
   settingUp,
   said,
   onConnected,
@@ -1369,7 +1380,8 @@ const WorkspaceResourcesBanner = ({
   app: ViewedApp;
   identity: Identity;
   view: WorkspaceView;
-  shown: ReadOnlyShown | undefined;
+  /** Whether the workspace shows what the team sees. */
+  theirs: boolean;
   settingUp: boolean;
   /** Whether the App's frame says it misses access already, with what gives it. */
   said: boolean;
@@ -1378,7 +1390,7 @@ const WorkspaceResourcesBanner = ({
   if (
     said ||
     view !== "preview" ||
-    shown !== undefined ||
+    !theirs ||
     settingUp ||
     app.currentVersion === null
   ) {
@@ -1545,9 +1557,8 @@ const Building = ({
   // The frame that shows: Reload asks the team's version first.
   const frame = useRef<FrameGuard>(null);
   const start = usePageLinked(app.id);
-  const { controls, width, at, onMoved, onPages, reloads } = usePreviewControls(
-    app,
-    {
+  const { controls, sampleData, width, at, onMoved, onPages, reloads } =
+    usePreviewControls(app, {
       theirs,
       shown,
       start,
@@ -1559,8 +1570,7 @@ const Building = ({
         shown,
         draft: previewed,
       }),
-    }
-  );
+    });
   const startWhy = usePreviewStart(theirs, reloads, resets);
   const control = versionControl({ app, view, shown, theirs, changesLine });
   // What the preview's frame is doing besides showing the App, said in
@@ -1603,6 +1613,7 @@ const Building = ({
             ...controls,
             onReload: reloadPreview,
           }}
+          sampleData={sampleData}
           running={busy}
           repair={repair}
           settingUp={settingUp}
@@ -1631,7 +1642,7 @@ const Building = ({
         onConnected={reloadPreview}
         said={missing}
         settingUp={settingUp}
-        shown={shown}
+        theirs={theirs}
         view={view}
       />
       <MainArea

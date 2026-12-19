@@ -556,6 +556,8 @@ export interface GateFrame {
   packages: Record<string, string>;
   /** Its CSS, its packages' stylesheets imported first, as its frame puts it in place (preview-build.ts `stagedPreview`). */
   css: string;
+  /** Whether its server code reads what sample data stands in for (sample-resources.ts `readsSamples`). */
+  sampleData: boolean;
   /**
    * What its pages' calls run on: the server code they were built
    * against; none for an App with no server code.
@@ -612,9 +614,12 @@ const gatePages = async (
   release: () => Promise<Release>,
   staging: Staging,
   packageTypes: PackageTypesNow | undefined
-): Promise<{ pages: SavedBuild; frame?: Omit<GateFrame, "run"> }> => {
+): Promise<{
+  pages: SavedBuild;
+  frame?: Omit<GateFrame, "run" | "sampleData">;
+}> => {
   const { app } = source;
-  let frame: Omit<GateFrame, "run"> | undefined;
+  let frame: Omit<GateFrame, "run" | "sampleData"> | undefined;
   const pages = await savedBuild("pages", source, buildFiles, async () => {
     let standIn = false;
     let unread: Error | undefined;
@@ -849,11 +854,13 @@ export const gate = async (
     frame === undefined
       ? undefined
       : await sealedRun().catch(() => "unsealed" as const);
+  const { readsSamples } = await import("./sample-resources.ts");
   const kept =
     frame === undefined || sealed === undefined || sealed === "unsealed"
       ? undefined
       : {
           ...frame,
+          sampleData: sealed !== null && readsSamples(sealed.release.app),
           ...(sealed === null ? {} : { run: sealed.run }),
           ...(sealed === null || sealed.release.packageGraph === null
             ? {}

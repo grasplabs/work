@@ -271,7 +271,7 @@ interface FrameProps extends FrameSource {
   /** With `preview`: told of each call of its page answered, which may have written its test data. */
   onCalled?: (() => void) | undefined;
   /** With `preview`: told the pages of the build it shows (`PreviewListeners.pages`). */
-  onPages?: ((pages: readonly string[]) => void) | undefined;
+  onPages?: PreviewListeners["pages"] | undefined;
   /** Told the build it shows, as its page runs and with each it takes. */
   onShows: (at: PreviewAt) => void;
   /** Told what fails of its calls now; null once nothing does. */
@@ -381,8 +381,8 @@ const Frame = ({
               called: () => {
                 calledTo.current?.();
               },
-              pages: (pages) => {
-                pagesTo.current?.(pages);
+              pages: (pages, sampleData) => {
+                pagesTo.current?.(pages, sampleData);
               },
               shows: (at) => {
                 showsTo.current(at);
@@ -778,7 +778,7 @@ const FramedPage = ({
   /** The App's preview's: told of each call of its page answered (`FrameProps`). */
   onCalled?: (() => void) | undefined;
   /** The App's preview's: told the pages of the build it shows (`FrameProps`). */
-  onPages?: ((pages: readonly string[]) => void) | undefined;
+  onPages?: PreviewListeners["pages"] | undefined;
   title: string;
   bar: FrameBar;
   embedded: boolean;
@@ -1225,8 +1225,8 @@ export const PreviewFrame = ({
   startWhy?: PreviewStartReason;
   /** Told of each call of its page answered, which may have written its test data. */
   onCalled?: () => void;
-  /** Told the pages of the build it shows, as it opens and with each write it takes. */
-  onPages?: (pages: readonly string[]) => void;
+  /** Told the pages of the build it shows, and whether it reads sample data, as it opens and with each write it takes. */
+  onPages?: PreviewListeners["pages"];
   /** What the page around it does that would drop it (`FrameGuard`). */
   ref?: Ref<FrameGuard> | undefined;
 }) => {

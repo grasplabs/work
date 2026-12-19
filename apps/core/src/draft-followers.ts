@@ -57,8 +57,9 @@ const previewToldSchema = z.union([
       kitOpened: z.int(),
       packages: z.record(z.string(), z.string()),
       // Defaulted so persisted toldKey records and rolling-deploy frames
-      // without `pages` preserve `seq` and never end an active watch.
+      // without `pages` or `sampleData` preserve `seq` and never end an active watch.
       pages: z.array(z.string()).default([]),
+      sampleData: z.boolean().default(false),
       appVersion: z.int().optional(),
     }),
   }),

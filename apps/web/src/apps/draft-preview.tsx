@@ -88,8 +88,8 @@ export const DraftPreview = ({
   onStatus?: (status?: FrameStatus) => void;
   /** Told of each call of its page answered (`PreviewFrame`). */
   onCalled?: () => void;
-  /** Told the pages of the build it shows (`PreviewFrame`). */
-  onPages?: (pages: readonly string[]) => void;
+  /** Told the pages of the build it shows, and whether it reads sample data (`PreviewFrame`). */
+  onPages?: (pages: readonly string[], sampleData?: boolean) => void;
   /** Why its frame starts (`PreviewStartReason`): what its start logs. */
   startWhy?: PreviewStartReason;
 }) => {
