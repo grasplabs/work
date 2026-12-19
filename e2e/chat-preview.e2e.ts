@@ -261,7 +261,7 @@ test("an App's own chat writes its page and server code, and its workspace previ
   }
 });
 
-test("a draft that reads mail opens working on sample data, says so, and sends nothing; published, it asks for its access", async ({
+test("a draft that reads mail opens working on made-up data, says so, and sends nothing; published, Live asks for its access", async ({
   pageOf,
 }) => {
   const { builder } = peopleIn("chatPreview");
@@ -293,15 +293,22 @@ test("a draft that reads mail opens working on sample data, says so, and sends n
     await expect(
       frame.getByRole("region", { name: "This week" }).getByRole("listitem")
     ).not.toHaveCount(0);
-    // Beside the choice of versions: whose mail it isn't, and where theirs is.
-    const pill = page.getByRole("button", { name: "Sample data", exact: true });
-    await pill.focus();
+    // The switch says whose data it is, and why Live can't be chosen yet:
+    // each reached from the keyboard, one out of use too.
+    const version = page.getByRole("group", { name: "App version" });
+    const choice = (which: string) =>
+      version.getByRole("button", { name: which, exact: true });
+    const said = page.getByRole("tooltip");
+    await choice("Draft").focus();
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
-    await expect(pill).toBeFocused();
-    await expect(page.getByRole("tooltip")).toContainText(
-      "Made-up mail and meetings to try the app. Live uses your own."
+    await expect(choice("Draft")).toBeFocused();
+    await expect(said).toHaveText(
+      "Draft runs on made-up data, Live on your own."
     );
+    await page.keyboard.press("ArrowRight");
+    await expect(choice("Live")).toBeDisabled();
+    await expect(said).toHaveText("Publish to use your own data.");
 
     // The message it lists opens; a reply is refused, never said to be sent.
     await invoice.click();
@@ -311,9 +318,25 @@ test("a draft that reads mail opens working on sample data, says so, and sends n
     ).toBeVisible();
     await expect(invoice).toBeVisible();
 
-    // A phone's bar says it too.
+    // A phone keeps the switch, and a press on it says the same.
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(pill).toBeInViewport({ ratio: 1 });
+    await expect(choice("Draft")).toBeInViewport({ ratio: 1 });
+    await choice("Draft").click();
+    await expect(said).toHaveText(
+      "Draft runs on made-up data, Live on your own."
+    );
+    await expect(said).toBeInViewport({ ratio: 1 });
+
+    // The draft's full page says it over the app, with no switch there.
+    await page.goto(`/apps/${app.id}/draft`);
+    await expect(
+      page.getByText("Draft runs on made-up data, Live on your own.")
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(
+      page
+        .frameLocator("iframe")
+        .getByRole("button", { name: "Invoice 2044 needs your approval" })
+    ).toBeVisible({ timeout: 30_000 });
 
     // Published, it shows nothing made up: it asks for the access it needs.
     await publishApp(api, app.id, mailApp());
@@ -328,12 +351,10 @@ test("a draft that reads mail opens working on sample data, says so, and sends n
       live.getByRole("link", { name: "Open Connections" })
     ).toBeVisible();
     await expect(invoice).toHaveCount(0);
-    await expect(pill).toHaveCount(0);
 
-    // Its draft needs none of that: it still works, on its sample data.
-    await page.getByRole("button", { name: "Draft", exact: true }).click();
+    // Its draft needs none of that: it still works, on its made-up data.
+    await choice("Draft").click();
     await expect(invoice).toBeVisible({ timeout: 30_000 });
-    await expect(pill).toBeVisible();
     await expect(page.getByText("This app needs access to")).toHaveCount(0);
   } finally {
     core[Symbol.dispose]();

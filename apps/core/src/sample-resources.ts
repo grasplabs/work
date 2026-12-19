@@ -1,5 +1,4 @@
 import { readContractSchema } from "@grasp-os/runtime/connector";
-import type { AppManifest } from "@grasp-os/runtime/host";
 import { appErrors } from "@grasp-os/shared/apps";
 import { functionErrors } from "@grasp-os/shared/functions";
 import type { Json } from "@grasp-os/shared/json";
@@ -24,8 +23,8 @@ import { microsoftAnswers } from "./sample-microsoft.ts";
 // - A sample is taken for the real thing: only `invocationOf` in
 //   draft-runs.ts binds these, so no version of the App, no workflow, Home,
 //   Brain or chat can be answered one. Nothing is noted as read of a
-//   connection or written to the audit log. The preview says it shows
-//   sample data (`readsSamples`), the agent's call says so
+//   connection or written to the audit log. The switch beside every
+//   preview says a draft runs on made-up data, the agent's call says so
 //   (`onSample`), and every name and address in them is an example's.
 // - Something private stands in them: they are code, the same for every
 //   client, made from the clock and the request alone.
@@ -61,18 +60,6 @@ const sampleOf = (
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   return actions[action] as SampleAnswer;
 };
-
-/** Whether an App of `manifest` declares a read sample data stands in for. */
-export const readsSamples = ({
-  bindings,
-}: Pick<AppManifest, "bindings">): boolean =>
-  Object.values(bindings).some(
-    (declaration) =>
-      declaration["~binding"] === "connectors" &&
-      declaration.actions.some(
-        (action) => sampleOf(declaration.contract, action) !== undefined
-      )
-  );
 
 /** One request of `contract`, answered from the samples. */
 const sampleCall = async (

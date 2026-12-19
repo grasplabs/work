@@ -1102,10 +1102,9 @@ export interface PreviewListeners {
   /**
    * The pages of the build the frame shows (`PreviewRefresh.pages`): the
    * one it opened on, a checkpoint's or a version's read-only, then each
-   * build of the draft it takes; and whether its calls read sample data
-   * (`PreviewRefresh.sampleData`), never of one read-only, which makes none.
+   * build of the draft it takes.
    */
-  pages?: (pages: readonly string[], sampleData?: boolean) => void;
+  pages?: (pages: readonly string[]) => void;
   /**
    * The build the frame shows, once its page runs: the one it opened on,
    * then each it took. None for a start that failed, which showed nothing.
@@ -1169,8 +1168,7 @@ export const previewPage = (
         listeners.pages?.(
           (bundle.refresh === undefined
             ? bundle.pages
-            : bundle.refresh.pages) ?? [],
-          bundle.refresh?.sampleData === true
+            : bundle.refresh.pages) ?? []
         );
         let shown: PreviewAt =
           bundle.refresh === undefined
@@ -1222,8 +1220,8 @@ export const previewPage = (
               }
               listeners.moved?.();
             },
-            pages: (pages, sampleData) => {
-              listeners.pages?.(pages, sampleData);
+            pages: (pages) => {
+              listeners.pages?.(pages);
             },
           },
           {

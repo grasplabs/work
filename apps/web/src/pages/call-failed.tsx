@@ -117,11 +117,11 @@ export const CallFailedCard = ({
   const said = (): { title: string; sentence: string } => {
     if (cause === "sandbox" || cause === "change") {
       return {
-        title: t`The draft has no sample data for this`,
+        title: t`This part only works on Live`,
         sentence:
           help?.onOpenLive === undefined
-            ? t`It needs something only the live app can use. Publish the app to see it work.`
-            : t`It needs something only the live app can use. Open Live to see it work.`,
+            ? t`Draft has no made-up data for it.`
+            : t`Draft has no made-up data for it. Open Live to see it work.`,
       };
     }
     if (help === undefined && !preview) {
@@ -170,7 +170,7 @@ export const CallFailedStrip = ({
       return t`Nothing was sent or changed: it's a draft.`;
     }
     if (cause === "sandbox") {
-      return t`Part of this app works only once it's live.`;
+      return t`Part of this app only works on Live.`;
     }
     return cause === "unavailable" && help !== undefined
       ? t`Part of this app needs access it doesn't have yet.`

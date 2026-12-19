@@ -8809,9 +8809,25 @@ msgstr "Le brouillon a un problème"
 msgid "Draft has a problem · Fix"
 msgstr "Le brouillon a un problème · Corriger"
 
+#: src/pages/call-failed.tsx
+msgid "Draft has no made-up data for it."
+msgstr "Le brouillon n’a pas de données inventées pour elle."
+
+#: src/pages/call-failed.tsx
+msgid "Draft has no made-up data for it. Open Live to see it work."
+msgstr "Le brouillon n’a pas de données inventées pour elle. Ouvrez En ligne pour la voir fonctionner."
+
 #: src/connections/descriptions.ts
 msgid "Draft newsletters and manage email contacts"
 msgstr "Préparer des newsletters et gérer les contacts e-mail"
+
+#: src/pages/draft-rule.ts
+msgid "Draft runs on made-up data, Live on your own."
+msgstr "Données inventées en Brouillon, les vôtres En ligne."
+
+#: src/error-words.ts
+msgid "Draft sends and changes nothing. This part only works on Live."
+msgstr "Le brouillon n’envoie et ne modifie rien. Cette partie ne fonctionne qu’en ligne."
 
 #: src/brain/opportunities-page.tsx
 msgctxt "drafts a skill from an opportunity"
@@ -12908,14 +12924,6 @@ msgstr "Cet élément a peut-être été renommé ou supprimé."
 msgid "It may read the name, email and teams of everyone in the organization."
 msgstr "Elle peut lire le nom, l’adresse e-mail et les équipes de toutes les personnes de l’organisation."
 
-#: src/pages/call-failed.tsx
-msgid "It needs something only the live app can use. Open Live to see it work."
-msgstr "Elle a besoin de quelque chose que seule l’app en ligne peut utiliser. Ouvrez En ligne pour la voir fonctionner."
-
-#: src/pages/call-failed.tsx
-msgid "It needs something only the live app can use. Publish the app to see it work."
-msgstr "Elle a besoin de quelque chose que seule l’app en ligne peut utiliser. Publiez l’app pour la voir fonctionner."
-
 #: src/agents/agent-wakes.tsx
 msgid "It only reads. What it wants to change waits in that person's chat."
 msgstr "Il ne fait que lire. Ce qu'il veut changer attend dans le chat de cette personne."
@@ -14246,10 +14254,6 @@ msgstr "Faite pour"
 #: src/apps/app-settings.tsx
 msgid "Made on {date}."
 msgstr "Créée le {date}."
-
-#: src/apps/preview-controls.tsx
-msgid "Made-up mail and meetings to try the app. Live uses your own."
-msgstr "Des e-mails et réunions inventés pour essayer l’app. En ligne, elle utilise les vôtres."
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -17692,8 +17696,8 @@ msgid "Part of Home couldn't be loaded, so some items may be missing. Reload the
 msgstr "Une partie de l’accueil n’a pas pu être chargée, certains éléments peuvent donc manquer. Rechargez la page pour réessayer."
 
 #: src/apps/fix-with-grasp.ts
-msgid "Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app what shows once it's live, and add no made-up data to the code:"
-msgstr "Une partie de ma version de l’app demande quelque chose qu’un brouillon ne peut pas faire. Fais fonctionner le reste sans, dis clairement dans l’app ce qui s’affichera une fois en ligne, et n’ajoute aucune donnée inventée au code :"
+msgid "Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app that this part only works on Live, and add no made-up data to the code:"
+msgstr "Une partie de ma version de l’app demande quelque chose qu’un brouillon ne peut pas faire. Fais fonctionner le reste sans, dis clairement dans l’app que cette partie ne fonctionne qu’en ligne, et n’ajoute aucune donnée inventée au code :"
 
 #: src/error-words.ts
 msgid "Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where."
@@ -17712,8 +17716,8 @@ msgid "Part of this app needs access it doesn't have yet."
 msgstr "Une partie de cette app a besoin d’un accès qu’elle n’a pas encore."
 
 #: src/pages/call-failed.tsx
-msgid "Part of this app works only once it's live."
-msgstr "Une partie de cette app ne fonctionne qu’une fois en ligne."
+msgid "Part of this app only works on Live."
+msgstr "Une partie de cette app ne fonctionne qu’en ligne."
 
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
@@ -18370,10 +18374,6 @@ msgstr "Aperçu de votre chat"
 msgid "Preview width: {name}"
 msgstr "Largeur de l’aperçu : {name}"
 
-#: src/pages/page-frame.tsx
-msgid "Preview: changes nothing, reads no real data"
-msgstr "Aperçu : ne modifie rien, ne lit aucune donnée réelle"
-
 #: src/activity/audit-words.ts
 msgid "Previewed a file"
 msgstr "A prévisualisé un fichier"
@@ -18541,6 +18541,10 @@ msgstr "Publiez-le pour définir ses paramètres."
 #: src/apps/app-tiles.tsx
 msgid "Publish it with a page to open it."
 msgstr "Publiez-la avec une page."
+
+#: src/apps/app-workspace.tsx
+msgid "Publish to use your own data."
+msgstr "Publiez pour utiliser vos propres données."
 
 #: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
@@ -20580,10 +20584,6 @@ msgstr "Sam, comme tous ceux qui utilisent l’App, peut modifier tout enregistr
 msgid "Sam, like everyone who uses the App, sees every record in {table}."
 msgstr "Sam, comme tous ceux qui utilisent l’App, voit tous les enregistrements de {table}."
 
-#: src/apps/preview-controls.tsx
-msgid "Sample data"
-msgstr "Données d’exemple"
-
 #: src/agents/agent-page.tsx
 #: src/apps/field-editor.tsx
 #: src/brain/goals-editor.tsx
@@ -21273,10 +21273,6 @@ msgstr "Voir cette version"
 #: src/connections/descriptions.ts
 msgid "See upcoming meetings, booking links, and availability"
 msgstr "Voir les réunions à venir, les liens de réservation et les disponibilités"
-
-#: src/apps/app-workspace.tsx
-msgid "See what your team sees"
-msgstr "Voir ce que voit votre équipe"
 
 #: src/connections/descriptions.ts
 msgid "See which companies visit your website"
@@ -24379,18 +24375,6 @@ msgstr "Le brouillon ne passe pas encore : demandez à Grasp dans le chat de le 
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
 msgstr "Le brouillon contient des erreurs. Demandez à Grasp dans le chat de les corriger."
 
-#: src/pages/call-failed.tsx
-msgid "The draft has no sample data for this"
-msgstr "Le brouillon n’a pas de données d’exemple pour cela"
-
-#: src/error-words.ts
-msgid "The draft has no sample data for this. Publish the app to use the real thing."
-msgstr "Le brouillon n’a pas de données d’exemple pour cela. Publiez l’app pour utiliser les vraies données."
-
-#: src/error-words.ts
-msgid "The draft sends and changes nothing. Publish the app to do this for real."
-msgstr "Le brouillon n’envoie et ne modifie rien. Publiez l’app pour le faire vraiment."
-
 #: src/workflows/workflow-menu.tsx
 msgid "The email trigger needs approval."
 msgstr "Le déclencheur d’e-mail doit être approuvé."
@@ -26107,6 +26091,14 @@ msgstr "Cette page veut ouvrir un autre site dans un nouvel onglet. Ne l’ouvre
 #: src/pages/frame-failure.tsx
 msgid "This page was stopped"
 msgstr "Cette page a été arrêtée"
+
+#: src/pages/call-failed.tsx
+msgid "This part only works on Live"
+msgstr "Cette partie ne fonctionne qu’en ligne"
+
+#: src/error-words.ts
+msgid "This part only works on Live. Draft has no made-up data for it."
+msgstr "Cette partie ne fonctionne qu’en ligne. Le brouillon n’a pas de données inventées pour elle."
 
 #: src/interview/closed.tsx
 msgid "This permanently deletes your interview, including the audio, transcript, feedback and measurements. Your consent is withdrawn and your link stops working. Backups may keep a copy for up to 30 days."

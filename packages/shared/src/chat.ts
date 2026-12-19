@@ -582,12 +582,6 @@ export interface PreviewRefresh {
    */
   pages: string[];
   /**
-   * Whether the App reads mail or a calendar, which its preview answers
-   * with sample data Grasp made up (core's sample-resources.ts): what the
-   * preview says beside its controls.
-   */
-  sampleData: boolean;
-  /**
    * The App's version it is of, when it shows one rather than the draft's
    * changes: a draft that changes nothing shows the App's latest, as does
    * a frame in place of a draft whose pages don't build.

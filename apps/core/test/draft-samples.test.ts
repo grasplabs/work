@@ -21,7 +21,7 @@ import { testApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
 import { logHead } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
-import { chatWithDraft, outcome, pushedBuild, refreshed } from "./previews.ts";
+import { chatWithDraft, outcome, pushedBuild } from "./previews.ts";
 import { connectionTo } from "./resource-connectors-harness.ts";
 import { signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
@@ -236,11 +236,6 @@ ${code}`
 };
 
 describe("a draft App's connections", { timeout: 180_000 }, () => {
-  it("says its preview reads sample data", async () => {
-    const { preview } = await drafted();
-    expect(refreshed(preview)).toMatchObject({ sampleData: true });
-  });
-
   it("answers every read of mail and calendars in the shape its contract gives the live App", async () => {
     const google = fortnight("timeMin", "timeMax");
     const microsoft = fortnight("startDateTime", "endDateTime");
@@ -520,7 +515,7 @@ return { said, found: answer.items.length > 0, refused };`
         ok: false,
         code: "app.preview_no_sample",
         message:
-          "The draft has no sample data for this, so nothing was read or sent. Publish the app to use the real thing.",
+          "This part only works on Live. Draft has no made-up data for it, so nothing was read or sent.",
       },
     });
   });

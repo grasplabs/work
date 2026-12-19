@@ -34,22 +34,14 @@ const encoder = new TextEncoder();
  * its import map names, its packages' files by the name its import map
  * points each at (`packages`), its CSS with its packages' stylesheets
  * (`css`), both as `stagedPreview` answers them, its pages' addresses,
- * whether its calls read sample data (`readsSamples`), and the App's
- * version it is of, when it shows one (`PreviewRefresh.appVersion`).
+ * and the App's version it is of, when it shows one
+ * (`PreviewRefresh.appVersion`).
  */
 export const refreshOf = (
   revision: number,
   { code, pages }: Pick<BuiltPage, "code" | "pages">,
   appVersion: number | undefined,
-  {
-    packages,
-    css,
-    sampleData,
-  }: {
-    packages: Readonly<Record<string, string>>;
-    css: string;
-    sampleData: boolean;
-  }
+  { packages, css }: { packages: Readonly<Record<string, string>>; css: string }
 ): PreviewRefresh => ({
   revision,
   entry: code.addresses[code.entry] ?? "",
@@ -72,7 +64,6 @@ export const refreshOf = (
   // for it (page-frame.ts `pageFrameResponse`).
   packages: { ...packages },
   pages: [...pages],
-  sampleData,
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 

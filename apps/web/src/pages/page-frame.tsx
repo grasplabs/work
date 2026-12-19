@@ -34,6 +34,7 @@ import { useCore } from "../use-core.ts";
 import { CallFailedCard, CallFailedStrip } from "./call-failed.tsx";
 import type { FrameHelp } from "./call-failed.tsx";
 import type { CallTrouble } from "./call-health.ts";
+import { draftRule } from "./draft-rule.ts";
 import { FrameCover, FrameLoading } from "./frame-cover.tsx";
 import { fixable, FrameFailure } from "./frame-failure.tsx";
 import { frameQuestions } from "./frame-questions.ts";
@@ -75,6 +76,16 @@ const styles = stylex.create({
     borderBlockEndColor: colors.border,
   },
   chrome: { gap: space[2], padding: space[3] },
+  // One line on a phone too: what the bar says stays whole, the App's name
+  // gives way.
+  label: { flexShrink: 0 },
+  named: { minWidth: 0 },
+  name: {
+    display: "block",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
   barEnd: { display: "flex", flexGrow: 1, justifyContent: "flex-end" },
   page: {
     position: "relative",
@@ -271,7 +282,7 @@ interface FrameProps extends FrameSource {
   /** With `preview`: told of each call of its page answered, which may have written its test data. */
   onCalled?: (() => void) | undefined;
   /** With `preview`: told the pages of the build it shows (`PreviewListeners.pages`). */
-  onPages?: PreviewListeners["pages"] | undefined;
+  onPages?: ((pages: readonly string[]) => void) | undefined;
   /** Told the build it shows, as its page runs and with each it takes. */
   onShows: (at: PreviewAt) => void;
   /** Told what fails of its calls now; null once nothing does. */
@@ -381,8 +392,8 @@ const Frame = ({
               called: () => {
                 calledTo.current?.();
               },
-              pages: (pages, sampleData) => {
-                pagesTo.current?.(pages, sampleData);
+              pages: (pages) => {
+                pagesTo.current?.(pages);
               },
               shows: (at) => {
                 showsTo.current(at);
@@ -624,9 +635,11 @@ const FrameTop = ({
   }
   return (
     <header {...stylex.props(styles.bar, styles.chrome)}>
-      {bar.label === undefined ? null : <Badge>{bar.label}</Badge>}
-      <Heading level={embedded ? 2 : 1} size="2xs">
-        {appName}
+      {bar.label === undefined ? null : (
+        <Badge style={styles.label}>{bar.label}</Badge>
+      )}
+      <Heading level={embedded ? 2 : 1} size="2xs" style={styles.named}>
+        <span {...stylex.props(styles.name)}>{appName}</span>
       </Heading>
       <span {...stylex.props(styles.barEnd)}>
         <FrameStatusLine status={status} />
@@ -778,7 +791,7 @@ const FramedPage = ({
   /** The App's preview's: told of each call of its page answered (`FrameProps`). */
   onCalled?: (() => void) | undefined;
   /** The App's preview's: told the pages of the build it shows (`FrameProps`). */
-  onPages?: PreviewListeners["pages"] | undefined;
+  onPages?: ((pages: readonly string[]) => void) | undefined;
   title: string;
   bar: FrameBar;
   embedded: boolean;
@@ -1167,9 +1180,10 @@ export const PageFrame = ({
 
 /**
  * The pages of the draft of `app`, running in a sandboxed frame as a
- * preview: its server code changes nothing and reads no real data, and
- * what goes wrong goes to the agent. With `point`, of that checkpoint of
- * the draft, or with `version`, of that version of the App, read-only.
+ * preview: its server code changes nothing outside it and reads made-up
+ * data (`draftRule`), and what goes wrong goes to the agent. With `point`,
+ * of that checkpoint of the draft, or with `version`, of that version of
+ * the App, read-only.
  * `onEnded` is told once it failed (`FrameProps`). Without either, each
  * newer revision of the draft the page heard (`told`) says a write is on its
  * way, and its build, once core pushed it, comes into the open frame: each write
@@ -1225,8 +1239,8 @@ export const PreviewFrame = ({
   startWhy?: PreviewStartReason;
   /** Told of each call of its page answered, which may have written its test data. */
   onCalled?: () => void;
-  /** Told the pages of the build it shows, and whether it reads sample data, as it opens and with each write it takes. */
-  onPages?: PreviewListeners["pages"];
+  /** Told the pages of the build it shows, as it opens and with each write it takes. */
+  onPages?: (pages: readonly string[]) => void;
   /** What the page around it does that would drop it (`FrameGuard`). */
   ref?: Ref<FrameGuard> | undefined;
 }) => {
@@ -1240,7 +1254,7 @@ export const PreviewFrame = ({
           ? { kind: "bare" }
           : {
               kind: "chrome",
-              label: t`Preview: changes nothing, reads no real data`,
+              label: t(draftRule),
             }
       }
       embedded

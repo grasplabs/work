@@ -25,7 +25,6 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
-import type { ReactNode } from "react";
 
 import { AppLinkDialog } from "../apps/app-own-link.tsx";
 import { groupOf, groupOrder } from "../apps/draft-changes.tsx";
@@ -423,8 +422,7 @@ export const showsUnpublishedChanges = (
 /**
  * Over the page, once it is shared and has changes only its builders
  * see: how many and of what (of a workflow's, its definition, that it
- * has some), that the page shows them, the way to what the team sees where
- * the page gives one (`teamView`), and Undo, which discards them once the
+ * has some), that the page shows them, and Undo, which discards them once the
  * person confirms. Publishing them is `ShareWithTeam`'s.
  */
 export const UnpublishedChanges = ({
@@ -432,7 +430,6 @@ export const UnpublishedChanges = ({
   draft,
   running,
   onChanged,
-  teamView,
 }: {
   /** The App or workflow whose draft it is. */
   subject: ChatSubject;
@@ -440,8 +437,6 @@ export const UnpublishedChanges = ({
   running: boolean;
   /** Told once the changes were shared or undone. */
   onChanged: () => void;
-  /** The way to what the team sees instead, first of the line's actions. */
-  teamView?: ReactNode;
 }) => {
   const { t } = useLingui();
   // Read while the line shows, as it says what the check found.
@@ -483,7 +478,6 @@ export const UnpublishedChanges = ({
           )}
         </AlertDescription>
         <AlertAction>
-          {teamView}
           {problems.length > 0 ? (
             <Button
               onClick={() => {

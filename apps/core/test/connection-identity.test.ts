@@ -53,7 +53,6 @@ const built = (revision: number) => ({
     css: "",
     kit: [],
     kitOpened: 0,
-    sampleData: false,
     packages: {},
     pages: ["/"],
   },

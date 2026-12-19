@@ -456,8 +456,7 @@ describe("opening an App", () => {
     expect(seen).toStrictEqual({
       unchanged: ["Live"],
       changed: ["Draft"],
-      // Nothing live to switch to.
-      unpublished: [],
+      unpublished: ["Draft"],
       namesDraft: ["Draft"],
       namesLive: ["Live"],
     });

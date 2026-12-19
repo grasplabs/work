@@ -8809,9 +8809,25 @@ msgstr "Entwurf hat ein Problem"
 msgid "Draft has a problem · Fix"
 msgstr "Entwurf hat ein Problem · Beheben"
 
+#: src/pages/call-failed.tsx
+msgid "Draft has no made-up data for it."
+msgstr "Der Entwurf hat dafür keine erfundenen Daten."
+
+#: src/pages/call-failed.tsx
+msgid "Draft has no made-up data for it. Open Live to see it work."
+msgstr "Der Entwurf hat dafür keine erfundenen Daten. Öffnen Sie Live, um ihn in Aktion zu sehen."
+
 #: src/connections/descriptions.ts
 msgid "Draft newsletters and manage email contacts"
 msgstr "Newsletter entwerfen und E-Mail-Kontakte verwalten"
+
+#: src/pages/draft-rule.ts
+msgid "Draft runs on made-up data, Live on your own."
+msgstr "Entwurf nutzt erfundene Daten, Live Ihre eigenen."
+
+#: src/error-words.ts
+msgid "Draft sends and changes nothing. This part only works on Live."
+msgstr "Der Entwurf sendet und ändert nichts. Dieser Teil funktioniert nur in Live."
 
 #: src/brain/opportunities-page.tsx
 msgctxt "drafts a skill from an opportunity"
@@ -12908,14 +12924,6 @@ msgstr "Es wurde vielleicht umbenannt oder entfernt."
 msgid "It may read the name, email and teams of everyone in the organization."
 msgstr "Sie kann Name, E-Mail-Adresse und Teams aller Personen in der Organisation lesen."
 
-#: src/pages/call-failed.tsx
-msgid "It needs something only the live app can use. Open Live to see it work."
-msgstr "Sie braucht etwas, das nur die veröffentlichte App nutzen kann. Öffnen Sie Live, um sie in Aktion zu sehen."
-
-#: src/pages/call-failed.tsx
-msgid "It needs something only the live app can use. Publish the app to see it work."
-msgstr "Sie braucht etwas, das nur die veröffentlichte App nutzen kann. Veröffentlichen Sie die App, um sie in Aktion zu sehen."
-
 #: src/agents/agent-wakes.tsx
 msgid "It only reads. What it wants to change waits in that person's chat."
 msgstr "Er liest nur. Was er ändern will, wartet im Chat dieser Person."
@@ -14246,10 +14254,6 @@ msgstr "Gemacht für"
 #: src/apps/app-settings.tsx
 msgid "Made on {date}."
 msgstr "Erstellt am {date}."
-
-#: src/apps/preview-controls.tsx
-msgid "Made-up mail and meetings to try the app. Live uses your own."
-msgstr "Erfundene E-Mails und Termine zum Ausprobieren. Live nutzt Ihre eigenen."
 
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
@@ -17692,8 +17696,8 @@ msgid "Part of Home couldn't be loaded, so some items may be missing. Reload the
 msgstr "Ein Teil von Home konnte nicht geladen werden, daher fehlen vielleicht einige Einträge. Lade die Seite neu, um es noch einmal zu versuchen."
 
 #: src/apps/fix-with-grasp.ts
-msgid "Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app what shows once it's live, and add no made-up data to the code:"
-msgstr "Ein Teil meiner Version der App braucht etwas, das ein Entwurf nicht kann. Sorge dafür, dass der Rest ohne es funktioniert, sage in der App klar, was erst nach der Veröffentlichung erscheint, und füge dem Code keine erfundenen Daten hinzu:"
+msgid "Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app that this part only works on Live, and add no made-up data to the code:"
+msgstr "Ein Teil meiner Version der App braucht etwas, das ein Entwurf nicht kann. Sorge dafür, dass der Rest ohne es funktioniert, sage in der App klar, dass dieser Teil nur in Live funktioniert, und füge dem Code keine erfundenen Daten hinzu:"
 
 #: src/error-words.ts
 msgid "Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where."
@@ -17712,8 +17716,8 @@ msgid "Part of this app needs access it doesn't have yet."
 msgstr "Ein Teil dieser App braucht Zugriff, der noch fehlt."
 
 #: src/pages/call-failed.tsx
-msgid "Part of this app works only once it's live."
-msgstr "Ein Teil dieser App funktioniert erst, wenn sie live ist."
+msgid "Part of this app only works on Live."
+msgstr "Ein Teil dieser App funktioniert nur in Live."
 
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
@@ -18370,10 +18374,6 @@ msgstr "Vorschau Ihres Chats"
 msgid "Preview width: {name}"
 msgstr "Breite der Vorschau: {name}"
 
-#: src/pages/page-frame.tsx
-msgid "Preview: changes nothing, reads no real data"
-msgstr "Vorschau: ändert nichts, liest keine echten Daten"
-
 #: src/activity/audit-words.ts
 msgid "Previewed a file"
 msgstr "Eine Dateivorschau angesehen"
@@ -18541,6 +18541,10 @@ msgstr "Veröffentlichen Sie ihn, um seine Parameter festzulegen."
 #: src/apps/app-tiles.tsx
 msgid "Publish it with a page to open it."
 msgstr "Mit einer Seite veröffentlichen."
+
+#: src/apps/app-workspace.tsx
+msgid "Publish to use your own data."
+msgstr "Veröffentlichen Sie, um Ihre eigenen Daten zu nutzen."
 
 #: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
@@ -20580,10 +20584,6 @@ msgstr "Sam kann, wie alle, die die App nutzen, jeden Datensatz in {table} ände
 msgid "Sam, like everyone who uses the App, sees every record in {table}."
 msgstr "Sam sieht, wie alle, die die App nutzen, jeden Datensatz in {table}."
 
-#: src/apps/preview-controls.tsx
-msgid "Sample data"
-msgstr "Beispieldaten"
-
 #: src/agents/agent-page.tsx
 #: src/apps/field-editor.tsx
 #: src/brain/goals-editor.tsx
@@ -21273,10 +21273,6 @@ msgstr "Diese Version ansehen"
 #: src/connections/descriptions.ts
 msgid "See upcoming meetings, booking links, and availability"
 msgstr "Anstehende Meetings, Buchungslinks und Verfügbarkeit ansehen"
-
-#: src/apps/app-workspace.tsx
-msgid "See what your team sees"
-msgstr "Sehen, was Ihr Team sieht"
 
 #: src/connections/descriptions.ts
 msgid "See which companies visit your website"
@@ -24379,18 +24375,6 @@ msgstr "Der Entwurf besteht die Prüfung noch nicht: Bitten Sie Grasp im Chat, i
 msgid "The draft has errors. Ask Grasp in the chat to fix them."
 msgstr "Der Entwurf hat Fehler. Bitten Sie Grasp im Chat, sie zu beheben."
 
-#: src/pages/call-failed.tsx
-msgid "The draft has no sample data for this"
-msgstr "Der Entwurf hat dafür keine Beispieldaten"
-
-#: src/error-words.ts
-msgid "The draft has no sample data for this. Publish the app to use the real thing."
-msgstr "Der Entwurf hat dafür keine Beispieldaten. Veröffentlichen Sie die App, um echte Daten zu nutzen."
-
-#: src/error-words.ts
-msgid "The draft sends and changes nothing. Publish the app to do this for real."
-msgstr "Der Entwurf sendet und ändert nichts. Veröffentlichen Sie die App, um das wirklich zu tun."
-
 #: src/workflows/workflow-menu.tsx
 msgid "The email trigger needs approval."
 msgstr "Der E-Mail-Auslöser muss freigegeben werden."
@@ -26107,6 +26091,14 @@ msgstr "Diese Seite möchte eine andere Website in einem neuen Tab öffnen. Öff
 #: src/pages/frame-failure.tsx
 msgid "This page was stopped"
 msgstr "Diese Seite wurde gestoppt"
+
+#: src/pages/call-failed.tsx
+msgid "This part only works on Live"
+msgstr "Dieser Teil funktioniert nur in Live"
+
+#: src/error-words.ts
+msgid "This part only works on Live. Draft has no made-up data for it."
+msgstr "Dieser Teil funktioniert nur in Live. Der Entwurf hat dafür keine erfundenen Daten."
 
 #: src/interview/closed.tsx
 msgid "This permanently deletes your interview, including the audio, transcript, feedback and measurements. Your consent is withdrawn and your link stops working. Backups may keep a copy for up to 30 days."

@@ -27,7 +27,7 @@ const introOf = (i18n: I18n, { env, reason, code }: FixFacts): string => {
     (code === "app.preview_no_sample" || code === "app.preview_side_effect")
   ) {
     return i18n._(
-      msg`Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app what shows once it's live, and add no made-up data to the code:`
+      msg`Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app that this part only works on Live, and add no made-up data to the code:`
     );
   }
   if (env === "live" && code === "permission.unavailable") {
