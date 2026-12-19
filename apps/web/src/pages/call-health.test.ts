@@ -95,6 +95,27 @@ describe(CallHealth, () => {
     });
   });
 
+  it("says why a query failed over an App none of which works, never why an action or a mutation did, however much worse", () => {
+    const { health, told } = followed();
+    health.called(query("emails.top", sandboxed.code));
+    for (const kind of ["action", "mutation"]) {
+      health.called(query(`emails.${kind}`, "internal.unexpected", { kind }));
+    }
+    const covered = [...told];
+    // Once something worked the App shows, and the worst is said over it.
+    health.called(query("invoices.list", null));
+
+    expect({ covered, shown: told.at(-1) }).toStrictEqual({
+      covered: [sandboxed],
+      shown: {
+        cause: "error",
+        code: "internal.unexpected",
+        name: "emails.action",
+        blocking: false,
+      },
+    });
+  });
+
   it("never covers an App for an act of the person's that failed, nor says anything of an error the App means, a refusal of the person, or a call let go of", () => {
     const { health, told } = followed();
     health.called(query("a", "validation.invalid_input"));

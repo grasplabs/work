@@ -2,6 +2,7 @@ import type { FrameCall } from "@grasp-os/runtime/page";
 import type { PreviewBundle, PreviewRefresh } from "@grasp-os/shared/chat";
 import type { DraftTold } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { pageLimits } from "@grasp-os/shared/page-limits";
 import type { AppVersionPush, PageBundle } from "@grasp-os/shared/pages";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -884,7 +885,7 @@ const previewFollowing = async (
   );
   const opened = await openedOn(link, source.open);
   const cleanups: (() => void)[] = [];
-  const { target } = source.connect(
+  const { target, running } = source.connect(
     link,
     opened,
     neverRefused,
@@ -892,6 +893,7 @@ const previewFollowing = async (
     untouched
   );
   stateOf({ status: "running" });
+  running?.(stateOf);
   const handed: string[] = [];
   target.followUpdates?.(async ({ entry }) => {
     handed.push(entry);
@@ -962,10 +964,69 @@ describe("a preview on the tab's connection", () => {
     preview.close();
     tab.leave();
     expect({ retried, coming, updated: preview.said }).toStrictEqual({
-      retried: [1, "running", fault, "works"],
+      retried: ["running", 1, fault, "works"],
       coming: ["behind"],
       updated: ["behind", fault, 2, "running", "works"],
     });
+  });
+
+  it("says the calls work again once they do, however often they failed and worked before, and nothing once its frame is gone", async () => {
+    const tab = answeringOpens();
+    const preview = await previewFollowing(tab.link, {
+      latest: 1,
+      built: undefined,
+      listener: undefined,
+    });
+    vi.useFakeTimers();
+    try {
+      const fault = "contract.invalid_return";
+      const missing: FrameCall = {
+        ...answered("permission.unavailable"),
+        name: "emails.top",
+      };
+      const { burst } = pageLimits.requests;
+      /** Fails and works by turns, each a change told, until the page heeds no more at once: last, a fault. */
+      const flaps = () => {
+        preview.said.length = 0;
+        preview.target.called?.(missing);
+        for (let at = 1; at < burst; at += 1) {
+          preview.target.called?.(answered(at % 2 === 1 ? fault : null));
+        }
+        return { told: preview.said.length, last: preview.said.at(-1) };
+      };
+      const works = () => {
+        preview.target.called?.(answered(null));
+        preview.target.called?.({
+          ...missing,
+          outcome: "succeeded",
+          code: null,
+        });
+      };
+      const flapped = flaps();
+      works();
+      const held = preview.said.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      const settled = preview.said.slice(held);
+      flaps();
+      works();
+      preview.close();
+      const closed = preview.said.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect({
+        flapped,
+        held,
+        settled,
+        afterClose: preview.said.length - closed,
+      }).toStrictEqual({
+        flapped: { told: burst, last: fault },
+        held: burst,
+        settled: ["works"],
+        afterClose: 0,
+      });
+    } finally {
+      vi.useRealTimers();
+      tab.leave();
+    }
   });
 
   it("takes a build pushed while its frame opened, and once only as the page follows the draft again and is told it once more, converging on the newest", async () => {

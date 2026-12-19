@@ -272,7 +272,7 @@ interface FrameProps extends FrameSource {
   onCalled?: (() => void) | undefined;
   /** With `preview`: told the pages of the build it shows (`PreviewListeners.pages`). */
   onPages?: ((pages: readonly string[]) => void) | undefined;
-  /** Told the build it shows, as it opens and with each it takes. */
+  /** Told the build it shows, as its page runs and with each it takes. */
   onShows: (at: PreviewAt) => void;
   /** Told what fails of its calls now; null once nothing does. */
   onTrouble: (trouble: CallTrouble | null) => void;
@@ -868,7 +868,7 @@ const FramedPage = ({
   const updateWhy = useRef<PreviewStartReason>("version");
   // A failed or signed-out page is emptied: nothing of it is left to lose.
   const holdsEdits = guarded && (runs(state) || state.status === "updated");
-  // The build its frame shows, none until it opened one.
+  // The build its frame shows, none until its page ran.
   const [shows, setShows] = useState<PreviewAt>();
   const { drop, dialog: leaveDialog } = useLeaveDialog(
     ref,

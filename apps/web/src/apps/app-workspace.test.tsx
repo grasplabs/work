@@ -1372,10 +1372,10 @@ const barSays = () => ({
 /**
  * The preview's frame starting as a browser's would: its document says
  * it listens, then its page says it has mounted, for the start the page
- * handed it. Gives the frame's end of the page's bridge, as the start
- * handed it.
+ * handed it; with `mounts` false, it never does. Gives the frame's end of
+ * the page's bridge, as the start handed it.
  */
-const startFrame = async (): Promise<MessagePort | undefined> => {
+const startFrame = async (mounts = true): Promise<MessagePort | undefined> => {
   // What the page reads of the person's acts, which happy-dom lacks.
   Object.defineProperty(navigator, "userActivation", {
     configurable: true,
@@ -1392,7 +1392,14 @@ const startFrame = async (): Promise<MessagePort | undefined> => {
       vi.fn<
         (message: unknown, origin?: string, ports?: MessagePort[]) => void
       >();
-    const window_ = { postMessage: handed };
+    const window_ = {
+      postMessage: handed,
+      location: {
+        replace: () => {
+          // Emptied as its start failed: nothing more is loaded.
+        },
+      },
+    };
     Object.defineProperty(frame, "contentWindow", { value: window_ });
     const { origin, searchParams } = new URL(frame.src, document.baseURI);
     const load = searchParams.get("load") ?? "";
@@ -1418,8 +1425,10 @@ const startFrame = async (): Promise<MessagePort | undefined> => {
     const { artifact, generation } = z
       .object({ artifact: z.string(), generation: z.string() })
       .parse(start);
-    await tell({ type: pageFrameMounted, load, artifact, generation });
-    await settled();
+    if (mounts) {
+      await tell({ type: pageFrameMounted, load, artifact, generation });
+      await settled();
+    }
     return ports?.[0];
   } finally {
     Reflect.deleteProperty(navigator, "userActivation");
@@ -2974,7 +2983,14 @@ describe(AppWorkspace, () => {
     });
     const logged = barSays();
     const name = "Invoices, your version";
-    await tells(bridge, callOf("emails.top", "contract.invalid_return"));
+    // More at once than the page heeds of a frame, and then, once, that
+    // it works.
+    await tells(
+      bridge,
+      ...Array.from({ length: pageLimits.requests.burst * 2 }, () =>
+        callOf("emails.top", "contract.invalid_return")
+      )
+    );
     const failed = { bar: barSays(), card: recovery(name).card !== null };
     await tells(bridge, callOf("emails.top", null));
     const retried = { bar: barSays(), card: recovery(name).card !== null };
@@ -3004,6 +3020,41 @@ describe(AppWorkspace, () => {
         frame: "shown",
       },
     });
+  });
+
+  it("asks for a fix of a page that never rendered by what failed, naming no revision as shown", async () => {
+    const core = new PreviewingCore(undefined, deskOfDraft);
+    socketsTo(core);
+    const { sent } = await opened(
+      fakeApps().apps,
+      builder,
+      "chat-unrendered",
+      async () => await Promise.resolve(watching())
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await startFrame(false);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(pageLimits.stageMs);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await settled();
+    await press(button("Fix with Grasp"));
+
+    expect(sent.map(({ question }) => question.text)).toStrictEqual([
+      [
+        "My version of the App didn't work. Find out why and fix it:",
+        "- Shown: Draft",
+        "- What failed: timed-out",
+        "Inspect the App's build, code and diagnostics with your own check tools.",
+      ].join("\n"),
+    ]);
   });
 
   it("covers a draft none of whose calls worked with Grasp's own card, until one does: Open Live first where the App is live, Fix with Grasp where it isn't", async () => {

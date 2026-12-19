@@ -32,6 +32,7 @@ import type { CallTrouble } from "./call-health.ts";
 import { frameActs } from "./frame-acts.ts";
 import { inTime, isPong, stage, StageTimeoutError } from "./frame-stages.ts";
 import { startFrame } from "./frame-start.ts";
+import { gathered } from "./gathered.ts";
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
 import { linkOpener, openOutside, refuseLinks } from "./page-links.ts";
@@ -371,7 +372,7 @@ export interface PageOpening {
   location: FrameLocation;
   leaveGuard: (guarded: boolean) => void;
   pages?: (pages: readonly string[]) => void;
-  /** The build its frame shows: the version it opened. */
+  /** The build its frame shows, once its page runs: the version it opened. */
   shows?: (at: PreviewAt) => void;
   /** What fails of its calls now (call-health.ts); null once nothing does. */
   trouble?: (trouble: CallTrouble | null) => void;
@@ -422,6 +423,26 @@ const askingFor =
   };
 
 /**
+ * Follows a frame's calls (call-health.ts), and says what fails of them to
+ * `tell` as often as the page heeds a frame: every call counts, and past
+ * that the newest is told a moment later, so one that works again is
+ * always heard of.
+ */
+const callHealth = (
+  tell: ((trouble: CallTrouble | null) => void) | undefined,
+  cleanups: (() => void)[]
+): CallHealth =>
+  new CallHealth(
+    gathered<[CallTrouble | null]>(
+      pageLimits.requests,
+      (trouble) => {
+        tell?.(trouble);
+      },
+      cleanups
+    )
+  );
+
+/**
  * A running App's page: what is the page's alone for its frame, on the
  * tab's `link`, for the build `bundle` opened. Links open through
  * `links` (page-links.ts).
@@ -443,14 +464,12 @@ const appTarget = (
   links: LinkOpener,
   opening: PageOpening,
   acted: () => boolean,
-  saves: FileSaves
+  saves: FileSaves,
+  calls: CallHealth
 ): FrameTarget => {
   const { app } = bundle;
   const build = buildOf(bundle);
   const asking = askingFor(link, bundle, refused);
-  const calls = new CallHealth((trouble) => {
-    opening.trouble?.(trouble);
-  });
   return {
     called: (call) => {
       calls.called(call);
@@ -931,7 +950,6 @@ export const appPage = (
   connect: (link, bundle, refused, cleanups, { acted, take }) => {
     const build = buildOf(bundle);
     opening.pages?.(bundle.pages ?? []);
-    opening.shows?.({ appVersion: bundle.version });
     // Core decides each link over the tab's own connection, for the build
     // the page opened and the person it was opened for; the person
     // confirms in the page's own dialog (page-links.ts).
@@ -976,12 +994,14 @@ export const appPage = (
         links,
         opening,
         acted,
-        saves
+        saves,
+        callHealth(opening.trouble, cleanups)
       ),
       // The App's version, as the tab's one subscription of it pushes it
       // (app-versions.ts, spec 11.5): no frame asks on a timer.
       running: (setState) => {
         const { version } = bundle;
+        opening.shows?.({ appVersion: version });
         let updated = false;
         const frame = { open: true };
         // Asked again, after a pause that grows, while core can't answer
@@ -1085,7 +1105,10 @@ export interface PreviewListeners {
    * build of the draft it takes.
    */
   pages?: (pages: readonly string[]) => void;
-  /** The build the frame shows: the one it opened on, then each it took. */
+  /**
+   * The build the frame shows, once its page runs: the one it opened on,
+   * then each it took. None for a start that failed, which showed nothing.
+   */
   shows?: (at: PreviewAt) => void;
   /** What fails of its calls now (call-health.ts); null once nothing does. */
   trouble?: (trouble: CallTrouble | null) => void;
@@ -1147,14 +1170,16 @@ export const previewPage = (
             ? bundle.pages
             : bundle.refresh.pages) ?? []
         );
-        listeners.shows?.(
+        let shown: PreviewAt =
           bundle.refresh === undefined
             ? bundle.revision
-            : shownAt(bundle.refresh)
-        );
-        const calls = new CallHealth((trouble) => {
-          listeners.trouble?.(trouble);
-        });
+            : shownAt(bundle.refresh);
+        let mounted = false;
+        const shows = (): void => {
+          mounted = true;
+          listeners.shows?.(shown);
+        };
+        const calls = callHealth(listeners.trouble, cleanups);
         if (bundle.refresh === undefined || tellings === undefined) {
           return {
             target: previewTarget(
@@ -1166,6 +1191,7 @@ export const previewPage = (
               undefined,
               calls
             ),
+            running: shows,
           };
         }
         const moves: { to?: (at: PreviewAt) => void } = {};
@@ -1188,7 +1214,10 @@ export const previewPage = (
             moved: (next) => {
               moves.to?.(next);
               calls.renewed(next);
-              listeners.shows?.(next);
+              shown = next;
+              if (mounted) {
+                shows();
+              }
               listeners.moved?.();
             },
             pages: (pages) => {
@@ -1212,9 +1241,13 @@ export const previewPage = (
             problem: () => {
               updates.problem();
             },
-            called: () => {
-              listeners.called?.();
-            },
+            called: gathered(
+              pageLimits.requests,
+              () => {
+                listeners.called?.();
+              },
+              cleanups
+            ),
             reopen: () => {
               if (reopened || !clicked()) {
                 return;
@@ -1249,7 +1282,7 @@ export const previewPage = (
           tellings.listener = undefined;
           updates.close();
         });
-        return { target };
+        return { target, running: shows };
       },
     },
   };

@@ -28,6 +28,7 @@ import type { TokenBucket } from "@grasp-os/shared/token-bucket";
 import { RpcSession, RpcStub } from "capnweb";
 
 import { errorMessage } from "../error-words.ts";
+import { gathered } from "./gathered.ts";
 
 // What a page's frame reaches through its port, and nothing else: what is
 // Grasp's page's alone (a decision confirmed in its dialog, a link opened,
@@ -102,7 +103,11 @@ export interface FrameTarget {
    * target confirms once before the page leaves it while it does.
    */
   leaveGuard: (guarded: boolean) => void;
-  /** How a call, live query or stream of the frame's went (`FrameCall`). */
+  /**
+   * How a call, live query or stream of the frame's went (`FrameCall`):
+   * told of every one, as often as the frame says it, so the target bounds
+   * what it does of them.
+   */
   called?: (call: FrameCall) => void;
   /**
    * The App's preview's alone: the frame ran into a problem of `kind`;
@@ -276,20 +281,14 @@ const FrameRpcTarget = boundedRpcTarget({
   size: pageLimits.rpc.maxMessageSize,
 });
 
-/** How long a leave guard held past its budget waits: one token's worth. */
-const guardRetryMs = 60_000 / pageLimits.leaveGuards.perMinute;
-
 class Bridge extends FrameRpcTarget implements PageBridge {
   readonly #target: FrameTarget;
   readonly #cleanups: (() => void)[];
   #requests: TokenBucket | undefined;
-  /** What it told of its calls, apart from its requests: a busy App keeps both. */
-  #calls: TokenBucket | undefined;
   #reports: TokenBucket | undefined;
-  #leaveGuards: TokenBucket | undefined;
   #navigations: TokenBucket | undefined;
-  /** The newest leave guard held back past its budget, and its retry. */
-  #heldGuard: { guarded: boolean; stop: () => void } | undefined;
+  /** Passes a leave guard on, within its budget (`leaveGuard`). */
+  readonly #guard: (guarded: boolean) => void;
   #themed = false;
   #followed = false;
   #refreshed = false;
@@ -302,6 +301,13 @@ class Bridge extends FrameRpcTarget implements PageBridge {
     super();
     this.#target = target;
     this.#cleanups = cleanups;
+    this.#guard = gathered(
+      pageLimits.leaveGuards,
+      (guarded) => {
+        target.leaveGuard(guarded);
+      },
+      cleanups
+    );
     cleanups.push(() => {
       this.letGo();
     });
@@ -440,15 +446,14 @@ class Bridge extends FrameRpcTarget implements PageBridge {
     });
   }
 
-  /** How a call of the frame's went, as often as it may make one; anything else, ignored. */
+  /**
+   * How a call of the frame's went, each one passed on: one left out could
+   * be the last a page hears of a query that works again. What the page
+   * does of them is bounded where it does it (page-host.ts). Anything
+   * else, ignored.
+   */
   called(told: unknown): void {
-    const { taken, bucket } = takeToken(
-      this.#calls,
-      pageLimits.requests,
-      Date.now()
-    );
-    this.#calls = bucket;
-    const call = taken ? frameCallOf(told) : undefined;
+    const call = frameCallOf(told);
     if (call !== undefined) {
       this.#target.called?.(call);
     }
@@ -544,46 +549,9 @@ class Bridge extends FrameRpcTarget implements PageBridge {
    * ends with what the page said last, however often it said it.
    */
   leaveGuard(guarded: unknown): void {
-    if (typeof guarded !== "boolean") {
-      return;
+    if (typeof guarded === "boolean") {
+      this.#guard(guarded);
     }
-    if (this.#heldGuard !== undefined) {
-      this.#heldGuard.guarded = guarded;
-      return;
-    }
-    this.#passGuard(guarded);
-  }
-
-  /** Passes `guarded` on within budget, or holds it for a retry. */
-  #passGuard(guarded: boolean): void {
-    const { taken, bucket } = takeToken(
-      this.#leaveGuards,
-      pageLimits.leaveGuards,
-      Date.now()
-    );
-    this.#leaveGuards = bucket;
-    if (taken) {
-      this.#target.leaveGuard(guarded);
-      return;
-    }
-    // Stopped with the bridge; let go of once it fired.
-    const held = { guarded, stop: (): void => undefined };
-    const timer = setTimeout(() => {
-      const at = this.#cleanups.indexOf(held.stop);
-      if (at !== -1) {
-        this.#cleanups.splice(at, 1);
-      }
-      const newest = this.#heldGuard;
-      this.#heldGuard = undefined;
-      if (newest !== undefined) {
-        this.#passGuard(newest.guarded);
-      }
-    }, guardRetryMs);
-    held.stop = () => {
-      clearTimeout(timer);
-    };
-    this.#heldGuard = held;
-    this.#cleanups.push(held.stop);
   }
 
   /** Once per frame: each call would keep another observer and stub. */
@@ -714,8 +682,7 @@ export const openBridge = (
       return;
     }
     open = false;
-    // A copy: a held leave guard takes itself off the list as it fires.
-    for (const cleanup of cleanups.splice(0)) {
+    for (const cleanup of cleanups) {
       cleanup();
     }
     frame[Symbol.dispose]();

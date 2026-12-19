@@ -167,10 +167,15 @@ export class CallHealth {
   /**
    * Tells what fails now, if that changed. Held while nothing has
    * succeeded and some calls still wait (`waiting`): one of them may yet
-   * show the App.
+   * show the App. While nothing of the App works, it is a query's failure
+   * that says why, never an action's or a mutation's, however it failed:
+   * that is what the page covers the App with.
    */
   #say(waiting: number): void {
-    const failing = [...this.#failing.values()];
+    const all = [...this.#failing.values()];
+    const queries = all.filter(({ reads }) => reads);
+    const blocking = !this.#succeeded && queries.length > 0;
+    const failing = blocking ? queries : all;
     const [first] = order.flatMap((cause) =>
       failing.filter((each) => each.cause === cause)
     );
@@ -184,7 +189,7 @@ export class CallHealth {
             cause: first.cause,
             code: first.code,
             name: first.name,
-            blocking: !this.#succeeded && failing.some(({ reads }) => reads),
+            blocking,
           };
     const told = this.#told;
     if (
