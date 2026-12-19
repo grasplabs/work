@@ -24386,8 +24386,8 @@ msgid "The number of personal agents and their spend couldn't be loaded. Reload 
 msgstr "Le nombre d’agents personnels et leurs dépenses n’ont pas pu être chargés. Rechargez la page pour réessayer."
 
 #: src/error-words.ts
-msgid "The opportunity or workflow changed. Reload the page before linking."
-msgstr "L’opportunité ou le workflow a changé. Rechargez la page avant de les associer."
+msgid "The opportunity or workflow changed. Reload the page and try again."
+msgstr "L’opportunité ou le workflow a changé. Rechargez la page et réessayez."
 
 #: src/settings/ai-providers.tsx
 msgid "The organization's own admins connect its AI provider here."

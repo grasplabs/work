@@ -454,7 +454,7 @@ const SeenStepItem = ({
 const SeenDetails = ({ seen }: { seen: SeenRoutine }) => {
   const { i18n } = useLingui();
   return (
-    <div {...stylex.props(styles.panelBody)}>
+    <>
       <Text size="sm" color="muted">
         {i18n._(observedEvidence)}
       </Text>
@@ -487,7 +487,7 @@ const SeenDetails = ({ seen }: { seen: SeenRoutine }) => {
           })}
         </ul>
       )}
-    </div>
+    </>
   );
 };
 
@@ -903,10 +903,12 @@ const OpportunityPanel = ({
 
         {seen === null ? null : (
           <SidePanelSection title={t`Seen in activity`}>
-            {onlySeen(opportunity) && opportunity.form === "workflow" ? (
-              <Text size="sm">{i18n._(observedProposal(opportunity))}</Text>
-            ) : null}
-            <SeenDetails seen={seen} />
+            <div {...stylex.props(styles.panelBody)}>
+              {onlySeen(opportunity) && opportunity.form === "workflow" ? (
+                <Text size="sm">{i18n._(observedProposal(opportunity))}</Text>
+              ) : null}
+              <SeenDetails seen={seen} />
+            </div>
           </SidePanelSection>
         )}
 

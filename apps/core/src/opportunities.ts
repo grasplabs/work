@@ -8,6 +8,7 @@ import { opportunityForms } from "@grasp-os/shared/opportunities";
 import type {
   Opportunity,
   OpportunityDismissal,
+  OpportunityReference,
   SeenRoutine,
 } from "@grasp-os/shared/opportunities";
 import { requireAdmin } from "@grasp-os/shared/roles";
@@ -429,7 +430,7 @@ const relatedAutomations = async (
   offered: ReadonlyMap<string, { provider: string; names: Set<string> }>
 ) => {
   const actionsBySubject = new Map<string, Set<string>>();
-  if (admin.staff || offered.size === 0) {
+  if (offered.size === 0) {
     return actionsBySubject;
   }
   const grants = await drizzle(env.DB)
@@ -516,6 +517,7 @@ const connectedSystemsOf = async (
   const actions = new Set<string>();
   for (const { id, provider, source } of shared) {
     if (
+      admin.staff ||
       !needed.has(provider) ||
       !entries.some((entry) => entry.id === provider && entry.source === source)
     ) {
@@ -894,21 +896,21 @@ const prioritized = (
     if (dismissed) {
       return 6;
     }
-    const previous = history.get(routine);
-    if (previous === "solved" || covers !== null) {
-      return 3;
-    }
     const report =
       drawingSource === undefined
         ? undefined
         : linked.get(keyOf(routine, drawingSource));
-    if (report === undefined) {
-      return previous === undefined ? 0 : 1;
+    if (report !== undefined) {
+      if (report.assessed === 0) {
+        return 2;
+      }
+      return report.useful * 2 > report.assessed ? 5 : 4;
     }
-    if (report.assessed === 0) {
-      return 2;
+    const previous = history.get(routine);
+    if (previous === "solved" || covers !== null) {
+      return 3;
     }
-    return report.useful * 2 > report.assessed ? 5 : 4;
+    return previous === undefined ? 0 : 1;
   };
   return opportunities.toSorted(
     (one, other) =>
@@ -1084,7 +1086,7 @@ export const dismissOpportunity = async (
       actor: actorOf(admin),
       action: "opportunity.dismissed",
       target: { type: "routine", id: routine },
-      detail: { evidence },
+      detail: { evidence, ...(reason === undefined ? {} : { reason }) },
     }),
   ]);
 };
@@ -1098,7 +1100,7 @@ export const dismissOpportunity = async (
 export const restoreOpportunity = async (
   env: Env,
   admin: Identity,
-  { routine, evidence }: OpportunityDismissal
+  { routine, evidence }: OpportunityReference
 ): Promise<void> => {
   requireAdmin(admin);
   const db = drizzle(env.DB);

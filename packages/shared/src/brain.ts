@@ -639,7 +639,7 @@ export const brainErrors = defineErrorFamily({
   "brain.spaces_changed":
     "The spaces changed since you opened them. Reload them, then make your change again.",
   "brain.opportunity_changed":
-    "The opportunity or workflow changed. Reload the page before linking.",
+    "The opportunity or workflow changed. Reload the page and try again.",
   "brain.outcome_changed":
     "The workflow, its runs or an assessment changed. Look at them again, then try again.",
 });

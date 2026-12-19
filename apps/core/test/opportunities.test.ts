@@ -1,4 +1,7 @@
-import type { Opportunity } from "@grasp-os/shared/opportunities";
+import type {
+  OpportunitiesApi,
+  Opportunity,
+} from "@grasp-os/shared/opportunities";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -9,6 +12,8 @@ import { eraseOwedOnboardingSources } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
 import { proposerOf } from "../src/opportunities.ts";
+import { publishApp } from "./app-definitions.ts";
+import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { intakesWith } from "./brain-intakes.ts";
 import { consentCode } from "./connect-providers.ts";
@@ -22,6 +27,8 @@ import {
   noReviewsOwed,
 } from "./interview-link.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
+import { notesFiles } from "./notes-client-app.ts";
+import { drawingHeld } from "./onboarding-drawings.ts";
 import {
   agree,
   fact,
@@ -201,17 +208,18 @@ const listedThenAlarmed = async (
 };
 
 /**
- * `provider`'s account `subject`, as an admin connects it for everyone,
+ * `provider`'s account `subject`, as an admin connects it,
  * with every right it asks for.
  */
-const connectedForEveryone = async (
+const connectedAccount = async (
   admin: Awaited<ReturnType<typeof signedInApi>>,
   provider: "google" | "microsoft",
-  subject: string
+  subject: string,
+  scope: "personal" | "shared" = "shared"
 ) => {
   const { url } = await admin.api.connections.start({
     provider,
-    scope: "shared",
+    scope,
   });
   const authorization = new URL(url);
   const query = new URLSearchParams({
@@ -232,7 +240,7 @@ const connectedForEveryone = async (
       status === "active" && accountName?.startsWith(`${subject}@`) === true
   );
   if (connected === undefined) {
-    throw new Error(`Expected ${provider}'s shared connection`);
+    throw new Error(`Expected ${provider}'s ${scope} connection`);
   }
   return connected.id;
 };
@@ -325,30 +333,25 @@ const untracked = {
   savedMinutes: null,
 };
 
-/**
- * The tickets' interview proposal, linked by an admin to the first
- * published version of a new workflow; and runs of it to seed, from when
- * it was linked.
- */
-const linkedTickets = async () => {
-  const { ids } = await drawnTeam();
-  await proposed([proposing({ form: "workflow" })]);
-  const admin = await signedInApi(idp, "admin");
-  const { tickets } = await ticketsOf(admin.api, ids);
-  if (tickets?.drawingSource === undefined) {
+/** Link a proposal to a new workflow and seed runs from when it was linked. */
+const linkProposal = async (
+  admin: Awaited<ReturnType<typeof signedInApi>>,
+  card: Opportunity | undefined
+) => {
+  if (card?.drawingSource === undefined) {
     throw new Error("Expected an interview proposal.");
   }
   const proposal = {
-    routine: tickets.routine,
-    drawingSource: tickets.drawingSource,
+    routine: card.routine,
+    drawingSource: card.drawingSource,
   };
   const workflow = await admin.api.workflowResources.create(
-    `tickets-${unique()}`
+    `routine-${unique()}`
   );
   await publishAs(admin, workflow.id, greetingOf());
   await admin.api.opportunities.linkWorkflow({
     ...proposal,
-    evidence: tickets.evidence,
+    evidence: card.evidence,
     workflowId: workflow.id,
     version: 1,
   });
@@ -377,7 +380,15 @@ const linkedTickets = async () => {
   )
     .bind(proposal.routine)
     .first<string>("id");
-  return { ids, admin, proposal, workflow, at, run, read, linkId };
+  return { proposal, workflow, at, run, read, linkId };
+};
+
+const linkedTickets = async () => {
+  const { ids } = await drawnTeam();
+  await proposed([proposing({ form: "workflow" })]);
+  const admin = await signedInApi(idp, "admin");
+  const { tickets } = await ticketsOf(admin.api, ids);
+  return { ids, admin, ...(await linkProposal(admin, tickets)) };
 };
 
 /** An assessment as recorded: `manual` and `actual` minutes, or untimed. */
@@ -424,6 +435,27 @@ const assessing =
         minutes,
       })
     );
+
+const observedMail = async () => {
+  const admin = await signedInApi(idp, "admin");
+  const people = await membersOf(5);
+  const group = await namedTeam("Mail", ...people);
+  const read = {
+    system: "google",
+    step: "gmail.users.messages.list",
+    writes: false,
+  };
+  const get = { ...read, step: "gmail.users.messages.get" };
+  await recordEvents(env, eachTook(people, read, get));
+
+  const cards = async (
+    api: { opportunities: Pick<OpportunitiesApi, "list"> } = admin.api
+  ) => {
+    const listed = await api.opportunities.list();
+    return listed.filter((card) => card.team === group);
+  };
+  return { admin, people, read, get, cards };
+};
 
 describe("opportunities", { timeout: 120_000 }, () => {
   eachAloneInTheStore();
@@ -1641,29 +1673,16 @@ describe("opportunities", { timeout: 120_000 }, () => {
   });
 
   it("suggests exploring only observed actions offered by active shared connections", async () => {
-    const admin = await signedInApi(idp, "admin");
-    const people = await membersOf(5);
-    const group = await namedTeam("Mail", ...people);
-    const read = {
-      system: "google",
-      step: "gmail.users.messages.list",
-      writes: false,
-    };
-    const get = { ...read, step: "gmail.users.messages.get" };
-    await recordEvents(env, eachTook(people, read, get));
-    const cards = async () => {
-      const listed = await admin.api.opportunities.list();
-      return listed.filter((card) => card.team === group);
-    };
+    const { admin, people, read, get, cards } = await observedMail();
     await expect(cards()).resolves.toMatchObject([
       { form: null, setup: ["Google Workspace"] },
     ]);
-    const connectionId = await connectedForEveryone(
+    const connectionId = await connectedAccount(
       admin,
       "google",
       `mail-${crypto.randomUUID()}`
     );
-    const { requests, result } = await answering([], cards);
+    const { requests, result } = await answering([], async () => await cards());
     expect({
       calls: requests.length,
       source: result[0]?.drawingSource,
@@ -1687,21 +1706,21 @@ describe("opportunities", { timeout: 120_000 }, () => {
       `mail-${unique()}`
     );
     await publishAs(admin, workflow.id, greetingOf());
-    const grant = await admin.api.permissions.request({
+    const grant = await requestGranted(idp, admin, {
       subject: { type: "workflow", workflowId: workflow.id },
       object: { type: "connection", connectionId },
       actions: [read.step, get.step],
       binding: "MAIL",
     });
-    await admin.api.permissions.grant(grant.id, { version: null });
     const [related] = await cards();
-    await admin.api.permissions.revoke(grant.id);
+    await admin.api.permissions.revoke(grant);
     const [revoked] = await cards();
     expect([
       result[0]?.relatedAutomation,
       related?.relatedAutomation,
       revoked?.relatedAutomation,
     ]).toStrictEqual([undefined, true, undefined]);
+
     await recordEvents(
       env,
       eachTook(
@@ -1718,6 +1737,78 @@ describe("opportunities", { timeout: 120_000 }, () => {
       unavailable: [{ form: null, setup: [] }],
       erased: [],
     });
+  });
+
+  it("suggests checking a published App only for available tools and shared grants", async () => {
+    const { admin, people, read, get, cards } = await observedMail();
+    const connectionId = await connectedAccount(
+      admin,
+      "google",
+      `mail-${crypto.randomUUID()}`
+    );
+    const { id: appId } = await admin.api.apps.create({ name: "Mail review" });
+    await publishApp(admin.api, appId, notesFiles);
+    const appGrant = await requestGranted(idp, admin, {
+      subject: { type: "app", appId },
+      object: { type: "connection", connectionId },
+      actions: [read.step, get.step],
+      binding: "MAIL",
+    });
+    await expect(cards()).resolves.toMatchObject([
+      { form: "workflow", relatedAutomation: true },
+    ]);
+    const staff = await intakesWith(idp).asStaff();
+    const suggestion = async (
+      api: typeof staff | typeof admin.api = admin.api
+    ) => {
+      const listed = await cards(api);
+      return listed.map(({ form, relatedAutomation }) => [
+        form,
+        relatedAutomation,
+      ]);
+    };
+    const none = [[null, undefined]];
+    await expect(suggestion(staff)).resolves.toStrictEqual(none);
+    const block = async (blocked: boolean) => {
+      await admin.api.connections.blockSuiteTools({
+        provider: "google",
+        changes: [{ tool: read.step, blocked }],
+      });
+    };
+    try {
+      await block(true);
+      await expect(suggestion()).resolves.toStrictEqual(none);
+    } finally {
+      await block(false);
+    }
+    try {
+      await admin.api.connections.setToolClass("read-own", { who: "nobody" });
+      await expect(suggestion()).resolves.toStrictEqual(none);
+    } finally {
+      await admin.api.connections.setToolClass("read-own", { who: "everyone" });
+    }
+    // Even if stored against a shared connection, a private grant cannot imply coverage.
+    await env.DB.prepare("UPDATE permissions SET personal = 1 WHERE id = ?")
+      .bind(appGrant)
+      .run();
+    const shared = await suggestion();
+    const [subject = ""] = String(admin.person.email).split("@");
+    const personal = await connectedAccount(
+      admin,
+      "google",
+      subject,
+      "personal"
+    );
+    await env.DB.prepare("UPDATE permissions SET object_id = ? WHERE id = ?")
+      .bind(personal, appGrant)
+      .run();
+    await admin.api.connections.disconnect(connectionId);
+    expect({ shared, personal: await suggestion() }).toStrictEqual({
+      shared: [["workflow", undefined]],
+      personal: none,
+    });
+    await admin.api.connections.disconnect(personal);
+    await erasedBy(admin, people[0] ?? "");
   });
 
   it("ask no setup for a system a connection for everyone covers, as the catalog describes it", async () => {
@@ -1739,13 +1830,9 @@ describe("opportunities", { timeout: 120_000 }, () => {
       }),
     ]);
     const before = await ticketsOf(admin.api, ids);
-    await connectedForEveryone(admin, "google", `team-${crypto.randomUUID()}`);
+    await connectedAccount(admin, "google", `team-${crypto.randomUUID()}`);
     const google = await ticketsOf(admin.api, ids);
-    await connectedForEveryone(
-      admin,
-      "microsoft",
-      `team-${crypto.randomUUID()}`
-    );
+    await connectedAccount(admin, "microsoft", `team-${crypto.randomUUID()}`);
     const both = await ticketsOf(admin.api, ids);
     expect({
       before: before.tickets?.setup,
@@ -1802,6 +1889,106 @@ describe("opportunities", { timeout: 120_000 }, () => {
     await erasedBy(admin, west[0] ?? "");
   });
 
+  it("ranks current assessments above old dismissal history and starts an improvement unassessed", async () => {
+    const { ids } = await drawnTeam();
+    const drawings = await onboardingStore(env).standingDrawings();
+    const ticketsDrawing = drawings.find(
+      (card) => card.team === ids.team && card.name === "handling new tickets"
+    );
+    if (ticketsDrawing === undefined) {
+      throw new Error("Missing ticket drawing.");
+    }
+    const workflow = `onb-wf-${unique()}`;
+    await drawingHeld({
+      workflow,
+      team: ids.team,
+      name: "planning the rota",
+      drawing: {
+        ...ticketsDrawing.drawing,
+        workflowId: workflow,
+        id: `onb-wv-${unique()}`,
+        starts: "",
+        steps: ["Check availability.", "Assign shifts.", "Send the rota."].map(
+          (text) => ({
+            text,
+            who: "",
+            tool: "",
+            minutes: null,
+            documented: true,
+          })
+        ),
+        volumes: [],
+        takes: null,
+      },
+    });
+    await proposed([
+      proposing({ form: "workflow" }),
+      proposing({ form: "workflow" }),
+    ]);
+    const admin = await signedInApi(idp, "admin");
+    const { api } = admin;
+    const people = await membersOf(10);
+    await teamAs(ids.team, "Ops", ...people);
+    const first = { step: "tickets.read", system: "zendesk", writes: false };
+    const last = { step: "mail.send", system: "microsoft", writes: false };
+    await recordEvents(env, eachTook(people.slice(0, 5), first, last));
+    const { tickets } = await ticketsOf(api, ids);
+    if (tickets?.basis !== "both") {
+      throw new Error("Expected tickets paired with observed activity.");
+    }
+    const { routine, evidence } = tickets;
+    await api.opportunities.dismiss({ routine, evidence, reason: "solved" });
+    await recordEvents(
+      env,
+      eachTook(people.slice(5), first, { ...last, writes: true })
+    );
+    const listed = await api.opportunities.list();
+    const current = listed.find((card) => card.routine === routine);
+    expect(current).toMatchObject({
+      basis: "both",
+      dismissed: false,
+      drawingSource: tickets.drawingSource,
+    });
+    const adopted = await linkProposal(admin, current);
+    const rota = await linkProposal(
+      admin,
+      listed.find((card) => card.routine === workflow)
+    );
+    const order = async () => {
+      const cards = await api.opportunities.list();
+      return cards
+        .filter((card) => card.team === ids.team)
+        .map((card) => card.routine);
+    };
+    const ticketsFirst = [routine, rota.proposal.routine];
+    await expect(order()).resolves.toStrictEqual(ticketsFirst);
+    const assessRota = assessing(api, rota.proposal);
+    const assessTickets = assessing(api, adopted.proposal);
+    // A tie still needs attention. Two useful reports out of three do not.
+    expect([
+      await assessRota(await rota.run("completed"), false),
+      await assessRota(await rota.run("completed"), true),
+      await assessTickets(await adopted.run("completed"), true),
+      await assessTickets(await adopted.run("completed"), true),
+      await assessTickets(await adopted.run("completed"), false),
+    ]).toStrictEqual(["ok", "ok", "ok", "ok", "ok"]);
+    await expect(order()).resolves.toStrictEqual([
+      rota.proposal.routine,
+      routine,
+    ]);
+    await publishAs(
+      admin,
+      adopted.workflow.id,
+      greetingOf(undefined, "Improved")
+    );
+    await api.opportunities.trackVersion({ ...adopted.proposal, version: 2 });
+    await expect(order()).resolves.toStrictEqual(ticketsFirst);
+    for (const person of people.slice(0, 6)) {
+      // oxlint-disable-next-line no-await-in-loop -- one member erasure at a time
+      await erasedBy(admin, person);
+    }
+  });
+
   it("prioritizes unaddressed work and applies only current admins’ verified feedback to the ranking", async () => {
     const { ids, admin, proposal, run, read, workflow } = await linkedTickets();
     const staff = await intakesWith(idp).asStaff();
@@ -1838,6 +2025,14 @@ describe("opportunities", { timeout: 120_000 }, () => {
       evidence,
       reason: "solved",
     });
+    const events = await allEvents();
+    expect(
+      events.find(
+        (event) =>
+          event.action === "opportunity.dismissed" &&
+          event.target?.id === routine
+      )?.detail
+    ).toStrictEqual({ evidence, reason: "solved" });
     const hidden = await order();
     await recordEvents(
       env,

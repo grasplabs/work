@@ -111,11 +111,12 @@ export interface Opportunity {
   dismissed: boolean;
 }
 
-/** An opportunity to dismiss, at the evidence it was shown with. */
+/** An opportunity to dismiss or restore, at the evidence it was shown with. */
 export const opportunityReferenceSchema = z.strictObject({
   routine: z.string().min(1).max(200),
   evidence: z.string().min(1).max(200),
 });
+export type OpportunityReference = z.infer<typeof opportunityReferenceSchema>;
 export const opportunityDismissalSchema = opportunityReferenceSchema.extend({
   reason: z.literal("solved").optional(),
 });
@@ -263,7 +264,5 @@ export interface OpportunitiesApi {
   /** Hides an opportunity for every admin until its evidence changes. */
   dismiss: (dismissal: OpportunityDismissal) => Promise<void>;
   /** Shows a dismissed opportunity again, for every admin. */
-  restore: (
-    dismissal: z.infer<typeof opportunityReferenceSchema>
-  ) => Promise<void>;
+  restore: (reference: OpportunityReference) => Promise<void>;
 }

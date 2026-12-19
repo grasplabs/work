@@ -1963,25 +1963,37 @@ describe("Opportunities", () => {
     expect(router.state.location.pathname).toBe(`/chats/${sent[0]?.id}`);
   });
 
-  it("offers a grounded workflow for discussion without starting a build", async () => {
-    const { sent } = await shown([{ ...observed, form: "workflow" }]);
-    const title = "Exact invoices.read → … → sheets rows.add";
-    expect(document.body.textContent).toContain("3 observed steps");
-    openRowNamed(title);
-    await settle();
-    expect(sidePanel()?.textContent).toContain(
-      "At least five teammates repeated each pair"
-    );
-    expect(sidePanel()?.textContent).toContain(
-      "Shared connections offer these actions."
-    );
-    press("Explore in chat");
-    await settle();
-    expect(sent[0]?.question.start?.make).toBeUndefined();
-    expect(sent[0]?.question.text).toContain(
-      "Check whether an existing App or workflow covers them"
-    );
-  });
+  it.each([
+    {
+      suggestion:
+        "Shared connections offer these actions. Check whether an existing App or workflow covers them",
+      proposal: {},
+    },
+    {
+      suggestion:
+        "An existing App or workflow has permission to use all these actions. Check whether it already handles this work.",
+      proposal: { relatedAutomation: true as const },
+    },
+  ])(
+    "offers the same advice in the panel and chat without starting a build: $suggestion",
+    async ({ suggestion, proposal }) => {
+      const { sent } = await shown([
+        { ...observed, form: "workflow", ...proposal },
+      ]);
+      const title = "Exact invoices.read → … → sheets rows.add";
+      expect(document.body.textContent).toContain("3 observed steps");
+      openRowNamed(title);
+      await settle();
+      expect(sidePanel()?.textContent).toContain(
+        "At least five teammates repeated each pair"
+      );
+      expect(sidePanel()?.textContent).toContain(suggestion);
+      press("Explore in chat");
+      await settle();
+      expect(sent[0]?.question.start?.make).toBeUndefined();
+      expect(sent[0]?.question.text).toContain(suggestion);
+    }
+  );
 
   it("records why an admin hid work that is already solved", async () => {
     const { calls, readAgain } = await shown([observed]);
