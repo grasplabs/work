@@ -268,7 +268,7 @@ export const recallFor = async (
           ? await grantTeamsOf(env, caller.permissionId)
           : [],
     });
-    // Expose only SDK fields, without the agent's version and read times.
+    // The SDK includes the version number but omits when it was added or read.
     const pack = handedAs(brainCatalog.recall.output, {
       notFound: recalled.notFound,
       truncated: recalled.truncated,

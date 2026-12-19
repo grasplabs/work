@@ -1,3 +1,6 @@
+// Cut at section headings, then pack paragraphs together. Split oversized
+// paragraphs near sentence boundaries. Folding can expand a character into
+// several, so both the source and its indexed form must fit with the prefix.
 import { lazy } from "@grasp-os/shared/lazy";
 import { withinMarkdownLimits } from "@grasp-os/shared/markdown-limits";
 import { fromMarkdown } from "mdast-util-from-markdown";
@@ -60,20 +63,10 @@ const cutOf = (text: string, limit: number): number => {
 const headingStart = /^ {0,3}(?:#{1,3}(?:[ \t]|$)|(?:=+|-+)[ \t]*$)/mu;
 const contextMax = 100;
 
-/** Sync writes the title (mail subject) as a standalone opening line. */
-const titleOf = (opening: string): string => {
-  if (opening.includes("\n") || opening.startsWith("#")) {
-    return "";
-  }
-  const subject = /^subject:[ \t]*/iu;
-  if (subject.test(opening)) {
-    return opening.replace(subject, "");
-  }
-  return opening.length <= contextMax &&
-    !/\p{Sentence_Terminal}$/u.test(opening)
-    ? opening
-    : "";
-};
+/** Only a labelled subject distinguishes a title from an opening line. */
+const titleOf = (opening: string): string =>
+  /^subject:(?<subject>.+)$/iu.exec(opening)?.groups?.subject?.trimStart() ??
+  "";
 
 interface Section {
   text: string;

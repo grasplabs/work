@@ -22,6 +22,7 @@ import {
   packItemTokens,
   personalBrainOf,
   recallBudgetMax,
+  recallLimit,
   vectorModelNameOf,
 } from "../src/contract.ts";
 
@@ -160,8 +161,6 @@ describe("recall by meaning", () => {
       ...english,
       position: 0,
       text: opening,
-      whole: false,
-      found: "meaning",
     });
 
     const byMeaning = await recall(question, along(0));
@@ -383,6 +382,77 @@ describe("recall by meaning", () => {
       { ...short, found: "words" },
       { ...meant, found: "meaning" },
     ]);
+  });
+
+  it("ranks a depot answer before a full window of newer Rotterdam breadcrumbs", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-01") });
+    try {
+      const answer = "Rotterdam depot closes at 6.";
+      await added(answer, own, "depot");
+      vi.setSystemTime(new Date("2026-03-02"));
+      await added(
+        [
+          "# Rotterdam",
+          ...Array.from(
+            { length: recallLimit + 2 },
+            (_, index) => `## Section ${index}\n\nFreight travels by rail.`
+          ),
+        ].join("\n\n"),
+        own,
+        "handbook"
+      );
+      const question = "Rotterdam";
+      const { words } = await store().find({ question, reader, budget: whole });
+      expect(words).toHaveLength(recallLimit);
+      // The first section contains the literal heading. Both text hits
+      // precede every section that inherits the heading as a breadcrumb.
+      const { items } = await recall(question);
+      for (const passages of [words, items]) {
+        expect(passages.slice(0, 3)).toMatchObject([
+          { source: "handbook", position: 0 },
+          { source: "depot", text: answer },
+          { source: "handbook", position: 1 },
+        ]);
+      }
+      const specific = await recall("Rotterdam depot");
+      expect(specific.items[0]?.text).toBe(answer);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("prefers body stems and counts shared phrasing only in the passage", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-01") });
+    try {
+      await added("Freight invoices for the depot.", own, "depot");
+      vi.setSystemTime(new Date("2026-03-02"));
+      await added(
+        "# The invoices\n\nRecords.\n\n## Costs\n\nFreight rates.\n\n## Archive\n\nRecords.",
+        own,
+        "handbook"
+      );
+      const find = async (question: string) =>
+        await store().find({ question, reader, budget: whole });
+      const { words } = await find("invoice");
+      expect(words.map(({ source }) => source)).toStrictEqual([
+        "handbook",
+        "depot",
+        "handbook",
+        "handbook",
+      ]);
+      const phrasing = await find("the freight");
+      expect(
+        phrasing.words.map(({ source, stops }) => [source, stops])
+      ).toStrictEqual([
+        ["depot", 1],
+        ["handbook", 0],
+      ]);
+      expect(phrasing.stopWords.map(({ position }) => position)).toStrictEqual([
+        0,
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("finds an older invoice even when a newer heading names it over a full candidate window", async () => {

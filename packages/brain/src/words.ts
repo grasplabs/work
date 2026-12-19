@@ -434,9 +434,10 @@ export const indexWords = (
     prefix?.words ?? ""
   );
   sql.exec(
-    "INSERT INTO chunk_stems (rowid, stems) VALUES (?, ?)",
+    "INSERT INTO chunk_stems (rowid, stems, context) VALUES (?, ?, ?)",
     row,
-    prefix ? `${prefix.stems} ${body.stems}` : body.stems
+    body.stems,
+    prefix?.stems ?? ""
   );
   indexDays(sql, row, text);
 };

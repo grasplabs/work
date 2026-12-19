@@ -214,16 +214,7 @@ describe("a pack", () => {
       return { ...one, text: quoteOf(one.text, askedOf("payment")) };
     });
     const quotesOnly = quotes.reduce(
-      (sum, { source, version, position, text, found: how }) =>
-        sum +
-        packItemTokens({
-          source,
-          version,
-          position,
-          text,
-          whole: false,
-          found: how,
-        }),
+      (sum, quote) => sum + packItemTokens(quote),
       0
     );
     const pack = packOf(found, askedOf("payment"), quotesOnly, []);

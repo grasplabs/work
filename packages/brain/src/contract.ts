@@ -130,7 +130,7 @@ export const recallLimit = 10;
 /**
  * Most chunks the exact way checks in code for each exact part: of those
  * the reader may read that hold all its words, the likeliest to hold it in
- * a row first (exact.ts `near`), then the shortest, then the newest. A
+ * a row first (exact.ts `near`), then the newest, then the shortest. A
  * part with more such chunks is capped: what lies past them is unknown,
  * so that part, and only that one, is never reported not found. A capped
  * part can still be missed in a long chunk where its words first appear
@@ -733,11 +733,15 @@ export interface Finding {
   }[];
   /**
    * The passages holding the question's telling words, best first, at
-   * most `recallLimit`, with how many of its telling words each holds in
-   * any form, how many of its stop words, and how many telling words as
-   * written.
+   * most `recallLimit`. Count terms in the body and including the breadcrumb
+   * in any form. Stop words and exact forms count only in the body.
    */
-  words: (OrderedPassage & { words: number; stops: number; exact: number })[];
+  words: (OrderedPassage & {
+    bodyWords: number;
+    words: number;
+    stops: number;
+    exact: number;
+  })[];
   /**
    * When the telling words found fewer than `recallLimit`: the passages
    * only its stop words find, best first, as many as were missing, with
@@ -853,7 +857,7 @@ export const packItemTokens = ({
   version,
   position,
   text,
-}: Omit<PackItem, "addedAt">): number =>
+}: Pick<PackItem, "source" | "version" | "position" | "text">): number =>
   tokensOf(text) + tokensOf(`${source} ${version} ${position}`);
 
 /** A version to read whole, and who reads it. */

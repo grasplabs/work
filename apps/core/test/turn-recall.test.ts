@@ -425,7 +425,7 @@ const handedSchema = z.object({
     z.object({
       source: z.string(),
       version: z.number(),
-      date: z.iso.datetime(),
+      added: z.iso.datetime(),
       kind: z.string(),
       match: z.enum(["exact", "words", "meaning"]),
     })
@@ -760,7 +760,7 @@ describe("the recall before a chat's question", setUpTime, () => {
         source: `upload:${source.id}`,
         version: 1,
         kind: "upload",
-        date: version?.addedAt.toISOString(),
+        added: version?.addedAt.toISOString(),
         match: "words",
       }
     );

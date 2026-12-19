@@ -390,7 +390,9 @@ describe("a chat's first turn, by meaning", () => {
         meant: crypto.randomUUID(),
         last: "l".repeat(240),
       };
-      for (const key of ["first", "second", "meant", "last"] as const) {
+      // The one-word hits tie on relevance. Add the archive first so
+      // "second" wins by recency, or by length if added in the same millisecond.
+      for (const key of ["last", "first", "second", "meant"] as const) {
         // oxlint-disable-next-line no-await-in-loop -- added one after another
         await added({ producer: "upload", id: ids[key] }, company[key], {
           kind: "everyone",
@@ -416,8 +418,6 @@ describe("a chat's first turn, by meaning", () => {
               version: 1,
               position: 0,
               text: company[key],
-              whole: true,
-              found: "words",
             }),
           0
         ) + 1;
