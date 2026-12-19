@@ -122,7 +122,6 @@ export const meaningSurfaces = new Set([
   "core recallAs",
   "core recallOwnedAs",
   "core recallPassagesAs",
-  "core mergeRecalled",
   "core recalledTokens",
   "sources search",
   "recall recallFor",

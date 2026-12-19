@@ -27,7 +27,6 @@ import {
   memoryKeyOf,
   planRecall,
   recallHistoryLimit,
-  mergeRecalled,
   startTurnRecallAs,
   recalledTokens,
 } from "./brain.ts";
@@ -208,24 +207,6 @@ export const analyse = async (
   return plan;
 };
 
-/**
- * Whether `pack` is thin: nothing in it was found by the question's own
- * words or exact parts, nor a memory by its words or along the entities
- * the question names.
- */
-export const isThin = (pack: RecalledPack): boolean =>
-  !pack.items.some(({ found }) => found === "exact" || found === "words") &&
-  !pack.memories.some(({ found }) => found === "words" || found === "entities");
-
-/**
- * For a supplementary search, the budget left after `pack`, or `0` when the
- * two searches should be ranked together under the full budget.
- */
-export const secondPassBudget = (pack: RecalledPack): number =>
-  isThin(pack)
-    ? Math.max(0, turnRecallBudget.tokens - recalledTokens(pack))
-    : 0;
-
 /** Only start a read or a hand-over if it still has time to finish. */
 const timeLeftOf = (deadline: number): number => {
   const left = deadline - Date.now();
@@ -345,64 +326,25 @@ const planFor = async (
 /** A pass's pack, whether the person's own store made it differ, and its pins. */
 type Owned = Pick<TurnPass, "pack" | "fromOwn" | "resting" | "standing">;
 
-/** `first` and `second` as one (`mergeRecalled`), marked and pinned as either. */
-const merged = (first: Owned, second: Owned): Owned => ({
-  pack: mergeRecalled(first.pack, second.pack),
-  fromOwn: first.fromOwn || second.fromOwn,
-  resting: [...first.resting, ...second.resting],
-  standing: [...first.standing, ...second.standing],
-});
-
-/**
- * `first`, merged with `second` where the analysis gave one, without what
- * of the team's claims and drawings either found standing has fallen
- * since it read them (`withhold`): read again in one read, once the
- * second search has answered or been let go of, and begun
- * only within the recall's time (`timeLeftOf`), so a read that answers
- * late fails the recall and hands nothing over. What fell is taken out
- * of each pass as though its stores had never found it (`TurnPass`
- * `without`: its room, its words and every side of a fact it contests
- * go with it), the second within what the first then leaves of the
- * budget, and none when it leaves none. A search that found none of them
- * reads nothing.
- */
+// A combined pack includes checks from both searches. If a source was
+// withdrawn while the second ran, repack the remaining evidence once.
 const standingNow = async (
   withhold: Withhold,
   deadline: number,
-  first: TurnPass,
-  second?: TurnPass
+  pass: TurnPass
 ): Promise<Owned> => {
-  const kept = [...new Set([...first.kept, ...(second?.kept ?? [])])];
-  const fallen =
-    kept.length === 0
-      ? new Set<string>()
-      : await withinTime(
-          async () => await withhold.of(kept),
-          timeLeftOf(deadline)
-        );
-  if (fallen.size === 0) {
-    return second === undefined ? first : merged(first, second);
+  if (pass.kept.length === 0) {
+    return pass;
   }
-  const firstNow = first.without(fallen, turnRecallBudget.tokens);
-  if (second === undefined) {
-    return firstNow;
-  }
-  const room = turnRecallBudget.tokens - recalledTokens(firstNow.pack);
-  if (room < 1) {
-    // Marked and pinned as what the second found all the same.
-    return {
-      ...firstNow,
-      fromOwn: firstNow.fromOwn || second.fromOwn,
-      resting: [...firstNow.resting, ...second.resting],
-      standing: [...firstNow.standing, ...second.standing],
-    };
-  }
-  return merged(firstNow, second.without(fallen, room));
+  const fallen = await withinTime(
+    async () => await withhold.of([...new Set(pass.kept)]),
+    timeLeftOf(deadline)
+  );
+  return fallen.size === 0 ? pass : pass.without(fallen);
 };
 
-// A literal match can be incidental. Give the resolved subject priority
-// even when that match filled the budget. A thin pass with spare room can
-// keep its evidence alongside the second pass. Recheck both before use.
+// Give the resolved subject priority under one budget. The literal
+// search can supply other evidence or stand alone if the second fails.
 const recalled = async (
   search: ReturnType<typeof startTurnRecallAs>,
   withhold: Withhold,
@@ -418,9 +360,8 @@ const recalled = async (
   if (resolved === null || remaining < 1) {
     return first;
   }
-  const room = secondPassBudget(first.pack);
   const next = await withinTime(
-    async () => await search.prepareNext(resolved, room),
+    async () => await search.prepareNext(resolved),
     remaining
   );
   let second: TurnPass;
@@ -436,9 +377,7 @@ const recalled = async (
     log.warn("chat.recall_second_pass_failed", {});
     return await standingNow(withhold, deadline, first);
   }
-  return next.keepFirst && room > 0
-    ? await standingNow(withhold, deadline, first, second)
-    : await standingNow(withhold, deadline, second);
+  return await standingNow(withhold, deadline, second);
 };
 
 /**

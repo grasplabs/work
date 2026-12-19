@@ -278,8 +278,7 @@ const storesOf = (findings: readonly Finding[]): Map<string, MemoryStore> =>
  * text and how it was found, the memories by id, the contested facts, the
  * words it says were not found and whether it was cut short. A memory's
  * way of being found is left out: the model is never told it (turn-recall.ts
- * `forModel`), and `isThin` reads a memory found by words or by entities
- * alike.
+ * `forModel`).
  */
 const handedOver = ({
   items,
@@ -707,13 +706,35 @@ const packedFrom = (
   };
 };
 
-const packRequest = async (
+/**
+ * `recallAs`'s pack, with what it was packed from: the request, what each
+ * store found, what of it was withheld (`withheld`, of the sources under
+ * `withhold`'s prefixes it found, `checks`), and the pack as the stores'
+ * contract gives it.
+ */
+const packedAs = async (
   env: RecallEnv,
   personId: string,
-  { request: asked, company }: Awaited<ReturnType<typeof recallRequestAs>>,
-  withhold?: Withhold,
-  first?: Packed
+  recall: Recall,
+  {
+    mode = "search",
+    membership,
+    first,
+    withhold,
+  }: {
+    mode?: "automatic" | "search";
+    membership?: Membership | undefined;
+    first?: Packed | undefined;
+    withhold?: Withhold | undefined;
+  } = {}
 ): Promise<Packed> => {
+  const { request: asked, company } = await recallRequestAs(
+    env,
+    personId,
+    recall,
+    mode,
+    membership
+  );
   const request =
     withhold === undefined
       ? asked
@@ -733,33 +754,6 @@ const packRequest = async (
     withheld: first ? new Set([...first.withheld, ...withheld]) : withheld,
   });
 };
-
-/**
- * `recallAs`'s pack, with what it was packed from: the request, what each
- * store found, what of it was withheld (`withheld`, of the sources under
- * `withhold`'s prefixes it found, `checks`), and the pack as the stores'
- * contract gives it.
- */
-const packedAs = async (
-  env: RecallEnv,
-  personId: string,
-  recall: Recall,
-  {
-    mode = "search",
-    membership,
-    withhold,
-  }: {
-    mode?: "automatic" | "search";
-    membership?: Membership | undefined;
-    withhold?: Withhold | undefined;
-  } = {}
-): Promise<Packed> =>
-  await packRequest(
-    env,
-    personId,
-    await recallRequestAs(env, personId, recall, mode, membership),
-    withhold
-  );
 
 /** Of `pins`, each first of its memory, none of those in `seen`. */
 const once = (pins: PinnedMemory[], seen = new Set<string>()) =>
@@ -887,7 +881,7 @@ type Owned = ReturnType<typeof withOwnership>;
  * A pass of a turn's recall (`startTurnRecallAs`), as `withOwnership`
  * gives it, with the sources under its `Withhold`'s prefixes it found
  * and didn't withhold (`kept`), and `without`: the pass packed again
- * from what it found, within `tokens`, without `fallen` too, as though
+ * from what it found, without `fallen` too, as though
  * the stores had found it so. Only in memory, with no read: so what fell
  * after the pass read what stands, while the second pass
  * ran, is never handed over (turn-recall.ts `recalled`). What it
@@ -897,7 +891,7 @@ type Owned = ReturnType<typeof withOwnership>;
  */
 export interface TurnPass extends Owned {
   kept: readonly string[];
-  without: (fallen: ReadonlySet<string>, tokens: number) => Owned;
+  without: (fallen: ReadonlySet<string>) => Owned;
 }
 
 /** `packed` as a pass of a turn's recall (`TurnPass`). */
@@ -906,10 +900,10 @@ const turnPassOf = (packed: Packed, personId: string): TurnPass => {
   return {
     ...owned,
     kept: packed.checks.filter((source) => !packed.withheld.has(source)),
-    without: (fallen, tokens) => {
+    without: (fallen) => {
       const again = withOwnership(
         packedFrom(personId, {
-          request: { ...packed.request, budget: { tokens } },
+          request: packed.request,
           found: packed.found,
           first: packed.first,
           checks: packed.checks,
@@ -959,29 +953,36 @@ export const startTurnRecallAs = (
     // Check access before deciding whether even a failed second search
     // can fall back to the first. A lost group can affect rivals, pins
     // and coverage as well as the excerpts that made it into the pack.
-    prepareNext: async (query: string, room: number) => {
+    prepareNext: async (query: string) => {
       const prior = await first;
-      const next = await recallRequestAs(
-        env,
-        personId,
-        { ...scope, question: query, budget },
-        "automatic"
-      );
-      const groups = new Set(next.request.reader.groups);
+      const reach = personal ? "person" : "company";
+      const refreshed = memberGroupsOf(env, personId, reach);
+      const groups = new Set(readerFor(await refreshed, reach).groups);
       const keepFirst = prior.request.reader.groups.every((group) =>
         groups.has(group)
       );
-      const original = keepFirst && room === 0 ? prior : undefined;
-      if (keepFirst && room > 0) {
-        next.request.budget = { tokens: room };
-      }
+      // Once access is known, embedding can time out like any other
+      // part of the second search without losing authorized evidence.
       return {
         keepFirst,
-        read: async () =>
-          turnPassOf(
-            await packRequest(env, personId, next, withhold, original),
-            personId
-          ),
+        read: async () => {
+          const next = await packedAs(
+            env,
+            personId,
+            {
+              ...scope,
+              question: query,
+              budget,
+            },
+            {
+              mode: "automatic",
+              membership: refreshed,
+              first: keepFirst ? prior : undefined,
+              withhold,
+            }
+          );
+          return turnPassOf(next, personId);
+        },
       };
     },
   };
@@ -1070,10 +1071,6 @@ export const recallPassagesAs = async (
   return { items: recalledItems(items), notFound, truncated };
 };
 
-/** Where an item of a pack is: its source, version and place. */
-const placeOf = ({ source, version, position }: RecalledItem): string =>
-  JSON.stringify([sourceKeyOf(source), version, position]);
-
 /** A passage of a pack as the Brain counts it (`packItemTokens`). */
 const itemTokens = (item: RecalledItem): number =>
   packItemTokens({ ...item, source: sourceKeyOf(item.source) });
@@ -1098,96 +1095,3 @@ const memoryTokens = (memory: RecalledMemory): number =>
 export const recalledTokens = ({ items, memories }: RecalledPack): number =>
   items.reduce((sum, item) => sum + itemTokens(item), 0) +
   memories.reduce((sum, memory) => sum + memoryTokens(memory), 0);
-
-/**
- * Of two copies of one memory, the fuller: the one that takes more of the
- * budget holds all the other does (its statement, then its quote, then the
- * passage around it: a memory's quote and passage are its own, whatever
- * the question), `one` on a tie.
- */
-const fuller = (
-  one: RecalledMemory,
-  other: RecalledMemory | undefined
-): RecalledMemory =>
-  other !== undefined && memoryTokens(other) > memoryTokens(one) ? other : one;
-
-/**
- * The copies of one passage two recalls hold, `one` and `other` (if any):
- * one of them when its text holds the other's (the whole passage, or the
- * same excerpt), else both. Each recall chose its excerpt for its own
- * question (pack.ts `quoteOf`), so neither need hold the other: the
- * opening one found and the answer the other did are both kept, which
- * both recalls' budgets already paid for.
- */
-const excerpts = (
-  one: RecalledItem,
-  other: RecalledItem | undefined
-): RecalledItem[] => {
-  if (other === undefined || one.text.includes(other.text)) {
-    return [one];
-  }
-  return other.text.includes(one.text) ? [other] : [one, other];
-};
-
-/**
- * Two recalls for one reader as one pack, `second` packed within what
- * `first` left of the budget (`recalledTokens`), so nothing of either is
- * left out for room: the first's passages and memories in their order,
- * then the second's others in theirs. A memory both hold is held once, as
- * the fuller copy, which holds all the other does. A passage both hold
- * (the same place of the same version) is held once when one excerpt
- * holds the other, else as both excerpts, the second's right after the
- * first's (`excerpts`). So nothing shows less than either recall gave,
- * and the pack takes no more than both did: within the budget. What was
- * not found is the second's (asked for what the first meant), true of the
- * pack. A
- * contested fact is listed with every side either recall listed: each
- * packed every side of a fact or none. Cut short when either was.
- */
-export const mergeRecalled = (
-  first: RecalledPack,
-  second: RecalledPack
-): RecalledPack => {
-  const secondItems = new Map(
-    second.items.map((item) => [placeOf(item), item])
-  );
-  const secondMemories = new Map(
-    second.memories.map((memory) => [memoryKeyOf(memory), memory])
-  );
-  const firstPlaces = new Set(first.items.map((item) => placeOf(item)));
-  const firstKeys = new Set(
-    first.memories.map((memory) => memoryKeyOf(memory))
-  );
-  const facts = new Map<string, Pack["contested"][number]>();
-  for (const { about, attribute, memories } of [
-    ...first.contested,
-    ...second.contested,
-  ]) {
-    const key = factKeyOf({ about, attribute });
-    const sides = facts.get(key)?.memories ?? [];
-    facts.set(key, {
-      about,
-      attribute,
-      memories: [...new Set([...sides, ...memories])],
-    });
-  }
-  return {
-    items: [
-      ...first.items.flatMap((item) =>
-        excerpts(item, secondItems.get(placeOf(item)))
-      ),
-      ...second.items.filter((item) => !firstPlaces.has(placeOf(item))),
-    ],
-    memories: [
-      ...first.memories.map((memory) =>
-        fuller(memory, secondMemories.get(memoryKeyOf(memory)))
-      ),
-      ...second.memories.filter(
-        (memory) => !firstKeys.has(memoryKeyOf(memory))
-      ),
-    ],
-    contested: [...facts.values()],
-    notFound: second.notFound,
-    truncated: first.truncated || second.truncated,
-  };
-};

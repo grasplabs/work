@@ -139,6 +139,8 @@ describe("planning recall with a host's model", () => {
   );
 
   it.each([
+    ["literal escape", "Yes \\u{1234}", "Look up the order?", "Yes \\u{1234}"],
+    ["direction mark", "Yes\u202Eplease", "Look up the order?", "Yes please"],
     ["symbols only", "Yes please", "Look up the order?", "👍"],
     [
       "shown tag",

@@ -18,11 +18,7 @@ import {
 import type { RecalledPack } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { embedderModel } from "../src/embedder.ts";
-import {
-  isThin,
-  secondPassBudget,
-  turnRecallBudget,
-} from "../src/turn-recall.ts";
+import { turnRecallBudget } from "../src/turn-recall.ts";
 import { chatObjectOf, chatOf, says, toolResults } from "./agent-chat.ts";
 import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";
 import { ownStoresMade } from "./brain-held.ts";
@@ -280,10 +276,12 @@ describe("the Brain evaluation", () => {
       const chat = {
         ...scoredChat,
         ms: chatMs,
-        thin: isThin(pack),
+        thin:
+          !pack.items.some(
+            ({ found }) => found === "words" || found === "exact"
+          ) && pack.memories.length === 0,
         budgetLeft: turnRecallBudget.tokens - scoredChat.packTokens,
       };
-      expect(secondPassBudget(pack)).toBe(chat.thin ? chat.budgetLeft : 0);
       if (brain.leaks.length + explicit.leaks.length + chat.leaks.length > 0) {
         leaking.push(question.id);
       }

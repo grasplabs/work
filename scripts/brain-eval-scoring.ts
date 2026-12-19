@@ -408,21 +408,17 @@ export interface ChatRewriteSummary {
   questions: number;
   /** First pass already found exact/words passages or words/entities memories. */
   sufficient: number;
-  /** First pass was thin, but already filled the recall budget (no room for a second pass). */
+  /** First pass was thin, but already filled the recall budget. */
   thinNoBudget: number;
-  /** First pass was thin and left room for a second pass. */
+  /** First pass was thin and left room in the budget. */
   thinWithBudget: number;
   /** First-pass chat recall latency across all measured questions. */
   firstPassLatency: Latency | null;
-  /** First-pass chat recall latency on thin-with-budget questions (the wait before a deferred rewrite starts). */
+  /** First-pass chat recall latency on thin-with-budget questions. */
   thinFirstPassLatency: Latency | null;
 }
 
-/**
- * How often chat's first recall pack would leave a follow-up query rewrite
- * unused: either the first pass is already non-thin, or it is thin with no
- * token budget left for a second pass.
- */
+// Describe first-pass evidence independently of the planner's decision.
 export const chatRewriteOf = (
   results: readonly QuestionResult[]
 ): ChatRewriteSummary | null => {
@@ -912,10 +908,10 @@ export const report = (
       firstPassLatency,
       thinFirstPassLatency,
     } = summary.chatRewrite;
-    const skippable = sufficient + thinNoBudget;
-    const pct = Math.round((skippable / questions) * 100);
+    const directOrFull = sufficient + thinNoBudget;
+    const pct = Math.round((directOrFull / questions) * 100);
     lines.push(
-      `Chat follow-up rewrite eligibility (${questions}): ${sufficient} sufficient first pass, ${thinNoBudget} thin with no budget left (${skippable}/${questions}, ${pct}% rewrite unused), ${thinWithBudget} thin with budget left.`
+      `Chat first-pass evidence (${questions}): ${sufficient} sufficient first pass, ${thinNoBudget} thin with no budget left (${directOrFull}/${questions}, ${pct}% with a direct match or full budget), ${thinWithBudget} thin with budget left.`
     );
     if (firstPassLatency !== null) {
       const thinPart =

@@ -169,7 +169,7 @@ describe("the Brain evaluation's scoring", () => {
     expect(packUsageOf([empty], "chat")).toBeNull();
   });
 
-  it("summarizes chat follow-up rewrite eligibility and first-pass latency when measured, and skips earlier runs without it", () => {
+  it("summarizes first-pass evidence and latency when measured, and skips earlier runs without it", () => {
     const measured = [
       result("sufficient", 1, 1, {
         chat: {
@@ -223,7 +223,7 @@ describe("the Brain evaluation's scoring", () => {
     });
     const text = report(summary, null);
     expect(text).toContain(
-      "Chat follow-up rewrite eligibility (3): 1 sufficient first pass, 1 thin with no budget left (2/3, 67% rewrite unused), 1 thin with budget left."
+      "Chat first-pass evidence (3): 1 sufficient first pass, 1 thin with no budget left (2/3, 67% with a direct match or full budget), 1 thin with budget left."
     );
     expect(text).toContain(
       "Chat first-pass latency (3): p50 25 ms, p95 31 ms, max 31 ms; thin-with-budget (1): p50 31 ms, p95 31 ms, max 31 ms."

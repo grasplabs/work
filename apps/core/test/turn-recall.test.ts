@@ -28,20 +28,13 @@ import {
   correctAs,
   eraseSource,
   forgetAs,
-  mergeRecalled,
   recallAs,
   recallOwnedAs,
   recalledTokens,
   rememberAs,
   startTurnRecallAs,
 } from "../src/brain.ts";
-import type {
-  RecalledItem,
-  RecalledMemory,
-  RecalledPack,
-  SourceReaders,
-  SourceRef,
-} from "../src/brain.ts";
+import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import type { ChannelPlace } from "../src/channels/door.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatAudiences, teamMembers, teams } from "../src/db/core/schema.ts";
@@ -51,7 +44,6 @@ import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import {
   analysisPurpose,
   recallTimeoutReason,
-  secondPassBudget,
   turnRecallBudget,
   analysisWaitMs,
 } from "../src/turn-recall.ts";
@@ -85,6 +77,7 @@ import { heldCallsOf } from "./chat-follow.ts";
 import { heldMail, sendMailCode } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
+import { meantAs } from "./meaning-vectors.ts";
 import {
   answeringProvider,
   fakeProvider,
@@ -422,16 +415,6 @@ const counting = (namespace: object, calls: string[]): object =>
 const notesIn = (body: unknown) =>
   stringsIn(body).filter((text) => text.startsWith('<connected today="'));
 
-/** A part of the handbook's first passage, as recall gives it. */
-const handbookPassage = (text: string, whole = false): RecalledItem => ({
-  source: { producer: "upload", id: "handbook" },
-  version: 1,
-  position: 0,
-  text,
-  whole,
-  found: "words",
-});
-
 /** Whether `events`, an append's, hold a recall's `ok`. */
 const holdsRecalled = (events: unknown): boolean =>
   Array.isArray(events) &&
@@ -514,42 +497,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     );
   });
 
-  it("leaves no second-pass budget for a sufficient or budget-full first pass, and keeps a literal memory when no rewrite is needed", async () => {
-    const emptyPack: RecalledPack = {
-      items: [],
-      memories: [],
-      contested: [],
-      notFound: [],
-      truncated: false,
-    };
-    const sufficientPack: RecalledPack = {
-      ...emptyPack,
-      items: [handbookPassage("Depot opens at seven.", true)],
-    };
-    const fullMeaningItem: RecalledItem = {
-      ...handbookPassage("meaning ".repeat(5000), false),
-      found: "meaning",
-    };
-    const thinWithRoom: RecalledPack = {
-      ...emptyPack,
-      items: [{ ...handbookPassage("Related note."), found: "meaning" }],
-    };
-    const thinFullBudget: RecalledPack = {
-      ...emptyPack,
-      items: [fullMeaningItem],
-    };
-    expect({
-      sufficient: secondPassBudget(sufficientPack),
-      thinFull: secondPassBudget(thinFullBudget),
-      thinRoom: secondPassBudget(thinWithRoom) > 0,
-      empty: secondPassBudget(emptyPack),
-    }).toStrictEqual({
-      sufficient: 0,
-      thinFull: 0,
-      thinRoom: true,
-      empty: turnRecallBudget.tokens,
-    });
-
+  it("keeps a literal memory when no rewrite is needed", async () => {
     const depot = word();
     const statement = `Depot ${depot} opens at seven`;
     const chat = await recallingChat(
@@ -705,6 +653,77 @@ describe("the recall before a chat's question", setUpTime, () => {
       });
     }
   );
+
+  it("hands over the literal evidence when embedding the resolved query runs out of time", async () => {
+    const chat = await recallingChat(says("Hello."), says("Seven."));
+    chat.provider.analysisReplies.push(recallDecision("skip"));
+    await chat.ask("Hi!");
+    const topic = word();
+    const fact = `The ${topic} depot opens at seven.`;
+    await added(fact, owner(chat.personId));
+    const literal = `When does ${topic} open?`;
+    chat.provider.analysisReplies.push(
+      analysed(`Opening time for the ${topic} depot`)
+    );
+    const started = Date.now();
+    let firstRead = false;
+    let stalled = false;
+    const pending = Promise.withResolvers<null>();
+    vi.useFakeTimers({ toFake: ["Date"], now: started });
+    try {
+      await withEnv(
+        chat,
+        {
+          BRAIN_STORE: answering(env.BRAIN_STORE, "find", async (own, req) => {
+            const result = await own(req);
+            if (
+              typeof req === "object" &&
+              req !== null &&
+              "question" in req &&
+              req.question === literal
+            ) {
+              firstRead = true;
+              // Leave less than the vector wait before the handover reserve.
+              vi.setSystemTime(started + 2350);
+            }
+            return result;
+          }),
+          EMBEDDER: answering(
+            env.EMBEDDER,
+            "embedMany",
+            async (own, ...args) => {
+              if (!firstRead) {
+                return await own(...args);
+              }
+              stalled = true;
+              return await pending.promise;
+            }
+          ),
+          MODEL_FILES: {
+            head: async () => {
+              if (!firstRead) {
+                return null;
+              }
+              stalled = true;
+              return await pending.promise;
+            },
+          },
+        },
+        async () => await chat.ask(literal)
+      );
+    } finally {
+      pending.resolve(null);
+      vi.useRealTimers();
+    }
+    const body = chat.provider.requests[1]?.body;
+    expect(stalled).toBeTruthy();
+    expect(recallIn(body)).toContain(fact);
+    const run = recallRunIn(body);
+    const events = await eventsOf((all) => outcomesOf(all, run).length > 0);
+    expect(outcomesOf(events, run)).toStrictEqual([
+      { outcome: "ok", reason: null },
+    ]);
+  });
 
   it("still records the first search when the second never answers", async () => {
     const chat = await recallingChat(says("Hello."), says("I can't say."));
@@ -2898,9 +2917,6 @@ const handedIn = (body: unknown) => {
   return handedSchema.parse(returnedOf(handed.slice(handed.indexOf("{"))));
 };
 
-/** The budget both passes of the merge tests recall within. */
-const mergeBudget = { tokens: 3000 };
-
 // Memories before a question (GRA-1864): the pack as recall packs it,
 // passages and memories within one budget, each memory with what it rests
 // on and the contested facts among them. From the ways it can fail: a
@@ -2927,7 +2943,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       personal: true,
     });
     await Promise.all([search.first, search.profile]);
-    const next = await search.prepareNext(subject, 0);
+    const next = await search.prepareNext(subject);
     const { pack, fromOwn } = await next.read();
     expect(pack.items.map(({ text }) => text)).toStrictEqual([
       schedule,
@@ -2979,18 +2995,39 @@ describe("the recall before a question hands over memories", setUpTime, () => {
         },
       });
       await Promise.all([search.first, search.profile]);
-      const next = await search.prepareNext(byName ? right : name, 0);
+      const next = await search.prepareNext(byName ? right : name);
       const combined = await next.read();
       expect(combined.pack.contested).toHaveLength(1);
       expect(combined.pack.memories).toHaveLength(2);
-      const { pack } = combined.without(
-        new Set([key]),
-        turnRecallBudget.tokens
-      );
+      const { pack } = combined.without(new Set([key]));
       expect(pack.memories).toStrictEqual([]);
       expect(pack.contested).toStrictEqual([]);
     }
   );
+
+  it("ranks the resolved subject ahead of a match by meaning alone", async () => {
+    const chat = await recallingChat(says("Hello."), says("Four."));
+    chat.provider.analysisReplies.push(recallDecision("skip"));
+    await chat.ask("Hi!");
+    const question = word();
+    const incidental = "Parking is available near the station.";
+    const readers = owner(chat.personId);
+    const source = await added(incidental, readers);
+    const own = personalBrainOf(
+      inJurisdiction(env, env.BRAIN_STORE),
+      chat.personId
+    );
+    await meantAs(own, source, 1, question);
+    const subject = word();
+    const answer = `${subject} has four loading bays.`;
+    await added(answer, readers);
+    chat.provider.analysisReplies.push(analysed(subject));
+    await chat.ask(question);
+    const recall = recallIn(chat.provider.requests[1]?.body) ?? "";
+    expect(recall).toContain(answer);
+    expect(recall).toContain(incidental);
+    expect(recall.indexOf(answer)).toBeLessThan(recall.indexOf(incidental));
+  });
 
   it("resolves next week before reading either store and packs the Utrecht schedule ahead of a full private search", async () => {
     const chat = await recallingChat(says("Sam covers Utrecht on Friday."));
@@ -4475,202 +4512,24 @@ describe("memories a recall handed over, read again", setUpTime, () => {
   });
 });
 
-/** Where an item of a pack is: its source, version and place. */
-const placeOf = (item: RecalledItem): string =>
-  JSON.stringify([item.source, item.version, item.position]);
-
-/** A memory of a pack, by its store and id. */
-const memoryKeyOf = (memory: RecalledMemory): string =>
-  JSON.stringify([memory.store, memory.memory]);
-
-/** Where each of `pack`'s passages is, and each of its memories, in its order. */
-const keysOf = (pack: RecalledPack): string[] => [
-  ...pack.items.map((item) => placeOf(item)),
-  ...pack.memories.map((memory) => memoryKeyOf(memory)),
-];
-
-/** The person's recall for `question`, within `tokens`. */
-const recalledBy =
-  (personId: string, tokens: number) => async (question: string) =>
-    await recallAs(env, personId, {
-      question,
-      budget: { tokens },
-      personal: false,
-    });
-
-/**
- * The second pass as the chat makes it: within what `first` left of
- * `mergeBudget`.
- */
-const secondPassOf =
-  (personId: string, first: RecalledPack) => async (question: string) =>
-    await recalledBy(
-      personId,
-      mergeBudget.tokens - recalledTokens(first)
-    )(question);
-
-/** Each side of each contested fact `packs` list, sorted. */
-const sidesOf = (...packs: RecalledPack[]): string[] =>
-  [
-    ...new Set(
-      packs.flatMap(({ contested }) =>
-        contested.flatMap(({ about, attribute, memories }) =>
-          memories.map((side) => JSON.stringify([about, attribute, side]))
-        )
-      )
-    ),
-  ].toSorted();
-
-/** `keys` each once, in the order each first appears. */
-const onceEach = (keys: readonly string[]): string[] => [...new Set(keys)];
-
-/**
- * What a merge of `first` and `second` must hold, whatever their shape:
- * within `budget`; every passage and memory of the first, in its order,
- * then the second's others in theirs; none showing less than either pass
- * handed over (a passage's every excerpt held by a copy kept of it, a
- * memory at least as full), so the second's `notFound` stays true; no
- * copy of a passage that another kept copy holds; and every side of
- * every contested fact either pass listed.
- */
-const mergedHolds = (
-  first: RecalledPack,
-  second: RecalledPack,
-  merged: RecalledPack,
-  budget: number
+const resolvedPack = async (
+  personId: string,
+  question: string,
+  resolved: string
 ) => {
-  const firstKeys = keysOf(first);
-  /** The tokens of `merged`'s copy of the memory at `key`. */
-  const mergedTokens = (key: string): number =>
-    recalledTokens({
-      ...merged,
-      items: [],
-      memories: merged.memories.filter((memory) => memoryKeyOf(memory) === key),
-    });
-  /** The texts of `merged`'s copies of the passage at `place`. */
-  const copiesAt = (place: string): string[] =>
-    merged.items.flatMap((item) =>
-      placeOf(item) === place ? [item.text] : []
-    );
-  return {
-    within: recalledTokens(merged) <= budget,
-    order:
-      JSON.stringify(onceEach(keysOf(merged)).toSorted()) ===
-        JSON.stringify(
-          [
-            ...firstKeys,
-            ...keysOf(second).filter((key) => !firstKeys.includes(key)),
-          ].toSorted()
-        ) &&
-      JSON.stringify(onceEach(merged.items.map((item) => placeOf(item)))) ===
-        JSON.stringify([
-          ...first.items.map((item) => placeOf(item)),
-          ...second.items
-            .map((item) => placeOf(item))
-            .filter((key) => !firstKeys.includes(key)),
-        ]) &&
-      JSON.stringify(merged.memories.map((memory) => memoryKeyOf(memory))) ===
-        JSON.stringify([
-          ...first.memories.map((memory) => memoryKeyOf(memory)),
-          ...second.memories
-            .map((memory) => memoryKeyOf(memory))
-            .filter((key) => !firstKeys.includes(key)),
-        ]),
-    // Never less of anything than either recall handed over: each
-    // excerpt of a passage is held by a copy kept of it, and a memory's
-    // kept copy is at least as full (it holds all the other does), so the
-    // second's `notFound` stays true.
-    noLess: [first, second].every(
-      (pack) =>
-        pack.items.every((item) =>
-          copiesAt(placeOf(item)).some((text) => text.includes(item.text))
-        ) &&
-        pack.memories.every(
-          (memory) =>
-            mergedTokens(memoryKeyOf(memory)) >=
-            recalledTokens({ ...pack, items: [], memories: [memory] })
-        )
-    ),
-    // No copy of a passage another kept copy of it holds, and a memory
-    // once.
-    noRepeat:
-      onceEach(merged.items.map((item) => placeOf(item))).every((place) =>
-        copiesAt(place).every((text, at, copies) =>
-          copies.every(
-            (other, otherAt) => otherAt === at || !other.includes(text)
-          )
-        )
-      ) &&
-      onceEach(merged.memories.map((memory) => memoryKeyOf(memory))).length ===
-        merged.memories.length,
-    notFound:
-      JSON.stringify(merged.notFound) === JSON.stringify(second.notFound),
-    contested:
-      JSON.stringify(sidesOf(merged)) ===
-      JSON.stringify(sidesOf(first, second)),
-    truncated: merged.truncated === (first.truncated || second.truncated),
-  };
+  const turn = startTurnRecallAs(env, personId, {
+    personal: true,
+    question,
+    budget: turnRecallBudget,
+  });
+  await Promise.all([turn.first, turn.profile]);
+  const next = await turn.prepareNext(resolved);
+  const { pack } = await next.read();
+  return pack;
 };
 
-/** `pack`'s entries while they fit in `tokens`, as a pack. */
-const within = (pack: RecalledPack, tokens: number): RecalledPack => {
-  const kept: RecalledPack = { ...pack, items: [], memories: [] };
-  for (const item of pack.items) {
-    const more = { ...kept, items: [...kept.items, item] };
-    if (recalledTokens(more) <= tokens) {
-      kept.items = more.items;
-    }
-  }
-  for (const memory of pack.memories) {
-    const more = { ...kept, memories: [...kept.memories, memory] };
-    if (recalledTokens(more) <= tokens) {
-      kept.memories = more.memories;
-    }
-  }
-  // Its contested facts as a pack lists them: those it holds more than
-  // one side of.
-  const facts = new Map<string, RecalledPack["contested"][number]>();
-  for (const { about, attribute, memory, contested } of kept.memories) {
-    if (contested && attribute !== null) {
-      const key = JSON.stringify([about, attribute]);
-      const fact = facts.get(key) ?? { about, attribute, memories: [] };
-      facts.set(key, { ...fact, memories: [...fact.memories, memory] });
-    }
-  }
-  kept.contested = [...facts.values()].filter(
-    ({ memories: sides }) => sides.length > 1
-  );
-  return kept;
-};
-
-/** `items` as a pack cut short. */
-const cutPack = (items: RecalledItem[]): RecalledPack => ({
-  items,
-  memories: [],
-  contested: [],
-  notFound: [],
-  truncated: true,
-});
-
-/** Every property `mergedHolds` checks, holding. */
-const holding = {
-  within: true,
-  order: true,
-  noLess: true,
-  noRepeat: true,
-  notFound: true,
-  contested: true,
-  truncated: true,
-};
-
-// The second pass's pack merged into the first's (`mergeRecalled`), from
-// the ways it can fail: what both passes found is handed over twice, or
-// as the shorter copy the budget paid for twice; the second pass overruns
-// the budget the first left, or is cut so that its `notFound` counts
-// words of what was left out; a contested fact loses a side; what the person may not read reaches the merged pack, or changes
-// it at all.
-describe("two recalls merged into one pack", setUpTime, () => {
-  it("holds what both passes found once, the fuller copy, then the second's own, passages and memories alike", async () => {
+describe("two searches ranked together", setUpTime, () => {
+  it("hands over each passage and memory once under one budget", async () => {
     const person = await signedInWithRole(idp, "user");
     const { readers, group } = await teamOf(person.userId);
     const [first, second] = [word(), word()];
@@ -4678,136 +4537,19 @@ describe("two recalls merged into one pack", setUpTime, () => {
     await added(`Depot ${second} closes`, readers);
     await remembered(group, `Depot ${first} ships ${second} weekly`);
     await remembered(group, `Depot ${second} closes early`);
-    const firstPack = await recalledBy(
-      person.userId,
-      mergeBudget.tokens
-    )(first);
-    const secondPack = await secondPassOf(person.userId, firstPack)(second);
-
-    const merged = mergeRecalled(firstPack, secondPack);
-
-    // Counted by how each was found: recall by meaning may find either
-    // passage for either word too.
-    expect({
-      firstByWords: firstPack.memories.some(({ found }) => found === "words"),
-      secondByWords: secondPack.memories.some(({ found }) => found === "words"),
-      ...mergedHolds(firstPack, secondPack, merged, mergeBudget.tokens),
-    }).toStrictEqual({
-      firstByWords: true,
-      secondByWords: true,
-      ...holding,
-    });
-  });
-
-  // Packs of every shape, sharing passages and memories, contested ones
-  // among them, the second packed within what the first left: the merged
-  // pack holds every property above.
-  // A thin first pass can quote a passage's opening (found by meaning),
-  // the rewritten question the answer later in the same passage: neither
-  // excerpt holds the other, and both were paid for.
-  it("keeps both excerpts of one passage when neither holds the other, and one when one does", () => {
-    const opening = "The depot opens its doors to drivers.";
-    const answer = "Keys are kept at the north gate.";
-    const both = mergeRecalled(
-      cutPack([handbookPassage(opening)]),
-      cutPack([handbookPassage(answer)])
+    const pack = await resolvedPack(person.userId, first, second);
+    expect(pack.items.map(({ text }) => text).toSorted()).toStrictEqual(
+      [`Depot ${first} ships ${second}`, `Depot ${second} closes`].toSorted()
     );
-    const held = mergeRecalled(
-      cutPack([handbookPassage(opening)]),
-      cutPack([handbookPassage(`${opening} ${answer}`, true)])
+    expect(
+      pack.memories.map(({ statement }) => statement).toSorted()
+    ).toStrictEqual(
+      [
+        `Depot ${first} ships ${second} weekly`,
+        `Depot ${second} closes early`,
+      ].toSorted()
     );
-
-    expect({
-      both: both.items.map(({ text }) => text),
-      held: held.items.map(({ text }) => text),
-    }).toStrictEqual({
-      both: [opening, answer],
-      held: [`${opening} ${answer}`],
-    });
-  });
-
-  it("never goes over the budget, and shows no less of anything than either pass, whatever their shape", () => {
-    let seed = 7;
-    const random = (): number => {
-      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return seed / 2_147_483_648;
-    };
-    const count = (most: number): number => Math.floor(random() * (most + 1));
-    // Each passage as its opening, its answer (two excerpts neither of
-    // which holds the other, as two questions quote it) or whole, and each
-    // memory without its quote or with it: a pass holds one copy of each.
-    const items: RecalledItem[][] = Array.from({ length: 12 }, (_, index) => {
-      const opening = `Opening ${index} ${"word ".repeat(count(60))}`.trim();
-      const answer = `Answer ${index} ${"word ".repeat(count(60))}`.trim();
-      const whole: RecalledItem = {
-        source: { producer: "upload", id: `s${index}` },
-        version: 1,
-        position: 0,
-        text: `${opening} ${"more ".repeat(count(40))}${answer}`,
-        whole: true,
-        found: "words",
-      };
-      return [
-        { ...whole, text: opening, whole: false },
-        { ...whole, text: answer, whole: false },
-        whole,
-      ];
-    });
-    const memories: RecalledMemory[][] = Array.from(
-      { length: 12 },
-      (_, index): RecalledMemory[] => {
-        const quoted: RecalledMemory = {
-          store: index % 2 === 0 ? "shared" : "own",
-          memory: crypto.randomUUID(),
-          about: `entity-${index % 3}`,
-          attribute: index < 6 ? "status" : null,
-          object: null,
-          type: "fact",
-          statement: "fact ".repeat(1 + count(60)),
-          quote: "quote ".repeat(1 + count(30)),
-          context: null,
-          source: null,
-          said: "system",
-          writer: "crm",
-          speaker: { kind: "system" },
-          validFrom: null,
-          validUntil: null,
-          learnedAt: new Date(0),
-          contested: index < 6,
-          confirmed: false,
-          found: "words",
-        };
-        return [{ ...quoted, quote: null }, quoted];
-      }
-    );
-    /** Some of `copies`, each as one of its copies. */
-    const some = <T>(copies: readonly T[][]): T[] =>
-      copies
-        .filter(() => random() < 0.4)
-        .flatMap((each) => {
-          const copy = each[count(each.length - 1)];
-          return copy === undefined ? [] : [copy];
-        });
-    const packOf = (tokens: number): RecalledPack =>
-      within(
-        {
-          items: some(items),
-          memories: some(memories),
-          contested: [],
-          notFound: random() < 0.5 ? ["missing"] : [],
-          truncated: random() < 0.2,
-        },
-        tokens
-      );
-    for (let round = 0; round < 300; round += 1) {
-      const budget = 200 + count(2800);
-      const first = packOf(budget);
-      const second = packOf(budget - recalledTokens(first));
-
-      expect(
-        mergedHolds(first, second, mergeRecalled(first, second), budget)
-      ).toStrictEqual(holding);
-    }
+    expect(recalledTokens(pack)).toBeLessThanOrEqual(turnRecallBudget.tokens);
   });
 
   it("is the same pack when the second pass's words reach what the person may not read", async () => {
@@ -4820,16 +4562,8 @@ describe("two recalls merged into one pack", setUpTime, () => {
     const [first, second, theirs] = [word(), word(), word()];
     await added(`Depot ${first} ships ${second}`, readers);
     await added(`Depot ${second} renews in March`, readers);
-    const asked = async () => {
-      const firstPack = await recalledBy(
-        person.userId,
-        mergeBudget.tokens
-      )(first);
-      return mergeRecalled(
-        firstPack,
-        await secondPassOf(person.userId, firstPack)(`${second} ${theirs}`)
-      );
-    };
+    const asked = async () =>
+      await resolvedPack(person.userId, first, `${second} ${theirs}`);
     const before = await asked();
     // What only another team may read, holding both of the second pass's
     // words: a passage, and a memory.

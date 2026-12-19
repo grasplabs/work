@@ -3158,46 +3158,6 @@ export const coreProbes = {
       ),
     ];
   },
-  mergeRecalled: async (probing) => {
-    const { personId, markers, sharedWord } = probing;
-    const reach = probing.company
-      ? { personal: probing.personal, company: true }
-      : { personal: probing.personal };
-    await recallFixture(probing);
-    // The markers' pack joined by a pack of what the reader may read,
-    // within what the first left of the budget as the chat's second pass
-    // is, and their twins' pack joined by the same.
-    const merged = async (words: readonly string[]) => {
-      const asked = await coreBrain.recallAs(env, personId, {
-        question: words.join(" "),
-        budget: { tokens: recallBudgetMax },
-        ...reach,
-      });
-      const shared = await coreBrain.recallAs(env, personId, {
-        question: sharedWord,
-        budget: { tokens: recallBudgetMax - coreBrain.recalledTokens(asked) },
-        ...reach,
-      });
-      return coreBrain.mergeRecalled(asked, shared);
-    };
-    // Neither is held to the other, apart from what meaning found either:
-    // the second pack takes what the first left of the budget, and what
-    // the first took follows its question's meaning. Each is held to its
-    // markers, and to the same call before anything hidden was added.
-    return [
-      {
-        ...(await answer("the markers", async () => await merged(markers))),
-        byMeaning: true,
-      },
-      {
-        ...(await answer(
-          "their twins",
-          async () => await merged(markers.map((marker) => twinOf(marker)))
-        )),
-        byMeaning: true,
-      },
-    ];
-  },
   // The tokens of a pack: of the markers' pack and of their twins',
   // passage by passage with how each was found, and of its memories. Each
   // pack depends on its question's meaning, so what meaning found takes
@@ -8847,20 +8807,12 @@ const corePersonMemories = {
         answer(`${name}, profile`, async () => await turn.profile),
         answer(`${name}, first search`, async () => await turn.first),
       ]);
-      const second = async (room: number) => {
-        const next = await turn.prepareNext("When?", room);
-        return await next.read();
-      };
       return [
         ...initial,
-        await answer(
-          `${name}, rewrite`,
-          async () => await second(budget.tokens)
-        ),
-        await answer(
-          `${name}, resolved follow-up`,
-          async () => await second(0)
-        ),
+        await answer(`${name}, resolved follow-up`, async () => {
+          const next = await turn.prepareNext("When?");
+          return await next.read();
+        }),
       ];
     };
     return [

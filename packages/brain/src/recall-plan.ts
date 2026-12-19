@@ -54,7 +54,7 @@ const requestFor = (latest: string, history: readonly RecallMessage[]) => {
     .slice(-recallHistoryLimit)
     .filter(({ content }) => content.trim())
     .map(({ role, content }) => {
-      const text = unseenShown(answerExcerpt(content.trim()));
+      const text = unseenShown(answerExcerpt(content.trim()).toWellFormed());
       return {
         role,
         content:
@@ -97,8 +97,7 @@ const normalizedWords = (text: string) =>
     .replaceAll(/\p{Default_Ignorable_Code_Point}/gu, "")
     .normalize("NFKC")
     .toLowerCase()
-    .replaceAll(/[^\p{L}\p{N}\p{M}]+/gu, " ")
-    .trim();
+    .replaceAll(/[^\p{L}\p{N}\p{M}]+/gu, "");
 
 const quotedPhrases = (text: string) =>
   [...text.matchAll(quoted)]
@@ -179,7 +178,10 @@ export const planRecall = async (
   ) {
     return { action: "defer", reason: "invalid" };
   }
-  if (!request.input.chat.length || words === normalizedWords(latest)) {
+  if (
+    !request.input.chat.length ||
+    [query, latest].some((text) => words === normalizedWords(text))
+  ) {
     // A subject must resolve something. Searching an echoed acceptance
     // can pull unrelated private text into an otherwise public exchange.
     return decision.action === "subject"

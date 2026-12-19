@@ -101,7 +101,6 @@ export type {
   StoredMemoryRef,
 } from "./brain-host/recall-contract.ts";
 export {
-  mergeRecalled,
   recallAs,
   recallOwnedAs,
   recallPassagesAs,
