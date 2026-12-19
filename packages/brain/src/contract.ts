@@ -520,6 +520,9 @@ export const recallRequestSchema = z
   .strictObject({
     question: recallQuestionSchema,
     reader: readerSchema,
+    // Automatic shared recall only. These groups can narrow the reader's
+    // scope for incidental matches, never extend it.
+    companyGroups: readerSchema.shape.groups.optional(),
     budget: recallBudgetSchema,
     only: z.enum(["memories", "passages"]).optional(),
     asOf: z.date().optional(),
@@ -721,6 +724,8 @@ export interface OrderedPassage extends FoundPassage {
  * may read, as for `recall`.
  */
 export interface Finding {
+  /** Coverage outside the pack counts company passages alone. */
+  companyCoverage?: true;
   /** Names outside the shared rankings, with just their witness ids.
    * Only a hit in the personal rankings needs the full record. */
   otherSubjects?: { at: Date; witnesses: Map<EntityId, MemoryId> };

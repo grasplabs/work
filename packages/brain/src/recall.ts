@@ -7,13 +7,15 @@ import {
 } from "./contract.ts";
 import type {
   Finding,
+  FoundMemory,
   OrderedPassage,
   Pack,
   Reader,
   RecallRequest,
 } from "./contract.ts";
 import { monthDayOf } from "./dates.ts";
-import { exactsOf } from "./exact.ts";
+import { readableMemories } from "./entities.ts";
+import { exactsOf, foundIn } from "./exact.ts";
 import type { Exact } from "./exact.ts";
 import { readMoment } from "./memories.ts";
 import { readAtOf } from "./read-at.ts";
@@ -617,6 +619,164 @@ const byMeaning = (
     withheld
   );
 
+const fact = ({ about, attribute }: FoundMemory) =>
+  JSON.stringify([about, attribute]);
+
+/**
+ * A weak hit mustn't carry a restricted dispute into an otherwise public
+ * answer. Keep the reader's view of each fact (including supersession),
+ * never substitute a company's older version. Unranked sides can complete
+ * a dispute, including one a private correction starts, but never start one.
+ */
+const automaticMemories = (
+  sql: SqlStorage,
+  { memories, subjects }: Finding,
+  company: Reader,
+  minimum: number
+): Finding["memories"] => {
+  const { words, entities, rivals } = memories;
+  if (
+    words.every((hit) => hit.words >= minimum) &&
+    entities.every((hit) => hit.step === 0)
+  ) {
+    return memories;
+  }
+  const all = [...words, ...entities, ...rivals];
+  const open = new Set(
+    readableMemories(sql, {
+      reader: company,
+      memories: all.map(({ id }) => id),
+    }).map(({ memory }) => memory)
+  );
+  const disputed = new Set(
+    all.filter((hit) => hit.contested && !open.has(hit.id)).map(fact)
+  );
+  const common = (hit: FoundMemory) =>
+    open.has(hit.id) && !disputed.has(fact(hit));
+  const kept = {
+    words: words.filter((hit) => hit.words >= minimum || common(hit)),
+    entities: entities.filter((hit) => hit.step === 0 || common(hit)),
+    rivals: [...rivals],
+  };
+  const ranked = new Set(
+    [...kept.words, ...kept.entities, ...rivals].map(({ id }) => id)
+  );
+  const direct = new Set(subjects.map(({ entity }) => entity));
+  for (const hit of [...words, ...entities]) {
+    if (
+      !ranked.has(hit.id) &&
+      (hit.contested ||
+        (hit.object === null &&
+          hit.attribute !== null &&
+          direct.has(hit.about)))
+    ) {
+      kept.rivals.push(hit);
+      ranked.add(hit.id);
+    }
+  }
+  return kept;
+};
+
+/** A vector hit is always a current chunk already readable by the person. */
+const companyChunks = (
+  sql: SqlStorage,
+  company: Reader,
+  hits: Finding["meaning"]
+) =>
+  new Set(
+    hits.length === 0
+      ? []
+      : sql
+          .exec<{ row: number }>(
+            `WITH ${readableSql}
+     SELECT chunks.row AS row FROM json_each(?1) AS hit
+     CROSS JOIN chunks ON chunks.row = hit.value
+     JOIN source_versions ON source_versions.row = chunks.version_row
+     WHERE source_versions.reader_set IN (SELECT reader_set FROM readable)`,
+            JSON.stringify(hits.map(({ row }) => row)),
+            company.person,
+            JSON.stringify(company.groups)
+          )
+          .toArray()
+          .map(({ row }) => row)
+  );
+
+/**
+ * Only evidence for this chunk counts, even within a single version.
+ * The index can find a phrase in the wrong order. Verify it before it
+ * admits the chunk by any other way. The company word list supplies both
+ * coverage beyond the limit and replacements for discarded matches.
+ */
+const automaticFinding = (
+  sql: SqlStorage,
+  found: Finding,
+  company: Reader,
+  terms: Terms,
+  exacts: readonly Exact[],
+  search: Search,
+  checked: readonly string[] | undefined,
+  embedded: boolean
+): Finding => {
+  const minimum = Math.min(2, terms.telling.length);
+  const exact = found.exact.flatMap((hit) => {
+    const parts = foundIn(hit.text, exacts, hit.parts);
+    return parts.length === 0 ? [] : [{ ...hit, parts }];
+  });
+  const strong = new Set(exact.map(({ row }) => row));
+  const near = new Set<number>();
+  for (const { row, score } of found.meaning) {
+    near.add(row);
+    if (score >= 0.5) {
+      strong.add(row);
+    }
+  }
+  for (const hit of found.words) {
+    if (hit.words >= minimum && (!embedded || near.has(hit.row))) {
+      strong.add(hit.row);
+    }
+  }
+  const common =
+    found.words.length + found.stopWords.length === 0
+      ? found
+      : byWords(sql, terms, company, search, checked);
+  const open = companyChunks(sql, company, found.meaning);
+  const admitted = <T extends { row: number }>(
+    hits: T[],
+    shared: T[],
+    limit: number
+  ) => {
+    const rows = new Set(shared.map(({ row }) => row));
+    const kept = hits.filter(({ row }) => rows.has(row) || strong.has(row));
+    const seen = new Set(kept.map(({ row }) => row));
+    return [...kept, ...shared.filter(({ row }) => !seen.has(row))].slice(
+      0,
+      limit
+    );
+  };
+  const words = admitted(found.words, common.words, recallLimit);
+  return {
+    ...found,
+    companyCoverage: true,
+    words,
+    stopWords: admitted(
+      found.stopWords,
+      common.stopWords,
+      recallLimit - words.length
+    ),
+    terms: common.terms,
+    checkedTerms: common.checkedTerms,
+    exact,
+    capped:
+      found.capped.length === 0
+        ? []
+        : byExact(sql, exacts, company, search, checked).capped,
+    meaning: found.meaning.filter(
+      ({ row }) => open.has(row) || strong.has(row)
+    ),
+    memories: automaticMemories(sql, found, company, minimum),
+  };
+};
+
 /**
  * What the reader may read for the question, found by each way, before it
  * is packed (contract.ts `Brain.find`): one synchronous read of one
@@ -645,6 +805,7 @@ export const find = (
     only,
     links,
     checked,
+    companyGroups,
   }: RecallRequest,
   way: WayRunner,
   withheld?: ReadonlySet<string>
@@ -713,7 +874,24 @@ export const find = (
         way
       )
     : { subjects: [], memories: { words: [], entities: [], rivals: [] } };
-  return { ...words, ...exact, meaning: meant, ...found };
+  const result = { ...words, ...exact, meaning: meant, ...found };
+  if (companyGroups === undefined) {
+    return result;
+  }
+  const held = new Set(reader.groups);
+  return automaticFinding(
+    sql,
+    result,
+    {
+      person: null,
+      groups: companyGroups.filter((group) => held.has(group)),
+    },
+    terms,
+    exacts,
+    search,
+    checked,
+    meaning !== undefined && asOf === undefined
+  );
 };
 
 /**

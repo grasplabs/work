@@ -69,6 +69,7 @@ export const canUseMeaning = (question: string): boolean =>
 export const foundNothing = ({
   memories,
   otherSubjects: _unranked,
+  companyCoverage: _coverage,
   ...passages
 }: Finding): boolean =>
   Object.values(passages).every((list) => list.length === 0) &&
@@ -456,7 +457,9 @@ export const packAcross = (
   });
   // A passage admitted only by the literal question may also answer
   // a term the resolved search didn't find.
-  if (original) {
+  // In automatic recall the index reports company coverage alone.
+  // Count a restricted passage only to the extent actually handed over.
+  if (original || findings.some((finding) => finding.companyCoverage)) {
     for (const { text } of pack.items) {
       held.push({ text, words: wordsOf(text, memo) });
     }
