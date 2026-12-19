@@ -513,7 +513,7 @@ const joinedToHolders = (
       }
     }
     const [only] = holders;
-    if (unclear) {
+    if (unclear || holders.size > 1) {
       blocked.push(set);
     } else if (holders.size === 1 && only !== undefined) {
       joining.set(set, only);
@@ -546,8 +546,9 @@ const joinedUnheld = (
     placed: readonly number[];
   }
 ): void => {
-  // Read before any is joined; none of these sets joins here, so each
-  // keeps its first row.
+  // Which sets an identifier holds is read before any is joined: such a
+  // set joins here only by a row that still gives the name, and none of
+  // its rows that give nothing joins or attaches to another here.
   const identified = new Set([...named.identifying.keys()].map(sets.of));
   const unattached = new Map<number, number[]>();
   const gives = (row: number) => parting.get(row)?.mention.gives === 1;

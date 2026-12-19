@@ -3059,6 +3059,52 @@ describe("which sets a name or a replacement joins once they part", () => {
     }
   );
 
+  it("joins none named by two names two sets hold, one each, by a third name no set holds", async () => {
+    const { access, reader, jan, email, anna, beth, annaMail, bethMail } =
+      three();
+    const clara = unique("Clara Dijk");
+    await add(
+      access,
+      [person(jan, email)],
+      [byWriter(`${jan} is at ${email}`)]
+    );
+    const text = `${jan}: ${annaMail}, ${bethMail}`;
+    const bridge = await addSource(shared(), text, access);
+    await add(
+      access,
+      [mailed(jan, email, annaMail, bethMail)],
+      [fromSource(bridge, text)]
+    );
+    for (const [who, address] of [
+      [anna, annaMail],
+      [beth, bethMail],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- in their order
+      await add(
+        access,
+        [mailed(who, address)],
+        [byWriter(`${who} uses ${address}`)]
+      );
+    }
+    const alias = `${anna}, ${beth} and ${clara} share a desk`;
+    await add(
+      access,
+      [{ ...person(anna), names: [anna, beth, clara] }],
+      [byWriter(alias)]
+    );
+    const tea = `${clara} likes tea`;
+    await add(access, [person(clara)], [byWriter(tea)]);
+    await erase(bridge);
+    const claras = await cardsOf(clara, reader);
+    const hers = claras.find(({ holds }) => holds.includes(tea));
+    // Whom it names an add could not tell, Anna's set and Beth's each
+    // holding one of its names: it joins no one by the third either.
+    expect({
+      found: hers !== undefined,
+      withAlias: hers?.holds.includes(alias),
+    }).toStrictEqual({ found: true, withAlias: false });
+  });
+
   it("costs each retired memory named alike it parts off alike, however many there are", async () => {
     // None of them holds a link, nor does any entity her name: which
     // holds it is read once, never once for each of them.
@@ -3097,4 +3143,115 @@ describe("an add that relates one of its entities to another it links to by an a
       withBeth: true,
     });
   });
+
+  it.each(["related first", "related last"] as const)(
+    "keeps the relating side on the card it shares an address of, and one named by what only the related side gave with that side: %s",
+    async (order) => {
+      const { access, reader, jan, email, anna, beth, bethMail } = three();
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      const both = unique("Beth Vos");
+      const [a, b, c] = [
+        { ...mailed(anna, email), key: "a" },
+        { ...mailed(beth, email, bethMail), key: "b" },
+        { ...mailed(both, bethMail), key: "c" },
+      ];
+      const added = await add(
+        access,
+        order === "related first" ? [b, a, c] : [a, b, c],
+        [
+          {
+            ...byWriter(`${anna} reports to ${beth}`),
+            about: "a",
+            object: "b",
+          },
+          { ...byWriter(`${both} likes tea`), about: "c" },
+        ],
+        { reader }
+      );
+      const { entities } = added;
+      // The related side alone is made new, whatever the add's order:
+      // the side relating it never leaves the card for it.
+      expect({
+        onJan: entities.a === known.entities.p,
+        apart: entities.b !== known.entities.p,
+        withBeth: entities.c === entities.b,
+      }).toStrictEqual({ onJan: true, apart: true, withBeth: true });
+    }
+  );
+
+  it("keeps the related side on the card it holds by its own word, and parts only the side a document joined to it", async () => {
+    const { access, reader, jan, email, anna, annaMail } = three();
+    const known = await add(
+      access,
+      [person(jan, email)],
+      [byWriter(`${jan} is at ${email}`)]
+    );
+    // A document wrongly gives Jan Anna's address.
+    const text = `${jan}: ${annaMail}`;
+    const bridge = await addSource(shared(), text, access);
+    await add(
+      access,
+      [mailed(jan, email, annaMail)],
+      [fromSource(bridge, text)]
+    );
+    const added = await add(
+      access,
+      [
+        { ...mailed(anna, annaMail), key: "a" },
+        { ...mailed(jan, annaMail, email), key: "b" },
+      ],
+      [{ ...byWriter(`${anna} reports to ${jan}`), about: "a", object: "b" }],
+      { reader }
+    );
+    const { a, b } = added.entities;
+    // Her side, on Jan's card by the document alone, is made new; his,
+    // there by his own address, stays, never drawn after hers.
+    expect({ jan: b === known.entities.p, apart: a !== b }).toStrictEqual({
+      jan: true,
+      apart: true,
+    });
+  });
+
+  it.each(["the address's side first", "the address's side last"] as const)(
+    "places a side made new with the one that gave it the address, whichever relation comes first: %s",
+    async (order) => {
+      const { access, reader, jan, email, anna, beth, bethMail } = three();
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      const both = unique("Beth Vos");
+      const toB = {
+        ...byWriter(`${anna} reports to ${beth}`),
+        about: "a",
+        object: "b",
+      };
+      const toC = {
+        ...byWriter(`${anna} works with ${both}`),
+        about: "a",
+        object: "c",
+      };
+      const added = await add(
+        access,
+        [
+          { ...mailed(anna, email), key: "a" },
+          { ...mailed(beth, email, bethMail), key: "b" },
+          { ...mailed(both, bethMail), key: "c" },
+        ],
+        order === "the address's side first" ? [toB, toC] : [toC, toB],
+        { reader }
+      );
+      const { a, b, c } = added.entities;
+      expect({
+        onJan: a === known.entities.p,
+        apart: b !== known.entities.p,
+        withBeth: c === b,
+      }).toStrictEqual({ onJan: true, apart: true, withBeth: true });
+    }
+  );
 });

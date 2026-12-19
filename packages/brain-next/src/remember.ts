@@ -189,8 +189,9 @@ const encoder = new TextEncoder();
  * related one. So "Anna reports to Jan", both names on Jan's card while
  * a document wrongly joins her to it, relates a card of hers to his, and
  * parting her keeps no second card of his. A side made new takes with it
- * those of the add linked to it by an identifier it gave first: one named
- * by her address alone is on her card, never left on his.
+ * those of the add that only an identifier it gave links, never one that
+ * another of the add or the store places: one named by her address alone
+ * is on her card, never left on his, whichever relation comes first.
  */
 const entityRowsOf = (
   sql: SqlStorage,
@@ -231,50 +232,64 @@ const entityRowsOf = (
   };
   /**
    * Each entity's row, a new one as `-1 - its place` until it is made;
-   * each of `yielded` new (a relation's side, below), lending what it
-   * has to the add's later ones from there.
+   * each of `yielded` new (a relation's side, below). What a new side and
+   * those placed with it lend (`withYielded`) an entity of the add takes
+   * only when neither another one of the add (`linked`) nor the store
+   * places it: a side made new never pulls one off a card it is on.
    */
   const placed = (yielded: ReadonlySet<number>) => {
     const linked = new Map<string, number>();
+    const withYielded = new Map<string, number>();
     const byEvidence: boolean[] = [];
     const rows = entities.map((entity, index) => {
       const keys = entity.identifiers.map((id) =>
         JSON.stringify([entity.kind, id.type, foldIdentifier(id)])
       );
+      const found = (map: ReadonlyMap<string, number>) =>
+        keys.map((key) => map.get(key)).find((row) => row !== undefined);
       let row: number | undefined;
       let evidence = false;
+      let lending = linked;
       if (entity.own === true || entity.id !== undefined) {
         row = storedOf(index, entity);
-      } else if (entity.apart !== true && !yielded.has(index)) {
+      } else if (yielded.has(index)) {
+        lending = withYielded;
+      } else if (entity.apart !== true) {
         // On evidence: another entity of the add by an identifier both
-        // have, else what earlier memories give. One apart is new, by the
-        // add's own word (`NewEntity.apart`).
-        row =
-          keys
-            .map((key) => linked.get(key))
-            .find((found) => found !== undefined) ?? storedOf(index, entity);
+        // have, else what earlier memories give, else a side made new by
+        // one it gave. One apart is new, by the add's own word
+        // (`NewEntity.apart`).
+        row = found(linked) ?? storedOf(index, entity);
+        if (row === undefined) {
+          row = found(withYielded);
+          lending = row === undefined ? linked : withYielded;
+        }
         evidence = row !== undefined;
       }
       byEvidence.push(evidence);
       row ??= -1 - index;
       // One apart lends none of its identifiers to another of the add.
       for (const key of entity.apart === true ? [] : keys) {
-        if (!linked.has(key)) {
-          linked.set(key, row);
+        if (!lending.has(key)) {
+          lending.set(key, row);
         }
       }
       return row;
     });
     return { rows, byEvidence };
   };
-  /** Whether the side `index`, on `row`, links on evidence a memory always staying on its entity gives (links.ts `anchoredOn`): none on one the add makes. */
+  /** Whether a memory always staying on `row` gives the evidence the side `index` links on (links.ts `anchoredOn`), asked once each. */
+  const anchors = new Map<string, boolean>();
   const anchored = (index: number, row: number | undefined): boolean => {
     const entity = entities[index];
-    return (
-      entity !== undefined &&
-      row !== undefined &&
-      row > 0 &&
-      anchoredOn(
+    if (entity === undefined || row === undefined || row <= 0) {
+      // None on one the add makes.
+      return false;
+    }
+    const key = `${index}:${row}`;
+    let found = anchors.get(key);
+    if (found === undefined) {
+      found = anchoredOn(
         sql,
         row,
         readers,
@@ -284,8 +299,10 @@ const entityRowsOf = (
           ),
           ...entity.names.map((name) => ["name", foldName(name)] as const),
         ])
-      )
-    );
+      );
+      anchors.set(key, found);
+    }
+    return found;
   };
   /**
    * Of a relation's two sides on one entity, the one that is a new entity
@@ -307,26 +324,41 @@ const entityRowsOf = (
       ? about
       : object;
   };
+  /** The first side, in the relations' order, that relates an entity to itself on evidence: none when no relation does. */
+  const collidingOf = (at: ReturnType<typeof placed>): number | undefined => {
+    for (const { about, object } of planned) {
+      if (object !== undefined && at.rows[about] === at.rows[object]) {
+        const side = yieldingOf(at, about, object);
+        if (at.byEvidence[side] === true) {
+          return side;
+        }
+      }
+    }
+    return undefined;
+  };
   // A side made new takes with it the add's others that linked to it by
   // what only it gave: placed again after each, in the relations' order,
   // until none relates an entity to itself on evidence. Each round makes
   // one more side new, so as many as the add has sides at most.
   const yielded = new Set<number>();
   let at = placed(yielded);
-  for (;;) {
-    const current = at;
-    const next = planned
-      .flatMap(({ about, object }) =>
-        object !== undefined && current.rows[about] === current.rows[object]
-          ? [yieldingOf(current, about, object)]
-          : []
-      )
-      .find((side) => current.byEvidence[side] === true);
-    if (next === undefined) {
-      break;
-    }
+  for (let next = collidingOf(at); next !== undefined; next = collidingOf(at)) {
     yielded.add(next);
     at = placed(yielded);
+  }
+  // A side made new before a later one took it along needs no card of
+  // its own: each such one is placed again with the others, in the add's
+  // order, so which relation came first never decides.
+  if (yielded.size > 1) {
+    for (const side of [...yielded].toSorted((a, b) => a - b)) {
+      const without = new Set(yielded);
+      without.delete(side);
+      const again = placed(without);
+      if (collidingOf(again) === undefined) {
+        yielded.delete(side);
+        at = again;
+      }
+    }
   }
   const made = new Map<number, number>();
   const rows = at.rows.map((row, index) => {
