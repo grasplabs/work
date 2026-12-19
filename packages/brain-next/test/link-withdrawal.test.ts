@@ -2966,11 +2966,135 @@ describe("which sets a name or a replacement joins once they part", () => {
     }
   );
 
+  it.each([0, 2])(
+    "joins Beth named alone to no alias of hers that names Anna, held by two addresses: Annas with an address %s",
+    async (annas) => {
+      const { access, reader, jan, email, anna, beth } = three();
+      const annaMails = Array.from(
+        { length: annas },
+        () => `${unique("anna")}@example.test`
+      );
+      await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      const text = `${jan}: ${annaMails.join(", ")}`;
+      const bridge = await addSource(shared(), text, access);
+      await add(
+        access,
+        [{ ...mailed(jan, email, ...annaMails), names: [jan, anna] }],
+        [fromSource(bridge, text)]
+      );
+      for (const address of annaMails) {
+        // oxlint-disable-next-line no-await-in-loop -- in their order
+        await add(
+          access,
+          [mailed(anna, address)],
+          [byWriter(`${anna} uses ${address}`)]
+        );
+      }
+      const alias = `${anna} is also known as ${beth}`;
+      await add(
+        access,
+        [{ ...person(anna), names: [anna, beth] }],
+        [byWriter(alias)]
+      );
+      const tea = `${beth} likes tea`;
+      await add(access, [person(beth)], [byWriter(tea)]);
+      await erase(bridge);
+      const beths = await cardsOf(beth, reader);
+      const hers = beths.find(({ holds }) => holds.includes(tea));
+      // Which Anna the alias names no one can tell, so it joins no one,
+      // not even Beth by its other name; with no Anna held, both join.
+      expect(hers?.holds.includes(alias)).toBe(annas === 0);
+    }
+  );
+
+  it.each([false, true])(
+    "joins Beth named alone to no memory replacing one that gave an address, both retired, by the name it gave: retired %s",
+    async (retired) => {
+      const { access, reader, jan, email, beth } = three();
+      const boxMail = `${unique("box")}@example.test`;
+      const box = unique("Team Box");
+      const known = await add(
+        access,
+        [person(jan, email)],
+        [byWriter(`${jan} is at ${email}`)]
+      );
+      // A document wrongly gives Jan a mailbox's address, and Beth's name.
+      const text = `${jan}, ${beth}: ${boxMail}`;
+      const bridge = await addSource(shared(), text, access);
+      await add(
+        access,
+        [{ ...mailed(jan, email, boxMail), names: [jan, beth] }],
+        [fromSource(bridge, text)]
+      );
+      // A note at the mailbox's address, on Jan's card by it, replaced, of
+      // his card by its id, by one naming Beth alone.
+      const old = await add(
+        access,
+        [mailed(box, boxMail)],
+        [byWriter(`A note at ${boxMail}`)]
+      );
+      const moved = `${beth} took over the note`;
+      const replacing = await add(
+        access,
+        [person(beth, undefined, known.entities.p ?? "")],
+        [byWriter(moved, { replaces: [old.memories[0] ?? ""] })],
+        { reader }
+      );
+      const tea = `${beth} likes tea`;
+      await add(access, [person(beth)], [byWriter(tea)]);
+      if (retired) {
+        await retire(old.memories[0] ?? "", reader);
+        await retire(replacing.memories[0] ?? "", reader);
+      }
+      await erase(bridge);
+      const beths = await cardsOf(beth, reader);
+      const hers = beths.find(({ holds }) => holds.includes(tea));
+      // Standing, the note names her; taken back, the address its pair
+      // gave places them, never the name: they join no one.
+      expect(hers?.holds.includes(moved)).toBe(!retired);
+    }
+  );
+
   it("costs each retired memory named alike it parts off alike, however many there are", async () => {
     // None of them holds a link, nor does any entity her name: which
     // holds it is read once, never once for each of them.
     const few = await retiredAlikeRowsRead(10);
     const many = await retiredAlikeRowsRead(80);
     expect(many / 80).toBeLessThan((few / 10) * 1.25);
+  });
+});
+
+describe("an add that relates one of its entities to another it links to by an address", () => {
+  it("puts one named by the address only the related side gave on that side's card, never on the card the relation split it from", async () => {
+    const { access, reader, anna, beth, annaMail, bethMail } = three();
+    const both = unique("Beth Vos");
+    const added = await add(
+      access,
+      [
+        { ...mailed(anna, annaMail), key: "a" },
+        { ...mailed(beth, annaMail, bethMail), key: "b" },
+        { ...mailed(both, bethMail), key: "c" },
+      ],
+      [
+        {
+          ...byWriter(`${anna} reports to ${beth}`),
+          about: "a",
+          object: "b",
+        },
+        { ...byWriter(`${both} likes tea`), about: "c" },
+      ],
+      { reader }
+    );
+    const { a, b, c } = added.entities;
+    // The relation keeps Beth off Anna's card, and with her what only her
+    // address joined to it.
+    expect({ apart: a !== b, withBeth: c === b }).toStrictEqual({
+      apart: true,
+      withBeth: true,
+    });
   });
 });

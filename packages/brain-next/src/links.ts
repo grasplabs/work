@@ -475,71 +475,91 @@ const attached = (
 };
 
 /**
- * Joins each set of `parting` no identifier holds to the one set holding
- * the names its memories were linked on (`holderOf`, read before any is
- * joined), by the set, so two of one set (a memory and one it replaces)
- * never take it to two; none when two hold them or one of them is
- * `ambiguous`, as an add linked on names two entities hold links to none
- * (linking.ts `linkedByName`). Answers the rows it joined.
+ * Joins each of `members` (a set no identifier holds, with its rows of
+ * `parting`) to the one set holding the names its memories were linked
+ * on (`holderOf`, read before any is joined), by the set, so two of one
+ * set (a memory and one it replaces) never take it to two; none when two
+ * hold them or one of them is `ambiguous`, as an add linked on names two
+ * entities hold links to none (linking.ts `linkedByName`): those it
+ * answers as `blocked`. Answers the rows it joined.
  */
 const joinedToHolders = (
+  members: Iterable<readonly [number, readonly number[]]>,
   parting: ReadonlyMap<number, Unit>,
   sets: Sets,
   holderOf: ReadonlyMap<string, number>,
   ambiguous: ReadonlySet<string>
-): number[] => {
-  const held = new Map<number, Set<number>>();
-  const blocked = new Set<number>();
-  for (const [row, { needs }] of parting) {
-    const set = sets.of(row);
-    for (const key of sets.isMarked(row) ? [] : needs) {
-      const holder = holderOf.get(key);
-      if (ambiguous.has(key)) {
-        blocked.add(set);
-      } else if (holder !== undefined) {
-        const holders = held.get(set) ?? new Set<number>();
-        holders.add(holder);
-        held.set(set, holders);
+): { joined: number[]; blocked: number[] } => {
+  const joining = new Map<number, number>();
+  const blocked: number[] = [];
+  const joined: number[] = [];
+  for (const [set, rows] of members) {
+    // One joined in an earlier round is held already.
+    if (rows.some((row) => sets.isMarked(row))) {
+      continue;
+    }
+    const holders = new Set<number>();
+    let unclear = false;
+    for (const row of rows) {
+      for (const key of parting.get(row)?.needs ?? []) {
+        const holder = holderOf.get(key);
+        if (ambiguous.has(key)) {
+          unclear = true;
+        } else if (holder !== undefined) {
+          // Its holder as it is now: a set joined to one may have lowered
+          // its first row since the name was read.
+          holders.add(sets.of(holder));
+        }
       }
     }
-  }
-  const joining = new Map<number, number>();
-  for (const [set, holders] of held) {
     const [only] = holders;
-    if (!blocked.has(set) && holders.size === 1 && only !== undefined) {
+    if (unclear) {
+      blocked.push(set);
+    } else if (holders.size === 1 && only !== undefined) {
       joining.set(set, only);
+      joined.push(...rows);
     }
   }
-  const joined = [...parting.keys()].filter((row) => joining.has(sets.of(row)));
   for (const [set, only] of joining) {
     sets.join(only, set);
   }
-  return joined;
+  return { joined, blocked };
 };
 
 /**
  * Of each name no set holds (`unheld`), joins those of `parting` that
- * give it and are in no held set and give no identifier (`identifying`),
- * and attaches each of them that gives nothing to one set alone
- * (`attached`), unless its set holds one that still gives a name or an
- * identifier (`placed`).
+ * give it and are in no held set nor in one `blocked` (an add would have
+ * linked it to none, `joinedToHolders`), and attaches each of them that
+ * gives nothing to one set alone (`attached`), unless its set holds one
+ * that still gives a name or an identifier (`placed`), or one that gave
+ * an identifier (`identifying`): what its identifiers give places such a
+ * set (`partsOf`), never a name another of its memories gave.
  */
 const joinedUnheld = (
   parting: ReadonlyMap<number, Unit>,
   sets: Sets,
   unheld: readonly string[],
+  blocked: ReadonlySet<number>,
   named: {
     naming: ReadonlyMap<string, readonly number[]>;
     identifying: ReadonlyMap<number, readonly string[]>;
     placed: readonly number[];
   }
 ): void => {
+  // Read before any is joined; none of these sets joins here, so each
+  // keeps its first row.
+  const identified = new Set([...named.identifying.keys()].map(sets.of));
   const unattached = new Map<number, number[]>();
   const gives = (row: number) => parting.get(row)?.mention.gives === 1;
   for (const key of unheld) {
-    const alone = (named.naming.get(key) ?? []).filter(
-      (row) => !(sets.isMarked(row) || named.identifying.has(row))
-    );
+    const alone = (named.naming.get(key) ?? []).filter((row) => {
+      const set = sets.of(row);
+      return !(
+        sets.isMarked(row) ||
+        blocked.has(set) ||
+        (!gives(row) && identified.has(set))
+      );
+    });
     const one = alone.find(gives);
     for (const row of one === undefined ? [] : alone) {
       if (gives(row)) {
@@ -585,6 +605,29 @@ const joinedByName = (
       pushTo(givenBy, row, key);
     }
   }
+  // Each set no identifier holds, with its rows, and the sets each name
+  // is needed by: a round after the first weighs again only the sets
+  // needing a name it read, as no other's holders changed. Such a set
+  // joins nothing until it joins a holder, so each keeps its first row.
+  const members = new Map<number, number[]>();
+  const neededBy = new Map<string, Set<number>>();
+  for (const [row, { needs }] of parting) {
+    if (!sets.isMarked(row)) {
+      const set = sets.of(row);
+      pushTo(members, set, row);
+      for (const key of needs) {
+        const needing = neededBy.get(key) ?? new Set<number>();
+        needing.add(set);
+        neededBy.set(key, needing);
+      }
+    }
+  }
+  const blocked = new Set<number>();
+  let weighed: Iterable<number> = members.keys();
+  // A name read again after a round may be held by two sets now: it
+  // blocks a set from then on, never undoing one an earlier round joined
+  // on another name. Which round reads a name the memories decide, never
+  // the order they come in.
   for (let read: Iterable<string> = byName; ;) {
     for (const key of read) {
       const holders = heldBy(named.giving.get(key) ?? [], sets);
@@ -596,16 +639,30 @@ const joinedByName = (
         holderOf.set(key, only);
       }
     }
-    const joined = joinedToHolders(parting, sets, holderOf, ambiguous);
+    const { joined, blocked: unclear } = joinedToHolders(
+      [...weighed].map((set) => [set, members.get(set) ?? []] as const),
+      parting,
+      sets,
+      holderOf,
+      ambiguous
+    );
+    for (const set of unclear) {
+      blocked.add(set);
+    }
     if (joined.length === 0) {
       break;
     }
-    read = new Set(joined.flatMap((row) => givenBy.get(row) ?? []));
+    const next = new Set(joined.flatMap((row) => givenBy.get(row) ?? []));
+    read = next;
+    weighed = new Set(
+      [...next].flatMap((key) => [...(neededBy.get(key) ?? [])])
+    );
   }
   joinedUnheld(
     parting,
     sets,
     [...byName].filter((key) => !(ambiguous.has(key) || holderOf.has(key))),
+    blocked,
     named
   );
   return ambiguous;

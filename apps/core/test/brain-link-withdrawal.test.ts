@@ -25,10 +25,18 @@ import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   brainMemoryRead,
+  brainReadsFit,
   brainRestingMemoryRead,
+  brainStandingMemoryRead,
 } from "../src/history-access.ts";
 import type { MemoryPin } from "../src/history-access.ts";
-import { chatObjectOf, chatOf, codeStep, says } from "./agent-chat.ts";
+import {
+  chatObjectOf,
+  chatOf,
+  codeStep,
+  says,
+  toolStep,
+} from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
@@ -1195,4 +1203,162 @@ describe("a chat's recall that linked a note of theirs to Jan", () => {
       });
     }
   );
+
+  it.each(["recalled", "searched"] as const)(
+    "sends the model it again only while the fact a correction on the note's card corrected, handed over beside it, still holds on Jan: its source narrowed to another team of theirs, %s",
+    async (how) => {
+      const note = "Prefers afternoon calls";
+      const member = await signedInApi(idp, "user");
+      const sales = await teamOf(member.userId);
+      const elsewhere = await teamOf(member.userId);
+      const tag = crypto.randomUUID().slice(0, 8);
+      const jan = `Jan de Vries ${tag}`;
+      const writer = { kind: "writer" as const, writer: "app:crm" };
+      const known = await remember(
+        sales,
+        {
+          names: [jan],
+          identifiers: [{ type: "email", value: `jan-${tag}@x.test` }],
+        },
+        { statement: `${jan} is at his desk`, basis: writer }
+      );
+      // A fact of his card's by its id, from a document of the team's.
+      const doc = await sourceOf(sales, `${jan} prefers morning calls`);
+      const fact = await remember(
+        sales,
+        { id: known.entity },
+        {
+          statement: `${jan} prefers morning calls`,
+          basis: { kind: "source", ...doc.cited, quote: jan },
+        }
+      );
+      const corrected = await member.api.brainMemories.correct({
+        wrong: { store: "shared", entity: known.entity, memory: fact.memory },
+        right: "Prefers evening calls",
+        change: crypto.randomUUID(),
+      });
+      await member.api.brainMemories.remember({
+        about: { store: "shared", id: known.entity },
+        statement: note,
+        change: crypto.randomUUID(),
+      });
+      const { provider, ask } = await chatOf(
+        member.userId,
+        ...(how === "searched"
+          ? [toolStep("searchBrain", { question: jan }), says("Noted.")]
+          : [says("Noted.")]),
+        says("Sent after.")
+      );
+      await ask(how === "searched" ? "Look him up" : `Who is ${jan}?`);
+      const first = JSON.stringify(provider.requests.at(-1)?.body);
+      // Still theirs to read, by their other team, yet no longer what the
+      // fact's add named his card by: it holds on him no more.
+      await addSource(env, {
+        source: { producer: "upload", id: doc.id },
+        change: crypto.randomUUID(),
+        text: `${jan} prefers morning calls`,
+        readers: { kind: "team", teamId: elsewhere },
+      });
+      await brainWorkedNow();
+      await ask("Thanks, and the rest?");
+      const sent = JSON.stringify(provider.requests.at(-1)?.body);
+      expect({
+        card: corrected?.entity !== undefined,
+        handed: [
+          first.includes(note),
+          first.includes(`${jan} prefers morning calls`),
+        ],
+        again: sent.includes(note),
+      }).toStrictEqual({
+        card: true,
+        handed: [true, true],
+        again: false,
+      });
+    }
+  );
+});
+
+describe("a destination of a chat that recalled a linked correction", () => {
+  it("takes the company's fact it corrected, retired, while it is still on Jan's card, and refuses it once it parts from him", async () => {
+    const member = await signedInApi(idp, "user");
+    const tag = crypto.randomUUID().slice(0, 8);
+    const [jan, anna] = [`Jan de Vries ${tag}`, `Anna Smit ${tag}`];
+    const email = [{ type: "email" as const, value: `jan-${tag}@x.test` }];
+    const writer = { kind: "writer" as const, writer: "app:crm" };
+    const company = async (
+      about: Omit<NewEntity, "key" | "kind">,
+      statement: string
+    ) => {
+      const added = await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "audience", group: "company" },
+        entities: [{ key: "p", kind: "person", ...about }],
+        memories: [
+          {
+            about: "p",
+            type: "fact",
+            statement,
+            basis: writer,
+            speaker: { kind: "system" },
+          },
+        ],
+      });
+      return {
+        entity: added.entities.p ?? "",
+        memory: added.memories[0] ?? "",
+      };
+    };
+    const known = await company(
+      { names: [jan], identifiers: email },
+      `${jan} is at his desk`
+    );
+    // A writer wrongly gives Anna his address; her fact, by her name,
+    // lands on his card.
+    const bridge = await company(
+      { names: [anna], identifiers: email },
+      "Uses the shared mailbox"
+    );
+    const procurement = await company(
+      { names: [anna] },
+      `${anna} leads procurement`
+    );
+    const reader = { person: member.userId, groups: ["company"] };
+    const { memories } = await shared().readMemories({
+      entity: known.entity,
+      reader,
+    });
+    const found = memories.find(({ id }) => id === procurement.memory);
+    if (found === undefined) {
+      throw new Error("Not on the card");
+    }
+    // As a recall that linked a correction of it pins it.
+    const standing = [brainStandingMemoryRead(pinOf(found))];
+    const retire = async (memory: string) => {
+      await shared().retireMemory({
+        memory,
+        reader,
+        writer: "app:crm",
+        change: crypto.randomUUID(),
+      });
+      await brainWorkedNow();
+    };
+    await retire(procurement.memory);
+    const retired = {
+      standing: await brainReadsFit(env, member.userId, standing),
+      handed: await brainReadsFit(env, member.userId, [
+        brainMemoryRead(pinOf(found)),
+      ]),
+    };
+    // The bridge taken back: her fact parts from his card with her.
+    await retire(bridge.memory);
+    expect({
+      joined: procurement.entity === known.entity,
+      retired,
+      parted: await brainReadsFit(env, member.userId, standing),
+    }).toStrictEqual({
+      joined: true,
+      retired: { standing: true, handed: false },
+      parted: false,
+    });
+  });
 });

@@ -639,6 +639,15 @@ const packedAs = async (
   };
 };
 
+/** Of `pins`, each first of its memory, none of those in `seen`. */
+const once = (pins: PinnedMemory[], seen = new Set<string>()) =>
+  pins.filter((pin) => {
+    const key = memoryKeyOf(pin);
+    const fresh = !seen.has(key);
+    seen.add(key);
+    return fresh;
+  });
+
 /** Older memories can supply both the shared name and the personal
  * identifier linking a correction to it. Recheck both on replay
  * (`resting`), and the shared memories its corrections corrected, about
@@ -651,7 +660,7 @@ const linkPins = (
   if (!own) {
     return { resting: [], standing: [] };
   }
-  const handed = new Set(pack.memories.map(memoryKeyOf));
+  const handed = pack.memories.map(memoryKeyOf);
   const personal = new Set(
     pack.memories
       .filter(({ store }) => store === "own")
@@ -661,23 +670,20 @@ const linkPins = (
     ({ entity, linked }) => linked !== null && personal.has(entity)
   );
   const sharedIds = new Set(linkedSubjects.map(({ linked }) => linked));
-  const unhanded = (pins: PinnedMemory[]) => {
-    const seen = new Set(handed);
-    return pins.filter((pin) => {
-      const key = memoryKeyOf(pin);
-      const fresh = !seen.has(key);
-      seen.add(key);
-      return fresh;
-    });
-  };
   return {
-    resting: unhanded([
-      ...linkedSubjects.map(({ evidence }) => memoryPin("own", evidence)),
-      ...shared.subjects
-        .filter(({ entity }) => sharedIds.has(entity))
-        .map(({ evidence }) => memoryPin("shared", evidence)),
-    ]),
-    standing: unhanded(
+    resting: once(
+      [
+        ...linkedSubjects.map(({ evidence }) => memoryPin("own", evidence)),
+        ...shared.subjects
+          .filter(({ entity }) => sharedIds.has(entity))
+          .map(({ evidence }) => memoryPin("shared", evidence)),
+      ],
+      new Set(handed)
+    ),
+    // Pinned even when handed over too: a memory handed over is rechecked
+    // as readable, while one a correction stands on must still be about
+    // the entity it was corrected on (`readableMemoriesAt`, `about`).
+    standing: once(
       linkedSubjects.flatMap(({ entity }) =>
         (own.standing.get(entity) ?? []).map((memory) =>
           memoryPin("shared", memory)

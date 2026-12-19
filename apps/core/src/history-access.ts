@@ -997,7 +997,13 @@ export const brainReadsFit = async (
         return false;
       }
       if (pin.store === "shared") {
-        memories.push(pin.memory);
+        // One a linked correction stands on, as its replay asks it: about
+        // the entity it was corrected on, retired or not.
+        memories.push(
+          source.startsWith(brainStandingMemoryPrefix)
+            ? { memory: pin.memory, about: pin.basis.about }
+            : { memory: pin.memory }
+        );
       }
     } else if (kind === "apps") {
       const pin = appReadOf(source);

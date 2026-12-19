@@ -2196,9 +2196,18 @@ const writePart = async (
     return true;
   };
   // A whole page may be withheld. Advance without writing an empty part.
+  // A recount meanwhile fails it here too, as it does a part written:
+  // else it waits as writing, with no work left to run it, until a later
+  // tick finds it stuck.
   if (lines.length === 0) {
-    if (unmoved(rowOf(sql, id))) {
+    const advanced = storage.transactionSync(() => {
+      if (overtaken() || !unmoved(rowOf(sql, id))) {
+        return false;
+      }
       sql.exec("UPDATE exports SET cursor = ? WHERE id = ?", next.cursor, id);
+      return true;
+    });
+    if (advanced) {
       again(1);
     }
     return;

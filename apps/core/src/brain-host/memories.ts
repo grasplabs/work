@@ -337,9 +337,11 @@ export const sharedEntityRefOf = (id: EntityId): Identifier => ({
   value: `${sharedEntityRefPrefix}${id}`,
 });
 
-/** Whether `identifier` is one `sharedEntityRefOf` made. */
+/** Whether `identifier` is one `sharedEntityRefOf` made: an entity's id after its prefix, as `sharedMemoryOfRef` reads one. */
 export const isSharedEntityRef = ({ type, value }: Identifier): boolean =>
-  type === "ref" && value.startsWith(sharedEntityRefPrefix);
+  type === "ref" &&
+  value.startsWith(sharedEntityRefPrefix) &&
+  entityIdSchema.safeParse(value.slice(sharedEntityRefPrefix.length)).success;
 
 /**
  * The exact identifier a correction gives the person's own entity for the

@@ -267,13 +267,16 @@ const memoryPlacesSchema = z.array(
  * person must still belong to the relevant teams. The chat's own-store
  * reads have a different rule (personal confirmation). Only a personal
  * recall can have such a version, and only the owner's store can prove it.
+ * A memory with `about` (one a linked correction stands on, history-access.ts
+ * `brainStandingMemoryRead`) is asked about that entity, a read per entity,
+ * as its replay asks it: retired or not, while it is still about it.
  */
 export const coversBrainReads = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   teams: readonly string[],
   versions: readonly (PinnedVersionRef & { personal: boolean })[],
-  memories: readonly string[]
+  memories: readonly { memory: string; about?: EntityId }[]
 ): Promise<boolean> => {
   if (versions.length === 0 && memories.length === 0) {
     return true;
@@ -281,12 +284,29 @@ export const coversBrainReads = async (
   const reader = await readerOf(env, personId, "company", teams);
   const keys = versions.map(keyOfPin);
   const shared = brain(env);
-  const [visible, readable] = await Promise.all([
+  const byEntity = Map.groupBy(memories, ({ about }) => about);
+  const [visible, ...readable] = await Promise.all([
     readableIn(shared, reader, keys.filter(mayBeShared)),
-    readableMemoriesIn(shared, reader, memories),
+    ...[...byEntity].map(
+      async ([about, those]) =>
+        await readableMemoriesIn(
+          shared,
+          reader,
+          those.map(({ memory }) => memory),
+          about
+        )
+    ),
   ]);
-  const allowed = new Set(readable.map(({ memory }) => memory));
-  if (!memories.every((id) => allowed.has(id))) {
+  const allowed = new Set(
+    [...byEntity.keys()].flatMap((about, at) =>
+      (readable[at] ?? []).map(({ memory }) => JSON.stringify([memory, about]))
+    )
+  );
+  if (
+    !memories.every(({ memory, about }) =>
+      allowed.has(JSON.stringify([memory, about]))
+    )
+  ) {
     return false;
   }
   const seen = new Set(visible.map(versionKeyOf));

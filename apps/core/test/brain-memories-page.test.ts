@@ -1907,6 +1907,46 @@ describe("the Brain's memories, as a person reads them", () => {
     });
   });
 
+  it("lists an own entity whose ref only starts as a shared entity's does as one that stands for none", async () => {
+    const anna = await signedInApi(idp, "user");
+    const added = await personalBrainOf(
+      inJurisdiction(env, env.BRAIN_STORE),
+      anna.userId
+    ).addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "owner", person: anna.userId },
+      entities: [
+        {
+          key: "c",
+          kind: "customer",
+          identifiers: [{ type: "ref", value: "grasp:shared-entity:initech" }],
+        },
+      ],
+      memories: [
+        {
+          about: "c",
+          type: "fact",
+          statement: "Initech is paused",
+          speaker: { kind: "internal", person: anna.userId },
+          basis: { kind: "writer", writer: anna.userId },
+        },
+      ],
+    });
+    const read = await listedAs(anna.api, {
+      store: "own",
+      id: added.entities.c ?? "",
+    });
+    expect({
+      name: read?.name,
+      unreadable: read?.unreadable,
+      standsFor: read?.standsFor,
+    }).toStrictEqual({
+      name: null,
+      unreadable: false,
+      standsFor: undefined,
+    });
+  });
+
   it("takes no correction of a relation, as of a memory there isn't", async () => {
     const anna = await signedInApi(idp, "user");
     const sales = await teamOf(anna.userId);

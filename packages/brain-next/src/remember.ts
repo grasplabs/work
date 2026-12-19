@@ -8,7 +8,6 @@ import { attributeRuleOf, changeReused, restoringNow } from "./contract.ts";
 import type {
   AddedMemories,
   AttributeRule,
-  EntityKind,
   NewMemory,
   newMemoriesSchema,
   Speaker,
@@ -189,7 +188,9 @@ const encoder = new TextEncoder();
  * always staying on the entity gives (links.ts `anchoredOn`), else the
  * related one. So "Anna reports to Jan", both names on Jan's card while
  * a document wrongly joins her to it, relates a card of hers to his, and
- * parting her keeps no second card of his.
+ * parting her keeps no second card of his. A side made new takes with it
+ * those of the add linked to it by an identifier it gave first: one named
+ * by her address alone is on her card, never left on his.
  */
 const entityRowsOf = (
   sql: SqlStorage,
@@ -199,57 +200,80 @@ const entityRowsOf = (
   /** Which entities the add gave identifiers, before any was left out (`writeAdd`): only the others link by name. */
   identified: readonly boolean[]
 ): { rows: number[]; byEvidence: boolean[] } => {
-  const linked = new Map<string, number>();
-  const byEvidence: boolean[] = [];
-  const made = (kind: EntityKind): number =>
-    sql
-      .exec<{ row: number }>(
-        "INSERT INTO entities (id, kind) VALUES (?, ?) RETURNING row",
-        crypto.randomUUID(),
-        kind
-      )
-      .one().row;
-  const rows = entities.map((entity, index) => {
-    const keys = entity.identifiers.map((id) =>
-      JSON.stringify([entity.kind, id.type, foldIdentifier(id)])
-    );
-    let row: number | undefined;
-    let evidence = false;
+  /** What the store gives the entity at `index`: the store's own, the one of its id, else what earlier memories give. */
+  const fromStore = (
+    index: number,
+    entity: Adding["entities"][number]
+  ): number | undefined => {
     if (entity.own === true) {
-      row = ownEntityRow(sql);
-    } else if (entity.id !== undefined) {
-      row = entityRowOf(sql, entity.id)?.row;
-    } else if (entity.apart !== true) {
-      // On evidence: another entity of the add by an identifier both
-      // have, else what earlier memories give. One apart is new, by the
-      // add's own word (`NewEntity.apart`).
-      row =
-        keys
-          .map((key) => linked.get(key))
-          .find((found) => found !== undefined) ??
-        linkedBy(sql, entity.kind, entity.identifiers, readers) ??
-        (identified[index] === true
-          ? undefined
-          : linkedByName(sql, entity.kind, entity.names, readers));
-      evidence = row !== undefined;
+      return ownEntityRow(sql);
     }
-    byEvidence.push(evidence);
-    row ??= made(entity.kind);
-    // One apart lends none of its identifiers to another of the add.
-    for (const key of entity.apart === true ? [] : keys) {
-      if (!linked.has(key)) {
-        linked.set(key, row);
+    if (entity.id !== undefined) {
+      return entityRowOf(sql, entity.id)?.row;
+    }
+    return (
+      linkedBy(sql, entity.kind, entity.identifiers, readers) ??
+      (identified[index] === true
+        ? undefined
+        : linkedByName(sql, entity.kind, entity.names, readers))
+    );
+  };
+  /** `fromStore`, asked once however often the entity is placed. */
+  const stored = new Map<number, number | undefined>();
+  const storedOf = (
+    index: number,
+    entity: Adding["entities"][number]
+  ): number | undefined => {
+    if (!stored.has(index)) {
+      stored.set(index, fromStore(index, entity));
+    }
+    return stored.get(index);
+  };
+  /**
+   * Each entity's row, a new one as `-1 - its place` until it is made;
+   * each of `yielded` new (a relation's side, below), lending what it
+   * has to the add's later ones from there.
+   */
+  const placed = (yielded: ReadonlySet<number>) => {
+    const linked = new Map<string, number>();
+    const byEvidence: boolean[] = [];
+    const rows = entities.map((entity, index) => {
+      const keys = entity.identifiers.map((id) =>
+        JSON.stringify([entity.kind, id.type, foldIdentifier(id)])
+      );
+      let row: number | undefined;
+      let evidence = false;
+      if (entity.own === true || entity.id !== undefined) {
+        row = storedOf(index, entity);
+      } else if (entity.apart !== true && !yielded.has(index)) {
+        // On evidence: another entity of the add by an identifier both
+        // have, else what earlier memories give. One apart is new, by the
+        // add's own word (`NewEntity.apart`).
+        row =
+          keys
+            .map((key) => linked.get(key))
+            .find((found) => found !== undefined) ?? storedOf(index, entity);
+        evidence = row !== undefined;
       }
-    }
-    return row;
-  });
-  /** Whether the side `index` links on evidence a memory always staying on its entity gives (links.ts `anchoredOn`). */
-  const anchored = (index: number): boolean => {
+      byEvidence.push(evidence);
+      row ??= -1 - index;
+      // One apart lends none of its identifiers to another of the add.
+      for (const key of entity.apart === true ? [] : keys) {
+        if (!linked.has(key)) {
+          linked.set(key, row);
+        }
+      }
+      return row;
+    });
+    return { rows, byEvidence };
+  };
+  /** Whether the side `index`, on `row`, links on evidence a memory always staying on its entity gives (links.ts `anchoredOn`): none on one the add makes. */
+  const anchored = (index: number, row: number | undefined): boolean => {
     const entity = entities[index];
-    const row = rows[index];
     return (
       entity !== undefined &&
       row !== undefined &&
+      row > 0 &&
       anchoredOn(
         sql,
         row,
@@ -269,25 +293,61 @@ const entityRowsOf = (
    * keeps it, the other one, linked on what may be taken back, is the one
    * a recount would part; else the related one, when it was on evidence.
    */
-  const yieldingOf = (about: number, object: number): number => {
+  const yieldingOf = (
+    { rows, byEvidence }: ReturnType<typeof placed>,
+    about: number,
+    object: number
+  ): number => {
     if (byEvidence[object] !== true) {
       return about;
     }
-    return byEvidence[about] === true && !anchored(about) && anchored(object)
+    return byEvidence[about] === true &&
+      !anchored(about, rows[about]) &&
+      anchored(object, rows[object])
       ? about
       : object;
   };
-  for (const { about, object } of planned) {
-    if (object !== undefined && rows[about] === rows[object]) {
-      const yielding = yieldingOf(about, object);
-      const kind = entities[yielding]?.kind;
-      if (byEvidence[yielding] === true && kind !== undefined) {
-        rows[yielding] = made(kind);
-        byEvidence[yielding] = false;
-      }
+  // A side made new takes with it the add's others that linked to it by
+  // what only it gave: placed again after each, in the relations' order,
+  // until none relates an entity to itself on evidence. Each round makes
+  // one more side new, so as many as the add has sides at most.
+  const yielded = new Set<number>();
+  let at = placed(yielded);
+  for (;;) {
+    const current = at;
+    const next = planned
+      .flatMap(({ about, object }) =>
+        object !== undefined && current.rows[about] === current.rows[object]
+          ? [yieldingOf(current, about, object)]
+          : []
+      )
+      .find((side) => current.byEvidence[side] === true);
+    if (next === undefined) {
+      break;
     }
+    yielded.add(next);
+    at = placed(yielded);
   }
-  return { rows, byEvidence };
+  const made = new Map<number, number>();
+  const rows = at.rows.map((row, index) => {
+    if (row > 0) {
+      return row;
+    }
+    const kind = entities[index]?.kind;
+    let found = made.get(row);
+    if (found === undefined && kind !== undefined) {
+      found = sql
+        .exec<{ row: number }>(
+          "INSERT INTO entities (id, kind) VALUES (?, ?) RETURNING row",
+          crypto.randomUUID(),
+          kind
+        )
+        .one().row;
+      made.set(row, found);
+    }
+    return found ?? row;
+  });
+  return { rows, byEvidence: at.byEvidence };
 };
 
 /**
