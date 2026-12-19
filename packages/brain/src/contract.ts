@@ -1729,6 +1729,8 @@ export interface ObservedVariant {
  * distinct teammates. Different transitions may involve different people.
  */
 export interface ObservedRoutine {
+  /** Each main transition was repeated by at least minTeamShown distinct teammates. */
+  repeated: boolean;
   /** The team's group, as the host named it on its events. */
   team: string;
   steps: ObservedRoutineStep[];

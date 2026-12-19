@@ -55,6 +55,8 @@ import { publishAs } from "./workflow-publishing.ts";
 // - Staff, another role or a demoted admin learning outcomes or linking;
 //   forged evidence, an unpublished or replaced version, a second link,
 //   erased proposals, or unrelated runs changing the figures.
+// - List order revealing an adoption to staff, a made-up dismissal
+//   lowering priority, or activity naming a tool that no longer exists.
 // - Anyone but an admin reading the list or dismissing one.
 // - A model's answer taken on trust: an App it wasn't given, a system the
 //   routine never names (or names only as part of a word), a step it hasn't.
@@ -225,14 +227,14 @@ const connectedForEveryone = async (
     headers: { cookie: admin.session },
   });
   const listed = await admin.api.connections.list();
-  if (
-    !listed.some(
-      ({ accountName, status }) =>
-        status === "active" && accountName?.startsWith(`${subject}@`) === true
-    )
-  ) {
+  const connected = listed.find(
+    ({ accountName, status }) =>
+      status === "active" && accountName?.startsWith(`${subject}@`) === true
+  );
+  if (connected === undefined) {
     throw new Error(`Expected ${provider}'s shared connection`);
   }
+  return connected.id;
 };
 
 /** Kept proposals at `evidence`, as core's database holds them. */
@@ -1638,6 +1640,86 @@ describe("opportunities", { timeout: 120_000 }, () => {
     }).toStrictEqual({ written: 1, swept: 0, kept: 0 });
   });
 
+  it("suggests exploring only observed actions offered by active shared connections", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const people = await membersOf(5);
+    const group = await namedTeam("Mail", ...people);
+    const read = {
+      system: "google",
+      step: "gmail.users.messages.list",
+      writes: false,
+    };
+    const get = { ...read, step: "gmail.users.messages.get" };
+    await recordEvents(env, eachTook(people, read, get));
+    const cards = async () => {
+      const listed = await admin.api.opportunities.list();
+      return listed.filter((card) => card.team === group);
+    };
+    await expect(cards()).resolves.toMatchObject([
+      { form: null, setup: ["Google Workspace"] },
+    ]);
+    const connectionId = await connectedForEveryone(
+      admin,
+      "google",
+      `mail-${crypto.randomUUID()}`
+    );
+    const { requests, result } = await answering([], cards);
+    expect({
+      calls: requests.length,
+      source: result[0]?.drawingSource,
+    }).toStrictEqual({ calls: 0, source: undefined });
+    expect(result).toMatchObject([
+      {
+        basis: "observed",
+        steps: [],
+        seen: {
+          repeated: false,
+          steps: [{ step: read.step }, { step: get.step }],
+        },
+        casesPerWeek: null,
+        hoursPerWeek: null,
+        setup: [],
+        form: "workflow",
+        covers: null,
+      },
+    ]);
+    const workflow = await admin.api.workflowResources.create(
+      `mail-${unique()}`
+    );
+    await publishAs(admin, workflow.id, greetingOf());
+    const grant = await admin.api.permissions.request({
+      subject: { type: "workflow", workflowId: workflow.id },
+      object: { type: "connection", connectionId },
+      actions: [read.step, get.step],
+      binding: "MAIL",
+    });
+    await admin.api.permissions.grant(grant.id, { version: null });
+    const [related] = await cards();
+    await admin.api.permissions.revoke(grant.id);
+    const [revoked] = await cards();
+    expect([
+      result[0]?.relatedAutomation,
+      related?.relatedAutomation,
+      revoked?.relatedAutomation,
+    ]).toStrictEqual([undefined, true, undefined]);
+    await recordEvents(
+      env,
+      eachTook(
+        people,
+        { ...read, step: "missing.action" },
+        { ...get, step: "another.missing" },
+        0
+      )
+    );
+    const unavailable = await cards();
+    await admin.api.connections.disconnect(connectionId);
+    await erasedBy(admin, people[0] ?? "");
+    expect({ unavailable, erased: await cards() }).toMatchObject({
+      unavailable: [{ form: null, setup: [] }],
+      erased: [],
+    });
+  });
+
   it("ask no setup for a system a connection for everyone covers, as the catalog describes it", async () => {
     const { ids } = await drawnTeam(
       "Send the answer by Gmail or Outlook, with the file from Google Drive, OneDrive or SharePoint."
@@ -1681,6 +1763,133 @@ describe("opportunities", { timeout: 120_000 }, () => {
       google: ["Outlook", "OneDrive", "SharePoint", "Zendesk"],
       both: ["Zendesk"],
     });
+  });
+
+  it("breaks equal activity ties by routine and puts repeat evidence ahead until dismissed", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const east = await membersOf(5);
+    const west = await membersOf(5);
+    const teams = [
+      await teamAs("orders-west", "West", ...west),
+      await teamAs("orders-east", "East", ...east),
+    ];
+    const first = { system: "orders", step: "orders.read", writes: false };
+    const last = { system: "stock", step: "stock.check", writes: false };
+    const cards = async () => {
+      const listed = await admin.api.opportunities.list();
+      return listed.filter((card) => teams.includes(card.team));
+    };
+    await recordEvents(env, eachTook([...west, ...east], first, last, 0));
+    const tied = await cards();
+    await recordEvents(env, eachTook(west, first, last, 0));
+    const repeated = await cards();
+    const [top] = repeated;
+    if (top === undefined) {
+      throw new Error("Missing repeated routine");
+    }
+    const at = { routine: top.routine, evidence: top.evidence };
+    await admin.api.opportunities.dismiss(at);
+    const hidden = await cards();
+    await admin.api.opportunities.restore(at);
+    const restored = await cards();
+    expect(
+      [tied, repeated, hidden, restored].map((list) =>
+        list.map((card) => card.team)
+      )
+    ).toStrictEqual([teams.toReversed(), teams, teams.toReversed(), teams]);
+    expect(top.seen?.repeated).toBeTruthy();
+    await erasedBy(admin, east[0] ?? "");
+    await erasedBy(admin, west[0] ?? "");
+  });
+
+  it("prioritizes unaddressed work and applies only current admins’ verified feedback to the ranking", async () => {
+    const { ids, admin, proposal, run, read, workflow } = await linkedTickets();
+    const staff = await intakesWith(idp).asStaff();
+    const people = await membersOf(10);
+    const group = await namedTeam("Orders", ...people);
+    const first = { system: "orders", step: "orders.read", writes: false };
+    const last = { system: "stock", step: "stock.check", writes: false };
+    await recordEvents(env, eachTook(people.slice(0, 5), first, last));
+    const cards = async (api: typeof staff | typeof admin.api = admin.api) => {
+      const listed = await api.opportunities.list();
+      return listed.filter(
+        (card) => card.team === group || card.team === ids.team
+      );
+    };
+    const order = async (api: typeof staff | typeof admin.api = admin.api) => {
+      const listed = await cards(api);
+      return listed.map((card) => card.team);
+    };
+    const adopted = [group, ids.team];
+    const original = [ids.team, group];
+    const before = { admin: await order(), staff: await order(staff) };
+    const [card] = await cards();
+    if (card === undefined) {
+      throw new Error("Missing observed routine");
+    }
+    const { routine, evidence } = card;
+    await expect(
+      outcome(
+        admin.api.opportunities.dismiss({ routine, evidence: "invented" })
+      )
+    ).resolves.toBe("brain.opportunity_changed");
+    await admin.api.opportunities.dismiss({
+      routine,
+      evidence,
+      reason: "solved",
+    });
+    const hidden = await order();
+    await recordEvents(
+      env,
+      eachTook(people.slice(5), first, { ...last, writes: true })
+    );
+    await expect(cards()).resolves.toMatchObject([
+      { team: ids.team, hoursPerWeek: 16.8 },
+      { team: group, dismissed: false },
+    ]);
+    const runId = await run("completed");
+    const executed = await order();
+    const assess = assessing(admin.api, proposal);
+    await assess(runId, false);
+    const unhelpful = await order();
+    const { linked } = await read();
+    const tokens = await tokensOf(admin.api, proposal);
+    const revision = tokens.get(runId);
+    if (revision === null || revision === undefined) {
+      throw new Error("Missing assessment");
+    }
+    await admin.api.opportunities.withdrawAssessment({
+      ...proposal,
+      runId,
+      revision,
+    });
+    const withdrawn = await order();
+    await assess(runId, true);
+    const useful = { admin: await order(), staff: await order(staff) };
+    await admin.api.workflowResources.delete(workflow.id);
+    expect({
+      before,
+      hidden,
+      executed,
+      unhelpful,
+      saved: linked.savedMinutes,
+      withdrawn,
+      useful,
+      deleted: await order(),
+    }).toStrictEqual({
+      before: { admin: adopted, staff: original },
+      hidden: original,
+      executed: original,
+      unhelpful: adopted,
+      saved: null,
+      withdrawn: original,
+      useful: { admin: adopted, staff: original },
+      deleted: original,
+    });
+    for (const person of people.slice(0, 6)) {
+      // oxlint-disable-next-line no-await-in-loop -- one member erasure at a time
+      await erasedBy(admin, person);
+    }
   });
 
   it("keep activity on its own until the team describes enough to pair it", async () => {
@@ -1832,6 +2041,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
           teamName: "Operations",
           name: "handling new tickets",
           seen: {
+            repeated: false,
             steps: [
               {
                 system: "zendesk",
@@ -1856,6 +2066,7 @@ describe("opportunities", { timeout: 120_000 }, () => {
           teamName: "Finance",
           name: "exact invoices.read → sheets rows.add",
           seen: {
+            repeated: false,
             steps: [
               {
                 system: "exact",

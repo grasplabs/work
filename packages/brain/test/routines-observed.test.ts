@@ -102,6 +102,7 @@ describe("routines seen in activity", () => {
       five: [
         {
           team: five,
+          repeated: false,
           steps: [
             {
               system: "crm",
@@ -123,6 +124,21 @@ describe("routines seen in activity", () => {
       ],
       four: [],
     });
+  });
+
+  it("reports repetition only while five distinct teammates repeat each pair", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    const tags = await peopleTake(team, 5, (person) => [
+      ...dealThenMail(0),
+      ...dealThenMail(4, person === 0 ? 2 : 1),
+    ]);
+    await peopleTake(team, 1, () => dealThenMail(0));
+    const before = await routinesOf(team);
+    await erased(tags.slice(0, 1));
+    expect([before, await routinesOf(team)]).toMatchObject([
+      [{ repeated: true }],
+      [{ repeated: false }],
+    ]);
   });
 
   it("join consecutive pairs taken by different groups of five, dropping only the pair left with four", async () => {

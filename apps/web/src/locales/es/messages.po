@@ -1819,6 +1819,10 @@ msgstr "{status, select, drawn {{workflow} (trazado)} designed {{workflow} (dise
 msgid "{status, select, drawn {Drawn as a workflow} designed {Designed as a workflow} testing {Testing as a workflow} other {Running as a workflow}}"
 msgstr "{status, select, drawn {Trazado como flujo} designed {Diseñado como flujo} testing {En pruebas como flujo} other {En marcha como flujo}}"
 
+#: src/brain/opportunities-page.tsx
+msgid "{steps, plural, one {# observed step} other {# observed steps}}"
+msgstr "{steps, plural, one {# paso observado} other {# pasos observados}}"
+
 #: src/home/home-filtered.tsx
 msgid "{subject} is back on Home."
 msgstr "{subject} vuelve a aparecer en Inicio."
@@ -3733,6 +3737,10 @@ msgstr "Un evento del remitente no iniciaría {name}: se retiró la aprobación 
 msgid "An event from the sender would start {name} now, if its data is an input the workflow takes."
 msgstr "Un evento del remitente iniciaría {name} ahora, si sus datos son una entrada que el flujo de trabajo acepta."
 
+#: src/brain/opportunity-drafts.ts
+msgid "An existing App or workflow has permission to use all these actions. Check whether it already handles this work."
+msgstr "Una App o un flujo de trabajo existente tiene permiso para realizar todas estas acciones. Comprueba si ya se encarga de esta tarea."
+
 #: src/workflows/step-inspector.tsx
 msgid "An expression for the list: the steps inside run once for each item."
 msgstr "Una expresión para la lista: los pasos de dentro se ejecutan una vez por cada elemento."
@@ -4741,6 +4749,10 @@ msgstr "Asignar equipos"
 msgctxt "who wrote a message"
 msgid "Assistant"
 msgstr "Asistente"
+
+#: src/brain/opportunities-page.tsx
+msgid "At least five teammates repeated each pair of consecutive actions in this list."
+msgstr "Al menos cinco miembros del equipo repitieron cada par de acciones consecutivas de esta lista."
 
 #: src/apps/resource-bindings.tsx
 msgid "At most {tokens} tokens an answer"
@@ -11894,6 +11906,10 @@ msgstr "¡Hola! Soy tu nuevo agente. ¿Quieres darme un nombre y contarme de qu�
 msgctxt "opportunities hidden for every admin"
 msgid "Hidden"
 msgstr "Ocultas"
+
+#: src/brain/opportunities-page.tsx
+msgid "Hide as already solved for everyone"
+msgstr "Ocultar para todos por estar ya resuelto"
 
 #: src/frame/ui-words.tsx
 msgid "Hide column"
@@ -21563,6 +21579,10 @@ msgstr "Compartió un documento para el onboarding"
 #: src/apps/apps-overview.tsx
 msgid "Shared apps"
 msgstr "Apps compartidas"
+
+#: src/brain/opportunity-drafts.ts
+msgid "Shared connections offer these actions. Check whether an existing App or workflow covers them before proposing a workflow with human approval for changes."
+msgstr "Las conexiones compartidas ofrecen estas acciones. Comprueba si una App o un flujo de trabajo existente ya las cubre antes de proponer un flujo de trabajo con aprobación humana para los cambios."
 
 #: src/connections/scope-cards.tsx
 msgid "Shared in chats, Apps and workflows. You pick the teams and tools next."

@@ -12,7 +12,6 @@ import type {
   WorkflowOutcome,
   WorkflowProposal,
 } from "@grasp-os/shared/opportunities";
-import { requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import {
@@ -21,13 +20,10 @@ import {
   desc,
   eq,
   exists,
-  gte,
-  inArray,
   isNotNull,
   isNull,
   lt,
   notExists,
-  or,
   sql,
 } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -37,7 +33,6 @@ import { alias } from "drizzle-orm/sqlite-core";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { memberMayAct } from "./auth/membership-sql.ts";
 import {
   opportunityDismissals as dismissals,
   opportunityProposals as proposals,
@@ -51,18 +46,7 @@ import {
 import { insertWhere } from "./db/insert-where.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import { listOpportunities } from "./opportunities.ts";
-
-// A staff sign-in also has the admin role. Neither that role nor a cached
-// session after demotion suffices: check membership in the statement too.
-// Admins build every live workflow and see all its runs (rolesIn and
-// listResourceRuns). A deleted workflow must disclose nothing.
-const companyAdmin = (by: Identity) => {
-  requireAdmin(by);
-  if (by.staff) {
-    throw roleErrors.create("role.forbidden");
-  }
-  return memberMayAct(by.userId, ["admin"]);
-};
+import { companyAdmin, tracked, finished } from "./opportunity-feedback.ts";
 
 const proposed = ({ routine, drawingSource }: WorkflowProposal) =>
   and(
@@ -95,18 +79,6 @@ const published = (
         isNull(workflows.deletedAt)
       )
     );
-
-/** A run of a version tracked, started once it was: the one linked, or the improved one. */
-const tracked = or(
-  and(eq(runs.version, links.version), gte(runs.createdAt, links.linkedAt)),
-  and(
-    eq(runs.version, links.improvedVersion),
-    gte(runs.createdAt, links.improvedAt)
-  )
-);
-
-/** What an admin may assess: a run that ended, failures included. */
-const finished = inArray(runs.status, ["completed", "failed"]);
 
 const ofProposal = ({ routine, drawingSource }: WorkflowProposal) =>
   and(eq(links.routine, routine), eq(links.drawingSource, drawingSource));

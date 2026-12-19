@@ -24,8 +24,8 @@ import type {
 //   and a step writes only when at least
 //   `minTeamShown` of the people who made its move wrote at it.
 // - Something of a person in the answer: never `who`, an item, a time, or
-//   a count of people or of steps; only steps, hours between them, and
-//   variants.
+//   a count of people or of steps; only steps, hours between them, variants
+//   and whether every main move independently clears the floor twice.
 // - A routine outliving what it rests on: nothing here is kept. Each call
 //   works it out again from the events there are, so after an erasure, an
 //   expiry or an emptied table a routine resting on fewer than five
@@ -241,7 +241,18 @@ const routineFrom = (
       .filter(({ to }) => to !== path[at + 1])
       .map(({ to }) => ({ after: at, ...partsOf(to) }))
   );
-  return { team, steps, variants };
+  // Count each teammate once, even across different gaps. Neither the
+  // group nor the number of repetitions leaves the store.
+  const repeated = taken.every(({ people }) => {
+    let repeaters = 0;
+    for (const gaps of people.values()) {
+      if (gaps.size > 1 || (gaps.values().next().value ?? 0) > 1) {
+        repeaters += 1;
+      }
+    }
+    return repeaters >= minTeamShown;
+  });
+  return { team, steps, variants, repeated };
 };
 
 /**

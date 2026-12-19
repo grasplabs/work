@@ -346,14 +346,17 @@ const LinkWorkflow = ({
 const WorkflowFigures = ({
   opportunity,
   proposal,
+  onFeedback,
 }: {
   opportunity: Opportunity;
+  onFeedback: () => void;
   proposal: WorkflowProposal;
 }) => {
   const { t } = useLingui();
   const [changes, setChanges] = useState(0);
   const changed = () => {
     setChanges((before) => before + 1);
+    onFeedback();
   };
   const { loaded, current, again } = useHeldCoreRead(
     `${opportunity.evidence}\n${String(changes)}`,
@@ -396,13 +399,16 @@ const WorkflowFigures = ({
 
 export const OpportunityFigures = ({
   opportunity,
+  onFeedback,
 }: {
   opportunity: Opportunity;
+  onFeedback: () => void;
 }) =>
   opportunity.drawingSource === undefined ? (
     <Estimate {...opportunity} />
   ) : (
     <WorkflowFigures
+      onFeedback={onFeedback}
       opportunity={opportunity}
       proposal={{
         routine: opportunity.routine,

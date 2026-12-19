@@ -1,5 +1,7 @@
 import { actorOf } from "@grasp-os/shared/audit";
+import { brainErrors } from "@grasp-os/shared/brain";
 import type { WorkflowVersionRecord } from "@grasp-os/shared/brain-records";
+import { connectErrors } from "@grasp-os/shared/connect";
 import type { CatalogEntry } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { opportunityForms } from "@grasp-os/shared/opportunities";
@@ -10,7 +12,7 @@ import type {
 } from "@grasp-os/shared/opportunities";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -23,21 +25,25 @@ import {
   apps,
   opportunityDismissals,
   opportunityProposals,
+  permissions,
+  workflowResources,
 } from "./db/core/schema.ts";
+import { inList } from "./db/d1.ts";
 import { models } from "./models.ts";
 import type { OwnCount } from "./onboarding/brain-intake.ts";
 import type { Proposer } from "./onboarding/proposals.ts";
 import { drawingText } from "./onboarding/routine.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { StandingDrawing } from "./onboarding/store.ts";
+import { companyAdmin, workflowFeedback } from "./opportunity-feedback.ts";
 import { teamsWithMembers } from "./organization-teams.ts";
+import { withClassesOff } from "./tool-classes.ts";
 
 // Opportunities (GRA-1750): the Brain notices a team's routines (GRA-1749),
 // core acts on them. Each routine, as the onboarding's standing drawing
 // every member reads (the one the Brain files it from), is an
-// opportunity, ranked by the hours a week it takes, worked out here from
-// its drawing's figures; what it could become is proposed by one model
-// call per routine at the evidence it rests on, held to what the call was
+// opportunity, prioritized by feedback, evidence and size. For interviews
+// a model proposes what it could become in one call per routine at the evidence it rests on, held to what the call was
 // given and kept, asked as work of its own when the routine is noted (the
 // onboarding store's `proposeNext`, claimed first and retried with
 // back-off), never in a page's request. Nothing ranked is stored: the
@@ -79,7 +85,7 @@ import { teamsWithMembers } from "./organization-teams.ts";
 // catalog's (`namesWhole`, the same test as for what is connected). Then
 // it is one opportunity, described and seen, with where the two differ by
 // system. A seen one matching none is an opportunity of its own, seen
-// only: its name its first and last steps, no model asked.
+// only. Suggest exploring a workflow only for verified tools, no model asked.
 
 /** What joins a drawing's evidence and what was seen of it, in a paired card's (`pairedEvidenceOf`). */
 const seenAfter = "+seen-";
@@ -344,9 +350,9 @@ const propose = async (
   return held;
 };
 
-/** A routine at an evidence, as one key. */
-const keyOf = (routine: string, evidence: string): string =>
-  `${routine}\u0000${evidence}`;
+/** A pair of identifiers as one key, including routine and evidence. */
+const keyOf = (first: string, second: string): string =>
+  `${first}\u0000${second}`;
 
 /** The kept proposals and dismissals, by routine and evidence. */
 const keptOf = async (env: Env) => {
@@ -355,7 +361,14 @@ const keptOf = async (env: Env) => {
     db.select().from(opportunityProposals),
     db.select().from(opportunityDismissals),
   ]);
+  const history = new Map<string, "hidden" | "solved">();
+  for (const { routine, reason } of dismissals) {
+    if (reason === "solved" || !history.has(routine)) {
+      history.set(routine, reason ?? "hidden");
+    }
+  }
   return {
+    history,
     proposals: new Map(
       proposals.flatMap(({ routine, evidence, proposal }) => {
         const parsed = proposalSchema.safeParse(JSON.parse(proposal));
@@ -406,6 +419,77 @@ const saysOf = ({ name, products = [] }: CatalogEntry): string =>
   [name, ...products].join("\n");
 
 /**
+ * A published App or workflow with grants for the same actions is worth
+ * checking first. It need not actually perform this work. Never suggest
+ * coverage from a name, a personal grant, or a mix of unrelated grants.
+ */
+const relatedAutomations = async (
+  env: Env,
+  admin: Identity,
+  offered: ReadonlyMap<string, { provider: string; names: Set<string> }>
+) => {
+  const actionsBySubject = new Map<string, Set<string>>();
+  if (admin.staff || offered.size === 0) {
+    return actionsBySubject;
+  }
+  const grants = await drizzle(env.DB)
+    .select({
+      kind: permissions.subjectType,
+      subject: permissions.subjectId,
+      connection: permissions.objectId,
+      actions: permissions.actions,
+    })
+    .from(permissions)
+    .leftJoin(
+      apps,
+      and(
+        eq(permissions.subjectType, "app"),
+        eq(apps.id, permissions.subjectId),
+        isNull(apps.removedAt),
+        isNull(apps.archivedAt)
+      )
+    )
+    .leftJoin(
+      workflowResources,
+      and(
+        eq(permissions.subjectType, "workflow"),
+        eq(workflowResources.id, permissions.subjectId),
+        isNull(workflowResources.deletedAt)
+      )
+    )
+    .where(
+      and(
+        companyAdmin(admin),
+        eq(permissions.status, "active"),
+        eq(permissions.personal, false),
+        isNull(permissions.chatId),
+        isNull(permissions.resource),
+        eq(permissions.objectType, "connection"),
+        or(
+          isNotNull(apps.currentVersion),
+          isNotNull(workflowResources.currentVersion)
+        ),
+        inList(permissions.objectId, [...offered.keys()])
+      )
+    );
+  for (const grant of grants) {
+    const connection = offered.get(grant.connection);
+    if (connection === undefined) {
+      continue;
+    }
+    const key = keyOf(grant.kind, grant.subject);
+    const actions = actionsBySubject.get(key) ?? new Set<string>();
+    for (const action of z.array(z.string()).parse(JSON.parse(grant.actions))) {
+      if (connection.names.has(action)) {
+        actions.add(keyOf(connection.provider, action));
+      }
+    }
+    actionsBySubject.set(key, actions);
+  }
+  return actionsBySubject;
+};
+
+/**
  * What the company has connected for everyone, as the catalog says it: a
  * shared connection, active, as connect lists it for `admin`, by its name
  * and, for a connector of the release, the products it reaches (Microsoft 365's Outlook,
@@ -415,19 +499,70 @@ const saysOf = ({ name, products = [] }: CatalogEntry): string =>
 const connectedSystemsOf = async (
   env: Env,
   admin: Identity,
-  catalog: readonly CatalogEntry[]
-): Promise<string[]> => {
-  const connections = await env.CONNECT.listConnections(
-    await personOf(env, admin)
+  catalog: readonly CatalogEntry[],
+  needed: ReadonlySet<string>
+) => {
+  const person = await personOf(env, admin);
+  const connections = await env.CONNECT.listConnections(person);
+  const shared = connections.filter(
+    ({ status, scope, ownerUserId }) =>
+      status === "active" && scope === "shared" && ownerUserId === null
   );
-  const active = new Set(
-    connections
-      .filter(
-        ({ status, ownerUserId }) => status === "active" && ownerUserId === null
-      )
-      .map(({ provider }) => provider)
-  );
-  return catalog.filter(({ id }) => active.has(id)).map(saysOf);
+  const active = new Set(shared.map(({ provider }) => provider));
+  const entries = catalog.filter(({ id }) => active.has(id));
+  // Read only the kept lists for systems in unmatched paths. Exact action
+  // names, never a product alias or an instruction in a tool description.
+  const offered = new Map<string, { provider: string; names: Set<string> }>();
+  const actions = new Set<string>();
+  for (const { id, provider, source } of shared) {
+    if (
+      !needed.has(provider) ||
+      !entries.some((entry) => entry.id === provider && entry.source === source)
+    ) {
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- consume one connection's tool list at a time
+    const { tools } = await env.CONNECT.connectionToolChoices({
+      person,
+      connectionId: id,
+    }).catch((error: unknown) => {
+      // A shared account can disappear between listing it and reading
+      // its tools. Leave the activity visible without a suggestion.
+      const code = connectErrors.codeOf(error);
+      if (
+        code === "connect.connection_not_found" ||
+        code === "connect.server_unavailable"
+      ) {
+        return { tools: [] };
+      }
+      throw error;
+    });
+    if (tools.length === 0) {
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- classify only this connection's tools
+    const available = await withClassesOff(env, id, tools);
+    const names = new Set<string>();
+    for (const tool of available) {
+      if (!tool.blocked && tool.classOff === undefined) {
+        names.add(tool.name);
+        actions.add(keyOf(provider, tool.name));
+      }
+    }
+    offered.set(id, { provider, names });
+  }
+  const bySubject = await relatedAutomations(env, admin, offered);
+  const fit = ({ steps }: SeenInTeam): "review" | "explore" | null => {
+    const required = steps.map(({ system, step }) => keyOf(system, step));
+    if (!required.every((action) => actions.has(action))) {
+      return null;
+    }
+    const related = [...bySubject.values()].some((granted) =>
+      required.every((action) => granted.has(action))
+    );
+    return related ? "review" : "explore";
+  };
+  return { active, fit, descriptions: entries.map(saysOf) };
 };
 
 /** A system a seen routine is in: its catalog name, and what its entry says (`saysOf`); its connector's id when the catalog has none. */
@@ -473,6 +608,7 @@ const seenRoutineOf = (
   { routine, systems }: Seen,
   catalog: readonly CatalogEntry[]
 ): SeenRoutine => ({
+  repeated: routine.repeated,
   steps: routine.steps.map(
     ({ step, hoursAfter, possibleCrossSystemEffect }, at) => ({
       system: systems[at]?.name ?? "",
@@ -597,9 +733,21 @@ const pairedEvidenceOf = async (
  */
 const seenOnlyOf = async (
   seen: Seen,
-  catalog: readonly CatalogEntry[]
+  catalog: readonly CatalogEntry[],
+  { active, fit }: Awaited<ReturnType<typeof connectedSystemsOf>>
 ): Promise<Omit<Opportunity, "dismissed">> => {
   const { routine, systems } = seen;
+  // Observed actions do not identify an App or a workflow. Never infer
+  // coverage from a shared system. This is a question for the admin, not
+  // a build or a trackable interview proposal.
+  const suggestion = fit(routine);
+  const setup = new Set(
+    systems
+      .filter(
+        ({ id }) => !active.has(id) && catalog.some((entry) => entry.id === id)
+      )
+      .map(({ name }) => name)
+  );
   const path = routine.steps.map(({ system, step }) => [system, step]);
   const shape = await seenShapeOf(seen);
   const pathHash = await sha256Hex(JSON.stringify(path));
@@ -619,9 +767,10 @@ const seenOnlyOf = async (
     basis: "observed",
     seen: seenRoutineOf(seen, catalog),
     differs: null,
-    form: null,
+    form: suggestion === null ? null : "workflow",
+    ...(suggestion === "review" ? { relatedAutomation: true as const } : {}),
     covers: null,
-    setup: [],
+    setup: [...setup],
     personApproves: [],
   };
 };
@@ -723,12 +872,58 @@ export const proposerOf = (env: Env): Proposer => ({
 const trackable = (by: Identity, proposal: Proposal | null): boolean =>
   !by.staff && proposal?.form === "workflow";
 
-/**
- * Every opportunity the admin `admin` may read, the largest first (by
- * hours a week; those with none last), the dismissed ones marked. Each
- * routine standing now, with its proposal: asked of the model the first
- * time at its evidence, then kept. Refused for anyone but an admin.
+/** Fresh work first. Older dismissals lower priority without hiding new
+ * evidence. Of adopted workflows, review the unassessed first, then
+ * weak results, then those already judged useful by a majority of reports.
+ * A null estimate is never converted into hours from activity or runs.
  */
+const prioritized = (
+  opportunities: Opportunity[],
+  history: ReadonlyMap<string, "hidden" | "solved">,
+  feedback: Awaited<ReturnType<typeof workflowFeedback>>
+): Opportunity[] => {
+  const linked = new Map(
+    feedback.map((row) => [keyOf(row.routine, row.drawingSource), row])
+  );
+  const priority = ({
+    routine,
+    drawingSource,
+    dismissed,
+    covers,
+  }: Opportunity) => {
+    if (dismissed) {
+      return 6;
+    }
+    const previous = history.get(routine);
+    if (previous === "solved" || covers !== null) {
+      return 3;
+    }
+    const report =
+      drawingSource === undefined
+        ? undefined
+        : linked.get(keyOf(routine, drawingSource));
+    if (report === undefined) {
+      return previous === undefined ? 0 : 1;
+    }
+    if (report.assessed === 0) {
+      return 2;
+    }
+    return report.useful * 2 > report.assessed ? 5 : 4;
+  };
+  return opportunities.toSorted(
+    (one, other) =>
+      priority(one) - priority(other) ||
+      Number(other.basis === "both") - Number(one.basis === "both") ||
+      Number(other.seen?.repeated ?? false) -
+        Number(one.seen?.repeated ?? false) ||
+      (other.hoursPerWeek ?? -1) - (one.hoursPerWeek ?? -1) ||
+      (other.casesPerWeek ?? -1) - (one.casesPerWeek ?? -1) ||
+      one.name.localeCompare(other.name) ||
+      (one.routine < other.routine ? -1 : Number(one.routine > other.routine))
+  );
+};
+
+/** The admin's standing opportunities. Listing never asks a model. */
 export const listOpportunities = async (
   env: Env,
   admin: Identity
@@ -751,7 +946,6 @@ export const listOpportunities = async (
   const listed = await listApps(env, admin);
   const appNames = new Map(listed.map(({ id, name }) => [String(id), name]));
   const { entries: catalog } = await env.CONNECT.catalog();
-  const connected = await connectedSystemsOf(env, admin, catalog);
   const [observed, memberTeams] = await Promise.all([
     observedRoutinesOf(env),
     teamsWithMembers(env),
@@ -785,10 +979,15 @@ export const listOpportunities = async (
     }));
   const pairs = pairsOf(described, seen);
   const paired = new Set(pairs.values());
+  const unmatched = seen.filter((one) => !paired.has(one));
+  const needed = new Set(
+    unmatched.flatMap(({ systems }) => systems.map(({ id }) => id))
+  );
+  const connected = await connectedSystemsOf(env, admin, catalog, needed);
   const opportunities: Opportunity[] = [];
-  for (const each of seen.filter((one) => !paired.has(one))) {
+  for (const each of unmatched) {
     // oxlint-disable-next-line no-await-in-loop -- one hash at a time
-    const opportunity = await seenOnlyOf(each, catalog);
+    const opportunity = await seenOnlyOf(each, catalog, connected);
     opportunities.push({
       ...opportunity,
       ...namedTeam(opportunity.team),
@@ -812,7 +1011,14 @@ export const listOpportunities = async (
         : held;
     const pair = pairs.get(drawing);
     const opportunity = {
-      ...opportunityOf(drawing, proposal, appNames, connected, doers, own),
+      ...opportunityOf(
+        drawing,
+        proposal,
+        appNames,
+        connected.descriptions,
+        doers,
+        own
+      ),
       ...namedTeam(drawing.team),
       ...(trackable(admin, proposal) ? { drawingSource: drawing.source } : {}),
     };
@@ -835,10 +1041,10 @@ export const listOpportunities = async (
       dismissed: kept.dismissed.has(keyOf(drawing.workflow, evidence)),
     });
   }
-  return opportunities.toSorted(
-    (one, other) =>
-      (other.hoursPerWeek ?? -1) - (one.hoursPerWeek ?? -1) ||
-      one.name.localeCompare(other.name)
+  return prioritized(
+    opportunities,
+    kept.history,
+    await workflowFeedback(env, admin)
   );
 };
 
@@ -851,14 +1057,28 @@ export const listOpportunities = async (
 export const dismissOpportunity = async (
   env: Env,
   admin: Identity,
-  { routine, evidence }: OpportunityDismissal
+  { routine, evidence, reason }: OpportunityDismissal
 ): Promise<void> => {
   requireAdmin(admin);
+  // A made-up evidence key must never penalize a real routine as history.
+  const listed = await listOpportunities(env, admin);
+  if (
+    !listed.some(
+      (card) => card.routine === routine && card.evidence === evidence
+    )
+  ) {
+    throw brainErrors.create("brain.opportunity_changed");
+  }
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     db
       .insert(opportunityDismissals)
-      .values({ routine, evidence, createdAt: new Date() })
+      .values({
+        routine,
+        evidence,
+        reason: reason ?? null,
+        createdAt: new Date(),
+      })
       .onConflictDoNothing(),
     outboxedIfChanged(db, {
       actor: actorOf(admin),
