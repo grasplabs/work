@@ -4,7 +4,7 @@ import {
   refusalPrefix,
   restoringNow,
   staleWriter,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   Brain,
   EntityId,
@@ -14,7 +14,7 @@ import type {
   MemoryId,
   Reader,
   SourceId,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { brainCatalog, isBrainRead } from "@grasp-os/runtime/brain";
 import type { BrainRead } from "@grasp-os/runtime/brain";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";

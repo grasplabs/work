@@ -9,7 +9,7 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { removeSource } from "../src/brain-next.ts";
+import { removeSource } from "../src/brain.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { companyDayOf, daysAround } from "../src/home-brief.ts";

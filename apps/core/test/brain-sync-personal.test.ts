@@ -16,13 +16,13 @@ import {
 import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { ownSyncedReaderAs, recallAs } from "../src/brain-next.ts";
+import { ownSyncedReaderAs, recallAs } from "../src/brain.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
   isReadCall,
   labelledExtractionReply,
 } from "./brain-extraction-eval.ts";
-import { ownStoreOf, sharedStore } from "./brain-next-leaks-harness.ts";
+import { ownStoreOf, sharedStore } from "./brain-leaks-harness.ts";
 import { appliedOf } from "./brain-sync-libraries-world.ts";
 import type { PageOf } from "./brain-sync-outbox.ts";
 import { outbox, pageEvent, run } from "./brain-sync-outbox.ts";

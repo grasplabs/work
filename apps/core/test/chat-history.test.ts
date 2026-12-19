@@ -4,8 +4,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { withheldResponse, withheldResult } from "../src/agent.ts";
-import { addSource } from "../src/brain-next.ts";
-import type { SourceReaders } from "../src/brain-next.ts";
+import { addSource } from "../src/brain.ts";
+import type { SourceReaders } from "../src/brain.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   chatObjectOf,

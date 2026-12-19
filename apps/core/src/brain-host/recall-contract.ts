@@ -1,5 +1,5 @@
-import { entityIdSchema, memoryIdSchema } from "@grasp-os/brain-next/contract";
-import type { Pack, PackItem, PackMemory } from "@grasp-os/brain-next/contract";
+import { entityIdSchema, memoryIdSchema } from "@grasp-os/brain/contract";
+import type { Pack, PackItem, PackMemory } from "@grasp-os/brain/contract";
 import { brainCatalog } from "@grasp-os/runtime/brain";
 import { z } from "zod";
 

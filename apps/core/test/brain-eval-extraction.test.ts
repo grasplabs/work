@@ -5,9 +5,9 @@ import { z } from "zod";
 import {
   checkInstructions,
   proposeInstructions,
-} from "../../../packages/brain-next/src/extraction.ts";
+} from "../../../packages/brain/src/extraction.ts";
 // oxlint-disable-next-line no-restricted-imports -- the version of extraction's own prompts, as its memories record them
-import { promptVersionOf } from "../../../packages/brain-next/src/extractors.ts";
+import { promptVersionOf } from "../../../packages/brain/src/extractors.ts";
 import { runExtractionEval } from "./brain-extraction-eval.ts";
 import { realProvider } from "./brain-real-provider.ts";
 import { extractionMarkers } from "./fixtures/brain-extraction-eval/scoring.ts";

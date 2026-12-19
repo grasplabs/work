@@ -4,9 +4,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   checkInstructions,
   proposeInstructions,
-} from "../../../packages/brain-next/src/extraction.ts";
+} from "../../../packages/brain/src/extraction.ts";
 // oxlint-disable-next-line no-restricted-imports -- the version of extraction's own prompts, as its memories record them
-import { promptVersionOf } from "../../../packages/brain-next/src/extractors.ts";
+import { promptVersionOf } from "../../../packages/brain/src/extractors.ts";
 import {
   exportedExtractors,
   labelledExtractionReply,

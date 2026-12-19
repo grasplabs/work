@@ -4,7 +4,7 @@ import {
   memoryIdSchema,
   memoryTypes,
   writtenCursorSchema,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   Access,
   Brain,
@@ -17,7 +17,7 @@ import type {
   PersonReader,
   RetiredMemory,
   WrittenCursor,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { z } from "zod";

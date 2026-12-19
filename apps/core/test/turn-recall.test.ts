@@ -2,7 +2,7 @@ import {
   brainOf,
   personalBrainOf,
   recallLimit,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { agentErrors } from "@grasp-os/shared/agent";
 import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
@@ -21,7 +21,8 @@ import {
 import { chatAgentId, recordRunReads } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
-import { captureGroupOf } from "../src/brain-next-origins.ts";
+import { captureGroupOf } from "../src/brain-origins.ts";
+import { turnRecallMethod } from "../src/brain-search.ts";
 import {
   addSource,
   correctAs,
@@ -31,15 +32,14 @@ import {
   recallAs,
   recalledTokens,
   rememberAs,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import type {
   RecalledItem,
   RecalledMemory,
   RecalledPack,
   SourceReaders,
   SourceRef,
-} from "../src/brain-next.ts";
-import { turnRecallMethod } from "../src/brain-search.ts";
+} from "../src/brain.ts";
 import type { ChannelPlace } from "../src/channels/door.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatAudiences, teamMembers, teams } from "../src/db/core/schema.ts";

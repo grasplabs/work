@@ -78,8 +78,8 @@ import { deleteOutside, storageFull } from "./agent-conversation.ts";
 import { drainObjectOutbox } from "./audit-outbox.ts";
 import { doublingMs } from "./backoff.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
-import { turnNotedEvent } from "./brain-next-origins.ts";
-import { repeatedChatRequestsAs } from "./brain-next.ts";
+import { turnNotedEvent } from "./brain-origins.ts";
+import { repeatedChatRequestsAs } from "./brain.ts";
 import type { MemoryUsed } from "./chat-code-runs.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
@@ -1435,7 +1435,7 @@ export class Workspace extends CoreObject {
    * When this person last used each memory they used, at or before
    * `until` (milliseconds): a memory a recall as them last handed over
    * then (`memory_uses`), which their own recall ranks memories by
-   * (brain-next.ts `recallAs`). Theirs alone, so one person's use never
+   * (brain.ts `recallAs`). Theirs alone, so one person's use never
    * reaches another's recall. One scan of their uses, a row a memory; a
    * row that isn't a memory's place is passed over, never failing recall.
    */

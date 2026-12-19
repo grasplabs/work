@@ -24,7 +24,7 @@ export class BrainStore extends brainStoreShell() {}
 // The embed package's breakable embedder of its int8 test model, bound as
 // BREAKABLE_EMBEDDER (vite.config.ts): recall by meaning's test puts it in
 // EMBEDDER's place to break the question embedder as an outage would
-// (brain-next-meaning.test.ts).
+// (brain-meaning.test.ts).
 export class BreakableEmbedder extends lazyObject(
   async () => await import("../../../packages/embed/test/test-models.ts"),
   "BreakableEmbedder"

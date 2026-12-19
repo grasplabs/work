@@ -3,7 +3,7 @@ import {
   entityKinds,
   memoryTypes,
   valueMaxLength,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   EntitiesCursor,
   Entity,
@@ -13,7 +13,7 @@ import type {
   MemoryChangeOutcome,
   PersonReader,
   statementMaxLength,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { memoryText } from "@grasp-os/runtime/brain";
 import {
   brainMemoryErrors,
@@ -46,13 +46,13 @@ import { checked } from "./validation.ts";
  * kind) is about in their own store, as each try of one change may ask
  * it. First the card of theirs that stands for it now: of those holding
  * its identifier (`sharedEntityRefOf`), found whatever of them they
- * forgot (brain-next contract.ts `EntitiesRequest.forgotten`), the
+ * forgot (brain contract.ts `EntitiesRequest.forgotten`), the
  * latest found that still does (memory-listing.ts `standingFor`), by its
  * id, so each note and correction of it is on that card by their own
- * word: a memory they forget joins nothing (brain-next entities.ts
+ * word: a memory they forget joins nothing (brain entities.ts
  * `holdsSql`), yet nothing of the card parts when they do. Else, or once
  * the store holds the change with other content, a new card of theirs
- * apart from those (brain-next `NewEntity.apart`), never linked to one
+ * apart from those (brain `NewEntity.apart`), never linked to one
  * by the identifier it holds: one that stands for it no more (a memory a
  * correction on it corrected is about another card now, or one they may
  * no longer read) takes nothing new about it, so a later note on Jan is
@@ -326,10 +326,10 @@ export type Adding = z.input<typeof addingSchema>;
  * again by the page's Undo. The person's own entity takes it whatever is
  * left of it (a forget of its last memory hides it from every read), and
  * one of theirs by its id also once they forgot every memory of it
- * (brain-next contract.ts `EntityRequest.forgotten`): so Undo saves it
+ * (brain contract.ts `EntityRequest.forgotten`): so Undo saves it
  * again on the entity it was on, by its id, with the name the page showed
  * it by (`shown`), never by what a forgotten memory gave, which links
- * nothing and names nothing (brain-next entities.ts `holdsSql`), but
+ * nothing and names nothing (brain entities.ts `holdsSql`), but
  * with the shared entity it stands for (`isSharedEntityRef`), given
  * again by its own word, so it is found there as before. About a
  * shared entity, the one of theirs that stands for it, by its id
@@ -378,7 +378,7 @@ export const addAs = async (
   }
   // The shared card one of theirs stands for (`isSharedEntityRef`), given
   // again: the memory forgotten may have been the one that gave it, which
-  // links nothing now (brain-next entities.ts `holdsSql`), so a note saved
+  // links nothing now (brain entities.ts `holdsSql`), so a note saved
   // again is found on the shared card as it was. Never a corrected
   // memory's ref (`sharedMemoryRefOf`): the card's forgotten corrections
   // keep theirs, which `standingFor` reads, and copied, each correction

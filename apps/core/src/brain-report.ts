@@ -23,12 +23,12 @@ import { log } from "@grasp-os/shared/log";
 
 import { appendAuditEvent } from "./audit-outbox.ts";
 import { organizationId } from "./auth/auth.ts";
+import { syncForStaff } from "./brain-sync.ts";
 import {
   actOnBrainForStaff,
   brainErasureForStaff,
   brainStaffReport,
-} from "./brain-next.ts";
-import { syncForStaff } from "./brain-sync.ts";
+} from "./brain.ts";
 import { adminSigned } from "./console-signed.ts";
 import type { ConsoleRefusal } from "./console-signed.ts";
 import { errorResponse } from "./errors.ts";
@@ -53,7 +53,7 @@ import { brainErasureStateOf } from "./person-erasure.ts";
 //   ask with no answer means the outcome is unknown, never that it was
 //   done.
 // - Content reaching the admin: the report is built field by field from
-//   the store's overview (brain-next.ts `brainStaffReport`), leaving out
+//   the store's overview (brain.ts `brainStaffReport`), leaving out
 //   what names anything, and parsed here by the schema, which names
 //   nothing else. Brain sync's connections come from its sources' rows
 //   (brain-sync.ts `syncForStaff`): codes, times and counts, each

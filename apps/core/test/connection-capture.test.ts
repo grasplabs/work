@@ -1,4 +1,4 @@
-import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
+import { brainOf, personalBrainOf } from "@grasp-os/brain/contract";
 import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { brainOwnExportPath } from "@grasp-os/shared/brain-exports";
@@ -15,7 +15,7 @@ import {
   drainAuditOutboxes,
   drainConnectOutboxSoon,
 } from "../src/audit-drains.ts";
-import { captureGroupOf } from "../src/brain-next-origins.ts";
+import { captureGroupOf } from "../src/brain-origins.ts";
 import {
   addSource,
   eraseOwnGroup,
@@ -29,7 +29,7 @@ import {
   readSourceVersionAs,
   recallAs,
   startOwnBrainExport,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import {
   allowCapture,
   completeOwedForgets,
@@ -54,8 +54,8 @@ import {
 } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
-import { finishedByTheClock } from "./brain-next-own-store.ts";
-import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
+import { finishedByTheClock } from "./brain-own-store.ts";
+import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import {
   askedAnd,

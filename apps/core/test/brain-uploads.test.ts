@@ -1,4 +1,4 @@
-import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
+import { brainOf, personalBrainOf } from "@grasp-os/brain/contract";
 import { brainExportsPath } from "@grasp-os/shared/brain-exports";
 import type {
   BrainSharedUploadsAfter,
@@ -14,19 +14,19 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { organizationId } from "../src/auth/auth.ts";
-import { uploadSource } from "../src/brain-next-origins.ts";
+import { uploadSource } from "../src/brain-origins.ts";
+import {
+  completeOwedRemovals,
+  deleteBrainUpload,
+  uploadVersionToBrain,
+} from "../src/brain-uploads.ts";
 import {
   addSource,
   eraseSource,
   recallAs,
   removeSource,
   workBrain,
-} from "../src/brain-next.ts";
-import {
-  completeOwedRemovals,
-  deleteBrainUpload,
-  uploadVersionToBrain,
-} from "../src/brain-uploads.ts";
+} from "../src/brain.ts";
 import {
   auditOutboxRejected,
   brainUploads,
@@ -38,8 +38,8 @@ import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { returnedOf, says, toolResults } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
-import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
-import { textOf } from "./brain-next-surfaces.ts";
+import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
+import { textOf } from "./brain-surfaces.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";

@@ -1,4 +1,4 @@
-import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
+import { brainOf, personalBrainOf } from "@grasp-os/brain/contract";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { SessionApi } from "@grasp-os/shared/rpc";
 import type {
@@ -12,7 +12,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
-import { erasePerson } from "../src/brain-next.ts";
 import {
   readSkillFor,
   selectSkillsFor,
@@ -20,6 +19,7 @@ import {
   skillsReachOf,
 } from "../src/brain-skills.ts";
 import type { SkillAt, SkillsReach } from "../src/brain-skills.ts";
+import { erasePerson } from "../src/brain.ts";
 import type { ChannelPlace } from "../src/channels/door.ts";
 import {
   personErasures,
@@ -45,7 +45,7 @@ import {
   toolStep,
 } from "./agent-chat.ts";
 import { eventsAfterWithHead, logHead } from "./audit-events.ts";
-import { ageOwnErasure } from "./brain-next-own-store.ts";
+import { ageOwnErasure } from "./brain-own-store.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -69,7 +69,7 @@ import {
 // skill is still used; a deleted one comes back. Every step of these
 // held, failed or its reply lost, against each other, is
 // skill-interleavings.test.ts; that no other way in answers a person's
-// own skill, the permission harness tries (brain-next-leaks.test.ts).
+// own skill, the permission harness tries (brain-leaks.test.ts).
 
 const idp = mockIdp();
 
@@ -1265,7 +1265,7 @@ const inUseOf = async (api: SessionApi, id: string) => {
 // audience read as the company's. Every step of these held, failed or its
 // reply lost is skill-interleavings.test.ts's; that no other way in
 // answers a team's skill to someone outside it, the permission harness
-// tries (brain-next-leaks.test.ts).
+// tries (brain-leaks.test.ts).
 describe("sharing a skill with a team", setUpTime, () => {
   it("lets only a member of a team ask to share with it: a team they aren't in, one that doesn't exist and another organization's are refused alike, and nothing waits", async () => {
     const [author, admin, other] = await Promise.all([

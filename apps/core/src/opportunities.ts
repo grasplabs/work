@@ -16,8 +16,8 @@ import { z } from "zod";
 
 import { listApps } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
-import { observedRoutinesOf } from "./brain-next.ts";
-import type { SeenInTeam } from "./brain-next.ts";
+import { observedRoutinesOf } from "./brain.ts";
+import type { SeenInTeam } from "./brain.ts";
 import { personOf } from "./connections.ts";
 import {
   apps,
@@ -373,7 +373,7 @@ const keptOf = async (env: Env) => {
 /**
  * Erases what is kept of opportunities at the drawing `evidence` (its id
  * in the Brain): its proposal, which holds words of the routine, and any
- * dismissal at it. For the drawing's own erasure (onboarding/new-brain.ts),
+ * dismissal at it. For the drawing's own erasure (onboarding/brain-bridge.ts),
  * so what rested on it goes with it; until then no list shows it, as a
  * list reads only standing drawings. Safe to repeat.
  */
@@ -735,7 +735,7 @@ export const listOpportunities = async (
 ): Promise<Opportunity[]> => {
   requireAdmin(admin);
   // A routine is readable by every member reading as themselves (its
-  // drawing's readers, onboarding/new-brain.ts): read here by the store's
+  // drawing's readers, onboarding/brain-bridge.ts): read here by the store's
   // own rule for what stands, which the Brain is handed, for an admin, who
   // is one.
   const store = onboardingStore(env);

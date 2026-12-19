@@ -1,4 +1,4 @@
-import { tokensOf } from "@grasp-os/brain-next/contract";
+import { tokensOf } from "@grasp-os/brain/contract";
 
 import type {
   BrainEvalPerson,

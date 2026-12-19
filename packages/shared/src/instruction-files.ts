@@ -57,7 +57,7 @@ export const instructionFileErrors = defineErrorFamily({
 /**
  * An instruction file, by its scope: one of the company's two (its
  * instructions, and its lasting facts), one person's, one App's or one
- * agent's. Core checks it whole (its brain-next.ts).
+ * agent's. Core checks it whole (its brain.ts).
  */
 export type InstructionFileRef =
   | { scope: "company"; name: "instructions" | "facts" }

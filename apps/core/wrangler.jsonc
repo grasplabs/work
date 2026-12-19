@@ -194,8 +194,8 @@
       // assistant answering them there, never a chat in Grasp
       // (src/channel-conversation.ts).
       { "name": "CHANNEL_CONVERSATIONS", "class_name": "ChannelConversation" },
-      // The Brain's one store (@grasp-os/brain-next), reached only through
-      // its contract (src/brain-next.ts).
+      // The Brain's one store (@grasp-os/brain), reached only through
+      // its contract (src/brain.ts).
       { "name": "BRAIN_STORE", "class_name": "BrainStore" },
       // Our own embedding model, run from MODEL_FILES (@grasp-os/embed):
       // questions have an object of their own (src/embedder.ts).
@@ -247,7 +247,7 @@
       "jurisdiction": "eu",
     },
     // The Brain's files: its original source files, one per content hash
-    // under `sources/` (@grasp-os/brain-next's files.ts), and what its
+    // under `sources/` (@grasp-os/brain's files.ts), and what its
     // stores keep beside them. One bucket per deployment, private, in the
     // EU; only core reads and writes it.
     {

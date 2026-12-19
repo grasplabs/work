@@ -4,12 +4,8 @@ import {
   personalBrainOf,
   recallLimit,
   valueMaxLength,
-} from "@grasp-os/brain-next/contract";
-import type {
-  NewEntity,
-  NewMemory,
-  Reader,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
+import type { NewEntity, NewMemory, Reader } from "@grasp-os/brain/contract";
 import type {
   BrainEntityListed,
   BrainMemoryPageNext,
@@ -30,7 +26,7 @@ import {
   recallOwnedAs,
   recalledTokens,
   rememberAs,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
@@ -54,7 +50,7 @@ type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 // contested fact shows its sides to someone who can read them, who can
 // confirm one; marking a memory wrong saves their own word, theirs alone,
 // confirmed, and audited. The permission harness
-// (brain-next-surfaces.ts) probes every method with markers.
+// (brain-surfaces.ts) probes every method with markers.
 
 const idp = mockIdp();
 

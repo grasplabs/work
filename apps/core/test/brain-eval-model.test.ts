@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { recallAs } from "../src/brain-next.ts";
+import { recallAs } from "../src/brain.ts";
 import { parseModelRef } from "../src/model-catalog.ts";
 import { answerAndJudge, bothArms } from "./brain-eval-arms.ts";
 import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";

@@ -1,8 +1,5 @@
-import {
-  sourceIdMaxLength,
-  wellFormedString,
-} from "@grasp-os/brain-next/contract";
-import type { SourceId } from "@grasp-os/brain-next/contract";
+import { sourceIdMaxLength, wellFormedString } from "@grasp-os/brain/contract";
+import type { SourceId } from "@grasp-os/brain/contract";
 import { z } from "zod";
 
 import { checked } from "./validation.ts";
@@ -45,23 +42,23 @@ const kindsWithoutColon = <const K extends string>(
  * whose results hold one of its sources.
  */
 // `chat`: a turn of a person's own chat, in their own store alone, in its
-// chat's group (brain-next-origins.ts `chatTurnSource`, GRA-1805).
+// chat's group (brain-origins.ts `chatTurnSource`, GRA-1805).
 // `capture`: what a chat's agent read through its person's own connection
 // (connection-capture.ts, GRA-1730), in their own store alone.
 // `interview`: a person's interview, theirs alone, in their own store;
 // `claim`: how a staff-list team works, as its people shared it in theirs,
-// readable by every member as themselves (onboarding/new-brain.ts,
+// readable by every member as themselves (onboarding/brain-bridge.ts,
 // GRA-1790, GRA-1741, GRA-1987).
 // `drawing`: a drawing of a staff-list team's piece of work, only what
 // its people are checked to have told, readable by every member as
-// themselves (onboarding/new-brain.ts, GRA-1748).
+// themselves (onboarding/brain-bridge.ts, GRA-1748).
 // `opinion`: what five or more people across the company say, from what
 // they left only counted anonymously, readable by every member as
-// themselves; never a team's (onboarding/new-brain.ts, GRA-1987).
+// themselves; never a team's (onboarding/brain-bridge.ts, GRA-1987).
 // `kickoff`: what every member reads of the onboarding's kickoff, readable
-// by everyone (onboarding/new-brain.ts, GRA-1748).
+// by everyone (onboarding/brain-bridge.ts, GRA-1748).
 // `roster`: the company's confirmed teams, as the admin described them,
-// and their head counts, readable by everyone (onboarding/new-brain.ts,
+// and their head counts, readable by everyone (onboarding/brain-bridge.ts,
 // GRA-1748).
 // `connected`: what agents read through a shared connection, readable by
 // whoever its audience holds now (`connection` readers, GRA-1831),

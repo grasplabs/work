@@ -2,7 +2,7 @@ import {
   brainOf,
   entityAttributes,
   personalBrainOf,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -13,9 +13,9 @@ import {
   forgetAs,
   memoryChoices,
   rememberAs,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { ageOwnErasure } from "./brain-next-own-store.ts";
+import { ageOwnErasure } from "./brain-own-store.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
 import { mockIdp } from "./idp.ts";
 import { eventsOf } from "./model-rules.ts";

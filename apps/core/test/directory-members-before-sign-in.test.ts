@@ -3,8 +3,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { recordEvents, shareAudiencesAs } from "../src/brain-next.ts";
-import { inStoreOf } from "./brain-next-out-reads.ts";
+import { recordEvents, shareAudiencesAs } from "../src/brain.ts";
+import { inStoreOf } from "./brain-out-reads.ts";
 import { landingAt, withD1ValueLimit } from "./d1-landing.ts";
 import {
   connectedDirectory,

@@ -1,11 +1,11 @@
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
 
-import { captureGroupOf } from "./brain-next-origins.ts";
+import { captureGroupOf } from "./brain-origins.ts";
 import { isKeyPart } from "./chat-source-keys.ts";
 
 // The key of a source captured from a connection (GRA-1730,
 // connection-capture.ts): its connection, then a hash that names one item
-// for its person, in its connection's group (brain-next-origins.ts
+// for its person, in its connection's group (brain-origins.ts
 // `captureGroupOf`), so disconnecting it erases them all in one call
 // (GRA-1827). The Brain knows no connector: to it, this is one producer's
 // id like any other.

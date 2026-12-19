@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { skillCardOf } from "@grasp-os/brain-next/skills";
+import { skillCardOf } from "@grasp-os/brain/skills";
 import { instructionsMaxLength } from "@grasp-os/shared/instruction-files";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { describe, expect, it } from "vite-plus/test";

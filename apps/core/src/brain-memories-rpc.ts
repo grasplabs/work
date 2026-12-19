@@ -40,13 +40,13 @@ import {
   sharedAs,
   shareAudiencesAs,
   shelfAs,
-} from "./brain-next.ts";
+} from "./brain.ts";
 import type {
   ShelfEntity,
   StoredEntity,
   StoredMemory,
   StorePlace,
-} from "./brain-next.ts";
+} from "./brain.ts";
 import { workspace } from "./durable-objects.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
@@ -62,7 +62,7 @@ import type { SessionCheck } from "./session-check.ts";
 // share of a memory of their own with a team or the company, the list of
 // what they shared, and its take-back (GRA-1815): the one way a memory
 // widens, the person's own act on what they were shown. Each call acts
-// as the signed-in person, from what they may read alone (brain-next.ts,
+// as the signed-in person, from what they may read alone (brain.ts,
 // brain-memories.ts): what they may not read answers as what doesn't
 // exist. Reads aren't audited per read, as the Sources page's aren't;
 // every change is (brain-memories.ts).
@@ -89,7 +89,7 @@ export const cursorOut = (cursor: object): BrainStoreCursor =>
 
 /**
  * A cursor as the page sent it back, its moments as dates again, for the
- * Brain's own schema to check (brain-next.ts): anything else as it came,
+ * Brain's own schema to check (brain.ts): anything else as it came,
  * refused there.
  */
 export const cursorIn = (cursor: unknown): unknown =>
@@ -105,7 +105,7 @@ export const cursorIn = (cursor: unknown): unknown =>
     : cursor;
 
 /**
- * Where a listing goes on, as the page sent it back, for brain-next.ts to
+ * Where a listing goes on, as the page sent it back, for brain.ts to
  * check: null and absent are its start.
  */
 const placeIn = (
@@ -130,10 +130,10 @@ const placeOut = (
         ...(place.after === undefined ? {} : { after: cursorOut(place.after) }),
       };
 
-/** An attribute as the page names it: the Brain's own, which shared's list names (brain-next.ts holds them equal). */
+/** An attribute as the page names it: the Brain's own, which shared's list names (brain.ts holds them equal). */
 const attributeOut = (attribute: string): BrainMemoryAttribute =>
   // SAFETY: the Brain files a memory only under an attribute of its own
-  // list, and brain-next.ts holds shared's list equal to it.
+  // list, and brain.ts holds shared's list equal to it.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   attribute as BrainMemoryAttribute;
 

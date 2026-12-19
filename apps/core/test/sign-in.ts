@@ -523,7 +523,7 @@ const uniqueWordLetters = 10;
 /**
  * A word no other test's text holds, for the Brain to find: "w" and a
  * fixed number of random letters, a to z (26^10 of them). With digits it
- * would be an ID whenever it held a letter and two of them (brain-next
+ * would be an ID whenever it held a letter and two of them (brain
  * exact.ts), found as written rather than as a word, so how it is found
  * and ranked would turn on the draw.
  */

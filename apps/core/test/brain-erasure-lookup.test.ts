@@ -23,22 +23,18 @@ import {
   chatTurnSource,
   eraseCaptures,
   eraseChat,
-} from "../src/brain-next-origins.ts";
+} from "../src/brain-origins.ts";
 import {
   addSource,
   eraseSource,
   erasePerson,
   workBrain,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import { personErasureAreas } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { retryErasures } from "../src/person-erasure.ts";
-import { ageOwnErasure } from "./brain-next-own-store.ts";
-import {
-  copyOfStore,
-  killStore,
-  restoreStore,
-} from "./brain-next-store-copy.ts";
+import { ageOwnErasure } from "./brain-own-store.ts";
+import { copyOfStore, killStore, restoreStore } from "./brain-store-copy.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";

@@ -48,10 +48,10 @@ import { insertWhere } from "./db/insert-where.ts";
 // they choose.
 //
 // What is kept goes to the shared store for the connection's own group
-// (brain-next.ts `connectionGroup`), never for the team or the company
+// (brain.ts `connectionGroup`), never for the team or the company
 // directly: core puts a reader in that group, at every read, while the
 // audience kept here is a group they hold at the reach they read at
-// (brain-next.ts `withConnections`). So a change of audience, or of a
+// (brain.ts `withConnections`). So a change of audience, or of a
 // team's members, holds from the next read, all at once, with nothing
 // rewritten: narrowing hides what was kept from those taken off, and
 // widening shows it to those added, which the admin is told as they
@@ -92,7 +92,7 @@ export const sharedAudienceSql = (
 
 /**
  * The read of every shared connection's audience as core keeps it,
- * for one batch with the reader's own records (brain-next.ts
+ * for one batch with the reader's own records (brain.ts
  * `memberGroupsOf`): what each read of the Brain puts its reader in the
  * connections' groups by. One row per shared connection with an audience,
  * so few.
@@ -110,7 +110,7 @@ export const audiencesRead = (db: DrizzleD1Database) =>
     .where(openable(connectionAudiences.connectionId))
     // In one order, with the places of each (`sharedPlacesRead`): a reader
     // past the bound of groups leaves out the same places each read
-    // (brain-next.ts `readerGroupsOf`).
+    // (brain.ts `readerGroupsOf`).
     .orderBy(connectionAudiences.connectionId);
 
 /**
@@ -149,7 +149,7 @@ export const activeAudiences = async <Row extends AudienceRow>(
  * (brain-sync.ts, GRA-1719), for the same batch as `audiencesRead`: each
  * picked place still live (never one un-picked, `dropped`), of a
  * connection with an audience. What it synced is kept for the place's
- * own group (brain-next.ts `placeGroupOf`), which core puts a reader in
+ * own group (brain.ts `placeGroupOf`), which core puts a reader in
  * only beside the connection's own group: so an un-pick hides a place
  * from the next read on, in the one statement that marks it dropped.
  */
@@ -169,7 +169,7 @@ export const sharedPlacesRead = (db: DrizzleD1Database) =>
       )
     )
     // In one order, so a reader past the bound of groups leaves out the
-    // same places each read (brain-next.ts `readerGroupsOf`).
+    // same places each read (brain.ts `readerGroupsOf`).
     .orderBy(
       brainSyncSources.connectionId,
       brainSyncSources.feed,

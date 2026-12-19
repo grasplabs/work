@@ -1,4 +1,4 @@
-import { brainOf, personalBrainOf } from "@grasp-os/brain-next/contract";
+import { brainOf, personalBrainOf } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -7,8 +7,8 @@ import { z } from "zod";
 
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
-import { addSource, eraseSource, rememberAs } from "../src/brain-next.ts";
-import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
+import { addSource, eraseSource, rememberAs } from "../src/brain.ts";
+import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
@@ -47,7 +47,7 @@ import { conversationTurn } from "./teams-door.ts";
 //    answers exactly as one nobody holds.
 // 5. An answer not as code is handed one reaches code, or the audit log
 //    says it was handed over: it fails the call, audited as refused.
-// The leak harness (brain-next-leaks.test.ts) probes the same reads, as
+// The leak harness (brain-leaks.test.ts) probes the same reads, as
 // the company and as the person's teams, every way they answer.
 
 const idp = mockIdp();

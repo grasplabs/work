@@ -4,9 +4,9 @@ import { env } from "cloudflare:workers";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { readCurrentSkillAs, sharedChangeVersion } from "../src/brain-next.ts";
-import type { Skill, SkillAudience } from "../src/brain-next.ts";
 import { skillsFor } from "../src/brain-skills.ts";
+import { readCurrentSkillAs, sharedChangeVersion } from "../src/brain.ts";
+import type { Skill, SkillAudience } from "../src/brain.ts";
 import {
   skillDecisions,
   skillDeletions,

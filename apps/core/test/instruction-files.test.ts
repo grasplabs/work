@@ -2,7 +2,7 @@ import {
   brainOf,
   personalBrainOf,
   recallBudgetMax,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { instructionsMaxLength } from "@grasp-os/shared/instruction-files";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { authoritySchema } from "@grasp-os/shared/permissions";
@@ -17,8 +17,8 @@ import {
   erasePerson,
   readInstructionFilesAs,
   recallAs,
-} from "../src/brain-next.ts";
-import type { InstructionFile } from "../src/brain-next.ts";
+} from "../src/brain.ts";
+import type { InstructionFile } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   instructionFileToEdit,
@@ -27,7 +27,7 @@ import {
 } from "../src/instruction-files.ts";
 import type { InstructionContext } from "../src/instruction-files.ts";
 import { outlook, requestGranted } from "./apps.ts";
-import { ageOwnErasure } from "./brain-next-own-store.ts";
+import { ageOwnErasure } from "./brain-own-store.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
 import { keptAgent, saveInstructions } from "./instruction-saves.ts";

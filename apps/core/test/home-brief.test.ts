@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import { eventAbout, mailAbout } from "@grasp-os/runtime/connector";
 import { toBase64 } from "@grasp-os/shared/encoding";
 import { homeBriefSchema } from "@grasp-os/shared/home-preferences";
@@ -13,14 +13,14 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { runSync } from "../src/brain-sync.ts";
 import {
   addSource,
   brainStaffReport,
   ownSyncedReaderAs,
   rememberAs,
   removeSource,
-} from "../src/brain-next.ts";
-import { runSync } from "../src/brain-sync.ts";
+} from "../src/brain.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
   autoRefreshHomeBrief,
@@ -36,7 +36,7 @@ import type { MadeHomeBrief } from "../src/home-brief.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { homeBriefClaimMs } from "../src/workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
-import { newTeam } from "./brain-next-leaks-harness.ts";
+import { newTeam } from "./brain-leaks-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { connectorConnection, noSharedReads } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";

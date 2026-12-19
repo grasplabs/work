@@ -2,7 +2,7 @@ import { dayFrom, weekOf } from "@grasp-os/shared/stephen-requests";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { addSource } from "../src/brain-next.ts";
+import { addSource } from "../src/brain.ts";
 import {
   companyDay,
   heardRequest,

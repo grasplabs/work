@@ -4,7 +4,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 // exactly as the Brain does, and the package exports only its contract and
 // store. A pure function, read by the evaluation alone, never by core.
 // oxlint-disable-next-line no-restricted-imports -- the Brain's own chunker, see above
-import { chunksOf } from "../../../../../packages/brain-next/src/chunks.ts";
+import { chunksOf } from "../../../../../packages/brain/src/chunks.ts";
 import {
   brainEvalDefaultAsker,
   brainEvalSetVersion,

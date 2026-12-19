@@ -1,5 +1,5 @@
 /**
- * The Brain's stemmers (packages/brain-next/src/snowball/) are generated
+ * The Brain's stemmers (packages/brain/src/snowball/) are generated
  * output of the Snowball project at the release pinned below: its
  * JavaScript archive's files, byte for byte, with its BSD-3 licence
  * (`COPYING`). They are never edited by hand. Moving to another release
@@ -59,10 +59,7 @@ const files = {
   COPYING: "880802872ce34f313df826e96131b1b147dcfa09c76fc82129f25503a922a678",
 } as const;
 
-const target = path.join(
-  import.meta.dirname,
-  "../packages/brain-next/src/snowball"
-);
+const target = path.join(import.meta.dirname, "../packages/brain/src/snowball");
 
 const sha256Of = (bytes: Buffer): string =>
   createHash("sha256").update(bytes).digest("hex");

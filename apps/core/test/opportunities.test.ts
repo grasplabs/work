@@ -4,8 +4,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { recordEvents } from "../src/brain-next.ts";
-import { eraseOwedOnboardingSources } from "../src/onboarding/new-brain.ts";
+import { recordEvents } from "../src/brain.ts";
+import { eraseOwedOnboardingSources } from "../src/onboarding/brain-bridge.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
 import { proposerOf } from "../src/opportunities.ts";

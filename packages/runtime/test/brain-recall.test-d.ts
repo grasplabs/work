@@ -13,7 +13,7 @@ import type {
   recallRequestSchema,
   statementMaxLength,
   valueMaxLength,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { expectTypeOf } from "vite-plus/test";
 import type { z } from "zod";
 

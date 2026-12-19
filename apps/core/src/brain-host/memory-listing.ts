@@ -5,7 +5,7 @@ import {
   memoriesCursorSchema,
   valueMaxLength,
   versionChangeCursorSchema,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   Brain,
   ContestedCursor,
@@ -22,7 +22,7 @@ import type {
   VersionChangeCursor,
   VersionChangePart,
   entityAttributes,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { memoryText } from "@grasp-os/runtime/brain";
 import { brainShelfSearchMinLength } from "@grasp-os/shared/brain-memories";
 import type {
@@ -170,10 +170,10 @@ export interface StoredEntity {
  * while it was about that entity, one they may read, about it now,
  * whether its writer retired it since or not, unless it was the
  * entity's by its add's own word: retired, that one stays where it is
- * whomever the entity is now (brain-next `readableMemories`), so the
+ * whomever the entity is now (brain `readableMemories`), so the
  * memory that made Anna's card with Jan's address, retired, names her
  * correction of it by Jan's never.
- * Once a recount of links parted one from it (brain-next links.ts), or
+ * Once a recount of links parted one from it (brain links.ts), or
  * they may no longer read one, its own memories may be of two entities,
  * which nothing of them tells apart: it is named by neither, nor linked
  * to either (`liveNamed`, recall.ts), its memories still theirs. One read

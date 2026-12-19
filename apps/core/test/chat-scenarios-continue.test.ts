@@ -2,8 +2,8 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { addSource, eraseSource } from "../src/brain-next.ts";
-import type { SourceReaders } from "../src/brain-next.ts";
+import { addSource, eraseSource } from "../src/brain.ts";
+import type { SourceReaders } from "../src/brain.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import {

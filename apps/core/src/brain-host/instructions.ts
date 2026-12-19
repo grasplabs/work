@@ -3,8 +3,8 @@ import {
   instructionsTextSchema,
   sourceIdMaxLength,
   staleVersion,
-} from "@grasp-os/brain-next/contract";
-import type { Access, SourceId } from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
+import type { Access, SourceId } from "@grasp-os/brain/contract";
 import {
   instructionFileErrors,
   instructionsMaxLength,

@@ -9,7 +9,8 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { mayReadWorkflowData } from "./app-provenance.ts";
-import { runSource } from "./brain-next-origins.ts";
+import { runSource } from "./brain-origins.ts";
+import { holdsWorkflowSql, withheldRunsOf } from "./brain-run-access.ts";
 import {
   addOwnSkill,
   ownSkillProposalsAs,
@@ -17,9 +18,8 @@ import {
   proposeOwnSkill,
   readCurrentSkillAs,
   settleOwnSkillProposal,
-} from "./brain-next.ts";
-import type { OwnSkillProposal, SourceRef } from "./brain-next.ts";
-import { holdsWorkflowSql, withheldRunsOf } from "./brain-run-access.ts";
+} from "./brain.ts";
+import type { OwnSkillProposal, SourceRef } from "./brain.ts";
 import {
   workflowResourceRuns,
   workflowResources,
@@ -30,13 +30,13 @@ import { detailsRemoved } from "./workflows/retention.ts";
 
 // Skills proposed to a person from their own runs that keep succeeding
 // (GRA-1756; the design is on the issue). The Brain's model drafts each in
-// the person's own store (@grasp-os/brain-next skill-proposals.ts); core
+// the person's own store (@grasp-os/brain skill-proposals.ts); core
 // decides when, from which runs, and what is shown. What could go wrong,
 // and what stops it:
 //
 // - A proposal used before its person adds it: a proposal is no skill.
 //   Nothing lists, selects or reads it as one until `acceptProposal`
-//   writes it as their own skill (brain-next.ts `addOwnSkill`).
+//   writes it as their own skill (brain.ts `addOwnSkill`).
 // - One built from, or shown to, anyone but the person whose runs they
 //   were: only runs whose person they are, started by them or their agent,
 //   are counted; the draft is asked of, kept in and listed from their own

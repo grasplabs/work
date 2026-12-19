@@ -7,7 +7,7 @@ import { errorName, log } from "@grasp-os/shared/log";
 import { auditLog } from "./audit-log.ts";
 import { uuidFromHash } from "./audit-outbox.ts";
 import type { Held } from "./audit-outbox.ts";
-import { eraseCaptures } from "./brain-next-origins.ts";
+import { eraseCaptures } from "./brain-origins.ts";
 import { closeSyncOfDisconnect } from "./brain-sync.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";

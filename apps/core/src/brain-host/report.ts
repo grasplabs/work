@@ -1,9 +1,9 @@
-import { storeBytesMax } from "@grasp-os/brain-next/contract";
+import { storeBytesMax } from "@grasp-os/brain/contract";
 import type {
   StepFailure,
   WayCounts,
   WorkOverview,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import {
   brainReportSchema,
   brainSearchWays,

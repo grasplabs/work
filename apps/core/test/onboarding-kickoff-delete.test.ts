@@ -25,7 +25,7 @@ import { sayForAdmin, stillKept } from "./spoken.ts";
 // - Its words in the audit log.
 //
 // Its source in the new Brain, and an erasure of it that fails, are
-// brain-next-kickoff.test.ts'.
+// brain-kickoff.test.ts'.
 
 const idp = mockIdp();
 

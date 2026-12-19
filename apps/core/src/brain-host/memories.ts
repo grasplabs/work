@@ -9,7 +9,7 @@ import {
   statementMaxLength,
   storeErased,
   valueMaxLength,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   Brain,
   EntityId,
@@ -23,7 +23,7 @@ import type {
   PackMemory,
   PersonReader,
   Reader,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import {
   memoryAboutSchema as codeMemoryAboutSchema,
   memoryText,
@@ -81,7 +81,7 @@ export const memoryChoices = {
  */
 const memoryAboutSchema = codeMemoryAboutSchema.extend({
   own: z.literal(true).optional(),
-  // A card of theirs apart from every other (brain-next `NewEntity.apart`):
+  // A card of theirs apart from every other (brain `NewEntity.apart`):
   // memory-changes.ts `ownAboutShared`.
   apart: z.literal(true).optional(),
 });
@@ -159,7 +159,7 @@ export const keptMemory = async (
  * Memory `memory` in `store` as `reader` reads it (`keptMemory`), with
  * the entity it is on: `entity`, the one an add answered (a retry
  * answers what its first try saved), or, once a recount of links parted
- * it from that one (brain-next links.ts), the one it is on now, by its
+ * it from that one (brain links.ts), the one it is on now, by its
  * id (`readableMemories`), as the reader may read it. Undefined when
  * none holds it.
  */
@@ -347,7 +347,7 @@ export const isSharedEntityRef = ({ type, value }: Identifier): boolean =>
  * The exact identifier a correction gives the person's own entity for the
  * shared memory it corrects (`correctAs`), beside the shared entity's: the
  * memory's id, which never changes, while the entity it is about may (a
- * recount of links parts it onto another: brain-next links.ts), with the
+ * recount of links parts it onto another: brain links.ts), with the
  * shared entity it was about when corrected. So the own entity is named by
  * the shared one only while every memory its corrections corrected is
  * still about it (memory-listing.ts `standingFor`). Never an identity of

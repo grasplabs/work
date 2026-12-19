@@ -11,7 +11,7 @@ import {
 import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { readSourceVersionAs, recallAs, workBrain } from "../src/brain-next.ts";
+import { readSourceVersionAs, recallAs, workBrain } from "../src/brain.ts";
 import {
   budget,
   connectDrive,

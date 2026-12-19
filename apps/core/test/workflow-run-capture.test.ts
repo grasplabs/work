@@ -11,7 +11,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { approveBinding } from "../src/binding-approvals.ts";
-import { recallAs } from "../src/brain-next.ts";
+import { recallAs } from "../src/brain.ts";
 import { allowCapture, forgetCapture } from "../src/capture-forgetting.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import {

@@ -31,8 +31,8 @@ import { log } from "@grasp-os/shared/log";
 import type { z } from "zod";
 
 import { CoreRpcTarget } from "../rpc-target.ts";
+import { eraseOwedOfPersonQuietly } from "./brain-bridge.ts";
 import { sessionCaller } from "./interview-caller.ts";
-import { eraseOwedOfPersonQuietly } from "./new-brain.ts";
 import { onboardingStore } from "./store-stub.ts";
 import type { LinkActed, LinkAnswer, LinkCaller } from "./store.ts";
 import { companyName } from "./team-map.ts";

@@ -1,15 +1,9 @@
-import { recallBudgetMax } from "@grasp-os/brain-next/contract";
-import { skillCardOf, skillsSelectedMax } from "@grasp-os/brain-next/skills";
+import { recallBudgetMax } from "@grasp-os/brain/contract";
+import { skillCardOf, skillsSelectedMax } from "@grasp-os/brain/skills";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  addShippedSkill,
-  addSource,
-  listSkillsAs,
-  recallAs,
-} from "../src/brain-next.ts";
 import {
   installShippedSkills,
   readSkillFor,
@@ -17,6 +11,12 @@ import {
   skillsFor,
 } from "../src/brain-skills.ts";
 import type { SkillAt, SkillCardAt } from "../src/brain-skills.ts";
+import {
+  addShippedSkill,
+  addSource,
+  listSkillsAs,
+  recallAs,
+} from "../src/brain.ts";
 import releaseSkills from "../src/release-skills.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
 import { skillCards, skillCardsKept } from "../src/skill-cards.ts";
@@ -33,7 +33,7 @@ import { holdsNothing, storeSkill } from "./stored-skills.ts";
 // only seems close, or misses Grasp's own for its task; the company's
 // adapted copy doesn't take Grasp's place; someone who left still reads.
 // That every way in answers nothing hidden, the permission harness tries
-// (brain-next-leaks.test.ts).
+// (brain-leaks.test.ts).
 
 const idp = mockIdp();
 

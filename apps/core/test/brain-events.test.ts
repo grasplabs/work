@@ -10,8 +10,8 @@
 // included, and one already past them is never kept. Each carries a tag of
 // who took it, keyed by core, one per person and team, by which a
 // person's erasure deletes exactly theirs. That nothing reads one back is
-// the leak harness's (brain-next-leaks.test.ts plants one).
-import { eventsKeptMs } from "@grasp-os/brain-next/contract";
+// the leak harness's (brain-leaks.test.ts plants one).
+import { eventsKeptMs } from "@grasp-os/brain/contract";
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -20,12 +20,12 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { erasePersonShared, recordEvents } from "../src/brain-next.ts";
+import { erasePersonShared, recordEvents } from "../src/brain.ts";
 import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
-import { newTeam, sharedStore } from "./brain-next-leaks-harness.ts";
-import { inStoreOf } from "./brain-next-out-reads.ts";
+import { newTeam, sharedStore } from "./brain-leaks-harness.ts";
+import { inStoreOf } from "./brain-out-reads.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { runMinuteTasks } from "./maintenance.ts";

@@ -15,8 +15,8 @@
 // revoir", "tot ziens", "you're welcome") is searched too: the Brain's
 // floor for meaning still applies. An incomplete list fails safe.
 
-import { exactsOf } from "@grasp-os/brain-next/exact";
-import { sequenceOf } from "@grasp-os/brain-next/words";
+import { exactsOf } from "@grasp-os/brain/exact";
+import { sequenceOf } from "@grasp-os/brain/words";
 
 /**
  * Per language, the words that make a message phatic (`greetings`: one

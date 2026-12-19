@@ -1,11 +1,11 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { eraseSource } from "../src/brain-next.ts";
-import type { SourceRef } from "../src/brain-next.ts";
+import { eraseSource } from "../src/brain.ts";
+import type { SourceRef } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { resolveUnknownOutcome } from "../src/unknown-outcomes.ts";
 import { allEvents } from "./audit-events.ts";

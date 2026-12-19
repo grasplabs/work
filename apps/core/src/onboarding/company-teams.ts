@@ -7,7 +7,7 @@
 // nor who leads it. The store keeps them as confirmed (onboarding/store.ts
 // `#rosterConfirmed`); the Brain page reads them there (brain-rpc.ts), and
 // the new Brain holds this text of them as a source readable by everyone
-// (onboarding/new-brain.ts `rosterOf`).
+// (onboarding/brain-bridge.ts `rosterOf`).
 
 /** A team as every member reads it. */
 export interface CompanyTeam {

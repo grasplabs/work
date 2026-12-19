@@ -76,28 +76,28 @@ describe("reading test files' durations from progress logs", () => {
     // A test cut at its timeout, and again on its retry: 10 s that are
     // two timeouts, not the file's time.
     const failing = log(
-      "2026-11-16T03:31:48.040Z failed 10131ms @grasp-os/brain-next test/r.test.ts > r > first",
-      "2026-11-16T03:31:48.195Z passed 155ms @grasp-os/brain-next test/r.test.ts > r > second",
-      "2026-11-16T03:31:48.752Z file 10970ms @grasp-os/brain-next test/r.test.ts",
-      "2026-11-16T03:31:49.000Z passed 1000ms @grasp-os/brain-next test/s.test.ts > s > one"
+      "2026-11-16T03:31:48.040Z failed 10131ms @grasp-os/brain test/r.test.ts > r > first",
+      "2026-11-16T03:31:48.195Z passed 155ms @grasp-os/brain test/r.test.ts > r > second",
+      "2026-11-16T03:31:48.752Z file 10970ms @grasp-os/brain test/r.test.ts",
+      "2026-11-16T03:31:49.000Z passed 1000ms @grasp-os/brain test/s.test.ts > s > one"
     );
     const passing = (ms: number) =>
       log(
-        `2026-11-16T03:42:00.000Z passed ${ms}ms @grasp-os/brain-next test/r.test.ts > r > first`
+        `2026-11-16T03:42:00.000Z passed ${ms}ms @grasp-os/brain test/r.test.ts > r > first`
       );
 
     expect({
       failing: Object.fromEntries(fileSecondsIn(failing)),
-      updated: updatedDurations({ "@grasp-os/brain-next test/r.test.ts": 9 }, [
+      updated: updatedDurations({ "@grasp-os/brain test/r.test.ts": 9 }, [
         failing,
         passing(1000),
         passing(2000),
       ]),
     }).toStrictEqual({
-      failing: { "@grasp-os/brain-next test/s.test.ts": 1 },
+      failing: { "@grasp-os/brain test/s.test.ts": 1 },
       updated: {
-        "@grasp-os/brain-next test/r.test.ts": 1.5,
-        "@grasp-os/brain-next test/s.test.ts": 1,
+        "@grasp-os/brain test/r.test.ts": 1.5,
+        "@grasp-os/brain test/s.test.ts": 1,
       },
     });
   });

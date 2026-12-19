@@ -26,14 +26,14 @@ import {
   memoryTypes,
   recallOwnedAs,
   recallQuestionMaxLength,
-} from "./brain-next.ts";
+} from "./brain.ts";
 import type {
   PinnedMemory,
   RecalledMemory,
   RecalledPack,
   SourceRef,
   Withhold,
-} from "./brain-next.ts";
+} from "./brain.ts";
 import {
   brainCompanyMemoryRead,
   brainCompanyVersionRead,

@@ -1,19 +1,19 @@
-import { recallBudgetMax } from "@grasp-os/brain-next/contract";
+import { recallBudgetMax } from "@grasp-os/brain/contract";
 import { compatibilityDate } from "@grasp-os/shared/runtime";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { recallAs } from "../src/brain-next.ts";
 import { deleteBrainUpload } from "../src/brain-uploads.ts";
+import { recallAs } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { extractionsAtOnce } from "../src/files/extract.ts";
 import { removeDocument, shareDocument } from "../src/onboarding/documents.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { retryErasures } from "../src/person-erasure.ts";
 import { allEvents } from "./audit-events.ts";
-import { ageOwnErasure } from "./brain-next-own-store.ts";
-import { fileGraceMs } from "./brain-next-traces.ts";
+import { ageOwnErasure } from "./brain-own-store.ts";
+import { fileGraceMs } from "./brain-traces.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { d1ColumnsWith, onboardingTablesWith } from "./kept-where.ts";

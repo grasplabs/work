@@ -1,4 +1,4 @@
-import { tokensOf } from "@grasp-os/brain-next/contract";
+import { tokensOf } from "@grasp-os/brain/contract";
 
 // By relative path: what a run sends is extraction's own prompts, which
 // the package doesn't export.
@@ -6,7 +6,7 @@ import { tokensOf } from "@grasp-os/brain-next/contract";
 import {
   checkInstructions,
   proposeInstructions,
-} from "../../../../../packages/brain-next/src/extraction.ts";
+} from "../../../../../packages/brain/src/extraction.ts";
 import { isDay, valuesOf } from "./set.ts";
 import type {
   EvalEntity,

@@ -10,14 +10,14 @@ import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { memberMayAct } from "./auth/membership-sql.ts";
-import { captureGroupOf } from "./brain-next-origins.ts";
+import { captureGroupOf } from "./brain-origins.ts";
+import { closed as disconnected } from "./brain-sync.ts";
 import {
   brainErasureForStaff,
   eraseSource,
   ownCaptureKeyState,
   sourceKeyOf,
-} from "./brain-next.ts";
-import { closed as disconnected } from "./brain-sync.ts";
+} from "./brain.ts";
 import {
   captureKeyOf,
   choiceKeyOf,
@@ -497,7 +497,7 @@ const stateOf = async (env: Env, personId: string, key: string) =>
 
 /**
  * Whether the shared store's ledger holds an erasure of exactly the
- * capture `key` (brain-next.ts `brainErasureForStaff`, by its key alone):
+ * capture `key` (brain.ts `brainErasureForStaff`, by its key alone):
  * which only a forget of it writes there, once their own store erased it
  * (`erased`). A disconnect's closing of its connection's group is recorded
  * by the group's key, never this one's. Throws while the ledger can't be
