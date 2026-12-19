@@ -49,6 +49,12 @@ export type Entry =
  * kept: the evaluation showed no reason to move it.
  */
 const fusionK = 60;
+// Just below this floor is a lone tenth hit against two firsts
+// (61 / 140). Never cut a corroborated, exact, entity or contested hit.
+const minimumRelativeScore = 0.44;
+// A lower cap lost supporting text in multilingual follow-ups and on
+// embedding timeout. Lower ranks can still contribute cited excerpts.
+const wholePassages = 8;
 
 /**
  * `lists`, each best first, as one list by reciprocal rank fusion: an
@@ -61,10 +67,13 @@ const fusionK = 60;
  * compare), so vectors are one more list, given last: a chunk found by
  * meaning alone says so. Passages and memories are fused alike.
  */
-export const fuse = (lists: readonly (readonly Entry[])[]): Entry[] => {
+export const fuse = (
+  lists: readonly (readonly Entry[])[],
+  automatic = false
+): Entry[] => {
   const scored = new Map<
     string,
-    { entry: Entry; score: number; best: number; list: number }
+    { entry: Entry; score: number; signals: number; best: number; list: number }
   >();
   for (const [list, ranked] of lists.entries()) {
     for (const [index, entry] of ranked.entries()) {
@@ -74,10 +83,12 @@ export const fuse = (lists: readonly (readonly Entry[])[]): Entry[] => {
         scored.set(entry.key, {
           entry,
           score: 1 / (fusionK + rank),
+          signals: 1,
           best: rank,
           list,
         });
       } else {
+        known.signals += 1;
         known.score += 1 / (fusionK + rank);
         if (rank < known.best) {
           known.best = rank;
@@ -86,8 +97,19 @@ export const fuse = (lists: readonly (readonly Entry[])[]): Entry[] => {
       }
     }
   }
-  return [...scored.values()]
-    .toSorted((a, b) => b.score - a.score || a.best - b.best || a.list - b.list)
+  const sorted = [...scored.values()].toSorted(
+    (a, b) => b.score - a.score || a.best - b.best || a.list - b.list
+  );
+  const floor = automatic ? (sorted[0]?.score ?? 0) * minimumRelativeScore : 0;
+  return sorted
+    .filter(
+      ({ score, signals, entry }) =>
+        score >= floor ||
+        signals >= 2 ||
+        (entry.kind === "memory"
+          ? entry.memory.contested || entry.found === "entities"
+          : entry.passage.found === "exact")
+    )
     .map(({ entry }) => entry);
 };
 
@@ -301,21 +323,78 @@ const contestedOf = (packed: readonly Held[]): PackContested[] => {
   return [...facts.values()].filter(({ memories }) => memories.length > 1);
 };
 
+/** Only a packed span at this exact citation can replace a copy.
+ * A matching excerpt need not include the rest of the context. */
+const packedSpan = (
+  held: readonly Held[],
+  { source, context }: FoundMemory,
+  text: string
+): boolean =>
+  source !== null &&
+  context !== null &&
+  held.some(
+    (hold) =>
+      hold.kind === "passage" &&
+      hold.item.source === source.source &&
+      hold.item.version === source.version &&
+      hold.item.position === context.position &&
+      hold.item.text.includes(text)
+  );
+
+type HeldMemory = Extract<Held, { kind: "memory" }>;
+
+const addQuote = (
+  held: readonly Held[],
+  { found, item }: HeldMemory,
+  fits: (more: number) => boolean
+): void => {
+  const { quote } = found;
+  if (
+    quote === null ||
+    (quote === item.statement && packedSpan(held, found, quote))
+  ) {
+    return;
+  }
+  if (fits(packMemoryTokens({ ...item, quote }) - packMemoryTokens(item))) {
+    item.quote = quote;
+  }
+};
+
+const addContext = (
+  held: readonly Held[],
+  { found, item }: HeldMemory,
+  fits: (more: number) => boolean
+): void => {
+  const { context } = found;
+  if (
+    context === null ||
+    (item.quote === null && item.statement !== found.quote) ||
+    packedSpan(held, found, context.text)
+  ) {
+    return;
+  }
+  if (fits(packMemoryTokens({ ...item, context }) - packMemoryTokens(item))) {
+    item.context = context;
+  }
+};
+
 /**
  * `fused`, best first, fitted to `budget` tokens (contract.ts
  * `packItemTokens`, `packMemoryTokens`), in three passes, each best first,
  * leaving out what no longer fits and going on with the next: first each
  * passage's quote and each memory's statement (a contested memory's other
  * sides right after it, all of them or none: `contested` lists only facts
- * whose every side is packed); then each passage widened to its whole chunk and
- * each memory's quote; then each memory's passage around its quote. Cut
+ * whose every side is packed); then whole chunks (the leading passages
+ * only in automatic mode) and each memory's quote; then each memory's
+ * surrounding passage unless it was already packed. Cut
  * short when the budget left anything out.
  */
 export const packOf = (
   fused: readonly Entry[],
   asked: Asked,
   budget: number,
-  notFound: string[]
+  notFound: string[],
+  automatic = false
 ): Pack => {
   let left = budget;
   let truncated = false;
@@ -399,8 +478,13 @@ export const packOf = (
     truncated = true;
     return false;
   };
+  let passages = 0;
   for (const hold of held) {
     if (hold.kind === "passage") {
+      passages += 1;
+      if (automatic && passages > wholePassages) {
+        continue;
+      }
       const whole = itemOf(hold.found, hold.found.text, true);
       if (
         !hold.item.whole &&
@@ -408,23 +492,13 @@ export const packOf = (
       ) {
         hold.item = whole;
       }
-    } else if (hold.found.quote !== null) {
-      const quoted = { ...hold.item, quote: hold.found.quote };
-      if (fits(packMemoryTokens(quoted) - packMemoryTokens(hold.item))) {
-        hold.item = quoted;
-      }
+    } else {
+      addQuote(held, hold, fits);
     }
   }
   for (const hold of held) {
-    if (
-      hold.kind === "memory" &&
-      hold.found.context !== null &&
-      hold.item.quote !== null
-    ) {
-      const around = { ...hold.item, context: hold.found.context };
-      if (fits(packMemoryTokens(around) - packMemoryTokens(hold.item))) {
-        hold.item = around;
-      }
+    if (hold.kind === "memory") {
+      addContext(held, hold, fits);
     }
   }
   const items = held.flatMap((hold) =>

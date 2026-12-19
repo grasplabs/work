@@ -496,6 +496,7 @@ export const listPrefixesMax = 16;
 export const recallRequestSchema = z
   .strictObject({
     question: recallQuestionSchema,
+    mode: z.literal("automatic").optional(),
     reader: readerSchema,
     budget: recallBudgetSchema,
     only: z.enum(["memories", "passages"]).optional(),
@@ -713,15 +714,19 @@ export interface Finding {
     linked: EntityId | null;
     evidence: ErasedMemory;
   }[];
+  /** Automatic recall counts distinct readable chunks per term before any
+   * limit. Counts for sources the host checks travel with checkedTerms. */
+  automatic?: { counts: number[] };
+  /** Automatic recall keeps the best recallLimit per combination of terms
+   * tied on coverage, so a second store can change their rarity order. */
+  words: (OrderedPassage & {
+    words: number;
+    stops: number;
+    exact: number;
+    matches?: { terms: number[]; verbatim: number[] };
+  })[];
   /**
-   * The passages holding the question's telling words, best first, at
-   * most `recallLimit`, with how many of its telling words each holds in
-   * any form, how many of its stop words, and how many telling words as
-   * written.
-   */
-  words: (OrderedPassage & { words: number; stops: number; exact: number })[];
-  /**
-   * When the telling words found fewer than `recallLimit`: the passages
+   * Explicit search only, when telling words found fewer than `recallLimit`: passages
    * only its stop words find, best first, as many as were missing, with
    * how many of them each holds.
    */
@@ -731,15 +736,10 @@ export interface Finding {
    * holds, of a source none of the request's `checked` prefixes names.
    */
   terms: number[];
-  /**
-   * The other telling terms that a passage the reader may read holds,
-   * each with the source of one that does (the newest such passage the
-   * store holds, the likeliest to stand still): of a source a `checked`
-   * prefix names. One source a term, whatever holds it: a term counts as
-   * found while that source stands, or a passage listed that stands
-   * holds it.
-   */
-  checkedTerms: { term: number; source: SourceId }[];
+  /** One witness per term held only by checked sources for explicit search.
+   * Automatic recall needs each checked source's contribution separately
+   * so withholding can remove it before the stores' counts are added. */
+  checkedTerms: { term: number; source: SourceId; count?: number }[];
   /**
    * The candidates for the question's exact parts: each passage among the
    * first `exactCandidatesMax` of a part (`parts`, by index), and those of
@@ -3273,7 +3273,8 @@ export interface FoundMemory extends Memory {
  * A memory in a pack: its stable id and what it is about, its statement,
  * its source (or writer) to cite, whose word it is, its dates; its quote
  * and the passage around it (`context`) when the budget allowed (null
- * otherwise, or when it has none), whether it is contested, and how it
+ * otherwise, when absent or already covered at the same citation),
+ * whether it is contested, and how it
  * was found.
  */
 export interface PackMemory {

@@ -17,6 +17,7 @@ import { monthDayOf } from "./dates.ts";
 import { exactsOf } from "./exact.ts";
 import type { Exact } from "./exact.ts";
 import { readMoment } from "./memories.ts";
+import { charactersPerStop } from "./order.ts";
 import { readAtOf } from "./read-at.ts";
 import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
@@ -52,24 +53,15 @@ import type { Terms } from "./words.ts";
 // ranked, checked or returned, and every limit counts only what the reader
 // may read.
 //
-// Never BM25: its weights count a word over every row of the index, rows
-// the reader can't read too, so the order of a reader's results would tell
-// them how often a word is in those. A chunk is scored on its own words
-// alone, in this order:
+// FTS5's own BM25 counts every indexed row, including those hidden from
+// this reader. Instead, automatic recall counts distinct chunks per term
+// only in `found`, after every access and version check. Coverage, then
+// verbatim coverage, decide first. Rarity over all stores, phrasing and
+// length break ties (order.ts, across.ts).
 //
-// 1. how many of the question's telling words it holds, in any form (as
-//    written, or sharing a stem: words.ts `termsOf`);
-// 2. how many of the question's stop words it holds, as written, counted
-//    only for the chunks a telling word found, so a stop word never
-//    outweighs a word that matters;
-// 3. how many of its telling words it holds as written, so an exact form
-//    ranks above another form of the word;
-// 4. shorter first, then newer, then by source and place.
-//
-// When the telling words find fewer chunks than the limit, the chunks only
-// the stop words find come after them, in the same order (2 and 4): a
-// question in other words than its answer still finds what shares its
-// phrasing ("wie helpt me").
+// Explicit searches keep the original order: coverage, stop words, exact
+// forms, length, recency, source and position. Only those searches fill
+// spare places with passages that share just the phrasing ("wie helpt me").
 //
 // A stop word's posting list is read whole, as any word's, and joined
 // with the chunks found: seeking it in each found chunk instead was
@@ -84,6 +76,7 @@ import type { Terms } from "./words.ts";
 
 /** Optional restrictions on the sources searched, shared by every passage way. */
 interface Search {
+  automatic: boolean;
   asOf: number | undefined;
   withheld: string | undefined;
 }
@@ -193,6 +186,54 @@ const chunkColumns = `chunks.row AS row, source_versions.source AS source,
   ${readAtOf("chunks.version_row")} AS read_at`;
 
 /**
+ * A local top ten can discard the global winner if another store makes
+ * one term more common. Rank by coverage first and keep ties at the cut.
+ * Within each identical set of matches the IDF contribution will be the
+ * same under any reader-wide counts, so the local limit is safe there.
+ * Count each chunk once, even when both indexes and the exact lookup hit.
+ */
+const automaticWordsSql = (checked: string | undefined): string => `,
+ranked AS (
+  SELECT scored.*, rank() OVER (ORDER BY words DESC, scored.exact DESC) AS coverage,
+    row_number() OVER (
+      PARTITION BY matches, verbatim
+      ORDER BY stops * ${charactersPerStop} - length(chunks.text) DESC,
+        stops DESC, source_versions.added_at DESC,
+        source_versions.source, chunks.position
+    ) AS place
+  FROM scored
+  JOIN chunks ON chunks.row = scored.row
+  JOIN source_versions ON source_versions.row = chunks.version_row
+),
+frequency AS (
+  SELECT term, count(DISTINCT row) AS hits
+  FROM found ${checked === undefined ? "" : "WHERE NOT checked"}
+  GROUP BY term
+)
+SELECT ${chunkColumns}, ranked.words, ranked.stops, ranked.exact,
+  ranked.matches, ranked.verbatim,
+  (SELECT json_group_array(term) FROM frequency) AS terms,
+  (SELECT json_group_array(coalesce(hits, 0) ORDER BY asked.key)
+    FROM json_each(?1) AS asked LEFT JOIN frequency ON term = asked.key) AS counts,
+  ${
+    checked === undefined
+      ? "'[]'"
+      : `(SELECT json_group_array(json_object(
+      'term', term, 'source', source, 'count', hits))
+    FROM (
+      SELECT term, source_versions.source AS source, count(DISTINCT found.row) AS hits
+      FROM found
+      JOIN chunks ON chunks.row = found.row
+      JOIN source_versions ON source_versions.row = chunks.version_row
+      WHERE checked GROUP BY term, source_versions.source
+    ))`
+  } AS checked_terms
+FROM ranked
+JOIN chunks ON chunks.row = ranked.row
+JOIN source_versions ON source_versions.row = chunks.version_row
+WHERE coverage <= ?4 AND place <= ?4`;
+
+/**
  * `?1` the question's telling terms (JSON, words.ts `Term`), `?2` the
  * reader's person, `?3` their groups (JSON), `?4` the limit, `?5` its stop
  * words (JSON). A term's forms find every chunk its exact form does, and
@@ -203,12 +244,16 @@ const chunkColumns = `chunks.row AS row, source_versions.source AS source,
  * no chunk the reader may read holds are what was not found. With the
  * prefixes of the sources the host checks (bound at `checks`:
  * `checkedSql`), only those of a chunk it doesn't (`terms`), and for each
- * other term the source of the newest chunk found holding it, the
+ * other term in explicit search the source of the newest chunk holding it, the
  * likeliest to stand still (`checked_terms`), from one grouping of what
- * was found by term (`held`); without, the statement is the same as it
- * was before the host checked any.
+ * was found by term (`held`). Automatic recall keeps checked frequencies
+ * separate so they can be removed with their source before ranking.
  */
-const recallSql = (scope: string, checks: number | undefined): string => {
+const recallSql = (
+  scope: string,
+  checks: number | undefined,
+  automatic: boolean
+): string => {
   const checked = checks === undefined ? undefined : checkedSql;
   return `
 WITH ${readableSql},
@@ -217,7 +262,7 @@ found AS MATERIALIZED (${foundBy("chunk_words", "$.exact", 1, scope, checked)}
   UNION ALL${foundBy("chunk_words", "$.forms", 0, scope, checked)}
   UNION ALL${foundBy("chunk_stems", "$.forms", 0, scope, checked)}
 ),${
-    checked === undefined
+    checked === undefined || automatic
       ? ""
       : `
 held AS MATERIALIZED (
@@ -228,7 +273,12 @@ held AS MATERIALIZED (
 ),`
   }
 matched AS (
-  SELECT row, count(DISTINCT term) AS words, sum(exact) AS exact
+  SELECT row, count(DISTINCT term) AS words, sum(exact) AS exact${
+    automatic
+      ? `, json_group_array(DISTINCT term ORDER BY term) AS matches,
+      json_group_array(term ORDER BY term) FILTER (WHERE exact) AS verbatim`
+      : ""
+  }
   FROM found
   GROUP BY row
 ),
@@ -246,7 +296,10 @@ scored AS (
   SELECT matched.*, coalesce(stopped.stops, 0) AS stops
   FROM matched
   LEFT JOIN stopped ON stopped.row = matched.row
-)
+)${
+    automatic
+      ? automaticWordsSql(checked)
+      : `
 SELECT ${chunkColumns}, scored.words AS words, scored.stops AS stops,
   scored.exact AS exact, ${
     checked === undefined
@@ -266,7 +319,8 @@ JOIN source_versions ON source_versions.row = chunks.version_row
 ORDER BY scored.words DESC, scored.stops DESC, scored.exact DESC,
   length(chunks.text), source_versions.added_at DESC, source_versions.source,
   chunks.position
-LIMIT ?4`;
+LIMIT ?4`
+  }`;
 };
 
 /**
@@ -436,7 +490,14 @@ const checkedTermsOf = (
         "source" in held &&
         typeof held.term === "number" &&
         typeof held.source === "string"
-          ? [{ term: held.term, source: held.source }]
+          ? [
+              {
+                term: held.term,
+                source: held.source,
+                ...("count" in held &&
+                  typeof held.count === "number" && { count: held.count }),
+              },
+            ]
           : []
       )
     : [];
@@ -464,9 +525,8 @@ const passageOf = ({
 });
 
 /**
- * The words way: the passages its telling words find, best first, those
- * only its stop words find when those are fewer than the limit, and the
- * telling terms it found.
+ * The candidates for the words way, and what they matched. Only explicit
+ * searches also return the passages found by stop words alone.
  */
 const byWords = (
   sql: SqlStorage,
@@ -474,7 +534,10 @@ const byWords = (
   reader: Reader,
   search: Search,
   checked: readonly string[] | undefined
-): Pick<Finding, "words" | "stopWords" | "terms" | "checkedTerms"> => {
+): Pick<
+  Finding,
+  "words" | "stopWords" | "terms" | "checkedTerms" | "automatic"
+> => {
   const { scope, bindings } = scopeOf(search, 6);
   const checks = checked === undefined ? [] : [JSON.stringify(checked)];
   const rows = sql
@@ -487,7 +550,11 @@ const byWords = (
         checked_terms: string;
       }
     >(
-      recallSql(scope, checks.length === 0 ? undefined : 6 + bindings.length),
+      recallSql(
+        scope,
+        checks.length === 0 ? undefined : 6 + bindings.length,
+        search.automatic
+      ),
       JSON.stringify(telling.map(({ exact, forms }) => ({ exact, forms }))),
       reader.person,
       JSON.stringify(reader.groups),
@@ -497,10 +564,9 @@ const byWords = (
       ...checks
     )
     .toArray();
-  // A question whose telling words find little is asked again by its
-  // stop words alone: what they find comes after.
+  // Stop words alone are useful for deliberate searches only.
   const more =
-    rows.length < recallLimit && stops.length > 0
+    !search.automatic && rows.length < recallLimit && stops.length > 0
       ? sql
           .exec<Row & { stops: number }>(
             stopsOnlySql(scope),
@@ -514,7 +580,16 @@ const byWords = (
           .toArray()
       : [];
   return {
+    ...(search.automatic && {
+      automatic: { counts: indexesOf(rows[0]?.counts) },
+    }),
     words: rows.map((row) => ({
+      ...(search.automatic && {
+        matches: {
+          terms: indexesOf(row.matches),
+          verbatim: indexesOf(row.verbatim),
+        },
+      }),
       ...passageOf(row),
       words: row.words,
       stops: row.stops,
@@ -639,6 +714,7 @@ export const find = (
   sql: SqlStorage,
   {
     question,
+    mode,
     reader,
     asOf,
     meaning,
@@ -655,6 +731,7 @@ export const find = (
   const exacts = withPassages ? exactsOf(question) : [];
   const terms = termsOf(question);
   const search = {
+    automatic: mode === "automatic",
     asOf: asOf?.getTime(),
     withheld:
       withheld === undefined || withheld.size === 0
@@ -672,11 +749,20 @@ export const find = (
     at: withMemories ? (asOf?.getTime() ?? readMoment(sql)) : 0,
     rankConfirmationsFor,
   };
-  const empty = { words: [], stopWords: [], terms: [], checkedTerms: [] };
+  const empty = {
+    ...(search.automatic && { automatic: { counts: [] } }),
+    words: [],
+    stopWords: [],
+    terms: [],
+    checkedTerms: [],
+  };
   const {
     memoryWords,
     ...words
-  }: Pick<Finding, "words" | "stopWords" | "terms" | "checkedTerms"> & {
+  }: Pick<
+    Finding,
+    "words" | "stopWords" | "terms" | "checkedTerms" | "automatic"
+  > & {
     memoryWords: Reached[];
   } =
     terms.telling.length === 0

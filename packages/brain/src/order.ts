@@ -87,3 +87,29 @@ export interface WordsOrder extends MemoryOrder {
  */
 export const byWordsFound = (a: WordsOrder, b: WordsOrder): number =>
   b.words - a.words || b.exact - a.exact || byFreshness(a, b);
+
+/** At equal coverage prefer a focused passage. One matching stop word
+ * offsets roughly one sentence or two of extra text. */
+export const charactersPerStop = 450;
+
+/** Inverse document frequency among the readable hits of this question.
+ * The largest posting count is a shared scale, independent of how the
+ * hits were split between stores. A stem carries half a literal match. */
+export const termWeights = (counts: readonly number[]) => {
+  const scale = Math.max(0, ...counts);
+  const weights = counts.map((count) =>
+    count ? Math.log1p(scale / count) : 0
+  );
+  return ({
+    terms,
+    verbatim,
+  }: {
+    terms: number[];
+    verbatim: number[];
+  }): number =>
+    terms.reduce(
+      (sum, term) =>
+        sum + (weights[term] ?? 0) * (verbatim.includes(term) ? 1 : 0.5),
+      0
+    );
+};

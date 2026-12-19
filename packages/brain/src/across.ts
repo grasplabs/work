@@ -11,7 +11,14 @@ import type {
 } from "./contract.ts";
 import { foldName } from "./entities.ts";
 import { exactsOf, foundIn } from "./exact.ts";
-import { byBytes, byFreshness, byNearness, byWordsFound } from "./order.ts";
+import {
+  byBytes,
+  byFreshness,
+  byNearness,
+  byWordsFound,
+  charactersPerStop,
+  termWeights,
+} from "./order.ts";
 import type { MemoryOrder } from "./order.ts";
 import { fuse, packOf } from "./pack.ts";
 import type { Entry } from "./pack.ts";
@@ -24,19 +31,14 @@ import type { Word, WordMemo } from "./words.ts";
 // them would have found, then fused and packed (pack.ts) as recall.ts
 // specifies. A store's own `recall` is this over that store alone.
 //
-// Why merging is exact: every way orders a passage by what it holds itself
-// (recall.ts: never BM25, no count over other rows), so the order is a
-// total order over passages, whatever store holds them, and the first N of
-// all stores together are among the first N of each. Per way:
-//
-// - Words: the passages the question's telling words find, by how many of
-//   them, of its stop words and of its telling words as written each
-//   holds, then shorter, newer, by source and place; the first
-//   `recallLimit` of all. Then, when those are fewer, as many of the
-//   passages only its stop words find as are missing: a store asked for
-//   them when its own were fewer, and asked for at least as many as all
-//   together are missing. Which telling words were found is what any
-//   store found.
+// - Automatic words: each store supplies readable frequencies before its
+//   cut and the best passages for each combination of hits tied on coverage.
+//   Add the counts before scoring. The best N overall must be among the
+//   best N per combination (recall.ts `automaticWordsSql`).
+// - Explicit words: a passage's score depends only on its own words, so
+//   the best N across stores are among each store's best N. If the combined
+//   list is short, each store already looked up enough stop-only passages
+//   to fill it.
 // - Exact: for each part, a store gives its first `exactCandidatesMax`
 //   candidates in the statement's order (held as a phrase in the word
 //   index first, then shorter, newer, by source and place), and says when
@@ -69,6 +71,7 @@ export const canUseMeaning = (question: string): boolean =>
 export const foundNothing = ({
   memories,
   otherSubjects: _unranked,
+  automatic: _automatic,
   ...passages
 }: Finding): boolean =>
   Object.values(passages).every((list) => list.length === 0) &&
@@ -120,10 +123,32 @@ const foundAs = (
 const byWords = (
   findings: readonly Finding[]
 ): { found: Entry[]; terms: Set<number> } => {
+  const counts: number[] = [];
+  for (const { automatic, checkedTerms } of findings) {
+    if (!automatic) {
+      continue;
+    }
+    for (const [term, count] of automatic.counts.entries()) {
+      counts[term] = (counts[term] ?? 0) + count;
+    }
+    for (const { term, count } of checkedTerms) {
+      counts[term] = (counts[term] ?? 0) + (count ?? 0);
+    }
+  }
+  const rarity = termWeights(counts);
   const telling = allOf(findings, ({ words }) => words)
+    .map((hit) => ({
+      ...hit,
+      score: hit.matches
+        ? rarity(hit.matches) +
+          (hit.stops * charactersPerStop - hit.length) / charactersPerStop
+        : 0,
+    }))
     .toSorted(
       (a, b) =>
         b.words - a.words ||
+        (a.matches && b.matches ? b.exact - a.exact : 0) ||
+        b.score - a.score ||
         b.stops - a.stops ||
         b.exact - a.exact ||
         byPassage(a, b)
@@ -396,15 +421,19 @@ const rankedFor = (
   );
   const memories = memoriesOf(findings, other);
   const dated = (index: number) => exacts[index]?.kind === "date";
-  const ranked = fuse([
-    ...exact.lists.filter((_, index) => !dated(index)),
-    words.found,
-    ...exact.lists.filter((_, index) => dated(index)),
-    memories.words,
-    memories.entities,
-    byMeaning(findings),
-  ]);
-  return { ranked, exacts, terms, exact, words };
+  const automatic = findings.some((finding) => finding.automatic !== undefined);
+  const ranked = fuse(
+    [
+      ...exact.lists.filter((_, index) => !dated(index)),
+      words.found,
+      ...exact.lists.filter((_, index) => dated(index)),
+      memories.words,
+      memories.entities,
+      byMeaning(findings),
+    ],
+    automatic
+  );
+  return { ranked, exacts, terms, exact, words, automatic };
 };
 
 /**
@@ -426,7 +455,7 @@ export const packAcross = (
   findings: readonly Finding[],
   original?: { question: string; findings: readonly Finding[] }
 ): Pack => {
-  const { ranked, exacts, terms, exact, words } = rankedFor(
+  const { ranked, exacts, terms, exact, words, automatic } = rankedFor(
     question,
     findings,
     original?.findings
@@ -446,7 +475,13 @@ export const packAcross = (
       }
     }
   }
-  const pack = packOf(ranked, { terms: terms.telling, exacts }, budget, []);
+  const pack = packOf(
+    ranked,
+    { terms: terms.telling, exacts },
+    budget,
+    [],
+    automatic
+  );
   // What a packed memory holds, as packed (its statement, and its quote
   // when the budget gave it), was found too.
   const memo: WordMemo = new Map();
@@ -519,7 +554,8 @@ const passagesOf = ({
  * prefix names take it past its most alone (`past` null). On the safe
  * side: such a term or part may then be said not found though another
  * passage past the lists holds it. A telling term a source no prefix names holds
- * (`terms`) stays found. The names found (`subjects`, `otherSubjects`)
+ * (`terms`) stays found. In automatic recall every checked source has its
+ * own count, removed with it. The names found (`subjects`, `otherSubjects`)
  * stay: their pins are checked again on every replay. `findings` itself
  * where nothing is gone.
  */
@@ -575,6 +611,9 @@ export const findingsWithout = (
       exact: kept(finding.exact),
       meaning: kept(finding.meaning),
       checkedTerms: finding.checkedTerms.filter(({ term, source }) => {
+        if (finding.automatic) {
+          return !goes(source);
+        }
         const word = telling[term];
         return word !== undefined && (!goes(source) || holds(remaining, word));
       }),

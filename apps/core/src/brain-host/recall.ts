@@ -150,6 +150,7 @@ const recallRequestAs = async (
       : {}),
     request: {
       question,
+      ...(sources === "automatic" && { mode: sources }),
       reader: readerFor(member, reach, teams),
       budget,
       ...(only === undefined ? {} : { only }),
@@ -418,6 +419,7 @@ const sharedForTurn = async (
   // Reuse the already ranked public meaning hits without another vector scan.
   const company = await store.find({
     question: request.question,
+    mode: "automatic",
     budget: request.budget,
     reader,
     // This is still a private turn. Break ties before the company's cut
