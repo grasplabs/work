@@ -914,6 +914,47 @@ describe("a link whose evidence is erased", () => {
     ]);
   });
 
+  it("closes retired name-only history written before the identifying card", async () => {
+    const { jan, email, reader, access } = people();
+    const earlier = await add(
+      access,
+      [person(jan)],
+      [byWriter("Earlier note")]
+    );
+    await retire(earlier.memories[0] ?? "", reader);
+    await add(access, [person(jan, email)], [byWriter("Directory")]);
+    await expect(statementsOf(earlier.entities.p, reader)).resolves.toContain(
+      "Earlier note"
+    );
+    await erasePerson(email);
+    await expect(
+      statementsOf(earlier.entities.p, reader)
+    ).resolves.toStrictEqual([]);
+  });
+
+  it("closes an unambiguous name when one copy of the same address was retired", async () => {
+    const { jan, email, reader, access } = people();
+    const earlier = await add(
+      access,
+      [person(jan)],
+      [byWriter("Earlier note")]
+    );
+    const address = await add(
+      access,
+      [person(jan, email, earlier.entities.p)],
+      [byWriter("Old directory")],
+      { reader }
+    );
+    await retire(address.memories[0] ?? "", reader);
+    await add(access, [person(jan, email)], [byWriter("Directory")]);
+    const loose = await add(access, [person(jan)], [byWriter("Leads sales")]);
+    await expect(foundBy(jan, reader)).resolves.toHaveLength(1);
+    await erasePerson(email);
+    await expect(
+      readableIds(shared(), { reader, memories: loose.memories })
+    ).resolves.toStrictEqual([]);
+  });
+
   it.each(["private", "retired"])(
     "protects a namesake whose identifier is %s during erasure",
     async (visibility) => {

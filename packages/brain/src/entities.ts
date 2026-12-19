@@ -191,22 +191,22 @@ const keptSql = (forgotten: boolean): string =>
 
 /**
  * When the first memory the reader may read, not retired (`retiredSql`),
- * that mentions the entity at `entity` was learned: null when there is
+ * that mentions any of the entity’s `anchors` was learned: null when there is
  * none, so they may not see it. What entities are ordered by, so where
  * one stands among those a reader sees depends only on what they may
  * read: an entity linked long ago through a hidden memory stands where its
  * first memory they may read puts it.
  */
 const firstMentionSql = (
-  entity: string,
+  anchors: string,
   forgotten: boolean
 ): string => `(SELECT min(first) FROM (
   SELECT m.learned_at AS first FROM memories AS m
-  WHERE m.entity = ${entity} AND m.learned_at <= ?9
+  WHERE m.entity IN (${anchors}) AND m.learned_at <= ?9
     AND ${keptSql(forgotten)} AND ${visibleSql("m")}
   UNION ALL
   SELECT m.learned_at FROM memories AS m
-  WHERE m.object = ${entity} AND m.learned_at <= ?9
+  WHERE m.object IN (${anchors}) AND m.learned_at <= ?9
     AND ${keptSql(forgotten)} AND ${visibleSql("m")}
 ))`;
 
@@ -287,14 +287,14 @@ const findSqlOf = (forgotten: boolean): string => `
 WITH ${readableSql},
 found AS MATERIALIZED (
   SELECT entities.row AS row, entities.id AS id, entities.kind AS kind,
-    ${firstMentionSql("entities.row", forgotten)} AS first
+    ${firstMentionSql("SELECT anchor FROM identity_map WHERE card=entities.row", forgotten)} AS first
   FROM json_each(?1) batch CROSS JOIN entities ON entities.row=batch.value
   WHERE NOT EXISTS (
       SELECT 1 FROM json_each(?4) AS asked
       WHERE NOT EXISTS (
-        SELECT 1 FROM entity_names
+        SELECT 1 FROM identity_map i CROSS JOIN entity_names ON entity_names.entity=i.anchor
         CROSS JOIN memories AS m ON m.row = entity_names.memory
-        WHERE entity_names.entity = entities.row
+        WHERE i.card = entities.row
           AND entity_names.type = asked.value ->> 0
           AND entity_names.folded = asked.value ->> 1
           AND m.learned_at <= ?9
@@ -322,9 +322,9 @@ const firstNameSql = `
 WITH ${readableSql}
 SELECT asked.value AS entity, (
   SELECT json_array(entity_names.value, m.source, m.version, m.id)
-  FROM entity_names
+  FROM identity_map i CROSS JOIN entity_names ON entity_names.entity=i.anchor
   CROSS JOIN memories AS m ON m.row = entity_names.memory
-  WHERE entity_names.entity = asked.value AND entity_names.type = 'name'
+  WHERE i.card = asked.value AND entity_names.type = 'name'
     AND m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
     AND ${visibleSql("m")}
   ORDER BY m.learned_at, m.id, entity_names.folded
@@ -364,7 +364,7 @@ export const namedOf = (
           batch,
           found.length === 1 ? found[0]?.row : undefined
         )
-          .query<{ entity: number; named: string | null }>(
+          .queryAnchors<{ entity: number; named: string | null }>(
             firstNameSql,
             JSON.stringify(batch),
             reader.person,
@@ -413,20 +413,20 @@ held AS (
   SELECT (SELECT mention.row FROM (
       SELECT m.row AS row, m.learned_at AS learned, m.id AS id
       FROM memories AS m
-      WHERE m.entity = asked.value AND m.learned_at <= ?4
+      WHERE m.entity IN (SELECT anchor FROM identity_map WHERE card=asked.value) AND m.learned_at <= ?4
         AND NOT ${retiredSql("m", "?4")} AND ${visibleSql("m")}
       UNION ALL
       SELECT m.row, m.learned_at, m.id FROM memories AS m
-      WHERE m.object = asked.value AND m.learned_at <= ?4
+      WHERE m.object IN (SELECT anchor FROM identity_map WHERE card=asked.value) AND m.learned_at <= ?4
         AND NOT ${retiredSql("m", "?4")} AND ${visibleSql("m")}
     ) AS mention
     ORDER BY mention.learned, mention.id
     LIMIT 1) AS row
   FROM json_each(?1) AS asked
   UNION ALL
-  SELECT (SELECT m.row FROM entity_names
+  SELECT (SELECT m.row FROM identity_map i CROSS JOIN entity_names ON entity_names.entity=i.anchor
       CROSS JOIN memories AS m ON m.row = entity_names.memory
-      WHERE entity_names.entity = asked.value
+      WHERE i.card = asked.value
         AND entity_names.type = named.value ->> 0
         AND entity_names.folded = named.value ->> 1
         AND m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
@@ -460,7 +460,7 @@ export const heldBy = (
           batch,
           rows.length === 1 ? rows[0] : undefined
         )
-          .query<{
+          .queryAnchors<{
             source: string | null;
             version: number | null;
             memory: string;
@@ -493,9 +493,9 @@ given AS (
       PARTITION BY entity_names.type, entity_names.folded
       ORDER BY m.learned_at, m.id
     ) AS copy
-  FROM entity_names
+  FROM identity_map i CROSS JOIN entity_names ON entity_names.entity=i.anchor
   CROSS JOIN memories AS m ON m.row = entity_names.memory
-  WHERE entity_names.entity = ?1 AND m.learned_at <= ?4
+  WHERE i.card = ?1 AND m.learned_at <= ?4
     AND (?11 = 1 OR NOT ${retiredSql("m", "?4")}) AND ${visibleSql("m")}
 )
 SELECT type, value, folded, learned, memory FROM given
@@ -536,7 +536,7 @@ export const readEntityNames = (
     return { names: [], more: false };
   }
   const rows = resolveIdentity(sql, reader, at, [found.row], found.row)
-    .query<{
+    .queryAnchors<{
       type: string;
       value: string;
       folded: string;
@@ -639,7 +639,7 @@ const matchingCards = (
       const identity = resolveIdentity(sql, reader, at, seeds);
       const cards = new Set(seeds.map(identity.canonical));
       return identity
-        .query<Found>(
+        .queryAnchors<Found>(
           findSqlOf(forgotten),
           JSON.stringify([...cards]),
           reader.person,

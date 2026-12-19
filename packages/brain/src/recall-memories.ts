@@ -426,25 +426,23 @@ const isHub = (
     return count > hubRelationsMax;
   };
   const members = new Set(anchors);
-  for (const anchor of anchors) {
-    for (const outgoing of [true, false]) {
-      for (const row of sql.exec<{ row: number; entity: number }>(
-        `WITH ${readableSql} SELECT m.row,m.entity FROM memories m
-        WHERE ${outgoing ? "m.entity=?1 AND m.object IS NOT NULL" : "m.object=?1"}
-        AND ${currentRelationSql} AND ?20 IS ?20`,
-        anchor,
-        reader.person,
-        JSON.stringify(reader.groups),
-        at,
-        ...Array.from<null>({ length: 16 }).fill(null)
-      )) {
-        if ((!outgoing && members.has(row.entity)) || superseded.has(row.row)) {
-          continue;
-        }
-        page.push(row.row);
-        if (page.length > hubRelationsMax && judge()) {
-          return true;
-        }
+  for (const outgoing of [true, false]) {
+    for (const row of sql.exec<{ row: number; entity: number }>(
+      `WITH ${readableSql} SELECT m.row,m.entity FROM json_each(?1) asked
+        CROSS JOIN memories m ON ${outgoing ? "m.entity=asked.value AND m.object IS NOT NULL" : "m.object=asked.value"}
+        WHERE ${currentRelationSql} AND ?20 IS ?20`,
+      JSON.stringify(anchors),
+      reader.person,
+      JSON.stringify(reader.groups),
+      at,
+      ...Array.from<null>({ length: 16 }).fill(null)
+    )) {
+      if ((!outgoing && members.has(row.entity)) || superseded.has(row.row)) {
+        continue;
+      }
+      page.push(row.row);
+      if (page.length > hubRelationsMax && judge()) {
+        return true;
       }
     }
   }
@@ -709,7 +707,10 @@ const linkedPaths = () => {
     }
   };
   const record = (memory: FoundMemory) => {
-    const via = new Set(paths.get(memory.about));
+    const via = new Set([
+      ...(memory.via ?? []),
+      ...(paths.get(memory.about) ?? []),
+    ]);
     if (memory.object !== null) {
       for (const relation of paths.get(memory.object) ?? []) {
         via.add(relation);
@@ -865,13 +866,19 @@ const rivalsOf = (
   used: UsedAt
 ): Reached[] => {
   const facts = new Map<string, [string, string]>();
+  const paths = new Map<string, Set<ErasedMemory>>();
   const ids = new Set(found.map(({ id }) => id));
   for (const memory of found) {
     if (memory.contested && memory.attribute !== null) {
-      facts.set(`${memory.about}:${memory.attribute}`, [
-        memory.about,
-        memory.attribute,
-      ]);
+      const key = `${memory.about}:${memory.attribute}`;
+      if (memory.via) {
+        const via = paths.get(key) ?? new Set();
+        for (const relation of memory.via) {
+          via.add(relation);
+        }
+        paths.set(key, via);
+      }
+      facts.set(key, [memory.about, memory.attribute]);
     }
   }
   if (facts.size === 0) {
@@ -886,7 +893,14 @@ const rivalsOf = (
     -1
   )
     .filter(({ id }) => !ids.has(id))
-    .map((row) => foundOf(row, used, {}));
+    .map((row) => {
+      const rival = foundOf(row, used, {});
+      const via = paths.get(`${rival.about}:${rival.attribute}`);
+      if (via) {
+        rival.via = [...via];
+      }
+      return rival;
+    });
 };
 
 /** A name can come from either end of a relation. Check that the
@@ -897,34 +911,37 @@ export const counterpartsOf = (
   { reader, subjects, at: moment }: CounterpartsRequest
 ): Counterparts => {
   const at = moment.getTime();
-  const anchors = sql
-    .exec<{ row: number }>(
-      "SELECT row FROM entities WHERE id IN (SELECT value ->> 0 FROM json_each(?))",
-      JSON.stringify(subjects)
+  const named = identityBatches(subjects, (batch) => {
+    const anchors = sql
+      .exec<{ row: number }>(
+        "SELECT row FROM entities WHERE id IN (SELECT value ->> 0 FROM json_each(?))",
+        JSON.stringify(batch)
+      )
+      .toArray();
+    return resolveIdentity(
+      sql,
+      reader,
+      at,
+      anchors.map(({ row }) => row)
     )
-    .toArray();
-  const named = resolveIdentity(
-    sql,
-    reader,
-    at,
-    anchors.map(({ row }) => row)
-  )
-    .query<NamedSubject>(
-      `WITH ${readableSql}
+      .queryAnchors<NamedSubject>(
+        `WITH ${readableSql}
     SELECT DISTINCT subject.row AS entity, subject.id AS id,
       NULL AS linked, m.id AS memory
     FROM json_each(?1) AS asked
     CROSS JOIN entities AS subject ON subject.id = asked.value ->> 0
     CROSS JOIN memories AS m ON m.id = asked.value ->> 1
-    CROSS JOIN entity_names AS n ON n.entity = subject.row AND n.memory = m.row
+    CROSS JOIN entity_names AS n ON n.memory = m.row
+    JOIN identity_map i ON i.anchor=n.entity AND i.card=subject.row
     WHERE m.learned_at <= ?4 AND NOT ${retiredSql("m", "?4")}
       AND ${visibleSql("m")}`,
-      JSON.stringify(subjects),
-      reader.person,
-      JSON.stringify(reader.groups),
-      at
-    )
-    .toArray();
+        JSON.stringify(batch),
+        reader.person,
+        JSON.stringify(reader.groups),
+        at
+      )
+      .toArray();
+  });
   const direct = new Map(named.map(({ entity }) => [entity, null]));
   // No walk or relation reads. Only the subject's own facts can disagree.
   const used = new Map<string, number>();

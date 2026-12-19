@@ -13,9 +13,7 @@ export type RowsReadBy = (ask: () => Promise<unknown>) => Promise<number>;
  * Counts what this instance of the store reads: a store restarted
  * meanwhile counts nothing.
  */
-export const countRowsRead = async (
-  store: DurableObjectStub
-): Promise<RowsReadBy> => {
+export const countSqlReads = async (store: DurableObjectStub) => {
   const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
   await runInDurableObject(store, (_instance, state) => {
     const { sql } = state.storage;
@@ -28,12 +26,25 @@ export const countRowsRead = async (
       },
     });
   });
-  return async (ask) => {
+  const measureSql = async (ask: () => Promise<unknown>) => {
     cursors.length = 0;
     await ask();
     // A bounded walk can leave a SQL cursor open at its last result.
-    return await runInDurableObject(store, () =>
-      cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0)
-    );
+    return await runInDurableObject(store, () => ({
+      rows: cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0),
+      statements: cursors.length,
+    }));
   };
+  const rowsReadBy: RowsReadBy = async (ask) => {
+    const { rows } = await measureSql(ask);
+    return rows;
+  };
+  return { measureSql, rowsReadBy };
+};
+
+export const countRowsRead = async (
+  store: DurableObjectStub
+): Promise<RowsReadBy> => {
+  const { rowsReadBy } = await countSqlReads(store);
+  return rowsReadBy;
 };

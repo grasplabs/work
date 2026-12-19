@@ -200,7 +200,9 @@ const joinedByMistake = async (
       basis: { kind: "writer", writer: "app:crm" },
     }
   );
-  const pat = `Pat Jansen ${tag}`;
+  // A shared tag makes Pat a word hit for Jan. Depending on the UUID's
+  // token cost, that unrelated hit can fill the single-result budget.
+  const pat = `Pat Jansen separate${tag}`;
   const elsewhere = await remember(
     sales,
     { names: [pat] },
@@ -1464,6 +1466,24 @@ describe("a destination of a chat that recalled a linked correction", () => {
         entities,
         memories: lines,
       });
+      // Check the rival independently, before the packed hit can
+      // contribute the same link to the combined replay pins.
+      const disputePath = async () => {
+        const local = await own.find({
+          reader: { person: member.userId, groups: [] },
+          question: jan,
+          budget: { tokens: 750 },
+          links: {
+            prefix: "grasp:shared-entity:",
+            ranked: [procurement.entity],
+            others: [],
+          },
+        });
+        return local.memories.rivals
+          .find(({ statement }) => statement === "Supervises")
+          ?.via?.map(({ memory }) => memory);
+      };
+      const rivalPath = hit === "contested" ? await disputePath() : undefined;
       const search = async () =>
         await recallOwnedAs(env, member.userId, {
           question: jan,
@@ -1475,9 +1495,10 @@ describe("a destination of a chat that recalled a linked correction", () => {
       const handed = pack.memories
         .filter(({ store }) => store === "own")
         .map(({ statement }) => statement);
-      expect(handed.toSorted()).toStrictEqual(
-        hit === "contested" ? [short, "Supervises"] : [short]
-      );
+      expect({ handed: handed.toSorted(), rivalPath }).toStrictEqual({
+        handed: hit === "contested" ? [short, "Supervises"] : [short],
+        rivalPath: hit === "contested" ? [memories[0]] : undefined,
+      });
       const pins = [
         ...resting.map(brainRestingMemoryRead),
         ...standing.map(brainStandingMemoryRead),

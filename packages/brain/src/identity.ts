@@ -399,7 +399,8 @@ const historyOf = (
   live: Map<number, string>,
   identifiers: Map<string, Set<number>>,
   names: Map<string, Set<number>>,
-  root: (row: number) => number
+  root: (row: number) => number,
+  erasing: boolean
 ) => {
   const history = new Map<number, number>();
   for (const [row, items] of Map.groupBy(
@@ -407,26 +408,35 @@ const historyOf = (
     (item) => item.row
   )) {
     const target = soleHolder(items, identifiers, names, root);
-    if (target !== undefined && target < row) {
+    if (target !== undefined && (erasing || target < row)) {
       history.set(row, target);
     }
   }
   return history;
 };
 
-// A relation can name both ends by id without giving either a name.
-// It still rules out identifying them through a third mention.
-const distinctEnds = (
+// Allow an initial seek and gaps between actual edges. Count misses
+// too, so interleaved unrelated targets cannot cause quadratic work.
+const maxRelationProbes = 4 * maxIdentityRows;
+
+const relationPairs = (
   sql: SqlStorage,
-  audience: Audience,
-  anchors: number[],
-  bindings: (values: unknown[]) => SqlStorageValue[],
-  apart: Map<number, Set<number>>
+  subjects: readonly number[],
+  objects: readonly number[]
 ) => {
+  // A single endpoint already takes only one direct seek per alias.
+  const [from] = subjects;
+  const [to] = objects;
+  if (subjects.length === 1 && from !== undefined) {
+    return objects.map((object) => [from, object] as const);
+  }
+  if (objects.length === 1 && to !== undefined) {
+    return subjects.map((subject) => [subject, to] as const);
+  }
   // Intersect two ordered sets by seeking past gaps. An IN lookup per
   // subject would probe every pair of aliases, even on a sparse graph.
-  const candidates = new Set(anchors);
-  const sorted = anchors.toSorted((a, b) => a - b);
+  const candidates = new Set(objects);
+  const sorted = objects.toSorted((a, b) => a - b);
   const ceiling = (value: number) => {
     let low = 0;
     let high = sorted.length;
@@ -440,11 +450,13 @@ const distinctEnds = (
     }
     return sorted[low];
   };
-  let pending = anchors.map((subject) => [subject, sorted[0]]);
-  let edges = 0;
+  const pairs: (readonly [number, number])[] = [];
+  let pending = subjects.map((subject) => [subject, sorted[0]]);
+  let seeks = 0;
   while (pending.length) {
     const next = [];
-    const pairs = [];
+    seeks += pending.length;
+    checkIdentitySize(seeks, maxRelationProbes);
     for (const { subject, object } of sql.exec<{
       subject: number;
       object: number | null;
@@ -457,7 +469,7 @@ const distinctEnds = (
       if (object === null) {
         continue;
       }
-      if (subject !== object && candidates.has(object)) {
+      if (candidates.has(object)) {
         pairs.push([subject, object]);
       }
       const after = ceiling(object + 1);
@@ -465,24 +477,40 @@ const distinctEnds = (
         next.push([subject, after]);
       }
     }
-    if (pairs.length) {
-      for (const { subject, object } of sql.exec<{
-        subject: number;
-        object: number;
-      }>(
-        `WITH ${readableSql}
+    pending = next;
+  }
+  return pairs;
+};
+
+// A relation can name both ends by id without giving either a name.
+// It still rules out identifying them through a third mention.
+const distinctEnds = (
+  sql: SqlStorage,
+  audience: Audience,
+  anchors: number[],
+  bindings: (values: unknown[]) => SqlStorageValue[],
+  apart: Map<number, Set<number>>
+) => {
+  const pairs = relationPairs(sql, anchors, anchors).filter(
+    ([a, b]) => a !== b
+  );
+  let edges = 0;
+  if (pairs.length) {
+    for (const { subject, object } of sql.exec<{
+      subject: number;
+      object: number;
+    }>(
+      `WITH ${readableSql}
         SELECT pair.value ->> 0 AS subject,pair.value ->> 1 AS object FROM json_each(?1) pair
         WHERE EXISTS (SELECT 1 FROM memories m WHERE m.entity=pair.value ->> 0 AND m.object=pair.value ->> 1
         AND m.learned_at<=?4 AND (m.retired_at IS NULL OR m.retired_at>?4) AND ${visibleTo(audience)})`,
-        ...bindings(pairs)
-      )) {
-        edges += 1;
-        checkIdentitySize(edges);
-        addTo(apart, subject, object);
-        addTo(apart, object, subject);
-      }
+      ...bindings(pairs)
+    )) {
+      edges += 1;
+      checkIdentitySize(edges);
+      addTo(apart, subject, object);
+      addTo(apart, object, subject);
     }
-    pending = next;
   }
 };
 
@@ -502,15 +530,76 @@ export type ProjectionScope =
 const allRows = `SELECT m.row FROM identity_map i CROSS JOIN main.memories m ON m.entity=i.anchor
  UNION SELECT m.row FROM identity_map i CROSS JOIN main.memories m ON m.object=i.anchor`;
 
-const projectionRows = (scope: ProjectionScope | undefined) => {
+const identityMapSql = (index: number) => `identity_map AS MATERIALIZED (
+ SELECT value ->> 0 AS anchor,value ->> 1 AS card FROM json_each(?${index})
+ )`;
+
+const requestedRows = "SELECT value AS row FROM json_each(?1)";
+
+// Ask for each logical pair once. If either side is a single anchor
+// the direct seeks are already linear. Otherwise intersect the two
+// ordered indexes, just as when ruling out joins between distinct ends.
+const reportPairs = (
+  sql: SqlStorage,
+  mapping: readonly (readonly [number, number])[],
+  scope: ProjectionScope | undefined,
+  first: SqlStorageValue
+) => {
+  if (
+    scope === undefined ||
+    scope === "ids" ||
+    (scope !== "rows" && scope.wholePairs)
+  ) {
+    return [];
+  }
+  const base = scope === "rows" ? requestedRows : scope.base;
+  const cards = new Map(mapping);
+  const destinations = new Set<number>();
+  const targets = new Map<number, Set<number>>();
+  for (const { entity, object } of sql.exec<{ entity: number; object: number }>(
+    `SELECT m.entity,m.object FROM (${base}) r
+    CROSS JOIN main.memories m ON m.row=r.row WHERE m.one_value=0 AND m.object IS NOT NULL`,
+    first
+  )) {
+    const from = cards.get(entity);
+    const to = cards.get(object);
+    if (from !== undefined && to !== undefined) {
+      destinations.add(to);
+      addTo(targets, from, to);
+    }
+  }
+  const subjects: number[] = [];
+  const objects: number[] = [];
+  for (const [anchor, card] of mapping) {
+    if (targets.has(card)) {
+      subjects.push(anchor);
+    }
+    if (destinations.has(card)) {
+      objects.push(anchor);
+    }
+  }
+  // Intersect once across the batch. Many subjects can name the same
+  // aliased object. Only requested logical pairs can supply comparisons.
+  const pairs = relationPairs(sql, subjects, objects).filter(
+    ([subject, object]) =>
+      targets
+        .get(cards.get(subject) ?? subject)
+        ?.has(cards.get(object) ?? object) === true
+  );
+  return [JSON.stringify(pairs)];
+};
+
+const projectionRows = (
+  scope: ProjectionScope | undefined,
+  pairIndex: number
+) => {
   if (scope === undefined) {
     return allRows;
   }
   if (scope === "ids") {
     return "SELECT m.row FROM json_each(?1) asked CROSS JOIN main.memories m ON m.id=asked.value";
   }
-  const base =
-    scope === "rows" ? "SELECT value AS row FROM json_each(?1)" : scope.base;
+  const base = scope === "rows" ? requestedRows : scope.base;
   // Whole subjects and reached pairs already cover every restatement
   // with the same two ends. A row selection must seek them explicitly.
   return `WITH requested AS MATERIALIZED (${base}),
@@ -524,17 +613,15 @@ const projectionRows = (scope: ProjectionScope | undefined) => {
   CROSS JOIN main.memories m ON m.entity=i.anchor AND m.attribute=f.attribute
   ${
     scope === "rows" || !scope.wholePairs
-      ? `UNION SELECT m.row FROM requested r
-  CROSS JOIN main.memories s ON s.row=r.row AND s.one_value=0 AND s.object IS NULL
-  JOIN identity_map a ON a.anchor=s.entity JOIN identity_map i ON i.card=a.card
+      ? `UNION SELECT m.row FROM (
+    SELECT DISTINCT a.card, s.attribute, s.lineage, s.value_key FROM requested r
+    CROSS JOIN main.memories s ON s.row=r.row AND s.one_value=0 AND s.object IS NULL
+    JOIN identity_map a ON a.anchor=s.entity
+  ) s JOIN identity_map i ON i.card=s.card
   CROSS JOIN main.memories m ON m.entity=i.anchor AND m.attribute IS s.attribute
     AND m.lineage=s.lineage AND m.value_key=s.value_key
-  UNION SELECT m.row FROM (
-    SELECT DISTINCT a.card AS subject,b.card AS object FROM requested r
-    CROSS JOIN main.memories s ON s.row=r.row AND s.one_value=0 AND s.object IS NOT NULL
-    JOIN identity_map a ON a.anchor=s.entity JOIN identity_map b ON b.anchor=s.object
-  ) pair JOIN identity_map i ON i.card=pair.subject JOIN identity_map j ON j.card=pair.object
-  CROSS JOIN main.memories m ON m.entity=i.anchor AND m.object=j.anchor`
+  UNION SELECT m.row FROM json_each(?${pairIndex}) pair
+  CROSS JOIN main.memories m ON m.entity=pair.value ->> 0 AND m.object=pair.value ->> 1`
       : ""
   }`;
 };
@@ -547,7 +634,8 @@ const latestReports = (
   mapping: readonly (readonly [number, number])[],
   scope: Exclude<ProjectionScope, string>,
   eligible: string,
-  parameters: SqlStorageValue[]
+  parameters: SqlStorageValue[],
+  pairs: string[]
 ) => {
   const cards = new Map(mapping);
   const seen = new Set<string>();
@@ -561,15 +649,14 @@ const latestReports = (
     one_value: number;
     value_key: string;
   }>(
-    `WITH ${readableSql}, identity_map AS MATERIALIZED (
-      SELECT value ->> 0 AS anchor,value ->> 1 AS card FROM json_each(?5)
-    )
+    `WITH ${readableSql}, ${identityMapSql(5)}
     SELECT m.row,m.entity,m.object,m.attribute,m.lineage,m.one_value,m.value_key
-    FROM (${projectionRows(scope)}) requested CROSS JOIN main.memories m ON m.row=requested.row
+    FROM (${projectionRows(scope, 6)}) requested CROSS JOIN main.memories m ON m.row=requested.row
     WHERE ${scope.superseded ? "" : "m.one_value=1 OR "}(${eligible})
     ORDER BY m.lineage_order DESC,m.row DESC`,
     ...parameters.slice(0, 4),
-    JSON.stringify(mapping)
+    JSON.stringify(mapping),
+    ...pairs
   )) {
     if (!m.one_value || scope.superseded) {
       const value =
@@ -611,28 +698,24 @@ const projection =
     if (!mapping.some(([row, to]) => row !== to)) {
       return sql.exec<T>(statement, ...parameters);
     }
+    const pairs = reportPairs(sql, mapping, scope, parameters[0] ?? null);
     const latest =
       typeof scope === "object" && scope.eligible !== undefined
-        ? latestReports(sql, mapping, scope, scope.eligible, parameters)
+        ? latestReports(sql, mapping, scope, scope.eligible, parameters, pairs)
         : undefined;
     return sql.exec<T>(
-      `WITH identity_map AS MATERIALIZED (
- SELECT value ->> 0 AS anchor,value ->> 1 AS card FROM json_each(?${parameters.length + 1})
- ), memories AS MATERIALIZED (
+      `WITH ${identityMapSql(parameters.length + 1)}, memories AS MATERIALIZED (
  SELECT coalesce(a.card,m.entity) AS entity,coalesce(b.card,m.object) AS object,
  CASE WHEN b.card IS NULL THEN m.value_key WHEN m.attribute IS NULL THEN substr(m.value_key,1,65)||target.id ELSE target.id END AS value_key,m.*
- FROM (${latest ? `SELECT value AS row FROM json_each(?${parameters.length + 2})` : projectionRows(scope)}) reached
+ FROM (${latest ? `SELECT value AS row FROM json_each(?${parameters.length + 2})` : projectionRows(scope, parameters.length + 2)}) reached
  CROSS JOIN main.memories m ON m.row=reached.row
  LEFT JOIN identity_map a ON a.anchor=m.entity LEFT JOIN identity_map b ON b.anchor=m.object
  LEFT JOIN entities target ON target.row=b.card
- ),entity_names AS MATERIALIZED (
- SELECT i.card AS entity,n.memory,n.type,n.folded,n.value FROM identity_map i
- CROSS JOIN main.entity_names n ON n.entity=i.anchor
  )
  SELECT * FROM (${statement})`,
       ...parameters,
       JSON.stringify(mapping),
-      ...(latest ? [JSON.stringify(latest)] : [])
+      ...(latest ? [JSON.stringify(latest)] : pairs)
     );
   };
 
@@ -644,7 +727,7 @@ const resolveEvidence = (
   seeds: readonly number[],
   { bindings, evidence: all }: ReturnType<typeof evidenceOf>,
   preferred?: number,
-  erasing = false
+  copies?: readonly number[][]
 ) => {
   const evidence = all.filter((item) => item.retired === 0);
   const parent = new Map<number, number>();
@@ -695,32 +778,41 @@ const resolveEvidence = (
   }
   // Replacement records end facts. Only live evidence joins subjects.
   const identified = new Set<number>();
-  for (const rows of identifiers.values()) {
-    const [first] = rows;
-    if (first === undefined) {
-      continue;
-    }
+  const joinHolders = (rows: Iterable<number>) => {
+    let first: number | undefined;
     for (const row of rows) {
-      join(first, row);
-      identified.add(row);
+      if (ids.has(row)) {
+        first ??= row;
+        join(first, row);
+        identified.add(row);
+      }
     }
+  };
+  for (const rows of identifiers.values()) {
+    joinHolders(rows);
   }
+  const erasing = copies !== undefined;
   // An erasure closes the entire physical anchor, across all views. A
   // hidden, retired or checked but not yet restored identifier prevents
-  // a name-only join. It never supplies a positive link in this view.
+  // a name-only join. Only exact copies of an identifier being erased
+  // can count as one holder, and only for anchors live in this view.
   if (erasing) {
     for (const { row } of sql.exec<{ row: number }>(
       `SELECT e.row FROM json_each(?1) asked CROSS JOIN entities e ON e.row=asked.value
-       WHERE EXISTS (SELECT 1 FROM entity_names n WHERE n.entity=e.row AND n.type IN ('email','ref'))
+       WHERE EXISTS (SELECT 1 FROM entity_names n CROSS JOIN memories m ON m.row=n.memory
+         WHERE n.entity=e.row AND n.type IN ('email','ref') AND ${unerasedSql("m")})
           OR EXISTS (SELECT 1 FROM restore_cards c WHERE c.entity=e.id)`,
       JSON.stringify([...new Set(all.map((item) => item.row))])
     )) {
       identified.add(row);
     }
+    for (const group of copies) {
+      joinHolders(group);
+    }
   }
   const byIdentifier = new Map([...identified].map((row) => [row, root(row)]));
   attachNames(names, identified, root, join, apart);
-  const retired = historyOf(all, ids, identifiers, names, root);
+  const retired = historyOf(all, ids, identifiers, names, root, erasing);
   if (erasing) {
     for (const row of identified) {
       retired.delete(row);
@@ -769,6 +861,17 @@ const resolveEvidence = (
       ),
     mapping,
     evidenceRows: all.length,
+    // Name and witness reads need the anchor mapping alone. Keep the
+    // physical indexes available instead of copying a hub's adjacency.
+    queryAnchors: <T extends Record<string, SqlStorageValue>>(
+      statement: string,
+      ...parameters: SqlStorageValue[]
+    ) =>
+      sql.exec<T>(
+        `WITH ${identityMapSql(parameters.length + 1)} SELECT * FROM (${statement})`,
+        ...parameters,
+        JSON.stringify(mapping)
+      ),
     query: projection(sql, mapping),
   };
 };
@@ -798,7 +901,10 @@ export const identityMapping = (
   seeds: readonly number[],
   preferred: number | undefined,
   relations: Relations,
-  erasure?: { onBatch: (identity: ReturnType<typeof resolveIdentity>) => void }
+  erasure?: {
+    copies: number[][];
+    onBatch: (identity: ReturnType<typeof resolveIdentity>) => void;
+  }
 ) => {
   const mapping = new Map<number, number>();
   const seeded = new Set(seeds);
@@ -818,7 +924,7 @@ export const identityMapping = (
       batch,
       evidenceOf(sql, reader, at, batch, expansion, []),
       preferred,
-      erasure !== undefined
+      erasure?.copies
     );
     erasure?.onBatch(identity);
     for (const [row, card] of identity.mapping) {

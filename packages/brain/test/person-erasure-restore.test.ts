@@ -399,7 +399,9 @@ const gone = {
  * and Carl's relations to her, then enough of a project's memories to fill
  * a part of an export, then her address on her card and on Greta's.
  */
-const lateWorld = async (anotherMention: boolean | "namesake" = false) => {
+const lateWorld = async (
+  anotherMention: boolean | "namesake" | "same address" = false
+) => {
   const group = unique("g");
   const reader: Reader = { person: unique("reader-"), groups: [group] };
   const local = word();
@@ -436,23 +438,35 @@ const lateWorld = async (anotherMention: boolean | "namesake" = false) => {
     [fromApp("a", `${name} is on leave ${marker.nameOnly}`)]
   );
   const card = her.entities.a ?? "";
-  if (anotherMention === "namesake") {
+  if (typeof anotherMention === "string") {
     const alias = `Annie ${word()}`;
     await add(
       [{ key: "a", id: card, kind: "person", names: [alias] }],
       [fromApp("a", "Uses another name")]
     );
     await add(
-      [{ key: "a", kind: "person", names: [alias] }],
+      [
+        {
+          key: "a",
+          kind: "person",
+          names: [anotherMention === "namesake" ? alias : name],
+        },
+      ],
       [fromApp("a", "Chairs the committee")]
     );
+    if (anotherMention === "namesake") {
+      await add(
+        [{ key: "a", kind: "person", names: [name] }],
+        [fromApp("a", "Unclear which person")]
+      );
+    }
     await add(
       [
         {
           key: "b",
           kind: "person",
           names: [name],
-          identifiers: [email(word())],
+          identifiers: [email(anotherMention === "namesake" ? word() : local)],
         },
       ],
       [fromApp("b", "Runs operations")]
@@ -931,36 +945,52 @@ describe("a person's erasure and restores", () => {
   });
 
   describe("a person's erasure on a store a restore half filled", () => {
-    it("keeps an identified namesake through erasure and restart while closing the checked card and its alias", async () => {
-      const w = await lateWorld("namesake");
-      const id = await exportNow();
-      await restore(shared(), empty);
-      await expect(failedAtHerAddress(id, w.local)).resolves.toBe("failed");
-      const remaining = async () => {
-        const { memories } = await shared().listWritten({
-          writer: "app:hr",
-          reader: w.reader,
-          limit: 50,
-        });
-        return memories
-          .flatMap(({ memory }) => memory?.statement ?? [])
-          .filter(
-            (statement) =>
-              statement.includes(w.marker.nameOnly) ||
-              [
-                "Runs operations",
-                "Chairs the committee",
-                "Uses another name",
-              ].includes(statement)
-          );
-      };
-      await expect(remaining()).resolves.toHaveLength(4);
-      await erase(w.anna, [email(w.local)]);
-      await expect(remaining()).resolves.toStrictEqual(["Runs operations"]);
-      await shared().startRestore(id, "test");
-      await expect(restoreEnded(id)).resolves.toBe("done");
-      await expect(remaining()).resolves.toStrictEqual(["Runs operations"]);
-    });
+    it.each(["namesake", "same address"] as const)(
+      "closes the checked card and its alias through erasure and restart with a second holder (%s)",
+      async (holder) => {
+        const expected =
+          holder === "namesake"
+            ? ["Unclear which person", "Runs operations"]
+            : [];
+        const w = await lateWorld(holder);
+        const id = await exportNow();
+        await restore(shared(), empty);
+        await expect(failedAtHerAddress(id, w.marker.address)).resolves.toBe(
+          "failed"
+        );
+        const remaining = async () => {
+          const { memories } = await shared().listWritten({
+            writer: "app:hr",
+            reader: w.reader,
+            limit: 50,
+          });
+          return memories
+            .flatMap(({ memory }) => memory?.statement ?? [])
+            .filter(
+              (statement) =>
+                statement.includes(w.marker.nameOnly) ||
+                [
+                  "Unclear which person",
+                  "Runs operations",
+                  "Chairs the committee",
+                  "Uses another name",
+                ].includes(statement)
+            );
+        };
+        await expect(remaining()).resolves.toHaveLength(
+          holder === "namesake" ? 5 : 4
+        );
+        await erase(w.anna, [email(w.local)]);
+        await expect(remaining()).resolves.toStrictEqual(expected);
+        // Exercise both an in-place restart and a fresh ledger replay.
+        if (holder === "same address") {
+          await restore(shared(), empty);
+        }
+        await shared().startRestore(id, "test");
+        await expect(restoreEnded(id)).resolves.toBe("done");
+        await expect(remaining()).resolves.toStrictEqual(expected);
+      }
+    );
 
     it("takes her card the restore wrote by name only, and it stays gone once the store is used", async () => {
       const w = await lateWorld(true);

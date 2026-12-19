@@ -1471,6 +1471,7 @@ const wordsSql = memoriesSql({
   scope: {
     base: `WITH ${wordMatches} SELECT row FROM matched`,
     wholePairs: false,
+    eligible: eligibleReport,
   },
   base: "SELECT row FROM matched",
   joins: "\nJOIN matched ON matched.row = m.row",

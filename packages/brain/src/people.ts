@@ -7,6 +7,7 @@ import {
   maxIdentityRows,
   identityMapping,
 } from "./identity.ts";
+import { unerasedSql } from "./memory-access.ts";
 import { accessOfKey } from "./reader-sets.ts";
 
 // A person's erasure in the shared store (contract.ts
@@ -312,7 +313,33 @@ const maxErasureResolvedRows = maxIdentityRows * 16;
 // for A+B+C. Start with each audience of the exact anchors. Follow each
 // newly visible key to its other audiences, keeping the principals that
 // established the link. An alias can thus lead into a third group.
-const erasureMembers = (sql: SqlStorage, cards: number[]) => {
+const erasureMembers = (
+  sql: SqlStorage,
+  cards: number[],
+  identifiers: readonly HeldIdentifier[],
+  subjects: readonly string[]
+) => {
+  // A live request hashes its identifiers in input order. A checked copy
+  // and a written copy of the same address are one holder, even when the
+  // restore never wrote that address. Ledger replay never infers links.
+  const holders = Map.groupBy(
+    sql.exec<{ row: number; address: number }>(
+      `SELECT n.entity AS row, given.key AS address
+    FROM json_each(?1) given CROSS JOIN entity_names n
+      ON n.type=given.value ->> 0 AND n.folded=given.value ->> 1
+    CROSS JOIN memories m ON m.row=n.memory WHERE ${unerasedSql("m")}
+    UNION SELECT e.row, given.key FROM json_each(?2) given
+    CROSS JOIN restore_cards c ON c.subject=given.value
+    CROSS JOIN entities e ON e.id=c.entity`,
+      JSON.stringify(identifiers),
+      JSON.stringify(subjects)
+    ),
+    (item) => item.address
+  );
+  const copies = [...holders.values()]
+    .filter((group) => group.length > 1)
+    .map((group) => group.map(({ row }) => row));
+
   const views = new Map<string, ErasureView>();
   // Bound both the candidates considered (including duplicate views)
   // and the cumulative anchors or evidence processed across all views.
@@ -390,6 +417,7 @@ const erasureMembers = (sql: SqlStorage, cards: number[]) => {
       undefined,
       false,
       {
+        copies,
         onBatch: (identity) => {
           countResolved(
             Math.max(identity.mapping.length, identity.evidenceRows)
@@ -494,7 +522,7 @@ export const applyPerson = (
   const cards = entities.filter(({ alone }) => alone).map(({ row }) => row);
   if (!confirmed && cards.length > 0) {
     const closedRows = new Set(entities.map(({ row }) => row));
-    for (const row of erasureMembers(sql, cards)) {
+    for (const row of erasureMembers(sql, cards, identifiers, subjects)) {
       if (!closedRows.has(row)) {
         const { id } = sql
           .exec<{ id: string }>("SELECT id FROM entities WHERE row=?", row)

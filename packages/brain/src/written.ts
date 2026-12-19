@@ -5,7 +5,11 @@ import type {
   WrittenMemory,
   WrittenPage,
 } from "./contract.ts";
-import { memoryProjection, resolveIdentity } from "./identity.ts";
+import {
+  forIdentityRead,
+  memoryProjection,
+  resolveIdentity,
+} from "./identity.ts";
 import {
   lineageOfWriter,
   memoriesSql,
@@ -29,7 +33,9 @@ import { accessOfKey } from "./reader-sets.ts";
 // whose time is over, is history.
 
 // Seek by writer and time. Only ties at the cursor's stamp need id
-// ordering. Judge lineage after resolving the endpoints of each batch.
+// ordering. A writer's lineage order is always zero, so seek by row.
+// Projecting can add matches, but cannot undo a physical match or a
+// named replacement. Judge the remaining candidates on their aliases.
 interface WrittenRow extends Record<string, SqlStorageValue> {
   row: number;
   id: string;
@@ -45,6 +51,7 @@ const writtenSql = `SELECT m.row, m.id, m.readers, m.learned_at,m.entity,m.objec
     AND (m.learned_at,m.id) > (?3,?4) AND m.learned_at <= ?6
     AND (m.valid_until IS NULL OR m.valid_until > ?6)
     AND ${unerasedSql("m")}
+    AND NOT EXISTS (${newerSql("m", "?6", "?6", false, "AND newer.row > m.row")})
   ORDER BY m.learned_at, m.id
   LIMIT ?5`;
 
@@ -73,7 +80,7 @@ export const listWritten = (
   {
     writer,
     subject,
-    reader,
+    reader: requester,
     after,
     limit,
   }: {
@@ -85,6 +92,9 @@ export const listWritten = (
   }
 ): WrittenPage => {
   const at = readMoment(sql);
+  const reader = forIdentityRead(requester);
+  // Start at page size. Widen only if alias matches discard candidates.
+  let batchSize = limit + 1;
   const rows: WrittenRow[] = [];
   let stamp = after?.learnedAt.getTime() ?? Number.MIN_SAFE_INTEGER;
   let cursorId = after?.memory ?? "";
@@ -96,7 +106,7 @@ export const listWritten = (
         lineageOfWriter(writer),
         stamp,
         cursorId,
-        limit + 1,
+        batchSize,
         at
       )
       .toArray();
@@ -121,9 +131,10 @@ export const listWritten = (
     );
     const kept = new Set(current.toArray().map(({ row }) => row));
     rows.push(...batch.filter(({ row }) => kept.has(row)));
-    if (batch.length <= limit) {
+    if (batch.length < batchSize) {
       break;
     }
+    batchSize = Math.max(batchSize, 128);
     stamp = last.learned_at;
     cursorId = last.id;
   }
