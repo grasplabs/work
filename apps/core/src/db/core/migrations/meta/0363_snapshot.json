@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7d32b47e-6329-4bd9-a6fd-40dc16008e3a",
+  "id": "a04cb9b4-0de0-4a24-a5f3-72689f1ade48",
   "prevId": "1eae13a9-1344-4c70-ac6c-792ef8e633aa",
   "tables": {
     "access_revocations": {
@@ -11311,6 +11311,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
+        },
+        "handover_at": {
+          "name": "handover_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "created_at": {
           "name": "created_at",

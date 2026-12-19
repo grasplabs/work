@@ -502,6 +502,7 @@ export const rpcParamNames: ParamNames = {
     "calendar": ["input"],
     "calendarOptions": ["input"],
     "capabilities": [],
+    "confirmCopy": ["input"],
     "copyDraft": ["input"],
     "create": ["input"],
     "dismissDraft": ["input"],

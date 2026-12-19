@@ -48,6 +48,7 @@ CREATE TABLE `teammates` (
 	`starter` text,
 	`outside_mail` text,
 	`erasure_floor` integer DEFAULT 0 NOT NULL,
+	`handover_at` integer,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
 	CONSTRAINT "teammates_valid_0" CHECK(state in ('active','paused','erased') and generation>0 and erasure_floor>=0),
@@ -60,7 +61,7 @@ CREATE TABLE `teammates` (
 CREATE UNIQUE INDEX `teammates_create_key_unique` ON `teammates` (`create_key`);--> statement-breakpoint
 CREATE INDEX `teammates_owner_id_state_id_idx` ON `teammates` (`owner_id`,`state`,`id`);--> statement-breakpoint
 CREATE INDEX `teammates_backup_id_state_id_idx` ON `teammates` (`backup_id`,`state`,`id`);--> statement-breakpoint
-CREATE INDEX `teammates_state_name_id_idx` ON `teammates` (`state`,`name`,`id`);--> statement-breakpoint
+CREATE INDEX `teammates_state_name_id_idx` ON `teammates` (`state`,`name`,`id`);
 UPDATE org_settings SET kind='member_teammates' WHERE kind='own_agents';
 --> statement-breakpoint
 UPDATE apps SET link=NULL WHERE link='teammates';

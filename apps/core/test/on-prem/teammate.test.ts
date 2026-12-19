@@ -7,6 +7,6 @@ const idp = mockIdp();
 
 describe("Teammates", () => {
   it("creates and reviews an assignment without a mail connection on-prem", async () => {
-    await expect(reviewAssignment(idp)).resolves.toBe("teammate.forbidden");
+    await expect(reviewAssignment(idp)).resolves.toBe("teammate.excluded");
   });
 });

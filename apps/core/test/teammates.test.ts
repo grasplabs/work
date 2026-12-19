@@ -473,6 +473,7 @@ describe("Teammates", () => {
     expect(options.items).toContainEqual(
       expect.objectContaining({ connectionId, status: "available" })
     );
+    const colleague = await signedInApi(idp, "user");
     const requested = await api.calendar({
       teammateId,
       generation,
@@ -484,6 +485,7 @@ describe("Teammates", () => {
       include: connectionId,
     });
     const key = { teammateId, generation: current.generation };
+    const publicView = await colleague.api.teammates.get({ teammateId });
     const body = "Would either of these times work?";
     await fakeProvider(
       says(
@@ -526,6 +528,12 @@ describe("Teammates", () => {
         })
       )
     ).resolves.toBe("ok");
+    await api.confirmCopy({
+      ...key,
+      draftId,
+      revision: card.revision,
+      edited: true,
+    });
     const setStart = async (value: string) => {
       await runInDurableObject(
         teammateObject(env, teammateId),
@@ -551,8 +559,19 @@ describe("Teammates", () => {
       generation: revoked.generation,
       draftId,
     });
-    expect({ body: removed.body, slots: removed.slots }).toStrictEqual({
+    expect({
+      body: removed.body,
+      slots: removed.slots,
+      copied: removed.copied,
+      offersTimes: revoked.offersTimes,
+      offered: publicView.offersTimes,
+      private: publicView.calendar,
+    }).toStrictEqual({
+      offered: true,
+      private: null,
       body: null,
+      copied: null,
+      offersTimes: false,
       slots: [],
     });
   });
@@ -805,7 +824,7 @@ describe("Teammates", () => {
   });
 
   it("rehearses in memory, copies under live authority and erases an outside contact", async () => {
-    await expect(reviewAssignment(idp)).resolves.toBe("teammate.forbidden");
+    await expect(reviewAssignment(idp)).resolves.toBe("teammate.excluded");
   });
 });
 describe("Desk review", () => {
@@ -951,7 +970,10 @@ describe("Desk review", () => {
     const draftId = queue.items[0]?.draftId ?? "";
     try {
       expect(receipt.draftId).toBeNull();
-      await expect(submit()).resolves.toStrictEqual(receipt);
+      await expect(submit()).resolves.toStrictEqual({
+        ...receipt,
+        existing: true,
+      });
       expect(queue.items[0]).toMatchObject({
         state: "writing",
         requester: { userId: requester.userId },
@@ -995,16 +1017,26 @@ describe("Desk review", () => {
     const copy = events.find(
       (event) => event.action === "teammate.draft.copied"
     )?.detail;
-    const copied = await api.draft({ ...key, draftId });
+    const attempt = await api.draft({ ...key, draftId });
+    const copied = await other.confirmCopy({ ...decision, edited: true });
     const finished = await api.finishDraft(decision);
     const closed = await other.threads({ ...key, state: "closed" });
     const requests = await ask.requests({});
-    expect({ spend, copy, copied, finished, closed, requests }).toMatchObject({
+    expect({
+      spend,
+      copy,
+      attempt,
+      copied,
+      finished,
+      closed,
+      requests,
+    }).toMatchObject({
+      attempt: { copied: null },
       spend: { person_id: requester.userId, agent_id: teammateId },
       copy: { generation, draftId, revision: decision.revision, edited: true },
       copied: {
         revision: card.revision,
-        copied: { by: { userId: backup.userId } },
+        copied: { by: { userId: backup.userId }, edited: true },
       },
       finished: { state: "done", settled: { by: { userId: owner.userId } } },
       closed: { items: [{ draftId, state: "done" }] },
@@ -1026,6 +1058,256 @@ describe("Desk review", () => {
     if (results[0] === "ok") {
       await reviewed(api, { ...key, draftId });
     }
+  });
+});
+describe("Desk handovers", () => {
+  it("counts a full page of ready reviews before writing work and identifies the backup without exposing the request", async () => {
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      backupId: backup.userId,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const paused = pausedReply(answerFor("Later."), 3);
+    await fakeProvider(
+      paused.reply,
+      ...Array.from({ length: 26 }, () => answerFor("Available."))
+    );
+    await api.assign({ ...key, ...work, key: crypto.randomUUID() });
+    try {
+      await paused.reached;
+      const add = async (i: number) => {
+        const receipt = await api.assign({
+          ...key,
+          ...work,
+          subject: `Request ${i}`,
+          key: crypto.randomUUID(),
+        });
+        return await reviewed(api, { ...key, draftId: receipt.draftId ?? "" });
+      };
+      for (let i = 0; i < 26; i += 2) {
+        // oxlint-disable-next-line no-await-in-loop -- each pair settles before the next request
+        await Promise.all([add(i), add(i + 1)]);
+      }
+      const feed = await backup.api.waiting.list();
+      const reviews = feed.items.flatMap((item) =>
+        item.kind === "teammateDraft" ? [item.draft] : []
+      );
+      expect({
+        total: feed.teammateDrafts,
+        count: reviews.length,
+        ready: reviews.every((row) => row.state === "review"),
+        role: reviews[0]?.reviewerRole,
+        owner: reviews[0]?.ownerName,
+      }).toStrictEqual({
+        total: { toCheck: 25, whole: false },
+        count: 25,
+        ready: true,
+        role: "backup",
+        owner: owner.person.name,
+      });
+      const [first, second] = reviews;
+      if (!first || !second) {
+        throw new Error("Missing reviews");
+      }
+      await api.finishDraft({
+        ...key,
+        draftId: first.draftId,
+        revision: first.revision,
+      });
+      await api.finishDraft({
+        ...key,
+        draftId: second.draftId,
+        revision: second.revision,
+      });
+      const smaller = await owner.api.waiting.list();
+      expect(smaller.teammateDrafts).toStrictEqual({
+        toCheck: 24,
+        whole: true,
+      });
+      expect(
+        smaller.items.find(
+          (item) =>
+            item.kind === "teammateDraft" && item.draft.state === "writing"
+        )
+      ).toMatchObject({ draft: { reviewerRole: "owner" } });
+    } finally {
+      paused.release();
+    }
+  });
+
+  it("shows ownerless profiles only to admins on Home and the paused queue only to its new owner", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const owner = await signedInApi(idp, "user");
+    const next = await signedInApi(idp, "user");
+    const api = admin.api.teammates;
+    const { teammateId, generation } = await owner.api.teammates.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    const owned = await api.list({
+      view: "directory",
+      ownerId: owner.userId,
+      query: String(owner.person.name),
+    });
+    expect(owned.items).toMatchObject([
+      { teammateId, name: setup.name, offersTimes: false },
+    ]);
+    await fakeProvider(answerFor("Private answer."));
+    const receipt = await owner.api.teammates.assign({
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    await reviewed(owner.api.teammates, {
+      ...key,
+      draftId: receipt.draftId ?? "",
+    });
+    const notices = async (reader: typeof next) => {
+      const { items } = await reader.api.waiting.list();
+      return items.flatMap((item) =>
+        item.kind === "teammateHandover" ? [item.teammate] : []
+      );
+    };
+    await admin.api.members.remove(owner.userId);
+    const orphan = await api.get({ teammateId });
+    const wake = await outcome(
+      api.update({ teammateId, generation: orphan.generation, state: "active" })
+    );
+    expect({
+      admin: await notices(admin),
+      next: await notices(next),
+      wake,
+    }).toStrictEqual({
+      admin: [
+        {
+          teammateId,
+          generation: orphan.generation,
+          name: setup.name,
+          hue: setup.hue,
+          shape: setup.shape,
+          starter: setup.starter,
+          ownerId: null,
+          waiting: null,
+        },
+      ],
+      next: [],
+      wake: "teammate.no_owner",
+    });
+    const moved = await api.update({
+      teammateId,
+      generation: orphan.generation,
+      ownerId: next.userId,
+    });
+    expect({
+      admin: await notices(admin),
+      next: await notices(next),
+    }).toMatchObject({
+      admin: [],
+      next: [{ teammateId, ownerId: next.userId, waiting: 1 }],
+    });
+    const running = await next.api.teammates.update({
+      teammateId,
+      generation: moved.generation,
+      state: "active",
+    });
+    await expect(notices(next)).resolves.toStrictEqual([]);
+    await next.api.teammates.update({
+      teammateId,
+      generation: running.generation,
+      state: "paused",
+    });
+    await expect(notices(next)).resolves.toStrictEqual([]);
+  });
+
+  it("distinguishes names with work addresses only for member administrators", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    await env.DB.prepare("update users set name='Sam' where id in (?,?)")
+      .bind(admin.userId, member.userId)
+      .run();
+    const people = async (reader: typeof admin) => {
+      const { items } = await reader.api.teammates.people({ query: "Sam" });
+      return items.map((item) => item.email);
+    };
+    await expect(people(admin)).resolves.toStrictEqual(
+      expect.arrayContaining([admin.person.email, member.person.email])
+    );
+    await expect(people(member)).resolves.toStrictEqual([null, null]);
+  });
+
+  it("distinguishes an identical retry from an amended request and clears an earlier copy on redraft", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      starter: "demos",
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    await fakeProvider(
+      ...["First.", "Different file.", "Offer a call.", "Revised."].map(
+        (body) => answerFor(body)
+      )
+    );
+    const request = {
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+      files: [attachment("Box,EUR,1")],
+    };
+    const first = await api.assign(request);
+    const draftId = first.draftId ?? "";
+    const card = await reviewed(api, { ...key, draftId });
+    const repeat = await api.assign(request);
+    const same = await api.assign({ ...request, key: crypto.randomUUID() });
+    expect({ repeat, same }).toStrictEqual({
+      repeat: { ...first, existing: false },
+      same: { ...first, existing: true },
+    });
+    const file = await api.assign({
+      ...request,
+      key: crypto.randomUUID(),
+      files: [attachment("Box,EUR,2")],
+    });
+    const changed = await reviewed(api, {
+      ...key,
+      draftId: file.draftId ?? "",
+    });
+    const times = await api.assign({
+      ...request,
+      key: crypto.randomUUID(),
+      suggestTimes: true,
+    });
+    await reviewed(api, { ...key, draftId: times.draftId ?? "" });
+    expect({
+      count: new Set([first.id, file.id, times.id]).size,
+      changed,
+    }).toMatchObject({
+      count: 3,
+      changed: { sources: [{ excerpt: "Box,EUR,2" }] },
+    });
+    const decision = { ...key, draftId, revision: card.revision };
+    await api.copyDraft({ ...decision, body: "Edited." });
+    const confirmed = await api.confirmCopy({ ...decision, edited: true });
+    const writing = await api.redraft(decision);
+    const revised = await reviewed(api, { ...key, draftId });
+    expect({ confirmed, writing, revised }).toMatchObject({
+      confirmed: {
+        updatedAt: card.updatedAt,
+        revision: card.revision,
+        copied: { edited: true },
+      },
+      writing: { copied: null },
+      revised: { copied: null },
+    });
+    await expect(
+      outcome(api.confirmCopy({ ...decision, edited: true }))
+    ).resolves.toBe("teammate.conflict");
   });
 });
 describe("Desk recovery", () => {
@@ -1214,6 +1496,12 @@ describe("Desk recovery", () => {
       draftId,
       revision: revised.revision,
       body: "Edited with 5 days.",
+    });
+    await other.confirmCopy({
+      ...key,
+      draftId,
+      revision: revised.revision,
+      edited: true,
     });
     await admin.api.members.remove(backup.userId);
     await admin.api.members.erase(backup.userId, String(backup.person.name));

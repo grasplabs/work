@@ -35,6 +35,7 @@ import type {
   HomeItemSource,
   HomeItemStateEntry,
   StoppedEventsItem,
+  TeammateHandoverItem,
   WaitingApi,
   WaitingBriefMeta,
   WaitingFeed,
@@ -45,7 +46,7 @@ import type {
   WaitingVerdict,
 } from "@grasp-os/shared/waiting";
 import { waitUntil } from "cloudflare:workers";
-import { and, eq, exists, isNull, lte, or } from "drizzle-orm";
+import { and, eq, exists, isNull, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -141,6 +142,7 @@ export const homeBriefSyncStaleMs = 60 * 60 * 1000;
 
 /** What one part came to: its items, and for notifications/brief, what the page says besides. */
 interface PartRead {
+  teammateDrafts?: WaitingFeed["teammateDrafts"];
   partial?: WaitingFeed["unread"][number];
   items: WaitingItem[];
   notifications?: Pick<WaitingFeed, "unreadNotifications">;
@@ -547,14 +549,45 @@ const sendingOf = (
   return allowed ? "on" : "off";
 };
 
+// Transfers stay visible until the owner resumes the Desk. Orphaned
+// profiles have no reviewer, so admins receive no information about work.
+const handovers = async ({
+  env,
+  person,
+  forMe,
+}: Reader): Promise<TeammateHandoverItem[]> => {
+  const { eligible } = await import("./teammate-access.ts");
+  const user = person.userId;
+  const rows = await drizzle(env.DB).all<
+    TeammateHandoverItem["teammate"] & { at: number }
+  >(
+    sql`select t.id teammateId,t.generation,t.name,t.hue,t.shape,t.starter,t.owner_id ownerId,
+      case when t.owner_id is null then t.updated_at else t.handover_at end at,
+      case when t.owner_id=${user} then
+        (select count(*) from teammate_drafts d where d.teammate_id=t.id and d.state in ('review','writing'))
+      end waiting from teammates t where t.state='paused' and
+      ((t.owner_id=${user} and t.handover_at is not null and ${eligible(user)})
+        or (t.owner_id is null and ${eligible(user, true)}))`
+  );
+  return rows.map(({ at, ...teammate }) => ({
+    kind: "teammateHandover",
+    id: `teammateHandover:${teammate.teammateId}:${teammate.generation}`,
+    at: new Date(at).toISOString(),
+    urgent: true,
+    waitsOn: forMe,
+    verdicts: [],
+    teammate,
+  }));
+};
 const parts: Parts = {
-  teammates: async (_sources, { env, person, forMe }) => {
-    if (person.staff) {
+  teammates: async (_sources, reader) => {
+    const { env, person, forMe } = reader;
+    if (person.staff || person.guest) {
       return { items: [] };
     }
     const { teammateObject } = await import("./durable-objects.ts");
     const { results } = await env.DB.prepare(
-      "select t.id teammateId,t.generation,d.draft_id draftId,d.sync_version version,d.updated_at at from teammates t join teammate_drafts d on t.id=d.teammate_id where (t.owner_id=? or t.backup_id=?) and t.state='active' and d.state in ('review','writing') order by d.updated_at,d.draft_id limit 25"
+      "select t.id teammateId,t.generation,d.draft_id draftId,d.sync_version version,d.updated_at at from teammates t join teammate_drafts d on t.id=d.teammate_id where (t.owner_id=? or t.backup_id=?) and t.state='active' and d.state in ('review','writing') order by d.state,d.updated_at,d.draft_id limit 26"
     )
       .bind(person.userId, person.userId)
       .all<
@@ -564,34 +597,36 @@ const parts: Parts = {
         }
       >();
     const items = await Promise.allSettled(
-      results.map(
-        async ({
-          teammateId,
-          generation,
-          draftId,
-          version,
-          at,
-        }): Promise<WaitingItem[]> => {
-          const draft = await teammateObject(env, teammateId).projection(
-            person.userId,
-            { teammateId, generation, draftId },
-            version
-          );
-          return draft === null
-            ? []
-            : [
-                {
-                  kind: "teammateDraft",
-                  id: `teammateDraft:${draftId}`,
-                  at: new Date(at).toISOString(),
-                  urgent: draft.failure !== null,
-                  waitsOn: forMe,
-                  verdicts: [],
-                  draft,
-                },
-              ];
-        }
-      )
+      results
+        .slice(0, 25)
+        .map(
+          async ({
+            teammateId,
+            generation,
+            draftId,
+            version,
+            at,
+          }): Promise<WaitingItem[]> => {
+            const draft = await teammateObject(env, teammateId).projection(
+              person.userId,
+              { teammateId, generation, draftId },
+              version
+            );
+            return draft === null
+              ? []
+              : [
+                  {
+                    kind: "teammateDraft",
+                    id: `teammateDraft:${draftId}`,
+                    at: new Date(at).toISOString(),
+                    urgent: draft.failure !== null,
+                    waitsOn: forMe,
+                    verdicts: [],
+                    draft,
+                  },
+                ];
+          }
+        )
     );
     const hydrated: PartRead = { items: [] };
     for (const result of items) {
@@ -606,6 +641,13 @@ const parts: Parts = {
         };
       }
     }
+    hydrated.teammateDrafts = {
+      toCheck: hydrated.items.filter(
+        (item) => item.kind === "teammateDraft" && item.draft.state === "review"
+      ).length,
+      whole: results.length <= 25 && hydrated.partial === undefined,
+    };
+    hydrated.items.push(...(await handovers(reader)));
     return hydrated;
   },
   held: async (sources, { env, person, forMe }) => {
@@ -1005,6 +1047,7 @@ const connectionOf = (item: WaitingItem): string | undefined => {
     case "brief": {
       return item.entry.cites[0]?.connectionId;
     }
+    case "teammateHandover":
     case "teammateDraft":
     case "heldStart":
     case "permissionRequest":
@@ -1199,6 +1242,7 @@ const itemStatesOf = async (
 
 /** Every kind of item, to name one in a log by its ID alone. */
 const kinds: Record<WaitingKind, true> = {
+  teammateHandover: true,
   teammateDraft: true,
   heldWrite: true,
   heldStart: true,
@@ -1515,6 +1559,7 @@ const feedOf = async (
   const readAt = new Date().toISOString();
   const items: WaitingItem[] = [];
   const unread: WaitingFeed["unread"] = [];
+  let teammateDrafts: WaitingFeed["teammateDrafts"];
   let counts: PartRead["notifications"];
   let brief: WaitingBriefMeta | undefined;
   for (const result of read) {
@@ -1525,6 +1570,7 @@ const feedOf = async (
         unread.push(result.partial);
       }
       items.push(...result.items);
+      teammateDrafts ??= result.teammateDrafts;
       counts ??= result.notifications;
       brief ??= result.brief;
     }
@@ -1541,6 +1587,7 @@ const feedOf = async (
     itemStates: states,
     unread,
     unreadNotifications: counts?.unreadNotifications ?? 0,
+    ...(teammateDrafts === undefined ? {} : { teammateDrafts }),
     ...(brief === undefined ? {} : { brief }),
   };
 };
@@ -1616,7 +1663,10 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
     return await withPerson(this.#check, async ({ userId }) => {
       const itemId = itemIdOf(input);
       const parsed = snoozeItemSchema.safeParse(input);
-      if (itemId.startsWith("teammateDraft:")) {
+      if (
+        itemId.startsWith("teammateDraft:") ||
+        itemId.startsWith("teammateHandover:")
+      ) {
         throw waitingErrors.create("waiting.invalid_item");
       }
       const now = Date.now();
@@ -1703,7 +1753,11 @@ export class WaitingRpc extends CoreRpcTarget implements WaitingApi {
   async reopen(input: z.input<typeof reopenItemSchema>): Promise<void> {
     await withPerson(this.#check, async ({ userId }) => {
       const parsed = reopenItemSchema.safeParse(input);
-      if (parsed.success && parsed.data.itemId.startsWith("teammateDraft:")) {
+      if (
+        parsed.success &&
+        (parsed.data.itemId.startsWith("teammateDraft:") ||
+          parsed.data.itemId.startsWith("teammateHandover:"))
+      ) {
         throw waitingErrors.create("waiting.invalid_item");
       }
       if (!parsed.success) {

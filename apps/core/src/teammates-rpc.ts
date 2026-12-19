@@ -70,16 +70,19 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
         userId: string;
         name: string;
         teams: string;
+        email: string | null;
         sort: string;
       }>(
-        sql`select u.id userId,u.name,lower(u.name) sort,(select json_group_array(t.name) from teams t join team_members m on t.id=m.team_id where m.user_id=u.id) teams from users u where ${eligible(sql`u.id`)} and instr(lower(u.name),lower(${key.query ?? ""})) and (lower(u.name),u.id)>(${page.at ?? ""},${page.id}) order by sort,u.id limit ${page.limit + 1}`
+        sql`select u.id userId,u.name,case when ${eligible(by.userId, true)} then u.email else null end email,lower(u.name) sort,(select json_group_array(t.name) from teams t join team_members m on t.id=m.team_id where m.user_id=u.id) teams from users u where ${eligible(sql`u.id`)} and instr(lower(u.name),lower(${key.query ?? ""})) and (lower(u.name),u.id)>(${page.at ?? ""},${page.id}) order by sort,u.id limit ${page.limit + 1}`
       );
       const result = await page.finish(rows, (item) => [
         item.sort,
         item.userId,
       ]);
+      const { admin } = await rightsOf(this.#env, by.userId);
       return {
-        items: result.items.map(({ userId, name, teams }) => ({
+        items: result.items.map(({ userId, name, teams, email }) => ({
+          email: admin ? email : null,
           userId,
           name,
           teamNames: z.array(z.string()).parse(JSON.parse(teams)),
@@ -96,7 +99,7 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
       const rows = await drizzle(this.#env.DB).all<
         Row & { sort: string | number }
       >(
-        sql`select *,${names},${sort} sort from teammates where state!='erased' and ${mine ? sql`(owner_id=${by.userId} or backup_id=${by.userId})` : sql`1`} and ${key.ownerId === undefined ? sql`1` : sql`owner_id=${key.ownerId}`} and instr(lower(name||' '||role),lower(${key.query ?? ""})) and (${sort},id)>(${page.at ?? (mine ? 0 : "")},${page.id}) order by sort,id limit ${page.limit + 1}`
+        sql`select *,${names},${sort} sort from teammates where state!='erased' and ${mine ? sql`(owner_id=${by.userId} or backup_id=${by.userId})` : sql`1`} and ${key.ownerId === undefined ? sql`1` : sql`owner_id=${key.ownerId}`} and instr(lower(name||' '||role||' '||coalesce(owner_name,'')),lower(${key.query ?? ""})) and (${sort},id)>(${page.at ?? (mine ? 0 : "")},${page.id}) order by sort,id limit ${page.limit + 1}`
       );
       const result = await page.finish(rows, (item) => [item.sort, item.id]);
       await rightsOf(this.#env, by.userId);
@@ -220,6 +223,15 @@ export class TeammatesRpc extends CoreRpcTarget implements TeammatesApi {
         };
       }
     });
+  }
+  async confirmCopy(
+    input: Input<"confirmCopy">
+  ): ReturnType<TeammatesApi["confirmCopy"]> {
+    return await this.#run(
+      teammateInputs.confirmCopy,
+      input,
+      async (by, key) => await this.#desk(key).confirmCopy(by, key)
+    );
   }
   async copyDraft(
     input: Input<"copyDraft">

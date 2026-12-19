@@ -63,6 +63,7 @@ interface Draft extends Record<string, SqlStorageValue> {
   lease_until: number | null;
   copied_by: string | null;
   copied_at: number | null;
+  copied_edited: number | null;
   settled_at: number | null;
   decided_by: string | null;
   created_at: number;
@@ -118,6 +119,7 @@ type Summary = Pick<
   | "failure"
   | "copied_by"
   | "copied_at"
+  | "copied_edited"
 >;
 export class Teammate extends CoreObject {
   readonly #sql = this.ctx.storage.sql;
@@ -152,10 +154,10 @@ export class Teammate extends CoreObject {
           .one().at,
     ]);
   }
-  #commit(event: AuditEvent, write: () => void) {
+  #commit(event: AuditEvent, write?: () => void) {
     this.#outbox.refuseWhenFull();
     this.ctx.storage.transactionSync(() => {
-      write();
+      write?.();
       this.#outbox.add(event);
     });
     this.#outbox.deliverSoon();
@@ -302,7 +304,7 @@ export class Teammate extends CoreObject {
       target.address,
       subject,
       task,
-      files.map((file) => file.digest),
+      files.map((file) => [file.name, file.digest]),
       suggestTimes,
     ]);
     const edges = [
@@ -313,6 +315,7 @@ export class Teammate extends CoreObject {
     ];
     const job = await this.#serial(async () => {
       await check();
+      await checkAddresses(this.env, teammateId, edges);
       const [prior] = this.#sql
         .exec<{
           id: string;
@@ -320,12 +323,10 @@ export class Teammate extends CoreObject {
           draftId: string;
           request_key: string;
         }>(
-          "select m.id,m.input_hash,d.id draftId,m.request_key from messages m join drafts d on d.message_id=m.id where m.request_key=?1 or (m.person_id=?2 and m.recipient=?3 and m.subject=?4 and m.body=?5 and d.state in ('writing','review')) order by m.request_key=?1 desc limit 1",
+          "select m.id,m.input_hash,d.id draftId,m.request_key from messages m join drafts d on d.message_id=m.id where m.request_key=?1 or (m.person_id=?2 and m.input_hash=?3 and d.state in ('writing','review')) order by m.request_key=?1 desc limit 1",
           request,
           by.userId,
-          target.address,
-          subject,
-          task
+          hash
         )
         .toArray();
       if (prior) {
@@ -333,7 +334,12 @@ export class Teammate extends CoreObject {
           return refuse("conflict");
         }
         await this.#allowed(key, this.#draft(prior.draftId));
-        return { id: prior.id, draftId: prior.draftId, fresh: false };
+        return {
+          id: prior.id,
+          draftId: prior.draftId,
+          fresh: false,
+          existing: prior.request_key !== request,
+        };
       }
       if (
         this.#sql
@@ -357,7 +363,6 @@ export class Teammate extends CoreObject {
         return refuse("excluded");
       }
       const db = drizzle(this.env.DB);
-      await checkAddresses(this.env, teammateId, edges);
       const guard = permitted(teammateId, edges);
       const [first, ...rest] = touch(this.env, teammateId, edges, guard);
       if (!first) {
@@ -419,7 +424,7 @@ export class Teammate extends CoreObject {
           );
         }
       );
-      return { id, draftId, fresh: true };
+      return { id, draftId, fresh: true, existing: false };
     });
     if (job.fresh) {
       await this.#project(job.draftId);
@@ -428,6 +433,7 @@ export class Teammate extends CoreObject {
     await live(this.env, by.userId, key);
     return {
       id: job.id,
+      existing: job.existing,
       draftId:
         row.owner_id === by.userId || row.backup_id === by.userId
           ? job.draftId
@@ -579,9 +585,21 @@ export class Teammate extends CoreObject {
       requester,
       copied:
         by && draft.copied_at !== null
-          ? { by, at: iso(draft.copied_at) }
+          ? { by, at: iso(draft.copied_at), edited: draft.copied_edited === 1 }
           : null,
     };
+  }
+  // A copy is meaningful only while the copied answer is still current.
+  async #summaryHistory(user: string, key: Key, row: Summary) {
+    if (row.copied_by === null) {
+      return await this.#history(row);
+    }
+    const { requester, copied } = await this.draft(user, {
+      teammateId: key.teammateId,
+      generation: key.generation,
+      draftId: row.id,
+    });
+    return { requester, copied };
   }
   async request(user: string, key: Input<"draft">): Promise<Request | null> {
     const draft = this.#draft(key.draftId);
@@ -620,7 +638,7 @@ export class Teammate extends CoreObject {
     const page = await pageOf(this.env, user, "threads", key);
     const rows = this.#sql
       .exec<Summary>(
-        `select d.id,d.thread_id,d.updated_at,d.state,d.failure,d.copied_at,d.copied_by,${joined} where (d.state in ('done','dismissed'))=? and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
+        `select d.id,d.thread_id,d.updated_at,d.state,d.failure,d.copied_at,d.copied_by,d.copied_edited,${joined} where (d.state in ('done','dismissed'))=? and (d.updated_at,d.id)<(?,?) order by d.updated_at desc,d.id desc limit ?`,
         Number(key.state === "closed"),
         page.at ?? Number.MAX_SAFE_INTEGER,
         page.id,
@@ -635,7 +653,7 @@ export class Teammate extends CoreObject {
       items.map(async (row) => {
         try {
           await this.#allowed(key, row);
-          return { ...row, ...(await this.#history(row)) };
+          return { ...row, ...(await this.#summaryHistory(user, key, row)) };
         } catch (error) {
           if (teammateErrors.codeOf(error) !== "teammate.not_found") {
             throw error;
@@ -697,7 +715,7 @@ export class Teammate extends CoreObject {
   async projection(user: string, key: Input<"draft">, version: number) {
     const draft = this.#draft(key.draftId);
     await this.#allowed(key, draft);
-    const history = await this.#history(draft);
+    const history = await this.#summaryHistory(user, key, draft);
     const row = await live(this.env, user, key, "review", true);
     const current = this.#draft(key.draftId);
     if (
@@ -714,6 +732,9 @@ export class Teammate extends CoreObject {
       contact: current.contact,
       starter: row.starter,
       ownerId: row.owner_id,
+      ownerName: row.owner_name,
+      reviewerRole:
+        row.owner_id === user ? ("owner" as const) : ("backup" as const),
       name: row.name,
       hue: row.hue,
       shape: row.shape,
@@ -764,7 +785,7 @@ export class Teammate extends CoreObject {
         const now = Date.now();
         this.ctx.storage.transactionSync(() => {
           this.#sql.exec(
-            "update drafts set body=null,proof=null,state=case when state='writing' then 'review' else state end,attempt=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
+            "update drafts set body=null,proof=null,copied_by=null,copied_at=null,copied_edited=null,state=case when state='writing' then 'review' else state end,attempt=null,lease_until=null,revision=revision+1,sync_version=?,sync_due=?,updated_at=?,reasons=? where id=?",
             this.#version(),
             now,
             now,
@@ -790,7 +811,7 @@ export class Teammate extends CoreObject {
       covered &&
       checked?.state === "current" &&
       proof?.bookVersion === this.#book().version &&
-      proof?.role === row.role;
+      proof.role === row.role;
     const visible = current ? proof : null;
     const reasons = stored<Reason[]>(draft.reasons, "array");
     if (proof && !current) {
@@ -804,6 +825,7 @@ export class Teammate extends CoreObject {
     return {
       ...Teammate.#card(row, draft, visible, reasons, sources),
       ...history,
+      copied: visible ? history.copied : null,
       settled,
       requestedAt: iso(draft.created_at),
     };
@@ -862,7 +884,7 @@ export class Teammate extends CoreObject {
       updatedAt: iso(draft.updated_at),
     };
   }
-  async copy(by: Identity, key: Input<"copyDraft">) {
+  async #copy(by: Identity, key: Input<"copyDraft"> | Input<"confirmCopy">) {
     const card = await this.draft(by.userId, key);
     if (card.revision !== key.revision || !card.actions.includes("copyDraft")) {
       return refuse("conflict");
@@ -880,24 +902,34 @@ export class Teammate extends CoreObject {
       ) {
         return refuse("conflict");
       }
-      const now = Date.now();
-      this.#commit(
-        eventFor(actorOf(by), key, "draft.copied", {
-          draftId: key.draftId,
-          revision: key.revision,
-          edited: key.body !== card.body,
-        }),
-        () => {
-          this.#sql.exec(
-            "update drafts set copied_by=?,copied_at=? where id=?",
-            by.userId,
-            now,
-            key.draftId
-          );
-        }
-      );
-      return [key.body, card.block].filter(Boolean).join("\n\n");
+      if ("body" in key) {
+        this.#commit(
+          eventFor(actorOf(by), key, "draft.copied", {
+            draftId: key.draftId,
+            revision: key.revision,
+            edited: key.body !== card.body,
+          })
+        );
+      } else {
+        this.#sql.exec(
+          "update drafts set copied_by=?,copied_at=?,copied_edited=? where id=? and revision=? and state='review'",
+          by.userId,
+          Date.now(),
+          Number(key.edited),
+          key.draftId,
+          key.revision
+        );
+      }
+      return card;
     });
+  }
+  async copy(by: Identity, key: Input<"copyDraft">) {
+    const card = await this.#copy(by, key);
+    return [key.body, card.block].filter(Boolean).join("\n\n");
+  }
+  async confirmCopy(by: Identity, key: Input<"confirmCopy">): Promise<Card> {
+    await this.#copy(by, key);
+    return await this.draft(by.userId, key);
   }
   async decide(
     by: Identity,
@@ -947,6 +979,12 @@ export class Teammate extends CoreObject {
           revision: draft.revision + 1,
         }),
         () => {
+          if (redraft) {
+            this.#sql.exec(
+              "update drafts set copied_by=null,copied_at=null,copied_edited=null where id=?",
+              draft.id
+            );
+          }
           if (added.length) {
             const files = [
               ...stored<Reference[]>(draft.files, "array"),
@@ -1227,7 +1265,7 @@ export class Teammate extends CoreObject {
                 lookup
               );
               this.#sql.exec(
-                "update drafts set copied_by=null,copied_at=null where id=? and copied_by=?",
+                "update drafts set copied_by=null,copied_at=null,copied_edited=null where id=? and copied_by=?",
                 item.id,
                 lookup
               );
@@ -1256,7 +1294,7 @@ export class Teammate extends CoreObject {
               item.thread_id
             );
             this.#sql.exec(
-              "update drafts set state=case when state='writing' then 'review' else state end,attempt=null,lease_until=null,body=null,proof=null,reasons=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
+              "update drafts set state=case when state='writing' then 'review' else state end,attempt=null,lease_until=null,body=null,proof=null,copied_by=null,copied_at=null,copied_edited=null,reasons=?,revision=revision+1,sync_version=?,sync_due=?,updated_at=? where id=?",
               JSON.stringify([
                 "changed",
                 item.audience === "outside" ? "outside" : "internal",
