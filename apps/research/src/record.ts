@@ -295,9 +295,9 @@ const toSecond = roundTo(1000);
 
 /**
  * `benchmark` with its durations rounded to ten seconds, its response time
- * to a second: a benchmark as this lab keeps it, whenever it was made.
+ * to a second: a benchmark as this lab keeps it.
  */
-export const coarseBenchmark = (
+const coarseBenchmark = (
   benchmark: AnonymousBenchmark
 ): AnonymousBenchmark => ({
   ...benchmark,

@@ -4,6 +4,7 @@ import type {
   InterviewSession,
 } from "@grasp-os/shared/interview-links";
 import { participationNotice } from "@grasp-os/shared/interview-links";
+import { speechRequestSchema } from "@grasp-os/shared/voice";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -25,7 +26,6 @@ import {
   it,
   vi,
 } from "vite-plus/test";
-import { z } from "zod";
 
 import { piecesOf } from "./speech.ts";
 import { agentSdkLoaded } from "./test-agent-sdk.ts";
@@ -157,12 +157,6 @@ const opening =
 const typeLine =
   "Rather type? Click the button marked at the bottom of your screen, and you can write your answers instead. Both work just as well.";
 
-const spokenSchema = z.looseObject({
-  text: z.string(),
-  speaker: z.string(),
-  tone: z.string().optional(),
-});
-
 /** His line as they press "I'm ready", before the conversation takes over. */
 const bridge = "Great, let’s get started.";
 /** When set, the voice answers for his line on "I'm ready" only once it settles. */
@@ -247,7 +241,7 @@ const core = () =>
       const body = typeof init?.body === "string" ? init.body : "{}";
       await Promise.resolve();
       if (input === "/api/speech") {
-        const asked = spokenSchema.parse(JSON.parse(body));
+        const asked = speechRequestSchema.parse(JSON.parse(body));
         spoken.push({ text: asked.text, tone: asked.tone });
         if (asked.text === bridge) {
           await bridgeComes?.promise;

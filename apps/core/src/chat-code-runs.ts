@@ -730,7 +730,7 @@ export class ChatCodeRuns {
 
   /**
    * Keeps `ids` with run `runId` alone, each once: what its result rests
-   * on (an App's answer or files, the Knowledge catalog), never the
+   * on (an App's answer or files, what it read of the Brain), never the
    * chat's provenance. The memories a recall as its person handed over
    * among them (`memoryUseOf`), for the caller to tell their Workspace.
    */

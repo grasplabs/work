@@ -9,7 +9,7 @@ import { homeStartersOf } from "./home-starters.ts";
 import type { HomeFacts } from "./home-starters.ts";
 
 // Read only for a first chat. A refused read leaves its starter as if
-// nothing were known. The Brain's thinking reads no Knowledge, so
+// nothing were known. Reading the Brain's thinking is not audited, so
 // nothing is audited for a look at the start page.
 
 const mailFor = async (session: Session): Promise<HomeFacts["mail"]> => {

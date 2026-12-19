@@ -43,8 +43,7 @@ import {
 import {
   rewritePages,
   sealedPagesOf,
-  olderPageFormats,
-  sealInOlderFormat,
+  sealInEarlierFormat,
 } from "./app-releases-harness.ts";
 import { commitApp, release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -1442,22 +1441,18 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({ rewrote: true, read: false, held: false });
   });
 
-  it.each(olderPageFormats)(
-    "refuses a version sealed in an older format (%s) as outdated, not corrupt, and still runs its server functions",
-    async (format) => {
-      const { builder, app, id } = await published(withHello);
-      // The same pages, kept as releases of that format kept them.
-      await sealInOlderFormat(id, format);
+  it("refuses opening a version sealed in another format as outdated, not corrupt, and runs none of its server functions", async () => {
+    const { builder, app, id } = await published(withHello);
+    await sealInEarlierFormat(id);
 
-      expect({
-        open: await failure(async () => await builder.api.pages.open(app)),
-        hello: await hello(await builder.api.whoami(), app),
-      }).toStrictEqual({
-        open: "version.outdated",
-        hello: { ok: true, value: "hello" },
-      });
-    }
-  );
+    expect({
+      open: await failure(async () => await builder.api.pages.open(app)),
+      hello: await hello(await builder.api.whoami(), app),
+    }).toMatchObject({
+      open: "version.outdated",
+      hello: { ok: false, error: { code: "version.outdated" } },
+    });
+  });
 
   it("says its draft's read that an outdated version is live, publishes the unchanged draft of it, sealing the same source, and no other unchanged draft", async () => {
     const { builder, app, id } = await published(withHello);
@@ -1472,7 +1467,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     };
     const current = await failure(publishUnchanged);
     const currentRead = await outdated();
-    await sealInOlderFormat(id);
+    await sealInEarlierFormat(id);
     const outdatedRead = await outdated();
 
     const republished = await publishUnchanged();

@@ -1180,10 +1180,22 @@ describe("a sync connect reads where a listener names it", () => {
       ],
       lostAt: null,
       audited: [
-        ["connection.events.read", { type, count: 100, deleted: 0 }],
-        ["connection.events.read", { type, count: 100, deleted: 0 }],
-        ["connection.events.read", { type, count: 50, deleted: 0 }],
-        ["connection.events.read", { type, count: 1, deleted: 1 }],
+        [
+          "connection.events.read",
+          { consumer: "workflows", type, count: 100, deleted: 0 },
+        ],
+        [
+          "connection.events.read",
+          { consumer: "workflows", type, count: 100, deleted: 0 },
+        ],
+        [
+          "connection.events.read",
+          { consumer: "workflows", type, count: 50, deleted: 0 },
+        ],
+        [
+          "connection.events.read",
+          { consumer: "workflows", type, count: 1, deleted: 1 },
+        ],
       ],
     });
     const [first] = events;
@@ -2556,7 +2568,12 @@ describe("a sync connect reads where a listener names it", () => {
       shared: sharedKeys(again, first),
     }).toStrictEqual({
       left: { held: [], waiting: 0 },
-      recorded: [["connection.events.stopped", { type, dropped: 1 }]],
+      recorded: [
+        [
+          "connection.events.stopped",
+          { consumer: "workflows", type, dropped: 1 },
+        ],
+      ],
       // Nothing inherited: the listing starts over, after the pages before.
       told: [{ records: ids(1, 100), deleted: [] }],
       sequences: [3],
@@ -2637,7 +2654,12 @@ describe("a sync connect reads where a listener names it", () => {
         recorded: [],
       },
       left: { held: [], waiting: 0, sources: 0 },
-      recorded: [["connection.events.stopped", { type, dropped: 1 }]],
+      recorded: [
+        [
+          "connection.events.stopped",
+          { consumer: "workflows", type, dropped: 1 },
+        ],
+      ],
     });
   });
 
@@ -2680,7 +2702,12 @@ describe("a sync connect reads where a listener names it", () => {
     }).toStrictEqual({
       kept: { sources: 1, read: 0, recorded: [] },
       left: 0,
-      recorded: [["connection.events.stopped", { type, dropped: 0 }]],
+      recorded: [
+        [
+          "connection.events.stopped",
+          { consumer: "workflows", type, dropped: 0 },
+        ],
+      ],
     });
   });
 
@@ -2707,7 +2734,12 @@ describe("a sync connect reads where a listener names it", () => {
       // erased already.
       kept: { held: [], waiting: 1, sources: 1, recorded: [] },
       left: { held: [], waiting: 0, sources: 0 },
-      recorded: [["connection.events.stopped", { type, dropped: 1 }]],
+      recorded: [
+        [
+          "connection.events.stopped",
+          { consumer: "workflows", type, dropped: 1 },
+        ],
+      ],
     });
   });
 
@@ -2774,7 +2806,12 @@ describe("a sync connect reads where a listener names it", () => {
     }).toStrictEqual({
       stopped: {
         told: [],
-        recorded: [["connection.events.stopped", { type, dropped: 0 }]],
+        recorded: [
+          [
+            "connection.events.stopped",
+            { consumer: "workflows", type, dropped: 0 },
+          ],
+        ],
       },
       fresh: true,
       told: [{ records: ids(1, 100), deleted: [] }],
@@ -2810,7 +2847,12 @@ describe("a sync connect reads where a listener names it", () => {
     }).toStrictEqual({
       asked: [],
       left: [],
-      recorded: [["connection.events.stopped", { type, dropped: 0 }]],
+      recorded: [
+        [
+          "connection.events.stopped",
+          { consumer: "workflows", type, dropped: 0 },
+        ],
+      ],
     });
   });
 
@@ -2955,7 +2997,10 @@ describe("a sync connect reads where a listener names it", () => {
       // Abandoned: its next read lists from the start.
       listing: null,
       audited: [
-        ["connection.events.failed", { type, failures: 48, failsSource: true }],
+        [
+          "connection.events.failed",
+          { consumer: "workflows", type, failures: 48, failsSource: true },
+        ],
       ],
     });
   });
@@ -3015,7 +3060,10 @@ describe("a sync connect reads where a listener names it", () => {
       listed: 3,
       // Told once: a listing finishing ends no stretch of failing.
       audited: [
-        ["connection.events.failed", { type, failures: 48, failsSource: true }],
+        [
+          "connection.events.failed",
+          { consumer: "workflows", type, failures: 48, failsSource: true },
+        ],
       ],
     });
   });
@@ -3061,7 +3109,10 @@ describe("a sync connect reads where a listener names it", () => {
     expect(
       failedEvents.filter(([action]) => action === "connection.events.failed")
     ).toStrictEqual([
-      ["connection.events.failed", { type, failures: 48, failsSource: true }],
+      [
+        "connection.events.failed",
+        { consumer: "workflows", type, failures: 48, failsSource: true },
+      ],
     ]);
   });
 
@@ -3330,7 +3381,12 @@ describe("a sync connect reads where a listener names it", () => {
     }).toStrictEqual({
       second: [syncFailedLimit, secondAt + day],
       after: [syncFailedLimit, secondAt + day],
-      failed: [["connection.events.failed", { type, failures: 48 }]],
+      failed: [
+        [
+          "connection.events.failed",
+          { consumer: "workflows", type, failures: 48 },
+        ],
+      ],
     });
   });
 
@@ -3467,10 +3523,21 @@ describe("a sync connect reads where a listener names it", () => {
       // next failure counts from one, and a later stretch is told again.
       listed: syncFailedLimit + 1,
       kept: [0, null],
-      told: [["connection.events.failed", { type, failures: 48 }]],
+      told: [
+        [
+          "connection.events.failed",
+          { consumer: "workflows", type, failures: 48 },
+        ],
+      ],
       second: [
-        ["connection.events.failed", { type, failures: 48 }],
-        ["connection.events.failed", { type, failures: 48 }],
+        [
+          "connection.events.failed",
+          { consumer: "workflows", type, failures: 48 },
+        ],
+        [
+          "connection.events.failed",
+          { consumer: "workflows", type, failures: 48 },
+        ],
       ],
     });
   });
@@ -3502,7 +3569,12 @@ describe("a sync connect reads where a listener names it", () => {
       told: await failedAudited(),
     }).toStrictEqual({
       after: syncFailedLimit + 1,
-      told: [["connection.events.failed", { type, failures: 48 }]],
+      told: [
+        [
+          "connection.events.failed",
+          { consumer: "workflows", type, failures: 48 },
+        ],
+      ],
     });
   });
 
@@ -3603,8 +3675,14 @@ describe("a sync connect reads where a listener names it", () => {
       asked: 0,
       // One notice each stretch: before the sign-in, and after it.
       told: [
-        ["connection.events.failed", { type, failures: 48, failsSource: true }],
-        ["connection.events.failed", { type, failures: 48, failsSource: true }],
+        [
+          "connection.events.failed",
+          { consumer: "workflows", type, failures: 48, failsSource: true },
+        ],
+        [
+          "connection.events.failed",
+          { consumer: "workflows", type, failures: 48, failsSource: true },
+        ],
       ],
     });
   });
@@ -3625,7 +3703,10 @@ describe("a sync connect reads where a listener names it", () => {
     }).toStrictEqual({
       refused: [syncFailedLimit, Date.now() + day],
       told: [
-        ["connection.events.refused", { type, failures: 48, status: 403 }],
+        [
+          "connection.events.refused",
+          { consumer: "workflows", type, failures: 48, status: 403 },
+        ],
       ],
     });
   });
@@ -3675,7 +3756,13 @@ describe("a sync connect reads where a listener names it", () => {
     };
     const tell = [
       "connection.events.failed",
-      { type, failures: 0, status: 429, rateLimited: true },
+      {
+        type,
+        consumer: "workflows",
+        failures: 0,
+        status: 429,
+        rateLimited: true,
+      },
     ];
     expect({
       first,
@@ -4026,9 +4113,18 @@ describe("a sync connect reads where a listener names it", () => {
       duringDeletions: [],
       ordered: sequences,
       audited: [
-        ["connection.events.read", { type, count: 0, deleted: 100 }],
-        ["connection.events.read", { type, count: 0, deleted: 50 }],
-        ["connection.events.read", { type, count: 1, deleted: 0 }],
+        [
+          "connection.events.read",
+          { consumer: "workflows", type, count: 0, deleted: 100 },
+        ],
+        [
+          "connection.events.read",
+          { consumer: "workflows", type, count: 0, deleted: 50 },
+        ],
+        [
+          "connection.events.read",
+          { consumer: "workflows", type, count: 1, deleted: 0 },
+        ],
       ],
     });
   });
@@ -4167,7 +4263,10 @@ describe("a sync connect reads where a listener names it", () => {
       failures: syncFailedLimit,
       listing: null,
       audited: [
-        ["connection.events.failed", { type, failures: 48, failsSource: true }],
+        [
+          "connection.events.failed",
+          { consumer: "workflows", type, failures: 48, failsSource: true },
+        ],
       ],
     });
   });
@@ -4228,7 +4327,7 @@ describe("a sync connect reads where a listener names it", () => {
         [
           "connection.events.truncated",
           { type: "connection", id },
-          { type, emptyListing: true, records: 3 },
+          { type, consumer: "workflows", emptyListing: true, records: 3 },
         ],
       ],
     });
@@ -4267,7 +4366,7 @@ describe("a sync connect reads where a listener names it", () => {
         .map((path) => path.includes("updated_since")),
       changes: told(await delivered()),
     }).toStrictEqual({
-      lost: [{ type, emptyListing: true, records: 3 }],
+      lost: [{ type, consumer: "workflows", emptyListing: true, records: 3 }],
       next: [true],
       changes: [{ records: ["2"], deleted: [] }],
     });
@@ -4316,7 +4415,12 @@ describe("a sync connect reads where a listener names it", () => {
       listing: JSON.stringify({
         listing: { since: "2026-12-01T09:04:10Z", page: btoa("100") },
       }),
-      told: [["connection.events.failed", { type, failures: 48 }]],
+      told: [
+        [
+          "connection.events.failed",
+          { consumer: "workflows", type, failures: 48 },
+        ],
+      ],
     });
   });
 
@@ -4722,7 +4826,9 @@ describe("a sync connect reads where a listener names it", () => {
         quiet("listing"),
         { read: ["changes"], told: [{ records: ["2"], deleted: [] }] },
       ],
-      truncations: [{ type, emptyListing: true, records: 3 }],
+      truncations: [
+        { type, consumer: "workflows", emptyListing: true, records: 3 },
+      ],
       relist: { underWay: false, listedAt: due, relistAfter: null },
     });
   });
@@ -5228,7 +5334,12 @@ describe("a sync connect reads where a listener names it", () => {
       // The relist's turn, which the page of changes before the stretch
       // gave it, then the changes'.
       back: [quiet("listing"), quiet("changes")],
-      told: [["connection.events.failed", { type, failures: syncFailedLimit }]],
+      told: [
+        [
+          "connection.events.failed",
+          { consumer: "workflows", type, failures: syncFailedLimit },
+        ],
+      ],
     });
   });
 

@@ -403,6 +403,8 @@ const answering = (queued: { id: string; text: string }[]): ChatUpdate => ({
   queued,
   stopped: null,
   cutOff: false,
+  checking: false,
+  waiting: null,
   worked: [],
   provenance: { sources: [] },
 });
@@ -433,6 +435,8 @@ const answeringWithQueued = async (
     queued: [{ id: "7", text: "Germany?" }],
     stopped: null,
     cutOff: false,
+    checking: false,
+    waiting: null,
     worked: [],
     provenance: { sources: [] },
   });
@@ -607,6 +611,8 @@ const followedThread = async (
     running: false,
     stopped: null,
     cutOff: false,
+    checking: false,
+    waiting: null,
   };
   const first = [
     message(1, "user"),
@@ -712,6 +718,8 @@ const endedAs =
       running: false,
       stopped,
       cutOff,
+      checking: false,
+      waiting: null,
       worked: [],
       // What waits, read: nothing.
       waits: { at: 1, waiting: [], more: {}, refused: [] },
@@ -1020,6 +1028,8 @@ describe("a chat's own page", () => {
             running: false,
             stopped: null,
             cutOff: false,
+            checking: false,
+            waiting: null,
             worked: [],
           });
           return await Promise.withResolvers<never>().promise;
@@ -1091,6 +1101,8 @@ describe("a chat's own page", () => {
           running: false,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
         });
         return await Promise.withResolvers<never>().promise;
@@ -1307,6 +1319,8 @@ describe("a chat's own page", () => {
         running: false,
         stopped: null,
         cutOff: false,
+        checking: false,
+        waiting: null,
         seenUpTo: 4,
       };
       const again = Promise.withResolvers<(update: ChatUpdate) => void>();
@@ -1463,6 +1477,8 @@ describe("a chat's own page", () => {
             running: false,
             stopped: null,
             cutOff: false,
+            checking: false,
+            waiting: null,
             worked: [],
             seenUpTo: 2,
           });
@@ -1592,6 +1608,8 @@ describe("a chat's own page", () => {
           running: false,
           stopped: null,
           cutOff: false,
+          checking: false,
+          waiting: null,
           worked: [],
           binding: {
             about,
@@ -1678,6 +1696,8 @@ describe("a chat's own page", () => {
             running: false,
             stopped: { code: "agent.failed", message: "Core's English." },
             cutOff: false,
+            checking: false,
+            waiting: null,
             worked: [],
             binding: { about, mode: "default", plan: null },
             // What waits, read: nothing.

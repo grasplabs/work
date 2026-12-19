@@ -1,6 +1,6 @@
 import { STAGES } from "@grasp-os/shared/admin/onboarding-admin";
 import type { Stage } from "@grasp-os/shared/admin/onboarding-admin";
-import { flowInterviews } from "@grasp-os/shared/onboarding-flow";
+import { defaultFlow, flowInterviews } from "@grasp-os/shared/onboarding-flow";
 import {
   Tabs,
   TabsContent,
@@ -36,10 +36,9 @@ interface StepsSearch {
 const Steps = () => {
   const { admin, view } = useOrganization();
   const { snapshot } = admin;
-  // None from a Grasp that says no flow, which goes through all of it; null
-  // where the one kept can't be read, which may have the interviews: the
-  // Flow tab says so, and its steps show all of it until staff set it.
-  const kept = snapshot.flow?.flow ?? undefined;
+  // Null where the one kept can't be read, which may have the interviews:
+  // the Flow tab says so, and its steps show all of it until staff set it.
+  const flow = snapshot.flow.flow ?? defaultFlow;
   const { stage, tab = "steps" } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   return (
@@ -61,7 +60,7 @@ const Steps = () => {
             facts={{
               gate: snapshot.gate,
               admins: snapshot.company.admins,
-              interviews: kept === undefined || flowInterviews(kept),
+              interviews: flowInterviews(flow),
               roster: snapshot.roster !== null,
               plan: snapshot.plan !== null,
               agreed: snapshot.agreed,
@@ -71,7 +70,7 @@ const Steps = () => {
           />
           <OrgSteps
             clientId={admin.client.id}
-            flow={kept}
+            flow={flow}
             gate={admin.snapshot.gate}
             paused={admin.snapshot.paused}
             stage={stage ?? view.stage}

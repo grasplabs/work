@@ -16,12 +16,6 @@ import type {
 } from "@grasp-os/shared/onboarding-flow";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@grasp-os/ui/components/empty";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import {
   Section as Part,
@@ -253,9 +247,8 @@ const unreadableWords =
   "The flow saved in this organization’s Grasp can’t be read, so its interviews stay closed and its admin can’t continue setup. Pick a preset and save it to set the flow again.";
 
 /**
- * An organization's Flow, on what its Grasp says it is now (`flow`; none
- * from a Grasp that keeps no flow yet, which can't take one either, and a
- * null flow where the one kept can't be read).
+ * An organization's Flow, on what its Grasp says it is now (`flow`; a null
+ * flow where the one kept can't be read).
  */
 export const OrgFlow = ({
   clientId,
@@ -267,20 +260,6 @@ export const OrgFlow = ({
   const { busy, failure, give } = useCommand(clientId);
   // What staff changed and haven't saved; none while the page shows what is kept.
   const [draft, setDraft] = useState<OnboardingFlow | null>(null);
-  if (kept === undefined) {
-    return (
-      <Empty align="start" size="sm">
-        <EmptyHeader>
-          <EmptyTitle>Custom flow not supported yet</EmptyTitle>
-          <EmptyDescription>
-            This organization’s Grasp doesn’t support custom onboarding flows
-            yet, so it runs the full onboarding. Deploy a newer release from
-            Setup to configure it.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
   const saved = kept.flow;
   const unreadable =
     saved === null ? (

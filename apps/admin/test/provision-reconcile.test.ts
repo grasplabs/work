@@ -829,9 +829,11 @@ describe("provisioning that heals itself", () => {
   it("reconciles on the cron even when importing releases fails", async () => {
     const clientId = await added();
     using runs = startsOf(adminWorkflows.provisionPlacedClient);
+    // The import's listing fails, its first read. A start reads its
+    // release's manifest before it records anything, so that still answers.
     const failing = new Proxy(env.RELEASES, {
       get: (target, name): unknown => {
-        if (name === "list" || name === "get" || name === "head") {
+        if (name === "list") {
           return async () => await Promise.reject(new Error("R2 is down"));
         }
         const value: unknown = Reflect.get(target, name, target);

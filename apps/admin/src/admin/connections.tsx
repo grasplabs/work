@@ -58,10 +58,6 @@ export const appName = ({
 export const connectionWords: Record<AdminConnection["state"], string> = {
   works: "Works",
   again: "Needs signing in again",
-  // What a core of a release before Composio was removed still reports
-  // (src/admin-snapshot.ts in packages/shared), until it is updated.
-  stopped: "Stopped",
-  unread: "Not known",
 };
 
 /** Why a workflow's binding isn't served, in words. */

@@ -125,8 +125,9 @@ export const workflowDrafted = async (
 };
 
 /**
- * The draft of `drafted` and its text: its definition, and whether an
- * older Grasp wrote it (`workflowDraftDefinition`).
+ * The draft of `drafted` and its text: its definition, and whether it
+ * starts from the starter in place of an outdated live version
+ * (`workflowDraftDefinition`).
  */
 const readText = async (
   env: Env,
@@ -227,9 +228,8 @@ const shown = async (
  * The text of `workflow`'s draft, as `requireWorkflowRole` read it for
  * one of its builders, at exactly `revision`, for a test run of
  * it (workflows/candidate-runs.ts): `draft.conflict` once the draft moved
- * past it. It is the text the page and the agent read, an older Grasp's
- * draft fallen back as `workflowDraftDefinition` does. Whether it passes
- * is the run's to check.
+ * past it. It is the text the page and the agent read
+ * (`workflowDraftDefinition`). Whether it passes is the run's to check.
  */
 export const draftText = async (
   env: Env,

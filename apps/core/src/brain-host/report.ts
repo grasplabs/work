@@ -103,9 +103,7 @@ const recallOf = (recall: WorkOverview["recall"]): BrainReport["recall"] =>
  */
 export const brainStaffReport = async (
   env: BrainEnv & Pick<Env, "DB" | "SPEND_MONTH">
-): Promise<
-  BrainReport & Required<Pick<BrainReport, "ownStores" | "modelSpend">>
-> => {
+): Promise<Omit<BrainReport, "sync">> => {
   const [overview, own, modelSpend] = await Promise.all([
     brain(env).workOverview(),
     ownStoresTotals(env),

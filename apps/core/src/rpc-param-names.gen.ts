@@ -136,8 +136,10 @@ export const rpcParamNames: ParamNames = {
     "work": ["id"],
   },
   "BrainSourcesRpc": {
+    "allowCapture": ["source"],
     "connections": [],
     "deleteUpload": ["uploadId"],
+    "forgetCapture": ["source"],
     "learned": ["source","version","next"],
     "list": ["after","savedOnly"],
     "read": ["source","version"],

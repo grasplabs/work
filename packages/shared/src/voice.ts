@@ -118,15 +118,6 @@ export type InterviewCall = z.input<typeof interviewCallSchema>;
 /** Where the onboarding's pages have a line said. */
 export const speechPath = "/api/speech";
 
-/**
- * Who says a line: Stephen, and the sample speakers of the conversation
- * that shows how an interview goes, each clearly not Stephen. Claire stays
- * here because the onboarding's pages still ask for her voice until they
- * drop the choice: core says her lines in Stephen's.
- */
-export const speakers = ["stephen", "claire", "mark", "lisa", "tim"] as const;
-export type Speaker = (typeof speakers)[number];
-
 /** The most a speech request's body may hold: a line and a few fields. */
 export const speechRequestMaxBytes = 8 * 1024;
 
@@ -148,13 +139,6 @@ export const speechRequestSchema = z.strictObject({
     .refine((text) => !directionMark.test(text), "A line without brackets"),
   /** The language the line is in, and said in. */
   language: interviewLocaleSchema,
-  speaker: z.enum(speakers).default("stephen"),
-  /**
-   * For a line only known as it is said, such as one with a count or a
-   * name. Grasp has one speech model, as quick for any line, so this
-   * changes nothing of how it is said.
-   */
-  quick: z.boolean().default(false),
   /** How the line is said: one of the tones Stephen may use. */
   tone: z.enum(voiceTags).optional(),
   /** For someone's interview: the session says whose (`interviewCallSchema`). */

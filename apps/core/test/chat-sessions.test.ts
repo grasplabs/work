@@ -36,7 +36,6 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { followedChat } from "./chat-follow.ts";
-import midRequestOnPi14 from "./fixtures/pi-1.4/mid-request.json" with { type: "json" };
 import settledOnPi14 from "./fixtures/pi-1.4/settled.json" with { type: "json" };
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
@@ -1746,9 +1745,7 @@ const restoreFixture = async (
 };
 
 // Captured on Pi 1.4.0 (before the 1.6.1 upgrade) from a chat of two
-// answered turns, a code step in the second; `mid-request` again as a third
-// turn's request was in flight and the object was evicted. Its turn record
-// as the release before writes it, without `startedAt`.
+// answered turns, a code step in the second, both settled.
 describe("a chat Pi 1.4 wrote", () => {
   it("opens on this Pi and goes on, its model reading the chat so far", async () => {
     const { userId } = await signedInWithRole(idp, "user");
@@ -1846,40 +1843,6 @@ describe("a chat Pi 1.4 wrote", () => {
       },
       { role: "assistant", text: "It is 42.", code: [], end: "done" },
     ]);
-  });
-
-  it("answers the turn whose request an eviction cut off on Pi 1.4", async () => {
-    const { userId } = await signedInWithRole(idp, "user");
-    const asking = await chatOf(userId, says("Answered on this Pi."));
-    await restoreFixture(midRequestOnPi14, asking);
-    const session = chatSession(env, {
-      workspaceId: asking.id,
-      chatId: chatIdSchema.parse(asking.chat.id),
-    });
-    // Opened as the object next serves a call: the turn its record holds
-    // is the one under way, and goes on, its alarms waking it.
-    const active = await activeTurnIn(session);
-    await vi.waitFor(
-      async () => {
-        await runDurableObjectAlarm(session);
-        expect(asking.provider.requests).toHaveLength(1);
-      },
-      { timeout: 15_000 }
-    );
-    await vi.waitFor(
-      async () => {
-        await expect(activeTurnIn(session)).resolves.toBeUndefined();
-      },
-      { timeout: 15_000 }
-    );
-    const kept = await keptOf(asking.stub, asking.chat.id);
-    expect({
-      active: active !== undefined,
-      sent: JSON.stringify(asking.provider.requests[0]?.body).includes(
-        "And now?"
-      ),
-      last: kept.at(-1),
-    }).toStrictEqual({ active: true, sent: true, last: "assistant:stop" });
   });
 });
 

@@ -778,11 +778,10 @@ export const oauthFlows = sqliteTable(
  * back). `refresh_until` is a short lease: while it runs, one refresh is
  * under way and others wait for its result, across isolates.
  *
- * `granted_scopes` is what the provider last said these tokens were
- * granted (its token answer's `scope`), as it said it; null when it said
- * nothing, or for tokens stored before connect kept it. It tells a
- * connection made before its connector asked for a right from one the
- * provider refuses for another reason (tokens.ts `markIfGrantLacks`).
+ * `granted_scopes` records the provider's last reported `scope`. A null
+ * value proves no rights (`holdsClassRights`). It also leaves Connect
+ * without enough information to tell whether a refused call needs a new
+ * grant (tokens.ts `markIfGrantLacks`).
  */
 export const connectionTokens = sqliteTable("connection_tokens", {
   connectionId: text("connection_id")

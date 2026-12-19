@@ -19,6 +19,7 @@ import { hostingKinds, jurisdictions } from "./hosting.ts";
 import type { ClientProgress, MaintenanceWindow } from "./rollout.ts";
 import { adminUnreachable, clientSignInSchema } from "./sign-in.ts";
 import type { ClientSignInRecord } from "./sign-in.ts";
+import type { ManifestRefusal } from "./stop-codes.ts";
 
 /** The secrets staff may seal for a client: each the Worker secret it becomes. */
 export const sealedSecretNames = [
@@ -332,4 +333,4 @@ export type ProvisionInput = z.output<typeof provisionInputSchema>;
 /** What a change to an organization's settings answers: whether it changed anything, or why it was refused. */
 export type SettingsChange =
   | { changed: boolean; refused: null }
-  | { changed: null; refused: SettingsErrorCode };
+  | { changed: null; refused: SettingsErrorCode | ManifestRefusal };

@@ -1245,7 +1245,10 @@ export interface WorkOverview {
    * ledger through; otherwise it answers nothing but this overview, each
    * call refused with why, while a replay after a restore is under way
    * (`replaying`: each call applies one more step) or while the ledger
-   * can't be read (`unreadable`: read again at most every 30 s).
+   * can't be read (`unreadable`: read again at most every 30 s). A store
+   * that failed its check as it opened (open-check.ts) is `unreadable`
+   * too, read again by no call, and its calls fail with
+   * `storeUnsupported`.
    */
   ledgerReplay: "through" | "replaying" | "unreadable";
   /**
@@ -1774,7 +1777,8 @@ export type ErasureLookup = z.infer<typeof erasureLookupSchema>;
  * a person's own store deletes what it hid on its own tick: neither is
  * waited for. `erasing` until then; `not_erased` when the record holds no
  * erasure of it, alike whether it ever existed; `unavailable` while the
- * store reads its erasure ledger.
+ * store reads its erasure ledger, or while it fails its check as it opens
+ * (`storeUnsupported`).
  */
 export type ErasureStatus =
   | { state: "erased"; at: Date }
@@ -1793,6 +1797,17 @@ export const refusalPrefix = "The Brain refused it:";
  * again after any failure.
  */
 export const restoringNow = `${refusalPrefix} it is restoring an export, so it adds nothing until that is done: add it again shortly`;
+
+/**
+ * What every call but the overview answers from a store that failed its
+ * check as it opened (open-check.ts): it holds a version of a source with
+ * no subject, which an erasure, finding sources by their subject, would
+ * pass over. A fault of its storage, never a refusal of what was asked,
+ * and no later call mends it: Grasp must repair the storage. Exact, so a
+ * host tells it from every other failure.
+ */
+export const storeUnsupported =
+  "The Brain can't use this store: it holds a source with no recorded subject, which erasures can't reach, so it answers nothing and changes nothing until Grasp support repairs its storage";
 
 /**
  * The keys of what is kept whole, never indexed: instruction files

@@ -125,7 +125,8 @@ export interface EventsStoppedNotification {
  * What connect's audit events of a source say of it (connect's events.ts
  * `sourceEntry`), as core reads them to tell the owners of the triggers
  * listening there (core's connector-source-notices.ts): its event type
- * and part (none for the account's own); on a poll's record, since when
+ * and part (none for the account's own) and whose it is (`consumer`); on
+ * a poll's record, since when
  * the source has been leaving records out (`droppingSince`); and on a
  * stop for failures in a row, what the last of them was where no change
  * to the connection helps: the service not switched on for Grasp
@@ -138,12 +139,12 @@ export const sourceEventDetailSchema = z.object({
   type: z.string(),
   resource: z.string().optional(),
   /**
-   * Whose source it is: the Brain's, or, absent, the workflows', as every
-   * event before connect named it. No trigger's owner is told of the
-   * Brain's: its stop tells the connection's owner, or a company
-   * connection's admins (core's connector-source-notices.ts).
+   * Whose source it is: the workflows' or the Brain's. No trigger's owner
+   * is told of the Brain's: its stop tells the connection's owner, or a
+   * company connection's admins (core's connector-source-notices.ts). An
+   * event that names neither tells nobody.
    */
-  consumer: z.enum(["workflows", "brain"]).optional(),
+  consumer: z.enum(["workflows", "brain"]),
   droppingSince: z.number().optional(),
   serviceOff: z.literal(true).optional(),
   orgBlocked: z.literal(true).optional(),

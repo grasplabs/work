@@ -179,33 +179,28 @@ export const canMove = (
 /**
  * What a deployment's core says it runs, as its probe answers
  * (@grasp-os/shared/provision-probe): the release its deploy named, and
- * each database's last migration by binding. Either absent from a core
- * of a release from before it, which says nothing of it.
+ * each database's last migration by binding.
  */
 export interface InstalledAnswer {
-  release?: string | null;
-  schema?: Readonly<Record<string, string | null>>;
+  release: string | null;
+  schema: Readonly<Record<string, string | null>>;
 }
 
 /**
  * Why `answered` isn't release `to` installed, as Worker `worker` of it
  * says: `release`, it names another release or none; `schema`, the
  * database `binding` isn't at `to`'s last migration for it. Null when
- * it is, or when it says nothing (a core from before it). A database the
- * answer names none for, where it names some, counts as having none.
+ * it is. A database the answer names none for counts as having none.
  */
 export const installMismatch = (
   to: ReleaseManifest,
   worker: string,
   answered: InstalledAnswer
 ): { reason: "release" } | { reason: "schema"; binding: string } | null => {
-  if (answered.release !== undefined && answered.release !== to.releaseId) {
+  if (answered.release !== to.releaseId) {
     return { reason: "release" };
   }
   const { schema } = answered;
-  if (schema === undefined) {
-    return null;
-  }
   const off = to.workers[worker]?.d1Databases.find(
     ({ binding, migrations }) => {
       const last = migrations.at(-1)?.name;

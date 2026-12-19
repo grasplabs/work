@@ -1,6 +1,9 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
-import { brainExportErrors } from "@grasp-os/shared/brain-exports";
+import {
+  brainExportErrors,
+  brainStoreErrors,
+} from "@grasp-os/shared/brain-exports";
 import { authErrors, requestErrors } from "@grasp-os/shared/errors";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -70,6 +73,30 @@ const organization = { type: "organization", id: organizationId } as const;
 
 const notFound = (requestId: string): Response =>
   errorResponse(404, requestErrors.create("request.not_found"), requestId);
+
+/**
+ * `respond`, a store whose storage Grasp must repair first
+ * (`brain.store_unsupported`) answered as a conflict: the state the Brain
+ * is in, which nothing about the request changes. A start's answer is in
+ * the audit log as failed first, as any other failure's.
+ */
+const unlessUnsupported = async (
+  requestId: string,
+  respond: () => Promise<Response>
+): Promise<Response> => {
+  try {
+    return await respond();
+  } catch (error) {
+    if (brainStoreErrors.codeOf(error) === "brain.store_unsupported") {
+      return errorResponse(
+        409,
+        brainStoreErrors.create("brain.store_unsupported"),
+        requestId
+      );
+    }
+    throw error;
+  }
+};
 
 const answer = (body: unknown): Response =>
   Response.json(body, { headers: { "cache-control": "no-store" } });
@@ -265,28 +292,20 @@ export const brainExportsResponse = async (
   if (!isAdmin(person.role)) {
     return errorResponse(403, roleErrors.create("role.forbidden"), requestId);
   }
-  return request.method === "POST"
-    ? await startExport(env, person, requestId)
-    : await readExport(request, env, person, requestId);
+  return await unlessUnsupported(requestId, async () =>
+    request.method === "POST"
+      ? await startExport(env, person, requestId)
+      : await readExport(request, env, person, requestId)
+  );
 };
 
-/**
- * A person's own export (above): started with `POST`, where it is with
- * `GET`, a file with `GET ?id=&file=`. Only ever the signed-in person's
- * own: what isn't theirs, or isn't done, answers as not found.
- */
-export const brainOwnExportResponse = async (
+/** A person's own export, started, followed or downloaded (below). */
+const ownExportAnswer = async (
   request: Request,
   env: Env,
+  person: Identity,
   requestId: string
 ): Promise<Response> => {
-  if (request.method !== "GET" && request.method !== "POST") {
-    return notFound(requestId);
-  }
-  const person = await personOf(request, env, requestId, "brain.own_export");
-  if (person instanceof Response) {
-    return person;
-  }
   const { userId } = person;
   const self = { type: "person", id: userId };
   if (request.method === "POST") {
@@ -340,10 +359,11 @@ export const brainOwnExportResponse = async (
 };
 
 /**
- * An admin's restore of the company's export: started with `POST`,
- * followed with `GET` (above). Never a member's.
+ * A person's own export (above): started with `POST`, where it is with
+ * `GET`, a file with `GET ?id=&file=`. Only ever the signed-in person's
+ * own: what isn't theirs, or isn't done, answers as not found.
  */
-export const brainRestoreResponse = async (
+export const brainOwnExportResponse = async (
   request: Request,
   env: Env,
   requestId: string
@@ -351,19 +371,23 @@ export const brainRestoreResponse = async (
   if (request.method !== "GET" && request.method !== "POST") {
     return notFound(requestId);
   }
-  const person = await personOf(request, env, requestId, "brain.restore");
+  const person = await personOf(request, env, requestId, "brain.own_export");
   if (person instanceof Response) {
     return person;
   }
-  if (!isAdmin(person.role)) {
-    return errorResponse(403, roleErrors.create("role.forbidden"), requestId);
-  }
-  if (request.method === "GET") {
-    const asked = queryOf(request, restoreReadSchema);
-    const status =
-      asked === undefined ? null : await brainRestoreStatus(env, asked.id);
-    return status === null ? notFound(requestId) : answer(status);
-  }
+  return await unlessUnsupported(
+    requestId,
+    async () => await ownExportAnswer(request, env, person, requestId)
+  );
+};
+
+/** An admin's restore of the company's export started (below). */
+const startRestore = async (
+  request: Request,
+  env: Env,
+  person: Identity,
+  requestId: string
+): Promise<Response> => {
   const text = await boundedText(request.body, bodyMaxBytes);
   if (text === undefined) {
     return errorResponse(
@@ -414,4 +438,37 @@ export const brainRestoreResponse = async (
     }
     throw error;
   }
+};
+
+/**
+ * An admin's restore of the company's export: started with `POST`,
+ * followed with `GET` (above). Never a member's.
+ */
+export const brainRestoreResponse = async (
+  request: Request,
+  env: Env,
+  requestId: string
+): Promise<Response> => {
+  if (request.method !== "GET" && request.method !== "POST") {
+    return notFound(requestId);
+  }
+  const person = await personOf(request, env, requestId, "brain.restore");
+  if (person instanceof Response) {
+    return person;
+  }
+  if (!isAdmin(person.role)) {
+    return errorResponse(403, roleErrors.create("role.forbidden"), requestId);
+  }
+  if (request.method === "GET") {
+    const asked = queryOf(request, restoreReadSchema);
+    return await unlessUnsupported(requestId, async () => {
+      const status =
+        asked === undefined ? null : await brainRestoreStatus(env, asked.id);
+      return status === null ? notFound(requestId) : answer(status);
+    });
+  }
+  return await unlessUnsupported(
+    requestId,
+    async () => await startRestore(request, env, person, requestId)
+  );
 };

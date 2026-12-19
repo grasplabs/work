@@ -505,7 +505,9 @@ const holding = async (key: string): Promise<string[]> =>
   await inStore((sql) =>
     sql
       .exec<{ name: string }>(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_fts%'"
+        // The runtime's own tables (`_cf_`) are not the store's to read.
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+        AND name NOT LIKE '%_fts%' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'`
       )
       .toArray()
       .flatMap(({ name }) =>

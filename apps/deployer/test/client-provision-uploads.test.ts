@@ -686,14 +686,14 @@ describe("provisioning a placed client", () => {
     });
   });
 
-  it("goes live on a core of a release from before connect's version, recording none of connect's", async () => {
+  it("goes live on a core whose connect names no version, recording none of connect's", async () => {
     const manifest = await importRelease({}, bindsConnect);
     const { account, clientId, held } = await setUp(
       manifest,
       clientDispatchNamespace
     );
     // Its core names no version of connect's: not in its probe, nor asked.
-    cloudflare.coreOf(clientId).coreProbe = { noConnectVersion: true };
+    cloudflare.coreOf(clientId).connectAnswering = null;
 
     await runClientProvision(
       {

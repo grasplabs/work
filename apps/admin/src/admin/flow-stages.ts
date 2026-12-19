@@ -17,13 +17,9 @@ import type {
  * The steps `flow` has, in order. The first conversation and the research
  * that follows it come with Grasp's first conversation; Agreed with any
  * agreement asked for; Connected, Team leads and Interviews with the
- * admin's steps of those names. Grasp opens either way. All of them for
- * a company whose Grasp says no flow.
+ * admin's steps of those names. Grasp opens either way.
  */
-export const stagesIn = (flow?: OnboardingFlow): Stage[] => {
-  if (flow === undefined) {
-    return [...STAGES];
-  }
+export const stagesIn = (flow: OnboardingFlow): Stage[] => {
   const on = (step: FlowStep): boolean =>
     flow.on && flow.steps.some(({ id, on: stepOn }) => id === step && stepOn);
   const has: Record<Stage, boolean> = {

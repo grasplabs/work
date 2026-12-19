@@ -626,8 +626,8 @@ interface TurnRecord extends JsonObject {
   ended: boolean;
   answerId: number | null;
   captureOwed: boolean;
-  /** When the turn was claimed: none in a record an earlier release wrote. */
-  startedAt: number | null;
+  /** When the turn was claimed: 0 while the record holds none. */
+  startedAt: number;
   /**
    * How long its run waited on its person's decision on a write its code
    * held (held-steps.ts `heldWaits`), in ms: no time it worked.
@@ -766,7 +766,7 @@ const TurnDoc = defineDoc<TurnRecord>({
     ended: true,
     answerId: null,
     captureOwed: false,
-    startedAt: null,
+    startedAt: 0,
     waitedMs: 0,
     previous: null,
   }),
@@ -2545,14 +2545,10 @@ export class ChatHarness {
    * for the host to write (turn-records.ts): its times from when its question reached the
    * Workspace (`sentAt`), as this object saw them (`Pace`), none for one a
    * restart cut short; what its requests used, as the gateway charged
-   * them; and what its entries say (`#factsOf`). A turn an earlier release
-   * claimed, which says nothing of when it was sent, keeps none.
+   * them; and what its entries say (`#factsOf`).
    */
   #record({ request, end, upTo, pace: seen, waitedMs }: SettledTurn): void {
     const { turnId, sentAt } = request;
-    if (typeof sentAt !== "number") {
-      return;
-    }
     const doneAt = Date.now();
     this.#host.waitUntil(
       (async () => {
@@ -2873,7 +2869,7 @@ export class ChatHarness {
           ended: true,
           answerId: null,
           captureOwed: false,
-          startedAt: null,
+          startedAt: 0,
           waitedMs: 0,
           previous: null,
         }
@@ -3702,10 +3698,6 @@ export class ChatHarness {
     try {
       const turn = await this.#harness.snapshot(TurnDoc, context);
       const turnId = turn === undefined ? undefined : requestOf(turn)?.turnId;
-      const since =
-        typeof turn?.startedAt === "number"
-          ? Math.max(turn.startedAt, this.#runningSince ?? 0)
-          : undefined;
       // Only while pi runs it: a turn that answered and waits only for the
       // chat to show it is never stopped.
       if (
@@ -3714,18 +3706,21 @@ export class ChatHarness {
         turn.ended ||
         !this.#running ||
         this.#parked() ||
-        turnId !== this.#active ||
-        (Date.now() - this.#progressAt < turnIdleOf(this.#env) &&
-          // A turn an earlier release claimed says nothing of its start:
-          // only the idle limit holds for it.
-          (since === undefined || Date.now() - since < turnMostMs))
+        turnId !== this.#active
+      ) {
+        return;
+      }
+      const since = Math.max(turn.startedAt, this.#runningSince ?? 0);
+      if (
+        Date.now() - this.#progressAt < turnIdleOf(this.#env) &&
+        Date.now() - since < turnMostMs
       ) {
         return;
       }
       log.warn("chat.turn_overdue", {
         chatSession: this.#name,
         turnId,
-        ms: since === undefined ? undefined : Date.now() - since,
+        ms: Date.now() - since,
         idleMs: Date.now() - this.#progressAt,
       });
       this.#stop(turnId, "overdue");

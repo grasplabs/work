@@ -82,7 +82,7 @@ const encoder = new TextEncoder();
  * - `no_route`: the router has no route to its core;
  * - `unconfigured`: the admin can't sign or route for it (Secrets Store
  *   lacks the keys, or it has no client domain);
- * - `not_served`: its core answered 404, a release from before the snapshot;
+ * - `not_served`: its core answered 404: it serves no snapshot;
  * - `refused`: its core refused the request (401, 403);
  * - `core_error`: its core answered another error;
  * - `invalid_answer`: its answer isn't a snapshot;

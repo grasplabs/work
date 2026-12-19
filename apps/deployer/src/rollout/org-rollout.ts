@@ -394,6 +394,9 @@ const refusals: ReadonlySet<string> = new Set([
   "rollback_past_database",
   "rollback_past_chat_storage",
   "release_older_than_config",
+  // The release before is of a format this deployer no longer reads:
+  // nothing confirms it reads what the client stores.
+  "release_format_retired",
 ]);
 
 /**

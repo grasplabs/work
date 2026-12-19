@@ -739,8 +739,8 @@ export const OrgSteps = ({
   paused: boolean;
   /** The gate as core keeps it: open now or not, and Grasp's go. */
   gate: GateState;
-  /** How much onboarding the company goes through; none from a Grasp that says no flow. */
-  flow: OnboardingFlow | undefined;
+  /** How much onboarding the company goes through. */
+  flow: OnboardingFlow;
 }) => {
   const shown = stagesIn(flow);
   const stage = stageShown(shown, asked, view.stages);

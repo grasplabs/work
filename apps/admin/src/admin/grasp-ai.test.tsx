@@ -24,7 +24,7 @@ const acme = gridRow({ id: "acme", name: "Acme" });
 const sonnet = {
   model: "anthropic/claude-sonnet-5-5",
   name: "Claude Sonnet 5.5",
-  provider: "anthropic",
+  provider: "anthropic" as const,
   inputUsd: 2,
   outputUsd: 10,
   keyed: true,
@@ -40,7 +40,7 @@ const opus = {
 const gpt = {
   model: "openai/gpt-5.5",
   name: "GPT-5.5",
-  provider: "openai",
+  provider: "openai" as const,
   inputUsd: 5,
   outputUsd: 30,
   keyed: false,
@@ -67,7 +67,7 @@ const fieldOf = (data: unknown, key: string): unknown =>
     : undefined;
 
 /** Acme's AI use page, its Grasp saying `graspAi` (what it says at each read), and the commands it gave. */
-const openAiUse = async (graspAi?: AdminGraspAi | (() => AdminGraspAi)) => {
+const openAiUse = async (graspAi: AdminGraspAi | (() => AdminGraspAi)) => {
   const given: unknown[] = [];
   await openAdmin("/organizations/acme/ai-use", {
     fetchClientGrid: [acme],
@@ -293,6 +293,36 @@ describe("an organization's Grasp's AI", () => {
     });
   });
 
+  it("says its figures leave out the use a newer Grasp counts under purposes this admin doesn't know, naming them", async () => {
+    const took = { calls: 1, tokensIn: 10, kept: 0, tokensOut: 5, seconds: 0 };
+    await openAdmin("/organizations/acme/ai-use", {
+      fetchClientGrid: [acme],
+      fetchClientAdmin: () =>
+        answeredAdmin({
+          client: acme,
+          snapshot: {
+            ...readySnapshot("Acme"),
+            graspAi: graspAiOf(),
+            usage: [
+              {
+                day: "2026-12-01",
+                use: { reading: { [sonnet.model]: took } },
+                leftOut: ["dreams"],
+              },
+            ],
+          },
+        }),
+      ...sectionReads,
+    });
+    await until(() => modelChoice() !== null);
+
+    expect({
+      said: says(
+        "This organization’s release counts AI use for purposes this admin doesn’t know yet (dreams), so the figures below leave that use out. Deploy the current admin to see it."
+      ),
+    }).toStrictEqual({ said: true });
+  });
+
   it("shows this month's use against its limit, and says when it is near it and when its calls are refused", async () => {
     const underway = {
       ...(await usedAt(42)),
@@ -413,16 +443,5 @@ describe("an organization's Grasp's AI", () => {
       nothingRuns: true,
       askedToChoose: false,
     });
-  });
-
-  it("says a Grasp of an earlier release can't take a choice yet, and what it runs on", async () => {
-    await openAiUse();
-    await until(() => says("Not configurable on this release"));
-
-    expect(
-      says(
-        "This organization’s current release runs Grasp’s AI on the default model with a $100 monthly limit"
-      )
-    ).toBeTruthy();
   });
 });

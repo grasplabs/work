@@ -24,20 +24,15 @@ export const interviewLocaleSchema = z.enum(interviewLocales);
 export type InterviewLocale = z.infer<typeof interviewLocaleSchema>;
 
 /**
- * Who an interview names as holding it. Stephen holds every one: core
- * says his text in his voice whoever is named. Claire stays here because
- * the onboarding's pages still offer and send her until they drop the
- * choice, and interviews kept from when she held them still name her.
+ * The page no longer offers a choice. Stephen holds every interview.
+ * Saved progress can still name Claire, including when someone resumes
+ * and saves again. Keeping that name readable lets erasure, deletion
+ * and the admin's record reach those interviews.
  */
-export const interviewers = ["stephen", "claire"] as const;
-export const interviewerSchema = z.enum(interviewers);
-export type Interviewer = z.infer<typeof interviewerSchema>;
+export const interviewerSchema = z.enum(["stephen", "claire"]);
 
-/** What each is called: a name, the same in every language. */
-export const interviewerNames: Record<Interviewer, string> = {
-  stephen: "Stephen",
-  claire: "Claire",
-};
+/** What Stephen, who holds every interview, is called: a name, the same in every language. */
+export const interviewerName = "Stephen";
 
 /**
  * What an interview is about: someone's own piece of work, or, with a team
