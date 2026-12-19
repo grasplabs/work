@@ -5,6 +5,7 @@ import { defineErrorFamily } from "./errors.ts";
 import { connectionIdSchema, identifierSchema } from "./ids.ts";
 
 export const teammateErrors = defineErrorFamily({
+  "teammate.no_owner": "This teammate has no owner. Choose one first.",
   "teammate.file_limit":
     "These files are too long together. Use fewer or shorter ones.",
   "teammate.excluded":
@@ -157,6 +158,7 @@ export const teammateInputs = {
   }),
   finishDraft: decision,
   undoDraft: decision,
+  confirmCopy: decision.extend({ edited: z.boolean() }),
   copyDraft: decision.extend({ body: playbook }),
 };
 export type Input<K extends keyof typeof teammateInputs> = z.output<
@@ -173,6 +175,7 @@ export type Public = Omit<Setup, "playbook" | "outsideMail"> &
   Pick<Key, "teammateId"> & {
     ownerId: string | null;
     ownerName: string | null;
+    offersTimes: boolean;
     state: "active" | "paused";
   };
 export type Profile = Public &
@@ -233,7 +236,7 @@ export type Request = Pick<
 export type Card = Decision & {
   requester: Person | null;
   requestedAt: string;
-  copied: { by: Person; at: string } | null;
+  copied: { by: Person; at: string; edited: boolean } | null;
   settled: { by: Person | null; at: string } | null;
   lines: { asked: string; item: string; quantity: number }[];
   unmatched: string[];
@@ -278,9 +281,14 @@ export interface TeammatesApi {
   calendar: (input: Input<"calendar">) => Promise<Profile>;
   capabilities: () => Promise<{ available: boolean; canCreate: boolean }>;
   list: (input: Input<"list">) => Promise<List<Public>>;
-  people: (
-    input: Input<"people">
-  ) => Promise<List<{ userId: string; name: string; teamNames: string[] }>>;
+  people: (input: Input<"people">) => Promise<
+    List<{
+      userId: string;
+      name: string;
+      teamNames: string[];
+      email: string | null;
+    }>
+  >;
   get: (input: Input<"get">) => Promise<Profile>;
   create: (input: Input<"create">) => Promise<Profile>;
   rehearse: (input: Input<"rehearse">) => Promise<RehearsalResult>;
@@ -293,7 +301,7 @@ export interface TeammatesApi {
   savePlaybook: (input: Input<"savePlaybook">) => Promise<{ version: number }>;
   assign: (
     input: Input<"assign">
-  ) => Promise<Receipt & { draftId: string | null }>;
+  ) => Promise<Receipt & { draftId: string | null; existing: boolean }>;
   requests: (input: Input<"requests">) => Promise<List<Request>>;
   threads: (input: Input<"threads">) => Promise<
     List<{
@@ -322,5 +330,6 @@ export interface TeammatesApi {
   finishDraft: (input: Decision) => Promise<Card>;
   undoDraft: (input: Decision) => Promise<Card>;
   redraft: (input: Input<"redraft">) => Promise<Card>;
+  confirmCopy: (input: Input<"confirmCopy">) => Promise<Card>;
   copyDraft: (input: Input<"copyDraft">) => Promise<string>;
 }
