@@ -112,7 +112,6 @@ const styles = stylex.create({
     height: size.avatarXs,
     [iconVars.size]: size.iconDefault,
   },
-  menuOrb: { [iconVars.size]: size.iconSm },
   words: { display: "grid", minWidth: 0, flexGrow: 1 },
   name: { fontWeight: font.weightMedium },
   line: {
@@ -213,14 +212,7 @@ const MenuMark = ({ mention }: { mention: ShownMention }) => {
     return <ProviderMark id={id} logo={logo} name={mention.label} size="xs" />;
   }
   return (
-    <span
-      aria-hidden="true"
-      {...stylex.props(
-        styles.mark,
-        styles.menuMark,
-        mention.kind === "agent" && styles.menuOrb
-      )}
-    >
+    <span aria-hidden="true" {...stylex.props(styles.mark, styles.menuMark)}>
       <Icon icon={iconOf(mention, id)} />
     </span>
   );

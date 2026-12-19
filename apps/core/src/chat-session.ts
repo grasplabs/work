@@ -234,7 +234,7 @@ const permanentAgentBuildRefusals: ReadonlySet<
   "agent.file_not_found",
   "agent.history_revoked",
   "agent.invalid_question",
-  "agent.model_unknown",
+  "agent.invalid_request",
   "agent.plan_draft_moved",
   "agent.plan_needs_connection",
   "agent.plan_not_found",

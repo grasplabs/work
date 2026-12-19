@@ -16,7 +16,6 @@ import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
 import { roleLabel } from "../labels.ts";
 import { loadFromCore } from "../load-from-core.tsx";
-import { useAdmin } from "../use-admin.ts";
 import { useCore } from "../use-core.ts";
 import { needsFileSpace } from "./chat-files.tsx";
 import { marks, partsOf, tokenMark, triggerOf } from "./mention-pills.tsx";
@@ -35,14 +34,16 @@ export interface BoxMention {
   face?: string;
 }
 
+export type PickKind = Exclude<ChatMentionKind, "agent">;
 export interface Mentionable extends ShownMention {
+  kind: PickKind;
   description?: string;
   /** Of a skill: all core lists of it, its own name, whose it is and its version among them. */
   skill?: ChatSkill;
 }
 
 export const useMentionKinds = (): Record<
-  ChatMentionKind,
+  PickKind,
   { label: string; icon: IconData }
 > => {
   const { t } = useLingui();
@@ -51,7 +52,6 @@ export const useMentionKinds = (): Record<
     connector: { label: t`Connectors`, icon: marks.connector },
     app: { label: t`Apps`, icon: marks.app },
     workflow: { label: t`Workflows`, icon: marks.workflow },
-    agent: { label: t`Agents`, icon: marks.agent },
     person: { label: t`People`, icon: marks.person },
   };
 };
@@ -69,16 +69,15 @@ export const useSkillSource = () => {
 };
 
 const isMentionKind = (kind: string): kind is ChatMentionKind =>
-  chatMentionKinds.some((each) => each === kind);
+  kind !== "agent" && chatMentionKinds.some((each) => each === kind);
 
 export const valueOf = ({ kind, id }: ChatMention): string => `${kind}:${id}`;
 
 /** The things of one kind this person may mention, as core lists them; null when core couldn't say. */
 const readMentions = async (
   core: CoreConnection,
-  admin: boolean,
   chatId: string | undefined,
-  kind: ChatMentionKind
+  kind: PickKind
 ): Promise<Mentionable[] | null> => {
   const read = async <T,>(
     load: (session: Session) => Promise<T[]>
@@ -124,20 +123,6 @@ const readMentions = async (
       })) ?? null
     );
   }
-  if (kind === "agent") {
-    const [mine, company] = await Promise.all([
-      read(async (session) => await session.connections.ownAgents()),
-      admin ? read(async (session) => await session.connections.agents()) : [],
-    ]);
-    return mine === null || company === null
-      ? null
-      : [...mine, ...company].map(({ id, name, face }) => ({
-          kind,
-          id,
-          face,
-          label: name,
-        }));
-  }
   const items =
     kind === "app"
       ? await read(async (session) => await session.apps.list())
@@ -154,10 +139,9 @@ export type MentionList =
 /** The lists read so far for one person in one chat, and the read asked for last of each kind. */
 interface MentionLists {
   core: CoreConnection;
-  admin: boolean;
   chatId: string | undefined;
-  lists: Partial<Record<ChatMentionKind, MentionList>>;
-  asked: Partial<Record<ChatMentionKind, symbol>>;
+  lists: Partial<Record<PickKind, MentionList>>;
+  asked: Partial<Record<PickKind, symbol>>;
 }
 
 /**
@@ -168,15 +152,14 @@ interface MentionLists {
  */
 export const useMentionLists = (chatId: string | undefined) => {
   const core = useCore();
-  const admin = useAdmin();
-  const fresh: MentionLists = { core, admin, chatId, lists: {}, asked: {} };
+
+  const fresh: MentionLists = { core, chatId, lists: {}, asked: {} };
   const [held, setHeld] = useState(fresh);
-  const current =
-    held.core === core && held.admin === admin && held.chatId === chatId;
+  const current = held.core === core && held.chatId === chatId;
   if (!current) {
     setHeld(fresh);
   }
-  const load = (kinds: readonly ChatMentionKind[]) => {
+  const load = (kinds: readonly PickKind[]) => {
     for (const kind of kinds) {
       const ask = Symbol(kind);
       setHeld((now) => ({
@@ -191,7 +174,7 @@ export const useMentionLists = (chatId: string | undefined) => {
         asked: { ...now.asked, [kind]: ask },
       }));
       void (async () => {
-        const items = await readMentions(core, admin, chatId, kind);
+        const items = await readMentions(core, chatId, kind);
         setHeld((now) => {
           if (
             now.asked[kind] !== ask ||
@@ -247,6 +230,9 @@ export const mentionsOf = (value: BoxValue): BoxMention[] =>
       return [];
     }
     const kind = kindOf(token);
+    if (kind === "agent") {
+      return [];
+    }
     return [
       {
         kind,

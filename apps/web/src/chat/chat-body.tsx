@@ -44,6 +44,7 @@ import type { ThreadAppPlan } from "./app-plan-card.tsx";
 import { openPlan, usePlanOpen } from "./app-plan.ts";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
+import type { ChatScope } from "./chat-scope.ts";
 import { useChatScope } from "./chat-scope.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
@@ -60,7 +61,7 @@ import { quoteOf, withQuote } from "./quote.ts";
 import { reading, readingStyles } from "./reading.stylex.ts";
 import { ChatSources } from "./sources.tsx";
 import { StarterTip, useStarterReason } from "./starter-tip.tsx";
-import { useSubjectBar } from "./subject-bar.tsx";
+import { BoundBadge, useSubjectBar } from "./subject-bar.tsx";
 import type { ChatThread as ChatThreadType } from "./thread.tsx";
 import { useMarkRead } from "./unread.ts";
 import { useWaitingForYou } from "./waiting-for-you.tsx";
@@ -156,7 +157,7 @@ const styles = stylex.create({
 });
 
 // The log fills the canvas. Only its content and the foot below it
-// share a reading width. The agent editor keeps its own narrow column.
+// share a reading width.
 export const chatColumn = stylex.create({
   canvas: {
     display: "flex",
@@ -425,6 +426,39 @@ const useThreadPlan = ({
       };
 };
 
+const TurnFailure = ({
+  chat,
+  stopped,
+  retry,
+}: {
+  chat: GlobalChat;
+  stopped: string | null;
+  retry: (() => void) | undefined;
+}) => {
+  const { failure } = chat;
+  return failure === undefined && stopped === null ? null : (
+    <div {...stylex.props(styles.stack)}>
+      <FailureLine>{failure}</FailureLine>
+      <FailureLine>{stopped ?? undefined}</FailureLine>
+      {/* A question stopped before the first answer can be asked again
+          here when it cannot be continued. */}
+      {stopped !== null && asksAgain(chat.view) && retry !== undefined ? (
+        <div>
+          <Button
+            // It goes as the question runs again: the box takes the focus.
+            onClick={retry}
+            size="sm"
+            variant="outline"
+          >
+            <Icon icon={RefreshCwIcon} />
+            <Trans>Try again</Trans>
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
 /**
  * The conversation, or what to ask before there is one; `focusBox` takes
  * the person to the box. One chat a mount: its caller keys it by chat, so
@@ -500,14 +534,41 @@ export const ChatConversation = ({
       <div {...stylex.props(styles.grow, styles.greeting)}>{greeting}</div>
     );
   }
-  const lastQuestion = view.messages.findLast(
-    (message) => message.role === "user"
-  );
-  // A turn cut off says why in the thread, with Continue, where core said
-  // (core says an unplanned failure in no words: the thread says it was
-  // cut off).
+  const ended = chat.summary?.make?.kind === "agent";
+  const lastQuestion = ended
+    ? undefined
+    : view.messages.findLast((message) => message.role === "user");
   const said = stopSaid(view);
   const stopped = view.cutOff ? null : said;
+  const retry =
+    lastQuestion === undefined
+      ? undefined
+      : () => {
+          focusBox();
+          void askAgain(chatId, lastQuestion);
+        };
+  const actions = ended
+    ? { onRetry: undefined }
+    : {
+        onRetry: retry === undefined ? undefined : whileAsked(view, retry),
+        onContinue: continuesNow(view, pending)
+          ? () => {
+              focusBox();
+              void continueTurn(chatId);
+            }
+          : undefined,
+        onSendNow: () => {
+          void sendNow(chatId);
+        },
+        build: {
+          model: composer.model,
+          effort: composer.effort,
+          onChangePlan: focusBox,
+        },
+        ...threadPlan,
+        forYou,
+        onQuote: quotesInto(chat, focusBox),
+      };
   const ChatThread = loadedThread ?? LazyThread;
   return (
     <Suspense fallback={<Loading compact={compact} />}>
@@ -520,31 +581,11 @@ export const ChatConversation = ({
         unreadOpen={opening.unreadOpen}
         older={older}
         pending={pending}
-        // Ask again goes as its answer is drawn anew: the person is taken
-        // to the box, not left on the page. Not while a change waits.
-        onRetry={whileAsked(view, () => {
-          if (lastQuestion !== undefined) {
-            focusBox();
-            void askAgain(chatId, lastQuestion);
-          }
-        })}
-        // It goes on in the answer it cut off: the person is taken to the
-        // box, as the button goes. Not while a question is on its way.
-        onContinue={
-          continuesNow(view, pending)
-            ? () => {
-                focusBox();
-                void continueTurn(chatId);
-              }
-            : undefined
-        }
+        {...actions}
         cutOffWhy={said ?? undefined}
         thinkingControl={thinkingShownIn(chat)}
         partial={view.partial}
         queued={view.queued}
-        onSendNow={() => {
-          void sendNow(chatId);
-        }}
         checking={view.checking}
         modelWait={view.waiting}
         running={view.running}
@@ -556,42 +597,8 @@ export const ChatConversation = ({
         changeWaits={changeWaitsIn(view.waits)}
         greeting={greeting}
         tools={view.tools}
-        build={{
-          model: composer.model,
-          effort: composer.effort,
-          onChangePlan: focusBox,
-        }}
-        {...threadPlan}
-        forYou={forYou}
-        onQuote={quotesInto(chat, focusBox)}
       >
-        {failure === undefined && stopped === null ? null : (
-          <div {...stylex.props(styles.stack)}>
-            <FailureLine>{failure}</FailureLine>
-            <FailureLine>{stopped ?? undefined}</FailureLine>
-            {/* A question stopped before the agent answered that can't be
-              continued (Build it's, which never got under way) is asked
-              again from here: it may be the chat's first. */}
-            {stopped !== null &&
-            asksAgain(view) &&
-            lastQuestion !== undefined ? (
-              <div>
-                <Button
-                  // It goes as the question runs again: the box takes the focus.
-                  onClick={() => {
-                    focusBox();
-                    void askAgain(chatId, lastQuestion);
-                  }}
-                  size="sm"
-                  variant="outline"
-                >
-                  <Icon icon={RefreshCwIcon} />
-                  <Trans>Try again</Trans>
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        )}
+        <TurnFailure chat={chat} stopped={stopped} retry={retry} />
       </ChatThread>
     </Suspense>
   );
@@ -660,20 +667,20 @@ export const boxOf = (
  * while the chat is seen (`listening`); `inColumn` in the chat's column
  * (`chatColumn`), as wide as its thread's words.
  */
-export const ChatFooter = ({
-  chat,
-  docked,
-  listening,
-  inColumn = false,
-  agentName,
-}: {
+interface FooterProps {
   chat: GlobalChat;
   docked?: boolean;
   listening: boolean;
   inColumn?: boolean;
-  /** What the agent it sets up is called, on the page that makes it. */
-  agentName?: string | undefined;
-}) => {
+}
+
+const ActiveFooter = ({
+  chat,
+  docked,
+  listening,
+  inColumn = false,
+  scope: { bound, viewing },
+}: FooterProps & { scope: ChatScope }) => {
   const { t } = useLingui();
   const {
     builds,
@@ -710,7 +717,7 @@ export const ChatFooter = ({
   const turnSince = view.running
     ? view.messages.findLast(({ role }) => role === "user")?.at
     : undefined;
-  const { bound, viewing } = useChatScope(chat, agentName);
+
   const foot = useRef<HTMLDivElement>(null);
   const bar = useSubjectBar({
     bound,
@@ -780,4 +787,18 @@ export const ChatFooter = ({
       />
     </div>
   );
+};
+
+export const ChatFooter = (props: FooterProps) => {
+  const { chat } = props;
+  const scope = useChatScope(chat);
+  if (scope.bound?.kind === "agent") {
+    return (
+      <div {...stylex.props(styles.footer)}>
+        <BoundBadge bound={scope.bound} chatId={chat.chatId} />
+        <Trans>This setup has ended. Open a new chat.</Trans>
+      </div>
+    );
+  }
+  return <ActiveFooter {...props} scope={scope} />;
 };

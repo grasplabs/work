@@ -11,24 +11,13 @@ import { organizationId } from "./auth/membership-sql.ts";
 import { agents } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
-// The company's agents, as records the agents pages list and edit. The
-// first of them, Stephen, has the organization's ID. What an agent is told
-// is its instruction file in the Brain (instruction-files.ts), never its
-// row.
-//
-// Core keeps a row only for an agent an admin made or changed, as its
-// other settings do. The first agent has none until then and reads as
-// Grasp ships it. Any other ID without a row is no agent at all.
-//
-// Agents don't answer yet: every chat and chat app's conversation runs as
-// the platform's assistant (`chatAgentId` in agent-scope.ts), which shares
-// the organization's ID with the first agent but reads nothing of it. No
-// record here, the first agent's included, changes what a chat does.
+// Historical records only. Chat uses the platform identity independently
+// of any row here. The first agent has a default even without a row.
 
 /** The first agent's ID: the organization's, which it has had all along. */
 export const firstAgentId = organizationId;
 
-/** The first agent until an admin changes it: as Grasp ships it. */
+/** The first agent when no record exists. */
 const firstAgent: Agent = {
   id: firstAgentId,
   name: "Stephen",
@@ -102,8 +91,8 @@ export const readAgent = async (
 
 /**
  * The names of agents `ids` as `by` may know them, by ID: the company's,
- * and `by`'s own; the first agent as Grasp ships it until an admin changes
- * it. One deleted, another person's own, or an ID nobody made is left out.
+ * and `by`'s own; the first agent as Grasp ships it when no row
+ * exists. One deleted, another person's own, or an ID nobody made is left out.
  * One read, however many are named.
  */
 export const agentNamesOf = async (
@@ -141,13 +130,6 @@ export const agentNamesOf = async (
   return names;
 };
 
-// Whose an agent is. One of the company's is made and changed by the
-// company's own admins, and read by them. A
-// person's own agent (`ownerId`) is theirs alone: only they read, change
-// and ask it, and to anyone else, an admin included, it is an agent the
-// company doesn't have. Every read and change of an agent by a person
-// goes through one of the three below, so none forgets the other kind.
-
 /**
  * The instruction file of `agent`, as the Brain places it: one of a
  * person's own with that person (`ownerId`), so it is kept in their own
@@ -170,23 +152,6 @@ type Person = Pick<Identity, "userId" | "role">;
 /** Whether `agent` is `identity`'s own. */
 export const isOwnAgent = (agent: Agent, identity: Person): boolean =>
   agent.ownerId !== null && agent.ownerId === identity.userId;
-
-/**
- * The company's agent `agentId`, for what only a company's agent has: an
- * audience, places, classes, wake-ups. Throws `agent.unknown` for none,
- * and for a person's own agent, whoever asks.
- */
-export const companyAgent = async (
-  env: Env,
-  agentId: unknown
-): Promise<Agent> => {
-  const agent =
-    typeof agentId === "string" ? await readAgent(env, agentId) : undefined;
-  if (agent === undefined || agent.ownerId !== null) {
-    throw agentErrors.create("agent.unknown");
-  }
-  return agent;
-};
 
 /**
  * The agent `agentId`, for `identity` to change: their own, or one of the

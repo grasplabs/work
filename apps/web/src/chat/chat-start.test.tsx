@@ -38,7 +38,6 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { orbColours } from "../agents/orb/palette.ts";
 import type { Repeat } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import { liveBuild, loadAnewOnNavigation, runsEntry } from "../newer-build.ts";
@@ -318,10 +317,6 @@ const shown = async ({
           },
         },
         connections: {
-          ownAgents: async () =>
-            await Promise.resolve([
-              { id: "agent-1", name: "Scribe", face: "orb-ember" },
-            ]),
           catalog: async () =>
             await Promise.resolve({
               entries: [
@@ -683,9 +678,6 @@ const pasteImage = async (name: string) => {
 const mentionRows = () => [
   ...document.querySelectorAll('[data-slot="trigger-menu-item"]'),
 ];
-
-const colour = (node: Element | null | undefined) =>
-  node?.querySelector("svg circle")?.getAttribute("fill");
 
 /** The open panel over the box; null once it is closed. */
 const panel = () => document.querySelector<HTMLElement>("[data-mention-panel]");
@@ -1151,14 +1143,12 @@ describe("Chat's start", () => {
       ["Workflows", "false"],
       ["People", "false"],
       ["Connectors", "false"],
-      ["Agents", "false"],
     ]);
     expect(sections()).toStrictEqual([
       ["Apps", "> Invoices"],
       ["Workflows", "Close month"],
       ["People", "Ruben"],
       ["Connectors", "Google Workspace"],
-      ["Agents", "Scribe"],
     ]);
     await write("@o");
     await press(tabNamed("Connectors"));
@@ -1249,7 +1239,7 @@ describe("Chat's start", () => {
     expect({
       box: box().textContent,
       rows: mentionRows().length,
-    }).toStrictEqual({ box: "Ask @", rows: 5 });
+    }).toStrictEqual({ box: "Ask @", rows: 4 });
   });
 
   it("opens from the + menu after a pasted file, and sends what is picked after the file's reference", async () => {
@@ -1407,7 +1397,6 @@ describe("Chat's start", () => {
   it.each([
     ["app", "app-1", "Invoices"],
     ["workflow", "flow-1", "Close month"],
-    ["agent", "agent-1", "Scribe"],
     ["person", "ruben", "Ruben"],
   ])(
     "inserts a matching %s from across all context groups",
@@ -1432,31 +1421,6 @@ describe("Chat's start", () => {
       expect(chip?.querySelector('[aria-hidden="true"]')).toBeTruthy();
     }
   );
-
-  it("keeps the agent's Orb from the picker through insertion and sending", async () => {
-    await shown();
-    vi.useFakeTimers();
-    await write("@scr");
-    await showResults();
-    const [row] = mentionRows();
-    const menu = colour(row);
-    await press(tabNamed("Agents"));
-    await showResults();
-    const [agent] = mentionRows();
-    expect(colour(agent)).toBe(orbColours.ember);
-    await press(agent);
-    await showResults();
-    const token = colour(box().querySelector('[data-token-type="mention"]'));
-    vi.useRealTimers();
-    await press(submit());
-    await settled();
-    const sent = colour(document.querySelector('[data-slot="bubble-content"]'));
-    expect({ menu, token, sent }).toStrictEqual({
-      menu: orbColours.ember,
-      token: orbColours.ember,
-      sent: orbColours.ember,
-    });
-  });
 
   it("keeps typed names and commands as plain words when no token was picked", async () => {
     await shown();

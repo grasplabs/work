@@ -23,6 +23,11 @@ import { Flag } from "../frame/flag.tsx";
 import { languageOptions } from "../frame/language-options.ts";
 import { chooseLocale, isLocale } from "../i18n.ts";
 import { roleLabel } from "../labels.ts";
+import { loadFromCore } from "../load-from-core.tsx";
+import {
+  PreviousAgentDocuments,
+  previousDocuments,
+} from "../settings/previous-agent-documents.tsx";
 import { ProfileName } from "../settings/profile-name.tsx";
 import { ReadOnlyRow } from "../settings/read-only-row.tsx";
 import {
@@ -110,37 +115,46 @@ const LanguageRow = () => {
 const Profile = () => {
   const { t } = useLingui();
   const { identity } = Route.useRouteContext();
+  const documents = Route.useLoaderData();
   return (
-    // One topic: the page's title names it, so the card has none of its own.
-    <SettingsCard aria-label={t`Profile`}>
-      <FieldGroup>
-        {/* Grasp's staff sign in for a while, as Grasp names them. */}
-        {identity.staff ? (
-          <ReadOnlyRow
-            help={t`How Grasp and your colleagues see you`}
-            label={t`Name`}
-            value={identity.name}
-          />
-        ) : (
-          <ProfileName name={identity.name} />
-        )}
-        <EmailRow email={identity.email} role={roleLabel(identity.role)} />
-        <LanguageRow />
-        {isAdmin(identity.role) ? null : (
-          <FactRow label={t`Teams`}>
-            {identity.teams.length === 0 ? (
-              <Trans>No teams</Trans>
-            ) : (
-              formatList(identity.teams.map(({ name }) => name))
-            )}
-          </FactRow>
-        )}
-      </FieldGroup>
-    </SettingsCard>
+    <>
+      <SettingsCard aria-label={t`Profile`}>
+        <FieldGroup>
+          {/* Grasp's staff sign in for a while, as Grasp names them. */}
+          {identity.staff ? (
+            <ReadOnlyRow
+              help={t`How Grasp and your colleagues see you`}
+              label={t`Name`}
+              value={identity.name}
+            />
+          ) : (
+            <ProfileName name={identity.name} />
+          )}
+          <EmailRow email={identity.email} role={roleLabel(identity.role)} />
+          <LanguageRow />
+          {isAdmin(identity.role) ? null : (
+            <FactRow label={t`Teams`}>
+              {identity.teams.length === 0 ? (
+                <Trans>No teams</Trans>
+              ) : (
+                formatList(identity.teams.map(({ name }) => name))
+              )}
+            </FactRow>
+          )}
+        </FieldGroup>
+      </SettingsCard>
+      <PreviousAgentDocuments read={documents} />
+    </>
   );
 };
 
 export const Route = createFileRoute("/_shell/settings/profile")({
   errorComponent: SettingsError,
   component: Profile,
+  codeSplitGroupings: [["loader", "component"]],
+  loader: async ({ context: { core } }) =>
+    await loadFromCore(
+      core,
+      async (session) => await previousDocuments(session, "personal")
+    ),
 });

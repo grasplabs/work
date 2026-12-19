@@ -56,7 +56,6 @@ import { stageOf } from "./chat-stage.ts";
 import { useStarting } from "./chat-starts.ts";
 import {
   isAbout,
-  newAgentSlot,
   newAppSlot,
   slotOf,
   subjectOf,
@@ -150,9 +149,6 @@ const useChatWords = (): ChatWords => {
   const slot = useShownSlot();
   if (slot === newAppSlot) {
     return { title: t`New app`, placeholder: t`Describe your app` };
-  }
-  if (slot === newAgentSlot) {
-    return { title: t`New agent`, placeholder: t`Tell your agent what to do` };
   }
   const subject = subjectOf(slot);
   if (subject !== undefined) {
