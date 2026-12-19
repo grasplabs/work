@@ -51,8 +51,10 @@ export const copyTextLater = async (
     if (typeof ClipboardItem === "undefined") {
       return await copyText(await text);
     }
-    await navigator.clipboard.write([
-      new ClipboardItem({ "text/plain": blob }),
+    // Both: copied is said only of a text that was there to copy.
+    await Promise.all([
+      navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]),
+      blob,
     ]);
     tellEach(listeners);
     return true;

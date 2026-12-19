@@ -524,6 +524,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "directory.other_tenant": msg`This isn't the directory your company signs in to Grasp with. Connect that one instead.`,
   "directory.too_large": msg`Your company directory has more people than Grasp can read at once. Contact Grasp support.`,
   "directory.not_admin": msg`The account used to connect the directory isn't allowed to read it. Connect it again with a Google Workspace admin account.`,
+  "teammate.copied_by_other": msg`Someone else copied this reply. Check who will send it before copying again.`,
+  "teammate.not_copied": msg`Copy this version before marking it done.`,
   "teammate.file_limit": msg`These files are too long together. Use fewer or shorter ones.`,
   "teammate.excluded": msg`This customer’s data was removed here. Ask another teammate.`,
   "teammate.invalid": msg`Something in this isn’t right. Check it and try again.`,

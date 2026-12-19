@@ -5,6 +5,9 @@ import { defineErrorFamily } from "./errors.ts";
 import { connectionIdSchema, identifierSchema } from "./ids.ts";
 
 export const teammateErrors = defineErrorFamily({
+  "teammate.copied_by_other":
+    "Someone else copied this reply. Check who will send it before copying again.",
+  "teammate.not_copied": "Copy this version before marking it done.",
   "teammate.member_contact":
     "This address belongs to a Grasp user. Only outside contacts can be erased here.",
   "teammate.no_owner": "This teammate has no owner. Choose one first.",
@@ -93,6 +96,7 @@ const page = z.strictObject({
   limit: z.int().min(1).max(100).optional(),
 });
 const decision = key.extend({ draftId, revision: generation });
+const copy = decision.extend({ seenCopy: z.iso.datetime().nullable() });
 const file = z.strictObject({
   name: teammateText(255).pipe(
     z.string().regex(/\.(?:pdf|docx|txt|md|csv)$/iu)
@@ -171,8 +175,8 @@ export const teammateInputs = {
   }),
   finishDraft: decision,
   undoDraft: decision,
-  confirmCopy: decision.extend({ edited: z.boolean() }),
-  copyDraft: decision.extend({ body: playbook }),
+  confirmCopy: copy.extend({ edited: z.boolean() }),
+  copyDraft: copy.extend({ body: playbook }),
 };
 export type Input<K extends keyof typeof teammateInputs> = z.output<
   (typeof teammateInputs)[K]
@@ -267,6 +271,8 @@ export type Card = Decision & {
   failure: "writing" | "prices" | null;
   sources: Preview[];
   slots: Slot[];
+  /** Last day checked for suggestions, inclusive, in the company time zone. */
+  timesUntil: string | null;
   actions: (
     | "redraft"
     | "dismissDraft"

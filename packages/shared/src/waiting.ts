@@ -262,7 +262,7 @@ export interface TeammateHandoverItem extends ItemBase {
     "teammateId" | "name" | "hue" | "shape" | "starter" | "ownerId"
   > & {
     generation: number;
-    /** Only the new owner sees how much work is waiting. */
+    /** Only the new owner sees the count, once pending erasures are complete. */
     waiting: number | null;
   };
 }

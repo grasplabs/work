@@ -1291,6 +1291,10 @@ msgstr "{name} a déjà cette demande."
 msgid "{name} already has this request. Send again to ask for another one."
 msgstr "{name} a déjà cette demande. Envoyez-la de nouveau pour en faire une autre."
 
+#: src/teammates/checking.tsx
+msgid "{name} can suggest times up to {date}."
+msgstr "{name} peut proposer des créneaux jusqu’au {date}."
+
 #: src/teammates/files.ts
 msgid "{name} can’t be read. In Excel, save it as CSV UTF-8 and add that."
 msgstr "{name} ne peut pas être lu. Dans Excel, enregistrez-le au format CSV UTF-8 et ajoutez ce fichier."
@@ -1318,6 +1322,10 @@ msgstr "{name} a copié une version modifiée, {when}"
 #: src/teammates/checking.tsx
 msgid "{name} copied this already. If you both send it, the customer gets two answers."
 msgstr "{name} a déjà copié ceci. Si vous l’envoyez tous les deux, le client recevra deux réponses."
+
+#: src/teammates/checking.tsx
+msgid "{name} copied this just before you. Who sends it? If you both do, the customer gets two answers."
+msgstr "{name} a copié ceci juste avant vous. Qui l’envoie ? Si vous le faites tous les deux, le client recevra deux réponses."
 
 #: src/teammates/draft-words.ts
 msgid "{name} copied this, {when}"
@@ -1496,6 +1504,10 @@ msgstr "{name} retiré"
 #: src/drafts/draft-history.tsx
 msgid "{name} restored an earlier state"
 msgstr "{name} a restauré un état antérieur"
+
+#: src/teammates/checking.tsx
+msgid "{name} sends it"
+msgstr "{name} l’envoie"
 
 #: src/teammates/checking.tsx
 msgid "{name} still needs: {missing}"
@@ -2354,6 +2366,10 @@ msgstr "Un fichier CSV ou Excel, une ligne par personne"
 #: src/onboarding/company-step.tsx
 msgid "A CSV or Excel file, one row per person. No list? Skip this."
 msgstr "Un fichier CSV ou Excel, une ligne par personne. Pas de liste ? Passez cette étape."
+
+#: src/home/home-handover-body.tsx
+msgid "A customer’s data is being removed. After that you see what waits."
+msgstr "Les données d’un client sont en cours de suppression. Vous verrez ensuite ce qui attend."
 
 #: src/teammates/creator.tsx
 msgid "A customer’s message"
@@ -7428,6 +7444,10 @@ msgstr "Copier l’URL"
 msgid "Copy the URL of {name}"
 msgstr "Copier l’URL de {name}"
 
+#: src/error-words.ts
+msgid "Copy this version before marking it done."
+msgstr "Copiez d’abord cette version. Marquez-la ensuite comme terminée."
+
 #: src/chat/call-foot.tsx
 msgid "Copy: {name}"
 msgstr "Copier : {name}"
@@ -12391,6 +12411,10 @@ msgstr "Je rédige des devis à partir de votre liste de prix."
 #: src/onboarding/forget-kickoff.tsx
 msgid "I’ll delete what was said and everything I learned from it, including what your Brain saved. I’ll know less about your company, which may delay when Grasp is ready. This can’t be undone."
 msgstr "Je vais supprimer cet échange et tout ce que j’en ai retenu, y compris ce que votre Brain a enregistré. J’en saurai moins sur votre entreprise, ce qui peut retarder le lancement de Grasp. Cette action est irréversible."
+
+#: src/teammates/checking.tsx
+msgid "I’ll send it"
+msgstr "Je l’envoie"
 
 #: src/home/home-done-shutter.tsx
 msgid "I'll wait here for the next task."
@@ -22487,6 +22511,10 @@ msgstr "Quelqu’un d’autre a modifié ceci en même temps. Rechargez la page,
 #: src/error-words.ts
 msgid "Someone else changed who can use this connection. Reload the page, then make your change."
 msgstr "Quelqu’un d’autre a modifié qui peut utiliser cette connexion. Rechargez la page, puis faites votre modification."
+
+#: src/error-words.ts
+msgid "Someone else copied this reply. Check who will send it before copying again."
+msgstr "Quelqu’un d’autre a copié cette réponse. Voyez qui l’enverra avant de la copier à nouveau."
 
 #: src/home/home-item-details.ts
 msgid "Someone else made another version of this workflow live. Your triggers start it from now on, acting as you. Its Settings › History shows who changed what; turn a trigger off in its Settings › When it runs if you don't want that."

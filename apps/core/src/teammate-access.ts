@@ -31,6 +31,7 @@ export const refuse = (
     | "invalid"
     | "forbidden"
     | "not_found"
+    | "copied_by_other"
     | "member_contact"
     | "no_owner"
     | "conflict"

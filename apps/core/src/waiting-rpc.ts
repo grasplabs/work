@@ -563,7 +563,9 @@ const handovers = async ({
   >(
     sql`select t.id teammateId,t.generation,t.name,t.hue,t.shape,t.starter,t.owner_id ownerId,
       case when t.owner_id is null then t.updated_at else t.handover_at end at,
-      case when t.owner_id=${user} then
+      case when t.owner_id=${user} and not exists (
+        select 1 from teammate_erasures e where e.teammate_id=t.id and e.phase='pending'
+      ) then
         (select count(*) from teammate_drafts d where d.teammate_id=t.id and d.state in ('review','writing'))
       end waiting from teammates t where t.state='paused' and
       ((t.owner_id=${user} and t.handover_at is not null and ${eligible(user)})

@@ -7,6 +7,7 @@ import type {
   Public,
   TeammatesApi,
 } from "@grasp-os/shared/teammates";
+import { teammateErrors } from "@grasp-os/shared/teammates";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -49,6 +50,7 @@ const teammateId =
   "tm_0b5d2bd2-7b07-402d-8000-000000000001" as Public["teammateId"];
 const idOf = (n: number) => `tmdraft_0b5d2bd2-7b07-402d-8000-00000000000${n}`;
 const at = "2026-12-19T20:00:00.000Z";
+const later = "2026-12-19T20:05:00.000Z";
 const anna = { userId: person.userId, name: person.name };
 const olga = { userId: "user-2", name: "Olga Park" };
 
@@ -104,6 +106,7 @@ const draftOf = (n: number, who: string): Card => ({
   failure: null,
   sources: [],
   slots: [],
+  timesUntil: null,
   actions: ["dismissDraft", "finishDraft", "redraft", "copyDraft"],
   updatedAt: at,
   requester: anna,
@@ -145,6 +148,17 @@ const fakeCore = () => {
     const card = { ...cardOf(draftId), ...changed };
     cards.set(draftId, card);
     return card;
+  };
+  /** Refuses where someone else copied it since the copy the person saw. */
+  const unseen = (draftId: Card["draftId"], seen: string | null) => {
+    const { copied } = cardOf(draftId);
+    if (
+      copied !== null &&
+      copied.by.userId !== anna.userId &&
+      copied.at !== seen
+    ) {
+      throw teammateErrors.create("teammate.copied_by_other");
+    }
   };
   /** Finished by `by`, or opened again: a revision on, either way. */
   const settle = (draftId: Card["draftId"], by: typeof anna | null): Card => {
@@ -193,12 +207,14 @@ const fakeCore = () => {
       await called("draft");
       return cardOf(draftId);
     },
-    copyDraft: async ({ body }) => {
+    copyDraft: async ({ draftId, body, seenCopy }) => {
       await called("copyDraft");
+      unseen(draftId, seenCopy);
       return body;
     },
-    confirmCopy: async ({ draftId, edited }) => {
+    confirmCopy: async ({ draftId, edited, seenCopy }) => {
       await called("confirmCopy");
+      unseen(draftId, seenCopy);
       return change(draftId, { copied: { by: anna, at, edited } });
     },
     finishDraft: async ({ draftId }) => {
@@ -414,6 +430,17 @@ describe("teammates", () => {
     });
     expect(copies()).toHaveLength(2);
 
+    // Once more, as the page hasn't heard of it yet: core refuses, and it is asked the same.
+    core.change(idOf(1), { copied: { by: olga, at: later, edited: true } });
+    await press("Copy again");
+    await until(() => {
+      expect(pageText()).toContain("Olga Park copied this already.");
+    });
+    await press("Copy anyway");
+    await until(() => {
+      expect(core.cardOf(idOf(1)).copied?.by).toStrictEqual(anna);
+    });
+
     // Olga has the last word, and finishes it.
     core.change(idOf(1), { copied: { by: olga, at, edited: true } });
     core.settle(idOf(1), olga);
@@ -429,6 +456,32 @@ describe("teammates", () => {
         "This is what Ada wrote:Hello Jess",
       ].filter((words) => !pageText().includes(words))
     ).toStrictEqual([]);
+  });
+
+  it("asks who sends a reply that two copied at one moment, and never says all is well", async () => {
+    const core = fakeCore();
+    const confirm = core.teammates.confirmCopy;
+    core.teammates.confirmCopy = async (input) => {
+      // Olga's is written down first.
+      core.change(idOf(1), { copied: { by: olga, at, edited: false } });
+      return (await confirm?.(input)) ?? core.cardOf(idOf(1));
+    };
+    await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    await press("Copy");
+    await until(() => {
+      expect(pageText()).toContain("Olga Park copied this just before you.");
+    });
+    expect(pageText()).not.toContain("Copied for");
+
+    core.teammates.confirmCopy = confirm;
+    await press("I’ll send it");
+    await until(() => {
+      expect(pageText()).toContain("Copied for jess@client.example.");
+    });
+    expect(core.cardOf(idOf(1)).copied?.by).toStrictEqual(anna);
   });
 
   it("lets no one finish a quote on a copy of what it said before", async () => {

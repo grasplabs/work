@@ -96,7 +96,13 @@ export const reviewAssignment = async (idp: ReturnType<typeof mockIdp>) => {
   }
   const { revision } = await api.draft({ ...key, draftId });
   const body = "Please share the order details.";
-  const copy = await api.copyDraft({ ...key, draftId, revision, body });
+  const copy = await api.copyDraft({
+    seenCopy: null,
+    ...key,
+    draftId,
+    revision,
+    body,
+  });
   const home = await owner.api.waiting.list();
   expect({
     copy,

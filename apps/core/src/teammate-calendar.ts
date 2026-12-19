@@ -323,7 +323,7 @@ export const demoSlots = (
   busy: TimeSpan[],
   now: number,
   zone: string
-): Slot[] => {
+): { slots: Slot[]; timesUntil: string } => {
   const format = new Intl.DateTimeFormat("sv-SE", {
     timeZone: zone,
     year: "numeric",
@@ -335,7 +335,7 @@ export const demoSlots = (
   });
   const wall = (at: number) =>
     Date.parse(`${format.format(at).replace(" ", "T")}:00Z`);
-  const today = Math.floor(wall(now) / dayMs);
+  const lastDay = Math.floor(wall(now) / dayMs) + 7;
   const byLocal = new Map<number, number | null>();
   for (
     let at = Math.floor(now / 900_000) * 900_000;
@@ -356,7 +356,7 @@ export const demoSlots = (
     const day = new Date(local).getUTCDay();
     if (
       at === null ||
-      date >= today + 8 ||
+      date > lastDay ||
       day === 0 ||
       day === 6 ||
       hour < 9 ||
@@ -374,7 +374,10 @@ export const demoSlots = (
     });
     seen.add(date);
   }
-  return [...first, ...rest].slice(0, 4);
+  return {
+    slots: [...first, ...rest].slice(0, 4),
+    timesUntil: new Date(lastDay * dayMs).toISOString().slice(0, 10),
+  };
 };
 const bound = z.union([z.iso.datetime(), z.iso.date()]);
 const pageSchema = z.strictObject({
@@ -480,5 +483,5 @@ export const availableTimes = async (
     rows.map(async (row) => await readBusy(env, actor, row, zone, now, verify))
   );
   await verify();
-  return { slots: demoSlots(all.flat(), now, zone), ids };
+  return { ...demoSlots(all.flat(), now, zone), ids };
 };

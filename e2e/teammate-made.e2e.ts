@@ -75,6 +75,8 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
   const theirs = await row.evaluate((link: HTMLAnchorElement) => link.href);
   await page.goto("/inbox");
   await main.getByRole("link", { name: "Subscription transfer" }).click();
+  await expect(page).toHaveURL(/inbox\?item=/u);
+  const onHome = page.url();
   await expect(field("The reply")).toHaveValue(reply);
   await field("The reply").fill(own);
   // A browser that keeps it from the clipboard: nothing was copied, and nothing says so.
@@ -93,16 +95,27 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
   await field("The reply").fill(own);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await press("Copy");
-  await expect(page.getByText("Copied. Paste it in your mail.")).toBeVisible();
+  const copied = page.getByText("Copied for buyer@example.com.");
+  await expect(copied).toBeVisible();
   expect(
     await page.evaluate(async () => await navigator.clipboard.readText())
   ).toBe(own);
+  // Words of the page copied since: that reply isn't on the clipboard any more.
+  await main.getByRole("heading").first().selectText();
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect(copied).toBeHidden();
+  await expect(page.getByText("You copied this earlier.")).toBeVisible();
 
   // Finished on a phone, and opened again.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(ada);
   await expect(main.getByText(/^You copied an edited version/u)).toBeVisible();
   await press("Done");
+  await expect(
+    main.getByText(
+      "You copied an edited version. The final wording isn’t saved."
+    )
+  ).toBeVisible();
   await press("Undo");
   await expect(field("The reply")).toHaveValue(reply);
 
@@ -125,6 +138,17 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
   );
   await box.press("Enter");
   await expect(field("The reply")).toHaveValue(reply, { timeout: 30_000 });
+  // It names itself in the address, for a bookmark to find it again.
+  await expect(page).toHaveURL(/draft=tmdraft_/u);
+  // The link Home had to the first says it is gone, and opens no one else's.
+  await page.goto(onHome);
+  await expect(
+    main.getByText("This isn’t waiting for you any more.")
+  ).toBeVisible();
+  await expect(field("The reply")).toBeHidden();
+  await press("See what waits");
+  await expect(field("The reply")).toHaveValue(reply);
+  await page.goto(ada);
   await press("Details");
   await field("The customer’s email address").fill("buyer@example.com");
   await page.getByRole("button", { name: "Remove this customer" }).click();
