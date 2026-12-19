@@ -9,7 +9,7 @@ import { problemsIn } from "./brain-snowball.ts";
 /** The committed stemmers, as `check:snowball` reads them. */
 const committed = path.join(
   import.meta.dirname,
-  "../packages/brain-next/src/snowball"
+  "../packages/brain/src/snowball"
 );
 
 describe("the vendored Snowball stemmers", () => {

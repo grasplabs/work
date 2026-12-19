@@ -3,9 +3,9 @@ import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { recallAs } from "../src/brain-next.ts";
 import { runSync } from "../src/brain-sync.ts";
 import type { Budget } from "../src/brain-sync.ts";
+import { recallAs } from "../src/brain.ts";
 import { allEvents } from "./audit-events.ts";
 import { askedAnd, consentCode } from "./connect-providers.ts";
 import { driveSyncControlUrl } from "./drive-sync-fake.ts";

@@ -11,7 +11,7 @@ import { env } from "cloudflare:workers";
 import { describe, beforeEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { removeSource } from "../src/brain-next.ts";
+import { removeSource } from "../src/brain.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { homeBriefThreadDecisionSchema } from "../src/home-brief-cache.ts";

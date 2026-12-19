@@ -3,11 +3,8 @@ import {
   exportIdSchema,
   refusalPrefix,
   storeUnsupported,
-} from "@grasp-os/brain-next/contract";
-import type {
-  ExportStatus,
-  RestoreStatus,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
+import type { ExportStatus, RestoreStatus } from "@grasp-os/brain/contract";
 import {
   brainExportErrors,
   brainStoreErrors,
@@ -18,9 +15,9 @@ import { brain, ownBrain } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
 import { checked } from "./validation.ts";
 
-// Exports and restores (@grasp-os/brain-next exports.ts, restore.ts): the
+// Exports and restores (@grasp-os/brain exports.ts, restore.ts): the
 // company's Brain, for an admin; core's route checks who asks
-// (brain-next-exports.ts). A person's own export (GRA-1839) is written in
+// (brain-exports.ts). A person's own export (GRA-1839) is written in
 // their own store, of what only they may read, and only they start and
 // read it: the person is the one core's route verified, never one a
 // request names.

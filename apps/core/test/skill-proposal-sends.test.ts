@@ -1,12 +1,12 @@
-import type { ModelRequest } from "@grasp-os/brain-next/contract";
+import type { ModelRequest } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { alarmHostOf, eraseSource, workBrain } from "../src/brain-next.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+import { alarmHostOf, eraseSource, workBrain } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { proposalRunsFor } from "../src/skill-proposals.ts";
 import {

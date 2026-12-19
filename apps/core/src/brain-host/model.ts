@@ -1,9 +1,5 @@
-import { modelWaitMaxSeconds } from "@grasp-os/brain-next/contract";
-import type {
-  AskModel,
-  Embedders,
-  ModelReply,
-} from "@grasp-os/brain-next/contract";
+import { modelWaitMaxSeconds } from "@grasp-os/brain/contract";
+import type { AskModel, Embedders, ModelReply } from "@grasp-os/brain/contract";
 import { deadline } from "@grasp-os/shared/deadline";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { modelErrors } from "@grasp-os/shared/models";

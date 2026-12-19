@@ -25,8 +25,8 @@ import {
   ownEntityAs,
   ownEntityIdAs,
   ownWordAs,
-} from "./brain-next.ts";
-import type { Remembered } from "./brain-next.ts";
+} from "./brain.ts";
+import type { Remembered } from "./brain.ts";
 import { resultLimits } from "./code-mode.ts";
 import { models } from "./models.ts";
 
@@ -292,7 +292,7 @@ const ownSubject = {
 
 /**
  * What `about` is, as the check and the notice name it, and as the Brain
- * takes it: the person themselves, their own entity (brain-next.ts
+ * takes it: the person themselves, their own entity (brain.ts
  * `ownEntityIdAs`: never one a name or an email finds), by "me" or by its
  * id; an entity of theirs by its id, named as their own store holds it
  * (never as the model names it); or another by its kind and name. Null

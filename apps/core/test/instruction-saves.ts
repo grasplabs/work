@@ -4,11 +4,8 @@ import type {
 } from "@grasp-os/shared/instruction-files";
 import { env } from "cloudflare:workers";
 
-import {
-  addInstructionFile,
-  readInstructionFilesAs,
-} from "../src/brain-next.ts";
-import type { InstructionFile } from "../src/brain-next.ts";
+import { addInstructionFile, readInstructionFilesAs } from "../src/brain.ts";
+import type { InstructionFile } from "../src/brain.ts";
 
 // Instruction files as the tests write them: through the session, as a
 // page does, from the version the page would have read; straight to the

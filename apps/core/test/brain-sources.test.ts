@@ -2,24 +2,19 @@ import {
   brainOf,
   listPageMax,
   questionMaxLength,
-} from "@grasp-os/brain-next/contract";
-import type { Reader } from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
+import type { Reader } from "@grasp-os/brain/contract";
 import { brainSearchBudget } from "@grasp-os/shared/brain-sources";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/auth.ts";
-import {
-  addSource,
-  eraseSource,
-  recallAs,
-  rememberAs,
-} from "../src/brain-next.ts";
-import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
+import { addSource, eraseSource, recallAs, rememberAs } from "../src/brain.ts";
+import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { soleReadersOf } from "./brain-next-sole-readers.ts";
+import { soleReadersOf } from "./brain-sole-readers.ts";
 import { mockIdp } from "./idp.ts";
 import { eventsOf } from "./model-rules.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
@@ -34,7 +29,7 @@ type Api = Awaited<ReturnType<typeof signedInApi>>["api"];
 // through what they may read only, what they may not taking no place in a
 // page or in whether more follow; and searches with recall itself, the
 // pack exactly what `recallAs` answers them. The permission harness
-// (brain-next-surfaces.ts) probes the listings with markers.
+// (brain-surfaces.ts) probes the listings with markers.
 
 const idp = mockIdp();
 

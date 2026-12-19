@@ -10,9 +10,9 @@ import { z } from "zod";
 import { chatAuthority } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
-import { captureGroupOf } from "./brain-next-origins.ts";
-import { addSource } from "./brain-next.ts";
-import type { SourceReaders, SourceRef } from "./brain-next.ts";
+import { captureGroupOf } from "./brain-origins.ts";
+import { addSource } from "./brain.ts";
+import type { SourceReaders, SourceRef } from "./brain.ts";
 import { captureIdAt, consentOf } from "./capture-generations.ts";
 import type { Consent } from "./capture-generations.ts";
 import { captureIdOf, sharedReadHashOf } from "./connection-capture-key.ts";
@@ -95,7 +95,7 @@ import { markCaptured } from "./workflows/run-evidence.ts";
 //
 // Disconnecting (GRA-1827; the threat model and the decisions are on the
 // issue): every capture through a connection is added in its group
-// (brain-next-origins.ts `captureGroupOf`), in its owner's own store, the
+// (brain-origins.ts `captureGroupOf`), in its owner's own store, the
 // only store that ever holds one. A disconnect is never held up by the
 // Brain: connect stops the connection first, then core erases the group,
 // in one call that closes it (connections.ts `eraseCapturesSoon`). The

@@ -68,8 +68,8 @@ import {
   principalMaxLength,
   recordEvents,
   sourceTextProblem,
-} from "./brain-next.ts";
-import type { ObservedStep, SourceReaders, SourceRef } from "./brain-next.ts";
+} from "./brain.ts";
+import type { ObservedStep, SourceReaders, SourceRef } from "./brain.ts";
 import {
   brainSyncDisconnects,
   brainSyncItems,
@@ -114,7 +114,7 @@ import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
 //   readers say (none are read), so never to whoever connected it. Core
 //   puts a reader in the place's group only beside the connection's own,
 //   which its audience holds (GRA-1831), and only while the place
-//   is picked (brain-next.ts `withConnections`). So an un-pick hides the
+//   is picked (brain.ts `withConnections`). So an un-pick hides the
 //   place in one statement (`hideUnpickedPlaces`), before the admin's
 //   save answers; the clock then erases it (`completeDroppedPlaces`), as
 //   it erases every place of a connection whose records an admin erases
@@ -1325,7 +1325,7 @@ const add = async (
     plan
   );
   // An item's own store's add asks the shared store about its key before
-  // and after (brain-next.ts `keptIn`); every add reads the time zone, and
+  // and after (brain.ts `keptIn`); every add reads the time zone, and
   // a shared one resolves its readers.
   spend(budget, plan.store === "own" ? 4 : 2 + readerCalls(plan.readers));
   let version: number;
@@ -2270,7 +2270,7 @@ const refreshPersonal = async (
  * of a person's own connection's sync of `listed` places that connect's
  * last whole listing of them no longer names (`syncAtConnect`), in
  * one batch: from the next read on nobody is in an
- * un-picked place's group (brain-next.ts `withConnections`), and nothing
+ * un-picked place's group (brain.ts `withConnections`), and nothing
  * more is kept of it (a page's fence holds only while its place is not
  * dropped: `writesOf`); its copies are erased by the clock
  * (`completeDroppedPlaces`). Only for picks newer than the
@@ -2894,7 +2894,7 @@ const completeSyncErasures = async (
 //   applies to their own store, in the connection's group (`planOf`,
 //   `syncGroupOf`), whatever its kind or the readers its items name, for
 //   every sync core takes as its owner's (`routes`: mail, calendars); the
-//   shared store refuses an owner's source besides (brain-next's store).
+//   shared store refuses an owner's source besides (brain's store).
 //   Only their own drive's files go by who may open each (`readers`):
 //   one shared with others to the shared store for
 //   exactly those its connector names, one only its owner may open, whose

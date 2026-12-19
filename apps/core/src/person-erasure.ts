@@ -35,13 +35,13 @@ import { directoryProviderId } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { isStaffUser } from "./auth/identity.ts";
 import { eraseGapAnswerer } from "./brain-gaps.ts";
+import { endHandOversOf } from "./brain-sources.ts";
 import {
   erasePerson as eraseFromBrain,
   erasePersonShared,
   isBrainRestoring,
   stillDeletingTooLong,
-} from "./brain-next.ts";
-import { endHandOversOf } from "./brain-sources.ts";
+} from "./brain.ts";
 import { finishOwedForgetsOf } from "./capture-forgetting.ts";
 import { channelThreadsOf } from "./channel-threads.ts";
 import { personalWorkspaceId } from "./chats-rpc.ts";
@@ -108,7 +108,7 @@ import {
 } from "./erased-people.ts";
 import { dropHeldStarts } from "./held-starts.ts";
 import { identityChanged } from "./identity-changes.ts";
-import { eraseOnboardingAccount } from "./onboarding/new-brain.ts";
+import { eraseOnboardingAccount } from "./onboarding/brain-bridge.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
 import { channelWorkspaceId } from "./personal-workspace.ts";
@@ -402,7 +402,7 @@ const brain: ErasureStep = {
 
 /**
  * What the Brain derived about them where others may read it, and what is
- * in their own word there (brain-next.ts `erasePersonShared`), for Nick's
+ * in their own word there (brain.ts `erasePersonShared`), for Nick's
  * decision of 16 November (GRA-1747): erasing a member removes what the
  * Brain derived about them and keeps the company's documents, even where
  * their text names them. The entity that is them is the one holding the
@@ -902,7 +902,7 @@ const apps: ErasureStep = {
 };
 
 /**
- * What the Brain keeps that only they may read (brain-next.ts
+ * What the Brain keeps that only they may read (brain.ts
  * `erasePerson`): whatever was added for them alone, their own
  * instruction file included, every version; then core's record of
  * their uploads for themselves alone. Its place among the areas doesn't matter, and nothing
@@ -1133,7 +1133,7 @@ const runErasure = async (env: Env, userId: string): Promise<void> => {
     } catch (error) {
       unfinished.add(area);
       // The Brain restores an export: its part waits for it, as it should
-      // (brain-next.ts `erasePersonShared`), and the clock asks again.
+      // (brain.ts `erasePersonShared`), and the clock asks again.
       if (isBrainRestoring(error)) {
         log.info("member.erasure_waiting", { area, until: "brain_restored" });
         continue;

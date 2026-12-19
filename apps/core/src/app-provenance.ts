@@ -1252,7 +1252,7 @@ const readsConnection = (
  * The sources in `sources` that `reader` can't read, as
  * `connection:<id>` and `brain:<team id>`, and those unresolved; none when
  * they may read all. A team's content in the Brain is its members' alone,
- * admins' too (brain-next.ts reads as a person's teams); a shared
+ * admins' too (brain.ts reads as a person's teams); a shared
  * connection is its audience's alone.
  */
 export const unreadableBy = (sources: AppSources, reader: Reader): string[] => [

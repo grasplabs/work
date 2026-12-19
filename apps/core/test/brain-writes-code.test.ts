@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   exportSettled,
   tick,
-} from "../../../packages/brain-next/test/export-reads.ts";
+} from "../../../packages/brain/test/export-reads.ts";
 import { callAppFunction, callPageFunction } from "../src/app-functions.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
 import {
@@ -32,7 +32,7 @@ import {
   isCodeWriteRequest,
   memoriesAs,
   recallAs,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import { admitCall } from "../src/call-admission.ts";
 import { deleteStore, liveStoreOf, openStore } from "../src/data-stores.ts";
 import { appHost, inJurisdiction } from "../src/durable-objects.ts";
@@ -93,7 +93,7 @@ import { connectDb } from "./test-env.ts";
 //    must not recreate old data, nor may its forget retire a new memory.
 //    A call admitted during a reset must not see the old store under the
 //    new writer epoch. Other Apps and calls after the reset stay usable.
-// The leak harness (brain-next-leaks.test.ts) probes the same calls with
+// The leak harness (brain-leaks.test.ts) probes the same calls with
 // marked memories, every way they answer.
 
 /** Signing people in, sealing and granting can be slow on CI. */

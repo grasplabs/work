@@ -2,13 +2,9 @@ import {
   instructionsTextSchema,
   staleProposal,
   staleVersion,
-} from "@grasp-os/brain-next/contract";
-import type {
-  Access,
-  Reader,
-  SkillProposal,
-} from "@grasp-os/brain-next/contract";
-import { skillCardOf } from "@grasp-os/brain-next/skills";
+} from "@grasp-os/brain/contract";
+import type { Access, Reader, SkillProposal } from "@grasp-os/brain/contract";
+import { skillCardOf } from "@grasp-os/brain/skills";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
@@ -289,7 +285,7 @@ export const eraseOwnSkill = async (
 
 // Skill proposals (GRA-1756): a draft of a person's own skill, which the
 // Brain's model writes in their own store from sources of theirs that keep
-// ending the same way (@grasp-os/brain-next skill-proposals.ts). Core
+// ending the same way (@grasp-os/brain skill-proposals.ts). Core
 // decides when and from which (skill-proposals.ts); here they are named
 // for the store, each call for the member core verified alone, in their
 // own store alone.

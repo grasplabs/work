@@ -4,7 +4,7 @@ import type {
   Identifier,
   MemoryId,
   RetiredMemory,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { brainCatalog, isBrainWrite } from "@grasp-os/runtime/brain";
 import type { BrainWrite } from "@grasp-os/runtime/brain";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";

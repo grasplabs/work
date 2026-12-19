@@ -21,11 +21,11 @@ import {
   addInstructionFile,
   instructionFileOf,
   readInstructionFilesAs,
-} from "./brain-next.ts";
-import type { InstructionFile, InstructionFileVersion } from "./brain-next.ts";
+} from "./brain.ts";
+import type { InstructionFile, InstructionFileVersion } from "./brain.ts";
 
 // Instruction files (GRA-1771): what people write for every chat to start
-// with, kept in the Brain (brain-next.ts). This file holds the two rules:
+// with, kept in the Brain (brain.ts). This file holds the two rules:
 // which files a chat or run gets (`instructionFilesFor`), and who may
 // write each (`saveInstructionFile`). Neither takes anyone on the
 // caller's word: loading takes the agent's verified `Authority`, saving a

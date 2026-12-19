@@ -1,9 +1,5 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
-import type {
-  Memory,
-  NewEntity,
-  NewMemory,
-} from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
+import type { Memory, NewEntity, NewMemory } from "@grasp-os/brain/contract";
 import type {
   BrainEntityListed,
   BrainShelfEntity,
@@ -20,7 +16,7 @@ import {
   eraseSource,
   recallOwnedAs,
   rememberAs,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
@@ -43,7 +39,7 @@ import { mockIdp } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // A link the Brain withdraws once the evidence it rested on is erased
-// (brain-next links.ts), as core's surfaces show it: one document wrongly
+// (brain links.ts), as core's surfaces show it: one document wrongly
 // gives Anna the address of Jan, a known person, so her facts land on his
 // card; once that document is erased, she has her own card again, for
 // search and for a read as of before the erasure, each as every reader

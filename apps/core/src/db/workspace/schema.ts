@@ -160,7 +160,7 @@ export const deletedChats = sqliteTable("deleted_chats", {
  * memory, by the store it is in and that store's id for it, kept when a
  * recall as them pins it (`brain-memory:`, history-access.ts) and moved
  * on by each later one (workspace.ts `memoriesUsed`). Their own recall
- * ranks memories by it (brain-next.ts `recallAs`), so one they never use
+ * ranks memories by it (brain.ts `recallAs`), so one they never use
  * fades. Theirs alone: no other person's recall reads it; erased with
  * their Workspace. Outlives the chat that used it.
  */

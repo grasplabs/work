@@ -4,7 +4,7 @@ import { Document, parseDocument } from "yaml";
 
 // A skill's `SKILL.md`, as the skills page reads and writes it: its YAML
 // frontmatter (read by a YAML parser, never by hand, as core reads it:
-// brain-next's skills.ts) and its instructions, Markdown, after it. The page
+// brain's skills.ts) and its instructions, Markdown, after it. The page
 // shows the fields and the instructions, never the YAML: a card's miniature
 // sheet takes a heading and a few lines from the instructions (read by the
 // Markdown parser Damsko draws with), and the composer writes its fields

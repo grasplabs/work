@@ -802,7 +802,7 @@ export const mailOutbox = sqliteTable(
  * Each interview the Brain is to take as a source (GRA-1790), under an id
  * minted here for one decision of it: the facts the person approved,
  * readable by the account the interview belongs to alone, added by core
- * (onboarding/new-brain.ts) as they are then. A decision that
+ * (onboarding/brain-bridge.ts) as they are then. A decision that
  * moves is a new source, and the old one is owed an erasure; a row stays
  * until the Brain's erasure of it returned (`erase`), so no source is ever
  * there without a row naming it.
@@ -824,7 +824,7 @@ export const brainInterviews = sqliteTable(
     /** Whether it is to be erased: set once, never cleared. */
     erase: integer({ mode: "boolean" }).notNull().default(false),
     /**
-     * Whether core added it to the new Brain (onboarding/new-brain.ts):
+     * Whether core added it to the new Brain (onboarding/brain-bridge.ts):
      * until then core adds it, right after the person's request and on its
      * clock. Core adds it itself, not through the hand-over, whose audit
      * events the company reads.

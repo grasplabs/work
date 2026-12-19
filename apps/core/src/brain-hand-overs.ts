@@ -38,7 +38,7 @@ import { inList, queriesPerInvocationMax, statementsWithin } from "./db/d1.ts";
 // A producer is registered here, by the audit events that note it, and in
 // brain-sources.ts, by its source's key and how it is read (`producers`,
 // which must name every producer here). Its kind is one of core's Brain's
-// (brain-next.ts `producerKinds`).
+// (brain.ts `producerKinds`).
 
 /**
  * Every producer: the audit actions whose event notes one of its sources,

@@ -118,7 +118,7 @@ import {
 } from "./audit-outbox.ts";
 import { providerIds, signInConfig } from "./auth/config.ts";
 import { identify, memberOf as memberOfUser } from "./auth/identity.ts";
-import { eraseCaptures } from "./brain-next-origins.ts";
+import { eraseCaptures } from "./brain-origins.ts";
 import { fenceDisconnect } from "./brain-sync.ts";
 import { listAppRequests, requestApp } from "./catalog-requests.ts";
 import {

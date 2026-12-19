@@ -3,11 +3,8 @@ import {
   findingsWithout,
   foundNothing,
   packAcross,
-} from "@grasp-os/brain-next/across";
-import {
-  packItemTokens,
-  packMemoryTokens,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/across";
+import { packItemTokens, packMemoryTokens } from "@grasp-os/brain/contract";
 import type {
   Brain,
   EntityId,
@@ -18,9 +15,9 @@ import type {
   Pack,
   Reader,
   RecallRequest,
-} from "@grasp-os/brain-next/contract";
-import { exactsOf, foundIn } from "@grasp-os/brain-next/exact";
-import { termsOf } from "@grasp-os/brain-next/words";
+} from "@grasp-os/brain/contract";
+import { exactsOf, foundIn } from "@grasp-os/brain/exact";
+import { termsOf } from "@grasp-os/brain/words";
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { withinTime } from "@grasp-os/shared/deadline";
 import { log } from "@grasp-os/shared/log";

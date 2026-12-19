@@ -25,7 +25,7 @@ Clients customise Grasp through configuration and in-product content (Apps, work
 | `packages/compiler` | `@grasp-os/compiler`: builds and checks App code and pages, in its own isolate |
 | `packages/workerflow` | `@grasp-os/workerflow`: durable workflow runs, one SQLite Durable Object per run, nothing of Grasp's domain |
 | `packages/workflow-schema` | `@grasp-os/workflow-schema`: a workflow's JSON form, its schema, checks and translation to TypeScript |
-| `packages/brain-next` | `@grasp-os/brain-next`: the Brain, the company's memory, a Durable Object store reached only through its contract |
+| `packages/brain` | `@grasp-os/brain`: the Brain, the company's memory, a Durable Object store reached only through its contract |
 | `packages/embed` | `@grasp-os/embed`: a Durable Object that runs an embedding model compiled to WebAssembly |
 | `packages/chat` | `@grasp-os/chat`: Vercel's Chat SDK on workerd, its state in Durable Objects |
 | `packages/ui` | `@grasp-os/ui`: Damsko, Grasp's design system, installed as source from its registry (StyleX); draws `apps/web` and `apps/admin` |

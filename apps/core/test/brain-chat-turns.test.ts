@@ -2,12 +2,12 @@ import {
   brainOf,
   listPageMax,
   recallBudgetMax,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   Brain,
   RepeatedSourcesRequest,
   SourceErasure,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId } from "@grasp-os/shared/ids";
@@ -25,20 +25,20 @@ import {
   chatSource,
   chatTurnSource,
   uploadSource,
-} from "../src/brain-next-origins.ts";
+} from "../src/brain-origins.ts";
+import {
+  endHandOversOf,
+  producersOf,
+  relayHandOvers,
+} from "../src/brain-sources.ts";
 import {
   addSource,
   eraseSource,
   readSourceVersionAs,
   recallAs,
   workBrain,
-} from "../src/brain-next.ts";
-import type { Producers, SourceRef } from "../src/brain-next.ts";
-import {
-  endHandOversOf,
-  producersOf,
-  relayHandOvers,
-} from "../src/brain-sources.ts";
+} from "../src/brain.ts";
+import type { Producers, SourceRef } from "../src/brain.ts";
 import { chatTurnOf, oversizedChatQuestion } from "../src/chat-source-keys.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";

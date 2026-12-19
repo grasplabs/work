@@ -2,15 +2,15 @@ import {
   currentReadMax,
   instructionsTextSchema,
   listPageMax,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   Access,
   Brain,
   PersonReader,
   Reader,
   SourceId,
-} from "@grasp-os/brain-next/contract";
-import { skillCardOf, skillNameSchema } from "@grasp-os/brain-next/skills";
+} from "@grasp-os/brain/contract";
+import { skillCardOf, skillNameSchema } from "@grasp-os/brain/skills";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";

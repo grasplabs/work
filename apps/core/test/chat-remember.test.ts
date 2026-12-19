@@ -1,6 +1,6 @@
 import { compile } from "@earendil-works/pi-schema";
-import { personalBrainOf } from "@grasp-os/brain-next/contract";
-import type { MemoriesCursor } from "@grasp-os/brain-next/contract";
+import { personalBrainOf } from "@grasp-os/brain/contract";
+import type { MemoriesCursor } from "@grasp-os/brain/contract";
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import { env } from "cloudflare:workers";
@@ -12,8 +12,8 @@ import {
   taggedShown,
 } from "../../../packages/shared/test/tagged-text.ts";
 import { rememberTool } from "../src/agent-remember.ts";
-import { addSource, eraseSource, rememberAs } from "../src/brain-next.ts";
-import type { SourceReaders } from "../src/brain-next.ts";
+import { addSource, eraseSource, rememberAs } from "../src/brain.ts";
+import type { SourceReaders } from "../src/brain.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {

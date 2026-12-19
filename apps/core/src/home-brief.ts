@@ -1,4 +1,4 @@
-import { selectSkills } from "@grasp-os/brain-next/skills";
+import { selectSkills } from "@grasp-os/brain/skills";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   homeBriefFormat,
@@ -33,9 +33,9 @@ import { z } from "zod";
 
 import { signInConfig } from "./auth/config.ts";
 import { activeMember } from "./auth/membership-sql.ts";
-import { ownSyncedReaderAs } from "./brain-next.ts";
-import type { AboutAfter, AboutSource, OwnSyncedReader } from "./brain-next.ts";
 import type { HomeSkillCard } from "./brain-skills.ts";
+import { ownSyncedReaderAs } from "./brain.ts";
+import type { AboutAfter, AboutSource, OwnSyncedReader } from "./brain.ts";
 import { companyMidnightsBetween } from "./company-day.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { homeItemState, personErasures, users } from "./db/core/schema.ts";

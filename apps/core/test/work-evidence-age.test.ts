@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { addSource } from "../src/brain-next.ts";
+import { addSource } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { intakeIds } from "../src/onboarding/brain-intake.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
@@ -18,7 +18,7 @@ import {
   toolStep,
   transcript,
 } from "./agent-chat.ts";
-import { handOverNow } from "./brain-next-interviews-harness.ts";
+import { handOverNow } from "./brain-interviews-harness.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { answering as objectAnswering, withEnv } from "./chat-env-faults.ts";
 import { mockIdp } from "./idp.ts";

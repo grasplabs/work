@@ -1,11 +1,11 @@
-import { recallBudgetMax } from "@grasp-os/brain-next/contract";
+import { recallBudgetMax } from "@grasp-os/brain/contract";
 import type { SourceReader } from "@grasp-os/shared/source-readers";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { addSource, recallAs } from "../src/brain-next.ts";
-import type { SourceRef } from "../src/brain-next.ts";
+import { addSource, recallAs } from "../src/brain.ts";
+import type { SourceRef } from "../src/brain.ts";
 import { readerGroupRequestsPerTick } from "../src/source-readers.ts";
 import { landingAt } from "./d1-landing.ts";
 import {

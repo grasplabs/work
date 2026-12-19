@@ -1,4 +1,4 @@
-import { tokensOf } from "@grasp-os/brain-next/contract";
+import { tokensOf } from "@grasp-os/brain/contract";
 import { modelErrors } from "@grasp-os/shared/models";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";

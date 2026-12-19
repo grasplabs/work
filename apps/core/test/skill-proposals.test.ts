@@ -12,15 +12,15 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { memberOf } from "../src/auth/identity.ts";
+import { skillsFor } from "../src/brain-skills.ts";
+import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import {
   addSource,
   alarmHostOf,
   eraseSource,
   personalSourceAccess,
   workBrain,
-} from "../src/brain-next.ts";
-import { skillsFor } from "../src/brain-skills.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+} from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   acceptProposal,

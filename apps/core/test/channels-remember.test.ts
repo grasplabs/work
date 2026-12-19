@@ -1,4 +1,4 @@
-import { personalBrainOf } from "@grasp-os/brain-next/contract";
+import { personalBrainOf } from "@grasp-os/brain/contract";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -7,7 +7,7 @@ import {
   tagged,
   taggedShown,
 } from "../../../packages/shared/test/tagged-text.ts";
-import { rememberAs } from "../src/brain-next.ts";
+import { rememberAs } from "../src/brain.ts";
 import { undoAction } from "../src/channels/cards.tsx";
 import { say } from "../src/channels/words.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
@@ -22,7 +22,7 @@ import {
   toolStep,
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
-import { breakOwnStore } from "./brain-next-own-store.ts";
+import { breakOwnStore } from "./brain-own-store.ts";
 import { chatIdsOf } from "./code-step-trace.ts";
 import { botConnectorEditsUrl } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";

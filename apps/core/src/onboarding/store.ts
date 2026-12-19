@@ -645,7 +645,7 @@ export type LinkAnswer<T> =
 
 /**
  * What core settles with the new Brain after a request on someone's link
- * (interview-rpc.ts, onboarding/new-brain.ts): whose link it is, and the teams
+ * (interview-rpc.ts, onboarding/brain-bridge.ts): whose link it is, and the teams
  * whose claims they backed before it. Only for whoever holds the link, so
  * anyone else's request does nothing more on a real link than on one that
  * never was.
@@ -1088,7 +1088,7 @@ const devPerson = {
 
 /**
  * An erasure the onboarding still owes the new Brain (`owedErasures`), for
- * core to do with `eraseSource` (onboarding/new-brain.ts): a source it
+ * core to do with `eraseSource` (onboarding/brain-bridge.ts): a source it
  * gave that no longer stands.
  */
 /**
@@ -6978,7 +6978,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * The kickoff's id in the new Brain (`kickoff:<id>`, onboarding/
-   * new-brain.ts): one a kickoff, from how often one was deleted
+   * brain-bridge.ts): one a kickoff, from how often one was deleted
    * (`purgeMark`), so a kickoff brought in after a delete is a source of
    * its own, never under the key that delete's erasure closed.
    */
@@ -7228,7 +7228,7 @@ export class Onboarding extends CoreObject {
    * The admin erases the company's teams from the Brain (GRA-1748): every
    * version, through the Brain's ledger, owed from this transaction
    * (`rosterErasuresOwed`) until core's erasure of it returned
-   * (onboarding/new-brain.ts `eraseOwedRosters`). What members read of
+   * (onboarding/brain-bridge.ts `eraseOwedRosters`). What members read of
    * them on the Brain page goes in the same transaction; the roster itself
    * stays as it is. The next confirmed save gives both the teams afresh,
    * the Brain under a new id
@@ -7507,7 +7507,7 @@ export class Onboarding extends CoreObject {
    * setup, every interview turn's brief and the Brain page. Its source in
    * the new Brain is owed an erasure in the same transaction
    * (`kickoffErasuresOwed`), which core does right after and on its clock
-   * until done (onboarding/new-brain.ts `eraseOwedKickoffs`); the purge
+   * until done (onboarding/brain-bridge.ts `eraseOwedKickoffs`); the purge
    * mark moves on, so a staff save whose reading began before is refused
    * (`saveKickoff`), and a kickoff brought in later is a source of its own
    * (`kickoffBrainId`). One audit event, never a word of it. Asked again

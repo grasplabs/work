@@ -4,7 +4,7 @@ import { codePointEscape, escapeStart, unseenCharacter } from "./chat.ts";
 // run hands the chat's model, and its person is shown of the same step
 // (core's code-mode.ts `describeRun`); a person's question, as each
 // request sends it (core's chat-agent.ts); a source the Brain reads
-// (brain-next's extraction.ts). Characters nobody sees as text
+// (brain's extraction.ts). Characters nobody sees as text
 // (`unseenCharacter`) let text from outside carry what a model reads and
 // a person can't, an instruction spelt in tag characters, bytes in
 // variation selectors, an address a bidi override draws backwards. So

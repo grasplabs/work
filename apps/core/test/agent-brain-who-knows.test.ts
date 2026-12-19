@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import type { BrainUploadReaders } from "@grasp-os/shared/brain-sources";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
-import { recallPassagesAs } from "../src/brain-next.ts";
+import { recallPassagesAs } from "../src/brain.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
   brainUploads,
@@ -67,7 +67,7 @@ import { conversationTurn } from "./teams-door.ts";
 // 7. The audit log names who was named: each answer is audited by who
 //    asked and counts alone. Every chat's code has the `brain` API, with no
 //    grant (GRA-2203); the harness probes the refusals.
-// The leak harness (brain-next-leaks.test.ts) probes the same read with
+// The leak harness (brain-leaks.test.ts) probes the same read with
 // the markers and their twins, every way it answers.
 
 const idp = mockIdp();

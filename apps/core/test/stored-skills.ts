@@ -1,4 +1,4 @@
-import { brainOf } from "@grasp-os/brain-next/contract";
+import { brainOf } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 
 import type { HeldNow } from "../src/brain-skills.ts";
@@ -9,7 +9,7 @@ import { heldNothing, homeSkillMetaOf } from "../src/skill-needs.ts";
 // A test-only seam: a skill written straight into the Brain's store, as a
 // writer core doesn't have yet would (the company's approved publish,
 // GRA-1754), or as an older release left one. Product code can't import
-// it: it lives with the tests. The key and readers are brain-next.ts's
+// it: it lives with the tests. The key and readers are brain.ts's
 // (`skillKeyOf`, readable by the company's group).
 
 /** Writes `text` as the next version of the skill `scope`/`name`. */

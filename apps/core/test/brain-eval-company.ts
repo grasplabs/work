@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 
 import { organizationId } from "../src/auth/auth.ts";
-import { addSource } from "../src/brain-next.ts";
-import type { SourceReaders } from "../src/brain-next.ts";
+import { addSource } from "../src/brain.ts";
+import type { SourceReaders } from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import {
   brainEvalPeople,

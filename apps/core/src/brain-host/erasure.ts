@@ -3,13 +3,13 @@ import {
   isStillDeleting,
   removalsMax,
   stillDeletingAtMostMs,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   Brain,
   ErasureReason,
   KeyState,
   SourceErasure,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { z } from "zod";
 
 import { forgetOwnStoreHealth } from "../brain-own-stores.ts";

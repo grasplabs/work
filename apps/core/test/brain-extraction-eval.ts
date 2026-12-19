@@ -1,4 +1,4 @@
-import { entityKinds } from "@grasp-os/brain-next/contract";
+import { entityKinds } from "@grasp-os/brain/contract";
 import type {
   EntitiesCursor,
   Entity,
@@ -7,7 +7,7 @@ import type {
   Memory,
   MemoriesCursor,
   Reader,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
@@ -16,14 +16,14 @@ import { z } from "zod";
 // and names the prompts it ran, so it must know them as extraction does;
 // the package exports only its contract and store.
 // oxlint-disable-next-line no-restricted-imports -- extraction's own prompts, see above
-import { proposeInstructions } from "../../../packages/brain-next/src/extraction.ts";
+import { proposeInstructions } from "../../../packages/brain/src/extraction.ts";
 import {
   addSource,
   brainExportFile,
   brainExportStatus,
   startBrainExport,
   workBrain,
-} from "../src/brain-next.ts";
+} from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
 import type {

@@ -3,7 +3,7 @@ import {
   packItemTokens,
   personalBrainOf,
   recallBudgetMax,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -20,25 +20,25 @@ import {
   requiredDocuments,
   responseTimes,
 } from "../../../scripts/seed/documents.ts";
-import { chatTurnSource } from "../src/brain-next-origins.ts";
+import { chatTurnSource } from "../src/brain-origins.ts";
 import {
   addSource,
   recallAs,
   recallOwnedAs,
   rememberAs,
-} from "../src/brain-next.ts";
-import type { SourceReaders, SourceRef } from "../src/brain-next.ts";
+} from "../src/brain.ts";
+import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
-import { recalledByMeaning } from "./brain-next-leaks-harness.ts";
-import { outWord } from "./brain-next-out-reads.ts";
+import { recalledByMeaning } from "./brain-leaks-harness.ts";
+import { outWord } from "./brain-out-reads.ts";
 import { ownAlarmRun } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { putVector, questionVectorIn } from "./meaning-vectors.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 
 // How often a chat's first turn is marked as having used what only its
-// person may read (GRA-1944, brain-next.ts `recallOwnedAs`), on a fixed
+// person may read (GRA-1944, brain.ts `recallOwnedAs`), on a fixed
 // company and a person with ordinary content of their own: the demo's
 // company documents, everyone's; three uploads, six earlier chat turns
 // and three memories of the person's own; and varied questions, each

@@ -298,14 +298,14 @@ export const coreProject = (
         // Tests run fully local, including in CI without Cloudflare credentials.
         miniflare: {
           // The embed package's test model's files as bytes, for the
-          // Brain's permission harness (test/brain-next-surfaces.ts).
+          // Brain's permission harness (test/brain-surfaces.ts).
           modulesRules: [
             ...oxcParseTestConfig.modulesRules,
             { type: "Data", include: ["**/*.bin"] },
           ],
           // The embed package's breakable embedder of the int8 test model
           // (test/core-worker.ts), which recall by meaning's test puts in
-          // EMBEDDER's place (test/brain-next-meaning.test.ts).
+          // EMBEDDER's place (test/brain-meaning.test.ts).
           durableObjects: {
             BREAKABLE_EMBEDDER: {
               className: "BreakableEmbedder",

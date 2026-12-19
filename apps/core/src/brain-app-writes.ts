@@ -22,15 +22,15 @@ import {
   forgetForAppAs,
   isCodeWriteRequest,
   rememberForAppAs,
-} from "./brain-next.ts";
-import type { CodeWriteOperation } from "./brain-next.ts";
+} from "./brain.ts";
+import type { CodeWriteOperation } from "./brain.ts";
 import { authorize } from "./permissions.ts";
 import type { InvocationOrigin } from "./resource-adapter.ts";
 
 // What an App's code writes to the Brain (GRA-1883, threat model on the
 // issue): `ctx.brain.remember` and `ctx.brain.forget`, in the App's own
 // word (`app:<id>`), read only through that App's own code by whoever
-// uses it when it reads (brain-next.ts `appUsersGroup`). A write may say
+// uses it when it reads (brain.ts `appUsersGroup`). A write may say
 // only what everyone who uses the App could read already, so it is
 // refused, before anything is written, unless all of this holds at the
 // write (`writeRefusal`):
@@ -129,7 +129,7 @@ const appRoleNow = async (
 
 /**
  * The App whose users' memories App `app`'s code reads for `origin`'s
- * call for member `personId` (brain-next.ts `appUsersGroup`): `app`, only
+ * call for member `personId` (brain.ts `appUsersGroup`): `app`, only
  * for a person's own call on its page while they use it now; none for any
  * other, which reads what everyone in the company may read alone. An
  * agent's, Code Mode's or a workflow's call would hand what it read on to

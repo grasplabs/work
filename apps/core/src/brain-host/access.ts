@@ -3,7 +3,7 @@ import {
   memoryIdSchema,
   readableCheckMax,
   speakerSchema,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import type {
   Brain,
   EntityId,
@@ -11,7 +11,7 @@ import type {
   ReadableMemory,
   Reader,
   Speaker,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { errorName, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 

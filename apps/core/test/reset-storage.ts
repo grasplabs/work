@@ -360,7 +360,7 @@ const locateArmed = async (
  * (`watchAlarms`), after a file's tests and background work settle
  * (`start-each-file.ts`). A change to many of core's objects sets their
  * alarm for later, a person's own Brain store's a minute on
- * (packages/brain-next store.ts `#armAlarm`), and nothing in a file's tests
+ * (packages/brain store.ts `#armAlarm`), and nothing in a file's tests
  * runs or clears it. Left set, it fired after the file's last test, and its
  * call into the object imported core's main module over the file's channel
  * to Vitest, which Vitest was closing: the run failed on "Closing rpc while

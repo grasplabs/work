@@ -6,8 +6,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { brainResults, withheldResult } from "../src/agent.ts";
-import { addSource, forgetAs, rememberAs } from "../src/brain-next.ts";
 import { turnRecallMethod } from "../src/brain-search.ts";
+import { addSource, forgetAs, rememberAs } from "../src/brain.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   chatObjectOf,

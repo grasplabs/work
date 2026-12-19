@@ -1,4 +1,4 @@
-import { recallBudgetMax } from "@grasp-os/brain-next/contract";
+import { recallBudgetMax } from "@grasp-os/brain/contract";
 import { appPicturePath } from "@grasp-os/shared/apps";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
 import { brainOwnExportPath } from "@grasp-os/shared/brain-exports";
@@ -13,7 +13,7 @@ import { speechPath } from "@grasp-os/shared/voice";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { recallAs } from "../src/brain-next.ts";
+import { recallAs } from "../src/brain.ts";
 import { newTeam } from "./admin-teams.ts";
 import { mockIdp } from "./idp.ts";
 import { interviewOf, openedFor } from "./interview-link.ts";

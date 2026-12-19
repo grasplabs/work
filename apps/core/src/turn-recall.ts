@@ -16,19 +16,6 @@ import {
 import { textOf } from "./agent.ts";
 import type { CodeTurn } from "./agent.ts";
 import {
-  memoryKeyOf,
-  mergeRecalled,
-  startTurnRecallAs,
-  recallQuestionMaxLength,
-  recalledTokens,
-} from "./brain-next.ts";
-import type {
-  RecalledMemory,
-  RecalledPack,
-  TurnPass,
-  Withhold,
-} from "./brain-next.ts";
-import {
   asQuestion,
   forModel,
   handOver,
@@ -38,6 +25,19 @@ import {
   turnRecallMethod,
 } from "./brain-search.ts";
 import type { Reads } from "./brain-search.ts";
+import {
+  memoryKeyOf,
+  mergeRecalled,
+  startTurnRecallAs,
+  recallQuestionMaxLength,
+  recalledTokens,
+} from "./brain.ts";
+import type {
+  RecalledMemory,
+  RecalledPack,
+  TurnPass,
+  Withhold,
+} from "./brain.ts";
 import { questionText } from "./chat-agent.ts";
 import { describeRun, sourceHash } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
@@ -45,7 +45,7 @@ import { models } from "./models.ts";
 import { isPhatic } from "./phatic.ts";
 
 // The recall before a chat's question (GRA-1732), from the Brain
-// (brain-next.ts), as the person whose chat it is. The question is
+// (brain.ts), as the person whose chat it is. The question is
 // searched at once, except for an accepted offer ("yes please"): only
 // the subject resolved by the analysis is searched then, or nothing if
 // it cannot resolve one. Otherwise the analysis runs only after a thin
@@ -309,7 +309,7 @@ const timeLeftOf = (started: number): number => {
 };
 
 /**
- * The profile the turn starts with (GRA-1745, brain-next.ts `startTurnRecallAs`):
+ * The profile the turn starts with (GRA-1745, brain.ts `startTurnRecallAs`):
  * for a recall as the person alone, what the Brain holds about them in
  * their own word, from their own store, newest first. Read alongside the
  * question's search, from the same moment, and never waited for: `take`

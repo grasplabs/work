@@ -175,7 +175,7 @@ const stepFailureSchema = z
 /**
  * The tick's own steps, each with its last failure since the store
  * started, in the tick's order: every one the store's overview names
- * (core's brain-next.ts holds the two to the same keys, so one the store
+ * (core's brain.ts holds the two to the same keys, so one the store
  * adds and the report doesn't carry fails to compile).
  */
 const stepsFailedSchema = z.object({
@@ -194,7 +194,7 @@ export type BrainStep = (typeof brainSteps)[number];
 
 /**
  * The ways recall searches by, in the order staff read them: every one
- * the store's overview names (core's brain-next.ts holds the two to the
+ * the store's overview names (core's brain.ts holds the two to the
  * same keys, as the steps).
  */
 export const brainSearchWays = [

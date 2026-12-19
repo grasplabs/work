@@ -13,7 +13,7 @@ import {
   uuidFromHash,
 } from "./audit-outbox.ts";
 import { landed } from "./brain-audited.ts";
-import { eraseWriter } from "./brain-next.ts";
+import { eraseWriter } from "./brain.ts";
 import { appDefaultStores, apps } from "./db/core/schema.ts";
 import { appHost } from "./durable-objects.ts";
 

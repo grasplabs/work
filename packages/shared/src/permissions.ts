@@ -114,7 +114,7 @@ export type PermissionSubjectInput = z.input<typeof permissionSubjectSchema>;
 
 /**
  * Most teams one `brain` permission names: the Brain reads as at most
- * 1,000 groups (`readerGroupsMax` in `@grasp-os/brain-next/contract`), and
+ * 1,000 groups (`readerGroupsMax` in `@grasp-os/brain/contract`), and
  * the company is always one of them.
  */
 export const brainTeamsMax = 999;
@@ -271,7 +271,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // One person's conversation in a chat app thread (core's src/channel-conversation.ts).
   "CHANNEL_CONVERSATIONS",
   "BRAIN_OBJECTS",
-  // The Brain's store (core's src/brain-next.ts).
+  // The Brain's store (core's src/brain.ts).
   "BRAIN_STORE",
   "BUILD_WAIT_MS",
   "BUILTINS",

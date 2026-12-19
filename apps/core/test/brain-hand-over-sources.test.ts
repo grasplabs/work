@@ -3,7 +3,7 @@ import {
   personalBrainOf,
   recallBudgetMax,
   sourceIdMaxLength,
-} from "@grasp-os/brain-next/contract";
+} from "@grasp-os/brain/contract";
 import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { permissionIdSchema } from "@grasp-os/shared/ids";
@@ -22,6 +22,7 @@ import {
   outboxedEvent,
 } from "../src/audit-outbox.ts";
 import { handOverNotes, loneNotesPerDrain } from "../src/brain-hand-overs.ts";
+import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import {
   erasePerson,
   eraseSource,
@@ -29,13 +30,8 @@ import {
   readSourceVersionAs,
   recallAs,
   workBrain,
-} from "../src/brain-next.ts";
-import type {
-  HandOverOutcome,
-  Producers,
-  SourceRef,
-} from "../src/brain-next.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+} from "../src/brain.ts";
+import type { HandOverOutcome, Producers, SourceRef } from "../src/brain.ts";
 import {
   brainHandOvers,
   personErasures,
@@ -52,7 +48,7 @@ import {
   recordRunVersions,
 } from "../src/workflows/run-evidence.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
-import { sourcesAs, textOf } from "./brain-next-surfaces.ts";
+import { sourcesAs, textOf } from "./brain-surfaces.ts";
 import { refusingNotes } from "./refused-notes.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { connectionOwnerOutage } from "./test-env.ts";
@@ -90,7 +86,7 @@ import {
 //   (An answer without readers
 //   can't come from a run: the person it acted for is a required,
 //   unchangeable reference. Core checks every answer's readers all the
-//   same, brain-next.ts `handOver`.)
+//   same, brain.ts `handOver`.)
 
 /** A word nothing else holds. */
 const word = (): string => `w${crypto.randomUUID().replaceAll("-", "")}`;

@@ -458,7 +458,7 @@ export const turnScopeOf = (
  * `about`. A Brain that can't give
  * them leaves the turn without them, as it does without skills
  * (`turnSkills`) and without the person's own file when their store
- * fails (brain-next.ts): missing guidance is no question of access. A
+ * fails (brain.ts): missing guidance is no question of access. A
  * refusal (who it acts for, where) still refuses the turn. One that went
  * without them is recorded, as the skills' call records it.
  */

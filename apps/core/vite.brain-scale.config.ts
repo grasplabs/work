@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 
 import { coreProject } from "./vite.config.ts";
 
-// The Brain's recall at scale (test/brain-next-scale.test.ts) over the
+// The Brain's recall at scale (test/brain-scale.test.ts) over the
 // whole ladder, on request only: CI runs it at its own two small sizes. Run
 // it alone, from the repository root, with nothing else heavy beside it:
 //
@@ -46,7 +46,7 @@ const maxMinutes = 60;
 export default coreProject(
   {
     name: "@grasp-os/core:brain-scale",
-    include: ["test/brain-next-scale.test.ts"],
+    include: ["test/brain-scale.test.ts"],
     testTimeout: maxMinutes * 60 * 1000,
   },
   { bindings: { BRAIN_SCALE: { sizes } } }

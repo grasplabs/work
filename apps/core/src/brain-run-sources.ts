@@ -13,7 +13,7 @@ import {
   outboxedEventWhere,
   uuidFromHash,
 } from "./audit-outbox.ts";
-import { removeRunSources, runRemovalsMax } from "./brain-next-origins.ts";
+import { removeRunSources, runRemovalsMax } from "./brain-origins.ts";
 import { appStartedSql, holdsWorkflowSql } from "./brain-run-access.ts";
 import { brainRunSources, workflowResourceRuns } from "./db/core/schema.ts";
 import { queriesPerInvocationMax } from "./db/d1.ts";
@@ -25,8 +25,8 @@ import { queriesPerInvocationMax } from "./db/d1.ts";
 // resource-runs.ts `resourceRunFor`); the Brain keeps a run's result as a
 // source for that person alone, in their own store (brain-sources.ts). So
 // once they lose the role, those sources are removed there: out of use for
-// good, their history kept, read by no one (brain-next.ts
-// `removeOwnSources`, through brain-next-origins.ts `removeRunSources`).
+// good, their history kept, read by no one (brain.ts
+// `removeOwnSources`, through brain-origins.ts `removeRunSources`).
 //
 // Not a run an App started for its person (its receipt's invoker an App):
 // whoever uses the App sees its result on the App's page whether or not

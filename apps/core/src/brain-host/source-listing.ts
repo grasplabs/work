@@ -1,4 +1,4 @@
-import { sourcesAcross } from "@grasp-os/brain-next/across";
+import { sourcesAcross } from "@grasp-os/brain/across";
 import { firstLineOf } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runIdSchema } from "@grasp-os/shared/ids";

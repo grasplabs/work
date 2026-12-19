@@ -7,7 +7,7 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { z } from "zod";
 
-import { ownSyncedReaderAs } from "./brain-next.ts";
+import { ownSyncedReaderAs } from "./brain.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HomeCard } from "./home-brief-cache.ts";
 import { messageAsWeighed } from "./home-brief.ts";

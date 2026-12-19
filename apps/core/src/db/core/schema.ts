@@ -3330,7 +3330,7 @@ export const appRequestAskers = sqliteTable(
  * of their teams (skill-shares.ts, GRA-1754, GRA-1844). `text` is the exact
  * `SKILL.md` they asked to share, kept only while it waits: an admin
  * decides that text and no other (`skillDecisions` takes it on).
- * `audience` is whom for: `company`, or `team:<teamId>` (brain-next.ts
+ * `audience` is whom for: `company`, or `team:<teamId>` (brain.ts
  * `audienceKeyOf`); nullable only as the column was added, and a row
  * without one is never decided or listed, never read as the company's. At
  * most one waits per person, name and audience; asking again, deleting the
