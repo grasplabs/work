@@ -1296,6 +1296,12 @@ export interface PersonalAccount {
   connected: boolean;
 }
 
+/** What decides read access, in a single snapshot across owner pages. */
+export type ConnectionAccess = Pick<
+  ConnectionOwner,
+  "id" | "ownerUserId" | "status"
+>;
+
 /** Most connections one `connectionOwners` call takes. */
 export const connectionOwnersMax = 100;
 
@@ -3393,6 +3399,10 @@ export interface ConnectApi
    * snapshot: nothing in it is a token or a URL.
    */
   organizationConnections: () => Promise<OrganizationConnection[]>;
+  /** Owners and statuses for every requested ID in one read, omitting unknown IDs. */
+  connectionAccess: (
+    connectionIds: readonly string[]
+  ) => Promise<ConnectionAccess[]>;
   /**
    * Whose each of the connections `connectionIds` names is, disconnected
    * ones too: those that were ever registered, in no particular order.

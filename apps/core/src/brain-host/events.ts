@@ -8,13 +8,15 @@ import { toHex } from "@grasp-os/shared/encoding";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { memberFrom, memberReads } from "../auth/identity.ts";
+import { organizationId } from "../auth/membership-sql.ts";
 import { teamsOfAtLeast } from "../brain-share-audiences.ts";
+import { retiredTeamIds, teams } from "../db/core/schema.ts";
 import { derivedHmacKey } from "../derived-keys.ts";
-import { teamsWithMembers } from "../organization-teams.ts";
 import { sharedPersonErasureSchema } from "./erasure.ts";
 import { teamGroup } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
@@ -182,15 +184,20 @@ export const recordEvents = async (
 /**
  * `personId`'s events for their erasure: their tag in each of the
  * organization's teams, as core keeps them now (they may have left one),
- * under core's key now; none in an organization with no team. A team
- * deleted since is no longer known: its events of theirs go only with
- * their time (`eventsKeptMs`).
+ * under core's key now. Read live and retired IDs in one statement so
+ * even a deletion whose cleanup is still owed cannot hide a tag from
+ * this erasure or its replay after a restore.
  */
 const eventsOfPerson = async (
   env: Env,
   personId: string
 ): Promise<PersonEvents | undefined> => {
-  const teamRows = await teamsWithMembers(env);
+  const db = drizzle(env.DB);
+  const teamRows = await db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(eq(teams.organizationId, organizationId))
+    .union(db.select({ id: retiredTeamIds.id }).from(retiredTeamIds));
   if (teamRows.length === 0) {
     return undefined;
   }
@@ -230,9 +237,15 @@ export const erasePersonShared = async (
   });
 };
 
-/** Deletes every event the Brain keeps past its time: core's clock runs it. */
-export const expireEvents = async (env: BrainEnv): Promise<void> => {
-  await brain(env).expireEvents();
+/**
+ * The delete trigger retires each ID in the same statement. Replaying
+ * those IDs on the clock also repairs a missed hook or a restored store.
+ */
+export const expireEvents = async (
+  env: BrainEnv & Pick<Env, "DB">
+): Promise<void> => {
+  const retired = await drizzle(env.DB).select().from(retiredTeamIds);
+  await brain(env).expireEvents(retired.map(({ id }) => teamGroup(id)));
 };
 
 /**

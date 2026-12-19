@@ -69,7 +69,7 @@ const namespaceWith = <T extends object>(
   });
 
 /** The Brain's stores' namespace, every stub of it failing `method` while `fails` says so. */
-const namespaceFailing = <T extends object>(
+export const namespaceFailing = <T extends object>(
   namespace: T,
   method: string,
   fails: () => boolean

@@ -1,7 +1,11 @@
 import { personalBrainOf, recallBudgetMax } from "@grasp-os/brain/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { AuditFilter } from "@grasp-os/shared/audit-log";
-import type { ConnectionAudience } from "@grasp-os/shared/connect";
+import { connectionOwnersMax } from "@grasp-os/shared/connect";
+import type {
+  ConnectionAudience,
+  ConnectionOwner,
+} from "@grasp-os/shared/connect";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
@@ -14,6 +18,7 @@ import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { runRemovalsMax, runSource } from "../src/brain-origins.ts";
+import { withheldRunsOf } from "../src/brain-run-access.ts";
 import { removeLostRunSources } from "../src/brain-run-sources.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import {
@@ -402,29 +407,27 @@ interface OwnersGate {
   released: boolean;
 }
 
-/**
- * Core's connect, holding the next lookup of connections' owners once
- * `gate.armed`, until `gate.released`: `gate.held` while it waits. Only
- * that one: it asks connect as before after it.
- */
-const ownersHeld = (gate: OwnersGate): Env["CONNECT"] =>
+/** Interleave a change with a real Connect read. */
+const withOwnerLookup = (
+  lookup: (ids: string[]) => Promise<ConnectionOwner[]>
+): Env["CONNECT"] =>
   new Proxy(env.CONNECT, {
-    get: (target, name): unknown => {
-      if (name !== "connectionOwners") {
-        return Reflect.get(target, name);
+    get: (target, name): unknown =>
+      name === "connectionOwners" ? lookup : Reflect.get(target, name),
+  });
+
+/** Hold just the first owner lookup until the competing change commits. */
+const ownersHeld = (gate: OwnersGate): Env["CONNECT"] =>
+  withOwnerLookup(async (ids) => {
+    if (gate.armed) {
+      gate.armed = false;
+      gate.held = true;
+      while (!gate.released) {
+        // oxlint-disable-next-line no-await-in-loop -- until the competing change commits
+        await scheduler.wait(10);
       }
-      return async (ids: string[]) => {
-        if (gate.armed) {
-          gate.armed = false;
-          gate.held = true;
-          while (!gate.released) {
-            // oxlint-disable-next-line no-await-in-loop -- until the competing change commits
-            await scheduler.wait(10);
-          }
-        }
-        return await target.connectionOwners(ids);
-      };
-    },
+    }
+    return await env.CONNECT.connectionOwners(ids);
   });
 
 /** `personId`'s own store, asking connect through `ownersHeld(gate)`. */
@@ -1904,6 +1907,132 @@ describe("a person's run results as their own store serves them", () => {
       reopened: true,
       unshared: missing,
     });
+  });
+
+  it("checks a shared connection from the first page again after the other page resolves", async () => {
+    const owner = await builder();
+    const id = await sharedWorkflow(owner, word());
+    const run = await endedRun(owner, id);
+    const ids = Array.from({ length: connectionOwnersMax + 1 }, () =>
+      crypto.randomUUID()
+    );
+    const db = connectDb();
+    await db.batch(
+      ids.map((connection) =>
+        db
+          .prepare(
+            "INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at) VALUES (?, 'microsoft', 'shared', 'active', 'native', 'microsoft-365', 0, 0)"
+          )
+          .bind(connection)
+      )
+    );
+    await env.DB.batch(
+      ids.flatMap((connection, index) => [
+        env.DB.prepare(
+          "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, NULL, 'test', 0)"
+        ).bind(connection),
+        env.DB.prepare(`INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id, actions, binding, status, requested_by, requested_at, granted_by, granted_at)
+        VALUES (?, 'workflow', ?, 'connection', ?, '["mail.search"]', ?, 'active', 'test', 0, 'test', 0)`).bind(
+          crypto.randomUUID(),
+          id,
+          connection,
+          `MAIL_${index}`
+        ),
+      ])
+    );
+    const read = async (serving: Env) => {
+      const denied = await withheldRunsOf(serving, owner.userId, [run]);
+      return denied.has(run);
+    };
+    const before = await read(env);
+    const changed = Promise.withResolvers<true>();
+    const connect = withOwnerLookup(async (page) => {
+      if (page.length < connectionOwnersMax) {
+        await changed.promise;
+        return await env.CONNECT.connectionOwners(page);
+      }
+      // Never readable together: the second page opens only after a
+      // source on the first has closed, while both answers say active.
+      const last = ids.find((connection) => !page.includes(connection)) ?? "";
+      await setStatus(last, "needs_reauth");
+      const owners = await env.CONNECT.connectionOwners(page);
+      await setStatus(page[0] ?? "", "needs_reauth");
+      await setStatus(last, "active");
+      changed.resolve(true);
+      return owners;
+    });
+    expect({
+      before,
+      during: await read({ ...env, CONNECT: connect }),
+      after: await read(env),
+    }).toStrictEqual({ before: false, during: true, after: true });
+  });
+
+  it("withholds details when Connect returns a stale owner for a single connection", async () => {
+    const [owner, user] = await Promise.all([builder(), builder("user")]);
+    const id = await sharedWorkflow(owner, word(), user);
+    const runId = await endedRun(user, id);
+    const mail = await appConnection([], mailWithSearch, {
+      owner: user.userId,
+    });
+    await storedGrant(
+      { type: "workflow", id },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    const connect = withOwnerLookup(async (ids) => {
+      const owners = await env.CONNECT.connectionOwners(ids);
+      await connectDb()
+        .prepare("UPDATE connections SET owner_user_id = ? WHERE id = ?")
+        .bind(owner.userId, mail.id)
+        .run();
+      return owners;
+    });
+    const before = await resourceRunFor(env, user, id, runId);
+    const during = await resourceRunFor(
+      { ...env, CONNECT: connect },
+      user,
+      id,
+      runId
+    );
+    expect(before.result).toBeDefined();
+    expect([during.result, during.error, during.resultWithheld]).toStrictEqual([
+      undefined,
+      undefined,
+      "refused",
+    ]);
+  });
+
+  it("withholds run details when a reader loses their role while Connect resolves a readable source", async () => {
+    const [owner, user] = await Promise.all([builder(), builder("user")]);
+    const id = await sharedWorkflow(owner, word(), user);
+    const runId = await endedRun(user, id);
+    const mail = await appConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    await storedGrant(
+      { type: "workflow", id },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    const gate = { armed: true, held: false, released: false };
+    const reading = resourceRunFor(
+      { ...env, CONNECT: ownersHeld(gate) },
+      user,
+      id,
+      runId
+    );
+    await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+    await unshared(owner, id, user);
+    gate.released = true;
+    const run = await reading;
+    expect([run.result, run.error, run.resultWithheld]).toStrictEqual([
+      undefined,
+      undefined,
+      "refused",
+    ]);
   });
 
   it("withhold a result from its run page when the workflow was unshared and its source opened to everyone while connect was asked", async () => {

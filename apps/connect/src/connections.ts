@@ -4,9 +4,11 @@ import {
   connectionOwnersSchema,
 } from "@grasp-os/shared/connect";
 import type {
+  ConnectionAccess,
   ConnectionOwner,
   PersonalAccount,
 } from "@grasp-os/shared/connect";
+import { identifierSchema } from "@grasp-os/shared/ids";
 import { sourceReaderProviders } from "@grasp-os/shared/source-readers";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -71,6 +73,31 @@ const paidToolsOf = (
     : Object.keys(listed ?? manifest.actions).filter((tool) =>
         isPaid(manifest, tool)
       );
+};
+
+/**
+ * A single read of the fields that decide access. Bind the IDs as one
+ * list so two pages cannot describe states that never held together.
+ */
+export const connectionAccess = async (
+  env: Env,
+  request: unknown
+): Promise<ConnectionAccess[]> => {
+  const ids = connectErrors.parse(
+    "connect.invalid",
+    z.array(identifierSchema),
+    request
+  );
+  return await drizzle(env.DB)
+    .select({
+      id: connections.id,
+      ownerUserId: connections.ownerUserId,
+      status: connections.status,
+    })
+    .from(connections)
+    .where(
+      sql`${connections.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`
+    );
 };
 
 /**

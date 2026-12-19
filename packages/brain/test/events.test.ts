@@ -243,6 +243,20 @@ describe("events", () => {
     vi.useRealTimers();
   });
 
+  it("closes retired teams to late drains, even across a key rotation", async () => {
+    const retired = `team:${crypto.randomUUID()}`;
+    const live = `team:${crypto.randomUUID()}`;
+    const events = [eventOf(retired, "read"), eventOf(live, "send")];
+    await shared().addEvents({ keyId, events });
+    await shared().expireEvents([retired]);
+    await shared().expireEvents([retired]);
+    await expect(keptFor(retired)).resolves.toStrictEqual([]);
+    await expect(keptFor(live)).resolves.toHaveLength(1);
+    await shared().addEvents({ keyId: aTag(), events });
+    await expect(keptFor(retired)).resolves.toStrictEqual([]);
+    await expect(keptFor(live)).resolves.toHaveLength(1);
+  });
+
   it("are kept once per key and team, and only by the shared store", async () => {
     const sales = `team:${crypto.randomUUID()}`;
     const finance = `team:${crypto.randomUUID()}`;

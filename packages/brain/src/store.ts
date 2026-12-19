@@ -1730,13 +1730,17 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return observedRoutines(this.ctx.storage.sql);
   }
 
-  /** Deletes every event past its time (events.ts), by the store's clock. */
-  async expireEvents(): Promise<void> {
+  /** Deletes expired events and closes retired teams (events.ts). */
+  async expireEvents(retiredTeams: string[] = []): Promise<void> {
     if (this.#kind.kind === "person") {
       throw new Error(sharedOnly);
     }
     await this.#readyToWrite();
-    expireEvents(this.ctx.storage.sql, Date.now());
+    expireEvents(
+      this.ctx.storage,
+      checked(z.array(principalSchema), retiredTeams),
+      Date.now()
+    );
   }
 
   /**

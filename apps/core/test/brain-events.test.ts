@@ -24,12 +24,13 @@ import { erasePersonShared, recordEvents } from "../src/brain.ts";
 import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { namespaceFailing } from "./brain-erasures-failing.ts";
 import { newTeam, sharedStore } from "./brain-leaks-harness.ts";
 import { inStoreOf } from "./brain-out-reads.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
-import { runMinuteTasks } from "./maintenance.ts";
-import { signedInApi, signedInWithRole } from "./sign-in.ts";
+import { runClockTask, runMinuteTasks } from "./maintenance.ts";
+import { callAuth, signedInApi, signedInWithRole } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
 const idp = mockIdp();
@@ -337,6 +338,62 @@ describe("the Brain's events", setUpTime, () => {
       dueDay: ["new", "from.the.future"],
       pastIt: [],
     });
+  });
+
+  it("clears a deleted team's events immediately and retries missed deletions on the clock", async () => {
+    const admin = await signedInWithRole(idp, "admin");
+    const person = await aMember();
+    const members = await membersOf(minTeamShown - 1);
+    const [removed, missed, live] = await Promise.all([
+      newTeam(person, ...members),
+      newTeam(person, ...members),
+      newTeam(person, ...members),
+    ]);
+    await recordEvents(env, [stepBy(person, "deals.read")]);
+    const before = await eventsOf(removed, missed, live);
+    const remove = async (teamId: string, serving: Env) =>
+      await callAuth(
+        "/organization/remove-team",
+        admin.session,
+        { teamId },
+        serving
+      );
+    const immediate = await remove(removed, env);
+    let attempts = 0;
+    const delayed = await remove(missed, {
+      ...env,
+      BRAIN_STORE: namespaceFailing(env.BRAIN_STORE, "expireEvents", () => {
+        attempts += 1;
+        return true;
+      }),
+    });
+    const afterDelete = await eventsOf(removed, missed);
+    await runClockTask("brain.events");
+    expect({
+      before: before.length,
+      deleted: [immediate.ok, delayed.ok],
+      attempts,
+      waiting: afterDelete.map(({ team }) => team),
+      afterTick: await eventsOf(removed, missed),
+      live: await stepsOf(live),
+    }).toStrictEqual({
+      before: 3,
+      deleted: [true, true],
+      attempts: 1,
+      waiting: [`team:${missed}`],
+      afterTick: [],
+      live: ["deals.read"],
+    });
+  });
+
+  it("erases a person's events even when their last team was deleted before the clock ran", async () => {
+    const person = await aMember();
+    const team = await newTeam(person, ...(await membersOf(minTeamShown - 1)));
+    await recordEvents(env, [stepBy(person, "deals.read")]);
+    await env.DB.prepare("DELETE FROM teams WHERE id = ?").bind(team).run();
+    await expect(stepsOf(team)).resolves.toStrictEqual(["deals.read"]);
+    await erasePersonShared(env, { personId: person, email: null });
+    await expect(stepsOf(team)).resolves.toStrictEqual([]);
   });
 
   it("tags each event with who took it: one tag for a person in a team, another for each other person and each other team", async () => {

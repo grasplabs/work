@@ -1690,7 +1690,7 @@ export const newEventsSchema = z.strictObject({
   /**
    * Which of the host's keys made the events' keys and tags: an id of it,
    * never the key. A call under another id than the store last saw first
-   * deletes every event and closed tag (events.ts `underKey`).
+   * deletes every event and closed person tag (events.ts `underKey`).
    */
   keyId: macSchema,
   events: z.array(newEventSchema).min(1).max(eventsPerAddMax),
@@ -3609,7 +3609,7 @@ export interface Brain {
    * Keeps events (events.ts), each once by its key and team: a repeat adds
    * nothing. One dated later than now is kept as of now, and one already
    * older than `eventsKeptMs`, or under a tag an erasure closed, is not
-   * kept. Under another `keyId` than last time, every event and closed tag
+   * kept. Under another `keyId` than last time, every event and closed person tag
    * is deleted first. Nothing reads them back: no
    * member answers an event, so they are never in a recall, an export or
    * a figure about one person. The shared store's alone: a person's own
@@ -3617,10 +3617,10 @@ export interface Brain {
    */
   addEvents: (request: NewEvents) => Promise<void>;
   /**
-   * Deletes every event older than `eventsKeptMs`, by the store's clock.
+   * Deletes expired events and closes retired teams to late writes.
    * The shared store's alone. Safe to repeat.
    */
-  expireEvents: () => Promise<void>;
+  expireEvents: (retiredTeams?: string[]) => Promise<void>;
   /**
    * The routines seen in each team's events now (routines-observed.ts):
    * which step follows which, by plain counting, each move kept only when

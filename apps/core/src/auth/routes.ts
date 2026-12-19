@@ -2,6 +2,7 @@ import { requestErrors } from "@grasp-os/shared/errors";
 import { emailMissing } from "@grasp-os/shared/sign-in";
 import { z } from "zod";
 
+import { retireTeamEvents } from "../brain-events.ts";
 import { errorResponse } from "../errors.ts";
 import { mailSends } from "../mail.ts";
 import { authBasePath, authFor, notOpenYet } from "./auth.ts";
@@ -186,5 +187,9 @@ export const handleAuthRequest = async (
       config.origin
     );
   }
-  return await auth.handler(request);
+  const response = await auth.handler(request);
+  if (response.ok && path === "/organization/remove-team") {
+    await retireTeamEvents(env);
+  }
+  return response;
 };

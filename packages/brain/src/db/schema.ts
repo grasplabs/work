@@ -1499,8 +1499,9 @@ export const events = sqliteTable(
  * (events.ts `eraseEventsIn`): an add of an event under one is refused, so a
  * drain that read a person's teams before their erasure can't bring their
  * events back after it. Each is kept only as long as an event could live
- * (`eventsKeptMs` from `at`), then the expiry deletes it. Opaque without
- * the host's key.
+ * (`eventsKeptMs` from `at`). Person tags are hex MACs. Retired teams
+ * use `group:` followed by the team principal, independent of the key.
+ * The host supplies these again on every expiry.
  */
 export const closedEventTags = sqliteTable(
   "closed_event_tags",
@@ -1535,7 +1536,7 @@ export const personErasureEvents = sqliteTable(
  * Which of the host's keys the events' tags and keys are made with, by an
  * id of it the host gives (a MAC of a fixed label under it), never the
  * key: one row. A call under another id finds tags no erasure could
- * compute again, so it first deletes every event and closed tag
+ * compute again, so it first deletes every event and closed person tag
  * (events.ts `underKey`).
  */
 export const eventKey = sqliteTable(

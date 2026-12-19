@@ -809,7 +809,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // refused: MACs of a person and a team under core's key, opaque without
   // it, each deleted once no event under it could still arrive (90 days).
   "brainStore.closed_event_tags": {
-    kept: "an erasure's own record: tags opaque without core's key, kept 90 days so a late write can't bring erased events back",
+    kept: "blocks late writes: opaque person tags for 90 days and retired team IDs, which identify no person",
   },
   "brainStore.person_erasure_events": {
     kept: "an erasure's own working record: the tags of the events a person's erasure took, opaque without core's key, deleted once its ledger entry holds them",

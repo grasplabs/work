@@ -1,3 +1,4 @@
+import { connectionOwnersMax } from "@grasp-os/shared/connect";
 import type {
   ConnectionAudience,
   ConnectionOwner,
@@ -818,6 +819,24 @@ interface Asked {
 }
 
 /**
+ * An earlier page can go stale before a later one resolves. Recheck
+ * ownership and status together in Connect, treating changed or missing
+ * sources as unresolved. Never upgrade a page from the later read.
+ */
+const verifiedOwners = async (
+  env: ProvenanceEnv,
+  ids: string[]
+): Promise<ConnectionOwner[]> => {
+  const owners = await connectionOwnersOf(env, ids);
+  const access = await env.CONNECT.connectionAccess(ids);
+  const current = new Map(access.map((row) => [row.id, row]));
+  return owners.filter(({ id, ownerUserId, status }) => {
+    const now = current.get(id);
+    return now?.ownerUserId === ownerUserId && now.status === status;
+  });
+};
+
+/**
  * The grants of `apps` (`sourceGrantsOf`) and what connect and core said
  * of their connections (`Asked`), in a few queries whatever their number:
  * those that follow the calls, one for all their permissions, and one
@@ -828,7 +847,8 @@ const sourcesAsked = async <Node extends string>(
   apps: readonly Node[],
   /** The walk of `apps`, when the caller made it already (`holdingsOf`). */
   walked?: ReadonlyMap<Node, Reach>,
-  onFailure: OnSourceFailure | ((node: Node) => void) = "deny"
+  onFailure: OnSourceFailure | ((node: Node) => void) = "deny",
+  purpose: "run" | "general" = "general"
 ) => {
   const { granted, reach, outsideOf } = await sourceGrantsOf(env, apps, walked);
   const connectionIds = [
@@ -836,13 +856,18 @@ const sourcesAsked = async <Node extends string>(
       [...granted.values()].flatMap(({ connected }) => [...connected])
     ),
   ];
+  // Run reads also revalidate a single page before returning the result.
+  const readOwners =
+    purpose === "run" || connectionIds.length > connectionOwnersMax
+      ? verifiedOwners
+      : connectionOwnersOf;
   const [owners, audiences] =
     connectionIds.length === 0
       ? [[], []]
       : await Promise.all([
           // Keep unrelated results visible. Workflow displays also mark
           // affected runs as unchecked. Execution must retry the lookup.
-          connectionOwnersOf(env, connectionIds).catch((error: unknown) => {
+          readOwners(env, connectionIds).catch((error: unknown) => {
             if (onFailure === "retry") {
               throw error;
             }
@@ -959,6 +984,12 @@ export const sourcesOf = async (
   return sources.get(app) ?? noSources();
 };
 
+const markUnchecked = (unchecked: Set<string>) => (node: string) => {
+  if (node.startsWith(workflowPrefix)) {
+    unchecked.add(node.slice(workflowPrefix.length));
+  }
+};
+
 /** One graph walk per batch. Only display callers can opt to keep
  * unrelated results if connection ownership cannot be checked. */
 const workflowSourcesById = async (
@@ -970,11 +1001,7 @@ const workflowSourcesById = async (
     env,
     [...new Set(ids)].map(workflowNode),
     undefined,
-    unchecked === undefined
-      ? "retry"
-      : (node) => {
-          unchecked.add(node.slice(workflowPrefix.length));
-        }
+    unchecked === undefined ? "retry" : markUnchecked(unchecked)
   );
   return new Map(
     [...sources].map(([node, held]) => [
@@ -1289,8 +1316,8 @@ const readableSources = async (
 
 /**
  * A run's workflow and the App that started it, checked in one walk, for
- * a person's own store (brain-run-access.ts `withheldRunsOf`), which reads
- * the runs' roles before the walk and again after it. The walk waits on
+ * a person's own store and the workflow run page. Both read roles before
+ * the walk and again before serving details. The walk waits on
  * connect, and what it reads is of other moments: the grants before
  * connect is asked, the connections' states as connect answers, the
  * audiences beside it. Once a shared connection is among them, what can
@@ -1311,7 +1338,8 @@ export const runsWithReadableSources = async <
 >(
   env: ProvenanceEnv,
   person: string,
-  runs: readonly Run[]
+  runs: readonly Run[],
+  unchecked?: Set<string>
 ): Promise<Run[]> => {
   const nodes = new Set<string>();
   for (const { workflowId, app } of runs) {
@@ -1321,7 +1349,13 @@ export const runsWithReadableSources = async <
     }
   }
   const [asked, teamsBefore] = await Promise.all([
-    sourcesAsked(env, [...nodes]),
+    sourcesAsked(
+      env,
+      [...nodes],
+      undefined,
+      unchecked === undefined ? "deny" : markUnchecked(unchecked),
+      "run"
+    ),
     teamsOf(env, person),
   ]);
   const before = sourcesFrom(asked.granted, asked);

@@ -1,7 +1,7 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { errorFields, log } from "@grasp-os/shared/log";
 
-import { recordEvents } from "./brain.ts";
+import { expireEvents, recordEvents } from "./brain.ts";
 import type { ObservedStep } from "./brain.ts";
 
 // The tool calls made through Grasp, as the Brain's events (GRA-1763):
@@ -68,5 +68,14 @@ export const recordCallEvents = async (
     await recordEvents(env, steps);
   } catch (error) {
     log.error("brain.events.record_failed", errorFields(error));
+  }
+};
+
+/** The team is already gone. The clock repeats this even if the hook never ran. */
+export const retireTeamEvents = async (env: Env): Promise<void> => {
+  try {
+    await expireEvents(env);
+  } catch (error) {
+    log.error("brain.events.retirement_failed", errorFields(error));
   }
 };
