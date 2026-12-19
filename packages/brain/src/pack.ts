@@ -34,7 +34,7 @@ export interface Found extends Omit<PackItem, "whole"> {
  * the same for the same passage or memory in any list.
  */
 export type Entry =
-  | { kind: "passage"; key: string; passage: Found }
+  | { kind: "passage"; key: string; passage: Found; asked?: Asked }
   | {
       kind: "memory";
       key: string;
@@ -379,7 +379,7 @@ export const packOf = (
       truncated = true;
       continue;
     }
-    const quote = quoteOf(found.text, asked, memo);
+    const quote = quoteOf(found.text, entry.asked ?? asked, memo);
     const item = itemOf(found, quote, quote === found.text);
     const cost = packItemTokens(item);
     if (cost <= left) {

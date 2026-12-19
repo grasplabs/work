@@ -259,7 +259,8 @@ const factKey = ({ store, about, attribute }: MemoryOf, linkedAbout?: string) =>
  * `findingsWithout` withholds whole.
  */
 const factsOf = (
-  findings: readonly Finding[]
+  findings: readonly Finding[],
+  other?: readonly Finding[]
 ): {
   words: MemoryOf[];
   entities: MemoryOf[];
@@ -273,7 +274,19 @@ const factsOf = (
     );
   const words = tagged((list) => list.words);
   const entities = tagged((list) => list.entities);
-  const all = [...words, ...entities, ...tagged((list) => list.rivals)];
+  // A correction found by either question contests the fact in both.
+  const sides =
+    other?.flatMap((finding, store) =>
+      Object.values(finding.memories).flatMap((list) =>
+        list.map((memory) => ({ ...memory, store }))
+      )
+    ) ?? [];
+  const all = [
+    ...sides,
+    ...words,
+    ...entities,
+    ...tagged((list) => list.rivals),
+  ];
   const links = new Map<string, string>();
   for (const memory of all) {
     if (memory.linkedAbout !== undefined) {
@@ -312,11 +325,12 @@ const contestedIn = (memory: MemoryOf, sides: readonly MemoryOf[]): boolean =>
  * from the reader's own store. Keep store-local ids for pins and citations.
  */
 const memoriesOf = (
-  findings: readonly Finding[]
+  findings: readonly Finding[],
+  otherFindings?: readonly Finding[]
 ): { words: Entry[]; entities: Entry[] } => {
   // Grouped before either list is cut so a shared hit can never crowd out
   // its correction.
-  const { words, entities, facts } = factsOf(findings);
+  const { words, entities, facts } = factsOf(findings, otherFindings);
   const entryOf = (memory: MemoryOf, found: "words" | "entities"): Entry => {
     const key = memoryKeyOf(memory);
     const sides = facts.get(factKey(memory, memory.linkedAbout)) ?? [];
@@ -354,6 +368,45 @@ const memoriesOf = (
   };
 };
 
+const candidateKey = (entry: Entry) =>
+  entry.kind === "memory"
+    ? entry.key
+    : JSON.stringify([
+        entry.passage.source,
+        entry.passage.version,
+        entry.passage.position,
+      ]);
+
+const rankedFor = (
+  question: string,
+  findings: readonly Finding[],
+  other?: readonly Finding[]
+) => {
+  const exacts = exactsOf(question);
+  const terms = termsOf(question);
+  const words = byWords(findings);
+  const exact = byExact(
+    findings,
+    exacts,
+    new Map(
+      words.found.flatMap((entry, rank) =>
+        entry.kind === "passage" ? [[entry.passage.row, rank]] : []
+      )
+    )
+  );
+  const memories = memoriesOf(findings, other);
+  const dated = (index: number) => exacts[index]?.kind === "date";
+  const ranked = fuse([
+    ...exact.lists.filter((_, index) => !dated(index)),
+    words.found,
+    ...exact.lists.filter((_, index) => dated(index)),
+    memories.words,
+    memories.entities,
+    byMeaning(findings),
+  ]);
+  return { ranked, exacts, terms, exact, words };
+};
+
 /**
  * The pack for `question` within `budget` tokens from what `findings` (one
  * per store, each `find` of the same request) found: the stores' lists
@@ -370,35 +423,30 @@ const memoriesOf = (
 export const packAcross = (
   question: string,
   budget: number,
-  findings: readonly Finding[]
+  findings: readonly Finding[],
+  original?: { question: string; findings: readonly Finding[] }
 ): Pack => {
-  const exacts = exactsOf(question);
-  const terms = termsOf(question);
-  const words = byWords(findings);
-  const exact = byExact(
+  const { ranked, exacts, terms, exact, words } = rankedFor(
+    question,
     findings,
-    exacts,
-    new Map(
-      words.found.flatMap((entry, rank) =>
-        entry.kind === "passage" ? [[entry.passage.row, rank]] : []
-      )
-    )
+    original?.findings
   );
-  const memories = memoriesOf(findings);
-  const dated = (index: number) => exacts[index]?.kind === "date";
-  const pack = packOf(
-    fuse([
-      ...exact.lists.filter((_, index) => !dated(index)),
-      words.found,
-      ...exact.lists.filter((_, index) => dated(index)),
-      memories.words,
-      memories.entities,
-      byMeaning(findings),
-    ]),
-    { terms: terms.telling, exacts },
-    budget,
-    []
-  );
+  if (original) {
+    // The resolved subject ranks first. Append the original question's
+    // other hits before fitting quotes, contested groups and context once.
+    // The two snapshots can reuse a row for different passage versions.
+    const seen = new Set(ranked.map(candidateKey));
+    const fallback = rankedFor(original.question, original.findings, findings);
+    // A literal-only passage needs its own matching excerpt when the
+    // budget cannot fit the whole passage.
+    const asked = { terms: fallback.terms.telling, exacts: fallback.exacts };
+    for (const entry of fallback.ranked) {
+      if (!seen.has(candidateKey(entry))) {
+        ranked.push(entry.kind === "passage" ? { ...entry, asked } : entry);
+      }
+    }
+  }
+  const pack = packOf(ranked, { terms: terms.telling, exacts }, budget, []);
   // What a packed memory holds, as packed (its statement, and its quote
   // when the budget gave it), was found too.
   const memo: WordMemo = new Map();
@@ -406,6 +454,13 @@ export const packAcross = (
     const text = quote === null ? statement : `${statement}\n${quote}`;
     return { text, words: wordsOf(text, memo) };
   });
+  // A passage admitted only by the literal question may also answer
+  // a term the resolved search didn't find.
+  if (original) {
+    for (const { text } of pack.items) {
+      held.push({ text, words: wordsOf(text, memo) });
+    }
+  }
   const every = exacts.map((_, index) => index);
   const partsHeld = new Set(
     held.flatMap(({ text }) => foundIn(text, exacts, every))
