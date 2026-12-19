@@ -1,19 +1,31 @@
 import { personalBrainOf, recallBudgetMax } from "@grasp-os/brain/contract";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type { AuditFilter } from "@grasp-os/shared/audit-log";
-import type { ConnectionAudience } from "@grasp-os/shared/connect";
+import {
+  connectionAccessMax,
+  connectionOwnersMax,
+} from "@grasp-os/shared/connect";
+import type {
+  ConnectionAudience,
+  ConnectionOwner,
+} from "@grasp-os/shared/connect";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import {
+  readableWorkflows,
+  runsWithReadableSources,
+} from "../src/app-provenance.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { runRemovalsMax, runSource } from "../src/brain-origins.ts";
+import { withheldRunsOf } from "../src/brain-run-access.ts";
 import { removeLostRunSources } from "../src/brain-run-sources.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import {
@@ -402,29 +414,27 @@ interface OwnersGate {
   released: boolean;
 }
 
-/**
- * Core's connect, holding the next lookup of connections' owners once
- * `gate.armed`, until `gate.released`: `gate.held` while it waits. Only
- * that one: it asks connect as before after it.
- */
-const ownersHeld = (gate: OwnersGate): Env["CONNECT"] =>
+/** Interleave a change with a real Connect read. */
+const withOwnerLookup = (
+  lookup: (ids: string[]) => Promise<ConnectionOwner[]>
+): Env["CONNECT"] =>
   new Proxy(env.CONNECT, {
-    get: (target, name): unknown => {
-      if (name !== "connectionOwners") {
-        return Reflect.get(target, name);
+    get: (target, name): unknown =>
+      name === "connectionOwners" ? lookup : Reflect.get(target, name),
+  });
+
+/** Hold just the first owner lookup until the competing change commits. */
+const ownersHeld = (gate: OwnersGate): Env["CONNECT"] =>
+  withOwnerLookup(async (ids) => {
+    if (gate.armed) {
+      gate.armed = false;
+      gate.held = true;
+      while (!gate.released) {
+        // oxlint-disable-next-line no-await-in-loop -- until the competing change commits
+        await scheduler.wait(10);
       }
-      return async (ids: string[]) => {
-        if (gate.armed) {
-          gate.armed = false;
-          gate.held = true;
-          while (!gate.released) {
-            // oxlint-disable-next-line no-await-in-loop -- until the competing change commits
-            await scheduler.wait(10);
-          }
-        }
-        return await target.connectionOwners(ids);
-      };
-    },
+    }
+    return await env.CONNECT.connectionOwners(ids);
   });
 
 /** `personId`'s own store, asking connect through `ownersHeld(gate)`. */
@@ -442,6 +452,61 @@ const holdNextOwners = async (
       );
     }
   );
+};
+
+/** A source that every reader of workflow `id` can use. */
+const grantSharedMail = async (id: string): Promise<void> => {
+  const mail = await appConnection([], mailWithSearch, {
+    audience: "everyone",
+  });
+  await storedGrant(
+    { type: "workflow", id },
+    { type: "connection", id: mail.id },
+    ["mail.search"],
+    "MAIL"
+  );
+};
+
+/** Shared connections everyone can read, granted to one workflow. */
+const grantSharedConnections = async (workflow: string, count: number) => {
+  const ids = Array.from({ length: count }, () => crypto.randomUUID());
+  const connections = JSON.stringify(ids);
+  // Storage is shared within this file. Leaving these audiences open
+  // would exceed the group limit on later Brain reads.
+  onTestFinished(async () => {
+    await env.DB.batch([
+      env.DB.prepare(
+        "DELETE FROM permissions WHERE id IN (SELECT value FROM json_each(?))"
+      ).bind(connections),
+      env.DB.prepare(
+        "DELETE FROM connection_brain_audiences WHERE connection_id IN (SELECT value FROM json_each(?))"
+      ).bind(connections),
+    ]);
+    await connectDb()
+      .prepare(
+        "DELETE FROM connections WHERE id IN (SELECT value FROM json_each(?))"
+      )
+      .bind(connections)
+      .run();
+  });
+  await connectDb()
+    .prepare(
+      `INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at)
+     SELECT value, 'microsoft', 'shared', 'active', 'native', 'microsoft-365', 0, 0 FROM json_each(?)`
+    )
+    .bind(connections)
+    .run();
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at)
+       SELECT value, NULL, 'test', 0 FROM json_each(?)`
+    ).bind(connections),
+    env.DB.prepare(
+      `INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id, actions, binding, status, requested_by, requested_at, granted_by, granted_at)
+       SELECT value, 'workflow', ?, 'connection', value, '["mail.search"]', 'MAIL_' || key, 'active', 'test', 0, 'test', 0 FROM json_each(?)`
+    ).bind(workflow, connections),
+  ]);
+  return ids;
 };
 
 /** Sets connection `connectionId`'s status, as connect keeps it. */
@@ -1904,6 +1969,238 @@ describe("a person's run results as their own store serves them", () => {
       reopened: true,
       unshared: missing,
     });
+  });
+
+  it("keeps readable runs when their connections together exceed one snapshot", async () => {
+    const owner = await builder();
+    const first = await sharedWorkflow(owner, word());
+    const second = await sharedWorkflow(owner, word());
+    const runs = [await endedRun(owner, first), await endedRun(owner, second)];
+    await grantSharedConnections(first, connectionAccessMax);
+    await grantSharedMail(second);
+
+    await expect(
+      withheldRunsOf(env, owner.userId, runs)
+    ).resolves.toStrictEqual(new Set());
+    const readable = await readableWorkflows(
+      env,
+      [first, second],
+      owner.userId
+    );
+    expect([...readable.keys()]).toStrictEqual([first, second]);
+  });
+
+  it("withholds only the run whose own sources exceed one snapshot", async () => {
+    const owner = await builder();
+    const large = await sharedWorkflow(owner, word());
+    const small = await sharedWorkflow(owner, word());
+    const unchecked = await endedRun(owner, large);
+    const readable = await endedRun(owner, small);
+    await grantSharedConnections(large, connectionAccessMax + 1);
+    await grantSharedMail(small);
+
+    await expect(
+      withheldRunsOf(env, owner.userId, [unchecked, readable])
+    ).resolves.toStrictEqual(new Set([unchecked]));
+    await expect(
+      resourceRunFor(env, owner, large, unchecked)
+    ).resolves.toMatchObject({ resultWithheld: "unchecked" });
+    const allowed = await readableWorkflows(env, [large, small], owner.userId);
+    expect([...allowed.keys()]).toStrictEqual([small]);
+  });
+
+  it("checks a starting App and its workflow in one snapshot even beside a direct run", async () => {
+    const owner = await builder();
+    const workflowId = await sharedWorkflow(owner, word());
+    const ids = await grantSharedConnections(workflowId, connectionAccessMax);
+    const app = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO apps (id, name, description, owner_id, created_at) VALUES (?, 'Desk', '', ?, ?)"
+    )
+      .bind(app, owner.userId, Date.now())
+      .run();
+    const direct = { workflowId, app: null };
+    const started = { workflowId, app };
+    const read = async () =>
+      await runsWithReadableSources(env, owner.userId, [direct, started]);
+    // The App's grant of a connection already held counts only once.
+    await storedGrant(
+      { type: "app", id: app },
+      { type: "connection", id: ids[0] ?? "" },
+      ["mail.search"],
+      "ALSO_HELD"
+    );
+    await expect(read()).resolves.toStrictEqual([direct, started]);
+    const mail = await appConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    await storedGrant(
+      { type: "app", id: app },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    await expect(read()).resolves.toStrictEqual([direct]);
+  });
+
+  it.each(["deactivated", "deleted"] as const)(
+    "rechecks a first-page connection %s before the other page resolves",
+    async (change) => {
+      const owner = await builder();
+      const id = await sharedWorkflow(owner, word());
+      const run = await endedRun(owner, id);
+      const ids = await grantSharedConnections(id, connectionOwnersMax + 1);
+      const db = connectDb();
+      const read = async (serving: Env) => {
+        const denied = await withheldRunsOf(serving, owner.userId, [run]);
+        return denied.has(run);
+      };
+      const before = await read(env);
+      const changed = Promise.withResolvers<true>();
+      const connect = withOwnerLookup(async (page) => {
+        if (page.length < connectionOwnersMax) {
+          await changed.promise;
+          return await env.CONNECT.connectionOwners(page);
+        }
+        // Never readable together: the second page opens only after a
+        // source on the first has closed, while both answers say active.
+        const last = ids.find((connection) => !page.includes(connection)) ?? "";
+        await setStatus(last, "needs_reauth");
+        const owners = await env.CONNECT.connectionOwners(page);
+        await (change === "deleted"
+          ? db
+              .prepare("DELETE FROM connections WHERE id = ?")
+              .bind(page[0])
+              .run()
+          : setStatus(page[0] ?? "", "needs_reauth"));
+        await setStatus(last, "active");
+        changed.resolve(true);
+        return owners;
+      });
+      expect({
+        before,
+        during: await read({ ...env, CONNECT: connect }),
+        after: await read(env),
+      }).toStrictEqual({ before: false, during: true, after: true });
+    }
+  );
+
+  it("marks the result unchecked when Connect cannot verify the owner snapshot", async () => {
+    const owner = await builder();
+    const id = await sharedWorkflow(owner, word());
+    const runId = await endedRun(owner, id);
+    await grantSharedMail(id);
+    const connect = new Proxy(env.CONNECT, {
+      get: (target, name): unknown =>
+        name === "connectionAccess"
+          ? async () => {
+              await Promise.resolve();
+              throw new Error("Connect unavailable");
+            }
+          : Reflect.get(target, name),
+    });
+    const serving = { ...env, CONNECT: connect };
+    const before = await resourceRunFor(env, owner, id, runId);
+    expect(before.result).toBeDefined();
+    const run = await resourceRunFor(serving, owner, id, runId);
+    expect([run.result, run.error, run.resultWithheld]).toStrictEqual([
+      undefined,
+      undefined,
+      "unchecked",
+    ]);
+    const denied = await withheldRunsOf(serving, owner.userId, [runId]);
+    expect(denied.has(runId)).toBeTruthy();
+  });
+
+  it("withholds another person's result from a demoted admin who still owns the workflow", async () => {
+    const [admin, user] = await Promise.all([
+      builder("admin"),
+      builder("user"),
+    ]);
+    const id = await sharedWorkflow(admin, word(), user);
+    const runId = await endedRun(user, id);
+    await grantSharedMail(id);
+    const before = await resourceRunFor(env, admin, id, runId);
+    expect(before.result).toBeDefined();
+    const connect = withOwnerLookup(async (ids) => {
+      const owners = await env.CONNECT.connectionOwners(ids);
+      await env.DB.prepare(
+        "UPDATE members SET role = 'builder' WHERE user_id = ?"
+      )
+        .bind(admin.userId)
+        .run();
+      return owners;
+    });
+    const run = await resourceRunFor(
+      { ...env, CONNECT: connect },
+      admin,
+      id,
+      runId
+    );
+    expect([run.result, run.error, run.resultWithheld]).toStrictEqual([
+      undefined,
+      undefined,
+      "refused",
+    ]);
+  });
+
+  it("withholds details when Connect returns a stale owner for a single connection", async () => {
+    const [owner, user] = await Promise.all([builder(), builder("user")]);
+    const id = await sharedWorkflow(owner, word(), user);
+    const runId = await endedRun(user, id);
+    const mail = await appConnection([], mailWithSearch, {
+      owner: user.userId,
+    });
+    await storedGrant(
+      { type: "workflow", id },
+      { type: "connection", id: mail.id },
+      ["mail.search"],
+      "MAIL"
+    );
+    const connect = withOwnerLookup(async (ids) => {
+      const owners = await env.CONNECT.connectionOwners(ids);
+      await connectDb()
+        .prepare("UPDATE connections SET owner_user_id = ? WHERE id = ?")
+        .bind(owner.userId, mail.id)
+        .run();
+      return owners;
+    });
+    const before = await resourceRunFor(env, user, id, runId);
+    const during = await resourceRunFor(
+      { ...env, CONNECT: connect },
+      user,
+      id,
+      runId
+    );
+    expect(before.result).toBeDefined();
+    expect([during.result, during.error, during.resultWithheld]).toStrictEqual([
+      undefined,
+      undefined,
+      "refused",
+    ]);
+  });
+
+  it("withholds run details when a reader loses their role while Connect resolves a readable source", async () => {
+    const [owner, user] = await Promise.all([builder(), builder("user")]);
+    const id = await sharedWorkflow(owner, word(), user);
+    const runId = await endedRun(user, id);
+    await grantSharedMail(id);
+    const gate = { armed: true, held: false, released: false };
+    const reading = resourceRunFor(
+      { ...env, CONNECT: ownersHeld(gate) },
+      user,
+      id,
+      runId
+    );
+    await vi.waitUntil(() => gate.held, { timeout: 10_000 });
+    await unshared(owner, id, user);
+    gate.released = true;
+    const run = await reading;
+    expect([run.result, run.error, run.resultWithheld]).toStrictEqual([
+      undefined,
+      undefined,
+      "refused",
+    ]);
   });
 
   it("withhold a result from its run page when the workflow was unshared and its source opened to everyone while connect was asked", async () => {

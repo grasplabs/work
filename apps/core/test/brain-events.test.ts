@@ -11,7 +11,7 @@
 // who took it, keyed by core, one per person and team, by which a
 // person's erasure deletes exactly theirs. That nothing reads one back is
 // the leak harness's (brain-leaks.test.ts plants one).
-import { eventsKeptMs } from "@grasp-os/brain/contract";
+import { eventsKeptMs, retiredTeamsPerPage } from "@grasp-os/brain/contract";
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -24,12 +24,14 @@ import { erasePersonShared, recordEvents } from "../src/brain.ts";
 import { chatOf, codeStep, says } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
+import { namespaceFailing, storeCallHeld } from "./brain-erasures-failing.ts";
 import { newTeam, sharedStore } from "./brain-leaks-harness.ts";
 import { inStoreOf } from "./brain-out-reads.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
-import { runMinuteTasks } from "./maintenance.ts";
-import { signedInApi, signedInWithRole } from "./sign-in.ts";
+import { runClockTask, runMinuteTasks } from "./maintenance.ts";
+import { callAuth, signedInApi, signedInWithRole } from "./sign-in.ts";
+import { teamAs } from "./teams.ts";
 import { connectDb } from "./test-env.ts";
 
 const idp = mockIdp();
@@ -337,6 +339,148 @@ describe("the Brain's events", setUpTime, () => {
       dueDay: ["new", "from.the.future"],
       pastIt: [],
     });
+  });
+
+  it("clears a deleted team's events immediately and retries missed deletions on the clock", async () => {
+    const admin = await signedInWithRole(idp, "admin");
+    const person = await aMember();
+    const members = await membersOf(minTeamShown - 1);
+    const [removed, missed, live] = await Promise.all([
+      newTeam(person, ...members),
+      newTeam(person, ...members),
+      newTeam(person, ...members),
+    ]);
+    await recordEvents(env, [stepBy(person, "deals.read")]);
+    const before = await eventsOf(removed, missed, live);
+    const remove = async (teamId: string, serving: Env) =>
+      await callAuth(
+        "/organization/remove-team",
+        admin.session,
+        { teamId },
+        serving
+      );
+    let attempts = 0;
+    const delayed = await remove(missed, {
+      ...env,
+      BRAIN_STORE: namespaceFailing(env.BRAIN_STORE, "retireEventTeams", () => {
+        attempts += 1;
+        return true;
+      }),
+    });
+    // A later removal handles only its own team, leaving the missed one for the clock.
+    const immediate = await remove(removed, env);
+    const afterDelete = await eventsOf(removed, missed);
+    await runClockTask("brain.events");
+    expect({
+      before: before.length,
+      deleted: [immediate.ok, delayed.ok],
+      attempts,
+      waiting: afterDelete.map(({ team }) => team),
+      afterTick: await eventsOf(removed, missed),
+      live: await stepsOf(live),
+    }).toStrictEqual({
+      before: 3,
+      deleted: [true, true],
+      attempts: 1,
+      waiting: [`team:${missed}`],
+      afterTick: [],
+      live: ["deals.read"],
+    });
+  });
+
+  it("rejects a drain that read the team's membership before its removal", async () => {
+    const admin = await signedInWithRole(idp, "admin");
+    const person = await aMember();
+    const members = await membersOf(minTeamShown - 1);
+    const removed = await newTeam(person, ...members);
+    const live = await newTeam(person, ...members);
+    const held = storeCallHeld("addEvents");
+    const drain = recordEvents(held.env, [stepBy(person, "deals.read")]);
+    await held.reached;
+    try {
+      const response = await callAuth(
+        "/organization/remove-team",
+        admin.session,
+        { teamId: removed },
+        env
+      );
+      expect(response.ok).toBeTruthy();
+    } finally {
+      held.release();
+      await drain;
+    }
+    await expect(stepsOf(removed)).resolves.toStrictEqual([]);
+    await expect(stepsOf(live)).resolves.toStrictEqual(["deals.read"]);
+  });
+
+  it("expires old events even if a retirement page fails and resumes one page at a time", async () => {
+    const person = await aMember();
+    const members = await membersOf(minTeamShown - 1);
+    const team = await newTeam(person, ...members);
+    const behind = await teamAs("!0-behind", "Sales", person, ...members);
+    await recordEvents(env, [
+      stepBy(person, "new"),
+      {
+        ...stepBy(person, "old"),
+        at: new Date(Date.now() - eventsKeptMs + dayMs),
+      },
+    ]);
+    await env.DB.prepare("DELETE FROM teams WHERE id = ?").bind(team).run();
+    const earlier = Array.from(
+      { length: retiredTeamsPerPage },
+      (_, index) => `!${index}`
+    );
+    await env.DB.prepare(
+      "INSERT INTO retired_team_ids (id) SELECT value FROM json_each(?)"
+    )
+      .bind(JSON.stringify(earlier))
+      .run();
+    const before = await stepsOf(team);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 2 * dayMs);
+    await expect(
+      runClockTask("brain.events", {
+        BRAIN_STORE: namespaceFailing(
+          env.BRAIN_STORE,
+          "retireEventTeams",
+          () => true
+        ),
+      })
+    ).rejects.toThrow("out of reach");
+    const afterFailure = await stepsOf(team);
+    await runClockTask("brain.events");
+    const afterFirstPage = await stepsOf(team);
+    // This ID sorts before the last one on the first page. The next pass picks it up.
+    await env.DB.prepare("DELETE FROM teams WHERE id = ?").bind(behind).run();
+    await runClockTask("brain.events");
+    const afterSecondPage = await stepsOf(team);
+    const beforeWrap = await stepsOf(behind);
+    await runClockTask("brain.events");
+    expect({
+      before,
+      afterFailure,
+      afterFirstPage,
+      afterSecondPage,
+      beforeWrap,
+      afterWrap: await stepsOf(behind),
+    }).toStrictEqual({
+      before: ["old", "new"],
+      afterFailure: ["new"],
+      afterFirstPage: ["new"],
+      afterSecondPage: [],
+      beforeWrap: ["new"],
+      afterWrap: [],
+    });
+  });
+
+  it("erases a person's events even when their last team was deleted before the clock ran", async () => {
+    const person = await aMember();
+    const team = await newTeam(person, ...(await membersOf(minTeamShown - 1)));
+    await recordEvents(env, [stepBy(person, "deals.read")]);
+    await env.DB.prepare("DELETE FROM teams WHERE id = ?").bind(team).run();
+    await expect(stepsOf(team)).resolves.toStrictEqual(["deals.read"]);
+    await erasePersonShared(env, { personId: person, email: null });
+    await expect(stepsOf(team)).resolves.toStrictEqual([]);
   });
 
   it("tags each event with who took it: one tag for a person in a team, another for each other person and each other team", async () => {

@@ -1,4 +1,5 @@
 import {
+  connectionAccessMax,
   connectionCallbackPath,
   connectionOwnersMax,
 } from "@grasp-os/shared/connect";
@@ -544,6 +545,12 @@ describe("whose account", () => {
     );
     await expect(
       Promise.all([
+        exports.default.connectionAccess([]),
+        outcome(
+          exports.default.connectionAccess(
+            Array.from({ length: connectionAccessMax + 1 }, () => personal)
+          )
+        ),
         exports.default.connectionOwners([]),
         outcome(
           exports.default.connectionOwners(
@@ -551,7 +558,7 @@ describe("whose account", () => {
           )
         ),
       ])
-    ).resolves.toStrictEqual([[], "connect.invalid"]);
+    ).resolves.toStrictEqual([[], "connect.invalid", [], "connect.invalid"]);
   });
 
   it("keeps the addresses Google verified an account may send as as its senders only, and connects without any when the lookup fails", async () => {

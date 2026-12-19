@@ -1645,6 +1645,9 @@ export const eventsKeptMs = 90 * 24 * 60 * 60 * 1000;
 /** Most events one add takes (`Brain.addEvents`); a host with more sends a page after the other. */
 export const eventsPerAddMax = 500;
 
+/** One page of retired groups, well within one SQLite JSON binding even at six bytes per code unit. */
+export const retiredTeamsPerPage = 100;
+
 /** A MAC the host makes under a key of its own (HMAC-SHA256), in hex. */
 const macSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
@@ -1691,7 +1694,7 @@ export const newEventsSchema = z.strictObject({
   /**
    * Which of the host's keys made the events' keys and tags: an id of it,
    * never the key. A call under another id than the store last saw first
-   * deletes every event and closed tag (events.ts `underKey`).
+   * deletes every event and closed person tag (events.ts `underKey`).
    */
   keyId: macSchema,
   events: z.array(newEventSchema).min(1).max(eventsPerAddMax),
@@ -3609,18 +3612,20 @@ export interface Brain {
    * Keeps events (events.ts), each once by its key and team: a repeat adds
    * nothing. One dated later than now is kept as of now, and one already
    * older than `eventsKeptMs`, or under a tag an erasure closed, is not
-   * kept. Under another `keyId` than last time, every event and closed tag
+   * kept. Under another `keyId` than last time, every event and closed person tag
    * is deleted first. Nothing reads them back: no
    * member answers an event, so they are never in a recall, an export or
    * a figure about one person. The shared store's alone: a person's own
    * store refuses them.
    */
   addEvents: (request: NewEvents) => Promise<void>;
+  /** Deletes expired events and returns the host's last retirement cursor, or null to start. */
+  expireEvents: () => Promise<string | null>;
   /**
-   * Deletes every event older than `eventsKeptMs`, by the store's clock.
-   * The shared store's alone. Safe to repeat.
+   * Clears and permanently closes these groups. A sweep records its next
+   * cursor (null at the end). An immediate deletion leaves it alone.
    */
-  expireEvents: () => Promise<void>;
+  retireEventTeams: (teams: string[], next?: string | null) => Promise<void>;
   /**
    * The routines seen in each team's events now (routines-observed.ts):
    * sequences completed in a single task by at least `minTeamShown`

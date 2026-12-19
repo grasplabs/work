@@ -39,7 +39,7 @@ import { z } from "zod";
 import { mayDispatchForMember } from "../app-access.ts";
 import {
   mayReadWorkflowData,
-  readableWorkflows,
+  runsWithReadableSources,
   sourceWalkDepth,
 } from "../app-provenance.ts";
 import {
@@ -51,7 +51,8 @@ import {
   storedEvent,
 } from "../audit-outbox.ts";
 import type { Acting } from "../auth/identity.ts";
-import { memberMayAct } from "../auth/membership-sql.ts";
+import { activeMember, memberMayAct } from "../auth/membership-sql.ts";
+import { holdsWorkflowSql } from "../brain-run-access.ts";
 import { tellOfferedRunEnd } from "../channels/offered-runs.ts";
 import {
   workflowResourceRunControls,
@@ -59,7 +60,7 @@ import {
   workflowResourceRuns,
   workflowStartReceipts,
 } from "../db/core/schema.ts";
-import { inList } from "../db/d1.ts";
+import { holds, inList } from "../db/d1.ts";
 import { loadRunVersion } from "../workflow-builds.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import { aiWaitsOf } from "./ai-waits.ts";
@@ -1621,20 +1622,31 @@ export const resourceRunFor = async (
     return run;
   }
   const unchecked = new Set<string>();
-  const readable = await readableWorkflows(
+  const readable = await runsWithReadableSources(
     env,
-    [row.workflowResourceId],
     by.userId,
+    [{ workflowId: row.workflowResourceId, app: null }],
     unchecked
   );
-  return readable.has(row.workflowResourceId)
-    ? { ...run, ...(await resultOf(env, row)) }
-    : {
-        ...run,
-        resultWithheld: unchecked.has(row.workflowResourceId)
-          ? "unchecked"
-          : "refused",
-      };
+  if (readable.length > 0) {
+    const details = await resultOf(env, row);
+    // Connect and the engine both yielded. A session's role and teams
+    // can now be stale. Another person's details still require an admin.
+    const role = holdsWorkflowSql(env, by.userId, row.workflowResourceId);
+    const allowed =
+      row.principalId === by.userId
+        ? role
+        : sql`(${role} AND ${activeMember(env, by.userId, ["admin"])})`;
+    if (await holds(env, allowed)) {
+      return { ...run, ...details };
+    }
+  }
+  return {
+    ...run,
+    resultWithheld: unchecked.has(row.workflowResourceId)
+      ? "unchecked"
+      : "refused",
+  };
 };
 
 /** `actor`'s terminate of run `row`, as audited, the row then `status`. */

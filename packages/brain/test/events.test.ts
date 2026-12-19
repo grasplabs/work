@@ -243,6 +243,20 @@ describe("events", () => {
     vi.useRealTimers();
   });
 
+  it("closes retired teams to late drains, even across a key rotation", async () => {
+    const retired = `team:${crypto.randomUUID()}`;
+    const live = `team:${crypto.randomUUID()}`;
+    const events = [eventOf(retired, "read"), eventOf(live, "send")];
+    await shared().addEvents({ keyId, events });
+    await shared().retireEventTeams([retired]);
+    await shared().retireEventTeams([retired]);
+    await expect(keptFor(retired)).resolves.toStrictEqual([]);
+    await expect(keptFor(live)).resolves.toHaveLength(1);
+    await shared().addEvents({ keyId: aTag(), events });
+    await expect(keptFor(retired)).resolves.toStrictEqual([]);
+    await expect(keptFor(live)).resolves.toHaveLength(1);
+  });
+
   it("are kept once per key and team, and only by the shared store", async () => {
     const sales = `team:${crypto.randomUUID()}`;
     const finance = `team:${crypto.randomUUID()}`;
@@ -327,8 +341,18 @@ describe("events", () => {
     ]);
   });
 
-  it("keep a closed tag only as long as an event under it could arrive", async () => {
+  it("expires person tags after 90 days while retired teams stay closed", async () => {
     const team = `team:${crypto.randomUUID()}`;
+    const retired = `team:${crypto.randomUUID()}`;
+    await shared().retireEventTeams([retired]);
+    // Exercise pruning even for permanent tags stored with an old closure time.
+    await runInDurableObject(shared(), (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE closed_event_tags SET at = ? WHERE who = ?",
+        Date.now(),
+        `group:${retired}`
+      );
+    });
     const erased = aTag();
     await erasedTags(erased);
     const later = Date.now() + eventsKeptMs + 60_000;
@@ -337,9 +361,13 @@ describe("events", () => {
     await shared().expireEvents();
     await shared().addEvents({
       keyId,
-      events: [eventOf(team, "deals.update", undefined, erased)],
+      events: [
+        eventOf(team, "deals.update", undefined, erased),
+        eventOf(retired, "deals.update", undefined, erased),
+      ],
     });
 
+    await expect(stepsFor(retired)).resolves.toStrictEqual([]);
     await expect(stepsFor(team)).resolves.toStrictEqual(["deals.update"]);
   });
 

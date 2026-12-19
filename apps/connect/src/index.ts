@@ -38,6 +38,7 @@ import type {
   ConnectApi,
   ConnectCall,
   ProposedConnectorVersion,
+  ConnectionAccess,
   ConnectionOwner,
   ConnectorTools,
   ServerCheck,
@@ -131,7 +132,11 @@ import {
   withdrawConnectorVersion,
 } from "./client-connectors.ts";
 import { clock } from "./clock.ts";
-import { connectionOwners, personalAccounts } from "./connections.ts";
+import {
+  connectionAccess,
+  connectionOwners,
+  personalAccounts,
+} from "./connections.ts";
 import { manifestsFor } from "./connector-lookup.ts";
 import { connectorAt } from "./connector-providers.ts";
 import { connectorAccounts, removeConnector } from "./connector-removal.ts";
@@ -541,6 +546,12 @@ export default class Connect
 
   async organizationConnections(): Promise<OrganizationConnection[]> {
     return await organizationConnections(this.env);
+  }
+
+  async connectionAccess(
+    connectionIds: readonly string[]
+  ): Promise<ConnectionAccess[]> {
+    return await connectionAccess(this.env, connectionIds);
   }
 
   async connectionOwners(
