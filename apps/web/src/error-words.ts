@@ -524,16 +524,16 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "directory.other_tenant": msg`This isn't the directory your company signs in to Grasp with. Connect that one instead.`,
   "directory.too_large": msg`Your company directory has more people than Grasp can read at once. Contact Grasp support.`,
   "directory.not_admin": msg`The account used to connect the directory isn't allowed to read it. Connect it again with a Google Workspace admin account.`,
-  "teammate.file_limit": msg`Reduce the extracted text to 256 KiB across all files.`,
-  "teammate.excluded": msg`This address was erased from this teammate. Use another teammate.`,
-  "teammate.invalid": msg`Check the highlighted details and try again.`,
-  "teammate.not_found": msg`This item is unavailable. Go back to Teammates.`,
+  "teammate.file_limit": msg`These files are too long together. Use fewer or shorter ones.`,
+  "teammate.excluded": msg`This customer’s data was removed here. Ask another teammate.`,
+  "teammate.invalid": msg`Something in this isn’t right. Check it and try again.`,
+  "teammate.not_found": msg`This isn’t here any more. Go back to Teammates.`,
   "teammate.forbidden": msg`You can’t do that with this teammate.`,
-  "teammate.conflict": msg`This changed. Refresh before continuing.`,
-  "teammate.paused": msg`Resume this teammate first.`,
-  "teammate.outside_off": msg`Outside email is turned off.`,
-  "teammate.changed": msg`The details changed. Redraft before continuing.`,
-  "teammate.unavailable": msg`We couldn’t check this. Try again.`,
+  "teammate.conflict": msg`This changed in the meantime. Load the page again.`,
+  "teammate.paused": msg`This teammate is paused. Wake it up first.`,
+  "teammate.outside_off": msg`This teammate may not write to people outside the company.`,
+  "teammate.changed": msg`Something changed since this was written. Redraft it first.`,
+  "teammate.unavailable": msg`This didn’t work just now. Try again.`,
   "org_settings.member_teammates_invalid": msg`Check the highlighted details and try again.`,
   "org_settings.billing_invalid": msg`Check the billing details: a valid email, the company name on one line, an address of up to 500 characters and an EU VAT number.`,
   "organization.name_invalid": msg`Enter a company name of up to 80 characters, on one line.`,
@@ -702,7 +702,7 @@ export const errorMessage = (
     const name = fieldOf(fieldOf(error, "details"), "name");
     if (typeof name === "string") {
       return i18n._(
-        msg`Adding ${name} exceeds the 256 KiB text limit. Shorten the files and try again.`
+        msg`With ${name} these files are too long together. Leave it out or use a shorter one.`
       );
     }
   }

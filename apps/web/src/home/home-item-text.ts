@@ -349,12 +349,10 @@ export const itemText = (
       };
     }
     case "teammateDraft": {
+      const { name, contact } = subject.draft;
       return {
-        title:
-          subject.draft.state === "writing"
-            ? t`Writing a draft…`
-            : t`Needs approval`,
-        context: subject.draft.name,
+        title: subject.draft.subject,
+        context: contact === null ? name : t`${name}, to ${contact}`,
         target: undefined,
       };
     }

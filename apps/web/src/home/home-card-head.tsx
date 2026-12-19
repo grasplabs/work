@@ -9,15 +9,18 @@ import { cardStyles } from "./home-card-styles.ts";
 import type { HomeItem } from "./home-items.ts";
 import { layout } from "./home-mail-styles.ts";
 import { mailTime } from "./home-mail-words.ts";
-import { HomeSourceBadge } from "./home-source-badge.tsx";
+import { ItemBadge } from "./home-source-badge.tsx";
 
 // The head of a card that is no mail, drawn as a mail's is (`WhoLine`): its
 // source's logo, what to do, and under it whose it is, with when it came in
 // at its end.
 
 /** Whose a card is: the provider, with the account where the title doesn't name it; Grasp for what Grasp itself asks. */
-const useWhose = ({ source, title }: HomeItem): string => {
+const useWhose = ({ source, title, subject, context }: HomeItem): string => {
   const { t } = useLingui();
+  if (subject.kind === "teammateDraft") {
+    return context;
+  }
   const provider = source?.name ?? "Grasp";
   const account = source?.account ?? undefined;
   return account === undefined || title.includes(account)
@@ -35,7 +38,7 @@ export const CardHead = ({ item }: { item: HomeItem }) => {
   const came = subject.kind === "brief" ? null : subject.at;
   return (
     <div {...stylex.props(cardStyles.head, layout.edge)}>
-      <HomeSourceBadge source={item.source} />
+      <ItemBadge item={item} />
       <div {...stylex.props(layout.grow)}>
         <Heading level={2} size="2xs" tabIndex={-1}>
           <Text as="span" color="default" size="sm">

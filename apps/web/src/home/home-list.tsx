@@ -15,6 +15,7 @@ import { useLinkProps } from "@tanstack/react-router";
 import type { RefObject } from "react";
 
 import { formatMeetingTime } from "../format.ts";
+import { useStands } from "../teammates/draft-words.ts";
 import { useMinute } from "../use-minute.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
@@ -27,7 +28,7 @@ import { isMail } from "./home-mail-stack.ts";
 import { layout } from "./home-mail-styles.ts";
 import { markOf, receiptWords } from "./home-mail-words.ts";
 import type { MailMark } from "./home-mail-words.ts";
-import { HomeSourceBadge } from "./home-source-badge.tsx";
+import { ItemBadge } from "./home-source-badge.tsx";
 
 // Home's list of what waits on the person: a row each, in the cards'
 // order and with their titles: its source's mark on a tile (a done/left
@@ -96,6 +97,13 @@ const RowLeftMark = ({ outcome }: { outcome: CardOutcome }) => {
   if (outcome.kind === "muted") {
     return <Icon icon={CircleMinusIcon} label={t`Left out`} />;
   }
+  if (outcome.kind === "checked") {
+    return outcome.card.state === "done" ? (
+      <CompletionCheckmark label={t`Done`} />
+    ) : (
+      <Icon icon={CircleMinusIcon} label={t`Dismissed`} />
+    );
+  }
   if (outcome.kind === "sending") {
     return <OutcomeMark mark={markOf([outcome])} />;
   }
@@ -120,7 +128,7 @@ const RowLeftMark = ({ outcome }: { outcome: CardOutcome }) => {
 const RowMark = ({ item, outcome, bundle }: HomeRow) => {
   const mark = bundle?.mark;
   if (outcome === undefined && mark === undefined) {
-    return <HomeSourceBadge source={item.source} />;
+    return <ItemBadge item={item} />;
   }
   return (
     <span {...stylex.props(listStyles.tick)}>
@@ -135,11 +143,20 @@ const RowEnd = ({ item, outcome, bundle }: HomeRow) => {
   const { t } = useLingui();
   const now = useMinute();
   const { subject } = item;
+  const stands = useStands();
   if (bundle !== undefined) {
     const { left } = bundle;
     return left === 0 ? null : (
       <Badge size="sm">
         {plural(left, { one: "# left", other: "# left" })}
+      </Badge>
+    );
+  }
+  if (outcome === undefined && subject.kind === "teammateDraft") {
+    const { words, variant } = stands(subject.draft);
+    return (
+      <Badge size="sm" variant={variant}>
+        {words}
       </Badge>
     );
   }

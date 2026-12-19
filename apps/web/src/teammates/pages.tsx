@@ -1,40 +1,82 @@
 import type { List, TeammatesApi } from "@grasp-os/shared/teammates";
 import { Button } from "@grasp-os/ui/components/button";
 import { Trans } from "@lingui/react/macro";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
+import type { ReactNode } from "react";
 
 import { useCoreAction } from "../use-core-action.ts";
+import { Failed } from "./parts.tsx";
 
-// Discard the continuation with its first page on an access or route change.
+interface More<T> {
+  /** The first page these follow. */
+  after: List<T>;
+  pages: List<T>[];
+}
+
+/**
+ * A list read a page at a time. Its first page is the route's, read again
+ * as things change; the pages the person asked for after it stay shown, and
+ * are read again behind it, so a refresh never folds the list up again.
+ */
 export const usePages = <T,>(
-  first: List<T> | null,
-  load: (api: TeammatesApi, cursor: string) => Promise<List<T>>
+  first: List<T>,
+  idOf: (item: T) => string,
+  load: (api: TeammatesApi, cursor: string) => Promise<List<T>>,
+  /** What the button for the next page says, where more isn't further down. */
+  words?: ReactNode
 ) => {
-  const [more, setMore] = useState<{ first: List<T>; page: List<T> }>();
+  const [more, setMore] = useState<More<T>>({ after: first, pages: [] });
   const { run, failure, busy } = useCoreAction();
-  const page = more?.first === first ? more.page : first;
-  const cursor = page?.next;
-  const items = page?.items ?? [];
+  const follow = async (from: List<T>, count: number) => {
+    await run(async (session) => {
+      const pages: List<T>[] = [];
+      let { next } = from;
+      while (pages.length < count && next !== null) {
+        // oxlint-disable-next-line no-await-in-loop -- each page names the next
+        const page = await load(session.teammates, next);
+        pages.push(page);
+        ({ next } = page);
+      }
+      setMore({ after: from, pages });
+    });
+  };
+  const again = useEffectEvent(follow);
+  const stale = more.after !== first && more.pages.length > 0;
+  const { length } = more.pages;
+  useEffect(() => {
+    if (stale) {
+      void again(first, length);
+    }
+  }, [stale, first, length]);
+  const seen = new Set(first.items.map(idOf));
+  const items = [
+    ...first.items,
+    ...more.pages
+      .flatMap((page) => page.items)
+      .filter((item) => {
+        const id = idOf(item);
+        const fresh = !seen.has(id);
+        seen.add(id);
+        return fresh;
+      }),
+  ];
+  const last = more.pages.at(-1) ?? first;
   const button =
-    first && cursor !== undefined && cursor !== null ? (
+    last.next === null ? null : (
       <>
         <Button
-          variant="outline"
           disabled={busy}
+          focusableWhenDisabled
           onClick={() => {
-            void run(async (session) => {
-              const next = await load(session.teammates, cursor);
-              setMore({
-                first,
-                page: { items: [...items, ...next.items], next: next.next },
-              });
-            });
+            void follow(first, length + 1);
           }}
+          size="sm"
+          variant="outline"
         >
-          <Trans>Show more</Trans>
+          {words ?? <Trans>Show more</Trans>}
         </Button>
-        <output>{failure}</output>
+        <Failed why={failure} />
       </>
-    ) : null;
-  return { items, button };
+    );
+  return { items, button, whole: last.next === null };
 };

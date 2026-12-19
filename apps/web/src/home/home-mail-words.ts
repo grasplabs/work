@@ -77,6 +77,9 @@ const became = (outcome: CardOutcome): Became => {
     case "muted": {
       return "muted";
     }
+    case "checked": {
+      return outcome.card.state === "done" ? "done" : "dismissed";
+    }
     case "setAside": {
       if (outcome.state.status === "snoozed") {
         return "snoozed";
@@ -154,6 +157,9 @@ export const receiptWords = (
     }
     case "muted": {
       return t`Left out similar`;
+    }
+    case "checked": {
+      return outcome.card.state === "done" ? t`Done` : t`Dismissed`;
     }
     case "setAside": {
       if (outcome.state.status === "snoozed") {

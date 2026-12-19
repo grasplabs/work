@@ -33,7 +33,7 @@ import { countOpenHomeItems } from "./home-items.ts";
 import type { HomeItem } from "./home-items.ts";
 import { HomeListFoot } from "./home-list-foot.tsx";
 import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
-import { useLookAgain } from "./home-look-again.ts";
+import { useLookAgain, useWhileWriting } from "./home-look-again.ts";
 import { repliesUnderWay } from "./home-mail-kept.ts";
 import { isMail, useMailStack } from "./home-mail-stack.ts";
 import type { Landing } from "./home-mail-stack.ts";
@@ -446,6 +446,7 @@ export const HomePage = ({
   const cardOf = (item: HomeItem) => ({
     directory: read.directory,
     item,
+    you: identity.userId,
     muteFull,
     // A card answers through what it was given as it was pressed, so this
     // is what was shown then.
@@ -472,6 +473,11 @@ export const HomePage = ({
       : {}),
   });
   const look = useLookAgain(read.feed.brief?.making === true);
+  useWhileWriting(
+    read.feed.items.some(
+      (item) => item.kind === "teammateDraft" && item.draft.state === "writing"
+    )
+  );
   const still = useReducedMotion();
   const notLoaded = read.notRead
     .map((part) => notLoadedText(part, i18n))

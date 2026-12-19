@@ -1,0 +1,90 @@
+import type {
+  TeammatesApi,
+  Card as DraftCard,
+  Request as OwnRequest,
+} from "@grasp-os/shared/teammates";
+import type { TeammateDraftItem } from "@grasp-os/shared/waiting";
+import { useLingui } from "@lingui/react/macro";
+
+import { formatSince } from "../format.ts";
+
+// How a piece of a teammate's work stands, in a word or two, the same in
+// its conversation, on the first page, in the sidebar and on Home.
+
+/** A piece of work as its teammate's list has it. */
+export type Thread = Awaited<
+  ReturnType<TeammatesApi["threads"]>
+>["items"][number];
+/** One as it waits on whoever checks it. */
+export type WaitingDraft = TeammateDraftItem["draft"];
+
+export type Stands = Pick<DraftCard, "failure" | "state">;
+
+/** The badge a piece of work wears. */
+export const useStands = () => {
+  const { t } = useLingui();
+  return ({ state, failure }: Stands) => {
+    if (state === "writing") {
+      return { words: t`Writing…`, variant: "info" } as const;
+    }
+    if (state === "done") {
+      return { words: t`Done`, variant: "success" } as const;
+    }
+    if (state === "dismissed") {
+      return {
+        words: t({ message: "Dismissed", context: "a draft nobody will use" }),
+        variant: "default",
+      } as const;
+    }
+    if (failure === "prices") {
+      return { words: t`Price missing`, variant: "warning" } as const;
+    }
+    return failure === null
+      ? ({ words: t`To check`, variant: "warning" } as const)
+      : ({ words: t`Not written`, variant: "destructive" } as const);
+  };
+};
+
+/** How a request of one's own stands, as whoever asked sees it. */
+export const useRequestStands = () => {
+  const { t } = useLingui();
+  return ({ state, name, checker }: OwnRequest): string => {
+    const who = checker?.name;
+    return {
+      writing: t`${name} is writing`,
+      checking:
+        who === undefined ? t`Waiting for an owner` : t`${who} checks it`,
+      done: t`Done`,
+      dismissed: t`Not used`,
+      failed:
+        who === undefined ? t`Not written` : t`Not written, ${who} sees it`,
+    }[state];
+  };
+};
+
+/** Who already copied it, so two people never answer the same customer. */
+export const useCopied = () => {
+  const { t } = useLingui();
+  return (
+    { copied }: Pick<Thread, "copied">,
+    you: string,
+    now: Date,
+    /** It was written again, or opened again, since. */
+    since = false
+  ): string | undefined => {
+    if (copied === null) {
+      return undefined;
+    }
+    const { by, at } = copied;
+    const { name } = by;
+    const when = formatSince(at, now);
+    if (since) {
+      return by.userId === you
+        ? t`You copied this before, ${when}`
+        : t`${name} copied this before, ${when}`;
+    }
+    return by.userId === you
+      ? t`You copied this, ${when}`
+      : t`${name} copied this, ${when}`;
+  };
+};

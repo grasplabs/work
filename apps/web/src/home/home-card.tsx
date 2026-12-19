@@ -1,4 +1,5 @@
 import type { HomePreferences } from "@grasp-os/shared/home-preferences";
+import type { Card as TeammateCard } from "@grasp-os/shared/teammates";
 import { dismissItemSchema } from "@grasp-os/shared/waiting";
 import type { HomeItemStateEntry } from "@grasp-os/shared/waiting";
 import { nothing } from "@grasp-os/ui/lib/utils";
@@ -10,7 +11,7 @@ import type { z } from "zod";
 
 import type { Session } from "../core.ts";
 import type { Directory } from "../directory.ts";
-import { DraftReview } from "../teammates/review.tsx";
+import { undoDraft } from "../teammates/undo-draft.ts";
 import { useCore } from "../use-core.ts";
 import { give } from "./give-core.ts";
 import { HomeActionBody } from "./home-action-body.tsx";
@@ -19,6 +20,7 @@ import { cardStyles } from "./home-card-styles.ts";
 import { CardTools } from "./home-card-tools.tsx";
 import { HomeDecisionBody } from "./home-decision-body.tsx";
 import type { DepartStage } from "./home-departed.ts";
+import { HomeDraftBody } from "./home-draft-body.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { HomeMailBody } from "./home-mail-body.tsx";
 import { CardTray, DraftRow } from "./home-mail-card.tsx";
@@ -51,6 +53,8 @@ export type CardOutcome =
       /** Who a reply went to, in words. */
       to?: string;
     }
+  /** A teammate's draft the person is done with, or put away. */
+  | { kind: "checked"; card: TeammateCard }
   /** A reply on its way to these, which core hasn't answered yet. */
   | { kind: "sending"; to: string }
   | {
@@ -206,14 +210,22 @@ const HomeCardBody = ({
   item,
   directory,
   act,
+  you,
+  onChecked,
 }: {
   item: HomeItem;
   directory: Directory;
   act: CardAct;
+  you: string;
+  onChecked: (card: TeammateCard) => void;
 }) => (
   <div {...stylex.props(cardStyles.body)}>
     {item.subject.kind === "teammateDraft" ? (
-      <DraftReview item={item.subject.draft} />
+      <HomeDraftBody
+        draft={item.subject.draft}
+        onSettled={onChecked}
+        you={you}
+      />
     ) : null}
     {item.body === "action" ? (
       <HomeActionBody act={act} directory={directory} item={item} />
@@ -239,6 +251,7 @@ const isUndoable = (
 ): boolean =>
   outcome?.kind === "setAside" ||
   outcome?.kind === "muted" ||
+  outcome?.kind === "checked" ||
   (outcome?.kind === "sending" && takesBack);
 
 /**
@@ -249,6 +262,7 @@ const isUndoable = (
 export const HomeCard = ({
   item,
   directory,
+  you,
   outcome,
   stage,
   muteFull = false,
@@ -265,6 +279,8 @@ export const HomeCard = ({
   item: HomeItem;
   /** Who and what the read names, by ID. */
   directory: Directory;
+  /** The person's own ID. */
+  you: string;
   outcome: CardOutcome | undefined;
   /** Where it is in its leave: settled, or fading out. */
   stage?: DepartStage | undefined;
@@ -461,6 +477,10 @@ export const HomeCard = ({
     onHold?.(itemId, true);
     void attempt(
       async (session) => {
+        if (outcome?.kind === "checked") {
+          await undoDraft(core, session, outcome.card);
+          return;
+        }
         if (outcome?.kind === "muted" && outcome.added) {
           await session.home.setPreferences(
             {
@@ -515,7 +535,22 @@ export const HomeCard = ({
         }}
       />
     ) : (
-      <HomeCardBody act={act} directory={directory} item={item} />
+      <HomeCardBody
+        act={act}
+        directory={directory}
+        item={item}
+        onChecked={(card) => {
+          void onOutcome(
+            item,
+            { kind: "checked", card },
+            card.state === "done"
+              ? t`Marked done: ${title}`
+              : t`Dismissed: ${title}`,
+            focusNow()
+          );
+        }}
+        you={you}
+      />
     );
   if (isMail(item) && disclosure !== undefined) {
     return (

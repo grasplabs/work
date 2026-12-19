@@ -9,12 +9,14 @@ import {
   CableIcon,
   CubeIcon,
   HouseIcon,
+  InboxIcon,
   MessageSquareIcon,
   PlusIcon,
   RepeatIcon,
   UsersIcon,
   BuildingIcon,
   SettingsIcon,
+  filledMark,
 } from "@grasp-os/ui/lib/icons";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -48,6 +50,14 @@ import type { Outside } from "./way-out.tsx";
 // Integrations, one workflow), that area's level in their place; the
 // person at the foot. An App keeps the main list: its workspace's views
 // stand in its own bar (apps/studio-views.tsx).
+
+/** Something of a teammate's waits: a small dot at its row's end. */
+const dot = filledMark([
+  [
+    "circle",
+    { cx: "12", cy: "12", r: "4.5", fill: "currentColor", key: "dot" },
+  ],
+]);
 
 /** What waits, in words, for a screen reader: the badge shows the number alone. */
 const thingsWaiting = (waiting: number): string =>
@@ -232,6 +242,13 @@ const useTeammateSection = (
   const read = match.loaderData;
   const data = read?.state === "ready" ? read.data : undefined;
   const { search } = match;
+  const own = data?.mine ?? [];
+  const toCheck =
+    waiting?.flatMap((entry) =>
+      entry.kind === "teammateDraft" && entry.draft.state === "review"
+        ? [entry.draft]
+        : []
+    ) ?? [];
   return {
     id: "teammates",
     title: t`Teammates`,
@@ -246,34 +263,47 @@ const useTeammateSection = (
     groups: [
       {
         id: "mine",
+        label: t`Your teammates`,
         rows: [
+          ...(own.length === 0
+            ? []
+            : [
+                {
+                  id: "to-check",
+                  label: t`To check`,
+                  icon: InboxIcon,
+                  current:
+                    search.item === undefined && search.view === undefined,
+                  render: <Link to="/teammates" />,
+                  ...(toCheck.length === 0
+                    ? {}
+                    : {
+                        count: toCheck.length,
+                        countText: plural(toCheck.length, {
+                          one: "# to check",
+                          other: "# to check",
+                        }),
+                      }),
+                },
+              ]),
           {
             id: "stephen",
             label: t`Stephen`,
-            icon: MessageSquareIcon,
-            current: search.item === undefined && search.view === undefined,
-            render: <Link to="/teammates" />,
+            detail: t`Chief of Staff`,
+            icon: read?.icons.stephen ?? MessageSquareIcon,
+            current: false,
+            render: <Link to="/" />,
           },
-          ...(data?.mine ?? []).map((item) => {
-            const attention = waiting?.some(
-              (entry) =>
-                entry.kind === "teammateDraft" &&
-                entry.draft.teammateId === item.teammateId &&
-                entry.draft.state === "review"
-            );
-            return {
-              id: item.teammateId,
-              label: item.name,
-              icon: UsersIcon,
-              current: search.item === item.teammateId,
-              render: (
-                <Link search={{ item: item.teammateId }} to="/teammates" />
-              ),
-              ...(attention === true
-                ? { count: 1, countText: t`Needs approval` }
-                : {}),
-            };
-          }),
+          ...own.map((item) => ({
+            id: item.teammateId,
+            label: item.name,
+            icon: read?.icons.of(item, item.state === "paused") ?? UsersIcon,
+            current: search.item === item.teammateId,
+            render: <Link search={{ item: item.teammateId }} to="/teammates" />,
+            ...(toCheck.some(({ teammateId }) => teammateId === item.teammateId)
+              ? { status: { icon: dot, label: t`Has something to check` } }
+              : {}),
+          })),
         ],
       },
       {
