@@ -3113,10 +3113,16 @@ describe("Desk availability", () => {
       start: { dateTime: `${start}T00:00:00`, timeZone: "UTC" },
       end: { dateTime: `${end}T00:00:00`, timeZone: "UTC" },
     };
+    expect(() =>
+      project("me.calendarView.list", [
+        { ...graph, start: graph.end, end: graph.start },
+      ])
+    ).toThrow("Invalid interval");
     const expected = { busy: [{ start, end }], next: "page", complete: false };
     expect(
       project("calendar.calendars.primary.events.list", [
         appointment,
+        { ...appointment, end: appointment.start },
         { ...appointment, transparency: "transparent" },
         { status: "cancelled" },
       ])
@@ -3124,6 +3130,7 @@ describe("Desk availability", () => {
     expect(
       project("me.calendarView.list", [
         graph,
+        { ...graph, end: graph.start },
         { ...graph, showAs: "workingElsewhere" },
         { ...graph, isCancelled: true },
       ])
