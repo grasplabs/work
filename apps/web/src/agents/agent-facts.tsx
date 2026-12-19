@@ -1,5 +1,4 @@
 import type { AgentWake } from "@grasp-os/shared/agents";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
 import { ItemContent } from "@grasp-os/ui/components/item";
 import { Text } from "@grasp-os/ui/components/text";
 import * as stylex from "@stylexjs/stylex";
@@ -14,14 +13,6 @@ export const nextWakeAt = (wakes: readonly AgentWake[]): string | undefined =>
     .flatMap(({ nextAt }) => (nextAt === null ? [] : [nextAt]))
     .toSorted()
     .at(0);
-
-/** Why a change to an agent failed, where it was asked; nothing when it didn't. */
-export const AgentFailure = ({ children }: { children: string | undefined }) =>
-  children === undefined ? null : (
-    <Alert variant="destructive">
-      <AlertTitle>{children}</AlertTitle>
-    </Alert>
-  );
 
 const lineStyles = stylex.create({ content: { flexBasis: 0 } });
 

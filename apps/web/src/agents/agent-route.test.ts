@@ -65,7 +65,6 @@ const answers = (
 ): Answers => ({
   "connections.agent": agent,
   "connections.stephenReach": () => reach,
-  "connections.toolClasses": () => [],
   "connections.agentDocuments": () => [],
   "connections.agentApps": () => [],
   "connections.catalog": () => ({ entries: [] }),
@@ -73,8 +72,6 @@ const answers = (
   "chats.offered": () => ({ models: [], efforts: [] }),
   "members.list": () => [],
   "instructions.read": () => null,
-  "stephenRequests.week": () => null,
-  "workflowResources.askableWorkflows": () => [],
   "connections.ownAgents": () => [],
   "orgSettings.ownAgents": () => ({ on: true }),
   "connections.agents": () => [
@@ -197,16 +194,16 @@ describe("an agent's page's read", () => {
         ({ rounds }) => new Set(rounds.flat()).size === rounds.flat().length
       ),
       shown: admin.page,
-      firstAccess: first.page,
+      firstPage: first.page,
     }).toMatchObject({
       admin: 1,
       owner: 1,
       first: 1,
       once: true,
       shown: { state: "ready", data: { agent: claire, teams: reach.teams } },
-      firstAccess: {
+      firstPage: {
         state: "ready",
-        data: { firstAccess: { reach }, teams: reach.teams },
+        data: { agent: { id: firstAgentId }, teams: [] },
       },
     });
   });

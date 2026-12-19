@@ -32,7 +32,7 @@ import type { SessionCheck } from "./session-check.ts";
 import { readStephenReach } from "./stephen-reach.ts";
 
 // Stephen's requests as owners and admins read them (GRA-1267, GRA-1275):
-// Stephen's week on the first agent's Access tab, and this month's billed
+// Stephen's week in Settings › Stephen, and this month's billed
 // requests for Settings › Billing.
 // Built from the request records (channels/stephen-requests.ts) with the
 // pure report of @grasp-os/shared/stephen-requests.
@@ -155,7 +155,7 @@ const billedOf = async (env: Env): Promise<MonthBilled> => {
   return { billed: counted?.billed ?? 0 };
 };
 
-/** Stephen's week, for the card on the first agent's Access tab. */
+/** Stephen's week, for the card in Settings › Stephen. */
 const weekOf = async (env: Env): Promise<StephenWeek> => {
   const today = await companyDay(env);
   const from = dayFrom(today, -29);

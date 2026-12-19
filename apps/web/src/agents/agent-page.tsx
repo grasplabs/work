@@ -6,11 +6,9 @@ import type {
   AgentWake,
 } from "@grasp-os/shared/agents";
 import { agentNameMax } from "@grasp-os/shared/agents";
-import type { ToolClassSetting } from "@grasp-os/shared/connect";
 import type { InstructionFileText } from "@grasp-os/shared/instruction-files";
 import type { Member } from "@grasp-os/shared/members";
 import type { StephenReach } from "@grasp-os/shared/stephen-reach";
-import type { StephenWeek } from "@grasp-os/shared/stephen-requests";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -82,15 +80,17 @@ import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { pageText } from "../frame/page-text.ts";
 import { SettingRow } from "../frame/setting-row.tsx";
 import { SettingsGroup } from "../frame/settings-group.tsx";
+import { AgentFailure } from "../settings/agent-failure.tsx";
 import { useInstructionDraft } from "../settings/instruction-file.tsx";
 import {
   AudienceControl,
   agentAudienceOf,
   appAudienceOf,
   chosenOf,
+  classNames,
 } from "../settings/stephen-audience.tsx";
-import { classNames, StephenSettings } from "../settings/stephen-settings.tsx";
-import type { AskableWorkflow } from "../settings/stephen-settings.tsx";
+import { useAgentChange } from "../settings/use-agent-change.ts";
+import type { Change } from "../settings/use-agent-change.ts";
 import {
   AgentActivityPanel,
   useCanDockActivity,
@@ -98,7 +98,6 @@ import {
 import { AgentAppsPanel } from "./agent-apps-card.tsx";
 import type { AgentAppsShown } from "./agent-apps-card.tsx";
 import { AgentDocuments } from "./agent-documents.tsx";
-import { AgentFailure } from "./agent-facts.tsx";
 import { AgentForm } from "./agent-form.tsx";
 import type { Typed } from "./agent-form.tsx";
 import { AgentLook } from "./agent-look.tsx";
@@ -112,18 +111,8 @@ import {
   RunHistory,
 } from "./agent-status.tsx";
 import { AgentWakes } from "./agent-wakes.tsx";
-import { AgentsOff, AssistantSettingsNote } from "./agents-off.tsx";
+import { AgentsOff } from "./agents-off.tsx";
 import type { AgentTab } from "./tabs.tsx";
-import { useAgentChange } from "./use-agent-change.ts";
-import type { Change } from "./use-agent-change.ts";
-
-/** What the first agent's access is read from, as Settings › Stephen read it. */
-export interface FirstAgentAccess {
-  reach: StephenReach;
-  classes: ToolClassSetting[];
-  week: StephenWeek | null;
-  workflows: AskableWorkflow[] | null;
-}
 
 const styles = stylex.create({
   page: { position: "relative" },
@@ -552,12 +541,6 @@ interface PageProps {
   people: readonly Member[];
   /** Who reads the page. */
   userId: string;
-  /**
-   * The first agent's access: who reaches it in each chat app, what it
-   * may do in each app, and the workflows people start by asking it. None
-   * for any other agent.
-   */
-  firstAccess?: FirstAgentAccess | undefined;
   /** The models the organization chose, which an agent can be given. */
   models: readonly string[];
   tab: AgentTab;
@@ -624,6 +607,10 @@ const useEditor = (props: PageProps) => {
     clear();
   }
   const show = (next?: "schedule" | "access") => {
+    if (props.first && next === "access") {
+      void navigate({ to: "/settings/stephen" });
+      return;
+    }
     void navigate({
       to: "/agents/$agent",
       params: { agent: agent.id },
@@ -977,8 +964,7 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
     first,
     own,
   } = editor;
-  const { apps, documents, firstAccess, teams, wakes, people, settings } =
-    editor;
+  const { apps, documents, teams, wakes, people, settings } = editor;
   const [dirty, setDirty] = useState(false);
   const cancel = useRef<HTMLButtonElement>(null);
   if (current !== "schedule" && dirty) {
@@ -1051,7 +1037,7 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
             {current === "sharing" && own ? (
               <ShareAgent agent={agent} can={can} change={change} />
             ) : null}
-            {current === "access" && firstAccess === undefined ? (
+            {current === "access" ? (
               <Access
                 agent={agent}
                 can={can}
@@ -1059,19 +1045,6 @@ const AgentDialog = ({ editor }: { editor: Editor }) => {
                 settings={settings}
                 teams={teams}
               />
-            ) : null}
-            {current === "access" && firstAccess !== undefined ? (
-              <>
-                <AssistantSettingsNote />
-                <StephenSettings
-                  change={change}
-                  can={can}
-                  classes={firstAccess.classes}
-                  reach={firstAccess.reach}
-                  week={firstAccess.week}
-                  workflows={firstAccess.workflows}
-                />
-              </>
             ) : null}
           </DialogBody>
         )}

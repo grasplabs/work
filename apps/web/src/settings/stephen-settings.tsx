@@ -40,12 +40,14 @@ import { Switch } from "@grasp-os/ui/components/switch";
 import { Text } from "@grasp-os/ui/components/text";
 import {
   Icon,
+  InfoIcon,
   LayoutDashboardIcon,
   MessageCircleIcon,
   PlusIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -54,19 +56,21 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { AgentFailure } from "../agents/agent-facts.tsx";
-import type { Change } from "../agents/use-agent-change.ts";
 import { formatNumber } from "../format.ts";
 import { brands, placeMarks } from "../frame/brands.ts";
 import { SettingRow } from "../frame/setting-row.tsx";
 import { SettingsGroup } from "../frame/settings-group.tsx";
+import { AgentFailure } from "./agent-failure.tsx";
 import {
   AudienceControl,
   audienceOf,
   chosenOf,
+  classNames,
   placeAudienceOf,
 } from "./stephen-audience.tsx";
 import { StephenCard } from "./stephen-card.tsx";
+import { useAgentChange } from "./use-agent-change.ts";
+import type { Change } from "./use-agent-change.ts";
 
 // Settings › Stephen, as in the prototype (`routes/settings/stephen.tsx`,
 // `components/stephen/*`): the one place that says who can reach the
@@ -85,15 +89,6 @@ import { StephenCard } from "./stephen-card.tsx";
 // in a sheet. Every control saves at once and reads the page again. The
 // company's admins change it, Grasp staff among them. The prototype's
 // Microsoft 365 demo (its register, leave and expenses) stays behind.
-
-export const classNames = {
-  "read-own": msg`Read their own`,
-  "read-company": msg`Read the company's`,
-  "change-own": msg`Change their own`,
-  "change-company": msg`Change the company's`,
-  "reach-others": msg`Reach others`,
-  "read-others": msg`Read others' words`,
-} as const satisfies Record<CompanyToolClass, MessageDescriptor>;
 
 const classDescriptions = {
   "read-own": msg`Their own mail, calendar and files. Runs at once.`,
@@ -128,6 +123,15 @@ const placeIcon = (place: string): IconData =>
   marks[place] ?? MessageCircleIcon;
 
 const styles = stylex.create({
+  inlineNote: {
+    [iconVars.size]: size.iconSm,
+    display: "grid",
+    gridTemplateColumns: "auto minmax(0,1fr)",
+    alignItems: "center",
+    gap: space[2],
+    minWidth: 0,
+    color: colors.mutedForeground,
+  },
   block: { display: "block" },
   content: { flexBasis: 0 },
   // State, name and usage on one line.
@@ -233,7 +237,7 @@ const markOf = (key: string): ReactNode => {
 };
 
 /** A workflow people may start by asking him. */
-export interface AskableWorkflow {
+interface AskableWorkflow {
   id: string;
   name: string;
 }
@@ -378,21 +382,19 @@ const AddPlace = ({
  * apps. Only the company's admins can open his settings.
  */
 export const StephenSettings = ({
-  can,
-  change,
   reach,
   classes,
-  week = null,
-  workflows = null,
+  week,
+  workflows,
 }: {
-  can: boolean;
-  change: Change;
   reach: StephenReach;
   classes: ToolClassSetting[];
-  week?: StephenWeek | null;
-  workflows?: AskableWorkflow[] | null;
+  week: StephenWeek | null;
+  workflows: AskableWorkflow[] | null;
 }) => {
   const { t, i18n } = useLingui();
+  const { busy, change, failure } = useAgentChange();
+  const can = !busy;
   const [opened, setOpened] = useState<Opened>(null);
   const shownPlaces = new Set(reach.places.map(({ place }) => place));
   const toAdd = addable.filter((place) => !shownPlaces.has(place));
@@ -418,6 +420,13 @@ export const StephenSettings = ({
   };
   return (
     <>
+      <div role="note" {...stylex.props(styles.inlineNote)}>
+        <Icon icon={InfoIcon} />
+        <Text size="xs" color="muted">
+          {t`Grasp uses these in every chat and Teams.`}
+        </Text>
+      </div>
+      <AgentFailure>{failure}</AgentFailure>
       <StephenCard
         can={can}
         onReach={async (on, audience: ToolClassAudience) => {

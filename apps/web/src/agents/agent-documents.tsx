@@ -36,9 +36,9 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { formatBytes } from "../format.ts";
+import type { Change } from "../settings/use-agent-change.ts";
 import { useHeldDialog } from "../workflows/held-dialog.ts";
 import { AgentItemLine } from "./agent-facts.tsx";
-import type { Change } from "./use-agent-change.ts";
 
 // Anyone who can ask the agent may learn what a document says. Show
 // that before the drop zone, where each file is sent as it is chosen.

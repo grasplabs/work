@@ -16,8 +16,8 @@ import {
 } from "../chat/chat-body.tsx";
 import type { GlobalChat } from "../chat/global-chat.tsx";
 import { useStarterReason } from "../chat/starter-tip.tsx";
+import { AgentFailure } from "../settings/agent-failure.tsx";
 import { firstStartingPoints } from "./agent-empty.tsx";
-import { AgentFailure } from "./agent-facts.tsx";
 import { agentTemplates } from "./agent-templates.ts";
 import type { AgentTemplate } from "./agent-templates.ts";
 import { newAgentStyles } from "./new-agent-styles.ts";

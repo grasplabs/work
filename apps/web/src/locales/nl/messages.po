@@ -5595,7 +5595,7 @@ msgstr "Iets wijzigen"
 msgid "Change something about the plan"
 msgstr "Iets aan het plan veranderen"
 
-#: src/settings/stephen-settings.tsx
+#: src/settings/stephen-audience.tsx
 msgid "Change the company's"
 msgstr "Wat van het bedrijf is wijzigen"
 
@@ -5608,7 +5608,7 @@ msgstr "De link /{link} wijzigen"
 msgid "Change the logo"
 msgstr "Logo wijzigen"
 
-#: src/settings/stephen-settings.tsx
+#: src/settings/stephen-audience.tsx
 msgid "Change their own"
 msgstr "Hun eigen wijzigen"
 
@@ -11671,7 +11671,7 @@ msgstr "Toegang voor Grasp-support"
 msgid "Grasp tries again every 15 minutes. If it keeps failing, contact Grasp support."
 msgstr "Grasp probeert het elke 15 minuten opnieuw. Blijft het mislukken, neem dan contact op met Grasp-support."
 
-#: src/agents/agents-off.tsx
+#: src/settings/stephen-settings.tsx
 msgid "Grasp uses these in every chat and Teams."
 msgstr "Grasp gebruikt dit in elke chat en Teams."
 
@@ -18708,7 +18708,7 @@ msgstr "Liever typen? Klik hier."
 msgid "Raw score"
 msgstr "Ruwe score"
 
-#: src/settings/stephen-settings.tsx
+#: src/settings/stephen-audience.tsx
 msgid "Reach others"
 msgstr "Anderen bereiken"
 
@@ -18830,7 +18830,7 @@ msgctxt "what Grasp may do"
 msgid "Read only"
 msgstr "Alleen lezen"
 
-#: src/settings/stephen-settings.tsx
+#: src/settings/stephen-audience.tsx
 msgid "Read others' words"
 msgstr "Woorden van anderen lezen"
 
@@ -18850,7 +18850,7 @@ msgstr "Teamborden lezen en er diagrammen en documenten op maken"
 msgid "Read the Brain's report"
 msgstr "Het rapport van het Brain gelezen"
 
-#: src/settings/stephen-settings.tsx
+#: src/settings/stephen-audience.tsx
 msgid "Read the company's"
 msgstr "Wat van het bedrijf is lezen"
 
@@ -18886,7 +18886,7 @@ msgstr "De mensen van de organisatie gelezen voor het startformulier van een wor
 msgid "Read the payload of a webhook event"
 msgstr "Heeft de payload van een webhookgebeurtenis gelezen"
 
-#: src/settings/stephen-settings.tsx
+#: src/settings/stephen-audience.tsx
 msgid "Read their own"
 msgstr "Hun eigen lezen"
 
@@ -22885,6 +22885,10 @@ msgstr "Stap voor stap"
 #: src/workflows/step-inspector.tsx
 msgid "Step ID"
 msgstr "Stap-ID"
+
+#: src/settings/sections.ts
+msgid "Stephen"
+msgstr "Stephen"
 
 #: src/workflows/ask-stephen.tsx
 msgid "Stephen can offer it in Microsoft Teams to anyone who may start it. It starts only when they press Start, and runs as them."
@@ -30289,12 +30293,12 @@ msgid "Your company hasn't turned on sending mail from Grasp."
 msgstr "Je bedrijf heeft mail versturen vanuit Grasp niet aangezet."
 
 #: src/error-words.ts
-msgid "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on under Agents, on the company's first agent's page, under Access."
-msgstr "Je bedrijf heeft het soort toegang dat deze tool nodig heeft niet aangezet, dus die kan nog niet worden toegestaan. Een beheerder kan het aanzetten onder Agents, op de pagina van de eerste agent van het bedrijf, onder Toegang."
+msgid "Your company hasn't turned on the kind of access this tool needs, so it can't be allowed yet. An admin can turn it on in Settings › Stephen."
+msgstr "Je bedrijf heeft de toegang die deze tool nodig heeft nog niet aangezet. Daarom kun je de tool nog niet toestaan. Een beheerder kan de toegang aanzetten via Instellingen › Stephen."
 
 #: src/error-words.ts
-msgid "Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on under Agents, on the company's first agent's page, under Access."
-msgstr "Je bedrijf heeft dit soort actie niet aangezet, dus die is niet uitgevoerd. Een beheerder kan het aanzetten onder Agents, op de pagina van de eerste agent van het bedrijf, onder Toegang."
+msgid "Your company hasn't turned on this kind of action, so it wasn't done. An admin can turn it on in Settings › Stephen."
+msgstr "Je bedrijf heeft dit soort actie niet aangezet. Daarom is de actie niet uitgevoerd. Een beheerder kan dit soort actie aanzetten via Instellingen › Stephen."
 
 #: src/error-words.ts
 msgid "Your company needs at least one admin. Make someone else an admin first."

@@ -48,6 +48,7 @@ import { Route as ShellSettingsInstructionsRouteImport } from './routes/_shell.s
 import { Route as ShellSettingsMembersRouteImport } from './routes/_shell.settings.members'
 import { Route as ShellSettingsProfileRouteImport } from './routes/_shell.settings.profile'
 import { Route as ShellSettingsSecurityRouteImport } from './routes/_shell.settings.security'
+import { Route as ShellSettingsStephenRouteImport } from './routes/_shell.settings.stephen'
 import { Route as ShellSettingsTeamsRouteImport } from './routes/_shell.settings.teams'
 import { Route as ShellSettingsWorkspaceRouteImport } from './routes/_shell.settings.workspace'
 import { Route as ShellWorkflowsIndexRouteImport } from './routes/_shell.workflows.index'
@@ -260,6 +261,11 @@ const ShellSettingsSecurityRoute = ShellSettingsSecurityRouteImport.update({
   path: '/security',
   getParentRoute: () => ShellSettingsRoute,
 } as any)
+const ShellSettingsStephenRoute = ShellSettingsStephenRouteImport.update({
+  id: '/stephen',
+  path: '/stephen',
+  getParentRoute: () => ShellSettingsRoute,
+} as any)
 const ShellSettingsTeamsRoute = ShellSettingsTeamsRouteImport.update({
   id: '/teams',
   path: '/teams',
@@ -367,6 +373,7 @@ export interface FileRoutesByFullPath {
   '/settings/members': typeof ShellSettingsMembersRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
+  '/settings/stephen': typeof ShellSettingsStephenRoute
   '/settings/teams': typeof ShellSettingsTeamsRoute
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
@@ -419,6 +426,7 @@ export interface FileRoutesByTo {
   '/settings/members': typeof ShellSettingsMembersRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
+  '/settings/stephen': typeof ShellSettingsStephenRoute
   '/settings/teams': typeof ShellSettingsTeamsRoute
   '/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
@@ -475,6 +483,7 @@ export interface FileRoutesById {
   '/_shell/settings/members': typeof ShellSettingsMembersRoute
   '/_shell/settings/profile': typeof ShellSettingsProfileRoute
   '/_shell/settings/security': typeof ShellSettingsSecurityRoute
+  '/_shell/settings/stephen': typeof ShellSettingsStephenRoute
   '/_shell/settings/teams': typeof ShellSettingsTeamsRoute
   '/_shell/settings/workspace': typeof ShellSettingsWorkspaceRoute
   '/_shell/workflows/$workflow': typeof ShellWorkflowsWorkflowRoute
@@ -531,6 +540,7 @@ export interface FileRouteTypes {
     | '/settings/members'
     | '/settings/profile'
     | '/settings/security'
+    | '/settings/stephen'
     | '/settings/teams'
     | '/settings/workspace'
     | '/workflows/$workflow'
@@ -583,6 +593,7 @@ export interface FileRouteTypes {
     | '/settings/members'
     | '/settings/profile'
     | '/settings/security'
+    | '/settings/stephen'
     | '/settings/teams'
     | '/settings/workspace'
     | '/workflows/$workflow'
@@ -638,6 +649,7 @@ export interface FileRouteTypes {
     | '/_shell/settings/members'
     | '/_shell/settings/profile'
     | '/_shell/settings/security'
+    | '/_shell/settings/stephen'
     | '/_shell/settings/teams'
     | '/_shell/settings/workspace'
     | '/_shell/workflows/$workflow'
@@ -947,6 +959,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellSettingsSecurityRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
+    '/_shell/settings/stephen': {
+      id: '/_shell/settings/stephen'
+      path: '/stephen'
+      fullPath: '/settings/stephen'
+      preLoaderRoute: typeof ShellSettingsStephenRouteImport
+      parentRoute: typeof ShellSettingsRoute
+    }
     '/_shell/settings/teams': {
       id: '/_shell/settings/teams'
       path: '/teams'
@@ -1083,6 +1102,7 @@ interface ShellSettingsRouteChildren {
   ShellSettingsMembersRoute: typeof ShellSettingsMembersRoute
   ShellSettingsProfileRoute: typeof ShellSettingsProfileRoute
   ShellSettingsSecurityRoute: typeof ShellSettingsSecurityRoute
+  ShellSettingsStephenRoute: typeof ShellSettingsStephenRoute
   ShellSettingsTeamsRoute: typeof ShellSettingsTeamsRoute
   ShellSettingsWorkspaceRoute: typeof ShellSettingsWorkspaceRoute
   ShellSettingsIndexRoute: typeof ShellSettingsIndexRoute
@@ -1097,6 +1117,7 @@ const ShellSettingsRouteChildren: ShellSettingsRouteChildren = {
   ShellSettingsMembersRoute: ShellSettingsMembersRoute,
   ShellSettingsProfileRoute: ShellSettingsProfileRoute,
   ShellSettingsSecurityRoute: ShellSettingsSecurityRoute,
+  ShellSettingsStephenRoute: ShellSettingsStephenRoute,
   ShellSettingsTeamsRoute: ShellSettingsTeamsRoute,
   ShellSettingsWorkspaceRoute: ShellSettingsWorkspaceRoute,
   ShellSettingsIndexRoute: ShellSettingsIndexRoute,

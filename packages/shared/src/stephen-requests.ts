@@ -221,7 +221,7 @@ export interface MonthBilled {
   billed: number;
 }
 
-/** Stephen's week, for the card on the first agent's Access tab. */
+/** Stephen's week, for the card in Settings › Stephen. */
 export interface StephenWeek {
   /** People who asked him something these seven days, and people who may reach him. */
   asked: number;
@@ -245,7 +245,7 @@ export interface StephenWeek {
 
 /** Stephen's requests over `/rpc`, on `stephenRequests`: owners and admins only. */
 export interface StephenRequestsApi {
-  /** Stephen's week, for the first agent's Access tab. */
+  /** Stephen's week, for Settings › Stephen. */
   week: () => Promise<StephenWeek>;
   /** The requests billed this month, for Settings › Billing. */
   billed: () => Promise<MonthBilled>;
