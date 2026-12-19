@@ -2841,8 +2841,9 @@ export interface RetiredMemory {
 }
 
 /**
- * Where a page of `listWritten` ended: its last memory's learning time
- * and id. The next page starts after it.
+ * Where a page of `listWritten` ended: the last memory's learning time
+ * and id. A page cut short by relation checks can be empty when all
+ * checked reports were superseded. It advances past the last one checked.
  */
 export const writtenCursorSchema = z.strictObject({
   learnedAt: z.date(),

@@ -1043,6 +1043,15 @@ export const memories = sqliteTable(
     // A writer's memories learned before its erasure: what the erasure
     // deletes, a batch at a time (erasure.ts `eraseWriterBatch`).
     index("memories_writer_idx").on(table.writerSubject, table.learnedAt),
+    // A withdrawal finds candidate audiences before resolving aliases.
+    // The subject and any relation target can differ across those copies.
+    index("memories_writer_copy_idx")
+      .on(
+        table.writerSubject,
+        table.attribute,
+        sql`(CASE WHEN one_value=0 AND object IS NULL THEN value_key WHEN attribute IS NULL THEN substr(value_key,1,65) END)`
+      )
+      .where(sql`writer_subject IS NOT NULL AND retired_at IS NULL`),
     // The memories in a person's word: what a person's erasure hides
     // (people.ts `applyPerson`), and the people a replay hashes, a seek.
     index("memories_speaker_idx")

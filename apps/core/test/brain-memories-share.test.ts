@@ -695,6 +695,88 @@ describe("sharing a memory of a person's own", () => {
     });
   });
 
+  it("keeps both company shares when a team's directory distinguishes customers", async () => {
+    const [anna, ben] = await Promise.all([
+      signedInApi(idp, "user"),
+      signedInApi(idp, "user"),
+    ]);
+    const sales = await teamOf(ben.userId);
+    const name = nameOf("Acme");
+    const store = brainOf(inJurisdiction(env, env.BRAIN_STORE));
+    const directory = async (group: string) =>
+      await store.addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "audience", group },
+        entities: [
+          {
+            key: "c",
+            kind: "customer",
+            names: [name],
+            identifiers: [
+              { type: "ref", value: `directory:${crypto.randomUUID()}` },
+            ],
+          },
+        ],
+        memories: [
+          {
+            about: "c",
+            type: "fact",
+            statement: group,
+            speaker: { kind: "system" },
+            basis: { kind: "writer", writer: crypto.randomUUID() },
+          },
+        ],
+      });
+    await directory("company");
+    await directory(`team:${sales}`);
+    const renewing = await ownMemory(
+      anna.api,
+      anna.userId,
+      renewal(name, "Acme renews")
+    );
+    const first = await anna.api.brainMemories.publish(
+      shareOf(renewing.shown, name, "company")
+    );
+    const churned = await ownMemory(anna.api, anna.userId, {
+      ...renewal(name, "Acme churned"),
+      value: "Churned",
+      statement: `${name} churned`,
+    });
+    const latest = await anna.api.brainMemories.publish(
+      shareOf(churned.shown, name, "company")
+    );
+    const ids = [first?.memory ?? "", latest?.memory ?? ""];
+    const list = async () => {
+      const { memories } = await anna.api.brainMemories.shared();
+      return memories.filter(({ id }) => ids.includes(id));
+    };
+    const current = async () => {
+      const cards = await named(ben.api, name);
+      const reports = await Promise.all(
+        cards
+          .filter(({ entity }) => entity.store === "shared")
+          .map(async ({ entity }) => await endedOf(ben.api, entity))
+      );
+      return reports
+        .flat()
+        .filter(({ id, ended }) => ids.includes(id) && !ended)
+        .map(({ id }) => id)
+        .toSorted();
+    };
+    await expect(current()).resolves.toStrictEqual(ids.toSorted());
+    const page = await list();
+    expect(page.map(({ id }) => id)).toStrictEqual(ids);
+    expect(JSON.stringify(page)).not.toContain(sales);
+    await expect(
+      anna.api.brainMemories.unpublish(latest?.memory ?? "")
+    ).resolves.toBe("done");
+    const after = await list();
+    expect([await current(), after.map(({ id }) => id)]).toStrictEqual([
+      [first?.memory],
+      [first?.memory],
+    ]);
+  });
+
   it("takes back the older copies a newer share of the same fact ended, so taking back the newer brings none back", async () => {
     const [anna, dora] = await Promise.all([
       signedInApi(idp, "user"),
