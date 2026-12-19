@@ -64,6 +64,10 @@ export type ReaderEnv = Pick<
 export const sourceReadersSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("owner"), personId: idSchema }),
   z.strictObject({ kind: z.literal("team"), teamId: idSchema }),
+  z.strictObject({
+    kind: z.literal("teams"),
+    teamIds: z.array(idSchema).min(1),
+  }),
   z.strictObject({ kind: z.literal("everyone") }),
   z.strictObject({ kind: z.literal("members") }),
   z.strictObject({ kind: z.literal("none") }),
@@ -146,6 +150,9 @@ export const accessOf = (
     }
     case "team": {
       return { kind: "audience", group: teamGroup(readers.teamId) };
+    }
+    case "teams": {
+      return { kind: "readers", groups: readers.teamIds.map(teamGroup) };
     }
     case "everyone": {
       return { kind: "audience", group: companyGroup };

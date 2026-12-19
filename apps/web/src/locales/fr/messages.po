@@ -10682,6 +10682,10 @@ msgid "From a workflow run, version {version}"
 msgstr "D’une exécution de workflow, version {version}"
 
 #: src/brain/memory-words.tsx
+msgid "From an organization record, version {version}"
+msgstr "D’une fiche de l’organisation, version {version}"
+
+#: src/brain/memory-words.tsx
 msgid "From an upload, version {version}"
 msgstr "D’un import, version {version}"
 
@@ -17388,6 +17392,11 @@ msgstr "Valeur par défaut de l’organisation"
 #: src/settings/org-card.tsx
 msgid "Organization name"
 msgstr "Nom de l'organisation"
+
+#: src/brain/sources-page.tsx
+msgctxt "a source of the Brain"
+msgid "Organization record"
+msgstr "Fiche de l’organisation"
 
 #: src/brain/brain-section.tsx
 #: src/brain/space-page.tsx

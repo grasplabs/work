@@ -485,6 +485,42 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
     ).toStrictEqual(left.statements.map((id) => `person:statement:${id}`));
   });
 
+  it("withdraws every searchable passage before interrupted statement cleanup", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const source = unique();
+    const statement = unique();
+    await admin.api.brain.addRecords([
+      {
+        type: "source",
+        id: source,
+        kind: "document",
+        title: "Hematite shipments",
+        date: "2026-10-10",
+      },
+      {
+        type: "statement",
+        kind: "rule",
+        id: statement,
+        sourceId: source,
+        text: "Record every cabochon.",
+      },
+      { type: "tool", id: unique(), sourceId: source, name: "Smithsonite" },
+    ]);
+    const question = "hematite cabochon smithsonite";
+    const before = await admin.api.brainSources.search(question);
+    expect(before.items).toHaveLength(3);
+    await interruptForget(admin.session, source);
+    const pending = await admin.api.brain.forgetPreview({ source });
+    const during = await admin.api.brainSources.search(question);
+    expect({
+      statements: pending.statements,
+      visible: during.items,
+    }).toStrictEqual({ statements: [statement], visible: [] });
+    await runClockTask("brain.record_forgets");
+    const after = await admin.api.brainSources.search(question);
+    expect(after.items).toHaveLength(0);
+  });
+
   it("hides pending statements and lets the clock finish an interrupted source removal", async () => {
     const { admin, ids, target, statementIds } = await sourceWithTwoBatches();
 

@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## Brain recall can cite organization records
+
+Surface: 41445c6166f953cc
+
+- Exhaustive producer maps need one more entry, for example `{ ...labels }` → `{ ...labels, record: "Organization record" }`.
+- Behaviour: recall can return organizational facts within the reader’s audience. Existing calls need no edits.
+
 ## App imports move under `@grasp-os/sdk/app`
 
 Surface: bf94a1e0e57d83f0

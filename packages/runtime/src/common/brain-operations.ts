@@ -22,6 +22,7 @@ export const brainProducers = [
   "run",
   "kickoff",
   "roster",
+  "record",
   "connected",
 ] as const;
 export const brainFoundValues = [

@@ -2726,7 +2726,7 @@ declare const signatures: Signatures<{
   readonly recall: {
     items: {
       source: {
-        producer: "channel" | "chat" | "connected" | "kickoff" | "roster" | "run" | "upload";
+        producer: "channel" | "chat" | "connected" | "kickoff" | "record" | "roster" | "run" | "upload";
         id: string;
       };
       version: number;

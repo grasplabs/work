@@ -12,6 +12,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { settleRecordProjections } from "./brain-record-projection.ts";
 import { forgottenBodyOf } from "./brain-records.ts";
 import { brainRecords } from "./db/core/schema.ts";
 import { retriedBatch } from "./db/d1.ts";
@@ -138,11 +139,12 @@ const takeOut = async (
 ): Promise<void> => {
   const db = drizzle(env.DB);
   const forgottenAt = new Date();
+  const withdraw = { projection: "erase", projectedSource: null } as const;
   const take = (record: Going) =>
     [
       db
         .update(brainRecords)
-        .set({ body: forgottenBodyOf(record), forgottenAt })
+        .set({ body: forgottenBodyOf(record), forgottenAt, ...withdraw })
         .where(
           and(eq(brainRecords.id, record.id), isNull(brainRecords.forgottenAt))
         ),
@@ -151,6 +153,22 @@ const takeOut = async (
         action: "brain.records.forgotten",
         target: { type: "brain_record", id: `${record.type}:${record.id}` },
       }),
+      // Close every passage with its source, even if statement cleanup
+      // is interrupted. Tools and teams keep their own D1 records.
+      ...(record.type === "source"
+        ? [
+            db
+              .update(brainRecords)
+              .set(withdraw)
+              .where(
+                and(
+                  inArray(brainRecords.type, ["statement", "tool", "team"]),
+                  eq(statementSource, record.id),
+                  isNull(brainRecords.forgottenAt)
+                )
+              ),
+          ]
+        : []),
     ] as const;
   for (let at = 0; at < going.length; at += recordsPerBatch) {
     const [first, ...rest] = going
@@ -184,7 +202,8 @@ export const sweepForgottenBrainStatements = async (
     .orderBy(brainRecords.position)
     .limit(recordsPerBatch);
   await takeOut(env, { type: "system" }, pending);
-  return pending.length === recordsPerBatch;
+  const more = await settleRecordProjections(env);
+  return more || pending.length === recordsPerBatch;
 };
 
 /** What taking `input` out of the brain would take, as `person` asks: for admins. */
@@ -224,5 +243,6 @@ export const forget = async (
   }
   const statements = await statementsOf(env, target);
   await takeOut(env, actor, statements);
+  await settleRecordProjections(env);
   return previewOf(source, statements);
 };

@@ -902,10 +902,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (
       !this.#schema ||
       source === undefined ||
-      !this.personalAccess ||
-      !this.personalAccess.prefixes.some(({ prefix }) =>
+      this.#sourceAccess()?.prefixes.some(({ prefix }) =>
         source.startsWith(prefix)
-      )
+      ) !== true
     ) {
       return this.#schema;
     }
@@ -1154,12 +1153,30 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     withheld: NonNullable<WorkContext["withheldSources"]>;
   };
 
+  /** Shared passages whose producer can withdraw them before erasure finishes. */
+  protected readonly sharedAccess?: {
+    prefixes: readonly { prefix: string; grouped?: boolean }[];
+    withheld: (keys: Iterable<string>) => Promise<Set<string>>;
+  };
+
+  #sourceAccess() {
+    if (this.#kind.kind !== "person") {
+      return this.sharedAccess;
+    }
+    const access = this.personalAccess;
+    const { person } = this.#kind;
+    return access === undefined
+      ? undefined
+      : {
+          prefixes: access.prefixes,
+          withheld: async (keys: Iterable<string>) =>
+            await access.withheld(person, keys),
+        };
+  }
+
   /** Apply the same upstream rule to point reads and pins as to searches. */
   async #withheld(keys: Iterable<string>): Promise<Set<string>> {
-    const access = this.personalAccess;
-    return this.#kind.kind === "person" && access !== undefined
-      ? await access.withheld(this.#kind.person, keys)
-      : new Set();
+    return (await this.#sourceAccess()?.withheld(keys)) ?? new Set();
   }
 
   /** Exclude inaccessible sources before ranking, limits and term counts.
@@ -1169,13 +1186,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     read: (withheld?: ReadonlySet<string>) => T,
     only?: RecallRequest["only"]
   ): Promise<T> {
-    const access = this.personalAccess;
-    // Run and connection captures supply passages only, never memories.
-    if (
-      this.#kind.kind !== "person" ||
-      access === undefined ||
-      only === "memories"
-    ) {
+    const access = this.#sourceAccess();
+    // Revocable producers supply passages only, never memories.
+    if (access === undefined || only === "memories") {
       return read();
     }
     const { sql } = this.ctx.storage;
@@ -1200,7 +1213,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     if (keys.size === 0) {
       return read();
     }
-    const withheld = await access.withheld(this.#kind.person, keys);
+    const withheld = await access.withheld(keys);
     for (const source of current()) {
       if (!keys.has(source)) {
         withheld.add(source);
@@ -1590,7 +1603,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     requested: readonly string[],
     read: (withheld?: ReadonlySet<string>) => T
   ): Promise<T> {
-    const prefixes = this.personalAccess?.prefixes ?? [];
+    const prefixes = this.#sourceAccess()?.prefixes ?? [];
     return prefixes.some(({ prefix }) =>
       requested.some((key) => key.startsWith(prefix) || prefix.startsWith(key))
     )

@@ -341,7 +341,7 @@ export const ask = action({
 
 Pass a `question` of up to 2,000 characters, a `budget` between 1 and 32,000 `tokens`, and an optional `asOf` ISO 8601 timestamp with an offset (such as `2026-03-14T23:59:59.999+01:00` to read state as of the end of 14 March in Amsterdam). Invalid parameters reject with `permission.invalid_args`.
 
-Recall returns a `BrainPack` containing `items` (ranked best first within budget), `notFound` (parts of the question without matching readable sources), and `truncated` (whether the token budget cut or omitted matches). Each item includes `text`, `whole`, `found`, `version`, `position`, and `source` (`id` and `producer`, identifying an upload, chat, `channel` message, run, company vision from onboarding kickoff, confirmed staff teams, or `connected` shared-connection content).
+Recall returns a `BrainPack` containing `items` (ranked best first within budget), `notFound` (parts of the question without matching readable sources), and `truncated` (whether the token budget cut or omitted matches). Each item includes `text`, `whole`, `found`, `version`, `position`, and `source` (`id` and `producer`, identifying an upload, chat, `channel` message, run, company vision from onboarding kickoff, confirmed staff teams, organizational facts (`record`), or `connected` shared-connection content).
 
 Company-wide recall searches uploads shared with everyone, company vision, confirmed teams, channel messages within access, and `connected` passages from shared connections opened to everyone. Reading a `connected` passage marks the App as holding outside data. Files synced from selected locations on shared connections are excluded from recall and entity lookups across Apps, workflows, and chat code.
 

@@ -37,6 +37,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
+import { settleRecordProjections } from "./brain-record-projection.ts";
 import { brainRecords, workflowResources } from "./db/core/schema.ts";
 import { inList, notNullFailed, statementsWithin } from "./db/d1.ts";
 
@@ -421,6 +422,9 @@ const writeRecords = async (
             AND (ref.forgotten_at IS NOT NULL OR source.forgotten_at IS NOT NULL)
         ) THEN ${record.id} END`
         : record.id,
+    projection: ["source", "statement", "team", "tool"].includes(record.type)
+      ? ("add" as const)
+      : null,
     body: bodyOf(record),
     addedAt,
   });
@@ -543,7 +547,12 @@ export const addBrainRecords = async (
       issues: taken.map(({ id }) => `${id}: the onboarding's team`),
     });
   }
-  return await keepRecords(env, actorOf(person), records, held);
+  const result = await keepRecords(env, actorOf(person), records, held);
+  await settleRecordProjections(
+    env,
+    records.map(({ id }) => id)
+  );
+  return result;
 };
 
 /** A stored body as JSON; `undefined` when it isn't. */

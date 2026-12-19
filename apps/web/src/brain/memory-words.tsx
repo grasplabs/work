@@ -222,6 +222,7 @@ export const MemoryOrigin = ({ memory }: { memory: BrainMemoryShown }) => {
       <Trans>From what people across the company say, version {version}</Trans>
     ),
     kickoff: <Trans>From the company&apos;s vision, version {version}</Trans>,
+    record: <Trans>From an organization record, version {version}</Trans>,
     roster: <Trans>From the company&apos;s teams, version {version}</Trans>,
     connected: <Trans>Read from a shared connection, version {version}</Trans>,
     sync: <Trans>Copied from a connected system, version {version}</Trans>,

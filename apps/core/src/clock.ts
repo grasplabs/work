@@ -199,7 +199,8 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
       await env.CONNECT.ensureClock();
     },
   },
-  // Check for interrupted source removals once a quarter hour. The scan
+  // Retry record additions and erasures, and finish interrupted source
+  // removals once a quarter hour. The scan
   // covers the capped records table, looking up each live statement's
   // source by indexed id. After a full batch, continue next minute.
   {

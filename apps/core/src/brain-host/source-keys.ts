@@ -79,6 +79,7 @@ const producerKinds = kindsWithoutColon([
   "opinion",
   "kickoff",
   "roster",
+  "record",
   "connected",
   "sync",
 ]);

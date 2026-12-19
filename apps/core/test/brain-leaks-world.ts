@@ -15,6 +15,7 @@ import { appFor } from "../src/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import { handOverProducers } from "../src/brain-hand-overs.ts";
+import { recordSource } from "../src/brain-origins.ts";
 import { selectSkillsFor } from "../src/brain-skills.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import {
@@ -354,6 +355,7 @@ const plantWorld = async () => {
     "the company's opinion from the interviews": markerWord(),
     "the company's vision from the kickoff": markerWord(),
     "the company's teams from its staff list": markerWord(),
+    "an organization record": markerWord(),
   };
   const {
     "an upload for everyone": everyoneUploadMarker,
@@ -1214,6 +1216,18 @@ const plantWorld = async () => {
     { producer: "roster", id: crypto.randomUUID() }
   );
 
+  // A real record must stand in D1 for even a company-wide read.
+  const recordId = unique();
+  await sharingAdmin.api.brain.addRecords([
+    {
+      type: "source",
+      id: recordId,
+      kind: "document",
+      date: "2026-10-10",
+      title: `Dispatch handbook ${companyMarkers["an organization record"]}`,
+    },
+  ]);
+
   // Through each producer core hands over (brain-hand-overs.ts), as it
   // does: a workflow run of the holder's that ended, and a turn of the
   // holder's own chat (GRA-1805), its question and answer both marked
@@ -1543,6 +1557,11 @@ const plantWorld = async () => {
     kickoff: {
       marker: "the company's vision from the kickoff",
       source: kickoffSource,
+      reader: outsider,
+    },
+    record: {
+      marker: "an organization record",
+      source: await recordSource(recordId),
       reader: outsider,
     },
     roster: {
