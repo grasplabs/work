@@ -1822,6 +1822,12 @@ describe("a link whose evidence is erased", () => {
 
   it("separates the subjects of a replacement when its bridge disappears", async () => {
     const at = await setUp();
+    // Anna still has two linked mentions after the bridge to Jan goes.
+    const alias = await add(
+      at.access,
+      [person(at.anna)],
+      [byWriter("Handles tenders")]
+    );
     const sales = await add(
       at.access,
       [person(at.jan, undefined, at.entity)],
@@ -1829,7 +1835,7 @@ describe("a link whose evidence is erased", () => {
     );
     // The writer says, of Jan's card by its id, that one memory replaces
     // both: Anna's (linked by her name) and Jan's own.
-    await add(
+    const replacement = await add(
       at.access,
       [person(at.jan, undefined, at.entity)],
       [
@@ -1842,6 +1848,25 @@ describe("a link whose evidence is erased", () => {
 
     await erase(at.mistaken);
 
+    const [anna] = await foundBy(at.anna, at.reader);
+    const current = async () => {
+      const { memories } = await shared().readMemories({
+        reader: at.reader,
+        entity: anna ?? "",
+      });
+      return memories.map(({ id }) => id).toSorted();
+    };
+    await expect(current()).resolves.toStrictEqual(alias.memories);
+    await shared().retireMemory({
+      reader: at.reader,
+      memory: replacement.memories[0] ?? "",
+      writer: "writer",
+      change: crypto.randomUUID(),
+      undo: true,
+    });
+    await expect(current()).resolves.toStrictEqual(
+      [...alias.memories, at.procurement].toSorted()
+    );
     expect({
       jan: await statementsOf(at.entity, at.reader),
       found: await foundBy(at.anna, at.reader),

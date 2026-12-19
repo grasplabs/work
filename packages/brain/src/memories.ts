@@ -182,7 +182,9 @@ export const newerSql = (
     AND newer.value_key = ${alias}.value_key${rest}
   UNION ALL
   SELECT ${startSql("newer")} AS at FROM memory_replacements AS named
-  CROSS JOIN memories AS newer ON newer.row = named.memory
+  -- A named replacement follows the row even after its subject moves
+  -- off this card. Its lineage, visibility and dates need no projection.
+  CROSS JOIN main.memories AS newer ON newer.row = named.memory
   WHERE named.replaced = ${alias}.row
     AND (named.undone_at IS NULL OR named.undone_at > ${learned})${named}
   )`;

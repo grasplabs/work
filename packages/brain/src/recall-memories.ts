@@ -256,12 +256,21 @@ const currentRelationSql = `m.learned_at <= ?4 AND ${visibleSql("m")}
   AND (m.valid_until IS NULL OR m.valid_until > ?4)
   AND ${endedAtSql} IS NULL`;
 
-/**
- * `?1` entities (JSON rows), `?5` where to stop counting: for each, how
- * many current relations the reader may read it is on (either side),
- * counted up to `?5` and no further, so a hub's relations are never all
- * read.
- */
+// Resolving only the frontier gives an upper bound. Opposite endpoints
+// can merge, ending more restatements than this first pass can see.
+// Page by object then row so both directions seek in index order
+// (entity, object and object, each followed by rowid). The initial
+// (0, 0) skips facts with no object as well.
+const relationRows = (entity: string) => `
+    SELECT m.object,m.row FROM memories AS m
+    WHERE m.entity = ${entity} AND (m.object,m.row) > (?6,?7)
+      AND ${currentRelationSql}
+    UNION ALL
+    SELECT m.object,m.row FROM memories AS m
+    -- A relation of the entity to itself is counted once, above.
+    WHERE m.object = ${entity} AND m.entity != ${entity} AND (m.object,m.row) > (?6,?7)
+      AND ${currentRelationSql}`;
+
 const hubCountSql = {
   relations: false,
   preferred: false,
@@ -270,19 +279,16 @@ const hubCountSql = {
   statement: `
 WITH ${readableSql}
 SELECT asked.value AS entity, (
-  SELECT count(*) FROM (
-    SELECT 1 FROM memories AS m
-    WHERE m.entity = asked.value AND m.object IS NOT NULL
-      AND ${currentRelationSql}
-    UNION ALL
-    SELECT 1 FROM memories AS m
-    -- A relation of the entity to itself is counted once, above.
-    WHERE m.object = asked.value AND m.entity != asked.value
-      AND ${currentRelationSql}
-    LIMIT ?5
-  )
+  SELECT count(*) FROM (${relationRows("asked.value")} LIMIT ?5)
 ) AS relations
 FROM json_each(?1) AS asked`,
+};
+
+const hubRelationsSql = {
+  relations: false,
+  preferred: false,
+  anchors: "SELECT ?1 AS entity, NULL AS object WHERE ?20 IS ?20",
+  statement: `WITH ${readableSql} ${relationRows("?1")} ORDER BY object, row LIMIT ?5`,
 };
 
 /**
@@ -380,12 +386,15 @@ const foundOf = (
 });
 
 /**
- * Bindings a statement judging memories takes after its five (`?6` to
- * `?19`, unused here), before `?20`, the moment the dates a fact is true
- * are judged at (memories.ts `validSql`): unbound, so they are judged at
- * `?4`, the one moment of the recall.
+ * After the hub cursor (`?6`, `?7`), leave through `?20` null so dates
+ * are judged at `?4`, the one moment of the recall (memories.ts `validSql`).
  */
-const unusedBindings = 15;
+const unusedBindings = 13;
+
+interface RelationCursor extends Record<string, SqlStorageValue> {
+  object: number;
+  row: number;
+}
 
 /**
  * Runs `statement`, one that judges memories (memories.ts `memoriesSql`,
@@ -397,7 +406,8 @@ const run = <T extends Record<string, SqlStorageValue>>(
   first: SqlStorageValue,
   reader: Reader,
   at: number,
-  limit: number
+  limit: number,
+  after?: RelationCursor
 ): T[] =>
   executeMemories<T>(
     sql,
@@ -409,8 +419,42 @@ const run = <T extends Record<string, SqlStorageValue>>(
     JSON.stringify(reader.groups),
     at,
     limit,
+    after?.object ?? 0,
+    after?.row ?? 0,
     ...Array.from<null>({ length: unusedBindings }).fill(null)
   ).toArray();
+
+// Judge both ends of a possible hub's relations in small pages. Only
+// when some were restatements can it take more than one page to decide.
+const isHub = (sql: SqlStorage, entity: number, reader: Reader, at: number) => {
+  let count = 0;
+  let after: RelationCursor | undefined;
+  while (count <= hubRelationsMax) {
+    const rows = run<RelationCursor>(
+      sql,
+      hubRelationsSql,
+      entity,
+      reader,
+      at,
+      hubRelationsMax + 1,
+      after
+    );
+    if (count + rows.length <= hubRelationsMax) {
+      return false;
+    }
+    count += chosenMemories(
+      sql,
+      rows.map(({ row }) => row),
+      reader,
+      at
+    ).length;
+    if (rows.length <= hubRelationsMax) {
+      break;
+    }
+    after = rows.at(-1);
+  }
+  return count > hubRelationsMax;
+};
 
 /** The entities of `frontier` that are hubs for the reader as of `at`. */
 const hubsOf = (
@@ -428,7 +472,10 @@ const hubsOf = (
       at,
       hubRelationsMax + 1
     )
-      .filter(({ relations }) => relations > hubRelationsMax)
+      .filter(
+        ({ entity, relations }) =>
+          relations > hubRelationsMax && isHub(sql, entity, reader, at)
+      )
       .map(({ entity }) => entity)
   );
 

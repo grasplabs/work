@@ -477,6 +477,59 @@ describe("recall through memories", () => {
     });
   });
 
+  it.each(["incoming", "outgoing"])(
+    "counts repeated %s reports on one visible card once and stops at a genuine hub",
+    async (direction) => {
+      const group = unique("team");
+      const extra = unique("team");
+      const reader = readerOf(unique("member"), group);
+      const both = readerOf(unique("member"), group, extra);
+      const name = word();
+      const { entities } = await remember(
+        audience(group),
+        [{ key: "card", kind: "person", names: [name] }],
+        [fact("card", "Works in sales")]
+      );
+      const card = {
+        key: "card",
+        kind: "person" as const,
+        id: entities.card ?? "",
+      };
+      const report = (key: string) =>
+        direction === "incoming"
+          ? fact(key, "Reports to", { object: "card" })
+          : fact("card", "Reports to", { object: key });
+      const anna = `Anna Smit ${word()}`;
+      for (let index = 0; index <= hubRelationsMax; index += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- successive reports from one writer
+        await remember(
+          audience(group),
+          [card, { key: "other", kind: "person", names: [anna] }],
+          [report("other")],
+          reader
+        );
+      }
+      const others = Array.from({ length: hubRelationsMax }, (_, index) => ({
+        key: `other${index}`,
+        kind: "person" as const,
+        names: [word()],
+      }));
+      await remember(
+        audience(extra),
+        [card, ...others],
+        others.map(({ key }) => report(key)),
+        both
+      );
+      await expect(byEntitiesOf(reader, name)).resolves.toStrictEqual([
+        "Reports to",
+        "Works in sales",
+      ]);
+      await expect(byEntitiesOf(both, name)).resolves.toStrictEqual([
+        "Works in sales",
+      ]);
+    }
+  );
+
   // GRA-1742's third criterion: a hub counts current relations only.
   it("counts a hub by its current relations alone, not those ended or out of use", async () => {
     const group = unique("team");
