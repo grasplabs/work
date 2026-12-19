@@ -396,7 +396,7 @@ const gone = {
  * and Carl's relations to her, then enough of a project's memories to fill
  * a part of an export, then her address on her card and on Greta's.
  */
-const lateWorld = async () => {
+const lateWorld = async (anotherMention = false) => {
   const group = unique("g");
   const reader: Reader = { person: unique("reader-"), groups: [group] };
   const local = word();
@@ -433,6 +433,13 @@ const lateWorld = async () => {
     [fromApp("a", `${name} is on leave ${marker.nameOnly}`)]
   );
   const card = her.entities.a ?? "";
+  if (anotherMention) {
+    // A separate anchor linked by name before either address is written.
+    await add(
+      [{ key: "a", kind: "person", names: [name] }],
+      [fromApp("a", `${name} chairs the committee`)]
+    );
+  }
   const bob = await add(
     [
       { key: "b", kind: "person", names: [`Bob ${word()}`] },
@@ -901,7 +908,7 @@ describe("a person's erasure and restores", () => {
 
   describe("a person's erasure on a store a restore half filled", () => {
     it("takes her card the restore wrote by name only, and it stays gone once the store is used", async () => {
-      const w = await lateWorld();
+      const w = await lateWorld(true);
       const id = await exportNow();
       await restore(shared(), empty);
       const failed = await failedAtHerAddress(id, w.local);

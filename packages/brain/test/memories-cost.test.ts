@@ -395,10 +395,11 @@ describe("what reading memories costs", () => {
     const group = word();
     const reader = readerOf("reader", group);
     const keys = Array.from({ length: 120 }, (_, i) => `person${i}`);
+    const memories: string[] = [];
     for (let part = 0; part < 4; part += 1) {
       for (const batch of [keys.slice(0, 60), keys.slice(60)]) {
         // oxlint-disable-next-line no-await-in-loop -- keep each person's first mention before their aliases
-        await add(
+        const added = await add(
           stub,
           group,
           batch.map((key) => ({
@@ -412,8 +413,11 @@ describe("what reading memories costs", () => {
           })),
           batch.map((key) => fact(key, `Mention ${part}`))
         );
+        memories.push(...added.memories);
       }
     }
+    const pins = await stub.readableMemories({ reader, memories });
+    expect(pins.map(({ memory }) => memory)).toStrictEqual(memories);
     const wide = await stub.findEntities({ reader, limit: 100 });
     expect(wide.entities).toHaveLength(100);
     const page = await stub.findEntities({ reader, limit: 2 });

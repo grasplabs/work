@@ -785,20 +785,13 @@ WHERE m.learned_at <= ?4
           ))) END
   AND ${visibleSql("m")}`;
 
-/**
- * Of `memories`, those the reader may read now and their writer has not
- * retired (contract.ts `readableMemories`), or, with `about`, those about
- * that entity now, where their add linked them on evidence or they hold
- * a link, in the order asked, each once, with the entities each is on
- * now.
- */
-export const readableMemories = (
+const readableBatch = (
   sql: SqlStorage,
-  { memories, reader, about }: ReadableMemoriesRequest
+  reader: Reader,
+  at: number,
+  memories: readonly ReadableMemoriesRequest["memories"][number][],
+  about?: string
 ): ReadableMemory[] => {
-  const requests = new Map(
-    memories.map((item) => [JSON.stringify(item), item])
-  );
   const asked = [
     ...new Set(
       memories.map((item) => (typeof item === "string" ? item : item.memory))
@@ -807,7 +800,6 @@ export const readableMemories = (
   if (asked.length === 0) {
     return [];
   }
-  const at = readMoment(sql);
   const identity = identityOfMemories(
     sql,
     reader,
@@ -845,7 +837,7 @@ export const readableMemories = (
     : undefined;
   const matches = (pinned: string | null, current: string | null) =>
     pinned === current || (pinned !== null && aliases?.get(pinned) === current);
-  return [...requests.values()].flatMap((request) => {
+  return memories.flatMap((request) => {
     const id = typeof request === "string" ? request : request.memory;
     const row = readable.get(id);
     if (!row) {
@@ -870,4 +862,26 @@ export const readableMemories = (
       },
     ];
   });
+};
+
+/**
+ * Of `memories`, those the reader may read now and their writer has not
+ * retired (contract.ts `readableMemories`), or, with `about`, those about
+ * that entity now, where their add linked them on evidence or they hold
+ * a link, in the order asked, each once, with the entities each is on
+ * now.
+ */
+export const readableMemories = (
+  sql: SqlStorage,
+  { memories, reader, about }: ReadableMemoriesRequest
+): ReadableMemory[] => {
+  const requests = new Map(
+    memories.map((item) => [JSON.stringify(item), item])
+  );
+  const at = readMoment(sql);
+  // Unrelated pins can together exceed one walk. Split only between
+  // requests, always checking both endpoints in the same projection.
+  return identityBatches([...requests.values()], (batch) =>
+    readableBatch(sql, reader, at, batch, about)
+  );
 };

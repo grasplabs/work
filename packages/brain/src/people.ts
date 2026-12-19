@@ -485,7 +485,9 @@ export const applyPerson = (
   const entities = [...holding, ...byId];
   // Ledger replay carries the exact closures. Recomputing a cluster
   // against older evidence could erase somebody else on that snapshot.
-  const cards = holding.filter(({ alone }) => alone).map(({ row }) => row);
+  // A partial restore may have written a name and its aliases before
+  // the identifying line. Its checked card is also a live starting point.
+  const cards = entities.filter(({ alone }) => alone).map(({ row }) => row);
   if (!confirmed && cards.length > 0) {
     const closedRows = new Set(entities.map(({ row }) => row));
     for (const row of erasureMembers(sql, cards)) {
