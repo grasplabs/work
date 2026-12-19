@@ -38,4 +38,4 @@ Canva's tools are your Canva connection's actions. Find the connection with `too
    - **Copy:** in the brand's voice as your person describes it.
    - **Consistency:** the brand applied the same way on every page.
 5. **Report.** The overall verdict in one line, then what's off brand (each with its page, element, the value found and the brand's), what you can't tell and what would settle it, and what's on brand. Keep clear breaks of the brand (the wrong logo, a colour outside the palette) apart from small drift.
-6. **Offer to fix it.** Text colour and a font's size, weight and style can be changed with Canva's editing tools (see `canva-edit-design`). A font's family and backgrounds have to be changed in Canva's editor.
+6. **Offer to fix it**, if your connection offers Canva's editing tools (`start-editing-transaction`, `perform-editing-operations`, `commit-editing-transaction`). With them, text colour and a font's size, weight and style can be changed (see `canva-edit-design`). A font's family and backgrounds have to be changed in Canva's editor.

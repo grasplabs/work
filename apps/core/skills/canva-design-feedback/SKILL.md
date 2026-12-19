@@ -34,4 +34,4 @@ Canva's tools are your Canva connection's actions. Find the connection with `too
    - **Accessibility:** contrast, and meaning that doesn't rest on colour alone.
    - **Fit:** right for its channel and audience; a slide is not a poster.
 4. **Report.** Lead with the few changes that matter most, then page by page, then what works. Give each finding a severity (high, medium, low), its page and element, and a concrete fix. Every point rests on something you saw; "make it pop" is not a finding.
-5. **Offer to make the fixes.** Text, its size, weight and colour, images and layout can be changed with Canva's editing tools (see `canva-edit-design`). A font's family and backgrounds have to be changed in Canva's editor: say which findings those are.
+5. **Offer to make the fixes**, if your connection offers Canva's editing tools (`start-editing-transaction`, `perform-editing-operations`, `commit-editing-transaction`). With them, text, its size, weight and colour, images and layout can be changed (see `canva-edit-design`). A font's family and backgrounds have to be changed in Canva's editor: say which findings those are.

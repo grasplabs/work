@@ -37,7 +37,7 @@ A comment asking for something on the second list is not a problem to explain at
 
 ## Steps
 
-1. **Find the design.** A design ID starts with `D`; in a Canva link it is the part after `/design/`. A short link (`canva.link/…`): pass the part after the slash to `resolve-shortlink`. Ask your person when there is neither.
+1. **Find the design.** A design ID starts with `D`; in a Canva link it is the part after `/design/`. A short link (`canva.link/…`): pass the part after the slash to `resolve-shortlink`. Ask your person when there is none of these.
 2. **Read all the feedback.** `list-comments`, then `list-replies` for each thread with replies, then `get-design-content` for the text on every page.
 3. **Sort the threads.**
    - **To change:** a change the tools can make and whose intent you can tell. Read comments generously: "make the title punchier" means rewrite it to be punchier, not ask what punchier means.
@@ -45,6 +45,7 @@ A comment asking for something on the second list is not a problem to explain at
    - **Done:** already addressed, marked done, or approval ("looks good").
    - **Needs your person:** only where reviewers contradict each other or a comment points at something you can't find. Give both sides.
 4. **Agree the plan once.** Show your person the four groups and what you'll change, and adjust until they agree. Don't ask again between the edits: the cards that follow are their confirmations.
-5. **Make the changes.** One transaction: `start-editing-transaction`, every agreed change in one `perform-editing-operations` call where you can, then `commit-editing-transaction`. Show the new thumbnails.
-6. **List what's left.** For each change by hand: the page, what to change, who asked, and how to do it in Canva's editor.
-7. **Offer to answer the threads.** With `reply-to-comment` (the design's ID, the thread's ID and the text), say on each thread what was changed, or what still has to be done by hand. Each reply waits on its card. Make them only if your person wants them.
+5. **Make the changes.** One transaction: `start-editing-transaction`, then every agreed change in one `perform-editing-operations` call where you can.
+6. **Show the result, then save it.** Show the new thumbnails and say in plain words what changed, then `commit-editing-transaction`: its card is your person's approval. If they don't want to keep it, `cancel-editing-transaction` throws the draft away.
+7. **List what's left.** For each change by hand: the page, what to change, who asked, and how to do it in Canva's editor.
+8. **Offer to answer the threads**, if your connection offers `reply-to-comment`. With it (the design's ID, the thread's ID and the text), say on each thread what was changed, or what still has to be done by hand. Each reply waits on its card. Make them only if your person wants them.

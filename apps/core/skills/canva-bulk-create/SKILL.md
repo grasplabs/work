@@ -28,7 +28,8 @@ Canva's tools are your Canva connection's actions. Find the connection with `too
 3. **Read its fields.** `get-brand-template-dataset` gives each field's exact name and its kind: text, image, video, chart or sheet. Use the names exactly as given.
 4. **Match columns to fields.** Show a table: each field, its kind, the column you matched it to, and any you couldn't match. Match names loosely (case, spaces), and settle anything unclear with your person before you start.
    - A text field takes the column's text.
-   - An image field takes a Canva asset ID. A column of IDs can go in as it is. A column of public HTTPS addresses needs `upload-asset-from-url` for each row first, which gives the ID. With neither, ask whether to keep the template's own image (leave the field out) or stop.
-   - Leave chart and sheet fields out unless your person gives the data for them: `autofill-design` can't fill a sheet field yet.
+   - An image field takes a Canva asset ID. A column of IDs can go in as it is. A column of public HTTPS addresses needs `upload-asset-from-url` for each row first, which gives the ID; if your connection doesn't offer it, treat the column as missing. With neither, ask whether to keep the template's own image (leave the field out) or stop.
+   - Leave a chart field out unless your person gives the data for it.
+   - Always leave a sheet field out: `autofill-design` can't fill one yet.
 5. **Make the designs, one row per step.** `autofill-design` with the template's ID (`brand_template_id`), the row's `data` (each field's name with its kind and value, such as `{ "type": "text", "text": "…" }`) and a `title` that names the row. Skip a row whose fields are all empty and say so. If a row fails, note why and go on with the next.
 6. **Report.** How many rows were tried, a link to each new design, and each failed row with its reason. A design made this way is an ordinary Canva design your person can edit further.

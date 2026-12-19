@@ -32,7 +32,7 @@ Canva's tools are your Canva connection's actions. Find the connection with `too
 3. **`commit-editing-transaction`** saves the edits. Before you call it, show your person the new thumbnails and say in plain words what changed: its card is their approval. Don't say the design is saved before the commit has succeeded.
 4. **`cancel-editing-transaction`** throws the draft away, when your person doesn't want it.
 
-A transaction that isn't committed is lost, and so is one whose commit fails. A commit fails when someone else edited the design meanwhile: cancel, start a new transaction, make the edits again and commit.
+A transaction that isn't committed is lost, and so is one whose commit fails. A commit fails when someone else edited the design meanwhile: cancel, start a new transaction and look at the design as it is now. Where someone changed the same elements, show your person what changed and settle with them what to do before you make the edits again and commit.
 
 ## What an edit can and can't do
 
@@ -44,7 +44,7 @@ The operations `perform-editing-operations` takes:
 - layout: `position_element` and `resize_element`;
 - the design's title: `update_title`.
 
-An image to insert needs an asset ID: `upload-asset-from-url` takes a public HTTPS address and gives one.
+An image to insert needs an asset ID. Where your connection offers `upload-asset-from-url`, it takes a public HTTPS address and gives one; otherwise ask your person for an image already in their Canva.
 
 It can't change a font's family, add a text box, change a background, add, remove or reorder pages, touch animations, group elements or restyle shapes (only the text inside them). Say so, and tell your person where to do it in Canva's editor, rather than trying a workaround.
 
