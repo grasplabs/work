@@ -1645,6 +1645,9 @@ export const eventsKeptMs = 90 * 24 * 60 * 60 * 1000;
 /** Most events one add takes (`Brain.addEvents`); a host with more sends a page after the other. */
 export const eventsPerAddMax = 500;
 
+/** One page of retired groups, well within one SQLite JSON binding even at six bytes per code unit. */
+export const retiredTeamsPerPage = 100;
+
 /** A MAC the host makes under a key of its own (HMAC-SHA256), in hex. */
 const macSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 
@@ -3616,11 +3619,13 @@ export interface Brain {
    * store refuses them.
    */
   addEvents: (request: NewEvents) => Promise<void>;
+  /** Deletes expired events and returns the host's last retirement cursor, or null to start. */
+  expireEvents: () => Promise<string | null>;
   /**
-   * Deletes expired events and closes retired teams to late writes.
-   * The shared store's alone. Safe to repeat.
+   * Clears and permanently closes these groups. A sweep records its next
+   * cursor (null at the end). An immediate deletion leaves it alone.
    */
-  expireEvents: (retiredTeams?: string[]) => Promise<void>;
+  retireEventTeams: (teams: string[], next?: string | null) => Promise<void>;
   /**
    * The routines seen in each team's events now (routines-observed.ts):
    * which step follows which, by plain counting, each move kept only when

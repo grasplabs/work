@@ -51,6 +51,7 @@ import {
   proposalRequestSchema,
   proposalSettleSchema,
   proposalsRequestSchema,
+  retiredTeamsPerPage,
   sharedPersonErasureSchema,
   writerErasureSchema,
   readableMemoriesRequestSchema,
@@ -220,7 +221,7 @@ import {
   sourcesWithoutCurrent,
 } from "./erasure.ts";
 import type { ErasureStore } from "./erasure.ts";
-import { addEvents, expireEvents } from "./events.ts";
+import { addEvents, expireEvents, retireEventTeams } from "./events.ts";
 import {
   exportFile,
   exportStatus,
@@ -1730,16 +1731,24 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return observedRoutines(this.ctx.storage.sql);
   }
 
-  /** Deletes expired events and closes retired teams (events.ts). */
-  async expireEvents(retiredTeams: string[] = []): Promise<void> {
+  /** Commit retention before the host reads the next page of retired teams. */
+  async expireEvents(): Promise<string | null> {
     if (this.#kind.kind === "person") {
       throw new Error(sharedOnly);
     }
     await this.#readyToWrite();
-    expireEvents(
+    return expireEvents(this.ctx.storage, Date.now());
+  }
+
+  async retireEventTeams(teams: string[], next?: string | null): Promise<void> {
+    if (this.#kind.kind === "person") {
+      throw new Error(sharedOnly);
+    }
+    await this.#readyToWrite();
+    retireEventTeams(
       this.ctx.storage,
-      checked(z.array(principalSchema), retiredTeams),
-      Date.now()
+      checked(z.array(principalSchema).max(retiredTeamsPerPage), teams),
+      checked(principalSchema.nullish(), next)
     );
   }
 

@@ -805,9 +805,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // deletes theirs (brain.ts `erasePersonShared`); the rest go after 90
   // days (`eventsKeptMs`).
   "brainStore.events": { erased: "brain_shared" },
-  // The tags an erasure of events closed, so a late write under one is
-  // refused: MACs of a person and a team under core's key, opaque without
-  // it, each deleted once no event under it could still arrive (90 days).
+  // A late drain cannot write under a closed tag. Person-and-team MACs
+  // expire after 90 days. Retired team IDs (`group:*`) stay closed for good.
   "brainStore.closed_event_tags": {
     kept: "blocks late writes: opaque person tags for 90 days and retired team IDs, which identify no person",
   },

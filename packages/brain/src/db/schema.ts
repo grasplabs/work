@@ -1495,19 +1495,15 @@ export const events = sqliteTable(
 );
 
 /**
- * The tags of who took events (`events.who`) that an erasure closed
- * (events.ts `eraseEventsIn`): an add of an event under one is refused, so a
- * drain that read a person's teams before their erasure can't bring their
- * events back after it. Each is kept only as long as an event could live
- * (`eventsKeptMs` from `at`). Person tags are hex MACs. Retired teams
- * use `group:` followed by the team principal, independent of the key.
- * The host supplies these again on every expiry.
+ * A late drain cannot bring events back after erasure. Person tags are
+ * hex MACs kept for `eventsKeptMs` after closure. Retired teams use
+ * `group:` followed by the team principal and stay closed across key changes.
  */
 export const closedEventTags = sqliteTable(
   "closed_event_tags",
   {
     who: text().primaryKey(),
-    /** When it was closed, in milliseconds. */
+    /** Closure time in milliseconds, or Number.MAX_SAFE_INTEGER for a permanent tag. */
     at: integer().notNull(),
   },
   (table) => [index("closed_event_tags_at_idx").on(table.at)]

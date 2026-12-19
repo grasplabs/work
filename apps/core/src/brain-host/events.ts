@@ -1,4 +1,8 @@
-import { eventsPerAddMax, wellFormedString } from "@grasp-os/brain/contract";
+import {
+  eventsPerAddMax,
+  retiredTeamsPerPage,
+  wellFormedString,
+} from "@grasp-os/brain/contract";
 import type {
   NewEvent,
   ObservedRoutine,
@@ -8,7 +12,7 @@ import { toHex } from "@grasp-os/shared/encoding";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
-import { eq } from "drizzle-orm";
+import { eq, gt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -237,15 +241,38 @@ export const erasePersonShared = async (
   });
 };
 
+/** The deletion hook closes just this team without advancing the clock's cursor. */
+export const retireTeamEvents = async (
+  env: BrainEnv,
+  teamId: string
+): Promise<void> => {
+  await brain(env).retireEventTeams([teamGroup(teamId)]);
+};
+
 /**
- * The delete trigger retires each ID in the same statement. Replaying
- * those IDs on the clock also repairs a missed hook or a restored store.
+ * Commit retention before touching D1. Walk the deletion trigger's permanent
+ * IDs one page per minute, starting over at the end so a missed hook, an ID
+ * inserted behind the cursor or a restored store is covered on the next pass.
  */
 export const expireEvents = async (
   env: BrainEnv & Pick<Env, "DB">
 ): Promise<void> => {
-  const retired = await drizzle(env.DB).select().from(retiredTeamIds);
-  await brain(env).expireEvents(retired.map(({ id }) => teamGroup(id)));
+  const store = brain(env);
+  const after = await store.expireEvents();
+  const retired = await drizzle(env.DB)
+    .select()
+    .from(retiredTeamIds)
+    .where(after === null ? undefined : gt(retiredTeamIds.id, after))
+    .orderBy(retiredTeamIds.id)
+    .limit(retiredTeamsPerPage);
+  if (retired.length > 0 || after !== null) {
+    await store.retireEventTeams(
+      retired.map(({ id }) => teamGroup(id)),
+      retired.length === retiredTeamsPerPage
+        ? (retired.at(-1)?.id ?? null)
+        : null
+    );
+  }
 };
 
 /**

@@ -1,4 +1,4 @@
-import { eventsKeptMs, principalMaxLength } from "./contract.ts";
+import { eventsKeptMs } from "./contract.ts";
 import type { NewEvent } from "./contract.ts";
 import { jsonSlices, sqliteStringMaxBytes } from "./sql-lists.ts";
 
@@ -123,34 +123,46 @@ export const addEvents = (
   });
 };
 
-/**
- * Deletes every event older than `eventsKeptMs` as of `now`, and every
- * closed tag as old: no event under it can arrive later than that.
- */
+const retirementCursor = "events.retirementCursor";
+
+/** Only person tags expire. A retired team can never be reused. */
 export const expireEvents = (
   storage: DurableObjectStorage,
-  retiredTeams: readonly string[],
   now: number
-): void => {
-  const { sql } = storage;
+): string | null => {
   storage.transactionSync(() => {
-    sql.exec("DELETE FROM events WHERE at < ?", now - eventsKeptMs);
-    sql.exec("DELETE FROM closed_event_tags WHERE at < ?", now - eventsKeptMs);
-    // Each code unit takes at most six bytes in JSON, plus quotes and comma.
-    const perList = Math.floor(
-      sqliteStringMaxBytes / (6 * principalMaxLength + 3)
+    storage.sql.exec("DELETE FROM events WHERE at < ?", now - eventsKeptMs);
+    storage.sql.exec(
+      "DELETE FROM closed_event_tags WHERE at < ? AND who NOT GLOB 'group:*'",
+      now - eventsKeptMs
     );
-    for (const teams of jsonSlices(retiredTeams, perList)) {
-      sql.exec(
+  });
+  return storage.kv.get<string | null>(retirementCursor) ?? null;
+};
+
+/** Commit the page and its progress together. A failed page is safe to repeat. */
+export const retireEventTeams = (
+  storage: DurableObjectStorage,
+  teams: readonly string[],
+  next: string | null | undefined
+): void => {
+  storage.transactionSync(() => {
+    if (teams.length > 0) {
+      const listed = JSON.stringify(teams);
+      storage.sql.exec(
         "DELETE FROM events WHERE team IN (SELECT value FROM json_each(?))",
-        teams
+        listed
       );
-      sql.exec(
+      // Keep permanent tags outside the expiry index's range as they accumulate.
+      storage.sql.exec(
         `INSERT OR IGNORE INTO closed_event_tags (who, at)
          SELECT 'group:' || value, ? FROM json_each(?)`,
-        now,
-        teams
+        Number.MAX_SAFE_INTEGER,
+        listed
       );
+    }
+    if (next !== undefined) {
+      storage.kv.put(retirementCursor, next);
     }
   });
 };

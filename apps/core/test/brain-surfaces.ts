@@ -5116,6 +5116,11 @@ export const coreProbes = {
       ]),
     ];
   },
+  retireTeamEvents: async () => [
+    await answer("retiring a team", async () => {
+      await coreBrain.retireTeamEvents(env, crypto.randomUUID());
+    }),
+  ],
   expireEvents: async ({ personId, markers }) => {
     await coreBrain.recordEvents(env, [
       {
@@ -12300,6 +12305,16 @@ export const storeProbes = {
       ),
     ];
   },
+  retireEventTeams: async ({ personId }) => [
+    await answer("retiring a team in the shared store", async () => {
+      await store().retireEventTeams([`team:${crypto.randomUUID()}`]);
+    }),
+    await answer("retiring a team in a personal store", async () => {
+      await personalStore(personId).retireEventTeams([
+        `team:${crypto.randomUUID()}`,
+      ]);
+    }),
+  ],
   expireEvents: async ({ personId }) => [
     await answer("an expiry", async () => {
       await store().expireEvents();

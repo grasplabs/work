@@ -100,12 +100,14 @@ export const removalsFailingOnce = (): Env => {
 };
 
 /**
- * Core's env, but every erasure of a source in the Brain's stores waits
+ * Core's env, but the specified call in the Brain's stores waits
  * until `release` is called once it has been asked for: `reached`
  * settles when the first is asked, so a test holds a step of work at that
  * await and runs other work meanwhile, with no sleeps.
  */
-export const erasuresHeld = (): {
+export const storeCallHeld = (
+  method: string
+): {
   env: Env;
   reached: Promise<true>;
   release: () => void;
@@ -116,7 +118,7 @@ export const erasuresHeld = (): {
     env: {
       ...env,
       BRAIN_STORE: namespaceWith(env.BRAIN_STORE, (stub) =>
-        beforeOf(stub, "eraseSource", async () => {
+        beforeOf(stub, method, async () => {
           reach(true);
           await released;
         })
@@ -128,6 +130,8 @@ export const erasuresHeld = (): {
     },
   };
 };
+
+export const erasuresHeld = () => storeCallHeld("eraseSource");
 
 /**
  * Core's env, and how many erasures of a source in the Brain's stores

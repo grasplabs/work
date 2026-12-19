@@ -237,6 +237,7 @@ export {
   expireEvents,
   observedRoutinesOf,
   recordEvents,
+  retireTeamEvents,
 } from "./brain-host/events.ts";
 export type { ObservedStep, SeenInTeam } from "./brain-host/events.ts";
 export { queueHandOvers } from "./brain-host/handovers.ts";

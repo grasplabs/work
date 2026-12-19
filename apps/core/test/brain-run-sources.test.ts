@@ -447,6 +447,19 @@ const holdNextOwners = async (
   );
 };
 
+/** A source that every reader of workflow `id` can use. */
+const grantSharedMail = async (id: string): Promise<void> => {
+  const mail = await appConnection([], mailWithSearch, {
+    audience: "everyone",
+  });
+  await storedGrant(
+    { type: "workflow", id },
+    { type: "connection", id: mail.id },
+    ["mail.search"],
+    "MAIL"
+  );
+};
+
 /** Sets connection `connectionId`'s status, as connect keeps it. */
 const setStatus = async (
   connectionId: string,
@@ -1909,63 +1922,130 @@ describe("a person's run results as their own store serves them", () => {
     });
   });
 
-  it("checks a shared connection from the first page again after the other page resolves", async () => {
+  it.each(["deactivated", "deleted"] as const)(
+    "rechecks a first-page connection %s before the other page resolves",
+    async (change) => {
+      const owner = await builder();
+      const id = await sharedWorkflow(owner, word());
+      const run = await endedRun(owner, id);
+      const ids = Array.from({ length: connectionOwnersMax + 1 }, () =>
+        crypto.randomUUID()
+      );
+      const db = connectDb();
+      await db.batch(
+        ids.map((connection) =>
+          db
+            .prepare(
+              "INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at) VALUES (?, 'microsoft', 'shared', 'active', 'native', 'microsoft-365', 0, 0)"
+            )
+            .bind(connection)
+        )
+      );
+      await env.DB.batch(
+        ids.flatMap((connection, index) => [
+          env.DB.prepare(
+            "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, NULL, 'test', 0)"
+          ).bind(connection),
+          env.DB.prepare(`INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id, actions, binding, status, requested_by, requested_at, granted_by, granted_at)
+        VALUES (?, 'workflow', ?, 'connection', ?, '["mail.search"]', ?, 'active', 'test', 0, 'test', 0)`).bind(
+            crypto.randomUUID(),
+            id,
+            connection,
+            `MAIL_${index}`
+          ),
+        ])
+      );
+      const read = async (serving: Env) => {
+        const denied = await withheldRunsOf(serving, owner.userId, [run]);
+        return denied.has(run);
+      };
+      const before = await read(env);
+      const changed = Promise.withResolvers<true>();
+      const connect = withOwnerLookup(async (page) => {
+        if (page.length < connectionOwnersMax) {
+          await changed.promise;
+          return await env.CONNECT.connectionOwners(page);
+        }
+        // Never readable together: the second page opens only after a
+        // source on the first has closed, while both answers say active.
+        const last = ids.find((connection) => !page.includes(connection)) ?? "";
+        await setStatus(last, "needs_reauth");
+        const owners = await env.CONNECT.connectionOwners(page);
+        await (change === "deleted"
+          ? db
+              .prepare("DELETE FROM connections WHERE id = ?")
+              .bind(page[0])
+              .run()
+          : setStatus(page[0] ?? "", "needs_reauth"));
+        await setStatus(last, "active");
+        changed.resolve(true);
+        return owners;
+      });
+      expect({
+        before,
+        during: await read({ ...env, CONNECT: connect }),
+        after: await read(env),
+      }).toStrictEqual({ before: false, during: true, after: true });
+    }
+  );
+
+  it("marks the result unchecked when Connect cannot verify the owner snapshot", async () => {
     const owner = await builder();
     const id = await sharedWorkflow(owner, word());
-    const run = await endedRun(owner, id);
-    const ids = Array.from({ length: connectionOwnersMax + 1 }, () =>
-      crypto.randomUUID()
-    );
-    const db = connectDb();
-    await db.batch(
-      ids.map((connection) =>
-        db
-          .prepare(
-            "INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at) VALUES (?, 'microsoft', 'shared', 'active', 'native', 'microsoft-365', 0, 0)"
-          )
-          .bind(connection)
+    const runId = await endedRun(owner, id);
+    await grantSharedMail(id);
+    const connect = new Proxy(env.CONNECT, {
+      get: (target, name): unknown =>
+        name === "connectionAccess"
+          ? async () => {
+              await Promise.resolve();
+              throw new Error("Connect unavailable");
+            }
+          : Reflect.get(target, name),
+    });
+    const serving = { ...env, CONNECT: connect };
+    const before = await resourceRunFor(env, owner, id, runId);
+    expect(before.result).toBeDefined();
+    const run = await resourceRunFor(serving, owner, id, runId);
+    expect([run.result, run.error, run.resultWithheld]).toStrictEqual([
+      undefined,
+      undefined,
+      "unchecked",
+    ]);
+    const denied = await withheldRunsOf(serving, owner.userId, [runId]);
+    expect(denied.has(runId)).toBeTruthy();
+  });
+
+  it("withholds another person's result from a demoted admin who still owns the workflow", async () => {
+    const [admin, user] = await Promise.all([
+      builder("admin"),
+      builder("user"),
+    ]);
+    const id = await sharedWorkflow(admin, word(), user);
+    const runId = await endedRun(user, id);
+    await grantSharedMail(id);
+    const before = await resourceRunFor(env, admin, id, runId);
+    expect(before.result).toBeDefined();
+    const connect = withOwnerLookup(async (ids) => {
+      const owners = await env.CONNECT.connectionOwners(ids);
+      await env.DB.prepare(
+        "UPDATE members SET role = 'builder' WHERE user_id = ?"
       )
-    );
-    await env.DB.batch(
-      ids.flatMap((connection, index) => [
-        env.DB.prepare(
-          "INSERT INTO connection_brain_audiences (connection_id, team_id, changed_by, changed_at) VALUES (?, NULL, 'test', 0)"
-        ).bind(connection),
-        env.DB.prepare(`INSERT INTO permissions (id, subject_type, subject_id, object_type, object_id, actions, binding, status, requested_by, requested_at, granted_by, granted_at)
-        VALUES (?, 'workflow', ?, 'connection', ?, '["mail.search"]', ?, 'active', 'test', 0, 'test', 0)`).bind(
-          crypto.randomUUID(),
-          id,
-          connection,
-          `MAIL_${index}`
-        ),
-      ])
-    );
-    const read = async (serving: Env) => {
-      const denied = await withheldRunsOf(serving, owner.userId, [run]);
-      return denied.has(run);
-    };
-    const before = await read(env);
-    const changed = Promise.withResolvers<true>();
-    const connect = withOwnerLookup(async (page) => {
-      if (page.length < connectionOwnersMax) {
-        await changed.promise;
-        return await env.CONNECT.connectionOwners(page);
-      }
-      // Never readable together: the second page opens only after a
-      // source on the first has closed, while both answers say active.
-      const last = ids.find((connection) => !page.includes(connection)) ?? "";
-      await setStatus(last, "needs_reauth");
-      const owners = await env.CONNECT.connectionOwners(page);
-      await setStatus(page[0] ?? "", "needs_reauth");
-      await setStatus(last, "active");
-      changed.resolve(true);
+        .bind(admin.userId)
+        .run();
       return owners;
     });
-    expect({
-      before,
-      during: await read({ ...env, CONNECT: connect }),
-      after: await read(env),
-    }).toStrictEqual({ before: false, during: true, after: true });
+    const run = await resourceRunFor(
+      { ...env, CONNECT: connect },
+      admin,
+      id,
+      runId
+    );
+    expect([run.result, run.error, run.resultWithheld]).toStrictEqual([
+      undefined,
+      undefined,
+      "refused",
+    ]);
   });
 
   it("withholds details when Connect returns a stale owner for a single connection", async () => {
@@ -2008,15 +2088,7 @@ describe("a person's run results as their own store serves them", () => {
     const [owner, user] = await Promise.all([builder(), builder("user")]);
     const id = await sharedWorkflow(owner, word(), user);
     const runId = await endedRun(user, id);
-    const mail = await appConnection([], mailWithSearch, {
-      audience: "everyone",
-    });
-    await storedGrant(
-      { type: "workflow", id },
-      { type: "connection", id: mail.id },
-      ["mail.search"],
-      "MAIL"
-    );
+    await grantSharedMail(id);
     const gate = { armed: true, held: false, released: false };
     const reading = resourceRunFor(
       { ...env, CONNECT: ownersHeld(gate) },

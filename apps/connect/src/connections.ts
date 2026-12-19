@@ -1,6 +1,7 @@
 import { isPaid } from "@grasp-os/runtime/connector";
 import {
   connectErrors,
+  connectionAccessMax,
   connectionOwnersSchema,
 } from "@grasp-os/shared/connect";
 import type {
@@ -85,9 +86,12 @@ export const connectionAccess = async (
 ): Promise<ConnectionAccess[]> => {
   const ids = connectErrors.parse(
     "connect.invalid",
-    z.array(identifierSchema),
+    z.array(identifierSchema).max(connectionAccessMax),
     request
   );
+  if (ids.length === 0) {
+    return [];
+  }
   return await drizzle(env.DB)
     .select({
       id: connections.id,
