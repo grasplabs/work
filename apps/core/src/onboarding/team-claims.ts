@@ -11,7 +11,7 @@ import {
   models,
   usableAnswerTokens,
 } from "../models.ts";
-import { statementKinds, withoutNames } from "./brain-intake.ts";
+import { newestOf, statementKinds, withoutNames } from "./brain-intake.ts";
 import { allowed, hidden, terminal } from "./plain-text.ts";
 import type { Took } from "./store.ts";
 
@@ -37,9 +37,12 @@ import type { Took } from "./store.ts";
 //   claims (`backingOf`), which of the facts each cites say it, each
 //   claim shown beside its own cited facts alone, and keeps a claim only
 //   when a fact does; a claim rests on the people whose facts do (at most
-//   `checkedEnough`), and stands only while every one of them still
-//   counts (the store's `#claimStands`). A label the answer gives that the
-//   claim didn't cite counts for nothing;
+//   `checkedEnough`, those with the newest such fact first: `newestFirst`),
+//   and stands only while every one of them still counts (the store's
+//   `#claimStands`). A label the answer gives that the claim didn't cite
+//   counts for nothing. How old a claim is goes by when the facts checked
+//   to say it were approved (`at`), the newest, which no model is shown,
+//   so always one of a person it rests on;
 // - last, one more call (`howItRunsOf`), holding only the claims' words and
 //   never a fact, asks whether each says only how the work runs: one
 //   holding a judgment, a feeling, praise or blame, a wish or anything
@@ -105,10 +108,14 @@ export const claimSource = (id: string): { producer: "claim"; id: string } => ({
 export interface ClaimBrief {
   /** Everyone on the staff list, by name: none reaches the model or the brain. */
   names: readonly string[];
-  /** The facts each person who told their own work agreed to: never the lead. */
+  /**
+   * The facts each person who told their own work agreed to, never the
+   * lead, each with when it was approved as it stands (`at`, ISO 8601;
+   * none where not known), which no model is shown.
+   */
   tellers: readonly {
     person: string;
-    facts: readonly { tag: FactTag; record: string }[];
+    facts: readonly { tag: FactTag; record: string; at: string | undefined }[];
   }[];
 }
 
@@ -118,6 +125,12 @@ export interface TeamClaim {
   text: string;
   /** Who said it: kept in the onboarding's own store, never in the brain. */
   people: string[];
+  /**
+   * When the newest fact of theirs checked to say it was approved (ISO
+   * 8601), none where not known: how old it is, never the brain's or a
+   * model's to read.
+   */
+  at: string | undefined;
 }
 
 /** A fact as the model is shown it, and whose it is. */
@@ -126,6 +139,8 @@ interface Labelled {
   person: string;
   kind: StatementKind;
   text: string;
+  /** When it was approved, never shown to a model. */
+  at: string | undefined;
 }
 
 const claimsSchema = z.object({
@@ -165,12 +180,12 @@ const labelledOf = (brief: ClaimBrief): Labelled[] => {
   const clean = withoutNames(brief.names);
   return brief.tellers
     .flatMap(({ person, facts }) =>
-      facts.flatMap(({ tag, record }) => {
+      facts.flatMap(({ tag, record, at }) => {
         const kind = statementKinds[tag];
         const text = clean(record).replaceAll(/\s+/gu, " ").trim();
         return kind === undefined || !descriptiveKinds.has(kind) || text === ""
           ? []
-          : [{ person, kind, text }];
+          : [{ person, kind, text, at }];
       })
     )
     .map((fact, index) => ({ ...fact, label: `F${index + 1}` }));
@@ -236,10 +251,32 @@ interface Candidate {
   facts: Labelled[];
 }
 
-/** The distinct people behind some facts. */
-const peopleBehind = (facts: readonly Labelled[]): string[] => [
-  ...new Set(facts.map(({ person }) => person)),
-];
+/** Two strings in code-unit order, never a locale's. */
+const order = (a: string, b: string): number => {
+  if (a === b) {
+    return 0;
+  }
+  return a < b ? -1 : 1;
+};
+
+/**
+ * The distinct people behind some facts, the one whose fact was approved
+ * newest first, then by id; one whose approval isn't known last. Never in
+ * the order the answer cited them: the people a claim rests on, at most
+ * `checkedEnough`, always hold the newest of what was checked to say it,
+ * so its age stands and falls with them.
+ */
+const newestFirst = (
+  facts: readonly { person: string; at: string | undefined }[]
+): string[] => {
+  const newest = new Map<string, string>();
+  for (const { person, at } of facts) {
+    newest.set(person, newestOf([newest.get(person), at]) ?? "");
+  }
+  return [...newest.keys()].toSorted(
+    (a, b) => order(newest.get(b) ?? "", newest.get(a) ?? "") || order(a, b)
+  );
+};
 
 /**
  * The model's claims held to the rules: a claim's facts are those it cites
@@ -684,21 +721,22 @@ const supported = async (
     [...factsByLabel.values()].map(({ label, text }) => ({ label, text }))
   );
   const backed = labelled.flatMap(({ claim, label }) => {
-    const people = peopleBehind(
-      (backing.get(label) ?? []).flatMap((each) => {
-        const fact = factsByLabel.get(each);
-        return fact === undefined ? [] : [fact];
-      })
-    ).slice(0, checkedEnough);
-    return people.length === 0 ? [] : [{ claim, label, people }];
+    const says = (backing.get(label) ?? []).flatMap((each) => {
+      const fact = factsByLabel.get(each);
+      return fact === undefined ? [] : [fact];
+    });
+    const people = newestFirst(says).slice(0, checkedEnough);
+    // As old as the newest fact checked to say it: one of a person it rests on.
+    const at = newestOf(says.map((fact) => fact.at));
+    return people.length === 0 ? [] : [{ claim, label, people, at }];
   });
   const verdicts = await howItRunsOf(
     checks,
     backed.map(({ claim, label }) => ({ label, text: claim.text }))
   );
-  return backed.flatMap(({ claim, label, people }) =>
+  return backed.flatMap(({ claim, label, people, at }) =>
     verdicts.get(label) === true
-      ? [{ kind: claim.kind, text: claim.text, people }]
+      ? [{ kind: claim.kind, text: claim.text, people, at }]
       : []
   );
 };

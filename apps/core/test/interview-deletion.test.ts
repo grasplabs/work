@@ -169,13 +169,14 @@ const drawAll = async (ids: Ids): Promise<SentRequest[]> => {
 };
 
 /**
- * Gives the brain what is due until it has given this team: a team an
- * earlier test left due goes first, as the alarm would give it.
+ * Gives the brain what is due by the clock at `at` (ms; now when not
+ * given) until it has given this team: a team an earlier test left due
+ * goes first, as the alarm would give it.
  */
-const givenToBrain = async (ids: Ids): Promise<void> => {
+const givenToBrain = async (ids: Ids, at?: number): Promise<void> => {
   for (let round = 0; round < 5; round += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one team at a time, as the alarm gives them
-    const gave = await intakeAlike();
+    const gave = await intakeAlike(at);
     if (gave === null || gave === `brain:${ids.team}`) {
       return;
     }
@@ -672,7 +673,8 @@ describe("deleting an interview", { timeout: 180_000 }, () => {
     const deleted = await deleting;
     const landed = await brainOf(ids);
     await drawAll(ids);
-    await givenToBrain(ids);
+    // Once the wait the intake he moved under left is over.
+    await givenToBrain(ids, Date.now() + 30 * 60_000);
     expect({
       gave,
       deleted,

@@ -864,6 +864,12 @@ export const brainClaims = sqliteTable(
      */
     kind: text().$type<StatementKind>(),
     text: text().notNull(),
+    /**
+     * The ISO week (`2026-W42`) of the newest approval of the facts it was
+     * checked to rest on, as noted (brain-intake.ts `intakeOf`): how old it
+     * is, never a day or whose. None where that is not known.
+     */
+    heard: text(),
     /** Whether it is to be erased: set once, never cleared. */
     erase: integer({ mode: "boolean" }).notNull().default(false),
   },
@@ -899,6 +905,14 @@ export const brainDrawings = sqliteTable(
     local: text(),
     /** The drawing, as a brain record (`workflowVersion`), as JSON. */
     drawing: text().notNull(),
+    /**
+     * The ISO week (`2026-W42`) of the newest approval of the lines checked
+     * to back what it keeps, each as its giver had approved it when it was
+     * drawn, never its lead's context, as noted (brain-intake.ts
+     * `versionOf`): how old it is, never when it was drawn, a day or whose.
+     * None where that is not known.
+     */
+    heard: text(),
     /** When it was noted (ISO 8601): a document's removal takes what came since. */
     at: text().notNull(),
     /** Whether it is to be erased: set once, never cleared. */

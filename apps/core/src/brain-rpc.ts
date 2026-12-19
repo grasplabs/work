@@ -1086,7 +1086,7 @@ const opinionsSource = (opinions: readonly StandingOpinion[]): Source[] => {
  * through every drawing.
  */
 const drawingWorkflows = (drawings: readonly StandingDrawing[]): Workflow[] =>
-  drawings.map(({ workflow, team, name, local, drawing }) => {
+  drawings.map(({ workflow, team, name, local, drawing, heard }) => {
     const { type: _type, workflowId: _workflow, ...value } = drawing;
     return {
       id: workflow,
@@ -1095,7 +1095,8 @@ const drawingWorkflows = (drawings: readonly StandingDrawing[]): Workflow[] =>
       teamId: intakeIds.team(team),
       status: "drawn",
       baseline: { steps: stepsOf(value) },
-      drawings: [value],
+      // How old it is, by the week it rests on, never when it was drawn.
+      drawings: [{ ...value, ...(heard === undefined ? {} : { heard }) }],
     };
   });
 

@@ -459,6 +459,9 @@ export const withoutMeaningReasons = [
 ] as const;
 export type WithoutMeaningReason = (typeof withoutMeaningReasons)[number];
 
+/** Most key prefixes one listing of sources, or a recall's `checked`, names. */
+export const listPrefixesMax = 16;
+
 // A map schema reports a failing key in the error path. Keep memory ids
 // out of refusals and validate the ranking map without copying it again.
 const memoryUsesSchema = z.custom<Map<string, number>>((uses) => {
@@ -504,6 +507,13 @@ const memoryUsesSchema = z.custom<Map<string, number>>((uses) => {
  * alike. Kept in no store. The reader's whole use, uncut: it is looked up
  * in memory for each memory a way judged, never read as rows, so a longer
  * list costs recall no more rows.
+ *
+ * `checked`: key prefixes of the sources the host checks after `find`,
+ * and may withhold before it packs (across.ts `findingsWithout`). A store
+ * says a telling term found by one of theirs apart (`checkedTerms`), with
+ * one of them that holds it, so a term only a withheld source past the
+ * lists holds is never counted as found; what it finds and how it ranks
+ * stay the same.
  */
 export const recallRequestSchema = z
   .strictObject({
@@ -533,6 +543,11 @@ export const recallRequestSchema = z
       })
       .optional(),
     withoutMeaning: z.enum(withoutMeaningReasons).optional(),
+    checked: z
+      .array(wellFormedString().min(1).max(sourceIdMaxLength))
+      .min(1)
+      .max(listPrefixesMax)
+      .optional(),
   })
   .refine(
     ({ only, meaning, withoutMeaning }) =>
@@ -727,16 +742,34 @@ export interface Finding {
    * how many of them each holds.
    */
   stopWords: (OrderedPassage & { stops: number })[];
-  /** The telling terms, by index, that any passage the reader may read holds. */
+  /**
+   * The telling terms, by index, that any passage the reader may read
+   * holds, of a source none of the request's `checked` prefixes names.
+   */
   terms: number[];
+  /**
+   * The other telling terms that a passage the reader may read holds,
+   * each with the source of one that does (the newest such passage the
+   * store holds, the likeliest to stand still): of a source a `checked`
+   * prefix names. One source a term, whatever holds it: a term counts as
+   * found while that source stands, or a passage listed that stands
+   * holds it.
+   */
+  checkedTerms: { term: number; source: SourceId }[];
   /**
    * The candidates for the question's exact parts: each passage among the
    * first `exactCandidatesMax` of a part (`parts`, by index), and those of
    * them whose word index holds it as a phrase (`nearParts`).
    */
   exact: (OrderedPassage & { parts: number[]; nearParts: number[] })[];
-  /** The exact parts, by index, more than `exactCandidatesMax` passages may hold. */
-  capped: number[];
+  /**
+   * The exact parts, by index, more than `exactCandidatesMax` passages may
+   * hold, each with the source of the first candidate past them (`past`):
+   * the one that makes it capped. Null where passages of sources no
+   * `checked` prefix names are more than that alone: capped whatever of
+   * the checked ones is withheld.
+   */
+  capped: { part: number; past: SourceId | null }[];
   /**
    * The passages nearest the question's vector, nearest first, with their
    * cosine and when their version was added, which ties are ordered by.
@@ -874,9 +907,6 @@ export const listPageMax = 50;
 
 /** Most characters of a listed source's opening (`ListedSource`). */
 export const openingMaxLength = 200;
-
-/** Most key prefixes one listing of sources is limited to. */
-export const listPrefixesMax = 16;
 
 /**
  * Sources to list, and who reads them: those whose key starts with one of

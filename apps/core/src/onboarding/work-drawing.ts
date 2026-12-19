@@ -478,12 +478,15 @@ const peopleOf = (
 /**
  * Draws a piece of work through the model gateway: the deployment's
  * careful model, by the system, for `onboarding.drawing`. `count` is told
- * what it took, as the onboarding counts it.
+ * what it took, as the onboarding counts it. Drawn `at` (ISO 8601), when
+ * its drawing began, before `brief` was read: nothing approved after it
+ * can be in it, however long the model takes.
  */
 export const drawWork = async (
   env: Env,
   brief: WorkBrief,
-  count: (took: Took) => void
+  count: (took: Took) => void,
+  at: string
 ): Promise<DrawnWork> => {
   const model = defaultModelOf(await modelSettings(env));
   // The model knows each person by a neutral label alone (`P2`), never
@@ -516,7 +519,7 @@ export const drawWork = async (
     tokensOut: usage.outputTokens,
   });
   return peopleOf(
-    drawnOf(output, labelled, new Date().toISOString()),
+    drawnOf(output, labelled, at),
     new Map(brief.tellers.map(({ person }, index) => [labels[index], person]))
   );
 };

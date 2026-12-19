@@ -16,7 +16,7 @@ import type { MemoryOrder } from "./order.ts";
 import { fuse, packOf } from "./pack.ts";
 import type { Entry } from "./pack.ts";
 import { hasTellingWord, holdsTerm, termsOf, wordsOf } from "./words.ts";
-import type { WordMemo } from "./words.ts";
+import type { Word, WordMemo } from "./words.ts";
 
 // A recall's pack from what one store or several found (`Finding`, each a
 // store's `find`): the stores a reader may read from are searched apart,
@@ -137,7 +137,12 @@ const byWords = (
       ...telling.map((passage) => foundAs(passage, "words")),
       ...stops.map((passage) => foundAs(passage, "stop words")),
     ],
-    terms: new Set(findings.flatMap(({ terms }) => terms)),
+    terms: new Set(
+      findings.flatMap(({ terms, checkedTerms }) => [
+        ...terms,
+        ...checkedTerms.map(({ term }) => term),
+      ])
+    ),
   };
 };
 
@@ -156,7 +161,9 @@ const byExact = (
   byWordsRank: ReadonlyMap<number, number>
 ): { lists: Entry[][]; parts: Set<number>; capped: Set<number> } => {
   const candidates = allOf(findings, ({ exact }) => exact);
-  const capped = new Set(findings.flatMap((finding) => finding.capped));
+  const capped = new Set(
+    findings.flatMap((finding) => finding.capped.map(({ part }) => part))
+  );
   // Each part's first `exactCandidatesMax` of all stores, as one store's
   // statement ranks them.
   const among = new Map<number, number[]>();
@@ -245,17 +252,19 @@ const factKey = ({ store, about, attribute }: MemoryOf, linkedAbout?: string) =>
   ]);
 
 /**
- * The memory ways' lists, merged over the stores as one store's
- * statements order them (memories.ts, recall-memories.ts): by words, more
- * of the question's telling words first, then more as written; along
- * entities, the nearest step first; each then as `byMemory`, the first
- * `recallLimit` of all, the order each store cut its own in. A contested
- * memory carries every side found, including a linked one-value fact
- * from the reader's own store. Keep store-local ids for pins and citations.
+ * Every memory `findings` found, tagged with its store, as one fact per
+ * side a link joins (a link found along entities also applies to the
+ * words hit for the same fact and to any sides neither way ranked), by
+ * fact: what `memoriesOf` groups before either list is cut, and
+ * `findingsWithout` withholds whole.
  */
-const memoriesOf = (
+const factsOf = (
   findings: readonly Finding[]
-): { words: Entry[]; entities: Entry[] } => {
+): {
+  words: MemoryOf[];
+  entities: MemoryOf[];
+  facts: Map<string, MemoryOf[]>;
+} => {
   const tagged = (
     pick: (memories: Finding["memories"]) => FoundMemory[]
   ): MemoryOf[] =>
@@ -265,9 +274,6 @@ const memoriesOf = (
   const words = tagged((list) => list.words);
   const entities = tagged((list) => list.entities);
   const all = [...words, ...entities, ...tagged((list) => list.rivals)];
-  // A link found along entities also applies to the words hit for the
-  // same fact and to any sides neither way ranked. Group before either
-  // list is cut so a shared hit can never crowd out its correction.
   const links = new Map<string, string>();
   for (const memory of all) {
     if (memory.linkedAbout !== undefined) {
@@ -284,16 +290,37 @@ const memoriesOf = (
   const facts = Map.groupBy(distinct.values(), (memory) =>
     factKey(memory, memory.linkedAbout)
   );
+  return { words, entities, facts };
+};
+
+/** Whether `memory`, one of the fact `sides`, is contested: as it says, or by another store's side of another value. */
+const contestedIn = (memory: MemoryOf, sides: readonly MemoryOf[]): boolean =>
+  memory.contested ||
+  sides.some(
+    (other) =>
+      other.store !== memory.store &&
+      foldName(other.value ?? "") !== foldName(memory.value ?? "")
+  );
+
+/**
+ * The memory ways' lists, merged over the stores as one store's
+ * statements order them (memories.ts, recall-memories.ts): by words, more
+ * of the question's telling words first, then more as written; along
+ * entities, the nearest step first; each then as `byMemory`, the first
+ * `recallLimit` of all, the order each store cut its own in. A contested
+ * memory carries every side found, including a linked one-value fact
+ * from the reader's own store. Keep store-local ids for pins and citations.
+ */
+const memoriesOf = (
+  findings: readonly Finding[]
+): { words: Entry[]; entities: Entry[] } => {
+  // Grouped before either list is cut so a shared hit can never crowd out
+  // its correction.
+  const { words, entities, facts } = factsOf(findings);
   const entryOf = (memory: MemoryOf, found: "words" | "entities"): Entry => {
     const key = memoryKeyOf(memory);
     const sides = facts.get(factKey(memory, memory.linkedAbout)) ?? [];
-    const contested =
-      memory.contested ||
-      sides.some(
-        (other) =>
-          other.store !== memory.store &&
-          foldName(other.value ?? "") !== foldName(memory.value ?? "")
-      );
+    const contested = contestedIn(memory, sides);
     return {
       kind: "memory",
       key,
@@ -408,6 +435,104 @@ export const packAcross = (
       .map(({ word }) => word),
   ];
   return { ...pack, notFound };
+};
+
+/** Every passage `finding` holds, by any way. */
+const passagesOf = ({
+  words,
+  stopWords,
+  exact,
+  meaning,
+}: Finding): FoundPassage[] => [...words, ...stopWords, ...exact, ...meaning];
+
+/**
+ * `findings` (one per store, each `find` of `request`) without what any
+ * of them found of the sources `gone` names among those the request's
+ * `checked` prefixes name (the host's: a team's claim or drawing no
+ * longer standing), before anything is packed of them: so none of it
+ * takes room in the budget, makes the pack cut short, or counts as found
+ * in `notFound`. No other source is ever taken out. Each of its passages
+ * goes from every way, and each of its memories with every side of a
+ * fact it contests (`contestedIn`, in any store, as `memoriesOf` groups
+ * them): a contested fact goes whole or not at all, so no side is handed
+ * over alone, or as if nothing contested it. What each store says of
+ * what it found beyond its lists counts only where nothing gone is
+ * behind it: a telling term a checked source holds (`checkedTerms`) only
+ * while the one source it names isn't gone or a passage listed and kept
+ * holds it, and a capped part only while the candidate past its most
+ * isn't gone, nor any of its candidates, unless those of sources no
+ * prefix names take it past its most alone (`past` null). On the safe
+ * side: such a term or part may then be said not found though another
+ * passage past the lists holds it. A telling term a source no prefix names holds
+ * (`terms`) stays found. The names found (`subjects`, `otherSubjects`)
+ * stay: their pins are checked again on every replay. `findings` itself
+ * where nothing is gone.
+ */
+export const findingsWithout = (
+  { question, checked }: { question: string; checked: readonly string[] },
+  findings: readonly Finding[],
+  gone: (source: string) => boolean
+): readonly Finding[] => {
+  const goes = (source: string): boolean =>
+    checked.some((prefix) => source.startsWith(prefix)) && gone(source);
+  const passageGoes = ({ source }: FoundPassage): boolean => goes(source);
+  const memoryGoes = ({ source }: FoundMemory): boolean =>
+    source !== null && goes(source.source);
+  if (
+    !findings.some(
+      (finding) =>
+        passagesOf(finding).some(passageGoes) ||
+        Object.values(finding.memories).some((list) => list.some(memoryGoes)) ||
+        finding.checkedTerms.some(({ source }) => goes(source)) ||
+        finding.capped.some(({ past }) => past !== null && goes(past))
+    )
+  ) {
+    return findings;
+  }
+  const out = new Set<string>();
+  for (const sides of factsOf(findings).facts.values()) {
+    const falling = sides.filter(memoryGoes);
+    if (falling.length > 0) {
+      const whole = sides.some((memory) => contestedIn(memory, sides));
+      for (const memory of whole ? sides : falling) {
+        out.add(memoryKeyOf(memory));
+      }
+    }
+  }
+  const { telling } = termsOf(question);
+  const memo: WordMemo = new Map();
+  const holds = (passages: readonly FoundPassage[], term: Word): boolean =>
+    passages.some(({ text }) => holdsTerm(wordsOf(text, memo), term));
+  return findings.map((finding, store) => {
+    const kept = <T extends FoundPassage>(passages: readonly T[]): T[] =>
+      passages.filter((passage) => !passageGoes(passage));
+    const memoryKept = (memory: FoundMemory): boolean =>
+      !out.has(memoryKeyOf({ ...memory, store }));
+    const remaining = kept(passagesOf(finding));
+    const goneParts = new Set(
+      finding.exact.filter(passageGoes).flatMap(({ parts }) => parts)
+    );
+    return {
+      ...finding,
+      words: kept(finding.words),
+      stopWords: kept(finding.stopWords),
+      exact: kept(finding.exact),
+      meaning: kept(finding.meaning),
+      checkedTerms: finding.checkedTerms.filter(({ term, source }) => {
+        const word = telling[term];
+        return word !== undefined && (!goes(source) || holds(remaining, word));
+      }),
+      capped: finding.capped.filter(
+        ({ part, past }) =>
+          past === null || (!goes(past) && !goneParts.has(part))
+      ),
+      memories: {
+        words: finding.memories.words.filter(memoryKept),
+        entities: finding.memories.entities.filter(memoryKept),
+        rivals: finding.memories.rivals.filter(memoryKept),
+      },
+    };
+  });
 };
 
 /**

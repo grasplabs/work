@@ -8,12 +8,13 @@ import { mockIdp } from "./idp.ts";
 import { eachAloneInTheStore } from "./interview-link.ts";
 import { drawingHeld } from "./onboarding-drawings.ts";
 import { mapped, rosterOf, team } from "./onboarding-team.ts";
-import { signedInApi, unique } from "./sign-in.ts";
+import { outcome, signedInApi, unique } from "./sign-in.ts";
 
 // Asking for more voices about a piece of work (brain-work.ts,
 // `brain.askMorePeople`): whoever is asked about one of its team's work
 // next is asked about it first, the request names the piece of work and
 // never who asked (that is the audit log's), and asking twice is one ask.
+// Asking leaves what it rests on as old as it was.
 
 const idp = mockIdp();
 
@@ -46,7 +47,9 @@ describe(
           id: `onb-wfv-${unique().replaceAll("-", "")}`,
           workflowId: brainId,
           sourceId: "onb-src-0123456789abcdef0123456789abcdef",
-          date: "2026-10-20",
+          // Held as drawn, with nobody it rests on noted: how old what it
+          // rests on is isn't known, whenever the test runs.
+          date: "2025-10-20",
           state: "mapping",
           starts: "",
           steps: [],
@@ -66,13 +69,27 @@ describe(
           open: [],
         },
       });
-      const admin = await signedInApi(idp, "admin");
+      const [admin, member] = await Promise.all([
+        signedInApi(idp, "admin"),
+        signedInApi(idp, "user"),
+      ]);
+      await expect(
+        outcome(member.api.brain.askMorePeople(brainId))
+      ).resolves.toBe("role.forbidden");
+      const before = await admin.api.brain.work(brainId);
       const asked = await admin.api.brain.askMorePeople(brainId);
       await admin.api.brain.askMorePeople(brainId);
+      const voices = await store.moreVoices();
       expect({
-        moreAsked: asked.moreAsked,
-        wanted: await store.moreVoicesAsked(),
-      }).toMatchObject({ moreAsked: true, wanted: [brainId] });
+        before: [before.freshness, before.confidence, before.canAskMore],
+        asked: [asked.freshness, asked.confidence, asked.moreAsked],
+        wanted: voices.asked,
+      }).toStrictEqual({
+        // The onboarding holds it: its admins may ask.
+        before: ["unknown", "heard", true],
+        asked: ["unknown", "heard", true],
+        wanted: [brainId],
+      });
 
       // A newcomer whose title nobody else has, so no work is theirs alike.
       const newcomer = `new-${unique()}`;
@@ -104,7 +121,8 @@ describe(
         events: events.map(({ target, detail }) => ({ target, detail })),
       }).toStrictEqual({
         askedAbout: smaller.id,
-        // Each ask is on record, naming the piece of work alone.
+        // Each of the admin's asks is on record, naming the piece of work
+        // alone; the member's, refused, is not.
         events: [
           { target: { type: "brain", id: brainId }, detail: {} },
           { target: { type: "brain", id: brainId }, detail: {} },

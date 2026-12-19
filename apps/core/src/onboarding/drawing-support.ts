@@ -5,6 +5,7 @@ import type {
   HeardAnswer,
 } from "@grasp-os/shared/admin/org-record";
 
+import { newestOf } from "./brain-intake.ts";
 import type { TeamIntake } from "./brain-intake.ts";
 import { plainPart } from "./plain-text.ts";
 import { backingOf, checkedEnough, howItRunsOf } from "./team-claims.ts";
@@ -36,6 +37,18 @@ import type { CheckItem, CheckLine, Checks } from "./team-claims.ts";
 // checked, and the brain leaves it out. A part with a digit in it is never
 // checked, nor shown: numbers are the number fields', each a median over
 // the people whose own lines are cited for it.
+//
+// How old the drawing is goes by when the lines the answer cites were
+// approved (`dated`): of a part, every line cited for it, not only those
+// of the first `checkedEnough` people; of a number, its giver's lines.
+// Only lines it can have been drawn from are checked at all (`asDrawn`):
+// each approved by its giver's agreement it was drawn from (`TeamIntake`
+// `agreed`) and by when it was drawn (`DrawnWork.at`). So a line approved
+// since, which the drawing doesn't hold, never takes a checked line's
+// place, backs a part or makes it new, also once it was kept as it was
+// when drawing it again failed. Only what the brain's drawing keeps of them
+// dates it (brain-intake.ts `versionOf`). No model is shown when a line
+// was approved.
 
 /** What kind of part each checked part is, as the checker is told. */
 const kindOf = {
@@ -57,38 +70,109 @@ const kindOf = {
 const otherWayOf = (step: string): string =>
   `Another way some do the step ${JSON.stringify(step)}: what they do instead.`;
 
-/** Who a drawing's parts rest on, as checked: each part's people, one or more, or none. */
-export interface Support {
-  starts: string[];
-  steps: string[][];
-  waits: string[][];
-  differently: string[][];
-  term: string[];
-  /** Who told the step `differs` names the other way. */
-  other: string[];
-  answers: Partial<Record<HeardAnswer, string[]>>;
-  /**
-   * Whose own numbers are checked to be theirs, by number and by each part
-   * of one as they gave it: one or more, or none.
-   */
+/** A drawing's parts and numbers, each as `T`. */
+export interface Parts<T> {
+  starts: T;
+  steps: T[];
+  waits: T[];
+  differently: T[];
+  term: T;
+  /** The step `differs` names, told the other way. */
+  other: T;
+  answers: Partial<Record<HeardAnswer, T>>;
+  /** Its numbers, by number and by each part of one as they gave it. */
   numbers: {
     /** How many the whole team does, quiet and busy apart. */
-    volume: { quiet: string[]; busy: string[] };
+    volume: { quiet: T; busy: T };
     /**
      * How many they themselves do, quiet and busy apart: never shown with anyone's name, only as
      * the middle of those who gave one, from one up, times how many do the work (brain-intake.ts
      * `volumesOf`, `ownCountsLeast`).
      */
-    own: { quiet: string[]; busy: string[] };
+    own: { quiet: T; busy: T };
     /** The quickest, the normal and the longest apart. */
-    takes: { quickest: string[]; normal: string[]; longest: string[] };
-    wrong: string[];
+    takes: { quickest: T; normal: T; longest: T };
+    wrong: T;
     /** By step of the drawing. */
-    stepMinutes: string[][];
+    stepMinutes: T[];
     /** By case off the normal path. */
-    caseShares: string[][];
+    caseShares: T[];
   };
 }
+
+/**
+ * When each person it rests on last approved a line cited for a part or
+ * a number, as they had approved it when it was drawn (ISO 8601), by
+ * person: of a part everyone cited for it, of a number its giver. A map,
+ * never an object: a person's id is any the list takes (`constructor`,
+ * `toString`), and reads only what was set for them.
+ */
+export type Dated = ReadonlyMap<string, string>;
+
+/**
+ * Who a drawing's parts rest on, as checked: each part's people, one or
+ * more, or none, and whose own numbers are checked to be theirs.
+ */
+export interface Support extends Parts<string[]> {
+  /** When what each rests on was approved (`Dated`): never a model's. */
+  dated: Parts<Dated>;
+}
+
+/** `parts`, each as `each` makes it. */
+const partsOf = <A, B>(parts: Parts<A>, each: (part: A) => B): Parts<B> => {
+  const { volume, own, takes } = parts.numbers;
+  return {
+    starts: each(parts.starts),
+    steps: parts.steps.map(each),
+    waits: parts.waits.map(each),
+    differently: parts.differently.map(each),
+    term: each(parts.term),
+    other: each(parts.other),
+    answers: Object.fromEntries(
+      heardAnswers.flatMap((answer) => {
+        const part = parts.answers[answer];
+        return part === undefined ? [] : [[answer, each(part)]];
+      })
+    ),
+    numbers: {
+      volume: { quiet: each(volume.quiet), busy: each(volume.busy) },
+      own: { quiet: each(own.quiet), busy: each(own.busy) },
+      takes: {
+        quickest: each(takes.quickest),
+        normal: each(takes.normal),
+        longest: each(takes.longest),
+      },
+      wrong: each(parts.numbers.wrong),
+      stepMinutes: parts.numbers.stepMinutes.map(each),
+      caseShares: parts.numbers.caseShares.map(each),
+    },
+  };
+};
+
+/**
+ * A line of `person`'s, approved at `at`, as `work`'s drawing holds it:
+ * null where it can't be what it was drawn from (theirs it wasn't drawn
+ * from, whenever approved, or approved after their agreement it was drawn
+ * from or after it was drawn), never checked for it then; else when it
+ * was approved, or undefined for a line approved at no known time,
+ * checked but dating nothing. When it was drawn holds where drawing it
+ * again was given up and the newer agreements were taken (the store's
+ * `#giveUpWork`).
+ */
+const asDrawn = (
+  work: TeamIntake["works"][number],
+  person: string,
+  at: string | undefined
+): string | undefined | null => {
+  const agreed = work.agreed.get(person);
+  if (agreed === undefined) {
+    return null;
+  }
+  if (at === undefined) {
+    return undefined;
+  }
+  return at <= agreed && at <= work.drawn.at ? at : null;
+};
 
 /** A digit, in any script: a part holding one is the number fields' to say. */
 const digit = /\p{N}/u;
@@ -205,27 +289,35 @@ interface Question {
  * Who each part of `work`'s drawing rests on, and whose numbers are their
  * own, checked in two calls (`backingOf`, `howItRunsOf`), its words as
  * `clean` leaves them. `factsOf` is what each person who told their own
- * work shared as how their team works, as `clean` leaves it: the lead is
- * not among them, so never counted.
+ * work shared as how their team works, as `clean` leaves it, with when
+ * each was approved (`at`): the lead is not among them, so never counted.
  */
 export const checkedSupport = async (
   checks: Checks,
   work: TeamIntake["works"][number],
-  factsOf: ReadonlyMap<string, readonly string[]>,
+  factsOf: ReadonlyMap<
+    string,
+    readonly { text: string; at: string | undefined }[]
+  >,
   clean: (text: string) => string
 ): Promise<Support> => {
   const { drawn } = work;
   const { told, differs } = drawn;
   const named = work.local === "" ? work.name : `${work.name} (${work.local})`;
-  // Every line by a neutral label; whose it is stays here.
+  // Every line it was drawn from by a neutral label; whose it is stays
+  // here (`asDrawn`).
   const lines = [...factsOf.entries()]
-    .flatMap(([person, facts]) => facts.map((text) => ({ person, text })))
+    .flatMap(([person, facts]) =>
+      facts.flatMap(({ text, at }) => {
+        const held = asDrawn(work, person, at);
+        return held === null ? [] : [{ person, text, at: held }];
+      })
+    )
     .map((line, index) => ({ ...line, label: `L${index + 1}` }));
   const linesOf = (people: readonly string[]): string[] =>
     lines.flatMap(({ person, label }) =>
       people.includes(person) ? [label] : []
     );
-  const personOf = new Map(lines.map(({ label, person }) => [label, person]));
   const questions = new Map<string, Question>();
   /** Asks whether `text`, a part of `kind`, is said by the lines of `people`: its label, or null when it is never asked. */
   const part = (
@@ -338,22 +430,20 @@ export const checkedSupport = async (
     lineList,
     true
   );
-  /** Who `label` rests on, as the answer cites them: in the drawing's order, at most `checkedEnough`. */
-  const backersOf = (label: string | null): string[] => {
-    const question = label === null ? undefined : questions.get(label);
-    if (label === null || question === undefined) {
-      return [];
-    }
-    const cited = new Set(
-      (backing.get(label) ?? []).flatMap((each) => {
-        const person = personOf.get(each);
-        return person === undefined ? [] : [person];
-      })
-    );
-    return question.among
-      .filter((person) => cited.has(person))
-      .slice(0, checkedEnough);
+  /** The lines the answer cites for `label`: only ever those it was shown with (`backingOf`). */
+  const citedFor = (label: string | null): typeof lines => {
+    const cited = new Set(label === null ? [] : (backing.get(label) ?? []));
+    return lines.filter((line) => cited.has(line.label));
   };
+  /** Who `label` rests on, as the answer cites them: in the drawing's order, every one. */
+  const everyBacker = (label: string | null): string[] => {
+    const cited = new Set(citedFor(label).map(({ person }) => person));
+    const question = label === null ? undefined : questions.get(label);
+    return (question?.among ?? []).filter((person) => cited.has(person));
+  };
+  /** `everyBacker`, at most `checkedEnough`. */
+  const backersOf = (label: string | null): string[] =>
+    everyBacker(label).slice(0, checkedEnough);
   // Only the parts someone is cited for are judged, and only their words.
   const judged = [
     ...answerParts.map(([, label]) => label),
@@ -373,54 +463,84 @@ export const checkedSupport = async (
       text: questions.get(label)?.item.text ?? "",
     }))
   );
-  const shown = (label: string | null): string[] =>
-    label !== null && verdicts.get(label) === true ? backersOf(label) : [];
+  const kept = (label: string | null): boolean =>
+    label !== null && verdicts.get(label) === true;
   /** Whose own number each of `labels` is, in the order given, at most `checkedEnough`. */
   const givers = (labels: readonly string[], among?: readonly string[]) =>
     labels
       .flatMap((label) => backersOf(label))
       .filter((person) => among === undefined || among.includes(person))
       .slice(0, checkedEnough);
-  const stepsShown = steps.map(shown);
-  const differentlyShown = differently.map(shown);
-  const answers: Partial<Record<HeardAnswer, string[]>> = Object.fromEntries(
-    answerParts.map(([answer, label]) => [answer, shown(label)])
-  );
-  return {
-    starts: shown(starts),
+  /** When each of `people` last approved a line the answer cites for `labels`. */
+  const datedOf = (
+    labels: readonly (string | null)[],
+    people: readonly string[]
+  ): Dated => {
+    const dated = new Map<string, string>();
+    for (const { person, at } of labels.flatMap(citedFor)) {
+      const newest = newestOf([dated.get(person), at]);
+      if (people.includes(person) && newest !== undefined) {
+        dated.set(person, newest);
+      }
+    }
+    return dated;
+  };
+  /** A part kept: who it is shown to rest on, and when every one cited for it approved it. */
+  const partOf = (label: string | null) =>
+    kept(label)
+      ? {
+          people: backersOf(label),
+          dated: datedOf([label], everyBacker(label)),
+        }
+      : { people: [], dated: new Map() };
+  /** A number: whose own it is (`givers`), and when each of them approved it. */
+  const numberOf = (labels: readonly string[], among?: readonly string[]) => {
+    const people = givers(labels, among);
+    return { people, dated: datedOf(labels, people) };
+  };
+  const stepsShown = steps.map(partOf);
+  const differentlyShown = differently.map(partOf);
+  const parts: Parts<{ people: string[]; dated: Dated }> = {
+    starts: partOf(starts),
     steps: stepsShown,
-    waits: waits.map(shown),
+    waits: waits.map(partOf),
     differently: differentlyShown,
-    term: shown(term),
-    other: shown(other),
-    answers,
+    term: partOf(term),
+    other: partOf(other),
+    answers: Object.fromEntries(
+      answerParts.map(([answer, label]) => [answer, partOf(label)])
+    ),
     numbers: {
       // A count given as the whole team's. One someone gave as their own
       // ("I do 30 a week") is what one person does, never shown as theirs
       // (GRA-1987): asked apart (`own`).
       volume: {
-        quiet: givers(asked.volume.quiet),
-        busy: givers(asked.volume.busy),
+        quiet: numberOf(asked.volume.quiet),
+        busy: numberOf(asked.volume.busy),
       },
       // Someone's own count, checked as any number is: only ever used as the middle of those who
       // gave one, from one up, times how many do the work, never with their name (Grasp's owner,
       // 2026-11-29; brain-intake.ts `ownCountsLeast`).
       own: {
-        quiet: givers(asked.own.quiet),
-        busy: givers(asked.own.busy),
+        quiet: numberOf(asked.own.quiet),
+        busy: numberOf(asked.own.busy),
       },
       takes: {
-        quickest: givers(asked.takes.quickest),
-        normal: givers(asked.takes.normal),
-        longest: givers(asked.takes.longest),
+        quickest: numberOf(asked.takes.quickest),
+        normal: numberOf(asked.takes.normal),
+        longest: numberOf(asked.takes.longest),
       },
-      wrong: givers(asked.wrong),
+      wrong: numberOf(asked.wrong),
       stepMinutes: asked.stepMinutes.map((labels, index) =>
-        givers(labels, stepsShown[index] ?? [])
+        numberOf(labels, stepsShown[index]?.people ?? [])
       ),
       caseShares: asked.caseShares.map((labels, index) =>
-        givers(labels, differentlyShown[index] ?? [])
+        numberOf(labels, differentlyShown[index]?.people ?? [])
       ),
     },
+  };
+  return {
+    ...partsOf(parts, ({ people }) => people),
+    dated: partsOf(parts, ({ dated }) => dated),
   };
 };

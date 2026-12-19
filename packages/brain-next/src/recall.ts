@@ -141,6 +141,25 @@ const scopeOf = ({ asOf, withheld }: Search, first: number) => {
 };
 
 /**
+ * The key prefixes of the sources the host checks (bound at `at`), as a
+ * statement's CTE: a handful of values, never a read of the sources.
+ */
+const checkedPrefixesSql = (at: number): string => `
+checked_prefixes AS MATERIALIZED (
+  SELECT value AS prefix FROM json_each(?${at})
+),`;
+
+/**
+ * Whether a chunk found, of a version the reader may read (its
+ * `source_versions` joined already), is of a source the host checks
+ * (`checkedPrefixesSql`): byte 0xFF sorts after every byte of UTF-8, so
+ * the range holds every key that starts with a prefix, and nothing else.
+ */
+const checkedSql = `EXISTS (SELECT 1 FROM checked_prefixes
+    WHERE source_versions.source >= prefix
+      AND source_versions.source < prefix || CAST(x'ff' AS TEXT))`;
+
+/**
  * The chunks `index` finds for each of the question's telling terms (its
  * `query`, a path into the term), that the reader may read in a version
  * searched: one row per chunk, term and lookup. Any other match is dropped
@@ -152,9 +171,12 @@ const foundBy = (
   index: "chunk_words" | "chunk_stems",
   query: "$.exact" | "$.forms",
   exact: 0 | 1,
-  scope: string
+  scope: string,
+  checked: string | undefined
 ): string => `
-  SELECT chunks.row AS row, asked.key AS term, ${exact} AS exact
+  SELECT chunks.row AS row, asked.key AS term, ${exact} AS exact${
+    checked === undefined ? "" : `, ${checked} AS checked`
+  }
   FROM json_each(?1) AS asked
   CROSS JOIN blocks
   CROSS JOIN ${index}
@@ -177,15 +199,33 @@ const chunkColumns = `chunks.row AS row, source_versions.source AS source,
  * those it holds as written. Stop words are counted only for chunks
  * `matched` holds, which the reader may read: no other chunk is grouped.
  * Each row carries the terms (by index) that any chunk found holds: those
- * no chunk the reader may read holds are what was not found.
+ * no chunk the reader may read holds are what was not found. With the
+ * prefixes of the sources the host checks (bound at `checks`:
+ * `checkedSql`), only those of a chunk it doesn't (`terms`), and for each
+ * other term the source of the newest chunk found holding it, the
+ * likeliest to stand still (`checked_terms`), from one grouping of what
+ * was found by term (`held`); without, the statement is the same as it
+ * was before the host checked any.
  */
-const recallSql = (scope: string): string => `
+const recallSql = (scope: string, checks: number | undefined): string => {
+  const checked = checks === undefined ? undefined : checkedSql;
+  return `
 WITH ${readableSql},
-${blocksSql},
-found AS MATERIALIZED (${foundBy("chunk_words", "$.exact", 1, scope)}
-  UNION ALL${foundBy("chunk_words", "$.forms", 0, scope)}
-  UNION ALL${foundBy("chunk_stems", "$.forms", 0, scope)}
-),
+${blocksSql},${checks === undefined ? "" : checkedPrefixesSql(checks)}
+found AS MATERIALIZED (${foundBy("chunk_words", "$.exact", 1, scope, checked)}
+  UNION ALL${foundBy("chunk_words", "$.forms", 0, scope, checked)}
+  UNION ALL${foundBy("chunk_stems", "$.forms", 0, scope, checked)}
+),${
+    checked === undefined
+      ? ""
+      : `
+held AS MATERIALIZED (
+  SELECT term, max(NOT checked) AS open,
+    max(CASE WHEN checked THEN row END) AS row
+  FROM found
+  GROUP BY term
+),`
+  }
 matched AS (
   SELECT row, count(DISTINCT term) AS words, sum(exact) AS exact
   FROM found
@@ -207,8 +247,18 @@ scored AS (
   LEFT JOIN stopped ON stopped.row = matched.row
 )
 SELECT ${chunkColumns}, scored.words AS words, scored.stops AS stops,
-  scored.exact AS exact,
-  (SELECT json_group_array(DISTINCT term) FROM found) AS terms
+  scored.exact AS exact, ${
+    checked === undefined
+      ? `(SELECT json_group_array(DISTINCT term) FROM found) AS terms,
+  '[]' AS checked_terms`
+      : `(SELECT json_group_array(term) FROM held WHERE open) AS terms,
+  (SELECT json_group_array(json_object('term', held.term,
+      'source', source_versions.source))
+    FROM held
+    JOIN chunks ON chunks.row = held.row
+    JOIN source_versions ON source_versions.row = chunks.version_row
+    WHERE NOT held.open) AS checked_terms`
+  }
 FROM scored
 JOIN chunks ON chunks.row = scored.row
 JOIN source_versions ON source_versions.row = chunks.version_row
@@ -216,6 +266,7 @@ ORDER BY scored.words DESC, scored.stops DESC, scored.exact DESC,
   length(chunks.text), source_versions.added_at DESC, source_versions.source,
   chunks.position
 LIMIT ?4`;
+};
 
 /**
  * The chunks only the question's stop words find, for a recall whose
@@ -260,10 +311,15 @@ LIMIT ?4`;
  * checks access: `near` only orders what `found` holds. A date's
  * candidates are the chunks that mention one of its days (`chunk_days`):
  * the same day, of the same year or of none written on either side.
+ * With the prefixes of the sources the host checks (bound at `checks`:
+ * `checkedSql`), each row also carries the parts that candidates of no
+ * such source alone take past their most (`open_past`): capped whatever
+ * the host withholds. Without, none, and the statement is otherwise the
+ * same as it was before the host checked any.
  */
-const exactSql = (scope: string): string => `
+const exactSql = (scope: string, checks: number | undefined): string => `
 WITH ${readableSql},
-${blocksSql},
+${blocksSql},${checks === undefined ? "" : checkedPrefixesSql(checks)}
 asked AS (
   SELECT value ->> '$.part' AS key, value ->> '$.query' AS query,
     value ->> '$.near' AS near
@@ -301,8 +357,13 @@ near AS (
   WHERE chunk_words MATCH asked.near
     AND chunk_words.rowid BETWEEN blocks.first AND blocks.last
 ),
-ranked AS (
-  SELECT found.row AS row, found.part AS part,
+ranked AS${checks === undefined ? "" : " MATERIALIZED"} (
+  SELECT found.row AS row, found.part AS part,${
+    checks === undefined
+      ? ""
+      : `
+    ${checkedSql} AS checked,`
+  }
     near.row IS NOT NULL AS near,
     row_number() OVER (
       PARTITION BY found.part
@@ -318,7 +379,15 @@ SELECT ${chunkColumns},
   json_group_array(ranked.part) FILTER (WHERE ranked.rank <= ?4) AS parts,
   json_group_array(ranked.part) FILTER (WHERE ranked.rank <= ?4 AND ranked.near)
     AS near_parts,
-  json_group_array(ranked.part) FILTER (WHERE ranked.rank > ?4) AS past
+  json_group_array(ranked.part) FILTER (WHERE ranked.rank > ?4) AS past, ${
+    checks === undefined
+      ? "'[]' AS open_past"
+      : `
+  (SELECT json_group_array(part) FROM (
+    SELECT part FROM ranked WHERE NOT checked GROUP BY part
+    HAVING count(*) > ?4
+  )) AS open_past`
+  }
 FROM ranked
 CROSS JOIN chunks ON chunks.row = ranked.row
 CROSS JOIN source_versions ON source_versions.row = chunks.version_row
@@ -347,6 +416,28 @@ const indexesOf = (json: SqlStorageValue | undefined): number[] => {
   const parsed: unknown = JSON.parse(json);
   return Array.isArray(parsed)
     ? parsed.filter((index): index is number => typeof index === "number")
+    : [];
+};
+
+/** The terms of a statement's `checked_terms` (JSON), each with its source. */
+const checkedTermsOf = (
+  json: SqlStorageValue | undefined
+): Finding["checkedTerms"] => {
+  if (typeof json !== "string") {
+    return [];
+  }
+  const parsed: unknown = JSON.parse(json);
+  return Array.isArray(parsed)
+    ? parsed.flatMap((held: unknown) =>
+        typeof held === "object" &&
+        held !== null &&
+        "term" in held &&
+        "source" in held &&
+        typeof held.term === "number" &&
+        typeof held.source === "string"
+          ? [{ term: held.term, source: held.source }]
+          : []
+      )
     : [];
 };
 
@@ -380,18 +471,29 @@ const byWords = (
   sql: SqlStorage,
   { telling, stops }: Terms,
   reader: Reader,
-  search: Search
-): Pick<Finding, "words" | "stopWords" | "terms"> => {
+  search: Search,
+  checked: readonly string[] | undefined
+): Pick<Finding, "words" | "stopWords" | "terms" | "checkedTerms"> => {
   const { scope, bindings } = scopeOf(search, 6);
+  const checks = checked === undefined ? [] : [JSON.stringify(checked)];
   const rows = sql
-    .exec<Row & { words: number; stops: number; exact: number; terms: string }>(
-      recallSql(scope),
+    .exec<
+      Row & {
+        words: number;
+        stops: number;
+        exact: number;
+        terms: string;
+        checked_terms: string;
+      }
+    >(
+      recallSql(scope, checks.length === 0 ? undefined : 6 + bindings.length),
       JSON.stringify(telling.map(({ exact, forms }) => ({ exact, forms }))),
       reader.person,
       JSON.stringify(reader.groups),
       recallLimit,
       JSON.stringify(stops),
-      ...bindings
+      ...bindings,
+      ...checks
     )
     .toArray();
   // A question whose telling words find little is asked again by its
@@ -419,6 +521,7 @@ const byWords = (
     })),
     stopWords: more.map((row) => ({ ...passageOf(row), stops: row.stops })),
     terms: indexesOf(rows[0]?.terms),
+    checkedTerms: checkedTermsOf(rows[0]?.checked_terms),
   };
 };
 
@@ -433,12 +536,21 @@ const byExact = (
   sql: SqlStorage,
   exacts: readonly Exact[],
   reader: Reader,
-  search: Search
+  search: Search,
+  checked: readonly string[] | undefined
 ): Pick<Finding, "exact" | "capped"> => {
   const { scope, bindings } = scopeOf(search, 5);
+  const checks = checked === undefined ? [] : [JSON.stringify(checked)];
   const rows = sql
-    .exec<Row & { parts: string; near_parts: string; past: string }>(
-      exactSql(scope),
+    .exec<
+      Row & {
+        parts: string;
+        near_parts: string;
+        past: string;
+        open_past: string;
+      }
+    >(
+      exactSql(scope, checks.length === 0 ? undefined : 5 + bindings.length),
       JSON.stringify(
         exacts.map((exact, part) =>
           exact.kind === "date"
@@ -455,9 +567,11 @@ const byExact = (
       reader.person,
       JSON.stringify(reader.groups),
       exactCandidatesMax,
-      ...bindings
+      ...bindings,
+      ...checks
     )
     .toArray();
+  const open = new Set(indexesOf(rows[0]?.open_past));
   return {
     exact: rows.flatMap((row) => {
       const parts = indexesOf(row.parts);
@@ -471,7 +585,14 @@ const byExact = (
             },
           ];
     }),
-    capped: [...new Set(rows.flatMap(({ past }) => indexesOf(past)))],
+    // Each part's one candidate past its most, returned for it alone:
+    // none where those of sources the host doesn't check take it past.
+    capped: rows.flatMap(({ past, source }) =>
+      indexesOf(past).map((part) => ({
+        part,
+        past: open.has(part) ? null : source,
+      }))
+    ),
   };
 };
 
@@ -515,7 +636,16 @@ const byMeaning = (
  */
 export const find = (
   sql: SqlStorage,
-  { question, reader, asOf, meaning, used, only, links }: RecallRequest,
+  {
+    question,
+    reader,
+    asOf,
+    meaning,
+    used,
+    only,
+    links,
+    checked,
+  }: RecallRequest,
   way: WayRunner,
   withheld?: ReadonlySet<string>
 ): Finding => {
@@ -538,17 +668,19 @@ export const find = (
   // Read only when memories are: passages alone need no moment of theirs.
   const memoriesAt = withMemories ? (asOf?.getTime() ?? readMoment(sql)) : 0;
   const usedAt = used ?? new Map<string, number>();
-  const empty = { words: [], stopWords: [], terms: [] };
+  const empty = { words: [], stopWords: [], terms: [], checkedTerms: [] };
   const {
     memoryWords,
     ...words
-  }: Pick<Finding, "words" | "stopWords" | "terms"> & {
+  }: Pick<Finding, "words" | "stopWords" | "terms" | "checkedTerms"> & {
     memoryWords: Reached[];
   } =
     terms.telling.length === 0
       ? { ...empty, memoryWords: [] }
       : way("words", () => ({
-          ...(withPassages ? byWords(sql, terms, reader, search) : empty),
+          ...(withPassages
+            ? byWords(sql, terms, reader, search, checked)
+            : empty),
           memoryWords: withMemories
             ? memoriesByTheirWords(sql, {
                 question,
@@ -561,7 +693,7 @@ export const find = (
   const exact =
     exacts.length === 0
       ? { exact: [], capped: [] }
-      : way("exact", () => byExact(sql, exacts, reader, search));
+      : way("exact", () => byExact(sql, exacts, reader, search, checked));
   const meant =
     meaning === undefined || !asks || asOf !== undefined
       ? []

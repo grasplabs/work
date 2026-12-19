@@ -1,6 +1,6 @@
 import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
 import type { WorkKnowledge } from "@grasp-os/shared/work-knowledge";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { mockIdp } from "./idp.ts";
 import { drawingHeld } from "./onboarding-drawings.ts";
@@ -14,6 +14,8 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 // told of it); how sure Grasp is says enough
 // or not yet, never how many; and what the brain lets go of is gone from
 // the tab with it. Asking for more voices is the company's admins'.
+// Whether what it rests on is old goes by its newest week alone, never a
+// day, and never by reading it.
 
 const idp = mockIdp();
 
@@ -407,7 +409,12 @@ describe("a piece of work's knowledge", () => {
       { type: "candidate", id: candidate, name: "Closing the month" },
     ]);
     const asAdmin: WorkKnowledge = await admin.api.brain.work(candidate);
-    expect(asAdmin.canAskMore).toBeTruthy();
+    expect({
+      // The onboarding can't put it before anyone: never offered.
+      canAskMore: asAdmin.canAskMore,
+      // Nothing it rests on has a day: not old, not known.
+      freshness: asAdmin.freshness,
+    }).toStrictEqual({ canAskMore: false, freshness: "unknown" });
     await expect(
       outcome(member.api.brain.askMorePeople(candidate))
     ).resolves.toBe("role.forbidden");
@@ -418,5 +425,122 @@ describe("a piece of work's knowledge", () => {
     await expect(
       outcome(member.api.brain.work(`cand-${unique()}`))
     ).resolves.toBe("brain.work_not_found");
+  });
+
+  it("says what it rests on is old once its newest week ended more than 180 days ago, never offers to ask about it where the onboarding can't, and stays as sure and as old however often it is read", async () => {
+    // Week 2026-W25 runs Monday 15 to Sunday 21 June 2026: old from 19
+    // December, 180 days after it ends.
+    const oldFrom = Date.parse("2026-12-19T00:00:00Z");
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      // Within a session's twelve hours of the reads below.
+      now: oldFrom - 3_600_000,
+      shouldAdvanceTime: true,
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const [admin, member] = await Promise.all([
+      signedInApi(idp, "admin"),
+      signedInApi(idp, "user"),
+    ]);
+    const told = ["Mon", "Tue", "Wed", "Thu", "Fri"].map((when) => ({
+      role: "Clerk",
+      text: `Invoices pile up by ${when}.`,
+    }));
+    const ids = {
+      team: `ap-${unique()}`,
+      sources: idsOf("src", 6),
+      candidate: `cand-${unique()}`,
+      statements: idsOf("st", 6),
+    };
+    // Five conversations told it, each on a day of week 2026-W25, Monday
+    // through Friday.
+    await admin.api.brain.addRecords(
+      recordsOf(ids, [{ name: "Clerk", people: 6 }], told).map((record) =>
+        record.type === "source" && record.kind === "interview"
+          ? {
+              ...record,
+              date: `2026-06-${15 + ids.sources.indexOf(record.id)}`,
+            }
+          : record
+      )
+    );
+    const read = async () => {
+      const [asAdmin, asMember] = await Promise.all([
+        admin.api.brain.work(ids.candidate),
+        member.api.brain.work(ids.candidate),
+      ]);
+      return {
+        freshness: [asAdmin.freshness, asMember.freshness],
+        confidence: [asAdmin.confidence, asMember.confidence],
+        canAskMore: [asAdmin.canAskMore, asMember.canAskMore],
+        days: [...daysIn(asAdmin), ...daysIn(asMember)],
+      };
+    };
+
+    // A minute before: Monday 15 June is more than 180 days ago, but its
+    // week isn't, every day of it.
+    vi.setSystemTime(oldFrom - 60_000);
+    const recent = await read();
+    vi.setSystemTime(oldFrom);
+    const old = await read();
+    const readAgain = await read();
+    expect({ recent, old, readAgain }).toStrictEqual({
+      recent: {
+        freshness: ["recent", "recent"],
+        confidence: ["heard", "heard"],
+        // Heard, and not old: nothing to ask.
+        canAskMore: [false, false],
+        days: [],
+      },
+      old: {
+        freshness: ["old", "old"],
+        confidence: ["heard", "heard"],
+        // A piece of work the brain was given, not one the onboarding
+        // holds: nobody could put it before a newcomer, so it is never
+        // offered, old or not.
+        canAskMore: [false, false],
+        days: [],
+      },
+      readAgain: {
+        freshness: ["old", "old"],
+        confidence: ["heard", "heard"],
+        canAskMore: [false, false],
+        days: [],
+      },
+    });
+    await expect(
+      outcome(member.api.brain.askMorePeople(ids.candidate))
+    ).resolves.toBe("role.forbidden");
+
+    // Someone tells it again, in December: it rests on that.
+    await admin.api.brain.addRecords([
+      {
+        type: "source",
+        id: ids.sources[5] ?? "",
+        kind: "interview",
+        title: "Interview 5",
+        date: "2026-12-14",
+        who: "Clerk",
+        teamIds: [ids.team],
+      },
+      {
+        type: "statement",
+        id: ids.statements[5] ?? "",
+        kind: "blocker",
+        text: "Invoices still pile up.",
+        sourceId: ids.sources[5] ?? "",
+        teamIds: [ids.team],
+        toolIds: [],
+        candidateId: ids.candidate,
+      },
+    ]);
+    await expect(read()).resolves.toStrictEqual({
+      freshness: ["recent", "recent"],
+      confidence: ["heard", "heard"],
+      canAskMore: [false, false],
+      days: [],
+    });
   });
 });

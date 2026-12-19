@@ -10,7 +10,11 @@ import type {
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { isoWeekOf } from "@grasp-os/shared/work-knowledge";
+import {
+  freshnessOf,
+  isoWeekOf,
+  weekOfDay,
+} from "@grasp-os/shared/work-knowledge";
 import type {
   KnownAbout,
   KnownSentence,
@@ -34,7 +38,9 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 // person, but for the conversations an admin added, which a member's read
 // here counts each by its own id, dated by its own week's Monday
 // (brain-conversations.ts `countedConversations`): five tellers stay five,
-// and a sentence says the ISO week it came in, never a day.
+// and a sentence says the ISO week it came in, never a day. Whether what it
+// rests on is old comes from the weeks of the same evidence, at the time of
+// the read, and never writes: reading it again leaves it as old as it was.
 
 /** The part of the story each of a drawing's one-line answers tells. */
 const answerAbout = {
@@ -105,7 +111,10 @@ const drawingSentences = (
   team: Team | undefined,
   heard: boolean
 ): KnownSentence[] => {
-  const week = isoWeekOf(drawing.date);
+  // The week of what it rests on (`heard`), never when it was drawn: drawn
+  // again from the same interviews, it says no newer week than it rests
+  // on. Only a drawing whose evidence's week isn't known says its own.
+  const week = drawing.heard ?? isoWeekOf(drawing.date);
   const by = byOf(heard, team);
   const sentence = (
     id: string,
@@ -144,12 +153,17 @@ const drawingSentences = (
 
 /**
  * What `ws`, the brain as one person reads it, knows about the piece of
- * work `id`; undefined when it knows of no such piece of work.
+ * work `id` at `now` (ms); undefined when it knows of no such piece of
+ * work.
  */
 export const knowledgeOf = (
   ws: Workspace,
   id: string,
-  { canAskMore, moreAsked }: { canAskMore: boolean; moreAsked: boolean }
+  {
+    canAskMore,
+    moreAsked,
+    now,
+  }: { canAskMore: boolean; moreAsked: boolean; now: number }
 ): WorkKnowledge | undefined => {
   const workflow = ws.workflows.find((each) => each.id === id);
   const candidate = ws.candidates.find((each) => each.id === id);
@@ -181,9 +195,25 @@ export const knowledgeOf = (
   // share. A drawing names its team alone, as the team's (GRA-1987).
   const statementsHeard = conversations.size >= minTeamShown;
   const heard = drawing !== undefined || statementsHeard;
+  // Old when the newest week of what the reader is shown ended more than
+  // 180 days ago: the week its drawing rests on (`heard`), never when it
+  // was drawn, and each statement's source's, as this reader may see it,
+  // so a source hidden from them never decides it.
+  const freshness = freshnessOf(
+    [
+      drawing?.heard,
+      ...statements.map(({ sourceId }) =>
+        weekOfDay(
+          ws.sources.find(({ id: source }) => source === sourceId)?.date
+        )
+      ),
+    ],
+    now
+  );
   // More of its team may still be heard about a drawn piece of work: it
   // shows from the first who told it (GRA-1987), and asking only puts it
-  // first for the team's next newcomers. Any other, only until it is heard.
+  // first for the team's next newcomers, old or not. Any other, until it
+  // is heard.
   const askable = drawing !== undefined || !heard;
   return {
     id,
@@ -195,6 +225,7 @@ export const knowledgeOf = (
       ),
     ],
     confidence: heard ? "heard" : "waiting",
+    freshness,
     canAskMore: canAskMore && askable,
     moreAsked: moreAsked && askable,
   };
@@ -214,13 +245,16 @@ export const workKnowledge = async (
   read: () => Promise<Workspace>
 ): Promise<WorkKnowledge> => {
   const work = brainErrors.parse("brain.invalid", workIdSchema, id);
-  const [ws, asked] = await Promise.all([
+  const [ws, voices] = await Promise.all([
     read(),
-    onboardingStore(env).moreVoicesAsked(),
+    onboardingStore(env).moreVoices(),
   ]);
+  // Only a piece of work the onboarding holds can be put before its
+  // team's next newcomers: one it doesn't is never offered.
   const known = knowledgeOf(ws, work, {
-    canAskMore: isAdmin(person.role),
-    moreAsked: asked.includes(work),
+    canAskMore: isAdmin(person.role) && voices.held.includes(work),
+    moreAsked: voices.asked.includes(work),
+    now: Date.now(),
   });
   if (known === undefined) {
     throw brainErrors.create("brain.work_not_found");
