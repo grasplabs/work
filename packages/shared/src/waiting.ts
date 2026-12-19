@@ -279,7 +279,6 @@ export interface TeammateDraftItem extends ItemBase {
       reviewerRole: "owner" | "backup";
       contact: string | null;
       failure: Card["failure"];
-      dueAt: null;
     };
 }
 export type WaitingItem =

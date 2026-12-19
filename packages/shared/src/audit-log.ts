@@ -126,18 +126,14 @@ const typeRules: readonly {
   { action: "teammate.playbook.saved", type: "config" },
   { action: "teammate.erased", type: "config" },
   { action: "teammate.assigned", type: "action" },
+  { action: "teammate.draft.copied", type: "action" },
+  { action: "teammate.draft.copy_confirmed", type: "action" },
+  { action: "teammate.draft.finished", type: "decision" },
   { action: "teammate.draft.written", type: "action" },
-  { action: "teammate.mail.received", type: "action" },
-  { action: "teammate.mail.reviewed", type: "action" },
-  { action: "teammate.draft.claimed", type: "action" },
-  { action: "teammate.draft.delivery", type: "action" },
   { action: "teammate.contact.erased", type: "action" },
-  { action: "teammate.draft.approved", type: "decision" },
   { action: "teammate.draft.dismissed", type: "decision" },
   { action: "teammate.draft.undone", type: "decision" },
-  { action: "teammate.draft.retried", type: "decision" },
   { action: "teammate.draft.redrafted", type: "decision" },
-  { action: "teammate.draft.resolved", type: "decision" },
   // An admin making or changing one of the company's agents, pausing it
   // or turning it back on, and saying whom it reaches and for whom it has
   // a class of tools (core's src/agent-builder.ts).

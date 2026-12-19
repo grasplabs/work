@@ -57,7 +57,6 @@ interface Draft extends Record<string, SqlStorageValue> {
   id: string;
   thread_id: string;
   revision: number;
-  epoch: number;
   attempt: string | null;
   state: Card["state"];
   lease_until: number | null;
@@ -203,9 +202,13 @@ export class Teammate extends CoreObject {
     );
   }
   async update(by: Identity, input: Input<"update">): Promise<Profile> {
-    return await this.#serial(
-      async () => await changeProfile(this.env, by, input)
-    );
+    return await this.#serial(async () => {
+      const { profile, interrupt } = await changeProfile(this.env, by, input);
+      if (interrupt !== null) {
+        this.#interrupt(profile, interrupt === "outside");
+      }
+      return profile;
+    });
   }
   async erase(by: Identity, input: Key, address?: string): Promise<Receipt> {
     return await this.#serial(
@@ -254,6 +257,7 @@ export class Teammate extends CoreObject {
           );
         }
       );
+      this.#interrupt(key);
       return { version };
     });
   }
@@ -261,7 +265,13 @@ export class Teammate extends CoreObject {
     const edges = [
       ...(draft.author === null
         ? []
-        : [{ kind: "person" as const, lookup: draft.author }]),
+        : [
+            {
+              kind: "person" as const,
+              lookup: draft.author,
+              formerAllowed: true,
+            },
+          ]),
       ...(draft.participant === null
         ? []
         : [{ kind: "person" as const, lookup: draft.participant }]),
@@ -323,7 +333,7 @@ export class Teammate extends CoreObject {
           draftId: string;
           request_key: string;
         }>(
-          "select m.id,m.input_hash,d.id draftId,m.request_key from messages m join drafts d on d.message_id=m.id where m.request_key=?1 or (m.person_id=?2 and m.input_hash=?3 and d.state in ('writing','review')) order by m.request_key=?1 desc limit 1",
+          "select m.id,m.input_hash,d.id draftId,m.request_key from messages m join drafts d on d.message_id=m.id where m.request_key=?1 or (m.person_id=?2 and m.input_hash=?3 and (d.state='writing' or (d.state='review' and d.failure is null))) order by m.request_key=?1 desc limit 1",
           request,
           by.userId,
           hash
@@ -385,7 +395,7 @@ export class Teammate extends CoreObject {
         eventFor(actorOf(by), key, "assigned", { draftId, origin: "form" }),
         () => {
           this.#sql.exec(
-            "insert into threads values(?,?,?,?,?,?,1,?,?)",
+            "insert into threads values(?,?,?,?,?,?,?,?)",
             thread,
             target.address,
             target.hash,
@@ -396,7 +406,7 @@ export class Teammate extends CoreObject {
             now
           );
           this.#sql.exec(
-            "insert into messages(id,thread_id,kind,request_key,input_hash,person_id,recipient,subject,body,files,suggest_times,created_at) values(?,?,'assignment',?,?,?,?,?,?,?,?,?)",
+            "insert into messages(id,thread_id,request_key,input_hash,person_id,recipient,subject,body,files,suggest_times,created_at) values(?,?,?,?,?,?,?,?,?,?,?)",
             id,
             thread,
             request,
@@ -410,7 +420,7 @@ export class Teammate extends CoreObject {
             now
           );
           this.#sql.exec(
-            "insert into drafts(id,thread_id,message_id,state,revision,epoch,attempt,lease_until,reasons,sync_version,sync_due,created_at,updated_at) values(?,?,?,'writing',1,1,?,?,?,?,?,?,?)",
+            "insert into drafts(id,thread_id,message_id,state,revision,attempt,lease_until,reasons,sync_version,sync_due,created_at,updated_at) values(?,?,?,'writing',1,?,?,?,?,?,?,?)",
             draftId,
             thread,
             id,
@@ -427,8 +437,8 @@ export class Teammate extends CoreObject {
       return { id, draftId, fresh: true, existing: false };
     });
     if (job.fresh) {
-      await this.#project(job.draftId);
       this.ctx.waitUntil(this.#write(row, job.draftId, by.userId));
+      await this.#project(job.draftId);
     }
     await live(this.env, by.userId, key);
     return {
@@ -456,19 +466,21 @@ export class Teammate extends CoreObject {
     const reader = row.owner_id;
     const check = async () => {
       await this.#allowed(key, draft, true);
+      const identity = { teammateId: row.id };
       await live(
         this.env,
         initiator,
-        key,
+        identity,
         previous ? "review" : "public",
         true
       );
-      await live(this.env, reader, key, "owner", true);
+      const profile = await live(this.env, reader, identity, "owner", true);
       const current = this.#draft(id);
       if (
+        profile.role !== row.role ||
+        (draft.audience === "outside" && profile.outside_mail !== "review") ||
         draft.attempt === null ||
         current.attempt !== draft.attempt ||
-        current.epoch !== draft.epoch ||
         current.revision !== draft.revision ||
         (current.lease_until ?? 0) <= Date.now() ||
         this.#book().version !== book.version
@@ -531,10 +543,27 @@ export class Teammate extends CoreObject {
       try {
         await check();
       } catch {
-        return;
+        // Never install an answer after authority or inputs changed. Settle
+        // only this attempt, leaving a newer decision or erasure intact.
+        if (
+          draft.attempt === null ||
+          !this.#sql
+            .exec(
+              "select 1 from drafts where id=? and attempt=?",
+              id,
+              draft.attempt
+            )
+            .toArray().length
+        ) {
+          return;
+        }
+        result = undefined;
       }
       const now = Date.now();
-      const prices = (result?.proof.unmatched.length ?? 0) > 0;
+      const prices =
+        result !== undefined &&
+        (result.proof.unmatched.length > 0 ||
+          result.proof.unreadableFiles.length > 0);
       this.#commit(
         eventFor(trigger, key, "draft.written", {
           draftId: id,
@@ -589,18 +618,6 @@ export class Teammate extends CoreObject {
           : null,
     };
   }
-  // A copy is meaningful only while the copied answer is still current.
-  async #summaryHistory(user: string, key: Key, row: Summary) {
-    if (row.copied_by === null) {
-      return await this.#history(row);
-    }
-    const { requester, copied } = await this.draft(user, {
-      teammateId: key.teammateId,
-      generation: key.generation,
-      draftId: row.id,
-    });
-    return { requester, copied };
-  }
   async request(user: string, key: Input<"draft">): Promise<Request | null> {
     const draft = this.#draft(key.draftId);
     if (draft.author !== user || draft.contact === null) {
@@ -653,7 +670,7 @@ export class Teammate extends CoreObject {
       items.map(async (row) => {
         try {
           await this.#allowed(key, row);
-          return { ...row, ...(await this.#summaryHistory(user, key, row)) };
+          return { ...row, ...(await this.#history(row)) };
         } catch (error) {
           if (teammateErrors.codeOf(error) !== "teammate.not_found") {
             throw error;
@@ -703,7 +720,6 @@ export class Teammate extends CoreObject {
       items: [
         {
           id: row.id,
-          kind: "assignment",
           at: iso(row.at),
           body: card.task,
           files: card.sources.filter((source) => source.kind === "reference"),
@@ -715,7 +731,7 @@ export class Teammate extends CoreObject {
   async projection(user: string, key: Input<"draft">, version: number) {
     const draft = this.#draft(key.draftId);
     await this.#allowed(key, draft);
-    const history = await this.#summaryHistory(user, key, draft);
+    const history = await this.#history(draft);
     const row = await live(this.env, user, key, "review", true);
     const current = this.#draft(key.draftId);
     if (
@@ -741,7 +757,6 @@ export class Teammate extends CoreObject {
       state: current.state,
       revision: current.revision,
       failure: current.failure,
-      dueAt: null,
     };
   }
   async #covered(proof: Proof | null, key: Key, row: Row) {
@@ -873,6 +888,7 @@ export class Teammate extends CoreObject {
       block: visible?.block ?? "",
       lines: visible?.matches ?? [],
       unmatched: visible?.unmatched ?? [],
+      unreadableFiles: visible?.unreadableFiles ?? [],
       missing: visible?.missing ?? null,
       noReplyReason: visible?.noReplyReason ?? null,
       reviewReason: reasons[0] ?? "missing",
@@ -911,13 +927,22 @@ export class Teammate extends CoreObject {
           })
         );
       } else {
-        this.#sql.exec(
-          "update drafts set copied_by=?,copied_at=?,copied_edited=? where id=? and revision=? and state='review'",
-          by.userId,
-          Date.now(),
-          Number(key.edited),
-          key.draftId,
-          key.revision
+        this.#commit(
+          eventFor(actorOf(by), key, "draft.copy_confirmed", {
+            draftId: key.draftId,
+            revision: key.revision,
+            edited: key.edited,
+          }),
+          () => {
+            this.#sql.exec(
+              "update drafts set copied_by=?,copied_at=?,copied_edited=? where id=? and revision=? and state='review'",
+              by.userId,
+              Date.now(),
+              Number(key.edited),
+              key.draftId,
+              key.revision
+            );
+          }
         );
       }
       return card;
@@ -1014,14 +1039,13 @@ export class Teammate extends CoreObject {
       );
       return profile;
     });
-    await this.#project(key.draftId);
-    const card = await this.draft(by.userId, key);
-    if (redraft && card.state === "writing") {
+    if (redraft) {
       this.ctx.waitUntil(
         this.#write(row, key.draftId, by.userId, key.instruction, previous)
       );
     }
-    return card;
+    await this.#project(key.draftId);
+    return await this.draft(by.userId, key);
   }
   async #project(id: string) {
     const [d] = this.#sql
@@ -1097,6 +1121,46 @@ export class Teammate extends CoreObject {
     }
     this.#wake();
   }
+  #expire(
+    now: number,
+    desk: Key["teammateId"] | undefined,
+    generation: number | null
+  ) {
+    this.ctx.storage.transactionSync(() => {
+      for (const { id: draftId, revision } of this.#sql
+        .exec<{ id: string; revision: number }>(
+          "select id,revision from drafts where state='writing' and lease_until<=? order by lease_until limit 20",
+          now
+        )
+        .toArray()) {
+        this.#sql.exec(
+          "update drafts set state='review',revision=revision+1,attempt=null,lease_until=null,failure='writing',sync_due=?,sync_version=?,updated_at=? where id=?",
+          now,
+          this.#version(),
+          now,
+          draftId
+        );
+        if (desk !== undefined && generation !== null) {
+          this.#outbox.add(
+            eventFor(
+              { type: "system" },
+              { teammateId: desk, generation },
+              "draft.written",
+              { draftId, revision: revision + 1, outcome: "expired" }
+            )
+          );
+        }
+      }
+    });
+  }
+  #interrupt(key: Key, outsideOnly = false) {
+    this.#sql.exec(
+      "update drafts set lease_until=0 where state='writing' and (?=0 or thread_id in (select id from threads where audience='outside'))",
+      Number(outsideOnly)
+    );
+    this.#expire(Date.now(), key.teammateId, key.generation);
+    this.#wake();
+  }
   override async alarm() {
     const now = Date.now();
     const [meta] = this.#sql
@@ -1128,32 +1192,7 @@ export class Teammate extends CoreObject {
           )
             .bind(desk)
             .first<number>("generation");
-    this.ctx.storage.transactionSync(() => {
-      for (const { id: draftId, revision } of this.#sql
-        .exec<{ id: string; revision: number }>(
-          "select id,revision from drafts where state='writing' and lease_until<=? order by lease_until limit 20",
-          now
-        )
-        .toArray()) {
-        this.#sql.exec(
-          "update drafts set state='review',revision=revision+1,attempt=null,lease_until=null,failure='writing',sync_due=?,sync_version=?,updated_at=? where id=?",
-          now,
-          this.#version(),
-          now,
-          draftId
-        );
-        if (desk !== undefined && generation !== null) {
-          this.#outbox.add(
-            eventFor(
-              { type: "system" },
-              { teammateId: desk, generation },
-              "draft.written",
-              { draftId, revision: revision + 1, outcome: "expired" }
-            )
-          );
-        }
-      }
-    });
+    this.#expire(now, desk, generation);
     const rows = this.#sql
       .exec<{ id: string }>(
         "select id from drafts where sync_due<=? order by sync_due,id limit 20",
@@ -1273,7 +1312,7 @@ export class Teammate extends CoreObject {
                 continue;
               }
               this.#sql.exec(
-                "update messages set person_id=null,sender=null,body='',files='[]',subject='' where thread_id=? and person_id=?",
+                "update messages set person_id=null,body='',files='[]',subject='' where thread_id=? and person_id=?",
                 item.thread_id,
                 lookup
               );

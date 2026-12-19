@@ -10,7 +10,6 @@ CREATE TABLE `drafts` (
 	`message_id` text NOT NULL,
 	`state` text NOT NULL,
 	`revision` integer NOT NULL,
-	`epoch` integer NOT NULL,
 	`copied_by` text,
 	`copied_at` integer,
 	`copied_edited` integer,
@@ -31,7 +30,7 @@ CREATE TABLE `drafts` (
 	FOREIGN KEY (`message_id`) REFERENCES `messages`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`thread_id`,`message_id`) REFERENCES `messages`(`thread_id`,`id`) ON UPDATE no action ON DELETE cascade,
 	CONSTRAINT "drafts_history" CHECK((copied_at is null)=(copied_by is null) and (copied_at is null)=(copied_edited is null) and copied_edited in (0,1) and (state in ('done','dismissed'))=(settled_at is not null)),
-	CONSTRAINT "drafts_valid_0" CHECK(state in ('writing','review','dismissed','done') and revision>0 and epoch>0 and sync_version>0 and sync_attempts>=0),
+	CONSTRAINT "drafts_valid_0" CHECK(state in ('writing','review','dismissed','done') and revision>0 and sync_version>0 and sync_attempts>=0),
 	CONSTRAINT "drafts_valid_1" CHECK((state='writing')=(attempt is not null) and (state='writing')=(lease_until is not null)),
 	CONSTRAINT "drafts_valid_2" CHECK(json_valid(reasons) and (proof is null or json_valid(proof)) and (failure is null or failure in ('writing','prices')))
 );
@@ -56,11 +55,9 @@ CREATE INDEX `erasure_cleanup_operation_id_idx` ON `erasure_cleanup` (`operation
 CREATE TABLE `messages` (
 	`id` text PRIMARY KEY NOT NULL,
 	`thread_id` text NOT NULL,
-	`kind` text NOT NULL,
 	`request_key` text NOT NULL,
 	`input_hash` text NOT NULL,
 	`person_id` text,
-	`sender` text,
 	`recipient` text,
 	`subject` text NOT NULL,
 	`body` text NOT NULL,
@@ -68,7 +65,7 @@ CREATE TABLE `messages` (
 	`suggest_times` integer,
 	`created_at` integer NOT NULL,
 	FOREIGN KEY (`thread_id`) REFERENCES `threads`(`id`) ON UPDATE no action ON DELETE cascade,
-	CONSTRAINT "messages_valid_0" CHECK(kind='assignment' and suggest_times in (0,1) and json_valid(files))
+	CONSTRAINT "messages_valid_0" CHECK(suggest_times in (0,1) and json_valid(files))
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `messages_request_key_unique` ON `messages` (`request_key`);--> statement-breakpoint
@@ -101,10 +98,9 @@ CREATE TABLE `threads` (
 	`person_id` text,
 	`audience` text NOT NULL,
 	`subject` text NOT NULL,
-	`epoch` integer NOT NULL,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
-	CONSTRAINT "threads_valid_0" CHECK(epoch>0 and audience in ('member','outside','former')),
+	CONSTRAINT "threads_valid_0" CHECK(audience in ('member','outside','former')),
 	CONSTRAINT "threads_valid_1" CHECK((audience='member')=(person_id is not null) and (audience='former')=(contact is null))
 );
 --> statement-breakpoint

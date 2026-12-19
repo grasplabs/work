@@ -31,15 +31,18 @@ import {
 } from "./sign-in.ts";
 import { setup, work, reviewAssignment, reviewed } from "./teammate-review.ts";
 
-const answerFor = (body: string, language = "en") =>
+const answerFor = (
+  body: string,
+  language = "en",
+  lines: { item: string; quantity: number }[] = []
+) =>
   says(
     JSON.stringify({
       body,
       language,
       cited: [],
       usedSlots: [],
-      lines: [],
-      needsSlots: false,
+      lines,
       missing: null,
       noReplyReason: null,
     })
@@ -174,12 +177,21 @@ describe("Teammates", () => {
       })
     );
     const added = await api.calendar({ ...include, include: share });
-    const removed = await callAuth(
-      "/organization/remove-team-member",
-      admin.session,
-      { teamId, userId: invited.userId }
+    const events = await auditedDuring(async () => {
+      const removed = await callAuth(
+        "/organization/remove-team-member",
+        admin.session,
+        { teamId, userId: invited.userId }
+      );
+      expect(removed.ok).toBeTruthy();
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        action: "teammate.changed",
+        actor: { type: "system" },
+        detail: { generation: added.generation, field: "calendar" },
+      })
     );
-    expect(removed.ok).toBeTruthy();
     await newTeam(admin, [owner, invited]);
     const fresh = await participant.calendarOptions({
       teammateId,
@@ -223,7 +235,6 @@ describe("Teammates", () => {
           cited: [1],
           usedSlots: [],
           lines: [],
-          needsSlots: false,
           noReplyReason: null,
         })
       ),
@@ -280,7 +291,6 @@ describe("Teammates", () => {
         cited: [],
         usedSlots: [],
         lines: [],
-        needsSlots: false,
         noReplyReason: null,
       })
     );
@@ -375,7 +385,6 @@ describe("Teammates", () => {
           cited: [1],
           usedSlots: [],
           lines: [],
-          needsSlots: false,
           noReplyReason: null,
         })
       )
@@ -462,6 +471,7 @@ describe("Teammates", () => {
     const connectionId = connectionIdSchema.parse(gmail.connectionId);
     await gmail.calendar([
       { start: "2025-11-10T10:30:00Z", end: "2025-11-10T11:00:00Z" },
+      { start: "2025-11-10T10:30:00Z", end: "2025-11-10T10:30:00Z" },
     ]);
     const api = owner.api.teammates;
     const { teammateId, generation } = await api.create({
@@ -496,7 +506,6 @@ describe("Teammates", () => {
           cited: [],
           usedSlots: [1, 2],
           lines: [],
-          needsSlots: false,
           noReplyReason: null,
         })
       )
@@ -547,10 +556,11 @@ describe("Teammates", () => {
       );
     };
     await setStart("2000-01-01T10:00:00Z");
-    await expect(api.draft({ ...key, draftId })).resolves.toMatchObject({
-      body: null,
-      slots: [],
-      reviewReason: "changed",
+    const history = await api.threads(key);
+    const stale = await api.draft({ ...key, draftId });
+    expect({ receipt: history.items[0]?.copied, stale }).toMatchObject({
+      receipt: { edited: true },
+      stale: { body: null, slots: [], copied: null, reviewReason: "changed" },
     });
     await setStart(card.slots[0]?.start ?? "");
     const revoked = await api.calendar({ ...key, revoke: connectionId });
@@ -594,14 +604,9 @@ describe("Teammates", () => {
       lines: [
         {
           item: "Seats",
-          quantity: 999,
-          unitMinor: 1,
-          currency: "EUR",
-          source: 1,
-          quantitySource: 0,
+          quantity: 3,
         },
       ],
-      needsSlots: false,
       noReplyReason: null,
     };
     await fakeProvider(
@@ -732,15 +737,17 @@ describe("Teammates", () => {
     }
     await admin.api.members.remove(member.userId);
     const retained = await api.draft({ ...first, draftId });
-    expect(retained).toMatchObject({
-      requester: null,
-      task: work.task,
-      to: work.to,
-    });
     const waiting = await admin.api.waiting.list();
     expect(waiting.items).toContainEqual(
       expect.objectContaining({ id: `teammateDraft:${draftId}` })
     );
+    await fakeProvider(answerFor("New answer."));
+    await api.redraft({ ...first, draftId, revision: retained.revision });
+    const rewritten = await reviewed(api, { ...first, draftId });
+    expect({ retained, rewritten }).toMatchObject({
+      retained: { requester: null, task: work.task, to: work.to },
+      rewritten: { body: "New answer.", requester: null },
+    });
     const pending = await admin.api.members.erase(
       member.userId,
       String(member.person.name)
@@ -878,6 +885,164 @@ describe("Desk review", () => {
     }
   });
 
+  it("checks quantities only for requested products across languages and reads European CSV amounts", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      starter: "quotes",
+      key: crypto.randomUUID(),
+    });
+    const cases = [
+      [
+        "en",
+        "On 12 January our team of 25 people asked for 12 oak desks.\nOn 3 Dec Jane wrote: hello",
+        "oak desks",
+        "Oak desk;€1.234,56",
+      ],
+      [
+        "nl",
+        "Kunt u een offerte sturen voor 12 bureaus?",
+        "bureaus",
+        "Bureau;EUR;1.234,56",
+      ],
+      [
+        "de",
+        "Können Sie ein Angebot für 12 Tische schicken?",
+        "Tische",
+        "Tische;€;1.234,56",
+      ],
+      [
+        "es",
+        "¿Puede enviar una oferta para 12 mesas?",
+        "mesas",
+        "Mesa;1.234,56 €",
+      ],
+      [
+        "fr",
+        "Pouvez-vous faire un devis pour 12 bureaux ?",
+        "bureaux",
+        'Bureaux,EUR,"1,234.56"',
+      ],
+    ] as const;
+    const provider = await fakeProvider(
+      ...cases.map(([language, , item]) =>
+        answerFor("OK", language, [{ item, quantity: 12 }])
+      )
+    );
+    for (const [, task, , row] of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- consume one scripted answer per language
+      const receipt = await api.assign({
+        ...work,
+        teammateId,
+        generation,
+        task,
+        files: [attachment(row)],
+        key: crypto.randomUUID(),
+      });
+      // oxlint-disable-next-line no-await-in-loop -- wait for this receipt before the next
+      const card = await reviewed(api, {
+        teammateId,
+        generation,
+        draftId: receipt.draftId ?? "",
+      });
+      expect(card.failure).toBeNull();
+      expect(card.block.replaceAll(/\D/gu, "")).toBe("1212345614814721481472");
+    }
+    const wire = JSON.stringify(provider.requests[0]?.body).replaceAll(
+      "\\",
+      ""
+    );
+    expect(wire).toContain(
+      '"data":{"subject":"Terms","request":"On 12 January'
+    );
+  });
+
+  it("withholds the sum when quantities disagree, repeat or have unclear prices", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      starter: "quotes",
+      key: crypto.randomUUID(),
+    });
+    const line = { item: "Oak desk", quantity: 5 };
+    const reply = answerFor("Please confirm.", "en", [line]);
+    await fakeProvider(
+      reply,
+      reply,
+      reply,
+      answerFor("Please confirm.", "en", [line, line])
+    );
+    const quote = async (task: string, value = "12,50") => {
+      const receipt = await api.assign({
+        ...work,
+        teammateId,
+        generation,
+        task,
+        files: [attachment(`Oak desk;EUR;${value}`)],
+        key: crypto.randomUUID(),
+      });
+      const card = await reviewed(api, {
+        teammateId,
+        generation,
+        draftId: receipt.draftId ?? "",
+      });
+      expect(card).toMatchObject({
+        failure: "prices",
+        block: "",
+        body: "Please confirm.",
+      });
+      return card;
+    };
+    const history = await quote(
+      "We bought 10 oak desks last year, now 5 oak desks"
+    );
+    const wrong = await quote("We have 5 people and want 7 oak desks");
+    const unclear = await quote("Please quote 5 oak desks", "1.234");
+    const repeat = await quote("Only 5 oak desks");
+    expect(history.unmatched).toStrictEqual(["10 oak desks", "5 oak desks"]);
+    expect(wrong.unmatched).toStrictEqual(["7 oak desks"]);
+    expect(unclear.unreadableFiles).toStrictEqual(["prices.csv"]);
+    expect(repeat.unmatched).toContain("5 oak desks");
+  });
+
+  it("keeps durations and headcounts in demos but refuses invented appointments in all five languages", async () => {
+    const owner = await signedInApi(idp, "user");
+    const cases = [
+      [
+        "en",
+        "A 30-minute demo for your 12 users may help today.",
+        "Tomorrow at 3 pm.",
+      ],
+      ["de", "Eine 30-minütige Demo für Ihre 12 Nutzer.", "Am 12. Januar."],
+      ["nl", "Een demo van 30 minuten voor je 12 gebruikers.", "Om 14 uur."],
+      ["fr", "Une démo de 30 minutes pour vos 12 utilisateurs.", "À 14h30."],
+      [
+        "es",
+        "Una demo de 30 minutos para tus 12 usuarios.",
+        "El viernes a las 10:30.",
+      ],
+    ] as const;
+    await fakeProvider(
+      ...cases.flatMap(([language, body, bad]) => [
+        answerFor(body, language),
+        answerFor(bad, language),
+      ])
+    );
+    const demo = async () =>
+      await owner.api.teammates.rehearse({
+        setup: { ...setup, starter: "demos" },
+        sample: { to: work.to, subject: work.subject, message: work.task },
+      });
+    for (const [, body] of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- consume each scripted reply in order
+      await expect(demo()).resolves.toMatchObject({ outcome: "written", body });
+      // oxlint-disable-next-line no-await-in-loop -- follow with the invented time
+      await expect(demo()).resolves.toMatchObject({ outcome: "unavailable" });
+    }
+  });
+
   it("prices plural wishes from the list, retaining the question and naming ambiguous matches", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -888,7 +1053,15 @@ describe("Desk review", () => {
     });
     const key = { teammateId, generation };
     const body = "Here is the quote.";
-    await fakeProvider(answerFor(body), answerFor(body), answerFor(body));
+    const requested = answerFor(body, "en", [
+      { item: "oak desks", quantity: 12 },
+      { item: "office chairs", quantity: 12 },
+    ]);
+    await fakeProvider(
+      requested,
+      requested,
+      answerFor(body, "en", [{ item: "desks", quantity: 12 }])
+    );
     const task =
       "Could you quote 12 oak desks and twelve office chairs for one year?";
     const receipt = await api.assign({
@@ -1018,7 +1191,21 @@ describe("Desk review", () => {
       (event) => event.action === "teammate.draft.copied"
     )?.detail;
     const attempt = await api.draft({ ...key, draftId });
-    const copied = await other.confirmCopy({ ...decision, edited: true });
+    const confirmations = await auditedDuring(
+      async () => await other.confirmCopy({ ...decision, edited: true })
+    );
+    expect(confirmations).toContainEqual(
+      expect.objectContaining({
+        action: "teammate.draft.copy_confirmed",
+        detail: {
+          generation,
+          draftId,
+          revision: decision.revision,
+          edited: true,
+        },
+      })
+    );
+    const copied = await api.draft({ ...key, draftId });
     const finished = await api.finishDraft(decision);
     const closed = await other.threads({ ...key, state: "closed" });
     const requests = await ask.requests({});
@@ -1311,7 +1498,91 @@ describe("Desk handovers", () => {
   });
 });
 describe("Desk recovery", () => {
-  it("expires an interrupted assignment after transfer without exposing the late answer", async () => {
+  it("keeps a reply across cosmetic and backup changes and stops a changed role immediately", async () => {
+    const owner = await signedInApi(idp, "user");
+    const backup = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const { teammateId, generation } = await api.create({
+      ...setup,
+      key: crypto.randomUUID(),
+    });
+    const key = { teammateId, generation };
+    await expect(
+      outcome(
+        api.eraseContact({ ...key, address: String(backup.person.email) })
+      )
+    ).resolves.toBe("teammate.member_contact");
+    const first = pausedReply(answerFor("Original."), 3);
+    const second = pausedReply(answerFor("Stale."), 3);
+    await fakeProvider(first.reply, second.reply, answerFor("Replacement."));
+    const receipt = await api.assign({
+      ...work,
+      ...key,
+      key: crypto.randomUUID(),
+      subject: "\u2066Terms\u2069",
+    });
+    const draftId = receipt.draftId ?? "";
+    const profile = {
+      name: setup.name,
+      role: setup.role,
+      outsideMail: setup.outsideMail,
+      shape: setup.shape,
+      hue: "coral",
+    } as const;
+    try {
+      await first.reached;
+      const events = await auditedDuring(
+        async () => await api.update({ ...key, backupId: backup.userId })
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          action: "teammate.changed",
+          detail: {
+            generation: generation + 1,
+            field: "backup",
+            backupId: backup.userId,
+          },
+        })
+      );
+      const updated = await api.update({
+        teammateId,
+        generation: generation + 1,
+        profile,
+      });
+      key.generation = updated.generation;
+    } finally {
+      first.release();
+    }
+    const card = await reviewed(api, { ...key, draftId });
+    expect(card).toMatchObject({ subject: "Terms", body: "Original." });
+    try {
+      await api.redraft({ ...key, draftId, revision: card.revision });
+      await second.reached;
+      const next = await api.update({
+        ...key,
+        profile: { ...profile, role: "A different role" },
+      });
+      key.generation = next.generation;
+      await expect(api.draft({ ...key, draftId })).resolves.toMatchObject({
+        state: "review",
+        failure: "writing",
+        body: null,
+      });
+    } finally {
+      second.release();
+    }
+    const retry = await api.assign({
+      ...work,
+      ...key,
+      key: crypto.randomUUID(),
+    });
+    expect(retry.id).not.toBe(receipt.id);
+    await expect(
+      reviewed(api, { ...key, draftId: retry.draftId ?? "" })
+    ).resolves.toMatchObject({ body: "Replacement." });
+  });
+
+  it("expires an interrupted assignment and stops its replacement immediately on transfer", async () => {
     const owner = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const api = owner.api.teammates;
@@ -1321,7 +1592,8 @@ describe("Desk recovery", () => {
     });
     const key = { teammateId, generation };
     const paused = pausedReply(answerFor("Private answer."), 3);
-    await fakeProvider(paused.reply);
+    const replacement = pausedReply(answerFor("Late replacement."), 3);
+    await fakeProvider(paused.reply, replacement.reply);
     const receipt = await api.assign({
       ...key,
       ...work,
@@ -1332,13 +1604,6 @@ describe("Desk recovery", () => {
     await paused.reached;
     const desk = teammateObject(env, teammateId);
     try {
-      const next = await admin.api.teammates.update({
-        ...key,
-        ownerId: admin.userId,
-      });
-      await expect(outcome(api.draft({ ...key, draftId }))).resolves.toBe(
-        "teammate.forbidden"
-      );
       await runInDurableObject(desk, (_instance, state) => {
         state.storage.sql.exec(
           "update drafts set lease_until=0 where id=?",
@@ -1354,11 +1619,34 @@ describe("Desk recovery", () => {
           actor: { type: "system" },
           detail: {
             draftId,
-            generation: next.generation,
+            generation,
             revision: 2,
             outcome: "expired",
           },
         })
+      );
+      await api.redraft({ ...key, draftId, revision: 2 });
+      await replacement.reached;
+      const transfer = await auditedDuring(
+        async () =>
+          await admin.api.teammates.update({
+            ...key,
+            ownerId: admin.userId,
+          })
+      );
+      const next = await admin.api.teammates.get({ teammateId });
+      expect(transfer).toContainEqual(
+        expect.objectContaining({
+          action: "teammate.changed",
+          detail: {
+            generation: next.generation,
+            field: "owner",
+            ownerId: admin.userId,
+          },
+        })
+      );
+      await expect(outcome(api.draft({ ...key, draftId }))).resolves.toBe(
+        "teammate.forbidden"
       );
       const card = await admin.api.teammates.draft({
         teammateId,
@@ -1367,11 +1655,13 @@ describe("Desk recovery", () => {
       });
       expect(card).toMatchObject({
         state: "review",
+        revision: 4,
         failure: "writing",
         body: null,
         sources: [{ name: "prices.csv", excerpt: "Desk,EUR,42" }],
       });
     } finally {
+      replacement.release();
       paused.release();
     }
   });

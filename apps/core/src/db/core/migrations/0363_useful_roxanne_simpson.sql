@@ -124,3 +124,16 @@ BEGIN
     'detail',json_object('generation',NEW.generation,'field',CASE WHEN NEW.owner_id IS NULL THEN 'owner' ELSE 'backup' END)),unixepoch()*1000
   FROM (SELECT lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)||'-8'||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6))) event_id LIMIT 1);
 END;
+--> statement-breakpoint
+-- Explicit revocations are recorded by the profile or calendar action.
+CREATE TRIGGER teammate_consent_lost AFTER UPDATE OF status ON permissions
+WHEN NEW.subject_type='teammate' AND OLD.status!='revoked'
+  AND NEW.status='revoked' AND NEW.revoked_by IS NULL
+BEGIN
+  INSERT INTO audit_outbox(id,event,created_at)
+  SELECT event_id,json_object('id',event_id,'at',strftime('%Y-%m-%dT%H:%M:%fZ','now'),'source','core',
+    'actor',json_object('type','system'),'action','teammate.changed',
+    'target',json_object('type','teammate','id',NEW.subject_id),'provenance',json_array(),
+    'detail',json_object('generation',(select generation from teammates where id=NEW.subject_id),'field','calendar')),unixepoch()*1000
+  FROM (SELECT lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)||'-8'||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6))) event_id LIMIT 1);
+END;

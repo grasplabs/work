@@ -981,7 +981,7 @@ export const reviewedPersonColumns: Readonly<
   "core.trigger_resources": ["email_address", "owner_id", "principal_binding"],
   "core.teammates": ["owner_id"],
   "teammate.threads": ["person_id", "subject"],
-  "teammate.messages": ["person_id", "recipient", "sender", "subject"],
+  "teammate.messages": ["person_id", "recipient", "subject"],
   "teammate.drafts": ["copied_by", "decided_by"],
   "teammate.playbook_versions": ["updated_by"],
   "core.users": ["email", "email_verified"],

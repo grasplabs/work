@@ -36,7 +36,6 @@ export const threads = sqliteTable(
     personId: text("person_id"),
     audience: text("audience").notNull(),
     subject: text("subject").notNull(),
-    epoch: integer("epoch").notNull(),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
@@ -44,10 +43,7 @@ export const threads = sqliteTable(
     index("threads_contact_hash_id_idx").on(t.contactHash, t.id),
     index("threads_person_id_id_idx").on(t.personId, t.id),
     index("threads_updated_at_id_idx").on(t.updatedAt, t.id),
-    check(
-      "threads_valid_0",
-      sql`epoch>0 and audience in ('member','outside','former')`
-    ),
+    check("threads_valid_0", sql`audience in ('member','outside','former')`),
     check(
       "threads_valid_1",
       sql`(audience='member')=(person_id is not null) and (audience='former')=(contact is null)`
@@ -61,11 +57,9 @@ export const messages = sqliteTable(
     threadId: text("thread_id")
       .notNull()
       .references(() => threads.id, { onDelete: "cascade" }),
-    kind: text("kind").notNull(),
     requestKey: text("request_key").notNull().unique(),
     inputHash: text("input_hash").notNull(),
     personId: text("person_id"),
-    sender: text("sender"),
     recipient: text("recipient"),
     subject: text("subject").notNull(),
     body: text("body").notNull(),
@@ -82,7 +76,7 @@ export const messages = sqliteTable(
     index("messages_person_id_id_idx").on(t.personId, t.id),
     check(
       "messages_valid_0",
-      sql`kind='assignment' and suggest_times in (0,1) and json_valid(files)`
+      sql`suggest_times in (0,1) and json_valid(files)`
     ),
     uniqueIndex("messages_thread_key").on(t.threadId, t.id),
   ]
@@ -99,7 +93,6 @@ export const drafts = sqliteTable(
       .references(() => messages.id, { onDelete: "cascade" }),
     state: text("state").notNull(),
     revision: integer("revision").notNull(),
-    epoch: integer("epoch").notNull(),
     copiedBy: text("copied_by"),
     copiedAt: integer("copied_at"),
     copiedEdited: integer("copied_edited"),
@@ -134,7 +127,7 @@ export const drafts = sqliteTable(
     index("drafts_decided_by_idx").on(t.decidedBy),
     check(
       "drafts_valid_0",
-      sql`state in ('writing','review','dismissed','done') and revision>0 and epoch>0 and sync_version>0 and sync_attempts>=0`
+      sql`state in ('writing','review','dismissed','done') and revision>0 and sync_version>0 and sync_attempts>=0`
     ),
     check(
       "drafts_valid_1",

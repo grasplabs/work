@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ba472ba8-a3f6-419c-aec1-d9055086ab30",
+  "id": "a70b0e31-1db8-4cf9-a0d3-b91e807844e3",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "audit_outbox": {
@@ -68,13 +68,6 @@
         },
         "revision": {
           "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "epoch": {
-          "name": "epoch",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -302,7 +295,7 @@
         },
         "drafts_valid_0": {
           "name": "drafts_valid_0",
-          "value": "state in ('writing','review','dismissed','done') and revision>0 and epoch>0 and sync_version>0 and sync_attempts>=0"
+          "value": "state in ('writing','review','dismissed','done') and revision>0 and sync_version>0 and sync_attempts>=0"
         },
         "drafts_valid_1": {
           "name": "drafts_valid_1",
@@ -390,13 +383,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
         "request_key": {
           "name": "request_key",
           "type": "text",
@@ -413,13 +399,6 @@
         },
         "person_id": {
           "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "sender": {
-          "name": "sender",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -522,7 +501,7 @@
       "checkConstraints": {
         "messages_valid_0": {
           "name": "messages_valid_0",
-          "value": "kind='assignment' and suggest_times in (0,1) and json_valid(files)"
+          "value": "suggest_times in (0,1) and json_valid(files)"
         }
       }
     },
@@ -682,13 +661,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "epoch": {
-          "name": "epoch",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -736,7 +708,7 @@
       "checkConstraints": {
         "threads_valid_0": {
           "name": "threads_valid_0",
-          "value": "epoch>0 and audience in ('member','outside','former')"
+          "value": "audience in ('member','outside','former')"
         },
         "threads_valid_1": {
           "name": "threads_valid_1",

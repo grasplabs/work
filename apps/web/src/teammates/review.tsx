@@ -68,7 +68,6 @@ const Editor = ({
     outside: t`Outside your company`,
     internal: t`Internal`,
     changed: t`The details changed. Redraft before continuing.`,
-    file: t`A file couldn’t be read.`,
     missing: t`Missing information`,
     conflict: t`Sources disagree`,
     availability: t`Availability couldn’t be confirmed`,
