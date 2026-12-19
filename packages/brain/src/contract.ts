@@ -554,6 +554,13 @@ export const recallRequestSchema = z
   );
 export type RecallRequest = z.infer<typeof recallRequestSchema>;
 
+// Only a private search narrowed to groups needs a separate tie-break.
+// The reader alone decides access and which confirmations qualify.
+export const findRequestSchema = recallRequestSchema.safeExtend({
+  rankConfirmationsFor: principalSchema.optional(),
+});
+export type FindRequest = z.infer<typeof findRequestSchema>;
+
 /**
  * The ways recall searches by (`Brain.recall`): words (its stop words
  * included, over passages and memories), exact parts, the entities the
@@ -3430,7 +3437,7 @@ export interface Brain {
    * stores asks each, with the same request, and packs them together
    * (across.ts `packAcross`): `recall` is that, over this store alone.
    */
-  find: (request: RecallRequest) => Promise<Finding>;
+  find: (request: FindRequest) => Promise<Finding>;
   /** Recheck a batch of name witnesses and read their current scalar facts. */
   counterparts: (request: CounterpartsRequest) => Promise<Counterparts>;
   /**

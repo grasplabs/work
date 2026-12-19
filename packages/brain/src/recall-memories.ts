@@ -21,7 +21,7 @@ import {
   orderOf,
   visibleSql,
 } from "./memories.ts";
-import type { CandidateRow, MemoryRow } from "./memories.ts";
+import type { CandidateRow, MemoryRow, MemorySearch } from "./memories.ts";
 import { byBytes, byFreshness } from "./order.ts";
 import { readableSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
@@ -342,10 +342,10 @@ reached AS MATERIALIZED (
 /** How a memory is ordered and placed: what `FoundMemory` adds to `Memory`. */
 const foundOf = (
   row: MemoryRow,
-  reader: Reader,
+  search: MemorySearch,
   extra: { step?: number }
 ): FoundMemory => ({
-  ...rankedMemoryOf(row, reader),
+  ...rankedMemoryOf(row, search),
   words: 0,
   exact: 0,
   step: extra.step ?? 0,
@@ -497,11 +497,17 @@ type StepCandidate = CandidateRow & {
 const rankedStep = (
   sql: SqlStorage,
   step: { here: number[][]; before: number[]; reached: number[] },
-  reader: Reader,
-  at: number
+  search: MemorySearch
 ): StepCandidate[] =>
-  run<StepCandidate>(sql, stepReadSql, JSON.stringify(step), reader, at, -1)
-    .map((candidate) => ({ ...orderOf(candidate, reader), candidate }))
+  run<StepCandidate>(
+    sql,
+    stepReadSql,
+    JSON.stringify(step),
+    search.reader,
+    search.at,
+    -1
+  )
+    .map((candidate) => ({ ...orderOf(candidate, search), candidate }))
     .toSorted(byFreshness)
     .map(({ candidate }) => candidate);
 
@@ -564,11 +570,11 @@ const byEntities = (
   sql: SqlStorage,
   named: NamedSubject[],
   words: Reached[],
-  reader: Reader,
-  at: number,
+  search: MemorySearch,
   linking: RecallRequest["links"]
 ): Pick<Finding["memories"], "entities" | "rivals"> &
   Pick<Finding, "subjects" | "otherSubjects"> => {
+  const { reader, at } = search;
   const matched: Pick<Finding, "subjects" | "otherSubjects"> = { subjects: [] };
   const entities: Reached[] = [];
   const rivals: Reached[] = [];
@@ -603,8 +609,7 @@ const byEntities = (
         before,
         reached: [...reached],
       },
-      reader,
-      at
+      search
     );
     const room = recallLimit - entities.length;
     if (step === 0 && linking !== undefined) {
@@ -629,7 +634,7 @@ const byEntities = (
       at
     );
     for (const [index, row] of rows.entries()) {
-      const memory = foundOf(row, reader, { step });
+      const memory = foundOf(row, search, { step });
       const subject = links.get(row.entity_row);
       if (typeof subject === "string" && row.one_value === 1) {
         memory.linkedAbout = subject;
@@ -679,8 +684,7 @@ const sidesSql = memoriesSql({
 const rivalsOf = (
   sql: SqlStorage,
   found: readonly Reached[],
-  reader: Reader,
-  at: number
+  search: MemorySearch
 ): Reached[] => {
   const facts = new Map<string, [string, string]>();
   const ids = new Set(found.map(({ id }) => id));
@@ -699,12 +703,12 @@ const rivalsOf = (
     sql,
     sidesSql,
     JSON.stringify([...facts.values()]),
-    reader,
-    at,
+    search.reader,
+    search.at,
     -1
   )
     .filter(({ id }) => !ids.has(id))
-    .map((row) => foundOf(row, reader, {}));
+    .map((row) => foundOf(row, search, {}));
 };
 
 /** A name can come from either end of a relation. Check that the
@@ -715,6 +719,7 @@ export const counterpartsOf = (
   { reader, subjects, at: moment }: CounterpartsRequest
 ): Counterparts => {
   const at = moment.getTime();
+  const search = { reader, at };
   const named = sql
     .exec<NamedSubject>(
       `WITH ${readableSql}
@@ -741,16 +746,15 @@ export const counterpartsOf = (
       before: [],
       reached: [],
     },
-    reader,
-    at
+    search
   );
   const rivals = chosenMemories(
     sql,
     chosenRows(ranked, 0, direct),
     reader,
     at
-  ).map((row) => foundOf(row, reader, {}));
-  rivals.push(...rivalsOf(sql, rivals, reader, at));
+  ).map((row) => foundOf(row, search, {}));
+  rivals.push(...rivalsOf(sql, rivals, search));
   return { subjects: subjectsOf(sql, named), rivals };
 };
 
@@ -795,17 +799,9 @@ export type Reached = FoundMemory;
  */
 export const memoriesByTheirWords = (
   sql: SqlStorage,
-  {
-    question,
-    reader,
-    at,
-  }: {
-    question: string;
-    reader: Reader;
-    at: number;
-  }
+  search: MemorySearch & { question: string }
 ): Reached[] =>
-  memoriesByWords(sql, { question, reader, at }).map((memory) => ({
+  memoriesByWords(sql, search).map((memory) => ({
     ...memory,
     step: 0,
     context: null,
@@ -823,21 +819,19 @@ export const findMemories = (
   sql: SqlStorage,
   {
     question,
-    reader,
-    at,
     words,
     links,
     withPassages,
-  }: {
+    ...scope
+  }: MemorySearch & {
     question: string;
-    reader: Reader;
-    at: number;
     words: Reached[];
     links: RecallRequest["links"];
     withPassages: boolean;
   },
   way: WayRunner
 ): Pick<Finding, "subjects" | "otherSubjects" | "memories"> => {
+  const { reader, at } = scope;
   const search = () => {
     const linking = reader.person === null ? undefined : links;
     const named = namedSubjects(
@@ -847,14 +841,14 @@ export const findMemories = (
       at,
       linking === "shared" ? undefined : linking
     );
-    return byEntities(sql, named, words, reader, at, linking);
+    return byEntities(sql, named, words, scope, linking);
   };
   const { entities, rivals, ...matched } =
     question.trim() === ""
       ? { subjects: [], entities: [], rivals: [] }
       : way("entities", search);
   const ranked = [...words, ...entities];
-  rivals.push(...rivalsOf(sql, [...ranked, ...rivals], reader, at));
+  rivals.push(...rivalsOf(sql, [...ranked, ...rivals], scope));
   const withContext = (hit: Reached) =>
     withPassages ? { ...hit, context: contextOf(sql, hit) } : hit;
   // Only an actual dispute in the ranked results needs its other sides'

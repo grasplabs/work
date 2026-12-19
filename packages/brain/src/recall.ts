@@ -7,6 +7,7 @@ import {
 } from "./contract.ts";
 import type {
   Finding,
+  FindRequest,
   OrderedPassage,
   Pack,
   Reader,
@@ -636,7 +637,16 @@ const byMeaning = (
  */
 export const find = (
   sql: SqlStorage,
-  { question, reader, asOf, meaning, only, links, checked }: RecallRequest,
+  {
+    question,
+    reader,
+    asOf,
+    meaning,
+    only,
+    links,
+    checked,
+    rankConfirmationsFor,
+  }: FindRequest,
   way: WayRunner,
   withheld?: ReadonlySet<string>
 ): Finding => {
@@ -657,7 +667,11 @@ export const find = (
   // in the same millisecond is seen. Their two clocks say what was
   // believed and true then, one moment for both (recall-memories.ts).
   // Read only when memories are: passages alone need no moment of theirs.
-  const memoriesAt = withMemories ? (asOf?.getTime() ?? readMoment(sql)) : 0;
+  const memorySearch = {
+    reader,
+    at: withMemories ? (asOf?.getTime() ?? readMoment(sql)) : 0,
+    rankConfirmationsFor,
+  };
   const empty = { words: [], stopWords: [], terms: [], checkedTerms: [] };
   const {
     memoryWords,
@@ -672,11 +686,7 @@ export const find = (
             ? byWords(sql, terms, reader, search, checked)
             : empty),
           memoryWords: withMemories
-            ? memoriesByTheirWords(sql, {
-                question,
-                reader,
-                at: memoriesAt,
-              })
+            ? memoriesByTheirWords(sql, { question, ...memorySearch })
             : [],
         }));
   const exact =
@@ -692,8 +702,7 @@ export const find = (
         sql,
         {
           question,
-          reader,
-          at: memoriesAt,
+          ...memorySearch,
           links,
           words: memoryWords,
           withPassages,

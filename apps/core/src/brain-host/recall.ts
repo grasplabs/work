@@ -421,6 +421,9 @@ const sharedForTurn = async (
     question: request.question,
     budget: request.budget,
     reader,
+    // This is still a private turn. Break ties before the company's cut
+    // without giving its reader a person or any of their groups.
+    rankConfirmationsFor: request.reader.person ?? undefined,
     ...(request.asOf === undefined ? {} : { asOf: request.asOf }),
     ...(request.only === undefined ? {} : { only: request.only }),
     ...(request.checked === undefined ? {} : { checked: request.checked }),

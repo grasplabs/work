@@ -30,6 +30,7 @@ import {
   forgetAs,
   mergeRecalled,
   recallAs,
+  recallOwnedAs,
   recalledTokens,
   rememberAs,
   startTurnRecallAs,
@@ -4753,6 +4754,47 @@ const disputedStatus = async (topic: string) => {
   ]);
 };
 
+/** Independent disputes learned together. A side cut from the ranking
+ * can't return as the rival of another ranked side. */
+const tiedStatuses = async () => {
+  const [topic, name, closed] = [word(), word(), word()];
+  const entities = Array.from({ length: recallLimit + 1 }, (_, index) => ({
+    key: `c${index}`,
+    kind: "customer" as const,
+    names: [name],
+  }));
+  const source = await forEveryone(closed);
+  const { memories } = await shared().addMemories({
+    change: crypto.randomUUID(),
+    access: { kind: "audience", group: "company" },
+    entities,
+    memories: entities.flatMap(({ key }) =>
+      ["open", "closed"].map((value) => ({
+        about: key,
+        attribute: "status",
+        value,
+        type: "fact" as const,
+        statement: value === "open" ? topic : closed,
+        speaker: { kind: "system" as const },
+        basis:
+          value === "open"
+            ? { kind: "writer" as const, writer: "crm" }
+            : {
+                kind: "source" as const,
+                source: `upload:${source.id}`,
+                version: 1,
+                quote: closed,
+              },
+      }))
+    ),
+  });
+  const ids = memories
+    .filter((_, index) => index % 2 === 0)
+    .toSorted()
+    .toReversed();
+  return { topic, name, ids, rivals: { source, text: closed } };
+};
+
 /** The first request of a turn `asked` asks. */
 const firstRequestOf = async (
   asked: () => Promise<unknown>
@@ -4866,6 +4908,82 @@ describe("personal familiarity in recall", setUpTime, () => {
       direct: [lower, higher],
       group: stable,
     });
+  });
+
+  it("keeps the private confirmation at the cutoff when a weak team hit triggers company search", async () => {
+    const [ada, bea] = await Promise.all([
+      signedInWithRole(idp, "user"),
+      signedInWithRole(idp, "user"),
+    ]);
+    const { readers } = await teamOf(ada.userId);
+    const incidental = word();
+    await added(incidental, readers);
+    const own = await added(incidental, owner(ada.userId));
+    const { topic, name, ids, rivals } = await tiedStatuses();
+    const lower = ids.at(-1) ?? "";
+    const store = shared();
+    const confirm = async (person: string, memory: string) =>
+      await store.confirmMemory({
+        reader: { person, groups: ["company"] },
+        memory,
+      });
+    await Promise.all(
+      ids.map(
+        async (id) => await confirm(id === lower ? ada.userId : bea.userId, id)
+      )
+    );
+    const automatic = async (person: string, term: string, personal = true) => {
+      const { pack } = await recallOwnedAs(
+        env,
+        person,
+        {
+          question: `${term} ${incidental}`,
+          budget: { tokens: 20_000 },
+          personal,
+          company: !personal,
+        },
+        "automatic"
+      );
+      return {
+        sources: pack.items.map(({ source }) => source.id),
+        ranked: pack.memories
+          .map(({ memory }) => memory)
+          .filter((id) => ids.includes(id)),
+      };
+    };
+    const stable = ids.slice(0, recallLimit);
+    const preferred = {
+      sources: [own.id],
+      ranked: [lower, ...stable.slice(0, -1)],
+    };
+    const publicOrder = { sources: [], ranked: stable };
+    expect({
+      words: await automatic(ada.userId, topic),
+      entities: await automatic(ada.userId, name),
+      group: await automatic(ada.userId, topic, false),
+      other: await automatic(bea.userId, topic),
+    }).toStrictEqual({
+      words: preferred,
+      entities: preferred,
+      group: publicOrder,
+      other: publicOrder,
+    });
+    // With no access to the rivals, none of the confirmations counts.
+    const stablePrivate = { sources: [own.id], ranked: stable };
+    await readersChanged(rivals, { kind: "none" });
+    await expect(automatic(ada.userId, topic)).resolves.toStrictEqual(
+      stablePrivate
+    );
+    await readersChanged(rivals, { kind: "everyone" });
+    await expect(automatic(ada.userId, topic)).resolves.toStrictEqual(
+      preferred
+    );
+    // Repeating Ada's original confirmation cannot displace Bea's later one.
+    await confirm(bea.userId, lower);
+    await expect(confirm(ada.userId, lower)).resolves.toBe("done");
+    await expect(automatic(ada.userId, topic)).resolves.toStrictEqual(
+      stablePrivate
+    );
   });
 
   it("ranks a confirmation and a private correction above a later handover only on equal matches", async () => {

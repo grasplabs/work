@@ -1301,26 +1301,36 @@ export interface CandidateRow extends Record<string, SqlStorageValue> {
   learned_at: number;
 }
 
+/** Only the access reader reaches SQL. The host can narrow a private
+ * search to groups and still rank their results for the same person. */
+export interface MemorySearch {
+  reader: Reader;
+  at: number;
+  rankConfirmationsFor?: string | undefined;
+}
+
 // Use only the confirmation judged by confirmationSql, both at the cut
-// and in the full results. A reader acting as groups alone has no person.
-const confirmedByReader = (by: string | null, reader: Reader): boolean =>
-  reader.person !== null && by === reader.person;
+// and in the full results.
+const confirmedByReader = (
+  by: string | null,
+  { reader, rankConfirmationsFor }: MemorySearch
+): boolean => by !== null && by === (reader.person ?? rankConfirmationsFor);
 
 export const orderOf = (
   { id, confirmed_by: by, learned_at: learnedAt }: CandidateRow,
-  reader: Reader
+  search: MemorySearch
 ): MemoryOrder => ({
   confirmed: by !== null,
   learnedAt,
-  confirmedByReader: confirmedByReader(by, reader),
+  confirmedByReader: confirmedByReader(by, search),
   id,
 });
 
-export const rankedMemoryOf = (row: MemoryRow, reader: Reader) => {
+export const rankedMemoryOf = (row: MemoryRow, search: MemorySearch) => {
   const memory = memoryOf(row);
   return {
     ...memory,
-    confirmedByReader: confirmedByReader(memory.confirmed?.by ?? null, reader),
+    confirmedByReader: confirmedByReader(memory.confirmed?.by ?? null, search),
   };
 };
 
@@ -1421,16 +1431,9 @@ export interface MemoryFound extends Memory {
  */
 export const memoriesByWords = (
   sql: SqlStorage,
-  {
-    question,
-    reader,
-    at,
-  }: {
-    question: string;
-    reader: Reader;
-    at: number;
-  }
+  search: MemorySearch & { question: string }
 ): MemoryFound[] => {
+  const { question, reader, at } = search;
   const { telling } = termsOf(question);
   if (telling.length === 0) {
     return [];
@@ -1447,7 +1450,7 @@ export const memoriesByWords = (
     )
     .toArray()
     .map((candidate) => ({
-      ...orderOf(candidate, reader),
+      ...orderOf(candidate, search),
       row: candidate.row,
       words: candidate.words,
       exact: candidate.exact,
@@ -1461,7 +1464,7 @@ export const memoriesByWords = (
     reader,
     at
   ).map((row) => ({
-    ...rankedMemoryOf(row, reader),
+    ...rankedMemoryOf(row, search),
     words: counts.get(row.row)?.words ?? 0,
     exact: counts.get(row.row)?.exact ?? 0,
   }));
