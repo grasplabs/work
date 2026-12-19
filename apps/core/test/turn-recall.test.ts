@@ -3002,29 +3002,24 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     provider.analysisReplies.push(analysed("Utrecht schedule next week"));
     await chat.ask(question);
     const input = stringsIn(provider.analyses[0]?.body).find((text) =>
-      text.includes('"focus"')
+      text.includes('"latest"')
     );
-    const { focus } = z
-      .object({
-        focus: z.object({
-          names: z.array(z.string()),
-          topics: z.array(z.string()),
-        }),
-      })
-      .parse(JSON.parse(input ?? "{}"));
+    expect(JSON.parse(input ?? "{}")).toMatchObject({
+      chat: [
+        { role: "user", content: "Who covers Utrecht this Friday?" },
+        { role: "assistant", content: "Sam covers Utrecht on Friday." },
+      ],
+      latest: question,
+    });
     const body = provider.requests[0]?.body;
     const recall = recallIn(body) ?? "";
     const { evidence, memories } = handedIn(body);
     expect({
       analyses: provider.analyses.length,
-      place: focus.names.includes("Utrecht"),
-      date: focus.topics.includes("Friday"),
       passages: new Set(evidence.map(({ source }) => source)).size,
       facts: new Set(memories.map(({ memory }) => memory)).size,
     }).toStrictEqual({
       analyses: 1,
-      place: true,
-      date: true,
       passages: evidence.length,
       facts: memories.length,
     });
