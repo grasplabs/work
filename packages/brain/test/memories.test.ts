@@ -3731,7 +3731,7 @@ describe("which memories a reader may still read", () => {
       memories: asked,
       reader,
     });
-    // Linked to it by its identifier: a recount still moves it, retired.
+    // The retired mention can still match a live identifier as history.
     const {
       memories: [linked = ""],
     } = await remember(

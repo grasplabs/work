@@ -1,12 +1,7 @@
-// Recounting the links an add made on evidence (links.ts): an add links
-// an entity on exact evidence, an identifier or an exact name earlier
-// memories gave (remember.ts), and once no memory that stays gives that
-// evidence and holds a link (erased, retired, removed, narrowed, hidden),
-// the memories linked by it part from the entity again, whichever order
-// the evidence came in; a restore that fails parts them too, and started
-// again ends as one that never failed. A link by the entity's id is its
-// add's own word and stays. Each test has its own groups, names and
-// addresses, so what others left in the shared store is hidden from it.
+// Identity depends on the evidence this reader can use now. Withdrawing
+// the last bridge must separate the cards on the next read, regardless
+// of write order or an interrupted restore. An explicit id stays fixed.
+// Each test uses distinct groups, names and addresses in the shared store.
 import { recallBudgetMax, restoringNow } from "@grasp-os/brain/contract";
 import type {
   Access,
@@ -503,10 +498,9 @@ const whileRestoring = async (
 /**
  * How each read of `at`'s cards answers while the running restore of `id`
  * reads its last part to write it, the parts before it written: those
- * naming which entity a memory is on, and those that don't (a version);
- * and whether links were left to recount then. Read from within that
- * read, so nothing waits on a promise of another request. Then the
- * restore's state once it ends.
+ * naming which entity a memory is on, and those that don't (a version).
+ * Observe inside the read so no request waits on another. Then check
+ * the final restore state.
  */
 const readsBetweenParts = async (
   id: string,
@@ -1981,7 +1975,7 @@ describe("a link whose evidence is erased", () => {
   });
 
   it.each(["before", "after"] as const)(
-    "closes, by its id, a memory a host recorded on the card a recount parted it onto, for an export from before, the person erased %s it is restored",
+    "closes, by its id, a memory a host recorded on a card after a split, for an export from before, the person erased %s it is restored",
     async (order) => {
       await restore(shared(), empty);
       const { access, reader, jan, anna, email } = people();
@@ -2159,7 +2153,7 @@ describe("a link whose evidence is erased", () => {
   );
 
   it.each(["first", "started again after it failed"] as const)(
-    "refuses every read naming a link between the parts of a restore that leaves links to recount, answers a version's, and parts Anna once it ends, run %s",
+    "refuses every read naming a link between restore parts, answers a version's, and parts Anna once it ends, run %s",
     async (run) => {
       await restore(shared(), empty);
       const at = await setUp();
@@ -2185,7 +2179,7 @@ describe("a link whose evidence is erased", () => {
       await (run === "first"
         ? restore(shared(), empty)
         : failedAtLastPart(id, "missing"));
-      // Failed, it holds nothing to recount and reads answer.
+      // A failed restore allows reads of the parts already written.
       const before = await joinOf(at);
       const { between, ended } = await readsBetweenParts(id, at);
 
@@ -2210,8 +2204,7 @@ describe("a link whose evidence is erased", () => {
       const at = await setUp();
       const address = `${unique("anna")}@example.test`;
       // Her role by her name alone, on Jan's card; then a newer one on a
-      // card of hers, by an address of hers, which a recount parts the
-      // first onto.
+      // card of hers, by her own address. After the split both are hers.
       await add(
         at.access,
         [person(at.anna)],
