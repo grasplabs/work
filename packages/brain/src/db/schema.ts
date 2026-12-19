@@ -206,6 +206,8 @@ export const sourceChanges = sqliteTable(
      * without anything being overwritten.
      */
     readAt: integer("read_at", { mode: "timestamp_ms" }),
+    /** When this upload change requested extraction. Null for every other change. */
+    uploadConsentAt: integer("upload_consent_at", { mode: "timestamp_ms" }),
   },
   (table) => [
     primaryKey({ columns: [table.source, table.change] }),

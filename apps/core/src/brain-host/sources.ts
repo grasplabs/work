@@ -153,8 +153,8 @@ const refuseOtherConnectionReaders = (
  * `error`, one of the Brain's own refusals of an add by its whole message
  * (@grasp-os/brain/contract), as the code producers can test: what an
  * erasure closed (a source's key, or a person's own store erased whole),
- * a change added before with other text or readers, a removed source.
- * Anything else as it was.
+ * a change added before with other text, readers or upload consent, or
+ * a removed source. Anything else as it was.
  */
 const sourceRefusalOf = (error: unknown): unknown => {
   if (!(error instanceof Error)) {
@@ -201,10 +201,9 @@ const extractOf = async (
  * revision, a message id, or an id minted before the first try. Repeat an
  * add with the same `change` (after a lost reply, at once or much later)
  * and it answers with the version it first made, whatever came since; the
- * same `change` with other text or readers is refused (which tells the
- * producer the text or readers differ from that change's: producers are
- * the server's own code). A new `change` with the same text and readers
- * as the current version is that version.
+ * same `change` with other text, readers or upload consent is refused.
+ * A new `change` with the same text and readers as the current version
+ * is that version.
  *
  * For producers on the server only: `source.id` and `change` come from
  * the server, never from a person's input. An id is not a secret within
@@ -216,7 +215,7 @@ const extractOf = async (
  * `brain.source_no_text` for a text of whitespace alone and
  * `brain.source_too_large` past a source's bound (`sourceTextProblem`),
  * each final, never to be retried; and `brain.source_change_taken` when
- * `change` was added before with other text or readers (nothing changed),
+ * `change` was added before with other text, readers or upload consent,
  * which an upload settles as refused, while `handOver` doesn't yet treat
  * it as final: it throws, so the hand-over is tried again until parked.
  * And `brain.restoring` while the Brain restores an export: nothing is
@@ -248,10 +247,8 @@ export const addSource = async (
   },
   options?: { receipt: true }
 ): Promise<SourceVersionRef & { newer?: true; addedAt?: Date }> => {
-  const { source, change, text, title, readers, said, group, about, readAt } = checked(
-    newSourceSchema,
-    added
-  );
+  const { source, change, text, title, readers, said, group, about, readAt } =
+    checked(newSourceSchema, added);
   if (about !== undefined && group?.producer !== "sync") {
     throw new Error(
       "Refused: only a personal sync can supply mail or calendar facts"

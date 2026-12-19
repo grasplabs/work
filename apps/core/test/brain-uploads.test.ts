@@ -10,7 +10,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { organizationId } from "../src/auth/auth.ts";
@@ -1110,6 +1110,47 @@ describe("uploading a file straight into the Brain", () => {
     }
   );
 
+  it.each([false, true])(
+    "holds an upload to its original extraction choice (%s) after both replies are lost",
+    async (extractMemories) => {
+      const uploader = await signedInApi(idp, "user");
+      const { file, provider, name } = await travelPolicy();
+      const id = crypto.randomUUID();
+      const send = async (choice: boolean) =>
+        await uploader.api.brainSources.upload(
+          { ...file, extractMemories: choice },
+          me,
+          id
+        );
+      await loseBrainReply(`person:${uploader.userId}`, "addSource", 2);
+      await expect(send(extractMemories)).rejects.toMatchObject({
+        code: "internal.unexpected",
+      });
+      await expect(send(!extractMemories)).rejects.toMatchObject({
+        code: "brain.upload_other_file",
+      });
+      await brainWorkedNow();
+      await send(extractMemories);
+      const events = await eventsOf(id);
+      expect({
+        sent: provider.requests.some(({ body }) =>
+          JSON.stringify(body).includes(name)
+        ),
+        actions: events.map(({ action }) => action),
+        consent: events.at(-1)?.detail?.extractMemories,
+      }).toStrictEqual({
+        sent: extractMemories,
+        actions: [
+          "brain.upload.failed",
+          "brain.upload.refused",
+          "brain.upload.added",
+        ],
+        consent: extractMemories,
+      });
+    },
+    slow.timeout
+  );
+
   it(
     "records consent once when the same private file is submitted again and erases its memories with it",
     slow,
@@ -1117,6 +1158,12 @@ describe("uploading a file straight into the Brain", () => {
       const uploader = await signedInApi(idp, "user");
       const { name, policy, start, renewal, file, provider } =
         await travelPolicy();
+      const consentAt = new Date();
+      const uploadedAt = new Date(consentAt.getTime() - 60_000);
+      vi.useFakeTimers({ toFake: ["Date"], now: uploadedAt });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const { source } = await uploader.api.brainSources.upload(
         file,
         me,
@@ -1139,20 +1186,24 @@ describe("uploading a file straight into the Brain", () => {
           { ...file, extractMemories: true },
           change
         );
+      vi.setSystemTime(consentAt);
       await loseBrainReply(`person:${uploader.userId}`, "addSource");
       await expect(grant()).resolves.toStrictEqual({ source, version: 1 });
       await brainWorkedNow();
       const events = await eventsOf(source.id);
-      expect(
-        events.map(({ action, detail }) => ({
-          action,
-          version: detail?.version,
-          extractMemories: detail?.extractMemories,
-        }))
-      ).toStrictEqual([
-        { action: "brain.upload.added", version: 1, extractMemories: false },
-        { action: "brain.upload.added", version: 1, extractMemories: true },
+      expect(events).toMatchObject([
+        {
+          action: "brain.upload.added",
+          at: uploadedAt.toISOString(),
+          detail: { version: 1, extractMemories: false },
+        },
+        {
+          action: "brain.upload.added",
+          at: consentAt.toISOString(),
+          detail: { version: 1, extractMemories: true },
+        },
       ]);
+      vi.setSystemTime(consentAt.getTime() + 60_000);
       await grant();
       expect({
         events: await eventsOf(source.id),

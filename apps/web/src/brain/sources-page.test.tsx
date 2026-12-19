@@ -2552,6 +2552,30 @@ describe(SourcesPage, () => {
     });
   });
 
+  it("starts a fresh upload when extraction is allowed after a failed attempt", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { uploadIds, calls } = await shown([], {
+      firstUploadRefused: {
+        code: "internal.unexpected",
+        message: "Lost reply",
+      },
+    });
+    await choose("policy.vtt");
+    await submit();
+    act(() => {
+      vi.advanceTimersByTime(durations.hold);
+    });
+    await act(async () => {
+      uploadDialog()?.querySelector<HTMLElement>('[role="checkbox"]')?.click();
+      await Promise.resolve();
+    });
+    await submit();
+    expect(new Set(uploadIds).size).toBe(2);
+    expect(calls.filter((call) => call.startsWith("upload"))).toStrictEqual([
+      "upload policy.vtt (6 bytes) for me with memories",
+    ]);
+  });
+
   it("keeps the file picker out of reach while a file uploads, so the next file chosen isn't lost", async () => {
     const held = Promise.withResolvers<boolean>();
     await shown([], { uploading: held.promise });
@@ -2919,6 +2943,30 @@ describe(SourcesPage, () => {
       newForAnotherFile: true,
       ids: 3,
     });
+  });
+
+  it("starts a fresh version change when extraction is unchecked after a lost reply", async () => {
+    const { versionIds, calls } = await shown([], {
+      firstVersionRefused: "Lost reply",
+    });
+    await press("Handbook");
+    await settle();
+    const { picker, form } = versionFormOf();
+    await pick(picker, new File(["WEBVTT"], "v2.vtt", { type: "text/vtt" }));
+    const toggle = async () => {
+      await act(async () => {
+        form.querySelector<HTMLElement>('[role="checkbox"]')?.click();
+        await Promise.resolve();
+      });
+    };
+    await toggle();
+    await submitted(form);
+    await toggle();
+    await submitted(form);
+    expect(new Set(versionIds).size).toBe(2);
+    expect(
+      calls.filter((call) => call.startsWith("uploadVersion"))
+    ).toStrictEqual(["uploadVersion u-1 v2.vtt"]);
   });
 
   it("reads again what is there after a delete answered as not found, done before or no longer theirs, with no refusal shown", async () => {

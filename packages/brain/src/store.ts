@@ -306,7 +306,7 @@ import {
   currentVersionRefs,
   readVersion,
   readableVersions,
-  versionAddedAt,
+  receiptAt,
 } from "./sources.ts";
 import type { SourcesStore } from "./sources.ts";
 import {
@@ -1023,7 +1023,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
           indexed: true,
         });
         return options?.receipt === true
-          ? { ...version, addedAt: versionAddedAt(this.#sources.db, version) }
+          ? {
+              ...version,
+              addedAt: receiptAt(this.#sources.db, version, adding),
+            }
           : version;
       });
     });
@@ -1071,7 +1074,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         return {
           source: added,
           version,
-          addedAt: versionAddedAt(this.#sources.db, { source: added, version }),
+          addedAt: receiptAt(this.#sources.db, { source: added, version }),
         };
       });
     });
