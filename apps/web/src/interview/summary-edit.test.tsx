@@ -9,6 +9,7 @@ import type {
 } from "@grasp-os/shared/interview-links";
 import { partFunction } from "@grasp-os/shared/interview-voice";
 import type { VoiceSessionJoin } from "@grasp-os/shared/interview-voice";
+import { nothing } from "@grasp-os/ui/lib/utils";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { act } from "react";
@@ -394,6 +395,39 @@ const heard = async () => {
     vi.advanceTimersByTime(5000);
   });
 };
+
+/** They type that it goes to Kim, and what they do on Fridays; he writes both down. */
+const sayItIsKim = async () => {
+  await press("Change something");
+  const box = answerBox();
+  await writeIn(
+    box,
+    "Not Sam, I send it to Kim. And on Fridays I call the bank."
+  );
+  await press("Send");
+  await doing(() => {
+    agents.at(-1)?.calls(noteFunction, {
+      facts: [
+        {
+          tag: "step",
+          text: "On Fridays you call the bank.",
+          record: "Calls the bank on Fridays.",
+          quote: "on Fridays I call the bank",
+        },
+      ],
+      changes: [
+        { id: "f2", text: "You send it to Kim.", record: "Sends it to Kim." },
+      ],
+    });
+  });
+  return box;
+};
+const kim = [
+  cards[0],
+  "When it is right, you send it to Kim for approval.",
+  cards[2],
+  "On Fridays you call the bank.",
+].map(onCard);
 
 const savedDrop = "Most frustrating — You send it to Sam.";
 
@@ -1217,36 +1251,23 @@ describe("the summary they put right", () => {
     }).toStrictEqual({ heard: 1, left: "", focus: box });
   });
 
-  it("puts the card right as he writes down what they typed, adds one for what is new, and they agree to just that", async () => {
+  it("changes the cards to what they typed with a snap of his fingers, and they agree to just that", async () => {
     await overview();
     await toggle(1, "Most frustrating");
-    await press("Change something");
-    const box = answerBox();
-    await writeIn(
-      box,
-      "Not Sam, I send it to Kim. And on Fridays I call the bank."
-    );
-    await press("Send");
-    await doing(() => {
-      agents.at(-1)?.calls(noteFunction, {
-        facts: [
-          {
-            tag: "step",
-            text: "On Fridays you call the bank.",
-            record: "Calls the bank on Fridays.",
-            quote: "on Fridays I call the bank",
-          },
-        ],
-        changes: [
-          {
-            id: "f2",
-            text: "You send it to Kim.",
-            record: "Sends it to Kim.",
-          },
-        ],
-      });
-    });
+    const box = await sayItIsKim();
     await says("Done, it says Kim now. Is it right like this?");
+    const line = { cards: shown().slice(0, 3), says: cloud() };
+    // His fingers have gone, and the spark is on its way.
+    await doing(nothing, 1800);
+    const sparks = shown().slice(0, 3);
+    await doing(nothing, 100);
+    const turned = { cards: shown(), says: cloud() };
+    expect([line, sparks, turned]).toStrictEqual([
+      { cards: cards.map(onCard), says: "Right, I’ll change the card." },
+      cards.map(onCard),
+      { cards: kim, says: "Right, I’ll change the card." },
+    ]);
+    await doing(nothing, 900);
     expect({
       cards: shown(),
       picked: selected(),
@@ -1254,12 +1275,7 @@ describe("the summary they put right", () => {
       // They can go on typing.
       focus: document.activeElement,
     }).toStrictEqual({
-      cards: [
-        cards[0],
-        "When it is right, you send it to Kim for approval.",
-        cards[2],
-        "On Fridays you call the bank.",
-      ].map(onCard),
+      cards: kim,
       picked: [null, "Most frustrating", null, null],
       says: "Done, it says Kim now. Is it right like this?",
       focus: box,
@@ -1274,6 +1290,19 @@ describe("the summary they put right", () => {
       "On Fridays you call the bank.",
       "Most frustrating — When it is right, you send it to Kim for approval.",
     ]);
+  });
+
+  it("changes the cards at once when motion is reduced", async () => {
+    await overview();
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    Object.defineProperty(reduce, "matches", { value: true });
+    vi.spyOn(window, "matchMedia").mockReturnValue(reduce);
+    await sayItIsKim();
+    await says("Done, it says Kim now. Is it right like this?");
+    expect({ cards: shown(), says: cloud() }).toStrictEqual({
+      cards: kim,
+      says: "Done, it says Kim now. Is it right like this?",
+    });
   });
 
   it("hands the focus on as the bin and Undo go: to Undo from the keyboard alone, then to the card put back", async () => {

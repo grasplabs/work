@@ -168,6 +168,8 @@ export interface LoopState {
     pending?: { text: string; choice: Choice }[] | undefined;
     /** The point they took out last, to put back. */
     removed: RemovedPoint | null;
+    /** How the points stood before he last changed them himself: the page shows him doing it. */
+    rewritten: { was: SummaryPoint[] } | null;
     asked: boolean;
     /** They pressed "Yes, that's right": the button shows busy while he wraps up. */
     agreed: boolean;
@@ -905,6 +907,9 @@ const cardsFollow = (was: readonly InterviewFact[]): void => {
     summaryChanging
   );
   const same = new Set(points.map(({ id, text }) => `${id} ${text}`));
+  const moved =
+    points.length !== summary.points.length ||
+    summary.points.some(({ id, text }) => !same.has(`${id} ${text}`));
   for (const point of summary.points) {
     if (!same.has(`${point.id} ${point.text}`)) {
       update((progress) => withoutPointChoices(progress, point));
@@ -914,6 +919,7 @@ const cardsFollow = (was: readonly InterviewFact[]): void => {
     summary: {
       ...standing,
       points,
+      rewritten: moved ? { was: summary.points } : summary.rewritten,
       picks: summary.picks?.filter(({ id }) =>
         points.some((point) => point.id === id)
       ),
@@ -1112,6 +1118,7 @@ const standSummary = (
         }),
       points: null,
       removed: null,
+      rewritten: null,
       asked: false,
       agreed: false,
       changing: false,

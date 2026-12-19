@@ -93,16 +93,11 @@ const copy = {
   whiteSpace: "pre-wrap",
 } as const;
 const fade = stylex.keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
-const renew = stylex.keyframes({
-  "0%": { opacity: 0 },
-  "12%": { opacity: 1 },
-  "60%": { opacity: 1 },
-  "100%": { opacity: 0 },
-});
 const orbSide = { default: "68px", [media.sm]: "88px" };
 const gap = space["4"];
 export const styles = stylex.create({
   canvas: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
@@ -368,19 +363,8 @@ export const styles = stylex.create({
     outline: { default: "none", ":focus-visible": `2px solid ${colors.ring}` },
     outlineOffset: "3px",
   },
-  // A ring round the card that just changed, gone again by itself.
-  renewed: {
-    position: "absolute",
-    inset: 0,
-    borderRadius: "25px",
-    outline: `2px solid ${colors.ring}`,
-    outlineOffset: "2px",
-    pointerEvents: "none",
-    opacity: 0,
-    animationName: { default: renew, [media.reducedMotion]: "none" },
-    animationDuration: "1.8s",
-    animationTimingFunction: duration.ease,
-  },
+  /** Its place is kept, and nothing shows there yet. */
+  unseen: { visibility: "hidden" },
   clickable: { cursor: "pointer" },
   invite: {
     transitionProperty: {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { letterAt } from "./letter.ts";
+import { snapBeats } from "./snap.ts";
 import {
   moveFor,
   standing,
@@ -217,6 +218,22 @@ describe("from the guide to the conversation", () => {
   it("stays where he is as the guide hands him to the conversation", () => {
     expect(
       moveFor({ id: "guide", pose: stage, moving: false }, "talk", stage)
+    ).toBeNull();
+  });
+});
+
+describe("the snap of his fingers", () => {
+  it("draws himself in, springs up on the snap, and stands in the summary as he did", () => {
+    const move = moved(["summary", notes], "snap", notes);
+    const shots = film(move, notes, notes);
+    const before = between(shots, 0, snapBeats.snap);
+    expect(before.map(feet)).toStrictEqual(before.map(() => notes.ground));
+    expect(Math.min(...before.map(({ stretch }) => stretch))).toBeLessThan(0.9);
+    const after = between(shots, snapBeats.snap, move.span);
+    expect(highest(after)).toBeLessThan(notes.ground - notes.size * 0.1);
+    expect(shots.at(-1)).toMatchObject({ ...notes, gazeX: -1, gazeY: 0.7 });
+    expect(
+      moveFor({ id: "snap", pose: notes, moving: false }, "summary", notes)
     ).toBeNull();
   });
 });

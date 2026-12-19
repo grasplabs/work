@@ -188,6 +188,10 @@ msgstr "{actions} en {resource}"
 msgid "{added, plural, =0 {No lines added} one {# line added} other {# lines added}}"
 msgstr "{added, plural, =0 {Ninguna línea añadida} one {# línea añadida} other {# líneas añadidas}}"
 
+#: src/interview/summary.tsx
+msgid "{added, plural, one {Right, I’ll add a card.} other {Right, I’ll add the cards.}}"
+msgstr "{added, plural, one {Vale, añado una tarjeta.} other {Vale, añado las tarjetas.}}"
+
 #: src/frame/ui-words.tsx
 msgid "{added} added"
 msgstr "{added} añadidas"
@@ -356,6 +360,10 @@ msgstr "{changeCount, plural, one {# cambio por publicar} other {# cambios por p
 #: src/drafts/share-with-team.tsx
 msgid "{changed, plural, one {# change only you see} other {# changes only you see}}"
 msgstr "{changed, plural, one {# cambio que solo ves tú} other {# cambios que solo ves tú}}"
+
+#: src/interview/summary.tsx
+msgid "{changed, plural, one {Right, I’ll change the card.} other {Right, I’ll change the cards.}}"
+msgstr "{changed, plural, one {Vale, cambio la tarjeta.} other {Vale, cambio las tarjetas.}}"
 
 #: src/brain/repeated-request.tsx
 msgid "{chats, plural, one {You made this request in # private chat} other {You made this request in # private chats}}"
@@ -926,6 +934,10 @@ msgstr "{going, plural, one {Todas las personas que participan en # equipo recib
 #: src/onboarding/team-step.tsx
 msgid "{going, plural, one {The lead of # team gets their link {when}. Everyone else right after their lead has talked to me.} other {The leads of # teams get their link {when}. Everyone else right after their lead has talked to me.}}"
 msgstr "{going, plural, one {El responsable de # equipo recibe su enlace {when}. Los demás justo después de que su responsable haya hablado conmigo.} other {Los responsables de # equipos reciben su enlace {when}. Los demás justo después de que su responsable haya hablado conmigo.}}"
+
+#: src/interview/summary.tsx
+msgid "{gone, plural, one {Right, I’ll take that card out.} other {Right, I’ll take those cards out.}}"
+msgstr "{gone, plural, one {Vale, quito esa tarjeta.} other {Vale, quito esas tarjetas.}}"
 
 #: src/onboarding/team-step.tsx
 msgid "{heldCount, plural, one {{heldNames} gets no link yet.} other {{heldNames} get no link yet.}}"

@@ -188,6 +188,10 @@ msgstr "{actions} sur {resource}"
 msgid "{added, plural, =0 {No lines added} one {# line added} other {# lines added}}"
 msgstr "{added, plural, =0 {Aucune ligne ajoutée} one {# ligne ajoutée} other {# lignes ajoutées}}"
 
+#: src/interview/summary.tsx
+msgid "{added, plural, one {Right, I’ll add a card.} other {Right, I’ll add the cards.}}"
+msgstr "{added, plural, one {D’accord, j’ajoute une carte.} other {D’accord, j’ajoute les cartes.}}"
+
 #: src/frame/ui-words.tsx
 msgid "{added} added"
 msgstr "{added} ajoutées"
@@ -356,6 +360,10 @@ msgstr "{changeCount, plural, one {# modification à publier} other {# modificat
 #: src/drafts/share-with-team.tsx
 msgid "{changed, plural, one {# change only you see} other {# changes only you see}}"
 msgstr "{changed, plural, one {# modification que vous seul voyez} other {# modifications que vous seul voyez}}"
+
+#: src/interview/summary.tsx
+msgid "{changed, plural, one {Right, I’ll change the card.} other {Right, I’ll change the cards.}}"
+msgstr "{changed, plural, one {D’accord, je change la carte.} other {D’accord, je change les cartes.}}"
 
 #: src/brain/repeated-request.tsx
 msgid "{chats, plural, one {You made this request in # private chat} other {You made this request in # private chats}}"
@@ -926,6 +934,10 @@ msgstr "{going, plural, one {Toutes les personnes qui participent dans # équipe
 #: src/onboarding/team-step.tsx
 msgid "{going, plural, one {The lead of # team gets their link {when}. Everyone else right after their lead has talked to me.} other {The leads of # teams get their link {when}. Everyone else right after their lead has talked to me.}}"
 msgstr "{going, plural, one {Le responsable de # équipe reçoit son lien {when}. Tous les autres juste après que leur responsable m’a parlé.} other {Les responsables de # équipes reçoivent leur lien {when}. Tous les autres juste après que leur responsable m’a parlé.}}"
+
+#: src/interview/summary.tsx
+msgid "{gone, plural, one {Right, I’ll take that card out.} other {Right, I’ll take those cards out.}}"
+msgstr "{gone, plural, one {D’accord, je retire cette carte.} other {D’accord, je retire ces cartes.}}"
 
 #: src/onboarding/team-step.tsx
 msgid "{heldCount, plural, one {{heldNames} gets no link yet.} other {{heldNames} get no link yet.}}"

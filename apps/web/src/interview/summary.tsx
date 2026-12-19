@@ -9,6 +9,7 @@ import {
   CheckIcon,
 } from "@grasp-os/ui/lib/icons";
 import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
@@ -46,6 +47,16 @@ import type { CanPick, Choice } from "./summary-picks.ts";
 import { availableChoices, nextChoice } from "./summary-picks.ts";
 import { pointsOf, summaryIn, summaryPoints } from "./summary-points.ts";
 import type { SummaryPoint } from "./summary-points.ts";
+import {
+  Gloss,
+  isAbout,
+  isSnapping,
+  SnappingHand,
+  SnapSky,
+  useSnap,
+  useTurn,
+} from "./summary-snap.tsx";
+import type { Snapping } from "./summary-snap.tsx";
 import { styles, washes, choiceStyles } from "./summary-styles.ts";
 import { lineRow } from "./transcript-looks.stylex.ts";
 import { WordsInCloud } from "./words-in-cloud.tsx";
@@ -174,10 +185,12 @@ const Art = ({
   art,
   number,
   hero = false,
+  lit = false,
 }: {
   art: SummaryArt;
   number: number;
   hero?: boolean;
+  lit?: boolean;
 }) => (
   <div {...stylex.props(styles.band, washes[art.hue], hero && styles.heroBand)}>
     <span aria-hidden="true" {...stylex.props(styles.number)}>
@@ -190,6 +203,7 @@ const Art = ({
       src={workIcons[art.icon]}
       {...stylex.props(styles.emblem, hero && styles.heroEmblem)}
     />
+    <Gloss on={lit} />
   </div>
 );
 
@@ -225,22 +239,22 @@ const Statement = ({
   );
 };
 
-/** Round the card that just changed: it comes into view, and a ring shows for a moment which it is. */
-const Renewed = () => {
-  const ring = useRef<HTMLSpanElement>(null);
+/** In the card that just changed, or is about to: it comes into view. */
+const InView = ({ on }: { on: boolean }) => {
+  const mark = useRef<HTMLSpanElement>(null);
   const reduced = useReducedMotion();
   const show = useEffectEvent(() => {
-    ring.current?.parentElement?.scrollIntoView({
+    mark.current?.parentElement?.scrollIntoView({
       block: "nearest",
       behavior: reduced ? "instant" : "smooth",
     });
   });
   useEffect(() => {
-    show();
-  }, []);
-  return (
-    <span ref={ring} aria-hidden="true" {...stylex.props(styles.renewed)} />
-  );
+    if (on) {
+      show();
+    }
+  }, [on]);
+  return <span ref={mark} hidden />;
 };
 
 const NoteCard = ({
@@ -249,6 +263,7 @@ const NoteCard = ({
   summary,
   restored,
   changed,
+  snap,
   onRemoved,
   choice,
   onPick,
@@ -259,6 +274,8 @@ const NoteCard = ({
   restored: boolean;
   /** It is the one that changed last: they see it do so. */
   changed: boolean;
+  /** He is changing cards with a snap of his fingers, this one among them or not. */
+  snap: Snapping | null;
   onRemoved: (how: Closed) => void;
   choice: Choice | undefined;
   onPick: (id: string, choice: Choice) => void;
@@ -281,18 +298,22 @@ const NoteCard = ({
   };
   const overlay = useRef<HTMLButtonElement>(null);
   const pick = choice && (chosen ?? choice);
+  const { card, turning, landed, unseen } = useTurn(id, snap);
   return (
     <li
+      ref={card}
+      data-turning={turning}
       {...stylex.props(
         styles.point,
         styles.overview,
         lineRow,
         pick && styles.invite,
-        writing && styles.writing
+        writing && styles.writing,
+        unseen && styles.unseen
       )}
     >
-      <Art art={art} number={number} />
-      {changed ? <Renewed key={text} /> : null}
+      <Art art={art} lit={landed} number={number} />
+      <InView key={text} on={changed} />
       {writing ? (
         <PointEditor
           id={id}
@@ -776,31 +797,34 @@ const useRanking = (
   return { choice, message, action, onPick };
 };
 
-/** The first point that is new, or says something else than it did. */
-const changedIn = (
-  was: SummaryPoint[] | null,
-  now: SummaryPoint[] | null
-): number =>
-  was && now
-    ? now.findIndex(
-        ({ id, text }) => was.find((point) => point.id === id)?.text !== text
-      )
-    : -1;
+/** The first point of `points` that the `others` lack, or say otherwise. */
+const firstOther = (points: SummaryPoint[], others: SummaryPoint[]) => {
+  const at = points.findIndex(
+    ({ id, text }) => others.find((point) => point.id === id)?.text !== text
+  );
+  const id = points[at]?.id;
+  return id === undefined ? null : { at, id };
+};
 
-const useSummaryPage = (summary: SummaryState) => {
-  const [page, setPage] = useState(0);
+/** The first point that is new, or says something else than it did; else the first that went. */
+const changedIn = (was: SummaryPoint[] | null, now: SummaryPoint[] | null) =>
+  was && now ? (firstOther(now, was) ?? firstOther(was, now)) : null;
+
+const useSummaryPage = (summary: SummaryState, snap: Snapping | null) => {
+  const [chosenPage, setChosenPage] = useState(0);
   // A point that changes comes into view, also as he changes it for them: its page, then its card.
   const [known, setKnown] = useState(summary.points);
   const [changed, setChanged] = useState<string | null>(null);
   if (known !== summary.points) {
     setKnown(summary.points);
-    const at = changedIn(known, summary.points);
-    if (at !== -1) {
-      setPage(Math.floor(at / pageSize));
+    const first = changedIn(known, summary.points);
+    if (first !== null) {
+      setChosenPage(Math.floor(first.at / pageSize));
     }
-    setChanged(summary.points?.[at]?.id ?? null);
+    setChanged(first?.id ?? null);
   }
-  const points = summary.points ?? pointsOf(summary.line, summary.round);
+  const points =
+    snap?.shown ?? summary.points ?? pointsOf(summary.line, summary.round);
   const book = useRef<HTMLDivElement>(null);
   const goTo = (index: number) => {
     if (book.current?.contains(document.activeElement) === true) {
@@ -809,16 +833,15 @@ const useSummaryPage = (summary: SummaryState) => {
     if (book.current) {
       book.current.scrollTop = 0;
     }
-    setPage(index);
+    setChosenPage(index);
   };
   const { line } = summary;
   const [previous, setPrevious] = useState(line);
   const pages = Math.ceil(points.length / pageSize);
+  const page = Math.max(0, Math.min(chosenPage, pages - 1));
   if (previous !== line) {
     setPrevious(line);
-    setPage(0);
-  } else if (page > 0 && page >= pages) {
-    setPage(page - 1);
+    setChosenPage(0);
   }
   const shown = useRef({ line, page });
   useLayoutEffect(() => {
@@ -915,6 +938,62 @@ const Replies = ({
   ) : null;
 };
 
+/** What he says as he is about to snap his fingers. */
+const useSnapLine = (snap: Snapping | null) => {
+  const { t } = useLingui();
+  if (snap === null) {
+    return null;
+  }
+  const { changed, gone } = snap;
+  const added = snap.added.length;
+  if (changed === 0 && added > 0) {
+    return t`${plural(added, {
+      one: "Right, I’ll add a card.",
+      other: "Right, I’ll add the cards.",
+    })}`;
+  }
+  return changed === 0
+    ? t`${plural(gone, {
+        one: "Right, I’ll take that card out.",
+        other: "Right, I’ll take those cards out.",
+      })}`
+    : t`${plural(changed, {
+        one: "Right, I’ll change the card.",
+        other: "Right, I’ll change the cards.",
+      })}`;
+};
+
+/** He himself, beside his cloud: pressing him pauses. While they change things, his hand is near. */
+const Stephen = ({
+  changing,
+  snap,
+  talking,
+  thinking,
+  onPause,
+}: {
+  changing: boolean;
+  snap: Snapping | null;
+  talking: boolean;
+  thinking: boolean;
+  onPause: (() => void) | undefined;
+}) => {
+  const { t } = useLingui();
+  const reduced = useReducedMotion();
+  const snapping = isSnapping(snap);
+  const state = talking ? "speaking" : "idle";
+  return (
+    <OrbPress label={t`Pause`} onPress={onPause}>
+      {changing && !reduced ? <SnappingHand up={snapping} /> : null}
+      <StephenSpot
+        id={snapping ? "snap" : "summary"}
+        state={thinking && snap === null ? "thinking" : state}
+        step="talk"
+        style={styles.stephen}
+      />
+    </OrbPress>
+  );
+};
+
 const columns = (count: number) => {
   if (count === 1) {
     return styles.single;
@@ -929,6 +1008,7 @@ const SummaryCards = ({
   summary,
   spoken,
   speaking,
+  thinking,
   available,
   children,
   clock,
@@ -938,6 +1018,8 @@ const SummaryCards = ({
   summary: SummaryState;
   spoken: number | null;
   speaking: boolean;
+  /** He is working out what they want changed. */
+  thinking: boolean;
   available: CanPick;
   actions: ReactNode;
 } & WhileChanging) => {
@@ -959,8 +1041,14 @@ const SummaryCards = ({
   if (reduced && !overview) {
     setOverview(true);
   }
+  const snap = useSnap(
+    summary.points,
+    summary.rewritten,
+    overview && !summary.agreed
+  );
+  const snapLine = useSnapLine(snap);
   const { page, pages, goTo, changed, book, points, start, visible } =
-    useSummaryPage(summary);
+    useSummaryPage(summary, snap);
   const count = visible.length;
   const {
     choice,
@@ -969,7 +1057,8 @@ const SummaryCards = ({
     onPick,
   } = useRanking(summary, overview, available);
   const { removed, saying: removing, goOn } = useRemoved(summary);
-  const message = removing ? t`Removed.` : prompt;
+  // What he answers to a change waits until he has made it.
+  const message = snapLine ?? (removing ? t`Removed.` : prompt);
   // Two points taken out one after the other are each said so.
   const saying = removing ? `removed ${removed?.point.id}` : message;
   const [streaming, setStreaming] = useState(false);
@@ -998,6 +1087,8 @@ const SummaryCards = ({
           {overview ? (
             <>
               <ol
+                // A press here as he changes one would be to words that are about to go.
+                inert={isAbout(snap)}
                 start={start + 1}
                 {...stylex.props(styles.points, columns(count))}
               >
@@ -1008,6 +1099,7 @@ const SummaryCards = ({
                     number={start + index + 1}
                     restored={point.id === restored}
                     changed={point.id === changed}
+                    snap={snap}
                     onRemoved={setRemovedBy}
                     choice={choice}
                     onPick={(id, value) => {
@@ -1056,15 +1148,15 @@ const SummaryCards = ({
           </Replies>
           {summary.changing ? children : null}
         </SpeechCloud>
-        <OrbPress label={t`Pause`} onPress={onPause}>
-          <StephenSpot
-            id="summary"
-            state={speaking || streaming ? "speaking" : "idle"}
-            step="talk"
-            style={styles.stephen}
-          />
-        </OrbPress>
+        <Stephen
+          changing={summary.changing}
+          onPause={onPause}
+          snap={snap}
+          talking={speaking || streaming}
+          thinking={thinking}
+        />
       </div>
+      <SnapSky on={isSnapping(snap)} />
     </section>
   );
 };
@@ -1094,6 +1186,7 @@ export const SpokenSummary = (changing: WhileChanging) => {
       summary={summary}
       spoken={spoken}
       speaking={loop.doing === "speaking"}
+      thinking={summary.changing && loop.doing === "thinking"}
       available={availableChoices(
         facts,
         summary.points ?? [],

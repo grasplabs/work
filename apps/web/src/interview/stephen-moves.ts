@@ -1,4 +1,5 @@
 import { clamp, ease, mix } from "../agents/orb/engine.ts";
+import { snapBeats } from "./snap.ts";
 
 // How Stephen gets from one place to the next, as poses over time and
 // nothing else: the actor (stephen-actor.tsx) draws them, and turns and
@@ -680,6 +681,80 @@ export const entersRoom = (from: string, to: string) =>
   from === "welcome" && (to === "guide" || to === "talk");
 
 /**
+ * He changes a card with a snap of his fingers (snap.ts), where he stands: he looks at the cards and
+ * draws himself in as his hand comes up, springs off the ground on the snap, and lands beaming.
+ */
+const snapping: Move = {
+  span: 1800,
+  at: (from, to, ms) => {
+    const { snap } = snapBeats;
+    const air = clamp((ms - snap) / 360);
+    const aloft = air < 1 ? Math.sin(Math.PI * air) : 0;
+    return {
+      ...to,
+      lift: to.size * 0.17 * aloft,
+      stretch: through(
+        [
+          [0, from.stretch],
+          [220, 0.95],
+          [snap - 30, 0.85],
+          [snap + 70, 1.15],
+          [snap + 330, 1.04],
+          [snap + 420, 0.9],
+          [snap + 560, 1.03],
+          [snap + 680, 1],
+        ],
+        ms
+      ),
+      lean: through(
+        [
+          [0, from.lean],
+          [snap - 40, 5],
+          [snap + 90, -8],
+          [snap + 420, 0],
+        ],
+        ms
+      ),
+      gazeX: -1,
+      gazeY: 0.7,
+      gaze: through(
+        [
+          [0, 0],
+          [200, 1],
+          [1400, 1],
+          [1750, 0],
+        ],
+        ms
+      ),
+      excitement: through(
+        [
+          [0, from.excitement],
+          [snap - 60, 0.15],
+          [snap + 60, 1],
+          [1200, 0.5],
+          [1600, 0],
+        ],
+        ms
+      ),
+      smile: through(
+        [
+          [0, from.smile],
+          [snap, 0.25],
+          [snap + 90, 1],
+          [1500, 1],
+          [1780, to.smile],
+        ],
+        ms
+      ),
+      contact: {
+        ...to.contact,
+        strength: 1 - 0.65 * aloft,
+      },
+    };
+  },
+};
+
+/**
  * How he gets from the place `was` to the place `id`, or null when he stands there already (the
  * guide hands him to the conversation where he is). Interrupted on his way he hops on from there.
  */
@@ -692,6 +767,13 @@ export const moveFor = (
   // This move also runs the letter clock, even when both spots coincide.
   if (entersRoom(was.id, id)) {
     return enter;
+  }
+  // He snaps his fingers where he stands in the summary, and stands there again.
+  if (id === "snap") {
+    return snapping;
+  }
+  if (was.id === "snap" && id === "summary") {
+    return null;
   }
   if (id === "summary") {
     return toCorner;
