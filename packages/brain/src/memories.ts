@@ -28,6 +28,7 @@ import type { ProjectionScope } from "./identity.ts";
 import {
   identityOfMemories,
   identityBatches,
+  maxIdentityRows,
   memoryProjection,
   resolveIdentity,
 } from "./identity.ts";
@@ -1711,7 +1712,9 @@ export const memoriesByWords = (
       -1
     )) {
       if (row.row === null) {
-        discarded.add(row.candidate);
+        if (discarded.size < maxIdentityRows) {
+          discarded.add(row.candidate);
+        }
         continue;
       }
       const match = matches.get(row.row);

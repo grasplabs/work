@@ -51,23 +51,52 @@ export const ownEntityRow = (sql: SqlStorage): number => {
   return row;
 };
 
-// A small self card is cheaper to sort than walking a writer's entire
-// directory. Bound the probe on large cards (including source imports),
-// where the writer index streams by time and sorts only ties by id.
-const profileIndex = (sql: SqlStorage, entity: number) =>
-  sql
-    .exec(
-      `SELECT 1 FROM memories INDEXED BY memories_entity_object_idx
-    WHERE entity=? AND object IS NULL LIMIT 1 OFFSET 64`,
-      entity
-    )
-    .toArray().length
-    ? "memories_writer_idx"
-    : "memories_entity_object_idx";
+const profileBatchSize = 32;
 
-const profileCandidates = (index: string) => `
-SELECT m.row, m.statement FROM memories m INDEXED BY ${index}
+// Advance both indexes together, so neither repeated offsets nor a
+// second scan of the shorter side are needed. Take the writer on ties.
+// Once the writer has a batch or both sides are large, stream by time.
+const profileRows = (sql: SqlStorage, entity: number, subject: string) => {
+  const card = sql.exec<{ candidate: number | null }>(
+    `SELECT CASE WHEN writer_subject=?2 THEN row END AS candidate
+    FROM memories INDEXED BY memories_entity_object_idx
+    WHERE entity=?1 AND object IS NULL`,
+    entity,
+    subject
+  );
+  const writer = sql.exec<{ candidate: number | null }>(
+    `SELECT CASE WHEN entity=?1 AND object IS NULL THEN row END AS candidate
+    FROM memories INDEXED BY memories_writer_idx WHERE writer_subject=?2
+    ORDER BY learned_at DESC`,
+    entity,
+    subject
+  );
+  const onCard: number[] = [];
+  const written: number[] = [];
+  for (let i = 0; i < 1024 && written.length < profileBatchSize; i += 1) {
+    const byWriter = writer.next();
+    if (byWriter.done === true) {
+      return written;
+    }
+    const byCard = card.next();
+    if (byCard.done === true) {
+      return onCard;
+    }
+    if (byWriter.value.candidate !== null) {
+      written.push(byWriter.value.candidate);
+    }
+    if (byCard.value.candidate !== null) {
+      onCard.push(byCard.value.candidate);
+    }
+  }
+  return null;
+};
+
+const profileCandidates = (bounded: boolean) => `
+SELECT m.row, m.statement FROM memories m
+${bounded ? "NOT INDEXED" : "INDEXED BY memories_writer_idx"}
 WHERE m.writer_subject = ?5
+${bounded ? "AND m.row IN (SELECT value FROM json_each(?6))" : ""}
 AND m.entity = ?1 AND m.object IS NULL AND m.source IS NULL
 AND m.writer = ?2 AND m.speaker ->> 'kind' = 'internal' AND m.speaker ->> 'person' = ?2
 AND m.type IN ('fact','preference') AND m.attribute IS NOT 'instruction'
@@ -137,17 +166,19 @@ export const readProfile = (
     pending = 0;
     return left > 0;
   };
+  const rows = profileRows(sql, own.entity, subject);
   for (const { row, statement } of sql.exec<{ row: number; statement: string }>(
-    profileCandidates(profileIndex(sql, own.entity)),
+    profileCandidates(rows !== null),
     own.entity,
     reader.person,
     learned,
     at,
-    subject
+    subject,
+    ...(rows === null ? [] : [JSON.stringify(rows)])
   )) {
     batch.push(row);
     pending += tokensOf(statement);
-    if ((pending >= left || batch.length === 32) && !collect()) {
+    if ((pending >= left || batch.length === profileBatchSize) && !collect()) {
       return { memories };
     }
   }

@@ -266,8 +266,9 @@ const candidatesSql = (
 ) => {
   if (!search && !named) {
     // The readers index has no time key, and a restore can insert an
-    // older mention last. Stream both ends without sorting or spooling
-    // the readable store. Only the projected card decides its position.
+    // older mention last. Unfiltered browse scans readable mentions on
+    // every page without spooling them to a temporary table. Only the
+    // projected card decides its position.
     return `WITH ${readableSql}
       SELECT CASE WHEN ?1 IS NULL OR EXISTS (
         SELECT 1 FROM entities WHERE row=m.entity AND kind=?1
@@ -276,7 +277,8 @@ const candidatesSql = (
         SELECT 1 FROM entities WHERE row=m.object AND kind=?1
       ) THEN m.object END AS object,m.learned_at AS mentioned
       FROM memories m INDEXED BY memories_readers_idx
-      WHERE m.learned_at<=?9 AND ${keptSql(forgotten)} AND ${visibleSql("m")}`;
+      WHERE (?7 IS NULL OR m.learned_at>=?7) AND m.learned_at<=?9
+        AND ${keptSql(forgotten)} AND ${visibleSql("m")}`;
   }
   // Each hit already has a visible mention. Only the projected card's
   // first mention matters, so avoid a second walk over its anchor here.
@@ -643,7 +645,7 @@ const matchingCards = (
     keys,
     null,
     null,
-    null,
+    after?.learnedAt.getTime() ?? null,
     null,
     at,
     ...searched
@@ -703,8 +705,7 @@ const matchingCards = (
   for (const { row, object, mentioned } of candidates) {
     if (
       mentioned !== null &&
-      (mentioned < (after?.learnedAt.getTime() ?? 0) ||
-        mentioned > (found[limit]?.first ?? Number.POSITIVE_INFINITY))
+      mentioned > (found[limit]?.first ?? Number.POSITIVE_INFINITY)
     ) {
       continue;
     }

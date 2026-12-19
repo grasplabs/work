@@ -69,9 +69,14 @@ const statementsOf = async (
 };
 
 describe("a person's profile", () => {
-  it.each(["sources", "other people"])(
-    "reads a self fact behind a thousand newer facts from %s",
-    async (mode) => {
+  it.each([
+    { sources: 1000, others: 0 },
+    { sources: 0, others: 1000 },
+    { sources: 1000, others: 80 },
+    { sources: 80, others: 1000 },
+  ])(
+    "reads older self facts behind $sources source facts and $others facts about other people",
+    async ({ sources, others }) => {
       const person = unique("profile");
       const store = own(person);
       const quote = "Directory";
@@ -83,32 +88,44 @@ describe("a person's profile", () => {
         access,
       });
       await remember(person, aboutThem(person, "Leads sales"));
-      for (let part = 0; part < 10; part += 1) {
-        // oxlint-disable-next-line no-await-in-loop -- grow the competing index in batches
-        await store.addMemories({
-          change: crypto.randomUUID(),
-          access,
-          reader: readerOf(person),
-          entities:
-            mode === "sources"
+      await remember(person, aboutThem(person, "Speaks Dutch"));
+      for (const [count, fromSource] of [
+        [sources, true],
+        [others, false],
+      ] as const) {
+        for (let start = 0; start < count; start += 100) {
+          // oxlint-disable-next-line no-await-in-loop -- grow the competing indexes in batches
+          await store.addMemories({
+            change: crypto.randomUUID(),
+            access,
+            reader: readerOf(person),
+            entities: fromSource
               ? [me]
-              : [{ key: "other", kind: "person", names: [`Director ${part}`] }],
-          memories: Array.from({ length: 100 }, (_, i) =>
-            aboutThem(
-              person,
-              `Directory ${part} ${i}`,
-              mode === "sources"
-                ? {
-                    basis: { kind: "source", ...version, quote },
-                  }
-                : { about: "other" }
-            )
-          ),
-        });
+              : [
+                  {
+                    key: "other",
+                    kind: "person",
+                    names: [`Director ${start}`],
+                  },
+                ],
+            memories: Array.from(
+              { length: Math.min(100, count - start) },
+              (_, i) =>
+                aboutThem(
+                  person,
+                  `Directory ${start + i}`,
+                  fromSource
+                    ? { basis: { kind: "source", ...version, quote } }
+                    : { about: "other" }
+                )
+            ),
+          });
+        }
       }
       const measure = await countRowsRead(store);
       const rows = await measure(async () => {
         await expect(statementsOf(person)).resolves.toStrictEqual([
+          "Speaks Dutch",
           "Leads sales",
         ]);
       });
