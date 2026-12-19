@@ -71,7 +71,7 @@ import {
   sourceTextProblem,
   sourceKeyOf,
 } from "./brain.ts";
-import type { ObservedStep, Said, SourceReaders, SourceRef } from "./brain.ts";
+import type { ObservedStep, SourceReaders, SourceRef } from "./brain.ts";
 import {
   accounts,
   brainSyncDisconnects,
@@ -1178,11 +1178,14 @@ const isOriginalMail = (
   about.bodyLength <= mailBodyMax &&
   !hasMailHistory(item.content.text.slice(-about.bodyLength));
 
+const personSpeaker = (personId: string) =>
+  ({ kind: "person", personId }) as const;
+
 const speakerOf = (
   { source, speakers, kind }: Applying,
   item: PresentItem,
   about?: SyncAbout
-): Said["by"] => {
+) => {
   const outside = { kind: "outside" } as const;
   if (kind !== item.kind || item.partOf !== null) {
     return outside;
@@ -1192,9 +1195,7 @@ const speakerOf = (
       item.changedBy === null
         ? undefined
         : speakers.get(comparable(item.changedBy));
-    return editor === undefined
-      ? outside
-      : { kind: "person", personId: editor };
+    return editor === undefined ? outside : personSpeaker(editor);
   }
   const { account, personId } = source;
   const [owner] = item.readers ?? [];
@@ -1213,7 +1214,7 @@ const speakerOf = (
     "sent" in about
       ? isOriginalMail(item, about, account)
       : about.myResponse === "organizer" && !about.pending;
-  return own ? { kind: "person", personId } : outside;
+  return own ? personSpeaker(personId) : outside;
 };
 
 /**
