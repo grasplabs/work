@@ -210,6 +210,7 @@ const periodWords: Record<RecentPeriod, MessageDescriptor> = {
 const kindWords: Record<ByChoice, MessageDescriptor> = {
   person: msg`People`,
   agent: msg`Agents`,
+  teammate: msg`Teammates`,
   app: msg`Apps`,
   // What core records for a run: Grasp itself, acting on the run.
   run: msg`Workflow runs`,
@@ -1188,8 +1189,20 @@ export const LogRecords = ({
       </div>
     );
   }
+  // A missing name is not evidence of deletion.
+  const deletedTeammates = new Set<string>();
+  for (const { event, verified } of records) {
+    if (
+      verified &&
+      event?.action === "teammate.erased" &&
+      event.target?.type === "teammate"
+    ) {
+      deletedTeammates.add(event.target.id);
+    }
+  }
+  const actors = { ...directory, deletedTeammates };
   const eventColumns = columns({
-    directory,
+    directory: actors,
     words: {
       when: t`When`,
       event: t`Event`,
@@ -1242,7 +1255,7 @@ export const LogRecords = ({
         <RowAlert variant="destructive">{failure}</RowAlert>
       )}
       <EventSheet
-        directory={directory}
+        directory={actors}
         onClose={() => {
           setShownOpen(false);
         }}

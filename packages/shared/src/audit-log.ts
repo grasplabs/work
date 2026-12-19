@@ -121,6 +121,23 @@ const typeRules: readonly {
   { action: "connection.class.changed", type: "config" },
   { action: "stephen.reach.changed", type: "config" },
   { action: "stephen.place.changed", type: "config" },
+  { action: "teammate.created", type: "config" },
+  { action: "teammate.changed", type: "config" },
+  { action: "teammate.playbook.saved", type: "config" },
+  { action: "teammate.erased", type: "config" },
+  { action: "teammate.assigned", type: "action" },
+  { action: "teammate.draft.written", type: "action" },
+  { action: "teammate.mail.received", type: "action" },
+  { action: "teammate.mail.reviewed", type: "action" },
+  { action: "teammate.draft.claimed", type: "action" },
+  { action: "teammate.draft.delivery", type: "action" },
+  { action: "teammate.contact.erased", type: "action" },
+  { action: "teammate.draft.approved", type: "decision" },
+  { action: "teammate.draft.dismissed", type: "decision" },
+  { action: "teammate.draft.undone", type: "decision" },
+  { action: "teammate.draft.retried", type: "decision" },
+  { action: "teammate.draft.redrafted", type: "decision" },
+  { action: "teammate.draft.resolved", type: "decision" },
   // An admin making or changing one of the company's agents, pausing it
   // or turning it back on, and saying whom it reaches and for whom it has
   // a class of tools (core's src/agent-builder.ts).
@@ -637,6 +654,7 @@ const timeSchema = z.iso
 const actorTypes = [
   "person",
   "agent",
+  "teammate",
   "app",
   "staff",
   "system",
@@ -653,7 +671,7 @@ export const auditFilterSchema = z
     actorType: z.enum(actorTypes).optional(),
     /**
      * A person's or staff member's user ID, an agent's ID, or an App's ID
-     * (its pages and server code).
+     * (its pages and server code), or a teammate's or its owner's ID.
      */
     actorId: identifierSchema.optional(),
     type: auditEventTypeSchema.optional(),

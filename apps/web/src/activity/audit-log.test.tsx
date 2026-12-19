@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { auditActorSchema } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import type {
   AuditFilter,
@@ -404,6 +405,51 @@ describe(LogRecords, () => {
       newest: true,
       newestEnd: true,
       open: true,
+    });
+  });
+
+  it("identifies teammate acts separately from their owners and marks verified deletions", async () => {
+    const teammateId = "tm_00000000-0000-4000-8000-000000000001";
+    const actor = auditActorSchema.parse({
+      type: "teammate",
+      teammateId,
+      ownerId: "user-sanne",
+      generation: 3,
+    });
+    await shown(
+      {
+        records: [
+          record(3, {
+            action: "teammate.erased",
+            target: { type: "teammate", id: teammateId },
+          }),
+          record(2, { actor, action: "connection.call" }),
+          record(1, {
+            actor: auditActorSchema.parse({
+              ...actor,
+              teammateId: "tm_00000000-0000-4000-8000-000000000002",
+            }),
+          }),
+        ],
+        next: null,
+      },
+      none
+    );
+    expect(document.body.textContent).toContain("Deleted teammate");
+    await pressRow("Used a connected tool");
+    const details = panel();
+    expect(
+      [
+        "ActorDeleted teammate",
+        `Actor ID${teammateId}`,
+        "Owner IDuser-sanne",
+        "Generation3",
+      ].filter((word) => !details.includes(word))
+    ).toStrictEqual([]);
+    await press("Older event");
+    expect(panel()).toContain("ActorTeammate");
+    expect(auditFilterOf(logSearchOf({ by: "teammate" }), now)).toMatchObject({
+      actorType: "teammate",
     });
   });
 
