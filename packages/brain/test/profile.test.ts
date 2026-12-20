@@ -14,6 +14,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Store } from "./entity-helpers.ts";
 import { shared, unique } from "./entity-helpers.ts";
+import { countRowsRead } from "./rows-read.ts";
 
 const own = (person: string): Store =>
   env.BRAIN_STORE.getByName(`person:${person}`);
@@ -68,6 +69,100 @@ const statementsOf = async (
 };
 
 describe("a person's profile", () => {
+  it.each([
+    { sources: 1000, others: 0 },
+    { sources: 0, others: 1000 },
+    { sources: 1000, others: 80 },
+    { sources: 80, others: 1000 },
+  ])(
+    "reads older self facts behind $sources source facts and $others facts about other people",
+    async ({ sources, others }) => {
+      const person = unique("profile");
+      const store = own(person);
+      const quote = "Directory";
+      const access = { kind: "owner" as const, person };
+      const version = await store.addSource({
+        change: "directory",
+        source: "directory",
+        text: quote,
+        access,
+      });
+      await remember(person, aboutThem(person, "Leads sales"));
+      await remember(person, aboutThem(person, "Speaks Dutch"));
+      for (const [count, fromSource] of [
+        [sources, true],
+        [others, false],
+      ] as const) {
+        for (let start = 0; start < count; start += 100) {
+          // oxlint-disable-next-line no-await-in-loop -- grow the competing indexes in batches
+          await store.addMemories({
+            change: crypto.randomUUID(),
+            access,
+            reader: readerOf(person),
+            entities: fromSource
+              ? [me]
+              : [
+                  {
+                    key: "other",
+                    kind: "person",
+                    names: [`Director ${start}`],
+                  },
+                ],
+            memories: Array.from(
+              { length: Math.min(100, count - start) },
+              (_, i) =>
+                aboutThem(
+                  person,
+                  `Directory ${start + i}`,
+                  fromSource
+                    ? { basis: { kind: "source", ...version, quote } }
+                    : { about: "other" }
+                )
+            ),
+          });
+        }
+      }
+      const measure = await countRowsRead(store);
+      const rows = await measure(async () => {
+        await expect(statementsOf(person)).resolves.toStrictEqual([
+          "Speaks Dutch",
+          "Leads sales",
+        ]);
+      });
+      expect(rows).toBeLessThan(250);
+    }
+  );
+
+  it("keeps older facts beyond a batch of superseded roles and explicit replacements", async () => {
+    const person = unique("profile");
+    await remember(person, aboutThem(person, "Speaks Dutch"));
+    const old = await remember(person, aboutThem(person, "Works mornings"));
+    await remember(
+      person,
+      ...Array.from({ length: 60 }, (_, i) =>
+        aboutThem(person, `Role ${i}`, {
+          attribute: "role",
+          value: `role-${i}`,
+        })
+      )
+    );
+    await remember(
+      person,
+      aboutThem(person, "Works evenings", { replaces: old.memories })
+    );
+    await remember(
+      person,
+      ...Array.from({ length: 40 }, (_, i) =>
+        aboutThem(person, `Decision ${i}`, { type: "decision" })
+      )
+    );
+    await expect(statementsOf(person)).resolves.toStrictEqual([
+      "Works evenings",
+      "Role 59",
+      "Speaks Dutch",
+    ]);
+  });
+
   // T1: their own word alone, whatever else is filed under them.
   it("holds only what they said themselves about themselves", async () => {
     const person = unique("p");
@@ -190,6 +285,53 @@ describe("a person's profile", () => {
       again: said.toReversed(),
       cut: said.toReversed().slice(0, 2),
     });
+  });
+
+  it("reads just the newest statements within budget, breaking learned-time ties by descending id", async () => {
+    const person = unique("profile");
+    let latest: string[] = [];
+    for (let batch = 0; batch < 50; batch += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- distinct learned times, ten ties per add
+      const added = await remember(
+        person,
+        ...Array.from({ length: 10 }, (_, index) =>
+          aboutThem(person, `Works on project ${batch}-${index}`)
+        )
+      );
+      latest = added.memories;
+    }
+    const store = own(person);
+    const measure = await countRowsRead(store);
+    const rows = await measure(async () => {
+      const { memories } = await store.readProfile({
+        reader: readerOf(person),
+        budget: { tokens: 3 * tokensOf("Works on project 49-0") },
+      });
+      expect(memories.map((m) => m.id)).toStrictEqual(
+        latest.toSorted().toReversed().slice(0, 3)
+      );
+    });
+    expect(rows).toBeLessThan(400);
+  });
+
+  it("skips expired and future facts but stops at a current statement that cannot fit", async () => {
+    const person = unique("profile");
+    const short = "Works in sales";
+    const budget = { tokens: tokensOf(short) };
+    await remember(person, aboutThem(person, short));
+    await remember(
+      person,
+      aboutThem(person, "Former director", {
+        validUntil: new Date("2020-01-01"),
+      }),
+      aboutThem(person, "Moving abroad", { validFrom: new Date("2200-01-01") })
+    );
+    await expect(statementsOf(person, budget)).resolves.toStrictEqual([short]);
+    await remember(
+      person,
+      aboutThem(person, "Leads the sales department in Rotterdam")
+    );
+    await expect(statementsOf(person, budget)).resolves.toStrictEqual([]);
   });
 
   // AC 4: a change or a retirement shows in the next profile, with no extra step.

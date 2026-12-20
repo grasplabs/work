@@ -2,6 +2,8 @@
 // one store's statements or its own cut of their lists, and in a merge of
 // several stores' lists (across.ts).
 
+import type { FoundMemory } from "./contract.ts";
+
 /** What UTF-8 writes for a surrogate with no partner: U+FFFD. */
 const replacement = 0xff_fd;
 
@@ -123,3 +125,16 @@ export const termWeights = (counts: readonly number[]) => {
       0
     );
 };
+
+/** `memory` as order.ts `byFreshness` orders it. */
+export const foundOrder = ({
+  confirmed,
+  learnedAt,
+  confirmedByReader,
+  id,
+}: FoundMemory): MemoryOrder => ({
+  confirmed: confirmed !== null,
+  learnedAt: learnedAt.getTime(),
+  confirmedByReader,
+  id,
+});

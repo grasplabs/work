@@ -29,7 +29,7 @@ import {
 } from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
 import { nearChunks } from "./vectors.ts";
-import { termsOf } from "./words.ts";
+import { allOf, placedOf, sequenceOf, termsOf } from "./words.ts";
 import type { Terms } from "./words.ts";
 
 // Recall: several ways at once, fused by rank into a pack (pack.ts). Words,
@@ -191,6 +191,79 @@ const foundBy = (
   JOIN chunks ON chunks.row = ${index}.rowid${scope}
     AND ${index}.${column} MATCH asked.value ->> '${query}'
     AND ${index}.rowid BETWEEN blocks.first AND blocks.last`;
+
+// Count at most one vote of each case per passage. Discard address-like
+// tokens whole so neither the host, mailbox nor URL path votes as prose.
+const commonIn = (rows: Iterable<{ text: string }>, word: string) => {
+  let lowercaseChunks = 0;
+  let capitalizedChunks = 0;
+  for (const { text } of rows) {
+    const prose = text.replaceAll(/\S+/gu, (token) =>
+      /@|:\/\/|[\p{L}\p{N}]\.[\p{L}\p{N}]/u.test(token) ? "" : token
+    );
+    let lowercase = false;
+    let capitalized = false;
+    for (const part of placedOf(prose)) {
+      if (part.word === word) {
+        const written = prose.slice(part.start, part.end);
+        const hasCapital = /\p{Lu}/u.test(written);
+        lowercase ||= !hasCapital && /\p{Ll}/u.test(written);
+        capitalized ||= hasCapital;
+      }
+    }
+    lowercaseChunks += Number(lowercase);
+    capitalizedChunks += Number(capitalized);
+  }
+  return lowercaseChunks >= 2 && lowercaseChunks >= capitalizedChunks;
+};
+
+// Only probe readable names. Use the same blocks, versions and source
+// exclusions as word search, but only the body can supply prose evidence.
+const proseUsage = (
+  sql: SqlStorage,
+  reader: Reader,
+  search: Search,
+  checked: readonly string[] | undefined
+) => {
+  const { scope, bindings } = scopeOf(search, 4);
+  // A source still awaiting host approval cannot decide which names
+  // match. That decision cannot be undone by withholding its passage.
+  const checks =
+    checked === undefined ? "" : checkedPrefixesSql(4 + bindings.length);
+  if (checked !== undefined) {
+    bindings.push(JSON.stringify(checked));
+  }
+  // Probe once per distinct single-word name matched in this store.
+  const known = new Map<string, boolean>();
+  return (word: string) => {
+    // Names retain punctuation. Only a single index token can be a
+    // standalone word, even past the passage search's term limit.
+    const tokens = sequenceOf(word);
+    if (tokens.length !== 1 || tokens[0] !== word) {
+      return false;
+    }
+    const cached = known.get(word);
+    if (cached !== undefined) {
+      return cached;
+    }
+    // Sample 24 passages to weigh repeated usage while bounding text scanned per name.
+    const rows = sql.exec<{ text: string }>(
+      `WITH ${readableSql}, ${checks} ${blocksSql}
+      SELECT chunks.text FROM blocks CROSS JOIN chunk_words
+      CROSS JOIN chunks ON chunks.row=chunk_words.rowid${scope}
+      ${checked === undefined ? "" : `AND NOT ${checkedSql}`}
+      AND chunk_words.text MATCH ?1
+      AND chunk_words.rowid BETWEEN blocks.first AND blocks.last LIMIT 24`,
+      allOf(tokens),
+      reader.person,
+      JSON.stringify(reader.groups),
+      ...bindings
+    );
+    const common = commonIn(rows, word);
+    known.set(word, common);
+    return common;
+  };
+};
 
 /** Also used when merging these lists across stores (across.ts `byPassage`). */
 const passageOrder = `source_versions.added_at DESC, length(chunks.text),
@@ -821,6 +894,7 @@ export const find = (
           ...memorySearch,
           links,
           words: memoryWords,
+          inProse: proseUsage(sql, reader, search, checked),
           withPassages,
         },
         way

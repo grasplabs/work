@@ -41,6 +41,11 @@ export type Entry =
       memory: FoundMemory;
       found: MemoryFoundBy;
       rivals: readonly { key: string; memory: FoundMemory }[];
+      support?: {
+        key: string;
+        memory: FoundMemory;
+        rivals: readonly { key: string; memory: FoundMemory }[];
+      };
     };
 
 /**
@@ -507,16 +512,36 @@ export const packOf = (
       held.push({ kind: "memory", found: memory, item, dedupedQuote: false });
     }
   };
+  const holdMemory = (entry: Extract<Entry, { kind: "memory" }>) => {
+    if (entry.support) {
+      const { key, memory, rivals } = entry.support;
+      holdGroup([
+        { key, memory, found: "entities" },
+        ...rivals.map((rival) => ({ ...rival, found: "contested" as const })),
+      ]);
+      if (skipped.has(key)) {
+        // A later step may have found another side of this dispute.
+        // It cannot reintroduce the group without its evidence.
+        truncated = true;
+        for (const side of [entry, ...entry.rivals]) {
+          skipped.add(side.key);
+          placed.add(side.key);
+        }
+        return;
+      }
+    }
+    holdGroup([
+      { key: entry.key, memory: entry.memory, found: entry.found },
+      ...entry.rivals.map((rival) => ({
+        key: rival.key,
+        memory: rival.memory,
+        found: "contested" as const,
+      })),
+    ]);
+  };
   for (const entry of fused) {
     if (entry.kind === "memory") {
-      holdGroup([
-        { key: entry.key, memory: entry.memory, found: entry.found },
-        ...entry.rivals.map((rival) => ({
-          key: rival.key,
-          memory: rival.memory,
-          found: "contested" as const,
-        })),
-      ]);
+      holdMemory(entry);
       continue;
     }
     const found = entry.passage;

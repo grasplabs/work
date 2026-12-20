@@ -379,6 +379,9 @@ const includeCounterparts = (
   }
 };
 
+const directOrSupported = (hit: FoundMemory) =>
+  hit.step === 0 || hit.bridge !== undefined;
+
 const closeByMeaning = (hit: { score: number }) => hit.score >= 0.5;
 
 interface CompanyFallback {
@@ -539,7 +542,9 @@ export const sharedForTurn = async (
     ) ||
     words.some((hit) => strong(hit) && restricted(hit)) ||
     meaning.some((hit) => closeByMeaning(hit) && restricted(hit)) ||
-    memories.entities.some((hit) => hit.step === 0 && restrictedMemory(hit)) ||
+    memories.entities.some(
+      (hit) => directOrSupported(hit) && restrictedMemory(hit)
+    ) ||
     memories.words.some((hit) => strong(hit) && restrictedMemory(hit));
   return useTeams
     ? { ...shared, restricted: access }

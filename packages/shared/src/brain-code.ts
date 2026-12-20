@@ -202,6 +202,23 @@ const memoryAttributes = attributeNames as readonly MemoryAttribute[];
 
 export const memoryAttributeSchema = z.enum(memoryAttributes);
 
+/** Natural readings beyond the attribute keys, including inverse relations. */
+export const attributeAliases: Partial<Record<MemoryAttribute, string>> = {
+  owner:
+    "owns owned responsible eigenaar bezit inhaber eigentümer gehört propietario dueño responsable propriétaire possède",
+  owns: "owner owned eigenaar inhaber eigentümer propietario dueño propriétaire",
+  account_owner: "owner eigenaar inhaber propietario responsable propriétaire",
+  manager: "manages leidinggevende vorgesetzter jefe dirige",
+  lead: "leads leiding leider leiter dirige chef",
+  team: "équipe equipo ploeg",
+  uses: "use used gebruikt nutzt verwendet utiliza utilise",
+  used_by: "uses gebruikt nutzt utilise",
+  location: "where office waar locatie standort dónde ubicación lieu",
+  deadline: "due échéance plazo frist",
+  role: "functie rolle rol rôle",
+  contact: "contacts email phone telefoon telefon correo téléphone",
+};
+
 const personalAttributes = new Set(
   attributeEntries.flatMap(([name, rule]) => (rule.ownWordOnly ? [name] : []))
 );

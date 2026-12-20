@@ -784,7 +784,8 @@ export interface Finding {
   /**
    * The memories found: by their statement's words, best first, at most
    * `recallLimit`; along the relations of the entities the question
-   * names, nearest first, at most `recallLimit`; and the other current
+   * names, requested paths and attributes first, then nearest, at
+   * most `recallLimit`; and the other current
    * sides of each contested one found, including possible counterparts
    * of linked one-value facts. Only ranked hits can start a group.
    */
@@ -3267,6 +3268,10 @@ export interface FoundMemory extends Memory {
   /** Relations traversed from a linked personal subject, for replay even
    * when the token budget leaves the relations themselves out. */
   via?: ErasedMemory[];
+  /** A directed answer must travel with this relation in the same store. */
+  bridge?: MemoryId;
+  /** Direct answers, then supported paths, then proximity. */
+  priority?: number;
   words: number;
   exact: number;
   step: number;
@@ -3386,14 +3391,12 @@ export interface Brain {
    * Null for a source with no current version. Access a store may not
    * keep is refused as an add's is.
    *
-   * Memories are drawn from the new version, as `extract` says or else as
-   * an item on the queue was drawing the source, only when it needs it:
-   * the old version's drawing hadn't finished, or the change adds a
-   * reader. A memory is read only by a reader of both its version and the
-   * current one, so what was drawn under the old readers is never shown
-   * to a reader the change adds: it is drawn again, for them. A narrowing
-   * whose drawing had finished draws nothing: those who remain read what
-   * was drawn.
+   * With `extract`, adding readers copies a compatible completed document
+   * extraction with fresh ids and readers, or queues a fresh read (including
+   * for batched evidence and revocable sources). Without it, only a pending
+   * read supplies instructions. With neither, nothing is copied or queued.
+   * Narrowing keeps completed memories on their original version, including
+   * confirmations. Changing readers never replays a completed thread message.
    *
    * With `narrowOnly`, the new version's readers are only those of
    * `change.access` the current version has too, as of the transaction

@@ -16,6 +16,7 @@ import type {
 } from "./contract.ts";
 import {
   resolveIdentity,
+  maxIdentityRows,
   identityOfMemories,
   identityBatches,
 } from "./identity.ts";
@@ -258,27 +259,45 @@ const searchWordsOf = (search: string): string | null => {
     : words.map((word) => `"${word}"*`).join(" AND ");
 };
 
-// Stream matching physical anchors once. The first matching mention
-// can be later than a card's first mention, so only an unfiltered
-// browse can stop early, after all ties at the page boundary.
 const candidatesSql = (
   search: Searched | undefined,
   forgotten: boolean,
   named: boolean
 ) => {
-  let from = "entities";
-  if (search) {
-    from = `(${searchedSql(search, forgotten)}) hits CROSS JOIN entities ON entities.row=hits.entity`;
-  } else if (named) {
-    from = `(SELECT DISTINCT entity FROM entity_names
-     WHERE type=?4 ->> '$[0][0]' AND folded=?4 ->> '$[0][1]') names
-     CROSS JOIN entities ON entities.row=names.entity`;
+  if (!search && !named) {
+    // The readers index has no time key, and a restore can insert an
+    // older mention last. Unfiltered browse scans readable mentions on
+    // every page without spooling them to a temporary table. Only the
+    // projected card decides its position.
+    return `WITH ${readableSql}
+      SELECT CASE WHEN ?1 IS NULL OR EXISTS (
+        SELECT 1 FROM entities WHERE row=m.entity AND kind=?1
+      ) THEN m.entity END AS row,
+      CASE WHEN ?1 IS NULL OR EXISTS (
+        SELECT 1 FROM entities WHERE row=m.object AND kind=?1
+      ) THEN m.object END AS object,m.learned_at AS mentioned
+      FROM memories m INDEXED BY memories_readers_idx
+      WHERE (?7 IS NULL OR m.learned_at>=?7) AND m.learned_at<=?9
+        AND ${keptSql(forgotten)} AND ${visibleSql("m")}`;
   }
+  // Each hit already has a visible mention. Only the projected card's
+  // first mention matters, so avoid a second walk over its anchor here.
+  const hits = search
+    ? searchedSql(search, forgotten)
+    : `
+    SELECT hits.entity FROM (
+      SELECT DISTINCT entity FROM entity_names INDEXED BY entity_names_folded_idx
+      WHERE type=?4 ->> '$[0][0]' AND folded=?4 ->> '$[0][1]'
+    ) hits WHERE EXISTS (
+      SELECT 1 FROM entity_names n INDEXED BY entity_names_entity_idx
+      CROSS JOIN memories m ON m.row=n.memory
+      WHERE n.entity=hits.entity AND n.type=?4 ->> '$[0][0]' AND n.folded=?4 ->> '$[0][1]'
+        AND m.learned_at<=?9 AND ${keptSql(forgotten)} AND ${visibleSql("m")}
+    )`;
   return `WITH ${readableSql}
- SELECT entities.row,${firstMentionSql("entities.row", forgotten)} AS earliest
- FROM ${from}
- WHERE (?1 IS NULL OR entities.kind=?1)
- ORDER BY earliest`;
+ SELECT entities.row,NULL AS object,NULL AS mentioned FROM (${hits}) hits
+ CROSS JOIN entities ON entities.row=hits.entity
+ WHERE (?1 IS NULL OR entities.kind=?1)`;
 };
 
 // Recheck every requested key on the projected card, then apply the
@@ -610,7 +629,11 @@ const matchingCards = (
   }
   const groups = JSON.stringify(reader.groups);
   const keys = JSON.stringify(asked);
-  const candidates = sql.exec<{ row: number; earliest: number | null }>(
+  const candidates = sql.exec<{
+    row: number | null;
+    object: number | null;
+    mentioned: number | null;
+  }>(
     candidatesSql(
       search === undefined ? undefined : { words: words !== null },
       forgotten,
@@ -622,7 +645,7 @@ const matchingCards = (
     keys,
     null,
     null,
-    null,
+    after?.learnedAt.getTime() ?? null,
     null,
     at,
     ...searched
@@ -662,22 +685,35 @@ const matchingCards = (
       .toSorted((a, b) => a.first - b.first || byBytes(a.id, b.id))
       .slice(0, limit + 1);
   };
-  for (const { row, earliest } of candidates) {
-    if (earliest === null) {
-      continue;
+  // Every qualifying card has a mention at its first timestamp.
+  // Once the page fills the boundary can only move earlier. Keep ties,
+  // and keep scanning for earlier mentions from other reader sets.
+  const seen = new Set<number>();
+  const consider = (row: number) => {
+    if (seen.has(row)) {
+      return;
     }
-    if (browsing) {
-      if (earliest < (after?.learnedAt.getTime() ?? 0)) {
-        continue;
-      }
-      const boundary = found[limit];
-      if (earliest > (boundary?.first ?? Number.POSITIVE_INFINITY)) {
-        break;
-      }
+    if (seen.size === maxIdentityRows) {
+      seen.clear();
     }
+    seen.add(row);
     batch.push(row);
     if (batch.length === batchSize) {
       collect();
+    }
+  };
+  for (const { row, object, mentioned } of candidates) {
+    if (
+      mentioned !== null &&
+      mentioned > (found[limit]?.first ?? Number.POSITIVE_INFINITY)
+    ) {
+      continue;
+    }
+    if (row !== null) {
+      consider(row);
+    }
+    if (object !== null) {
+      consider(object);
     }
   }
   collect();
