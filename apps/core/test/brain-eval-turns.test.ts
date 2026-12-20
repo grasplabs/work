@@ -72,11 +72,9 @@ describe("automatic recall with the shipped model", () => {
     expect(failures).toStrictEqual([]);
   });
 
-  // In five languages: a paraphrase reaches the teammate by meaning (0.57
-  // to 0.66), while ordinary mail and calendar requests, most sharing a
-  // word with the note and some near it by meaning (up to 0.47), stay out.
-  // A looser rule, one shared word with any meaning match or a floor below
-  // 0.50, pins the note to some of them and blocks the mail call each needs.
+  // The inbox section inherits the customer service heading. Its vector
+  // should still answer paraphrases in five languages without pinning a
+  // team note to ordinary requests for mail and calendar tools.
   it("recalls a paraphrase only for a teammate and leaves incidental inbox matches out, in five languages", async () => {
     const {
       people: { lisa, tom },
@@ -95,11 +93,22 @@ describe("automatic recall with the shipped model", () => {
         note
       );
     }
+    // An explicit search can still find the section by meaning even when
+    // the same question should leave a mail tool available.
+    const mailCount = "How many emails arrived today?";
+    const explicit = await recallAs(env, lisa.userId, {
+      personal: true,
+      question: mailCount,
+      budget: { tokens: turnRecallBudget.tokens },
+    });
+    expect(explicit.items.find(({ text }) => text.includes(note))?.found).toBe(
+      "meaning"
+    );
     for (const unrelated of [
       "Summarize my inbox",
       "Search my inbox for the invoice",
       "Who emailed me last week?",
-      "How many emails arrived today?",
+      mailCount,
       "Archive all newsletters in my inbox",
       "Reply to the last mail from Acme",
       "What meetings do I have this week?",
