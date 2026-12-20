@@ -2,12 +2,7 @@ import { withinTime } from "@grasp-os/shared/deadline";
 import { z } from "zod";
 
 import type { BrainBucket } from "./bucket.ts";
-import {
-  currentReadMax,
-  listPageMax,
-  shippedSkillsPrefix,
-  vectorModelNameOf,
-} from "./contract.ts";
+import { currentReadMax, listPageMax, vectorModelNameOf } from "./contract.ts";
 import type {
   IndexedSkill,
   SkillList,
@@ -236,6 +231,7 @@ export const selectSkillCards = (
   sql: SqlStorage,
   request: SkillSelectionRequest,
   personal: boolean,
+  builtInSkillPrefix?: string,
   withheld?: ReadonlySet<string>
 ): SkillSelection => {
   const { task, meaning, prefixes } = request;
@@ -293,7 +289,11 @@ export const selectSkillCards = (
     group.length = 0;
   };
   for (const row of rows) {
-    if (row.source.startsWith(shippedSkillsPrefix) && !shipped.has(row.title)) {
+    if (
+      builtInSkillPrefix !== undefined &&
+      row.source.startsWith(builtInSkillPrefix) &&
+      !shipped.has(row.title)
+    ) {
       continue;
     }
     const needs = skillNeedsFrom(

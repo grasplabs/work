@@ -231,6 +231,13 @@ export const clientConnectorIdSchema = z
   .string()
   .regex(new RegExp(`^${clientConnectorIdPattern}$`, "u"));
 
+/** Provider identifiers accepted by skill declarations and connector browsing. */
+export const skillProviderSchema = z.union([
+  appProviderSchema,
+  urlConnectorIdSchema,
+  clientConnectorIdSchema,
+]);
+
 /**
  * A connector served through its vendor's MCP server: one made from a
  * URL (`urlConnectorIdSchema`), or a built-in of the release by its name

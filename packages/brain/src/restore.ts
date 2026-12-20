@@ -13,7 +13,6 @@ import {
   newMemoriesSchema,
   newSourceSchema,
   principalSchema,
-  shippedSkillsPrefix,
   refusalPrefix,
   sourceIdSchema,
   storeBytesMax,
@@ -103,7 +102,7 @@ import type { WorkContext } from "./work.ts";
 //    for a source, its text and its readers (the rule of the add its key
 //    goes to: an instruction file's text may be emptied, a document's
 //    never), and by what a company export holds: readers a group names (never one person, never no one), no
-//    skill Grasp ships, and what is kept whole (an instruction file or a
+//    skill the host ships, and what is kept whole (an instruction file or a
 //    skill, never indexed) only as itself, as the store takes them
 //    (contract.ts `wholeKeyPrefixes`), so a file can't make a document into
 //    one, nor one into a document. A part that fails any of these fails the
@@ -212,30 +211,39 @@ export const restoreStatus = (
 
 /**
  * `?1` a failed restore's export: whether the store took anything but
- * Grasp's own skills since it failed (`held_to`). Of SQL, so the tick asks
+ * built-in skills since it failed (`held_to`). Of SQL, so the tick asks
  * it too (exports.ts).
  */
-export const addedSinceSql = `(EXISTS (
+const addedSinceSql = `(EXISTS (
   SELECT 1 FROM source_versions
   WHERE source_versions.row > (
     SELECT coalesce(held_to, 0) FROM restores WHERE restores.export = ?1
   )
-    AND substr(source_versions.source, 1, ${shippedSkillsPrefix.length})
-      != '${shippedSkillsPrefix}'
+    AND instr(source_versions.source, ?2) IS NOT 1
 ) OR EXISTS (
   SELECT 1 FROM restores
   WHERE restores.export = ?1 AND ${memoriesWrittenSinceSql}
 ))`;
 
-const addedSince = (sql: SqlStorage, id: string): boolean =>
-  sql.exec(`SELECT 1 WHERE ${addedSinceSql}`, id).toArray().length > 0;
+const addedSince = (
+  sql: SqlStorage,
+  id: string,
+  builtInSkillPrefix?: string
+): boolean =>
+  sql
+    .exec(`SELECT 1 WHERE ${addedSinceSql}`, id, builtInSkillPrefix ?? null)
+    .toArray().length > 0;
 
 /**
  * Why a restore of `id` may not start now, if it may not: one is under
  * way, or the store holds a version (but for a failed restore of `id`
  * started again, which finds what it wrote).
  */
-const refusalOf = (sql: SqlStorage, id: string): string | undefined => {
+const refusalOf = (
+  sql: SqlStorage,
+  id: string,
+  builtInSkillPrefix?: string
+): string | undefined => {
   if (
     sql.exec("SELECT 1 FROM restores WHERE state = 'running' LIMIT 1").toArray()
       .length > 0
@@ -245,19 +253,20 @@ const refusalOf = (sql: SqlStorage, id: string): string | undefined => {
   // A failed restore of `id` starts again while the store holds nothing
   // but what it wrote.
   if (rowOf(sql, id)?.state === "failed") {
-    return addedSince(sql, id) ? refusals.givenUp : undefined;
+    return addedSince(sql, id, builtInSkillPrefix)
+      ? refusals.givenUp
+      : undefined;
   }
-  // Grasp's own skills, which a release installs, don't count: no export
+  // Built-in skills, which a release installs, don't count: no export
   // holds them, so a restore never meets them. A memory does, with or
   // without a version (a writer's).
   return sql
     .exec(
       `SELECT 1 FROM source_versions
-      WHERE substr(source, 1, ?1) != ?2
+      WHERE instr(source, ?1) IS NOT 1
       UNION ALL SELECT 1 FROM memories
       LIMIT 1`,
-      shippedSkillsPrefix.length,
-      shippedSkillsPrefix
+      builtInSkillPrefix ?? null
     )
     .toArray().length > 0
     ? refusals.notEmpty
@@ -354,7 +363,6 @@ const versionLineSchema = exportLineSchema.superRefine((line, context) => {
     !asAdd.success ||
     !sourceIdSchema.safeParse(line.source).success ||
     !readByGroups(line.access) ||
-    line.source.startsWith(shippedSkillsPrefix) ||
     isWholeKey(line.source) === line.indexed
   ) {
     context.addIssue({ code: "custom", message: "Not a version to restore" });
@@ -468,7 +476,8 @@ const isVersionLine = (line: PartLine): line is ExportLine => !("kind" in line);
 const partLinesOf = async (
   bucket: BrainBucket,
   id: string,
-  part: Manifest["parts"][number]
+  part: Manifest["parts"][number],
+  builtInSkillPrefix?: string
 ): Promise<PartLine[] | undefined> => {
   const object = await bucket.get(exportKeyOf(id, part.file));
   if (object === null || object.size !== part.bytes) {
@@ -492,7 +501,12 @@ const partLinesOf = async (
       return undefined;
     }
     const checked = partLineSchema.safeParse(json);
-    if (!checked.success) {
+    if (
+      !checked.success ||
+      (builtInSkillPrefix !== undefined &&
+        isVersionLine(checked.data) &&
+        checked.data.source.startsWith(builtInSkillPrefix))
+    ) {
       return undefined;
     }
     parsed.push(checked.data);
@@ -1126,10 +1140,11 @@ const checkPart = async (
   bucket: BrainBucket,
   id: string,
   index: number,
-  part: Manifest["parts"][number]
+  part: Manifest["parts"][number],
+  builtInSkillPrefix?: string
 ): Promise<void> => {
   const [lines, holdings] = await Promise.all([
-    partLinesOf(bucket, id, part),
+    partLinesOf(bucket, id, part, builtInSkillPrefix),
     partHoldingsOf(bucket, id, index),
   ]);
   const heldByLines = await Promise.all(
@@ -1221,7 +1236,7 @@ const adoptChecked = (storage: DurableObjectStorage, id: string): void => {
  */
 const restorePart = async (
   id: string,
-  { storage, bucket, again }: WorkContext,
+  { storage, bucket, again, builtInSkillPrefix }: WorkContext,
   db: DrizzleSqliteDODatabase
 ): Promise<void> => {
   const { sql } = storage;
@@ -1253,11 +1268,11 @@ const restorePart = async (
     return;
   }
   if (checking) {
-    await checkPart(storage, bucket, id, index, part);
+    await checkPart(storage, bucket, id, index, part, builtInSkillPrefix);
     again(1);
     return;
   }
-  const lines = await partLinesOf(bucket, id, part);
+  const lines = await partLinesOf(bucket, id, part, builtInSkillPrefix);
   if (lines === undefined) {
     settleNow(storage, id, "failed");
     return;
@@ -1328,7 +1343,8 @@ const restorable = async (
   storage: DurableObjectStorage,
   bucket: BrainBucket,
   id: string,
-  deployment: string
+  deployment: string,
+  builtInSkillPrefix?: string
 ): Promise<Manifest | RestoreStatus> => {
   const { sql } = storage;
   const before = rowOf(sql, id);
@@ -1338,7 +1354,7 @@ const restorable = async (
   if (before !== undefined && before.state !== "failed") {
     return statusOf(before);
   }
-  const refused = refusalOf(sql, id);
+  const refused = refusalOf(sql, id, builtInSkillPrefix);
   if (refused !== undefined) {
     throw new Error(refused);
   }
@@ -1355,15 +1371,16 @@ const restorable = async (
 /**
  * Whether a restore of the company export `id` of `deployment` may start
  * now, starting nothing: throws as `startRestore` refuses. So the host
- * can prepare the store for it first (core installs Grasp's own skills).
+ * can prepare the store for it first (it may install built-in skills).
  */
 export const checkRestore = async (
   storage: DurableObjectStorage,
   bucket: BrainBucket,
   id: string,
-  deployment: string
+  deployment: string,
+  builtInSkillPrefix?: string
 ): Promise<void> => {
-  await restorable(storage, bucket, id, deployment);
+  await restorable(storage, bucket, id, deployment, builtInSkillPrefix);
 };
 
 /**
@@ -1376,10 +1393,17 @@ export const startRestore = async (
   storage: DurableObjectStorage,
   bucket: BrainBucket,
   id: string,
-  deployment: string
+  deployment: string,
+  builtInSkillPrefix?: string
 ): Promise<RestoreStatus> => {
   const { sql } = storage;
-  const manifest = await restorable(storage, bucket, id, deployment);
+  const manifest = await restorable(
+    storage,
+    bucket,
+    id,
+    deployment,
+    builtInSkillPrefix
+  );
   if (!("format" in manifest)) {
     return manifest;
   }
@@ -1394,7 +1418,7 @@ export const startRestore = async (
     if (started !== undefined && started.state !== "failed") {
       return statusOf(started);
     }
-    const now = refusalOf(sql, id);
+    const now = refusalOf(sql, id, builtInSkillPrefix);
     if (now !== undefined) {
       throw new Error(now);
     }

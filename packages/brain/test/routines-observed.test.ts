@@ -50,8 +50,13 @@ const trail = (
   }));
 
 /** The routines the shared store answers for `team` now. */
-const routinesOf = async (team: string): Promise<ObservedRoutine[]> => {
-  const routines = await shared().observedRoutines();
+const routinesOf = async (
+  team: string,
+  minPeople?: number
+): Promise<ObservedRoutine[]> => {
+  const routines = await shared().observedRoutines(
+    minPeople === undefined ? undefined : { minPeople }
+  );
   return routines.filter((each) => each.team === team);
 };
 
@@ -101,6 +106,17 @@ const dealMailAndUpdate = (start: number, gap = 1) => [
 ];
 
 describe("routines seen in activity", () => {
+  it("applies the requested minimum to paths, repeats and writes", async () => {
+    const team = `team:${crypto.randomUUID()}`;
+    await peopleTake(team, 2, () => [...dealThenMail(0), ...dealThenMail(10)]);
+    await expect(routinesOf(team)).resolves.toStrictEqual([]);
+    await expect(routinesOf(team, 2)).resolves.toMatchObject([
+      { repeated: true, steps: [{ writes: false }, { writes: true }] },
+    ]);
+    await expect(routinesOf(team, 0)).rejects.toThrow("minPeople");
+    await expect(routinesOf(team, 1.5)).rejects.toThrow("minPeople");
+  });
+
   it("show what five people of a team did, never what four did", async () => {
     const five = `team:${crypto.randomUUID()}`;
     const four = `team:${crypto.randomUUID()}`;

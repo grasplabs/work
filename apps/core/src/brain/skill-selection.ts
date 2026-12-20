@@ -4,14 +4,14 @@ import {
   meets,
   needsAnything,
   skillNeedsOf,
-  skillProviderSchema,
 } from "@grasp-os/brain/skill-needs";
 import type {
   HeldCapabilities,
   HomeSkillMeta,
 } from "@grasp-os/brain/skill-needs";
-import { bestSkills } from "@grasp-os/brain/skills";
+import { bestSkills, skillNameSchema } from "@grasp-os/brain/skills";
 import { brainCatalog } from "@grasp-os/runtime/brain";
+import { skillProviderSchema } from "@grasp-os/shared/connect";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -19,7 +19,7 @@ import {
   permissionErrors,
 } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
-import { skillErrors, skillNameSchema } from "@grasp-os/shared/skills";
+import { skillErrors } from "@grasp-os/shared/skills";
 import type { ChatSkill, ConnectorSkill } from "@grasp-os/shared/skills";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";

@@ -5164,6 +5164,12 @@ export const coreProbes = {
       return coreBrain.isBrainRestoring(new Error(markers.join(" ")));
     }),
   ],
+  shippedSkillsPrefix: async () => [
+    await answer(
+      "the release's skill namespace",
+      async () => await Promise.resolve(coreBrain.shippedSkillsPrefix)
+    ),
+  ],
   // Pure: a skill's key as a run keeps it, from what the caller names
   // alone (a name it gives comes back as given), so no markers.
   skillVersionRefOf: async () => [

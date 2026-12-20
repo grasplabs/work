@@ -1624,11 +1624,11 @@ describe("exports and restores", () => {
       });
     });
 
-    it("exports and restores the company's own skills, never Grasp's, and refuses an export while it runs", async () => {
+    it("exports and restores the company's own skills, never the host's built-ins, and refuses an export while it runs", async () => {
       await putBack(shared(), emptyShared);
       const group = `team:${unique()}`;
       await add(shared(), `test:${unique()}`, "a document", team(group));
-      // The company's own skill, kept whole; and one Grasp ships, which
+      // The company's own skill, kept whole; and one the host ships, which
       // each release adds again, so no export holds it.
       await shared().addInstructions({
         source: "skill:company:budget",
@@ -1637,9 +1637,9 @@ describe("exports and restores", () => {
         access: team(group),
       });
       await shared().addInstructions({
-        source: `skill:grasp:${unique()}`,
+        source: `skill:bundled:${unique()}`,
         change: "1",
-        text: "a skill Grasp ships",
+        text: "a skill the host ships",
         access: team(group),
       });
       // A skill's key is never a document's.
@@ -1755,7 +1755,7 @@ describe("exports and restores", () => {
       }
     );
 
-    it("restores into a store that holds only Grasp's own skills, which stay", async () => {
+    it("restores into a store that holds only built-in skills, which stay", async () => {
       await putBack(shared(), emptyShared);
       const group = `team:${unique()}`;
       const document = `test:${unique()}`;
@@ -1763,12 +1763,12 @@ describe("exports and restores", () => {
       const { id } = await shared().startExport("test");
       await settled(shared(), id);
       await putBack(shared(), emptyShared);
-      // A release installs Grasp's skills into the fresh store first.
-      const skill = `skill:grasp:${unique()}`;
+      // A release installs built-in skills into the fresh store first.
+      const skill = `skill:bundled:${unique()}`;
       await shared().addInstructions({
         source: skill,
         change: "1",
-        text: "a skill Grasp ships",
+        text: "a skill the host ships",
         access: team(group),
       });
 
@@ -1783,7 +1783,7 @@ describe("exports and restores", () => {
         current: current.map(({ text }) => text),
       }).toStrictEqual({
         status: "done",
-        current: ["a document", "a skill Grasp ships"],
+        current: ["a document", "a skill the host ships"],
       });
     });
 

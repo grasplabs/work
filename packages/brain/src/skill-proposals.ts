@@ -1,7 +1,3 @@
-import {
-  completedRunResult,
-  oversizedChatQuestion,
-} from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { unseenShown, unseenShownNote } from "@grasp-os/shared/unseen-shown";
@@ -25,6 +21,10 @@ import type {
   SourceVersionRef,
 } from "./contract.ts";
 import { pieceOf } from "./extraction.ts";
+import {
+  completedRunResult,
+  oversizedChatQuestion,
+} from "./proposal-sources.ts";
 import { readableSql } from "./reader-sets.ts";
 import { procedureSamples } from "./repeated-sources.ts";
 import { listSkillCards } from "./skill-index.ts";
@@ -145,7 +145,7 @@ const currentBasis = (
   }
   if (
     versions.length === 1 &&
-    versions[0]?.source.startsWith("skill:person:") === true
+    versions[0]?.source.startsWith("skill:") === true
   ) {
     return true;
   }
@@ -263,7 +263,7 @@ const covered = (sql: SqlStorage, owner: string, opening: string) => {
   for (;;) {
     const page = listSkillCards(sql, {
       reader: { person: owner, groups: [] },
-      prefixes: ["skill:person:"],
+      prefixes: ["skill:"],
       after,
     });
     if (
@@ -358,7 +358,7 @@ const evidenceOf = async (
     return await chatEvidence(context, owner);
   }
   const { source, version } = payload;
-  if (!source.startsWith("skill:person:") || version < 3) {
+  if (!source.startsWith("skill:") || version < 3) {
     return undefined;
   }
   const key = await refinementKey(source, version);
@@ -541,7 +541,7 @@ export const queueRefinement = async (
   source: string,
   version: number
 ) => {
-  if (version < 3 || !source.startsWith("skill:person:")) {
+  if (version < 3 || !source.startsWith("skill:")) {
     return;
   }
   const previous = await refinementKey(source, version - 1);

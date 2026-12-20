@@ -11,8 +11,8 @@ import {
   statementMaxLength,
   valueMaxLength,
   memoryText,
+  skillNameSchema,
 } from "@grasp-os/shared/brain-code";
-import { skillNameSchema } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
 import {

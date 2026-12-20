@@ -1,8 +1,6 @@
 import { sourcesAcross } from "@grasp-os/brain/across";
-import {
-  firstLineOf,
-  oversizedChatQuestion,
-} from "@grasp-os/shared/brain-sources";
+import { oversizedChatQuestion } from "@grasp-os/brain/skills";
+import { firstLineOf } from "@grasp-os/shared/brain-sources";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { runIdSchema } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";

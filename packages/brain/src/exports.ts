@@ -14,7 +14,6 @@ import {
   memoryTypes,
   nameSchema,
   restoringNow,
-  shippedSkillsPrefix,
   speakerSchema,
 } from "./contract.ts";
 import type {
@@ -70,9 +69,9 @@ import type { WorkContext } from "./work.ts";
 // marked `removed`, so a restore brings it back removed; a key removed
 // before any version was added under it is a line of its own (`removals`,
 // the last step), so a restore closes it again; a person's own export
-// leaves both out, as no one reads them; and the skills
-// Grasp ships (contract.ts `shippedSkillsPrefix`), which each release adds
-// again. It holds the company's instruction files and its own skills. Of
+// leaves both out, as no one reads them. The host reinstalls its built-in
+// skills, so the export omits them. It holds the company's instruction
+// files and its own skills. Of
 // memories and extraction marks, those groups read (the shared store
 // keeps none only one person may read) and that rest on no version, or on
 // one the export holds, in the statement that selects them
@@ -565,8 +564,7 @@ const keyOf = (id: string): string => `export:${id}`;
 const selectedSqlOf = (
   scope: ExportScope["kind"]
 ): string => `source_versions.reader_set NOT IN (SELECT id FROM unreadable)
-  AND substr(source_versions.source, 1, ${shippedSkillsPrefix.length})
-    != '${shippedSkillsPrefix}'
+  AND instr(source_versions.source, ?4) IS NOT 1
   AND (EXISTS (
     SELECT 1 FROM current_versions AS now
     JOIN source_versions AS current ON current.row = now.version_row
@@ -619,13 +617,13 @@ const unreadableSql: Record<ExportScope["kind"], string> = {
   SELECT id FROM reader_sets
   WHERE id NOT IN (SELECT reader_set FROM reader_set_members)
 )`,
-  // `?4` the key of the set that is the person alone: every other set.
+  // `?5` the key of the set that is the person alone: every other set.
   person: `unreadable AS (
-  SELECT id FROM reader_sets WHERE key IS NOT ?4
+  SELECT id FROM reader_sets WHERE key IS NOT ?5
 )`,
 };
 
-/** `selectSql` of each scope: `?4` the person's own key, in theirs. */
+/** `selectSql` of each scope: `?4` the built-in prefix or null, `?5` the person's own key, in theirs. */
 const selectSqlOf = (scope: ExportScope["kind"]): string => `
 WITH ${unreadableSql[scope]}
 SELECT source_versions.row AS row, source_versions.source AS source,
@@ -1475,7 +1473,7 @@ const settleStuck = (storage: DurableObjectStorage): void => {
  * while its export was still `restoring` (what its files hold may not all
  * be on record, so they go), or one that failed with its export no longer
  * adopted (`handedBackSql`) or checked whole, once the store took
- * something since it failed (a version past `held_to`, but Grasp's own
+ * something since it failed (a version past `held_to`, except built-in
  * skills, or a write of memories past `held_stamp`): to give up. Not for
  * an erasure, whatever it names in its export (a writer's moves
  * `held_stamp` along with the stamp, restoring.ts
@@ -1495,8 +1493,7 @@ const givenUpSql = `restores.state = 'failed' AND (
   EXISTS (
     SELECT 1 FROM source_versions
     WHERE source_versions.row > coalesce(restores.held_to, 0)
-      AND substr(source_versions.source, 1, ${shippedSkillsPrefix.length})
-        != '${shippedSkillsPrefix}'
+      AND instr(source_versions.source, ?1) IS NOT 1
   )
   OR ${memoriesWrittenSinceSql}
 )`;
@@ -1543,10 +1540,14 @@ const handBackStopped = (storage: DurableObjectStorage): void => {
  * the sweep, its pass marked as covering no erasure, as the passes since
  * left its files be. In the caller's transaction.
  */
-const giveUpRestores = (storage: DurableObjectStorage): void => {
+const giveUpRestores = (
+  storage: DurableObjectStorage,
+  builtInSkillPrefix?: string
+): void => {
   const given = storage.sql
     .exec<{ export: string }>(
-      `UPDATE restores SET state = 'abandoned' WHERE ${givenUpSql} RETURNING export`
+      `UPDATE restores SET state = 'abandoned' WHERE ${givenUpSql} RETURNING export`,
+      builtInSkillPrefix ?? null
     )
     .toArray();
   // Never started again: the cards its export gives go, but those it
@@ -1589,12 +1590,15 @@ const giveUpRestores = (storage: DurableObjectStorage): void => {
  * `exportsDue`. Between erasures nothing can make an export stale: a part
  * and a restore done are asked as they land (`writePart`, `retireIfStale`).
  */
-export const exportsStep = (storage: DurableObjectStorage): void => {
+export const exportsStep = (
+  storage: DurableObjectStorage,
+  builtInSkillPrefix?: string
+): void => {
   storage.transactionSync(() => {
     const { sql } = storage;
     settleStuck(storage);
     handBackStopped(storage);
-    giveUpRestores(storage);
+    giveUpRestores(storage, builtInSkillPrefix);
     const at = sql
       .exec<{
         last: number;
@@ -1643,11 +1647,15 @@ export const exportsStep = (storage: DurableObjectStorage): void => {
  * an erasure recorded since it last looked, a failed restore to give up
  * or an adopted export to hand back, or an export or a restore stuck.
  */
-export const exportsDue = (sql: SqlStorage): boolean =>
+export const exportsDue = (
+  sql: SqlStorage,
+  builtInSkillPrefix?: string
+): boolean =>
   sweepDue(sql) ||
   sql
     .exec(
-      `SELECT 1 FROM restores WHERE (${givenUpSql}) OR (${handedBackSql}) LIMIT 1`
+      `SELECT 1 FROM restores WHERE (${givenUpSql}) OR (${handedBackSql}) LIMIT 1`,
+      builtInSkillPrefix ?? null
     )
     .toArray().length > 0 ||
   sql
@@ -1961,7 +1969,8 @@ const versionsPart = async (
   bucket: BrainBucket,
   scope: ExportScope,
   row: ExportRow,
-  withheldSources: WorkContext["withheldSources"]
+  withheldSources: WorkContext["withheldSources"],
+  builtInSkillPrefix?: string
 ): Promise<NextPart | "failed" | undefined> => {
   const selected = sql
     .exec<Selected>(
@@ -1969,6 +1978,7 @@ const versionsPart = async (
       row.cursor,
       row.up_to,
       exportPartVersions,
+      builtInSkillPrefix ?? null,
       ...ownKeyOf(scope)
     )
     .toArray();
@@ -2123,7 +2133,14 @@ const memoriesPart = (
  */
 const writePart = async (
   id: string,
-  { storage, bucket, again, owner, withheldSources }: WorkContext
+  {
+    storage,
+    bucket,
+    again,
+    owner,
+    withheldSources,
+    builtInSkillPrefix,
+  }: WorkContext
 ): Promise<void> => {
   const { sql } = storage;
   const scope = exportScopeOf(owner);
@@ -2141,7 +2158,14 @@ const writePart = async (
   const row: WritingRow = { ...found, stamp, changes_up_to: changesUpTo };
   const versions =
     row.phase === null
-      ? await versionsPart(sql, bucket, scope, row, withheldSources)
+      ? await versionsPart(
+          sql,
+          bucket,
+          scope,
+          row,
+          withheldSources,
+          builtInSkillPrefix
+        )
       : undefined;
   if (versions === "failed") {
     fail(storage, id);

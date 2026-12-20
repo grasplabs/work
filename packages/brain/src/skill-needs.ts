@@ -1,42 +1,18 @@
-import {
-  appProviderSchema,
-  clientConnectorIdSchema,
-  urlConnectorIdSchema,
-} from "@grasp-os/shared/connect";
-import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { z } from "zod";
 
 import { skillFrontmatterOf } from "./skills.ts";
 
-// What a skill needs to be of use (GRA-1844), as its `SKILL.md` declares
-// it in its frontmatter, by the names the platform already gives a
-// caller's connections and tools:
-//
-//   requires:
-//     connections: [microsoft]   # a native provider, or a connector's ID
-//     tools: [users.sendMail] # a connection's action: its tool's name
-//
-// A skill whose needs the caller lacks is never listed, selected or read
-// for them (brain/skill-selection.ts): it is as if it weren't there. A need is
-// never a grant: nothing about a skill is checked when a call is made.
-// Checked when a skill is written (brain/index.ts), so a malformed
-// declaration is refused there, never read as "needs nothing".
-
-/**
- * A connection's provider, as connect names it: a native one or a
- * built-in's name, a connector made from a URL's ID, or a client
- * connector's.
- */
-export const skillProviderSchema = z.union([
-  appProviderSchema,
-  urlConnectorIdSchema,
-  clientConnectorIdSchema,
-]);
+// A capability is an opaque name, never a grant. Hosts can restrict their
+// own namespaces further when they accept a skill.
+const capabilitySchema = z
+  .string()
+  .max(256)
+  .regex(/^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/u);
 
 const needsSchema = z
   .strictObject({
-    connections: z.array(skillProviderSchema).min(1).optional(),
-    tools: z.array(permissionActionSchema).min(1).optional(),
+    connections: z.array(capabilitySchema).min(1).optional(),
+    tools: z.array(capabilitySchema).min(1).optional(),
   })
   .optional();
 
@@ -139,8 +115,8 @@ export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean => {
 
 const homeMetaSchema = z
   .strictObject({
-    readTools: z.array(permissionActionSchema).min(1).optional(),
-    writeTools: z.array(permissionActionSchema).min(1).optional(),
+    readTools: z.array(capabilitySchema).min(1).optional(),
+    writeTools: z.array(capabilitySchema).min(1).optional(),
     alwaysInclude: z.boolean().optional(),
     only: z.boolean().optional(),
     exclude: z.boolean().optional(),

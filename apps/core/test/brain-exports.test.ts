@@ -397,6 +397,15 @@ describe(
       // Done, so the store takes adds and exports again for what follows.
       await workBrain(env, new Date(), noProducers);
       await workBrain(env, new Date(), noProducers);
+      // The restore installed the release's skills. Only the new document
+      // belongs in the next export.
+      await sharedSourceUntilDone("A company document");
+      const files = await writtenFiles(
+        admin.session,
+        await start(admin.session)
+      );
+      expect(files.join("\n")).toContain("A company document");
+      expect(files.join("\n")).not.toContain("skill:grasp:");
       expect({
         status: refused?.status,
         code,

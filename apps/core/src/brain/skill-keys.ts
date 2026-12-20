@@ -89,6 +89,9 @@ export type SkillListed = SkillCardAt & {
 /** A skill at one version, whole. */
 export type SkillVersion = SkillAt & { text: string };
 
+/** Installed by every release and omitted from company exports. */
+export const shippedSkillsPrefix = `${skillsKind}:grasp:`;
+
 /** The keys of the teams' skills start with this; then the team's ID, ":", and the name. */
 export const teamSkillPrefix = `${skillsKind}:team:`;
 

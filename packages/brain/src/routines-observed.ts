@@ -1,6 +1,5 @@
-import { minTeamShown } from "@grasp-os/shared/onboarding";
-
 import type {
+  ObservedRoutinesRequest,
   ObservedRoutine,
   ObservedRoutineStep,
   ObservedVariant,
@@ -12,6 +11,7 @@ import { eventHourMs } from "./events.ts";
 // Neither people, items, times nor counts leave this read. Recompute from
 // scratch so erasure and expiry take effect on the next read.
 
+const defaultMinPeople = 5;
 const taskGapHours = 4;
 const maxSequenceSteps = 12;
 const maxBranches = 4;
@@ -187,7 +187,8 @@ interface Group {
 const extensionsOf = (
   { data, kinds, size }: Team,
   { starts, path }: Sequence,
-  offset: number
+  offset: number,
+  minPeople: number
 ) => {
   const groups = new Map<number, Group>();
   // Allow one return (read, send, read), never a second loop.
@@ -222,7 +223,7 @@ const extensionsOf = (
     group.count += 1;
   }
   const choices = [...groups.values()]
-    .filter((group) => group.people >= minTeamShown)
+    .filter((group) => group.people >= minPeople)
     .toSorted(
       (a, b) =>
         b.people - a.people ||
@@ -249,7 +250,8 @@ const extensionsOf = (
 // once, even if a loop matches several times within a single task.
 const repeatedAcrossEpisodes = (
   { data }: Team,
-  { starts }: Sequence
+  { starts }: Sequence,
+  minPeople: number
 ): boolean => {
   let repeaters = 0;
   let first = 0;
@@ -264,7 +266,7 @@ const repeatedAcrossEpisodes = (
       data.episode[initial] !== data.episode[start]
     ) {
       repeaters += 1;
-      if (repeaters >= minTeamShown) {
+      if (repeaters >= minPeople) {
         return true;
       }
     }
@@ -286,7 +288,8 @@ const stepOf = (
   { starts, path }: Sequence,
   { system, step }: Kind,
   offset: number,
-  gaps: Float64Array
+  gaps: Float64Array,
+  minPeople: number
 ): ObservedRoutineStep => {
   let writers = 0;
   let people = 0;
@@ -311,7 +314,7 @@ const stepOf = (
       wrote = false;
     }
   }
-  const writes = writers >= minTeamShown;
+  const writes = writers >= minPeople;
   return {
     system,
     step,
@@ -327,7 +330,7 @@ const stepOf = (
  * a suffix to avoid sliding windows of a longer task. If maxBranches prunes
  * the longer path, we can therefore omit both.
  */
-const routinesOf = (team: Team): ObservedRoutine[] => {
+const routinesOf = (team: Team, minPeople: number): ObservedRoutine[] => {
   const routines: ObservedRoutine[] = [];
   const endings = new Set<string>();
   const starts = new Uint32Array(team.size);
@@ -352,7 +355,9 @@ const routinesOf = (team: Team): ObservedRoutine[] => {
     const { path, variants } = sequence;
     const { length } = path;
     const next =
-      length === maxSequenceSteps ? [] : extensionsOf(team, sequence, length);
+      length === maxSequenceSteps
+        ? []
+        : extensionsOf(team, sequence, length, minPeople);
     for (const choice of next.toReversed()) {
       if (choice.starts) {
         const alternatives =
@@ -379,7 +384,7 @@ const routinesOf = (team: Team): ObservedRoutine[] => {
     if (
       length < 2 ||
       next.length > 0 ||
-      extensionsOf(team, sequence, -1).length > 0
+      extensionsOf(team, sequence, -1, minPeople).length > 0
     ) {
       continue;
     }
@@ -389,9 +394,9 @@ const routinesOf = (team: Team): ObservedRoutine[] => {
       endings.add(prefix);
       routines.push({
         team: team.team,
-        repeated: repeatedAcrossEpisodes(team, sequence),
+        repeated: repeatedAcrossEpisodes(team, sequence, minPeople),
         steps: path.map((kind, offset) =>
-          stepOf(team, sequence, kind, offset, gaps)
+          stepOf(team, sequence, kind, offset, gaps, minPeople)
         ),
         variants,
       });
@@ -400,10 +405,13 @@ const routinesOf = (team: Team): ObservedRoutine[] => {
   return routines;
 };
 
-export const observedRoutines = (sql: SqlStorage): ObservedRoutine[] => {
+export const observedRoutines = (
+  sql: SqlStorage,
+  { minPeople = defaultMinPeople }: ObservedRoutinesRequest = {}
+): ObservedRoutine[] => {
   const routines: ObservedRoutine[] = [];
   for (const team of teamsOf(sql)) {
-    routines.push(...routinesOf(team));
+    routines.push(...routinesOf(team, minPeople));
   }
   return routines;
 };

@@ -14,7 +14,7 @@ import { expireLiveExports } from "./exports.ts";
 //   (`unavailable`) and its person's erasure whole, with
 //   `storeUnsupported` (contract.ts), and is checked again on each start:
 //   nothing is filled in (a hard cut), and nothing it holds is deleted, so
-//   Grasp can repair its storage. Today both writers of a version (an add,
+//   the host can repair its storage. Today both writers of a version (an add,
 //   a restore) keep its subject in the version's own transaction.
 // - In a person's own store, every live export: one an earlier release
 //   wrote may hold a source removed before removals expired exports

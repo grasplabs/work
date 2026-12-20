@@ -9,8 +9,8 @@ import type {
   RepeatedSourcesRequest,
   SourceErasure,
 } from "@grasp-os/brain/contract";
+import { oversizedChatQuestion } from "@grasp-os/brain/skills";
 import { auditOutboxTakeMax, createAuditEvent } from "@grasp-os/shared/audit";
-import { oversizedChatQuestion } from "@grasp-os/shared/brain-sources";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { ChatId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";

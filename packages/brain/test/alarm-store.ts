@@ -13,6 +13,8 @@ const quietAsk: AskModel = async () => {
 
 /** The store, its own alarm working as a host with no model works it. */
 export class BrainStore extends Store {
+  protected override readonly builtInSkillPrefix = "skill:bundled:";
+
   // oxlint-disable-next-line class-methods-use-this -- the store's hook for its host
   protected override readonly alarmHost = async (): Promise<AlarmHost> => {
     await Promise.resolve();

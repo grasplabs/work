@@ -2,9 +2,9 @@ import {
   recallQuestionSchema,
   wellFormedString,
   sourceIdMaxLength,
+  skillNameSchema,
 } from "@grasp-os/shared/brain-code";
 import { instructionsMaxLength } from "@grasp-os/shared/instruction-files";
-import { skillNameSchema } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
 import { principalSchema } from "./common.ts";
@@ -60,12 +60,6 @@ export interface SkillList {
   skills: IndexedSkill[];
   more: boolean;
 }
-
-/**
- * The keys of Grasp's own skills, shipped with each release (core's
- * `addShippedSkill`): never in an export, as each release adds them again.
- */
-export const shippedSkillsPrefix = "skill:grasp:";
 
 /**
  * Skill proposals (skill-proposals.ts), in a person's own store alone: a
@@ -136,8 +130,9 @@ export const proposalSettleSchema = z.strictObject({
   draft: skillProposalSchema,
   add: z
     .strictObject({
-      source: sourceIdSchema.refine((source) =>
-        source.startsWith("skill:person:")
+      source: sourceIdSchema.refine(
+        (source) =>
+          source.startsWith("skill:") && source.length > "skill:".length
       ),
       change: changeKeySchema,
     })

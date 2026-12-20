@@ -633,16 +633,12 @@ const macSchema = z.string().regex(/^[0-9a-f]{64}$/u);
  * with the same step and hour, so with raw access to the store their
  * tags in two teams can be lined up by co-occurring. Nothing answers it back; it
  * is there so the host can erase a person's events (`erasePersonShared`'s
- * `events`), and
- * so whatever draws figures from events can count people. **A figure
- * drawn from events may be shown only when at least five distinct `who`
- * values stand behind it** (the host's `minTeamShown`, the floor every
- * figure about people holds to). `key` is the host's for the event and
+ * `events`) and count distinct people. A routine requires at least
+ * `minPeople` distinct `who` values (five by default). The host sets
+ * that threshold on the read. `key` is the host's for the event and
  * its team, the same on every retry: one event a key and team. `at` is
  * kept to the hour, rounded down (events.ts), so no stored time pins one
- * call. The step's own bound is the host's (core takes it as connect's
- * action, `permissionActionSchema`); here it is any identifier's
- * (`identifierMaxLength`).
+ * call. A host may further restrict the step identifier.
  */
 export const newEventSchema = z.strictObject({
   key: changeKeySchema,
@@ -671,6 +667,13 @@ export const newEventsSchema = z.strictObject({
 });
 export type NewEvents = z.infer<typeof newEventsSchema>;
 
+export const observedRoutinesRequestSchema = z.strictObject({
+  minPeople: z.int().min(1).optional(),
+});
+export type ObservedRoutinesRequest = z.infer<
+  typeof observedRoutinesRequestSchema
+>;
+
 /** One step of a routine seen in activity (`Brain.observedRoutines`). */
 export interface ObservedRoutineStep {
   /** The system it is in, as the event names it. */
@@ -698,11 +701,11 @@ export interface ObservedVariant {
 }
 
 /**
- * At least `minTeamShown` distinct teammates completed this whole sequence.
+ * At least `minPeople` distinct teammates completed this whole sequence.
  * For each variant the same floor applies from the start through that choice.
  */
 export interface ObservedRoutine {
-  /** At least minTeamShown teammates completed the full path in two or more episodes each. */
+  /** At least minPeople teammates completed the full path in two or more episodes each. */
   repeated: boolean;
   /** The team's group, as the host named it on its events. */
   team: string;
