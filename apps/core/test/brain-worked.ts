@@ -18,6 +18,27 @@ import { clockTasks } from "./maintenance.ts";
 // erasure finished runs it here, before it looks, and asserts what holds
 // once it is done.
 
+/** Only queue tests need to identify an item by source. Production
+ * overviews carry just the queue id needed to requeue it. */
+export const parkedWithKeys = async ({ parked }: WorkOverview) => {
+  const keys = await runInDurableObject(
+    inJurisdiction(env, env.BRAIN_STORE).getByName("brain"),
+    (_instance, state) =>
+      new Map(
+        state.storage.sql
+          .exec<{ id: number; key: string }>(
+            "SELECT id, key FROM work_items WHERE parked_at IS NOT NULL"
+          )
+          .toArray()
+          .map(({ id, key }) => [id, key])
+      )
+  );
+  return parked.flatMap((item) => {
+    const key = keys.get(item.id);
+    return key === undefined ? [] : [{ ...item, key }];
+  });
+};
+
 /** Most ticks of the Brain's work everything may take. */
 const ticksMost = 50;
 

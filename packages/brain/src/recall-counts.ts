@@ -5,7 +5,8 @@ import type {
   WithoutMeaningReason,
 } from "./contract.ts";
 
-// What staff see of recall (contract.ts `RecallOverview`): per way, how
+// What staff see of recall (contract.ts `RecallOverview`): outcomes by
+// mode and totals for empty and trimmed results; per way, how
 // many recalls searched by it and how many it failed; and how many
 // recalls the host made without the question's vector, by why. In memory,
 // as the tick's failed steps are: gone with the instance, which is what
@@ -34,6 +35,9 @@ const unused = (): WayCounts => ({ recalls: 0, failed: 0 });
  */
 export const newRecallCounts = (): RecallOverview => ({
   since: new Date(),
+  modes: { automatic: 0, search: 0 },
+  empty: 0,
+  trimmed: 0,
   ways: {
     words: unused(),
     exact: unused(),
@@ -42,6 +46,22 @@ export const newRecallCounts = (): RecallOverview => ({
   },
   withoutMeaning: { timed_out: 0, failed: 0, refused: 0, unusable: 0 },
 });
+
+/** Only a completed call has an outcome. No query or result enters the counters. */
+export const countOutcome = (
+  counts: RecallOverview,
+  mode: "automatic" | undefined,
+  empty: boolean,
+  truncated = false
+): void => {
+  counts.modes[mode ?? "search"] += 1;
+  if (empty) {
+    counts.empty += 1;
+  }
+  if (mode === "automatic" && truncated) {
+    counts.trimmed += 1;
+  }
+};
 
 /** A runner that counts into `counts`. */
 export const countingInto =

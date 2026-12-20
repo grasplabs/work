@@ -288,8 +288,19 @@ export const brainReport = (bytes: number): BrainReport => ({
     quotes: null,
     embedding: null,
   },
+  extraction: {
+    since: "2026-11-12T08:00:00.000Z",
+    full: 0,
+    diffed: 0,
+    copied: 0,
+    skippedEmpty: 0,
+    batched: 0,
+  },
   recall: {
     since: "2026-11-12T08:00:00.000Z",
+    modes: { automatic: 0, search: 40 },
+    empty: 0,
+    trimmed: 0,
     ways: {
       words: { recalls: 40, failed: 0 },
       exact: { recalls: 8, failed: 0 },

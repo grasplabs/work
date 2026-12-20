@@ -43,6 +43,7 @@ import { aiProvidersControlUrl } from "./ai-providers-fake.ts";
 import type { PlannedReply } from "./ai-providers-fake.ts";
 import { eventsAfter, logHead } from "./audit-events.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";
+import { parkedWithKeys } from "./brain-worked.ts";
 import { platformAnthropicKey } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
@@ -329,6 +330,7 @@ const runsOf = (key: string): number =>
 /** The queue as staff see it: waiting of this file's kinds, and parked of `keys`. */
 const queue = async (keys: readonly string[] = []) => {
   const overview = await brainWorkOverview(env);
+  const parked = await parkedWithKeys(overview);
   const kinds = new Set([
     testWork.kind,
     quickWork.kind,
@@ -342,9 +344,9 @@ const queue = async (keys: readonly string[] = []) => {
       .filter(({ kind }) => kinds.has(kind))
       .reduce((sum, { count }) => sum + count, 0),
     running: overview.running,
-    parked: overview.parked.filter(({ key }) => keys.includes(key)),
+    parked: parked.filter(({ key }) => keys.includes(key)),
     paused: overview.paused,
-    overdue: overview.overdue.filter(({ key }) => keys.includes(key)),
+    overdue: overview.overdue.filter(({ kind }) => kinds.has(kind)),
   };
 };
 
@@ -1096,7 +1098,7 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
       overdue,
     }).toStrictEqual({
       finished: others.toSorted(),
-      overdue: [{ kind: quickWork.kind, key: stuck }],
+      overdue: [{ kind: quickWork.kind }],
     });
     // Every run ended but the one in the killed store, which never does.
     const allEnded = () => runs.ended === runsOf(stuck) - 1;
@@ -2360,12 +2362,10 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
         await tick(2 * 60 * 60_000);
       }
 
-      const overview = await brainWorkOverview(env);
+      const { parked } = await queue([key]);
       expect({
         runs,
-        parked: overview.parked
-          .filter((parked) => parked.key === key)
-          .map(({ attempts }) => attempts),
+        parked: parked.map(({ attempts }) => attempts),
       }).toStrictEqual({
         // Two failures, a piece, then all of a new item's attempts.
         runs: 2 + 1 + workAttemptsMax,
@@ -2480,12 +2480,10 @@ describe("the Brain's work queue", { timeout: 60_000 }, () => {
         await tick(2 * 60 * 60_000);
       }
 
-      const { parked } = await brainWorkOverview(env);
+      const { parked } = await queue([key]);
       expect({
         runs: runsOf(key),
-        parked: parked
-          .filter((one) => one.key === key)
-          .map(({ attempts, error }) => ({ attempts, error })),
+        parked: parked.map(({ attempts, error }) => ({ attempts, error })),
       }).toStrictEqual({
         runs: workAttemptsMax,
         parked: [{ attempts: workAttemptsMax, error: "no_progress" }],
