@@ -1796,6 +1796,7 @@ const leavingNone = [
   "exportStatus",
   "findEntities",
   "handOver",
+  "noteRecallOutcome",
   "keyState",
   "listContested",
   "listSkillCards",

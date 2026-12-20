@@ -86,8 +86,8 @@ const buttonOf = (html: string, words: string): string =>
 /** What needs someone is drawn as a warning badge. */
 const amber = 'data-variant="warning"';
 
-/** The Recall section of a page's HTML: from its title to the next section's. */
-const recallPartOf = (html: string): string =>
+/** The Recall and Memory extraction sections of a page's HTML. */
+const diagnosticsOf = (html: string): string =>
   html.slice(html.indexOf(">Recall<"), html.indexOf(">Model spend<"));
 
 /** The Model spend section of a page's HTML. */
@@ -416,7 +416,18 @@ describe("how an organization's Brain is doing", () => {
     calm.core.brain = report;
     acme.core.brain = {
       ...report,
+      extraction: {
+        since: "2026-11-12T08:00:00.000Z",
+        full: 23,
+        diffed: 9,
+        copied: 7,
+        skippedEmpty: 12,
+        batched: 3,
+      },
       recall: {
+        modes: { automatic: 31, search: 9 },
+        empty: 4,
+        trimmed: 5,
         since: "2026-11-12T08:00:00.000Z",
         ways: {
           words: { recalls: 40, failed: 0 },
@@ -430,14 +441,27 @@ describe("how an organization's Brain is doing", () => {
 
     const { html: acmeHtml } = await brainPage(acme.clientId);
     const { html: calmHtml } = await brainPage(calm.clientId);
-    const failing = recallPartOf(acmeHtml);
-    const fine = recallPartOf(calmHtml);
+    const failing = diagnosticsOf(acmeHtml);
+    const fine = diagnosticsOf(calmHtml);
     const text = textOf(failing);
+    for (const figure of [
+      "Automatic recalls 31",
+      "Explicit searches 9",
+      "Empty results 4",
+      "Trimmed automatic recalls 5",
+      "Full reads 23",
+      "Incremental extractions 9",
+      "Copies 7",
+      "Empty sources skipped 12",
+      "Batch reads 3",
+    ]) {
+      expect(text).toContain(figure);
+    }
 
     expect({
-      since: text.includes(
-        "Since the Brain store last restarted (2 hours ago)."
-      ),
+      since:
+        text.split("Since the shared store restarted (2 hours ago).").length -
+        1,
       ways: [
         text.includes("Words 40 0"),
         text.includes("Exact match 8 0"),
@@ -450,7 +474,7 @@ describe("how an organization's Brain is doing", () => {
       notYet: textOf(fine).includes("Semantic 0 0"),
       calm: fine.includes(amber),
     }).toStrictEqual({
-      since: true,
+      since: 2,
       ways: [true, true, true],
       without: true,
       amber: true,
@@ -890,7 +914,7 @@ describe("how an organization's Brain is doing", () => {
     const { html } = await brainPage(newer.clientId);
 
     expect({
-      rest: textOf(recallPartOf(html)).includes("Words 40 0"),
+      rest: textOf(diagnosticsOf(html)).includes("Words 40 0"),
       upkeep: textOf(upkeepPartOf(html)).includes(
         "Verifying memories against sources Timed out 5 min ago"
       ),

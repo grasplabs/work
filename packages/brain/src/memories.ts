@@ -1674,6 +1674,21 @@ export const chosenMemories = (
   return chosen.flatMap((row) => read.get(row) ?? []);
 };
 
+/** A reader's confirmation may depend on a retired team rival. */
+export const companyConfirmations = (
+  sql: SqlStorage,
+  candidates: number[],
+  company: Reader,
+  at: number
+) =>
+  new Set(
+    identityBatches(candidates, (batch) =>
+      chosenMemories(sql, batch, company, at)
+    )
+      .filter((row) => row.confirmation !== null)
+      .map((row) => row.id)
+  );
+
 /**
  * `?1` the question's telling terms (JSON, words.ts `Term`): each readable
  * match and its scores. Only the subsequent projection can decide which
@@ -1780,6 +1795,7 @@ export const memoriesByWords = (
   const discarded = new Set<number>();
   let batchSize: number = recallLimit;
   const rank = () => {
+    const confirmed = new Map<number, Winner>();
     for (const row of memoryCursorAt<
       MemoryRow | { row: null; candidate: number }
     >(
@@ -1845,8 +1861,29 @@ export const memoriesByWords = (
         };
         winners.push(winner);
         if (search.company && row.restricted !== 1) {
-          reserve.push(winner);
+          if (winner.confirmed) {
+            confirmed.set(row.row, winner);
+          } else {
+            reserve.push(winner);
+          }
         }
+      }
+    }
+    if (search.company) {
+      const valid = companyConfirmations(
+        sql,
+        [...confirmed.keys()],
+        search.company,
+        at
+      );
+      for (const winner of confirmed.values()) {
+        // Only the reserve loses the boost. Hand over the reader's
+        // original memory so a mixed answer retains its confirmation.
+        reserve.push(
+          valid.has(winner.id)
+            ? winner
+            : { ...winner, confirmed: false, confirmedByReader: false }
+        );
       }
     }
     winners.sort(byWordsFound);
@@ -1894,5 +1931,5 @@ export const memoriesByWords = (
   if (matches.size) {
     rank();
   }
-  return [...new Set([...winners, ...reserve])].map(({ memory }) => memory);
+  return [...new Set([...winners, ...reserve].map(({ memory }) => memory))];
 };

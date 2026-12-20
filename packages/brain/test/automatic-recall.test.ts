@@ -206,6 +206,59 @@ describe("automatic shared recall", () => {
     }
   );
 
+  it("follows a company name through its owner despite lowercase team prose", async () => {
+    const first = await remember(
+      audience("company"),
+      [
+        { key: "site", kind: "customer", names: ["Drift"] },
+        { key: "owner", kind: "person", names: ["Ada"] },
+      ],
+      [
+        fact("site", "Assigned", {
+          attribute: "account_owner",
+          object: "owner",
+        }),
+        fact("owner", "Director", { attribute: "role", value: "Director" }),
+      ]
+    );
+    const site = {
+      key: "site",
+      kind: "customer" as const,
+      id: first.entities.site ?? "",
+    };
+    await remember(
+      audience("company"),
+      [site],
+      Array.from({ length: recallLimit }, (_, i) => fact("site", `Note ${i}`)),
+      reader
+    );
+    await remember(
+      audience("team"),
+      [site, { key: "team", kind: "customer", names: ["Drift"] }],
+      [fact("site", "Confidential"), fact("team", "Team directory")],
+      reader
+    );
+    await add("boats", "Boats drift slowly.");
+    await add("clouds", "Clouds drift away.");
+    const found = await shared().find({
+      reader,
+      budget,
+      companyGroups,
+      links: "shared",
+      question: "review drift account owner role",
+    });
+    const [bridge] = first.memories;
+    expect(found.memories.entities).toContainEqual(
+      expect.objectContaining({ statement: "Director", bridge })
+    );
+    expect(found.memories.entities.map((hit) => hit.statement)).not.toContain(
+      "Confidential"
+    );
+    expect(found.subjects.map((subject) => subject.entity)).toStrictEqual([
+      first.entities.site,
+    ]);
+  });
+
   it("ranks the requested team attribute and its bridge before newer notes", async () => {
     const site = { key: "site", kind: "customer" as const, names: ["Harbor"] };
     const first = await remember(
@@ -1032,7 +1085,7 @@ describe("automatic shared recall", () => {
       const first = await remember(
         audience("company"),
         [{ key: "site", kind: "customer", names: ["Linden"] }],
-        [fact("site", "Open", { attribute: "status", value: "open" })]
+        [fact("site", "Delivery open", { attribute: "status", value: "open" })]
       );
       const site = {
         key: "site",
@@ -1087,7 +1140,7 @@ describe("automatic shared recall", () => {
           ada
         );
       }
-      const request = { question: "Linden", budget };
+      const request = { question: "Linden delivery", budget };
       const open = await shared().find({
         ...request,
         reader: readerOf("ada", "company"),
@@ -1107,6 +1160,17 @@ describe("automatic shared recall", () => {
       expect(automatic.memories.entities.slice(0, recallLimit)).toStrictEqual(
         explicit.memories.entities
       );
+      if (rival === "new") {
+        return;
+      }
+      expect(automatic.restrictedConfirmations).toContain(memory);
+      for (const way of ["entities", "words"] as const) {
+        expect(open.memories[way]).toHaveLength(recallLimit);
+        expect(automatic.memories[way].map((hit) => hit.id)).toStrictEqual([
+          memory,
+          ...open.memories[way].map((hit) => hit.id),
+        ]);
+      }
     }
   );
 

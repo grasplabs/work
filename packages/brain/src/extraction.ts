@@ -1636,6 +1636,9 @@ const readBatch = async (
   try {
     const { text, model } = await context.ask({
       system: batchInstructions,
+      onSend: () => {
+        context.extractionCounts.batched += 1;
+      },
       input,
       reauthorize: async () => {
         await authorize(
@@ -1714,6 +1717,9 @@ const readOne = async ({
   const answer = await context.ask({
     system,
     input: text,
+    onSend: () => {
+      context.extractionCounts[payload.edit ? "diffed" : "full"] += 1;
+    },
     reauthorize: async () => {
       await authorize(context, [payload]);
     },
@@ -1878,6 +1884,7 @@ const startPiece = async (
 ): Promise<{
   cut: { next: number; last: boolean };
   adding?: Drawn;
+  skipped?: "diffed" | "skippedEmpty";
   checking?: Checking;
 }> => {
   const { from } = payload;
@@ -1898,7 +1905,12 @@ const startPiece = async (
     return { cut };
   }
   if (!piece) {
-    return { cut, adding: { entities: [], memories: [], extractors: [] } };
+    // A deletion-only edit can reuse surviving evidence without a reader.
+    return {
+      cut,
+      adding: { entities: [], memories: [], extractors: [] },
+      skipped: payload.edit ? "diffed" : "skippedEmpty",
+    };
   }
   return {
     cut,
@@ -1949,6 +1961,25 @@ const proposePiece = async (
   return { ...piece, payload, remaining };
 };
 
+// Check and enqueue in one synchronous step so an older version's next
+// piece never replaces a newer version's item.
+const enqueueNextPiece = (
+  storage: DurableObjectStorage,
+  payload: Payload,
+  { next, last }: NonNullable<Payload["cut"]>
+) => {
+  if (
+    !last &&
+    currentOf(storage.sql, payload.source, payload.version) !== undefined
+  ) {
+    enqueueWork(storage, extraction, {
+      key: payload.source,
+      payload: { ...withoutKept(payload), from: next },
+      priority: payload.priority,
+    });
+  }
+};
+
 const extractPiece = async (
   original: Payload,
   context: WorkContext,
@@ -1974,6 +2005,7 @@ const extractPiece = async (
     // and where its piece ended, as it kept them, whatever window applies
     // now; else the piece as the window cuts it now.
     let { kept: adding, cut } = keptRecordOf(payload);
+    let skipped: "diffed" | "skippedEmpty" | undefined;
     // A replay of a checked edit still needs the original changed spans
     // to decide which prior quotes can be copied in the transaction.
     const whole =
@@ -1992,14 +2024,8 @@ const extractPiece = async (
       let checking = checkingOf(payload);
       let remaining = workCallsMax;
       if (checking === undefined) {
-        ({ payload, cut, adding, checking, remaining } = await proposePiece(
-          payload,
-          context,
-          whole,
-          access,
-          change,
-          batch
-        ));
+        ({ payload, cut, adding, skipped, checking, remaining } =
+          await proposePiece(payload, context, whole, access, change, batch));
       }
       if (checking !== undefined) {
         const done = await checkOn(
@@ -2034,30 +2060,24 @@ const extractPiece = async (
     // Written in one transaction that asks again whether the version is
     // current (a newer one or an erasure may have landed during any await
     // before): superseded, the attempt ends, writing nothing.
-    if (
-      adding !== undefined &&
-      (await writePiece(context, {
+    if (adding !== undefined) {
+      const outcome = await writePiece(context, {
         adding,
         payload,
         change,
         access,
         last: cut.last,
         changed: payload.edit && changedQuotes(whole, payload.edit.changed),
-      })) === "superseded"
-    ) {
-      log.info("brain.extract_superseded", { version, from });
-      return;
-    }
-    // The next piece, while the version is still current: checked and put
-    // on the queue in one synchronous step, so it never replaces a newer
-    // version's item.
-    if (!cut.last && currentOf(sql, source, version) !== undefined) {
-      enqueueWork(storage, extraction, {
-        key: source,
-        payload: { ...withoutKept(payload), from: cut.next },
-        priority: payload.priority,
       });
+      if (outcome === "superseded") {
+        log.info("brain.extract_superseded", { version, from });
+        return;
+      }
+      if (outcome === "written" && skipped) {
+        context.extractionCounts[skipped] += 1;
+      }
     }
+    enqueueNextPiece(storage, payload, cut);
   } catch (error) {
     if (error !== unavailableSource) {
       throw error;

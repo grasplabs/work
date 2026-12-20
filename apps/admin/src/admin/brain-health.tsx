@@ -931,15 +931,27 @@ const Engine = ({
   );
 };
 
+const CountRow = ({ label, count }: { label: string; count: number }) => (
+  <PartRow label={label}>
+    <span {...stylex.props(styles.figure)}>{whole(count)}</span>
+  </PartRow>
+);
+
 /** How recall did by each way, and how often it went without meaning. */
 const Recall = ({ report }: { report: BrainReport }) => {
   const { recall } = report;
   return (
     <PagePart
-      description={`Since the Brain store last restarted (${agoWords(Date.parse(recall.since), Date.parse(report.now))}). Each recall runs every search method applicable to the query.`}
+      description={`Since the shared store restarted (${agoWords(Date.parse(recall.since), Date.parse(report.now))}). Each recall counts once, even when it needs several lookups. A trimmed result left out matches because of ranking or the token budget. The table counts each shared store lookup by method.`}
       id={partIds.recall}
       title="Recall"
     >
+      <PartRows>
+        <CountRow label="Automatic recalls" count={recall.modes.automatic} />
+        <CountRow label="Explicit searches" count={recall.modes.search} />
+        <CountRow label="Empty results" count={recall.empty} />
+        <CountRow label="Trimmed automatic recalls" count={recall.trimmed} />
+      </PartRows>
       <Table aria-label="Recall by search method">
         <TableHeader>
           <TableRow>
@@ -985,6 +997,28 @@ const Recall = ({ report }: { report: BrainReport }) => {
             )}
           </span>
         </PartRow>
+      </PartRows>
+    </PagePart>
+  );
+};
+
+/** How often the shared store reads, reuses or skips sources. */
+const Extraction = ({ report }: { report: BrainReport }) => {
+  const { extraction } = report;
+  return (
+    <PagePart
+      description={`Since the shared store restarted (${agoWords(Date.parse(extraction.since), Date.parse(report.now))}). Reads count model calls, including retries. Incremental extractions also include deletion-only edits that needed no model call.`}
+      title="Memory extraction"
+    >
+      <PartRows>
+        <CountRow label="Full reads" count={extraction.full} />
+        <CountRow label="Incremental extractions" count={extraction.diffed} />
+        <CountRow label="Copies" count={extraction.copied} />
+        <CountRow
+          label="Empty sources skipped"
+          count={extraction.skippedEmpty}
+        />
+        <CountRow label="Batch reads" count={extraction.batched} />
       </PartRows>
     </PagePart>
   );
@@ -1500,6 +1534,7 @@ const Report = ({ acting, read }: { acting: Acting; read: BrainRead }) => {
       <Waiting report={report} />
       <Synced report={report} />
       <Recall report={report} />
+      <Extraction report={report} />
       <ModelSpend report={report} />
       <Ledger report={report} />
       <Steps report={report} />

@@ -877,6 +877,23 @@ const checkedPack = async (
   });
 };
 
+/** Count each completed search once, however many lookups it needed. */
+const noteRecallOutcome = async (
+  env: BrainEnv,
+  { mode }: Pick<RecallRequest, "mode">,
+  { items, memories, truncated }: Pack | RecalledPack
+): Promise<void> => {
+  try {
+    await brain(env).noteRecallOutcome({
+      mode,
+      empty: items.length === 0 && memories.length === 0,
+      truncated,
+    });
+  } catch {
+    // A failed diagnostic must never discard a completed pack.
+  }
+};
+
 /**
  * `recallAs`'s pack, with what it was packed from: the request, what each
  * store found, what of it was withheld (`withheld`, of the sources under
@@ -1152,6 +1169,10 @@ export const startTurnRecallAs = (
   const firstPass = async () => turnPassOf(await first, personId);
   return {
     first: firstPass(),
+    // Only the turn knows which pack survived both passes and withdrawals.
+    noteOutcome: async (pack: RecalledPack) => {
+      await noteRecallOutcome(env, { mode: "automatic" }, pack);
+    },
     // Check access before deciding whether even a failed second search
     // can fall back to the first. A lost group can affect rivals, pins
     // and coverage as well as the excerpts that made it into the pack.
@@ -1213,11 +1234,12 @@ export const recallOwnedAs = async (
   fromOwn: boolean;
   resting: PinnedMemory[];
   standing: PinnedMemory[];
-}> =>
-  withOwnership(
-    await packedAs(env, personId, recall, { mode, withhold }),
-    personId
-  );
+}> => {
+  const packed = await packedAs(env, personId, recall, { mode, withhold });
+  const owned = withOwnership(packed, personId);
+  await noteRecallOutcome(env, packed.request, owned.pack);
+  return owned;
+};
 
 /**
  * A pack of what the member `personId` may read for `question`, as core
@@ -1243,7 +1265,8 @@ export const recallAs = async (
   personId: string,
   recall: Recall
 ): Promise<RecalledPack> => {
-  const { pack } = await packedAs(env, personId, recall);
+  const { pack, request } = await packedAs(env, personId, recall);
+  await noteRecallOutcome(env, request, pack);
   return pack;
 };
 
@@ -1268,11 +1291,12 @@ export const recallPassagesAs = async (
     { ...recall, personal: false },
     "sdk"
   );
-  const { items, notFound, truncated } = packAcross(
-    request.question,
-    request.budget.tokens,
-    [await brain(env).find(request)]
-  );
+  const store = brain(env);
+  const pack = packAcross(request.question, request.budget.tokens, [
+    await store.find(request),
+  ]);
+  await noteRecallOutcome(env, request, pack);
+  const { items, notFound, truncated } = pack;
   return { items: recalledItems(items), notFound, truncated };
 };
 

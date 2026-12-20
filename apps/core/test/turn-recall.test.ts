@@ -3521,6 +3521,22 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
         query,
         "automatic"
       );
+      const found = await shared().find({
+        question: current,
+        budget: query.budget,
+        reader: { person: userId, groups: ["company", group] },
+        companyGroups: ["company"],
+      });
+      const history = found.memories.rivals.find(
+        (hit) => hit.statement === previous
+      );
+      expect({
+        supersededBy: history?.supersededBy,
+        restricted: found.restrictedMemories?.has(history?.id ?? "") ?? false,
+      }).toStrictEqual({
+        supersededBy: revision?.memory,
+        restricted: audience !== "company",
+      });
       expect(fromOwn).toBeFalsy();
       expect(pack.memories.map(({ statement }) => statement)).toStrictEqual(
         { company: [current, previous], team: [], "team history": [current] }[
@@ -3590,6 +3606,40 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
       ).toStrictEqual(new Set([previous, ...sides]));
     }
   );
+
+  it("pairs a personal correction with a company name used as ordinary team prose", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { readers } = await teamOf(userId);
+    const [memory] = await rememberedAbout("company", "Drift", [
+      { statement: "Open", status: "open" },
+    ]);
+    const query = {
+      question: "review drift",
+      personal: true,
+      budget: turnRecallBudget,
+    };
+    const original = await recallOwnedAs(env, userId, query);
+    const fact = original.pack.memories.find((hit) => hit.memory === memory);
+    if (!fact) {
+      throw new Error("Missing the company status");
+    }
+    await correctAs(env, userId, {
+      wrong: { store: "shared", entity: fact.about, memory: fact.memory },
+      right: "Closed",
+      change: crypto.randomUUID(),
+    });
+    await added("Boats drift slowly.", readers);
+    await added("Clouds drift away.", readers);
+    const { pack } = await recallOwnedAs(env, userId, query, "automatic");
+    expect(pack.items).toStrictEqual([]);
+    expect(pack.memories.map((hit) => hit.statement).toSorted()).toStrictEqual([
+      "Closed",
+      "Open",
+    ]);
+    expect(pack.contested).toMatchObject([
+      { attribute: "status", memories: pack.memories.map((hit) => hit.memory) },
+    ]);
+  });
 
   it("automatic recall pairs a personal correction with the public revision of a team fact", async () => {
     const { userId, group, name, incidental, query, report } =

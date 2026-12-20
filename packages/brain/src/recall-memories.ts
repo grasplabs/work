@@ -28,6 +28,7 @@ import {
   executeMemories,
   candidatesOuter,
   chosenMemories,
+  companyConfirmations,
   memoriesByWords,
   memoriesSql,
   memoryOf,
@@ -665,6 +666,52 @@ const byName = (
   return subjects;
 };
 
+const resolveSubjects = (
+  sql: SqlStorage,
+  subjects: NamedSubject[],
+  reader: Reader,
+  at: number
+): NamedSubject[] => {
+  // Only a subject's own batch decides its card. Merge witnesses and
+  // rank once across all batches, including links to the same card.
+  const cards = identityBatches(subjects, (batch) => {
+    const identity = resolveIdentity(
+      sql,
+      reader,
+      at,
+      batch.map(({ entity }) => entity)
+    );
+    return batch.map((item) => ({
+      ...item,
+      entity: identity.canonical(item.entity),
+      id: identity.id(item.entity) ?? item.id,
+    }));
+  });
+  const resolved = new Map<number, NamedSubject>();
+  for (const item of cards) {
+    const { entity } = item;
+    const held = resolved.get(entity);
+    if (held && held.linked !== null && item.linked !== null) {
+      resolved.set(entity, {
+        ...held,
+        linked: least(held.linked, item.linked),
+        memory: least(held.memory, item.memory),
+      });
+    } else if (
+      !held ||
+      (held.linked === null &&
+        (item.linked !== null || byBytes(item.memory, held.memory) < 0))
+    ) {
+      resolved.set(entity, item);
+    }
+  }
+  return [...resolved.values()].toSorted(
+    (a, b) =>
+      Number(a.linked === null) - Number(b.linked === null) ||
+      byBytes(a.id, b.id)
+  );
+};
+
 /**
  * Resolve names before ranking, one row an entity: named by the question
  * or linked to a shared subject. A linked one keeps its least link and,
@@ -703,44 +750,7 @@ const namedSubjects = (
       );
     }
   }
-  // Only a subject's own batch decides its card. Merge witnesses and
-  // rank once across all batches, including links to the same card.
-  const cards = identityBatches([...subjects.values()], (batch) => {
-    const identity = resolveIdentity(
-      sql,
-      reader,
-      at,
-      batch.map(({ entity }) => entity)
-    );
-    return batch.map((item) => ({
-      ...item,
-      entity: identity.canonical(item.entity),
-      id: identity.id(item.entity) ?? item.id,
-    }));
-  });
-  const resolved = new Map<number, NamedSubject>();
-  for (const item of cards) {
-    const { entity } = item;
-    const held = resolved.get(entity);
-    if (held && held.linked !== null && item.linked !== null) {
-      resolved.set(entity, {
-        ...held,
-        linked: least(held.linked, item.linked),
-        memory: least(held.memory, item.memory),
-      });
-    } else if (
-      !held ||
-      (held.linked === null &&
-        (item.linked !== null || byBytes(item.memory, held.memory) < 0))
-    ) {
-      resolved.set(entity, item);
-    }
-  }
-  return [...resolved.values()].toSorted(
-    (a, b) =>
-      Number(a.linked === null) - Number(b.linked === null) ||
-      byBytes(a.id, b.id)
-  );
+  return resolveSubjects(sql, [...subjects.values()], reader, at);
 };
 
 /** A personal search also needs the evidence for its bounded set of links. */
@@ -1142,6 +1152,7 @@ const collectStep = (
     ranked,
     answers,
     openRoom,
+    proposal,
     links,
     reached,
     paths,
@@ -1150,6 +1161,7 @@ const collectStep = (
     ranked: StepCandidate[];
     answers: Reached[];
     openRoom: number;
+    proposal: StepCandidate[];
     links: ReadonlyMap<number, string | null>;
     reached: ReadonlySet<number>;
     paths: ReturnType<typeof linkedPaths>;
@@ -1167,10 +1179,25 @@ const collectStep = (
   const selected = chosenRows(remaining, room, links);
   const primary = new Set(selected.slice(0, room));
   if (search.company) {
-    // The mixed list may lose every restricted hit during handover.
-    for (const candidate of remaining
+    // Keep reader priorities and current versions, but only boost a
+    // confirmation that also stood in the company walk.
+    const confirmed = new Set(
+      proposal.filter((hit) => hit.confirmed_by !== null).map((hit) => hit.row)
+    );
+    const reserve = remaining
       .filter((hit) => hit.restricted !== 1)
-      .slice(0, openRoom)) {
+      .map((hit) => ({
+        row: hit.row,
+        priority: hit.priority,
+        ...orderOf(
+          hit.confirmed_by === null || confirmed.has(hit.row)
+            ? hit
+            : { ...hit, confirmed_by: null },
+          search
+        ),
+      }))
+      .toSorted((a, b) => b.priority - a.priority || byFreshness(a, b));
+    for (const candidate of reserve.slice(0, openRoom)) {
       primary.add(candidate.row);
     }
   }
@@ -1256,7 +1283,7 @@ const nextStep = (
     const { entity_end: from, object_end: to } = row;
 
     for (const end of [from, to]) {
-      if (!reached.has(end) && !checks.unavailable.has(end)) {
+      if (!reached.has(end) && !(common ?? checks).unavailable.has(end)) {
         paths.follow(row, end === to);
         next.add(end);
       }
@@ -1298,6 +1325,29 @@ const readerStep = (
   return { candidates, ranked };
 };
 
+// Lowercase team prose may hide a name only in the reader's search.
+// Project the company witnesses for traversal and personal links, but
+// never use them to admit a restricted report in readerStep.
+const traversalSubjects = (
+  sql: SqlStorage,
+  { reader, at }: MemorySearch,
+  named: NamedSubject[],
+  directCards: ReadonlySet<number>,
+  publicSubjects: NamedSubject[] = []
+) => {
+  const missing = publicSubjects.filter(
+    ({ entity }) => !directCards.has(entity)
+  );
+  if (!missing.length) {
+    return named;
+  }
+  const projected = resolveSubjects(sql, missing, reader, at);
+  return [
+    ...named,
+    ...projected.filter(({ entity }) => !directCards.has(entity)),
+  ];
+};
+
 /** Keep possible sides outside the ranked list. Only a ranked hit in
  * either store can bring them into the pack. */
 const byEntities = (
@@ -1331,13 +1381,21 @@ const byEntities = (
   const before: number[] = [];
   let frontier = (publicSubjects ?? named).map(({ entity }) => entity);
   const directCards = new Set(named.map(({ entity }) => entity));
+  const subjects = traversalSubjects(
+    sql,
+    search,
+    named,
+    directCards,
+    publicSubjects
+  );
+  const origins = new Set(subjects.map(({ entity }) => entity));
   const linkSubjects = (
     candidates: StepCandidate[],
     ranked: StepCandidate[],
     linkingRequest: NonNullable<RecallRequest["links"]>
   ) => {
     const { direct, witnesses } = directSubjects(
-      named,
+      subjects,
       words,
       candidates,
       linkingRequest
@@ -1384,25 +1442,17 @@ const byEntities = (
     const { candidates, ranked } = common
       ? readerStep(sql, search, checks, directCards, proposal, step)
       : { candidates: proposal, ranked: proposal };
-    return { whole, ranked, candidates };
+    return { whole, ranked, candidates, proposal };
   };
   let openRoom: number = recallLimit;
   for (let step = 0; ; step += 1) {
     for (const entity of frontier) {
       reached.add(entity);
     }
-    const { whole, candidates, ranked } = readStep(step);
+    const { whole, candidates, ranked, proposal } = readStep(step);
     const answers =
       step === 0
-        ? directedPaths(
-            sql,
-            search,
-            ranked,
-            directCards,
-            question,
-            words,
-            checks
-          )
+        ? directedPaths(sql, search, ranked, origins, question, words, checks)
         : [];
 
     if (step === 0 && linking !== undefined) {
@@ -1417,7 +1467,8 @@ const byEntities = (
         ranked: ranked.toSorted((a, b) => b.priority - a.priority),
         answers,
         links,
-        reached: step === 0 ? directCards : reached,
+        proposal,
+        reached: step === 0 ? origins : reached,
         paths,
         openRoom,
       },
@@ -1578,17 +1629,17 @@ const placeCompanyReports = (
     .filter(([id]) => confirmed.has(id))
     .map(([, row]) => row);
   const restrictedConfirmations = new Set(confirmed);
-  for (const row of identityBatches(candidates, (batch) =>
-    chosenMemories(sql, batch, company, at)
-  )) {
-    if (row.confirmation !== null) {
-      restrictedConfirmations.delete(row.id);
-    }
+  for (const id of companyConfirmations(sql, candidates, company, at)) {
+    restrictedConfirmations.delete(id);
   }
   const restricted = new Set<string>();
   for (const hit of all) {
     const place = placements.get(hit.id);
-    if (!place || blocked.has(factKey(hit))) {
+    if (
+      !place ||
+      blocked.has(factKey(hit)) ||
+      (hit.supersededBy !== undefined && !open.has(hit.supersededBy))
+    ) {
       restricted.add(hit.id);
       continue;
     }

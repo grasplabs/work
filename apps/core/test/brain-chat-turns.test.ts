@@ -49,6 +49,7 @@ import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { Workspace } from "../src/workspace.ts";
 import { askIn, codeStep, model, says, storedInChat } from "./agent-chat.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
+import { parkedWithKeys } from "./brain-worked.ts";
 import { deletesOf, finishDeletesNow } from "./chat-deletes.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
@@ -1217,9 +1218,10 @@ describe("a deleted chat", () => {
     }
     const [noted] = await notedEvents(person.userId, chatId);
     const key = `chat:${noted?.target?.id ?? ""}`;
-    const { parked } = await brainOf(
+    const overview = await brainOf(
       inJurisdiction(env, env.BRAIN_STORE)
     ).workOverview();
+    const parked = await parkedWithKeys(overview);
     const wasParked = parked.some(
       (item) => item.kind === "source.handover" && item.key === key
     );
