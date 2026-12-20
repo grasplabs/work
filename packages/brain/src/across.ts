@@ -331,16 +331,8 @@ const joinDisputes = (
 ) => {
   const facts = new Map<string, SharedFact>();
   const placements = new Map<string, Set<SharedFact>>();
-  for (const memory of all) {
-    if (
-      memory.attribute === null ||
-      (memory.store !== 0 && memory.linkedAbout === undefined)
-    ) {
-      continue;
-    }
+  const place = (memory: MemoryOf, about: string) => {
     const id = linkKey(memory);
-    // Keep each search's placement until we know which cards it connects.
-    const about = memory.linkedAbout ?? memory.about;
     const key = factKey(memory, about);
     let fact = facts.get(key);
     if (!fact) {
@@ -362,6 +354,24 @@ const joinDisputes = (
     const cards = placements.get(id) ?? new Set<SharedFact>();
     cards.add(fact);
     placements.set(id, cards);
+  };
+  for (const memory of all) {
+    if (
+      memory.attribute === null ||
+      (memory.store !== 0 && memory.linkedAbout === undefined)
+    ) {
+      continue;
+    }
+    place(memory, memory.linkedAbout ?? memory.about);
+    // A company name may be the only witness for a personal correction.
+    // Connect that placement to the reader's through this report alone.
+    if (
+      memory.store === 0 &&
+      memory.linkedAbout !== undefined &&
+      corrections.has(factKey(memory))
+    ) {
+      place(memory, memory.about);
+    }
   }
   const placementKeys = (fact: SharedFact) => [
     ...fact.ids,
@@ -461,7 +471,7 @@ const factsOf = (
       }
     }
   }
-  if (sides.length > 0 && (contestedIds.size > 0 || corrections.size > 0)) {
+  if (corrections.size > 0 || (sides.length > 0 && contestedIds.size > 0)) {
     joinDisputes(all, links, corrections);
   }
   for (const memory of all) {

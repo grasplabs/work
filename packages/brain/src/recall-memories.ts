@@ -1035,7 +1035,8 @@ const kindTerms = entityKinds.map((kind) => ({
 const neighboursOf = (
   ranked: StepCandidate[],
   reached: ReadonlySet<number>,
-  terms: ReadonlySet<string>
+  terms: ReadonlySet<string>,
+  limit: number
 ) => {
   const bridges = new Map<string, StepCandidate>();
   const targets: number[] = [];
@@ -1058,7 +1059,7 @@ const neighboursOf = (
     if (!reached.has(target) && !bridges.has(id)) {
       bridges.set(id, edge);
       targets.push(target);
-      if (targets.length === targetsMax) {
+      if (targets.length === limit) {
         break;
       }
     }
@@ -1066,14 +1067,20 @@ const neighboursOf = (
   return { bridges, targets };
 };
 
+interface PathScope {
+  search: MemorySearch;
+  hubs: ReturnType<typeof hubChecks>;
+  reached: ReadonlySet<number>;
+  edges: StepCandidate[];
+  words: Reached[];
+}
+
 const directedPaths = (
   sql: SqlStorage,
-  search: MemorySearch,
   ranked: StepCandidate[],
-  reached: Set<number>,
   question: string,
   words: Reached[],
-  hubs: ReturnType<typeof hubChecks>
+  scopes: PathScope[]
 ) => {
   const attributes = requestedAttributes(new Set(sequenceOf(question)));
   const byWords = words.length > 0 && termsOf(question).telling.length >= 2;
@@ -1091,22 +1098,39 @@ const directedPaths = (
       .filter(({ forms }) => forms.some((form) => terms.has(form)))
       .map(({ kind }) => kind)
   );
-  const { bridges, targets } = neighboursOf(
-    ranked.toSorted((a, b) => b.priority - a.priority),
-    reached,
-    kinds
+  // An edge proposed only by a company name must keep both endpoints
+  // in company coordinates. A team alias can change either endpoint.
+  const selected = new Map(ranked.map((hit) => [hit.row, hit]));
+  const priority = (hit: StepCandidate) => selected.get(hit.row)?.priority ?? 0;
+  let room = targetsMax;
+  const matches = scopes.flatMap(
+    ({ edges: relations, reached, search, hubs, words: eligible }) => {
+      if (!room) {
+        return [];
+      }
+      const { bridges, targets } = neighboursOf(
+        relations.toSorted((a, b) => priority(b) - priority(a)),
+        reached,
+        kinds,
+        room
+      );
+      room -= targets.length;
+      const found = attributes.size
+        ? answersOf(sql, targets, attributes, search, hubs)
+        : [];
+      // A words hit is already ranked independently. Only a reader
+      // name may additionally promote it through a reader-visible edge.
+      const candidates = byWords ? [...found, ...eligible] : found;
+      return candidates.map((answer) => {
+        const edge =
+          bridges.get(answer.about) ??
+          (answer.object === null ? undefined : bridges.get(answer.object));
+        return { answer, bridge: edge && selected.get(edge.row) };
+      });
+    }
   );
-  if (!targets.length) {
-    return [];
-  }
   const direct = new Set(ranked.map(({ id }) => id));
-  const matches = attributes.size
-    ? answersOf(sql, targets, attributes, search, hubs)
-    : [];
-  const paths = [...matches, ...(byWords ? words : [])].flatMap((answer) => {
-    const bridge =
-      bridges.get(answer.about) ??
-      (answer.object === null ? undefined : bridges.get(answer.object));
+  const paths = matches.flatMap(({ answer, bridge }) => {
     if (!bridge || direct.has(answer.id)) {
       return [];
     }
@@ -1283,7 +1307,11 @@ const nextStep = (
     const { entity_end: from, object_end: to } = row;
 
     for (const end of [from, to]) {
-      if (!reached.has(end) && !(common ?? checks).unavailable.has(end)) {
+      if (
+        !reached.has(end) &&
+        !checks.unavailable.has(end) &&
+        common?.unavailable.has(end) !== true
+      ) {
         paths.follow(row, end === to);
         next.add(end);
       }
@@ -1325,27 +1353,24 @@ const readerStep = (
   return { candidates, ranked };
 };
 
-// Lowercase team prose may hide a name only in the reader's search.
-// Project the company witnesses for traversal and personal links, but
-// never use them to admit a restricted report in readerStep.
 const traversalSubjects = (
   sql: SqlStorage,
   { reader, at }: MemorySearch,
-  named: NamedSubject[],
-  directCards: ReadonlySet<number>,
+  directCards: Set<number>,
   publicSubjects: NamedSubject[] = []
 ) => {
-  const missing = publicSubjects.filter(
+  // A team alias may change the origin of a ranked report. Use that
+  // projection only for traversal, never to seed the personal store.
+  const publicOnly = publicSubjects.filter(
     ({ entity }) => !directCards.has(entity)
   );
-  if (!missing.length) {
-    return named;
+  const origins = new Set(directCards);
+  if (publicOnly.length) {
+    for (const { entity } of resolveSubjects(sql, publicOnly, reader, at)) {
+      origins.add(entity);
+    }
   }
-  const projected = resolveSubjects(sql, missing, reader, at);
-  return [
-    ...named,
-    ...projected.filter(({ entity }) => !directCards.has(entity)),
-  ];
+  return { origins, publicOnly };
 };
 
 /** Keep possible sides outside the ranked list. Only a ranked hit in
@@ -1381,21 +1406,57 @@ const byEntities = (
   const before: number[] = [];
   let frontier = (publicSubjects ?? named).map(({ entity }) => entity);
   const directCards = new Set(named.map(({ entity }) => entity));
-  const subjects = traversalSubjects(
+  const { origins, publicOnly } = traversalSubjects(
     sql,
     search,
-    named,
     directCards,
     publicSubjects
   );
-  const origins = new Set(subjects.map(({ entity }) => entity));
+  const pathScopes = (
+    ranked: StepCandidate[],
+    proposal: StepCandidate[]
+  ): PathScope[] => {
+    const direct: PathScope = {
+      search,
+      hubs: checks,
+      reached: directCards,
+      edges: ranked,
+      words,
+    };
+    if (!common) {
+      return [direct];
+    }
+    const indirect = new Set<number>();
+    direct.edges = ranked.filter((hit) => {
+      if (
+        directCards.has(hit.entity_row) ||
+        (hit.object_row !== null && directCards.has(hit.object_row))
+      ) {
+        return true;
+      }
+      indirect.add(hit.row);
+      return false;
+    });
+    return [
+      direct,
+      {
+        search: walk,
+        hubs: common,
+        reached,
+        words: [],
+        edges: proposal.filter((hit) => indirect.has(hit.row)),
+      },
+    ];
+  };
+
   const linkSubjects = (
     candidates: StepCandidate[],
     ranked: StepCandidate[],
+    proposal: StepCandidate[],
     linkingRequest: NonNullable<RecallRequest["links"]>
   ) => {
     const { direct, witnesses } = directSubjects(
-      subjects,
+      named,
       words,
       candidates,
       linkingRequest
@@ -1421,6 +1482,17 @@ const byEntities = (
       links.set(entity, linked);
     }
     matched.subjects = subjectsOf(sql, direct, reader, at);
+    if (publicOnly.length) {
+      const open = directSubjects(publicOnly, words, proposal, linkingRequest);
+      paths.start(open.direct);
+      for (const { entity, linked } of open.direct) {
+        links.set(entity, linked);
+      }
+      matched.subjects.push(...subjectsOf(sql, open.direct, walk.reader, at));
+      for (const [id, memory] of open.witnesses) {
+        witnesses.set(id, memory);
+      }
+    }
     if (witnesses.size > 0) {
       matched.otherSubjects = { at: new Date(at), witnesses };
     }
@@ -1452,11 +1524,17 @@ const byEntities = (
     const { whole, candidates, ranked, proposal } = readStep(step);
     const answers =
       step === 0
-        ? directedPaths(sql, search, ranked, origins, question, words, checks)
+        ? directedPaths(
+            sql,
+            ranked,
+            question,
+            words,
+            pathScopes(ranked, proposal)
+          )
         : [];
 
     if (step === 0 && linking !== undefined) {
-      linkSubjects(candidates, ranked, linking);
+      linkSubjects(candidates, ranked, proposal, linking);
     }
     const previous = entities.length;
     collectStep(

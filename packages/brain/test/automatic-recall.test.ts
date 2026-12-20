@@ -206,56 +206,132 @@ describe("automatic shared recall", () => {
     }
   );
 
-  it("follows a company name through its owner despite lowercase team prose", async () => {
-    const first = await remember(
-      audience("company"),
-      [
-        { key: "site", kind: "customer", names: ["Drift"] },
-        { key: "owner", kind: "person", names: ["Ada"] },
-      ],
-      [
-        fact("site", "Assigned", {
-          attribute: "account_owner",
-          object: "owner",
-        }),
-        fact("owner", "Director", { attribute: "role", value: "Director" }),
-      ]
-    );
-    const site = {
-      key: "site",
+  it.each([0, hubRelationsMax])(
+    "follows a company name through its owner despite lowercase team prose and %i team relations",
+    async (count) => {
+      const first = await remember(
+        audience("company"),
+        [
+          { key: "site", kind: "customer", names: ["Drift"] },
+          { key: "owner", kind: "person", names: ["Ada"] },
+        ],
+        [
+          fact("site", "Assigned", {
+            attribute: "account_owner",
+            object: "owner",
+          }),
+          fact("owner", "Director", { attribute: "role", value: "Director" }),
+        ]
+      );
+      const site = {
+        key: "site",
+        kind: "customer" as const,
+        id: first.entities.site ?? "",
+      };
+      await remember(
+        audience("company"),
+        [site],
+        Array.from({ length: recallLimit }, (_, i) =>
+          fact("site", `Note ${i}`)
+        ),
+        reader
+      );
+      await remember(
+        audience("team"),
+        [site, { key: "team", kind: "customer", names: ["Drift"] }],
+        [fact("site", "Confidential"), fact("team", "Team directory")],
+        reader
+      );
+      const others = Array.from({ length: count }, (_, i) => ({
+        key: `s${i}`,
+        kind: "supplier" as const,
+        names: [`Depot ${i}`],
+      }));
+      await remember(
+        audience("team"),
+        [
+          { key: "owner", kind: "person", id: first.entities.owner ?? "" },
+          ...others,
+        ],
+        [
+          fact(
+            "owner",
+            "Secret Ops Lead",
+            { attribute: "role", value: "Secret Ops Lead" },
+            "directory"
+          ),
+          ...others.map(({ key }) =>
+            fact("owner", `Manages ${key}`, { attribute: "owns", object: key })
+          ),
+        ],
+        reader
+      );
+      await add("boats", "Boats drift slowly.");
+      await add("clouds", "Clouds drift away.");
+      const found = await shared().find({
+        reader,
+        budget,
+        companyGroups,
+        links: "shared",
+        question: "review drift account owner role",
+      });
+      const [bridge] = first.memories;
+      expect(found.memories.entities).toContainEqual(
+        expect.objectContaining({ statement: "Director", bridge })
+      );
+      expect(found.memories.entities.map((hit) => hit.statement)).not.toContain(
+        "Confidential"
+      );
+      expect(found.memories.entities.map((hit) => hit.statement)).not.toContain(
+        "Secret Ops Lead"
+      );
+      expect(found.subjects.map((subject) => subject.entity)).toStrictEqual([
+        first.entities.site,
+      ]);
+    }
+  );
+
+  it("keeps a company name witness on its company card when team prose hides the name", async () => {
+    const customers = ["Anchor", "Drift"].map((name) => ({
+      key: "customer",
       kind: "customer" as const,
-      id: first.entities.site ?? "",
-    };
-    await remember(
-      audience("company"),
-      [site],
-      Array.from({ length: recallLimit }, (_, i) => fact("site", `Note ${i}`)),
-      reader
-    );
+      names: [name],
+      identifiers: [{ type: "email" as const, value: `${name}@example.test` }],
+    }));
+    const team = await remember(audience("team"), customers.slice(0, 1), [
+      fact("customer", "Internal"),
+    ]);
+    const company = await remember(audience("company"), customers.slice(1), [
+      fact("customer", "Open", { attribute: "status", value: "open" }),
+    ]);
     await remember(
       audience("team"),
-      [site, { key: "team", kind: "customer", names: ["Drift"] }],
-      [fact("site", "Confidential"), fact("team", "Team directory")],
+      [
+        {
+          key: "both",
+          kind: "customer",
+          identifiers: customers.flatMap((customer) => customer.identifiers),
+        },
+      ],
+      [fact("both", "Directory")],
       reader
     );
     await add("boats", "Boats drift slowly.");
     await add("clouds", "Clouds drift away.");
-    const found = await shared().find({
+    const request = {
       reader,
       budget,
-      companyGroups,
-      links: "shared",
-      question: "review drift account owner role",
-    });
-    const [bridge] = first.memories;
-    expect(found.memories.entities).toContainEqual(
-      expect.objectContaining({ statement: "Director", bridge })
-    );
-    expect(found.memories.entities.map((hit) => hit.statement)).not.toContain(
-      "Confidential"
-    );
-    expect(found.subjects.map((subject) => subject.entity)).toStrictEqual([
-      first.entities.site,
+      links: "shared" as const,
+      question: "review drift",
+    };
+    const named = await shared().find({ ...request, question: "review DRIFT" });
+    expect(named.subjects[0]?.entity).toBe(team.entities.customer);
+    const found = await shared().find({ ...request, companyGroups });
+    expect(found.subjects).toMatchObject([
+      {
+        entity: company.entities.customer,
+        evidence: { about: company.entities.customer },
+      },
     ]);
   });
 

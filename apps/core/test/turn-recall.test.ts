@@ -31,6 +31,7 @@ import { organizationId } from "../src/auth/auth.ts";
 import { captureGroupOf } from "../src/brain-origins.ts";
 import { forModel, turnRecallMethod } from "../src/brain-search.ts";
 import {
+  addAs,
   addSource,
   correctAs,
   eraseSource,
@@ -3614,10 +3615,51 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
 
   it("pairs a personal correction with a company name used as ordinary team prose", async () => {
     const { userId } = await signedInWithRole(idp, "user");
-    const { readers } = await teamOf(userId);
-    const [memory] = await rememberedAbout("company", "Drift", [
-      { statement: "Open", status: "open" },
-    ]);
+    const { readers, group } = await teamOf(userId);
+    const reader = { person: userId, groups: ["company", group] };
+    const directory = async (
+      audience: string,
+      names: string[],
+      emails: string[],
+      statement: string
+    ) =>
+      await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "audience", group: audience },
+        reader,
+        entities: [
+          {
+            key: "customer",
+            kind: "customer",
+            names,
+            identifiers: emails.map((value) => ({ type: "email", value })),
+          },
+        ],
+        memories: [
+          {
+            about: "customer",
+            type: "fact",
+            statement,
+            speaker: { kind: "system" },
+            basis: { kind: "writer", writer: "directory" },
+            ...(audience === "company" && {
+              attribute: "status",
+              value: "open",
+            }),
+          },
+        ],
+      });
+    const internal = "anchor@example.test";
+    const publicAddress = "drift@example.test";
+    const team = await directory(group, ["Anchor"], [internal], "Internal");
+    await addAs(env, userId, {
+      change: crypto.randomUUID(),
+      about: { store: "shared", id: team.entities.customer },
+      statement: "Prefers calls",
+    });
+    const {
+      memories: [memory],
+    } = await directory("company", ["Drift"], [publicAddress], "Open");
     const query = {
       question: "review drift",
       personal: true,
@@ -3633,6 +3675,7 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
       right: "Closed",
       change: crypto.randomUUID(),
     });
+    await directory(group, [], [internal, publicAddress], "Directory");
     await added("Boats drift slowly.", readers);
     await added("Clouds drift away.", readers);
     const { pack } = await recallOwnedAs(env, userId, query, "automatic");
@@ -3643,6 +3686,73 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
     ]);
     expect(pack.contested).toMatchObject([
       { attribute: "status", memories: pack.memories.map((hit) => hit.memory) },
+    ]);
+  });
+
+  it("hands over only the company role when team prose hides the name of its customer", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { readers, group } = await teamOf(userId);
+    const fact = {
+      type: "fact" as const,
+      speaker: { kind: "system" as const },
+      basis: { kind: "writer" as const, writer: "directory" },
+    };
+    const accountOwner = { key: "owner", kind: "person" as const };
+    const { entities } = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [
+        { key: "site", kind: "customer", names: ["Drift"] },
+        { ...accountOwner, names: ["Ada"] },
+      ],
+      memories: [
+        {
+          ...fact,
+          about: "site",
+          statement: "Assigned",
+          attribute: "account_owner",
+          object: "owner",
+        },
+        {
+          ...fact,
+          about: "owner",
+          statement: "Director",
+          attribute: "role",
+          value: "Director",
+        },
+      ],
+    });
+    await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group },
+      reader: { person: userId, groups: ["company", group] },
+      entities: [{ ...accountOwner, id: entities.owner ?? "" }],
+      memories: [
+        {
+          ...fact,
+          about: "owner",
+          statement: "Secret Ops Lead",
+          attribute: "role",
+          value: "Secret Ops Lead",
+          basis: { kind: "writer", writer: "team" },
+        },
+      ],
+    });
+    await added("Boats drift slowly.", readers);
+    await added("Clouds drift away.", readers);
+    const { pack } = await recallOwnedAs(
+      env,
+      userId,
+      {
+        question: "review drift account owner role",
+        personal: true,
+        budget: turnRecallBudget,
+      },
+      "automatic"
+    );
+    expect(pack.memories.map((hit) => hit.statement).toSorted()).toStrictEqual([
+      "Assigned",
+      "Director",
     ]);
   });
 
