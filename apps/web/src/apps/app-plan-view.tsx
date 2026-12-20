@@ -8,6 +8,7 @@ import {
 } from "@grasp-os/ui/components/popover";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
+import type { ActionStatus } from "@grasp-os/ui/hooks/use-action";
 import { ArrowLeftIcon, Icon, ListChecksIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -17,6 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import { AnswerLinks } from "../chat/answer-words.tsx";
 import { PlanChanged } from "../chat/app-plan-card.tsx";
 import { latestPlanIn } from "../chat/app-plan.ts";
+import { FailureLine } from "../chat/failure-line.tsx";
 import { useGlobalChat } from "../chat/global-chat.tsx";
 
 // An App's plan, full size over its preview (chat/app-plan.ts), while the
@@ -133,19 +135,34 @@ const pickedIn = (column: HTMLElement): Picked | undefined => {
 
 /**
  * A comment on the words picked in the plan: Add a comment… and Send,
- * which asks the agent to revise the plan there.
+ * which asks the agent to revise the plan there (`onSend`, answering
+ * whether core took it). Its words stay until it did, beside `why` not.
  */
 const PlanComment = ({
   picked,
+  why,
   onClose,
   onSend,
 }: {
   picked: Picked | undefined;
+  why: string | undefined;
   onClose: () => void;
-  onSend: (quote: string, comment: string) => void;
+  onSend: (quote: string, comment: string) => Promise<boolean>;
 }) => {
   const { t } = useLingui();
   const [comment, setComment] = useState("");
+  const [sending, setSending] = useState<ActionStatus>("idle");
+  const send = async (quote: string): Promise<void> => {
+    setSending("loading");
+    if (await onSend(quote, comment)) {
+      setSending("idle");
+      setComment("");
+      window.getSelection()?.removeAllRanges();
+      onClose();
+    } else {
+      setSending("error");
+    }
+  };
   return (
     <Popover
       onOpenChange={(open) => {
@@ -168,25 +185,35 @@ const PlanComment = ({
           aria-label={t`Comment on the plan`}
           onSubmit={(event) => {
             event.preventDefault();
-            if (picked === undefined || comment.trim() === "") {
-              return;
+            if (
+              picked !== undefined &&
+              comment.trim() !== "" &&
+              sending !== "loading"
+            ) {
+              void send(picked.quote);
             }
-            onSend(picked.quote, comment);
-            setComment("");
           }}
           {...stylex.props(styles.comment)}
         >
           <Textarea
             aria-label={t`Your comment`}
-            onValueChange={setComment}
+            onValueChange={(words) => {
+              setComment(words);
+              setSending("idle");
+            }}
             placeholder={t`Add a comment…`}
+            readOnly={sending === "loading"}
             rows={2}
             submitShortcut="enter"
             value={comment}
           />
+          {sending === "error" && why !== undefined ? (
+            <FailureLine>{why}</FailureLine>
+          ) : null}
           <Button
             disabled={comment.trim() === ""}
             size="sm"
+            status={sending}
             style={styles.send}
             type="submit"
           >
@@ -318,12 +345,11 @@ export const AppPlanView = ({
               onClose={() => {
                 setPicked(undefined);
               }}
-              onSend={(quote, comment) => {
-                setPicked(undefined);
-                window.getSelection()?.removeAllRanges();
-                void plan.comment(quote, comment);
-              }}
+              onSend={async (quote, comment) =>
+                await plan.comment(quote, comment)
+              }
               picked={picked}
+              why={chat.composer.failure}
             />
           )}
         </article>

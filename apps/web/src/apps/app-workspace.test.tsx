@@ -412,8 +412,12 @@ const opened = async (
   const sent: { chatId: string; question: ChatQuestion }[] = [];
   const modes: ChatMode[] = [];
   const approvals: ChatPlanApproval[] = [];
-  /** Why core refuses the next change of the chat's mode, or approval, once. */
-  const refusals: Record<"setMode" | "approvePlan", Error | undefined> = {
+  /** Why core refuses the next question, change of the chat's mode, or approval, once. */
+  const refusals: Record<
+    "send" | "setMode" | "approvePlan",
+    Error | undefined
+  > = {
+    send: undefined,
     setMode: undefined,
     approvePlan: undefined,
   };
@@ -433,8 +437,9 @@ const opened = async (
     offered: async () =>
       await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
     send: async (chatId: string, question: ChatQuestion) => {
-      sent.push({ chatId, question });
       await Promise.resolve();
+      refusing("send");
+      sent.push({ chatId, question });
     },
     setMode: async (_chatId: string, mode: ChatMode) => {
       await Promise.resolve();
@@ -4102,7 +4107,9 @@ describe(AppWorkspace, () => {
     const reviewing = {
       title: view?.querySelector("h1")?.textContent,
       says: view?.textContent.includes("Overdue invoices, oldest first."),
-      approve: reachable("Approve") !== undefined,
+      approvesIn: [...document.querySelectorAll("button")]
+        .filter((each) => nameOf(each) === "Approve")
+        .map((each) => each.closest("section")?.getAttribute("aria-label")),
     };
     await press(button("Back"));
 
@@ -4115,7 +4122,11 @@ describe(AppWorkspace, () => {
         // As core keeps it.
         toggle: "true",
       },
-      reviewing: { title: "Late board", says: true, approve: true },
+      reviewing: {
+        title: "Late board",
+        says: true,
+        approvesIn: ["Plan: Late board"],
+      },
       back: null,
     });
   });
@@ -4153,9 +4164,9 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("comments on words the person picks in the plan: in Plan mode, with the words quoted", async () => {
+  it("comments on words the person picks in the plan: in Plan mode, with the words quoted, and keeps what they wrote until core takes it", async () => {
     let send: ((update: ChatUpdate) => void) | undefined;
-    const { sent } = await opened(
+    const { sent, refusals } = await opened(
       fakeApps().apps,
       builder,
       "chat-plan-comment",
@@ -4203,9 +4214,19 @@ describe(AppWorkspace, () => {
     if (submit === null) {
       throw new Error("No Send");
     }
+    refusals.send = agentErrors.create("agent.busy");
     await press(submit);
+    await settled();
+    const refused = {
+      asked: sent.length,
+      kept: box.value,
+      why: form.querySelector('[data-slot="chat-note"]') !== null,
+    };
+    await press(submit);
+    await settled();
 
     expect({
+      refused,
       asked: sent.map(({ question }) => ({
         text: question.text,
         planMode: question.planMode,
@@ -4216,6 +4237,7 @@ describe(AppWorkspace, () => {
       // The plan stays open for the revision to come.
       reviewing: planView() !== null,
     }).toStrictEqual({
+      refused: { asked: 0, kept: "Newest first instead.", why: true },
       asked: [
         {
           text: "> Overdue invoices, oldest first.\n\nNewest first instead.",
