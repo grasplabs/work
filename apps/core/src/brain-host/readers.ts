@@ -18,6 +18,7 @@ import {
 import type { AudienceRow } from "../connection-audiences.ts";
 import {
   directoryGroupsRead,
+  personalAccountsRead,
   heldPrincipalsOf,
   plainPrincipalOf,
   readerPrincipalsOf,
@@ -294,26 +295,27 @@ export const memberGroupsOf = async (
       ...withPlacesRead,
       signInAccountsRead(db, id),
       directoryGroupsRead(db, id),
+      personalAccountsRead(db, id),
     ]);
   };
   const [
-    [
-      membership,
-      memberTeams,
-      audiences,
-      places = [],
-      signIns = [],
-      directory = [],
-    ],
-    connected,
-  ] = await Promise.all([
-    readGroups(),
-    reader === "person" ? env.CONNECT.personalAccounts(id) : [],
-  ]);
+    membership,
+    memberTeams,
+    audiences,
+    places = [],
+    signIns = [],
+    directory = [],
+    personal = [],
+  ] = await readGroups();
   const member = memberFrom(id, membership, memberTeams);
   if (member === undefined) {
     throw permissionErrors.create("permission.person_inactive");
   }
+  // Token renewal and group sync can revoke proofs inside Connect
+  // independently of Core. Never grant from an old proof in the mirror.
+  const ids = new Set(personal.map(({ connectionId }) => connectionId));
+  const proofs = ids.size === 0 ? [] : await env.CONNECT.personalAccounts(id);
+  const connected = proofs.filter((account) => ids.has(account.connectionId));
   const held =
     reader === "person"
       ? await heldPrincipalsOf(env, member.userId, {

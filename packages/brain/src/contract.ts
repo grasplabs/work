@@ -575,6 +575,9 @@ export type RecallRequest = z.infer<typeof recallRequestSchema>;
 // confirmation preference and current facts. Only the narrower reader
 // grants access to results.
 export const findRequestSchema = recallRequestSchema.safeExtend({
+  // Repeat the memory walk with verified shared ids. Keep its original
+  // passage context, but never rank passages a second time.
+  linkedMemories: z.literal(true).optional(),
   currentFor: readerSchema.optional(),
   // Public reports the host is attaching together as a complete dispute
   // when the original reader alone can link their cards.
@@ -3535,6 +3538,8 @@ export interface Brain {
    * doesn't exist, was erased, or the reader may not read it.
    */
   readableVersions: (request: ReadableRequest) => Promise<SourceVersionRef[]>;
+  /** Validates local pins only. Upstream revocable sources always need a live check. */
+  accessEpoch: (reader: Reader) => Promise<string>;
   /**
    * One tick of the host's clock, at `at`, the host's time now. First it
    * deletes one batch of what erasures hid and haven't deleted yet. Then

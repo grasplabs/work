@@ -5676,6 +5676,20 @@ export const signInAddresses = sqliteTable(
   (table) => [primaryKey({ columns: [table.userId, table.address] })]
 );
 
+// The personal suite connections a reader can prove accounts through.
+// Keep only opaque ids here. Connect owns verified addresses and group
+// proofs, which can be replaced during a token renewal.
+export const personalAccounts = sqliteTable(
+  "personal_accounts",
+  {
+    connectionId: text("connection_id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+  },
+  (table) => [index("personal_accounts_user_idx").on(table.userId)]
+);
+
 /**
  * The token the Brain knows each account on a copied reader list by
  * (source-readers.ts, GRA-1761), so the Brain never holds an address or an

@@ -57,6 +57,7 @@ import {
   readableMemoriesRequestSchema,
   erasedRequestSchema,
   readableRequestSchema,
+  readerSchema,
   findRequestSchema,
   recallRequestSchema,
   restoringNow,
@@ -276,7 +277,7 @@ import {
   recallOverviewOf,
 } from "./recall-counts.ts";
 import { counterpartsOf } from "./recall-memories.ts";
-import { find, recall } from "./recall.ts";
+import { find } from "./recall.ts";
 import { addMemories } from "./remember.ts";
 import { isRemoved, removeSources } from "./removal.ts";
 import { RepeatedSources } from "./repeated-sources.ts";
@@ -489,6 +490,31 @@ const nothingFound = ({ mode }: RecallRequest): Finding => ({
   subjects: [],
   memories: { words: [], entities: [], rivals: [] },
 });
+
+const collectEvidence = (found: Finding, add: (source: string) => void) => {
+  for (const { source } of found.stopWords) {
+    add(source);
+  }
+  // Core's revocable producers are passage-only. Fail closed if
+  // one ever supplies memory evidence, including a traversed edge.
+  for (const list of Object.values(found.memories)) {
+    for (const { source, via } of list) {
+      if (source) {
+        add(source.source);
+      }
+      for (const edge of via ?? []) {
+        if (edge.source !== null) {
+          add(edge.source);
+        }
+      }
+    }
+  }
+  for (const { evidence } of found.subjects) {
+    if (evidence.source !== null) {
+      add(evidence.source);
+    }
+  }
+};
 
 const encoder = new TextEncoder();
 
@@ -1184,16 +1210,84 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return (await this.#sourceAccess()?.withheld(keys)) ?? new Set();
   }
 
+  // Check only sources that contributed to this snapshot, including
+  // pre-limit counts, prose samples and vector shortlists. A denial may
+  // uncover more candidates. Never keep any ranking from a denied pass.
+  async #find(asked: FindRequest): Promise<Finding> {
+    const access = this.#sourceAccess();
+    const withheld = new Set<string>();
+    const way = countingInto(this.#recallCounts);
+    const prefixes = access?.prefixes.map(({ prefix }) => prefix) ?? [];
+    for (;;) {
+      const keys = new Set<string>();
+      const matched = new Set<string>();
+      const candidates = access && {
+        prefixes,
+        add: (source: string) => {
+          const rule = access.prefixes.find(({ prefix }) =>
+            source.startsWith(prefix)
+          );
+          if (!rule) {
+            return;
+          }
+          matched.add(source);
+          const slash = source.indexOf("/");
+          keys.add(
+            rule.grouped === true && slash !== -1
+              ? source.slice(0, slash + 1)
+              : source
+          );
+        },
+      };
+      const found = this.#linked(() =>
+        find(this.ctx.storage.sql, asked, way, withheld, candidates)
+      );
+      if (candidates) {
+        collectEvidence(found, candidates.add);
+      }
+      if (!access || keys.size === 0) {
+        return found;
+      }
+      // A grouped check can deny the whole connection or individual
+      // captures pending erasure, even ones outside these candidates.
+      const snapshot = this.#changes();
+      // oxlint-disable-next-line no-await-in-loop -- each exclusion changes the next candidates
+      const denied = await access.withheld(keys);
+      // The upstream call yields the object. A local erasure or reader
+      // change during that call invalidates even an upstream allow.
+      if (snapshot !== this.#changes()) {
+        // oxlint-disable-next-line no-await-in-loop -- an erasure can remove the whole store
+        if (!(await this.#readable())) {
+          return nothingFound(asked);
+        }
+        continue;
+      }
+      if (denied.size === 0) {
+        return found;
+      }
+      const exclusions = [...denied].filter(
+        (key) => keys.has(key) || matched.has(key)
+      );
+      if (exclusions.length === 0) {
+        return found;
+      }
+      for (const source of exclusions) {
+        if (withheld.has(source)) {
+          throw new Error("A withheld source remained in recall");
+        }
+        withheld.add(source);
+      }
+    }
+  }
+
   /** Exclude inaccessible sources before ranking, limits and term counts.
    * Check only indexed ranges for the host's revocable producers. Any
    * new keys or groups that arrived during the check must wait for the next read. */
-  async #search<T>(
-    read: (withheld?: ReadonlySet<string>) => T,
-    only?: RecallRequest["only"]
+  async #searchRanges<T>(
+    read: (withheld?: ReadonlySet<string>) => T
   ): Promise<T> {
     const access = this.#sourceAccess();
-    // Revocable producers supply passages only, never memories.
-    if (access === undefined || only === "memories") {
+    if (access === undefined) {
       return read();
     }
     const { sql } = this.ctx.storage;
@@ -1239,18 +1333,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       ]);
     }
     await this.#wakeForModel(asked);
-    return await this.#search(
-      (withheld) =>
-        this.#linked(() =>
-          recall(
-            this.ctx.storage.sql,
-            asked,
-            countingInto(this.#recallCounts),
-            withheld
-          )
-        ),
-      asked.only
-    );
+    return packAcross(asked.question, asked.budget.tokens, [
+      await this.#find(asked),
+    ]);
   }
 
   /**
@@ -1269,18 +1354,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return nothingFound(asked);
     }
     await this.#wakeForModel(asked);
-    return await this.#search(
-      (withheld) =>
-        this.#linked(() =>
-          find(
-            this.ctx.storage.sql,
-            asked,
-            countingInto(this.#recallCounts),
-            withheld
-          )
-        ),
-      asked.only
-    );
+    return await this.#find(asked);
   }
 
   async counterparts(request: CounterpartsRequest): Promise<Counterparts> {
@@ -1651,7 +1725,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return prefixes.some(({ prefix }) =>
       requested.some((key) => key.startsWith(prefix) || prefix.startsWith(key))
     )
-      ? await this.#search(read)
+      ? await this.#searchRanges(read)
       : read();
   }
 
@@ -1693,6 +1767,32 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return (await this.#readable(asked.source))
       ? listVersions(this.ctx.storage.sql, asked)
       : { versions: [], more: false };
+  }
+
+  // Every SQLite mutation advances total_changes, including erasure,
+  // identity withdrawal, background work and direct reader changes. Scope
+  // the counter to this live object so a restart or restore cannot reuse
+  // an old allow. A deleted or unreadable store never confirms one.
+  #historyEpoch = { changes: -1, token: crypto.randomUUID() };
+
+  #changes(): number {
+    return this.ctx.storage.sql
+      .exec<{ changes: number }>("SELECT total_changes() AS changes")
+      .one().changes;
+  }
+
+  async accessEpoch(reader: Reader): Promise<string> {
+    this.#mayRead(checked(readerSchema, reader));
+    if (!(await this.#readable())) {
+      return crypto.randomUUID();
+    }
+    return this.#linked(() => {
+      const changes = this.#changes();
+      if (this.#historyEpoch.changes !== changes) {
+        this.#historyEpoch = { changes, token: crypto.randomUUID() };
+      }
+      return this.#historyEpoch.token;
+    });
   }
 
   /** Of some versions, those the reader may read now: no text read. */
@@ -2700,7 +2800,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const asked = checked(vectorSearchSchema, request);
     this.#mayRead(asked.reader);
     return (await this.#readable())
-      ? await this.#search((withheld) =>
+      ? await this.#searchRanges((withheld) =>
           searchVectors(this.ctx.storage.sql, asked, withheld)
         )
       : { chunks: [] };

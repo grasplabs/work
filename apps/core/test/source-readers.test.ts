@@ -1,4 +1,5 @@
 import { brainOf, recallBudgetMax } from "@grasp-os/brain/contract";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import type { SourceReader } from "@grasp-os/shared/source-readers";
 import {
@@ -10,6 +11,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import {
   addSource,
   changeSourceReaders,
@@ -19,11 +21,14 @@ import {
 } from "../src/brain.ts";
 import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { brainVersionRead, readableSources } from "../src/history-access.ts";
 import worker from "../src/index.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   claimConnectedTokens,
   heldPrincipalsOf,
   keepSignInAddress,
+  rememberPersonalAccount,
   readerGroupQueriesPerTick,
   readerGroupRequestsPerTick,
 } from "../src/source-readers.ts";
@@ -712,6 +717,63 @@ describe("readers copied from the source", () => {
         gone: { source, version: 3 },
         staysAfterGone: false,
         neverAdded: null,
+      });
+    }
+  );
+
+  it(
+    "requires a mirrored connection and a live proof to replay a copied reader list",
+    setUpTime,
+    async () => {
+      const person = await microsoftMember();
+      const { userId: personId } = person;
+      const { id, account } = await connectedGoogle(person);
+      const source = await sharedItem(uniqueWord(), readersOf(account));
+      const scope = {
+        personId,
+        agentId: chatAgentId,
+        workspaceId: personalWorkspaceId(personId),
+        chatId: chatIdSchema.parse(crypto.randomUUID()),
+      };
+      const pin = brainVersionRead({ source, version: 1 });
+      const cache = {};
+      const read = async (connectionId = id) => {
+        const { readable } = await readableSources(env, scope, [pin], cache);
+        const mirrored = await env.DB.prepare(
+          "SELECT connection_id FROM personal_accounts WHERE user_id = ? AND connection_id = ?"
+        )
+          .bind(personId, connectionId)
+          .first();
+        return { allowed: readable.has(pin), mirrored: mirrored !== null };
+      };
+      const before = await read();
+      const repeated = await read();
+      // An existing Connect account alone cannot grant access after the
+      // migration. A fresh consent can establish its membership again.
+      await env.DB.prepare(
+        "DELETE FROM personal_accounts WHERE connection_id = ?"
+      )
+        .bind(id)
+        .run();
+      const missing = await read();
+      await disconnect(person, id);
+      const fresh = await connectedGoogle(person);
+      const reconnected = await read(fresh.id);
+      await disconnect(person, fresh.id);
+      // A late callback carrying the former proof cannot recreate the row.
+      await rememberPersonalAccount(env, personId, fresh.id);
+      expect({
+        before,
+        repeated,
+        missing,
+        reconnected,
+        after: await read(fresh.id),
+      }).toStrictEqual({
+        before: { allowed: true, mirrored: true },
+        repeated: { allowed: true, mirrored: true },
+        missing: { allowed: false, mirrored: false },
+        reconnected: { allowed: true, mirrored: true },
+        after: { allowed: false, mirrored: false },
       });
     }
   );
@@ -2060,7 +2122,12 @@ describe("readers copied from the source", () => {
       expect({
         identity,
         claimed: await tokensClaimedBy(alice.userId),
-      }).toStrictEqual({ identity: "complete", claimed: 0 });
+        mirrored: await env.DB.prepare(
+          "SELECT connection_id FROM personal_accounts WHERE user_id = ?"
+        )
+          .bind(alice.userId)
+          .first(),
+      }).toStrictEqual({ identity: "complete", claimed: 0, mirrored: null });
     }
   );
 

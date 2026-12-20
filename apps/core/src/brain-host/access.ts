@@ -21,7 +21,7 @@ import { z } from "zod";
 
 import { memberRole } from "../auth/identity.ts";
 import { erasuresBegun } from "../brain-hand-overs.ts";
-import { owedRecordErasures } from "../brain-record-access.ts";
+import { owedRecordErasures, recordPrefix } from "../brain-record-access.ts";
 import { withheldRunsOf } from "../brain-run-access.ts";
 import { owedForgetsOf } from "../capture-generations.ts";
 import { chatTurnOf } from "../chat-source-keys.ts";
@@ -316,6 +316,94 @@ const mayBeShared = ({ source }: { source: string }): boolean =>
 const mayBeOwn = (key: string): boolean =>
   !key.startsWith(`${skillsKind}:`) || key.startsWith(ownSkillPrefix);
 
+// A conversation keeps only its last check, never a promise across turns.
+// Membership has no single counter: the exact current reader includes
+// teams, place and connection audiences, account proofs and expiring groups.
+export interface HistoryVerdicts {
+  versions: Map<string, { source: string; version: number }[]>;
+  memories: Map<string, ReadableMemory[]>;
+}
+
+export interface HistoryRead {
+  readers: Map<Reach, Promise<Reader>>;
+  epochs: Map<MemoryStore, Promise<string>>;
+  previous: HistoryVerdicts | undefined;
+  next: HistoryVerdicts;
+}
+
+const historyReader = async (
+  env: ReaderEnv,
+  personId: string,
+  reach: Reach,
+  history: HistoryRead | undefined
+) => {
+  const reading = history?.readers.get(reach) ?? readerOf(env, personId, reach);
+  history?.readers.set(reach, reading);
+  return await reading;
+};
+
+// Sample the store before the check. A racing mutation can only leave
+// the result under an older epoch, which the next check cannot use.
+const historyKey = async (
+  history: HistoryRead,
+  place: MemoryStore,
+  store: Brain,
+  reader: Reader,
+  pins: unknown
+) => {
+  const epoch = history.epochs.get(place) ?? store.accessEpoch(reader);
+  history.epochs.set(place, epoch);
+  return JSON.stringify([place, await epoch, reader, pins]);
+};
+
+const checkedVersions = async (
+  history: HistoryRead | undefined,
+  place: MemoryStore,
+  store: Brain,
+  reader: Reader,
+  versions: { source: string; version: number }[]
+) => {
+  if (
+    !history?.previous ||
+    versions.length === 0 ||
+    versions.some(({ source }) =>
+      [recordPrefix, runPrefix, capturePrefix].some((prefix) =>
+        source.startsWith(prefix)
+      )
+    )
+  ) {
+    return await readableIn(store, reader, versions);
+  }
+  const key = await historyKey(history, place, store, reader, versions);
+  const result =
+    history.previous.versions.get(key) ??
+    (await readableIn(store, reader, versions));
+  history.next.versions.set(key, result);
+  return result;
+};
+
+const checkedMemories = async (
+  history: HistoryRead | undefined,
+  place: MemoryStore,
+  store: Brain,
+  reader: Reader,
+  memories: ReadableMemoriesRequest["memories"],
+  about?: EntityId
+) => {
+  if (!history?.previous) {
+    return await readableMemoriesIn(store, reader, memories, about);
+  }
+  const key = await historyKey(history, place, store, reader, [
+    about,
+    memories,
+  ]);
+  const result =
+    history.previous.memories.get(key) ??
+    (await readableMemoriesIn(store, reader, memories, about));
+  history.next.memories.set(key, result);
+  return result;
+};
+
 /**
  * Of `versions`, those the member `personId` may read now, as
  * `readSourceVersionAs` decides it, in the order given and each once,
@@ -334,17 +422,19 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   env: BrainEnv & ReaderEnv,
   personId: string,
   versions: readonly Ref[],
-  { reach = "person" }: { reach?: Reach } = {}
+  { reach = "person", history }: { reach?: Reach; history?: HistoryRead } = {}
 ): Promise<Ref[]> => {
   const asked = checked(pinnedVersionRefsSchema, versions).map(keyOfPin);
   if (asked.length === 0) {
     return [];
   }
-  const reader = await readerOf(env, personId, reach);
+  const reader = await historyReader(env, personId, reach, history);
   const keys = [
     ...new Map(asked.map((key) => [versionKeyOf(key), key] as const)).values(),
   ];
-  const inShared = await readableIn(
+  const inShared = await checkedVersions(
+    history,
+    "shared",
     brain(env),
     reader,
     keys.filter(mayBeShared)
@@ -357,7 +447,10 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   const inOwn =
     rest.length === 0 || own === undefined
       ? []
-      : await refusedOr(async () => await readableIn(own, reader, rest), []);
+      : await refusedOr(
+          async () => await checkedVersions(history, "own", own, reader, rest),
+          []
+        );
   const kept = new Set([...shared, ...inOwn.map((key) => versionKeyOf(key))]);
   const seen = new Set<string>();
   // `asked` is `versions` checked, at the same places.
@@ -496,13 +589,17 @@ export const readableMemoriesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   memories: readonly (StoredMemoryPlace & MemoryCheck)[],
-  { reach = "person", about }: { reach?: Reach; about?: EntityId } = {}
+  {
+    reach = "person",
+    about,
+    history,
+  }: { reach?: Reach; about?: EntityId; history?: HistoryRead } = {}
 ): Promise<PlacedMemory[]> => {
   const asked = checked(memoryPlacesSchema, memories);
   if (asked.length === 0) {
     return [];
   }
-  const reader = await readerOf(env, personId, reach);
+  const reader = await historyReader(env, personId, reach, history);
   const own = ownBrainOf(env, reader);
   const idsIn = (store: MemoryStore) =>
     asked.filter((ref) => ref.store === store).map(requestOf);
@@ -511,11 +608,12 @@ export const readableMemoriesAs = async (
   const [inShared, inOwn] = await Promise.all([
     shared.length === 0
       ? []
-      : readableMemoriesIn(brain(env), reader, shared, about),
+      : checkedMemories(history, "shared", brain(env), reader, shared, about),
     ownIds.length === 0 || own === undefined
       ? []
       : refusedOr(
-          async () => await readableMemoriesIn(own, reader, ownIds, about),
+          async () =>
+            await checkedMemories(history, "own", own, reader, ownIds, about),
           []
         ),
   ]);

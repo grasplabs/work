@@ -500,6 +500,17 @@ describe("a person's own store", () => {
         own().counterparts({ reader: other, at: new Date(), subjects: [] })
       )
     ).rejects.toThrow(refused);
+    await expect(
+      called(
+        own().find({
+          question: "Marker",
+          reader: other,
+          budget: whole,
+          linkedMemories: true,
+          links: { prefix: "shared:", ranked: [], others: [] },
+        })
+      )
+    ).rejects.toThrow(refused);
     const { items } = await personalBrainOf(env.BRAIN_STORE, person).recall({
       question: "Marker",
       reader: readerOf(person),
@@ -575,6 +586,22 @@ describe("a person's own store", () => {
     await expect(
       own().readVersion({ ...kept, reader: readerOf(person) })
     ).resolves.toMatchObject({ text: "Marker of their own" });
+  });
+
+  it("keeps the replay epoch private and changes it across writes and restarts", async () => {
+    const other = readerOf("another");
+    const refused = /answers only the person whose it is/u;
+    await expect(called(own().accessEpoch(other))).rejects.toThrow(refused);
+    await expect(
+      called(own().accessEpoch({ person: null, groups: [] }))
+    ).rejects.toThrow(refused);
+    const before = await own().accessEpoch(me());
+    await add(own(), "New source", theirs());
+    const after = await own().accessEpoch(me());
+    await kill(own());
+    expect(new Set([before, after, await own().accessEpoch(me())]).size).toBe(
+      3
+    );
   });
 
   it("tells which versions are readable to its person alone: refused for anyone else, and for a reader that names no person", async () => {
@@ -1816,6 +1843,7 @@ const leavingNone = [
   "readableMemories",
   "counterparts",
   "readableVersions",
+  "accessEpoch",
   "repackVectors",
   "restoreStatus",
   "retireMemory",

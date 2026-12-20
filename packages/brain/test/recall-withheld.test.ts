@@ -20,6 +20,7 @@ import {
 } from "../src/contract.ts";
 import { blockSize, rescoreCandidates } from "../src/vectors.ts";
 import { fact } from "./entity-helpers.ts";
+import { countRowsRead } from "./rows-read.ts";
 
 // A run can lose access while its sources still share the reader's own
 // reader set. Even a term, a cap or a lost candidate place would reveal
@@ -36,12 +37,13 @@ const add = async (source: string, text: string) =>
   });
 
 /** The host withdraws access to some runs, leaving others readable. */
-const withdraw = async () => {
+const withdraw = async (calls?: string[][]) => {
   await runInDurableObject(store(), (instance) => {
     Reflect.set(instance, "personalAccess", {
       prefixes: [{ prefix: "run:" }, { prefix: "capture:", grouped: true }],
       withheld: async (_person: string, sources: Iterable<string>) => {
         await Promise.resolve();
+        calls?.push([...sources]);
         return new Set(
           [...sources].filter(
             (source) =>
@@ -87,6 +89,68 @@ const put = async (source: string, count: number, vector: number[]) => {
 describe("recall after a personal source loses access", () => {
   beforeEach(async () => {
     await reset();
+  });
+
+  it("does not read through unrelated runs to authorize a miss", async () => {
+    const calls: string[][] = [];
+    await withdraw(calls);
+    await add("visible", "Warehouse dispatch");
+    const rows = await countRowsRead(store());
+    const miss = async () =>
+      await store().find({
+        reader,
+        question: "cinnamon",
+        budget,
+        only: "passages",
+      });
+    const before = await rows(miss);
+    for (let index = 0; index < 64; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one distinct current source per run
+      await add(`run:${index}`, "Blue bananas");
+    }
+    await expect(rows(miss)).resolves.toBeLessThan(before + 64);
+    expect(calls).toStrictEqual([]);
+  });
+
+  it("drops a passage erased during upstream validation", async () => {
+    const request = { reader, question: "warehouse", budget };
+    const source = "run:visible";
+    await add("visible", "warehouse dispatch");
+    const before = await store().find(request);
+    await add(source, "warehouse");
+    await runInDurableObject(store(), (instance) => {
+      Reflect.set(instance, "personalAccess", {
+        prefixes: [{ prefix: "run:" }],
+        withheld: async () => {
+          await instance.eraseSource({ source, reason: "deleted" });
+          return new Set();
+        },
+      });
+    });
+    await expect(store().find(request)).resolves.toStrictEqual(before);
+  });
+
+  it("checks only runs contributing to the ranking, even below the cut", async () => {
+    const request: RecallRequest = {
+      reader,
+      question: "warehouse dispatch",
+      budget,
+      mode: "automatic",
+    };
+    await add("visible", passages("warehouse dispatch", recallLimit + 1));
+    const before = await answers(request);
+    await add("run:unrelated", "Blue bananas");
+    const calls: string[][] = [];
+    await withdraw(calls);
+    await expect(answers(request)).resolves.toStrictEqual(before);
+    expect(calls).toStrictEqual([]);
+    await add("run:hidden", "warehouse");
+    await expect(answers(request)).resolves.toStrictEqual(before);
+    expect(calls).toStrictEqual([
+      ["run:hidden"],
+      ["run:hidden"],
+      ["run:hidden"],
+    ]);
   });
 
   it("judges a name without prose from withdrawn or erased runs", async () => {

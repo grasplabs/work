@@ -746,25 +746,38 @@ const withheldLinks = (
 const findingsOf = async (
   env: BrainEnv,
   request: RecallRequest,
-  shared: Finding
+  shared: Finding,
+  standalone: Finding | undefined,
+  own: Brain | undefined
 ): Promise<Findings> => {
   const store = brain(env);
-  const own = ownBrainOf(env, request.reader);
-  if (!own) {
+  if (!own || !standalone) {
     return [shared];
   }
   // Only a subject the reader actually named, as visible in this search.
   // Never send a name to the personal store or resolve a link by spelling.
   const { otherSubjects } = shared;
   const ranked = shared.subjects.map(({ entity }) => entity);
+  // Linked seeds can displace an entire path at the memory limit. Rank
+  // the combined walk once, retaining the independent passage search.
   const findOwn = async (others: EntityId[]) => {
-    const local = await own.find({
-      ...request,
+    const { meaning: _meaning, withoutMeaning: _missing, ...words } = request;
+    const linked = await own.find({
+      ...words,
+      linkedMemories: true,
       links: { prefix: sharedEntityRefPrefix, ranked, others },
     });
+    const local = {
+      ...standalone,
+      subjects: linked.subjects,
+      memories: linked.memories,
+    };
     const links = await unstandingOf(env, own, request.reader, local);
     return { local, links };
   };
+  if (ranked.length === 0 && !otherSubjects) {
+    return [shared, { ...standalone, standing: new Map() }];
+  }
   const { local, links } = await findOwn(
     otherSubjects ? [...otherSubjects.witnesses.keys()] : []
   );
@@ -1007,8 +1020,15 @@ const packedAs = async (
     },
     company,
   ];
-  const { restricted, ...shared } = await store.find(...search);
-  const findings = await findingsOf(env, request, shared);
+  const own = ownBrainOf(env, request.reader);
+  const [{ restricted, ...shared }, standalone] = await Promise.all([
+    store.find(...search),
+    own?.find({
+      ...request,
+      links: { prefix: sharedEntityRefPrefix, ranked: [], others: [] },
+    }),
+  ]);
+  const findings = await findingsOf(env, request, shared, standalone, own);
   const fallback =
     company && restricted
       ? fallbackFor(store, request, company, shared, restricted)

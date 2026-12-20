@@ -26,7 +26,13 @@ import {
   speakerSchema,
   versionRefSchema,
 } from "./brain.ts";
-import type { PinnedMemory, PinnedVersionRef, SkillAt } from "./brain.ts";
+import type {
+  HistoryRead,
+  HistoryVerdicts,
+  PinnedMemory,
+  PinnedVersionRef,
+  SkillAt,
+} from "./brain.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import type { OutsideRead } from "./code-mode.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
@@ -105,6 +111,7 @@ const brainVersionOf = (source: string): PinnedVersionRef | undefined => {
  * read, in one read of the Brain per 500 (`readableVersionsAs`).
  */
 const readableBrainVersions = async (
+  history: HistoryRead,
   env: Env,
   scope: Omit<AgentScope, "runId">,
   sources: readonly string[]
@@ -119,7 +126,8 @@ const readableBrainVersions = async (
   const versions = await readableVersionsAs(
     env,
     scope.personId,
-    pins.map(({ pin }) => pin)
+    pins.map(({ pin }) => pin),
+    { history }
   );
   const readable = new Set(versions.map((ref) => brainVersionRead(ref)));
   return pins.flatMap(({ source }) => (readable.has(source) ? [source] : []));
@@ -197,6 +205,7 @@ const isCompanyPin = (source: string): boolean =>
  * still read (`readableVersionsAs`), in one read of the Brain per 500.
  */
 const readableAt = async (
+  history: HistoryRead,
   env: Env,
   scope: Omit<AgentScope, "runId">,
   sources: readonly string[],
@@ -216,7 +225,7 @@ const readableAt = async (
     env,
     scope.personId,
     pins.map(({ pin }) => pin),
-    { reach }
+    { reach, history }
   );
   const readable = new Set(
     versions.map(
@@ -265,6 +274,7 @@ export const audienceCut = async (
  * recalled from the next request on (GRA-1820).
  */
 const readableBrainCompanyVersions = async (
+  history: HistoryRead,
   env: Env,
   scope: Omit<AgentScope, "runId">,
   sources: readonly string[],
@@ -275,6 +285,7 @@ const readableBrainCompanyVersions = async (
   }
   return (await cut) === undefined
     ? await readableAt(
+        history,
         env,
         scope,
         sources,
@@ -408,6 +419,7 @@ const brainMemoryOf = (
  * memory's place is read by no one: its run is withheld.
  */
 const readableMemoriesAt = async (
+  history: HistoryRead,
   env: Env,
   scope: Omit<AgentScope, "runId">,
   sources: readonly string[],
@@ -436,7 +448,7 @@ const readableMemoriesAt = async (
             memory,
             placement: { about: basis.about, object: basis.object },
           })),
-          { reach, ...(entity === undefined ? {} : { about: entity }) }
+          { reach, history, ...(entity === undefined ? {} : { about: entity }) }
         )
     )
   );
@@ -452,6 +464,7 @@ const readableMemoriesAt = async (
 
 /** Of the memories the person's own chat pinned, those they may still read. */
 const readableBrainMemories = async (
+  history: HistoryRead,
   env: Env,
   scope: Omit<AgentScope, "runId">,
   sources: readonly string[]
@@ -459,9 +472,10 @@ const readableBrainMemories = async (
   const read = await Promise.all([
     ...[brainMemoryPrefix, brainRestingMemoryPrefix].map(
       async (prefix) =>
-        await readableMemoriesAt(env, scope, sources, prefix, "person")
+        await readableMemoriesAt(history, env, scope, sources, prefix, "person")
     ),
     readableMemoriesAt(
+      history,
       env,
       scope,
       sources,
@@ -481,6 +495,7 @@ const readableBrainMemories = async (
  * cuts them (`cut`).
  */
 const readableBrainCompanyMemories = async (
+  history: HistoryRead,
   env: Env,
   scope: Omit<AgentScope, "runId">,
   sources: readonly string[],
@@ -491,6 +506,7 @@ const readableBrainCompanyMemories = async (
   }
   return (await cut) === undefined
     ? await readableMemoriesAt(
+        history,
         env,
         scope,
         sources,
@@ -830,6 +846,15 @@ const readableApps = async (
   return readable.flat();
 };
 
+export interface HistoryCache {
+  last?: HistoryVerdicts;
+}
+
+const emptyVerdicts = (): HistoryVerdicts => ({
+  versions: new Map(),
+  memories: new Map(),
+});
+
 /**
  * Of `sourceIds`, those the chat's agent may read for its person now: a
  * connection call a grant the agent holds in this chat now covers, on a
@@ -852,11 +877,18 @@ const readableApps = async (
 export const readableSources = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
-  sourceIds: readonly string[]
+  sourceIds: readonly string[],
+  cache?: HistoryCache
 ): Promise<{ readable: Set<string>; audience?: AudienceCut }> => {
   if (sourceIds.length === 0) {
     return { readable: new Set() };
   }
+  const history: HistoryRead = {
+    readers: new Map(),
+    epochs: new Map(),
+    previous: cache && (cache.last ?? emptyVerdicts()),
+    next: emptyVerdicts(),
+  };
   // Read once for both kinds of company pin, so they agree.
   const cut = audienceCut(env, scope, sourceIds);
   const [
@@ -873,13 +905,16 @@ export const readableSources = async (
     readableApps(env, scope, sourceIds),
     readableConnections(env, scope, sourceIds),
     readableUngrantedReads(env, scope, sourceIds),
-    readableBrainVersions(env, scope, sourceIds),
-    readableAt(env, scope, sourceIds, brainTeamVersionPrefix, "teams"),
-    readableBrainCompanyVersions(env, scope, sourceIds, cut),
-    readableBrainMemories(env, scope, sourceIds),
-    readableBrainCompanyMemories(env, scope, sourceIds, cut),
+    readableBrainVersions(history, env, scope, sourceIds),
+    readableAt(history, env, scope, sourceIds, brainTeamVersionPrefix, "teams"),
+    readableBrainCompanyVersions(history, env, scope, sourceIds, cut),
+    readableBrainMemories(history, env, scope, sourceIds),
+    readableBrainCompanyMemories(history, env, scope, sourceIds, cut),
     pinnedPeople(env, sourceIds),
   ]);
+  if (cache) {
+    cache.last = history.next;
+  }
   const audience = await cut;
   const readable = new Set([
     ...sourceIds.filter((id) => id === webRead),

@@ -5,11 +5,13 @@ import {
   recallBudgetMax,
 } from "@grasp-os/brain/contract";
 import type { Reader } from "@grasp-os/brain/contract";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import {
   addInstructionFile,
@@ -29,12 +31,16 @@ import type {
 } from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { brainVersionRead, readableSources } from "../src/history-access.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { ageOwnErasure, breakOwnStore } from "./brain-own-store.ts";
 import { holdNextBucketPut, ledgerOf } from "./brain-traces.ts";
+import { answering } from "./chat-env-faults.ts";
 import { mockIdp } from "./idp.ts";
 import { addedSharedFile } from "./instruction-saves.ts";
 import { objectIn } from "./loaded-object.ts";
 import { signedInWithRole } from "./sign-in.ts";
+import { leaveTeam, joinTeam } from "./teams.ts";
 
 // A person's own store (GRA-1762), as core reaches it: what only one
 // person may read is kept in their own store, the rest in the shared one;
@@ -311,6 +317,104 @@ const breakBucketOf = async (
     },
   };
 };
+
+describe("personal recall and replay", () => {
+  it("starts both personal searches before either store answers", async () => {
+    const person = await member();
+    const question = markerWord();
+    await add(newSource(), question, { kind: "owner", personId: person });
+    const events: string[] = [];
+    const observed = answering(
+      env.BRAIN_STORE,
+      "find",
+      async (read, ...args) => {
+        events.push("start");
+        const result = await read(...args);
+        events.push("finish");
+        return result;
+      }
+    );
+    const result = await recallAs({ ...env, BRAIN_STORE: observed }, person, {
+      question,
+      personal: true,
+      budget: { tokens: recallBudgetMax },
+    });
+    expect(result.items.map((item) => item.text)).toStrictEqual([question]);
+    expect(events).toStrictEqual(["start", "start", "finish", "finish"]);
+  });
+
+  it("reuses unchanged history pins and drops them on membership or source changes", async () => {
+    const personId = await member();
+    const teamId = await teamOf(personId);
+    const source = newSource();
+    const readers = { kind: "team", teamId } as const;
+    await add(source, markerWord(), readers);
+    const scope = {
+      personId,
+      agentId: chatAgentId,
+      workspaceId: personalWorkspaceId(personId),
+      chatId: chatIdSchema.parse(crypto.randomUUID()),
+    };
+    const pin = brainVersionRead({ source, version: 1 });
+    let checks = 0;
+    let epochs = 0;
+    let accounts = 0;
+    const observedStore = answering(
+      env.BRAIN_STORE,
+      "accessEpoch",
+      async (read, ...args) => {
+        epochs += 1;
+        return await read(...args);
+      }
+    );
+    const observed = {
+      ...env,
+      BRAIN_STORE: answering(
+        observedStore,
+        "readableVersions",
+        async (read, ...args) => {
+          checks += 1;
+          return await read(...args);
+        }
+      ),
+      CONNECT: new Proxy(env.CONNECT, {
+        get(target, key): unknown {
+          if (key === "personalAccounts") {
+            return async (id: string) => {
+              accounts += 1;
+              return await target.personalAccounts(id);
+            };
+          }
+          return Reflect.get(target, key);
+        },
+      }),
+    };
+    const cache = {};
+    const allowed = async () => {
+      const { readable } = await readableSources(observed, scope, [pin], cache);
+      return readable.has(pin);
+    };
+    const initial = await allowed();
+    const repeated = await allowed();
+    expect({ initial, repeated, checks, epochs, accounts }).toStrictEqual({
+      initial: true,
+      repeated: true,
+      checks: 1,
+      epochs: 2,
+      accounts: 0,
+    });
+    await leaveTeam(teamId, personId);
+    const removed = await allowed();
+    await joinTeam(teamId, personId);
+    const restored = await allowed();
+    await eraseSource(env, { source, readers, reason: "deleted" });
+    expect({ removed, restored, erased: await allowed() }).toStrictEqual({
+      removed: false,
+      restored: true,
+      erased: false,
+    });
+  });
+});
 
 describe("what one person alone may read, in their own store", () => {
   it("is kept in their own store, and what a team or nobody may read in the shared one", async () => {

@@ -929,7 +929,8 @@ const closestOf = (
   vector: readonly number[],
   reader: Reader,
   limit: number,
-  withheld: string | undefined
+  withheld: string | undefined,
+  candidate?: (source: string) => void
 ): Closest[] => {
   const { person, groups } = reader;
   const readerJson = JSON.stringify(groups);
@@ -1004,6 +1005,12 @@ const closestOf = (
         } satisfies FoundChunk,
       })
     );
+  // Even a match below the cosine floor took a Hamming shortlist slot.
+  if (candidate) {
+    for (const { found } of scored) {
+      candidate(found.source);
+    }
+  }
   scored.sort((a, b) =>
     byNearness(
       { ...a.found, addedAt: a.addedAt },
@@ -1065,7 +1072,8 @@ export const nearChunks = (
   reader: Reader,
   limit: number,
   floor: number,
-  withheld?: string
+  withheld?: string,
+  candidate?: (source: string) => void
 ): Finding["meaning"] => {
   const stored = storedModel(sql, model);
   if (stored === undefined || vector.length !== stored.centre.length) {
@@ -1079,7 +1087,8 @@ export const nearChunks = (
     vector,
     reader,
     limit,
-    withheld
+    withheld,
+    candidate
   ).filter(({ found }) => found.score >= floor);
   if (closest.length === 0) {
     return [];

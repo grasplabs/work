@@ -10,6 +10,8 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { providerIds, signInConfig } from "./auth/config.ts";
 import {
   accounts,
+  brainSyncDisconnects,
+  personalAccounts,
   directoryGroupMembers,
   directoryPeople,
   personErasures,
@@ -304,6 +306,30 @@ export const readerPrincipalsOf = async (
     ...new Set([...tokens.map(({ token }) => tokenPrincipal(token)), ...plain]),
   ];
 };
+
+// A missing row grants nothing, including for accounts connected before
+// this table existed. Reconnecting proves the account again. A callback
+// raced by disconnect or erasure must not put its row back.
+export const rememberPersonalAccount = async (
+  env: Pick<Env, "DB">,
+  userId: string,
+  connectionId: string
+): Promise<void> => {
+  await insertWhere(
+    drizzle(env.DB),
+    personalAccounts,
+    { userId, connectionId },
+    sql`NOT ${erasureBegan(userId)} AND NOT EXISTS (
+      SELECT 1 FROM ${brainSyncDisconnects} WHERE ${brainSyncDisconnects.connectionId}=${connectionId}
+    )`
+  ).onConflictDoNothing();
+};
+
+export const personalAccountsRead = (db: DrizzleD1Database, userId: string) =>
+  db
+    .select({ connectionId: personalAccounts.connectionId })
+    .from(personalAccounts)
+    .where(eq(personalAccounts.userId, userId));
 
 /**
  * The read of the accounts the person `userId` signs in with, for one
