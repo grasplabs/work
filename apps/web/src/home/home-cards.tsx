@@ -57,18 +57,7 @@ export const HomeCards = ({
 }) => {
   useHeldAfterMoves(
     boxRef,
-    cards
-      .flatMap((item) => {
-        if (isMail(item)) {
-          return item.id === card?.id ? card.mails : [];
-        }
-        return [item];
-      })
-      .map(({ id }) => ({
-        id,
-        left: outcomes.has(id),
-        open: card?.isOpen(id) === true,
-      }))
+    cards.flatMap(({ id }) => (outcomes.has(id) ? [id] : [id, `${id} waits`]))
   );
   useSettledScroll(went, boxRef, () =>
     cardIn(boxRef.current, went?.id ?? "")?.querySelector<HTMLElement>(

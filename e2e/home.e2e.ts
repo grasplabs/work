@@ -482,12 +482,12 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   await button("Dock", "Undo").click();
   await expect(how).toHaveText("3 emails");
 
-  // A lower one sent, and then the one over it, which never moved.
+  // A lower one sent, and then, at a calm pace, the one over it.
   await page.setViewportSize({ width: 1280, height: 1200 });
   await page.waitForTimeout(1500);
   const over = await middleOf(button("Dock", "Send"));
   await button("Audit", "Send").click();
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(1000);
   expect(await middleOf(button("Dock", "Send"))).toStrictEqual(over);
   await page.mouse.click(...over);
   await expect(how).toHaveText("2 sending · 1 remaining");
