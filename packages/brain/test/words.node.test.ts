@@ -6,6 +6,7 @@ import {
   holdsTerm,
   indexedOf,
   primaryLetters,
+  quoteWordsOf,
   termsOf,
   wordsOf,
 } from "../src/words.ts";
@@ -134,6 +135,26 @@ describe("the random permission test's words", () => {
 });
 
 describe("folding", () => {
+  it("distinguishes empty type arguments and fragments from inequality signs", () => {
+    expect(
+      [
+        "Foo<> bar",
+        "List<> items",
+        "<>fragment</>",
+        "a <> b",
+        "x<>0",
+        "x <> 0",
+      ].map((text) => quoteWordsOf(text))
+    ).toStrictEqual([
+      ["foo", "bar"],
+      ["list", "items"],
+      ["fragment"],
+      ["a", "<>b"],
+      ["x", "<>0"],
+      ["x", "<>0"],
+    ]);
+  });
+
   it("writes letters as the root collation counts them at primary strength", () => {
     const collator = new Intl.Collator("und", { sensitivity: "base" });
 

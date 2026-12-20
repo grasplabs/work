@@ -89,6 +89,76 @@ describe("export format migrations", () => {
   );
 });
 
+describe("evidence span migration", () => {
+  it("keeps earlier memories and guards all evidence coordinates and assertion dates", () => {
+    const db = beforeMigration("0046");
+    try {
+      db.exec(`INSERT INTO entities(id,kind) VALUES ('customer','customer');
+ INSERT INTO memories(id,entity,value_key,one_value,type,statement,writer,lineage,lineage_order,speaker,learned_at,readers,said_at)
+ VALUES ('note',1,'key',0,'fact','Earlier note','author','writer',1,'{}',1,'[]',42)`);
+      db.exec(
+        "INSERT INTO exports(id,deployment,up_to,cursor,state,parts,versions,started_at) VALUES ('active','test',1,1,'writing',1,0,1)"
+      );
+      db.exec(migration("0046_evidence_spans.sql"));
+      expect
+        .soft(db.prepare("SELECT state FROM exports WHERE id='active'").get())
+        .toMatchObject({ state: "writing" });
+      const judgment =
+        db.prepare(`INSERT INTO memory_ins(memory,source,chunk_position,quote_start,quote_end)
+        VALUES(1,'doc',?,?,?)`);
+      const memory =
+        db.prepare(`INSERT INTO memories(id,entity,value_key,one_value,type,statement,writer,lineage,lineage_order,
+        speaker,learned_at,readers,chunk_position,quote_start,quote_end)
+        VALUES ('bad',1,'key',0,'fact','Invalid','author','writer',2,'{}',1,'[]',?,?,?)`);
+      for (const coordinates of [
+        [0, null, 1],
+        [null, 0, 1],
+        [0, 0, null],
+        [-1, 0, 1],
+        [0, -1, 1],
+        [0, 2, 2],
+        [0, 2, 1],
+      ]) {
+        for (const insert of [judgment, memory]) {
+          expect(() => {
+            insert.run(...coordinates);
+          }).toThrow("CHECK");
+        }
+      }
+
+      expect(
+        db
+          .prepare(
+            "SELECT statement, said_at, chunk_position, quote_start, quote_end FROM memories"
+          )
+          .all()
+      ).toMatchObject([
+        {
+          statement: "Earlier note",
+          said_at: 42,
+          chunk_position: null,
+          quote_start: null,
+          quote_end: null,
+        },
+      ]);
+      for (const column of [
+        "chunk_position",
+        "quote_start",
+        "quote_end",
+        "said_at",
+      ]) {
+        expect(() => {
+          db.exec(`UPDATE memories SET ${column}=1`);
+        }).toThrow("memories are added");
+      }
+      db.exec("UPDATE memories SET retired_at=2");
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toStrictEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe("reader identity migration", () => {
   it("keeps single-word mentions together before the first marked memory", () => {
     const { db, add, migrate } = store();

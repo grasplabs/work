@@ -71,7 +71,14 @@ import type { DrawnAdding } from "./remember.ts";
 import { isRestoring } from "./restoring.ts";
 import { dayOf, endOfDay, resolveWhen, whenSchema } from "./when.ts";
 import type { Resolved, When } from "./when.ts";
-import { hasTellingWords, sequenceOf } from "./words.ts";
+import type { QuoteToken } from "./words.ts";
+import {
+  hasTellingWords,
+  quoteInputs,
+  quoteSlice,
+  quoteWordsOf,
+  sequenceOf,
+} from "./words.ts";
 import {
   defineWork,
   enqueueWork,
@@ -400,16 +407,33 @@ const jsonOf = (answer: string): unknown => {
   }
 };
 
+// A name may head a compound ("Nordwind" in "Nordwind-Abos"). Only
+// names get this boundary. Quotes and identifiers such as A-12 stay whole.
+const compound = /^[\p{L}\p{M}]+(?:-[\p{L}\p{M}]+)+$/u;
+
 /** Whether `words` hold `run` as consecutive words. */
 const holdsRun = (
-  words: readonly string[],
-  run: readonly string[]
+  words: readonly QuoteToken[],
+  run: readonly string[],
+  match: "name" | "quote" | "blockquote"
 ): boolean => {
   if (run.length === 0 || run.length > words.length) {
     return false;
   }
   for (let start = 0; start + run.length <= words.length; start += 1) {
-    if (run.every((word, offset) => words[start + offset] === word)) {
+    if (
+      (match !== "blockquote" || words[start]?.blockquote === true) &&
+      run.every((word, offset) => {
+        const written = words[start + offset]?.word;
+        return (
+          written === word ||
+          (match === "name" &&
+            offset === run.length - 1 &&
+            written?.startsWith(`${word}-`) === true &&
+            compound.test(written))
+        );
+      })
+    ) {
       return true;
     }
   }
@@ -418,7 +442,7 @@ const holdsRun = (
 
 /** The text the model saw, as the checks in code read it: its words, and the emails it writes. */
 interface Seen {
-  passages: string[][];
+  passages: QuoteToken[][];
   emails: ReadonlySet<string>;
 }
 
@@ -438,10 +462,17 @@ const emailsOf = (text: string): Set<string> =>
   );
 
 /** Whether `quote` is in the text, word for word as the Brain folds words. */
-const isQuoted = (seen: Seen, quote: string): boolean => {
-  const run = sequenceOf(quote);
-  return seen.passages.some((words) => holdsRun(words, run));
-};
+const isQuoted = (
+  seen: Seen,
+  quote: string,
+  match: "name" | "quote" = "quote"
+): boolean =>
+  quoteInputs(quote).some((input) => {
+    const run = quoteWordsOf(quote, input);
+    return seen.passages.some((words) =>
+      holdsRun(words, run, input === "source" ? "blockquote" : match)
+    );
+  });
 
 /** Whether the text writes `email` as one of its own, compared without case. */
 const isWrittenEmail = (seen: Seen, email: string): boolean =>
@@ -464,7 +495,8 @@ const entityOf = (
   const names = [
     ...new Set(
       proposed.names.filter(
-        (name) => nameSchema.safeParse(name).success && isQuoted(seen, name)
+        (name) =>
+          nameSchema.safeParse(name).success && isQuoted(seen, name, "name")
       )
     ),
   ].slice(0, namesPerEntityMax);
@@ -1750,8 +1782,8 @@ const proposalOf = async (
   const { edit } = payload;
   const seen: Seen = {
     passages: edit
-      ? edit.spans.map(({ start, end }) => sequenceOf(whole.slice(start, end)))
-      : [sequenceOf(piece.text)],
+      ? edit.spans.map(({ start, end }) => [...quoteSlice(whole, start, end)])
+      : [[...quoteSlice(whole, payload.from, piece.end)]],
     emails: emailsOf(piece.text),
   };
   const candidates = candidatesOf(seen, drawingOf(payload), proposal);

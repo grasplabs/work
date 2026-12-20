@@ -14,11 +14,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chunksOf } from "../src/chunks.ts";
+import { evidenceIn } from "../src/evidence.ts";
 import { fileKeyOf } from "../src/files.ts";
-import { quoteIndexOf } from "../src/quotes.ts";
+import { pairOf, quoteIndexOf } from "../src/quotes.ts";
 import type { BrainStore } from "../src/store.ts";
 import { reindexWords, sequenceOf } from "../src/words.ts";
 import { readableIds } from "./entity-helpers.ts";
+import { lookupContexts } from "./memory-contexts.ts";
 
 type Store = DurableObjectStub<BrainStore>;
 
@@ -171,6 +173,121 @@ const rowsOf = async (
   );
 
 describe("a memory whose quote left its source", () => {
+  it.each([
+    ["Balance: –500", "Balance: 500"],
+    ["Balance: －500", "Balance: 500"],
+    ["Rate: 10％", "Rate: 10"],
+    ["x !== 0", "x === 0"],
+    ["x !== 0", "x = 0"],
+    ["x <> 0", "x > 0"],
+    ["Balance: -500", "Balance: 500"],
+    ["Balance: −500", "Balance: 500"],
+    ["Price: €100", "Price: $100"],
+    ["Threshold: < 10", "Threshold: > 10"],
+    ["Rate: 10%", "Rate: 10"],
+    ["+$50", "-$50"],
+    ["= 0", "!= 0"],
+    ["10", "10%"],
+    ["Price: 1.25", "Price: 1 25"],
+    ["Item A-12", "Item A 12"],
+  ])("ends %s when the source says %s", async (quote, after) => {
+    const group = unique("g");
+    const source = unique("doc");
+    const first = await version(source, quote, group);
+    const { entity, memory } = await memoryOn(
+      { source, version: first, quote, group },
+      { name: unique("Acme") }
+    );
+    await version(source, after, group);
+    await expect(endOf(entity, memory, readerOf(group))).resolves.toBeTypeOf(
+      "number"
+    );
+  });
+
+  it("tracks a reformatted balance on the latest version and preserves its cited offsets", async () => {
+    const group = unique("g");
+    const source = unique("doc");
+    const quote = "Balance: -500";
+    const original = "📘 Balance: -500.";
+    const first = await version(source, original, group);
+    const { entity, memory } = await memoryOn(
+      { source, version: first, quote, group },
+      { name: unique("Acme") }
+    );
+    const body = "BALANCE:  \n−500";
+    await version(source, `Opening.\n\n# Report\n\n“${body}”.`, group);
+    await expect(endOf(entity, memory, readerOf(group))).resolves.toBeNull();
+    const spans = await runInDurableObject(shared(), (_store, state) =>
+      state.storage.sql
+        .exec(
+          `SELECT m.chunk_position, m.quote_start, m.quote_end, i.chunk_position AS current, i.quote_start AS start, i.quote_end AS end
+      FROM memories m JOIN memory_ins i ON i.memory=m.row WHERE m.id=?`,
+          memory
+        )
+        .one()
+    );
+    expect(spans).toMatchObject({
+      chunk_position: 0,
+      quote_start: 3,
+      quote_end: original.length - 1,
+      current: 1,
+      start: 11,
+      end: 11 + body.length,
+    });
+  });
+
+  it("looks up ten formatted quotes together and rechecks access before reading passages", async () => {
+    const group = unique("g");
+    const reader = readerOf(group);
+    const name = unique("Acme");
+    const source = unique("doc");
+    const sources = [source, unique("doc")];
+    const expected = new Map<string, string>();
+    for (const key of sources) {
+      const text = Array.from(
+        { length: 5 },
+        (_, i) => `Balance ${i} is\n   -500.`
+      ).join(" ");
+      // oxlint-disable-next-line no-await-in-loop -- add the version before its memories
+      const first = await version(key, text, group);
+      for (let i = 0; i < 5; i += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one add at a time
+        const { memory } = await memoryOn(
+          { source: key, version: first, quote: `Balance ${i} is -500`, group },
+          { name },
+          { statement: `${name} entry ${key} ${i}.` }
+        );
+        expected.set(memory, text);
+      }
+    }
+    const finding = await shared().find({
+      reader,
+      question: name,
+      budget: { tokens: 20_000 },
+    });
+    const hits = finding.memories.entities;
+    expect(hits).toHaveLength(10);
+    const lookup = async (as: PersonReader, withheld?: Set<string>) =>
+      await lookupContexts(shared(), hits, as, withheld);
+    const result = await lookup(reader);
+    expect.soft(result.queries).toHaveLength(1);
+    expect.soft(result.queries.join(" ")).not.toMatch(/instr\s*\(/iu);
+    expect
+      .soft(result.contexts)
+      .toStrictEqual(
+        hits.map(({ id }) => ({ position: 0, text: expected.get(id) }))
+      );
+    const unauthorized = await lookup(readerOf());
+    const withheld = await lookup(reader, new Set([source]));
+    await shared().eraseSource({ source, reason: "deleted" });
+    const erased = await lookup(reader);
+    expect(
+      [unauthorized, withheld, erased].map(
+        ({ contexts }) => contexts.filter(Boolean).length
+      )
+    ).toStrictEqual([0, 5, 5]);
+  });
+
   it("ends at the add of the version that no longer holds it, keeps its history, and is current again when a later version says it again", async () => {
     const group = unique("g");
     const reader = readerOf(group);
@@ -816,7 +933,222 @@ const quoteOf = (capital: number): string =>
     " "
   );
 
+const span = (text: string, quote: string) =>
+  evidenceIn(() => [{ position: 0, text }])(quote);
+
 describe("matching a quote against a text", () => {
+  it("keeps a comparison at the start of a quote and skips blockquote markers on source lines", () => {
+    for (const [text, quote] of [
+      ["Churn must stay > 5% this year", "> 5% this year"],
+      ["score > 3", "> 3"],
+      ["> 3 engineers joined", "> 3 engineers joined"],
+      [">> 3 engineers joined", ">> 3 engineers joined"],
+      ["Thanks!\n> 50 seats at $10", "> 50 seats at $10"],
+      ["3 engineers joined.\n> 3 engineers joined", "> 3 engineers joined"],
+      ["> 3 engineers joined", "3 engineers joined"],
+      ["Thanks!\n> 50 seats at $10", "50 seats at $10"],
+      ["Thanks!\n> 50 seats at $10", "Thanks!\n> 50 seats at $10"],
+    ] as const) {
+      const index = quoteIndexOf(text);
+      expect.soft(index.holds(quote), text).toBe(true);
+      expect.soft(index.pairs(), text).toContain(pairOf(quote));
+      expect.soft(span(text, quote), text).toMatchObject({
+        quoteStart: text.indexOf(quote),
+        quoteEnd: text.length,
+      });
+    }
+    for (const [text, quote] of [
+      ["Churn was 5% this year", "> 5% this year"],
+      ["Threshold: 10", "> 10"],
+      ["Threshold: 10", ">> 10"],
+      ["Churn must stay > 5% this year", "5% this year"],
+    ] as const) {
+      expect.soft(quoteIndexOf(text).holds(quote), text).toBe(false);
+      expect.soft(span(text, quote), text).toBeNull();
+    }
+  });
+
+  it("cites the whole compound even when its first part names an entity", () => {
+    const text = "Rabatt auf alle Nordwind-Abos.";
+    const index = quoteIndexOf(text);
+    expect(index.holds("Nordwind-Abos")).toBeTruthy();
+    expect(span(text, "Nordwind-Abos")).toStrictEqual({
+      chunkPosition: 0,
+      quoteStart: text.indexOf("Nordwind"),
+      quoteEnd: text.length - 1,
+    });
+    expect(index.holds("Nordwind")).toBeFalsy();
+    expect(span(text, "Nordwind")).toBeNull();
+  });
+
+  it("only treats a spaced marker as optional at a quoted line", () => {
+    const index = quoteIndexOf("> 3");
+    expect([
+      index.holds("> 3"),
+      index.holds(">3"),
+      index.pairs().includes(">3"),
+    ]).toStrictEqual([true, false, true]);
+  });
+
+  it("distinguishes comparisons and signs without treating bullets or prose as amounts", () => {
+    for (const [text, quote] of [
+      ["- 3 engineers joined", "3 engineers joined"],
+      ["Team:\n- 3 engineers", "Team: 3 engineers"],
+      ["- 50% of revenue", "50% of revenue"],
+      ["+ $2M ARR", "$2M ARR"],
+      ["costs -\n500", "costs 500"],
+      ["> Acme Corp approved the budget.", "Acme Corp approved the budget."],
+      ["This is ==very important== to us", "very important to us"],
+      ["== History ==", "History"],
+      ["customer=Acme Corp signed", "Acme Corp signed"],
+      ["Budget: ＞ £50", "Budget: > £50"],
+      ["From: Alice <alice@acme.test>", "Alice alice@acme.test"],
+      ["Step 1 -> Done", "Step 1 Done"],
+      ["A => B", "A B"],
+      ["5–10", "5-10"],
+      ["2-5 million", "2–5 million"],
+      ["Item 1 $-50", "Item 1"],
+      ["Item 1 $ -50", "Item 1"],
+      ["Total: 100\n$-50", "Total: 100"],
+      ["Item 1 $.50", "Item 1"],
+    ] as const) {
+      expect.soft(quoteIndexOf(text).holds(quote), text).toBe(true);
+    }
+    const operators = [
+      "!==",
+      "===",
+      "==",
+      "!=",
+      "<=",
+      ">=",
+      "<>",
+      "≠",
+      "≤",
+      "≥",
+      "=",
+      "<",
+      ">",
+      "",
+    ];
+    for (const operator of operators) {
+      const index = quoteIndexOf(`x ${operator} 0`);
+      expect
+        .soft(
+          operators.filter((other) => index.holds(`x ${other} 0`)),
+          operator
+        )
+        .toStrictEqual([operator]);
+    }
+    for (const [text, quote] of [
+      ["-$50", "$50"],
+      ["$-50", "50"],
+      ["+50%", "50%"],
+      ["Item 1 $-50", "-50"],
+      ["Item 1 $ -50", "-50"],
+      ["Total: 100\n$-50", "-50"],
+      ["Item 1 $.50", ".50"],
+      ["Threshold: > 10", "Threshold: < 10"],
+      ["> £50", "< £50"],
+      ["status != null", "status = null"],
+      ["status !== active", "status === active"],
+      ["tier !== gold", "tier === gold"],
+      ["approved ≠ true", "approved = true"],
+      ["approved != true", "approved = true"],
+      ["a <> b", "a = b"],
+      ["x += 5", "x = 5"],
+      ["x *= 5", "x = 5"],
+      ["x /= 5", "x = 5"],
+    ] as const) {
+      expect.soft(quoteIndexOf(text).holds(quote), text).toBe(false);
+    }
+  });
+
+  it("keeps a trailing currency before another line or a spaced operator", () => {
+    for (const [text, price] of [
+      ["1. Price: 100€\n2. Tax: 20€", "Price: 100"],
+      ["Total: 100€\n- 2 items", "100"],
+      ["100€ - 200€", "100"],
+      ["100€ – 200€", "100"],
+      ["100€ + 20€", "100"],
+    ] as const) {
+      const index = quoteIndexOf(text);
+      expect.soft(index.holds(`${price}€`), text).toBe(true);
+      expect.soft(index.holds(price), text).toBe(false);
+    }
+  });
+
+  it("folds amount punctuation while keeping original UTF-16 boundaries", () => {
+    for (const sign of [
+      "-",
+      "−",
+      "–",
+      "\u2010",
+      "\u2011",
+      "\uFE63",
+      "\uFF0D",
+    ]) {
+      expect.soft(quoteIndexOf(`${sign}500`).holds("-500"), sign).toBe(true);
+    }
+    for (const [text, quote] of [
+      ["＋50％", "+50%"],
+      ["＄－50", "$-50"],
+      ["＜＝ €5", "<= €5"],
+      ["＞ £50", "> £50"],
+      ["＝ ¥10", "= ¥10"],
+    ] as const) {
+      const spanOf = evidenceIn(() => [{ position: 2, text: `📘 ${text}.` }]);
+      expect.soft(spanOf(quote), text).toStrictEqual({
+        chunkPosition: 2,
+        quoteStart: 3,
+        quoteEnd: 3 + text.length,
+      });
+    }
+  });
+
+  it("never cites part of an invisible character as a word or punctuation", () => {
+    expect
+      .soft(span("a\u0007b", "a\\"))
+      .toMatchObject({ quoteStart: 0, quoteEnd: 1 });
+    expect.soft(span("\uFEFFid,name", "FEFF")).toBeNull();
+    expect
+      .soft(span("\uFEFFid,name", "id,name"))
+      .toMatchObject({ quoteStart: 1, quoteEnd: 8 });
+    expect.soft(span("a\uFEFFb", "a u")).toBeNull();
+    expect
+      .soft(span("a\uFEFFb", "a\\u{FEFF}b"))
+      .toMatchObject({ quoteStart: 0, quoteEnd: 3 });
+    expect
+      .soft(span("a\u{E0041}b", "b"))
+      .toMatchObject({ quoteStart: 3, quoteEnd: 4 });
+  });
+
+  it("reads a passage once for distinct quotes in one version", () => {
+    let reads = 0;
+    const spanOf = evidenceIn(() => [
+      {
+        position: 0,
+        get text() {
+          reads += 1;
+          return "first second third";
+        },
+      },
+    ]);
+    expect([
+      spanOf("first")?.quoteStart,
+      spanOf("third")?.quoteStart,
+      reads,
+    ]).toStrictEqual([0, 13, 1]);
+  });
+
+  it("allows list markers and quotation marks around a signed amount", () => {
+    const index = quoteIndexOf("- Balance: −500.\n- “Rate: 10 %”");
+    expect([
+      index.holds("Balance: -500"),
+      index.holds('"Rate: 10%"'),
+      index.holds("Balance: 500"),
+    ]).toStrictEqual([true, true, false]);
+  });
+
   it("finds exactly the runs of words a text holds, whatever their case and form", () => {
     let state = 7;
     const random = (): number => {
