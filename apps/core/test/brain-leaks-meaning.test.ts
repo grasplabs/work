@@ -1,4 +1,8 @@
-import { recallBudgetMax, recallLimit } from "@grasp-os/brain/contract";
+import {
+  recallBudgetMax,
+  recallLimit,
+  vectorModelNameOf,
+} from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -101,6 +105,59 @@ describe(
     beforeEach(async () => {
       await restoreStore(emptyStore);
       await brainWorkForgotten();
+    });
+
+    it("recovers a public neighbour displaced before rescoring without any word hits", async () => {
+      const store = sharedStore();
+      const model = { name: "shortlist", build: "1" };
+      const codes = { name: vectorModelNameOf(model), centre: [0, 0] };
+      const company = { person: null, groups: ["company"] };
+      const request = {
+        reader: { person: "member", groups: ["company", "team:planning"] },
+        question: "crane",
+        budget: { tokens: 3000 },
+        mode: "automatic" as const,
+        meaning: { model, vector: [1, 0.01], floor: 0.3 },
+      };
+      // The public passage is one bit away but nearly parallel. All 256
+      // team passages match both bits and fall below the cosine floor.
+      await store.addSource({
+        source: "upload:public",
+        change: "public",
+        access: { kind: "audience", group: "company" },
+        text: "Harbour equipment.",
+      });
+      await store.putVectors({
+        model: codes,
+        vectors: [
+          {
+            chunk: { source: "upload:public", version: 1, position: 0 },
+            vector: [1, -0.01],
+          },
+        ],
+      });
+      await store.addSource({
+        source: "upload:team",
+        change: "team",
+        access: { kind: "audience", group: "team:planning" },
+        text: Array.from({ length: 256 }, () => "Yard ".padEnd(650, "x")).join(
+          "\n\n"
+        ),
+      });
+      await store.putVectors({
+        model: codes,
+        vectors: Array.from({ length: 256 }, (_, position) => ({
+          chunk: { source: "upload:team", version: 1, position },
+          vector: [0.01, 1],
+        })),
+      });
+      const wider = await store.find(request);
+      expect(wider.meaning).toStrictEqual([]);
+      const search = [request, company] as const;
+      const turn = await store.find(...search);
+      expect(turn.meaning.map(({ source }) => source)).toStrictEqual([
+        "upload:public",
+      ]);
     });
 
     it("answers every question by meaning exactly as before anything the reader may not read was added and embedded, across an erasure and a change of membership", async () => {
@@ -487,6 +544,7 @@ describe(
         "core recallOwnedAs",
         "core recallPassagesAs",
         "core recalledTokens",
+        "core sharedForTurn",
         "sources search",
       ];
       expect({

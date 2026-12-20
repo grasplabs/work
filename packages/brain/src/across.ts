@@ -17,6 +17,9 @@ import {
   byNearness,
   byWordsFound,
   foundOrder,
+  lengthPenalty,
+  phrasingOf,
+  termWeights,
 } from "./order.ts";
 import { fuse, packOf } from "./pack.ts";
 import type { Entry } from "./pack.ts";
@@ -29,19 +32,15 @@ import type { Word, WordMemo } from "./words.ts";
 // them would have found, then fused and packed (pack.ts) as recall.ts
 // specifies. A store's own `recall` is this over that store alone.
 //
-// Why merging is exact: every way orders a passage by what it holds itself
-// (recall.ts: never BM25, no count over other rows), so the order is a
-// total order over passages, whatever store holds them, and the first N of
-// all stores together are among the first N of each. Per way:
+// How each way combines the stores' lists before fusion:
 //
-// - Words: count telling terms in the body, then including the breadcrumb,
-//   then stop words and exact forms in the body. Prefer newer, then
-//   shorter, then order by source and place. Keep the first `recallLimit`
-//   of all. Then, when those are fewer, as many of the
-//   passages only its stop words find as are missing: a store asked for
-//   them when its own were fewer, and asked for at least as many as all
-//   together are missing. Which telling words were found is what any
-//   store found.
+// - Automatic words: add frequencies before reranking the bounded
+//   candidates. With more than four lists worth of tied combinations,
+//   the local cut can omit a hit that another store would promote.
+// - Explicit words: a passage's score depends only on its own words, so
+//   the best N across stores are among each store's best N. If the combined
+//   list is short, each store already looked up enough stop-only passages
+//   to fill it.
 // - Exact: for each part, a store gives its first `exactCandidatesMax`
 //   candidates in the statement's order (held as a phrase in the word
 //   index first, then newer, shorter, by source and place), and says when
@@ -74,6 +73,7 @@ export const canUseMeaning = (question: string): boolean =>
 export const foundNothing = ({
   memories,
   otherSubjects: _unranked,
+  automatic: _automatic,
   ...passages
 }: Finding): boolean =>
   Object.values(passages).every((list) => list.length === 0) &&
@@ -126,11 +126,32 @@ const foundAs = (
 const byWords = (
   findings: readonly Finding[]
 ): { found: Entry[]; terms: Set<number> } => {
+  const counts: number[] = [];
+  for (const { automatic } of findings) {
+    if (!automatic) {
+      continue;
+    }
+    for (const [term, count] of automatic.counts.entries()) {
+      counts[term] = (counts[term] ?? 0) + count;
+    }
+  }
+  const rarity = termWeights(counts);
   const telling = allOf(findings, ({ words }) => words)
+    .map((hit) => {
+      const phrasing = hit.matches ? phrasingOf(hit.stops, hit.length) : 0;
+      return {
+        ...hit,
+        phrasing,
+        score: hit.matches ? rarity(hit.matches) - lengthPenalty(phrasing) : 0,
+      };
+    })
     .toSorted(
       (a, b) =>
         b.bodyWords - a.bodyWords ||
         b.words - a.words ||
+        (a.matches && b.matches ? b.exact - a.exact : 0) ||
+        b.score - a.score ||
+        b.phrasing - a.phrasing ||
         b.stops - a.stops ||
         b.exact - a.exact ||
         byPassage(a, b)
@@ -166,7 +187,7 @@ const byExact = (
   findings: readonly Finding[],
   exacts: ReturnType<typeof exactsOf>,
   byWordsRank: ReadonlyMap<number, number>
-): { lists: Entry[][]; parts: Set<number>; capped: Set<number> } => {
+) => {
   const candidates = allOf(findings, ({ exact }) => exact);
   const capped = new Set(
     findings.flatMap((finding) => finding.capped.map(({ part }) => part))
@@ -211,6 +232,14 @@ const byExact = (
   );
   return {
     lists,
+    // Dates already in the words list get protection, not a second vote.
+    dates: new Set(
+      held.flatMap(({ candidate, parts }) =>
+        [...parts].some((part) => exacts[part]?.kind === "date")
+          ? [candidate.row]
+          : []
+      )
+    ),
     parts: new Set(held.flatMap(({ parts }) => [...parts])),
     capped,
   };
@@ -532,6 +561,7 @@ const candidateKey = (entry: Entry) =>
 const rankedFor = (
   question: string,
   findings: readonly Finding[],
+  automatic: boolean,
   other?: readonly Finding[]
 ) => {
   const exacts = exactsOf(question);
@@ -548,16 +578,25 @@ const rankedFor = (
   );
   const memories = memoriesOf(findings, other);
   const dated = (index: number) => exacts[index]?.kind === "date";
-  const ranked = fuse([
-    ...exact.lists.filter((_, index) => !dated(index)),
-    words.found,
-    ...exact.lists.filter((_, index) => dated(index)),
-    memories.words,
-    memories.entities,
-    byMeaning(findings),
-  ]);
-  return { ranked, exacts, terms, exact, words };
+  const { ranked, trimmed } = fuse(
+    [
+      ...exact.lists.filter((_, index) => !dated(index)),
+      words.found,
+      ...exact.lists.filter((_, index) => dated(index)),
+      memories.words,
+      memories.entities,
+      byMeaning(findings),
+    ],
+    automatic,
+    exact.dates
+  );
+  return { ranked, exacts, terms, exact, words, trimmed };
 };
+
+interface Original {
+  question: string;
+  findings: readonly Finding[];
+}
 
 /**
  * The pack for `question` within `budget` tokens from what `findings` (one
@@ -576,19 +615,30 @@ export const packAcross = (
   question: string,
   budget: number,
   findings: readonly Finding[],
-  original?: { question: string; findings: readonly Finding[] }
+  original?: Original
 ): Pack => {
-  const { ranked, exacts, terms, exact, words } = rankedFor(
+  const automatic = [...findings, ...(original?.findings ?? [])].some(
+    (finding) => finding.automatic !== undefined
+  );
+  const { ranked, exacts, terms, exact, words, trimmed } = rankedFor(
     question,
     findings,
+    automatic,
     original?.findings
   );
+  let cut = trimmed;
   if (original) {
     // The resolved subject ranks first. Append the original question's
     // other hits before fitting quotes, contested groups and context once.
     // The two snapshots can reuse a row for different passage versions.
     const seen = new Set(ranked.map(candidateKey));
-    const fallback = rankedFor(original.question, original.findings, findings);
+    const fallback = rankedFor(
+      original.question,
+      original.findings,
+      automatic,
+      findings
+    );
+    cut ||= fallback.trimmed;
     // A literal-only passage needs its own matching excerpt when the
     // budget cannot fit the whole passage.
     const asked = { terms: fallback.terms.telling, exacts: fallback.exacts };
@@ -598,7 +648,13 @@ export const packAcross = (
       }
     }
   }
-  const pack = packOf(ranked, { terms: terms.telling, exacts }, budget, []);
+  const pack = packOf(
+    ranked,
+    { terms: terms.telling, exacts },
+    budget,
+    [],
+    automatic
+  );
   // What a packed memory holds, as packed (its statement, and its quote
   // when the budget gave it), was found too.
   const memo: WordMemo = new Map();
@@ -641,7 +697,7 @@ export const packAcross = (
       )
       .map(({ word }) => word),
   ];
-  return { ...pack, notFound };
+  return { ...pack, notFound, truncated: pack.truncated || cut };
 };
 
 /** Every passage `finding` holds, by any way. */

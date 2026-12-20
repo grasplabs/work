@@ -55,7 +55,7 @@ expectTypeOf<BrainPack["notFound"][number]>().toEqualTypeOf<
 // moment as a string core reads into the Brain's date, and nothing of
 // who reads, their private links, what they used or what core checks of
 // what is found. Core names the reader and their use (GRA-1753) and
-// restricts code to passages.
+// restricts code to explicit passage search.
 expectTypeOf<BrainRecall["question"]>().toEqualTypeOf<Request["question"]>();
 expectTypeOf<Mutable<BrainRecall["budget"]>>().toEqualTypeOf<
   Request["budget"]
@@ -66,6 +66,7 @@ expectTypeOf<Exclude<keyof BrainRecall, "asOf">>().toEqualTypeOf<
     | "asOf"
     | "reader"
     | "only"
+    | "mode"
     | "used"
     | "links"
     | "meaning"

@@ -35,7 +35,7 @@ export type BrainEnv = Pick<Env, "BRAIN_STORE" | "DURABLE_OBJECT_JURISDICTION">;
 // whose store is erased; never anyone else.
 
 /** The shared store: what more than one person may read. */
-export const brain = (env: BrainEnv): Brain =>
+export const brain = (env: BrainEnv) =>
   brainOf(inJurisdiction(env, env.BRAIN_STORE));
 
 /** `person`'s own store: what only they may read (above). */

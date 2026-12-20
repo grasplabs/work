@@ -254,6 +254,8 @@ describe("the Brain evaluation", () => {
       afterExplicit.recall.ways.meaning.recalls -
       full.recall.ways.meaning.recalls;
     const fullSearches = full.recall.ways.meaning.recalls - before;
+    let previous = afterExplicit.recall.ways.meaning.recalls;
+    const scans: number[] = [];
     for (const { question, brain, explicit } of limited) {
       const asker = askerOf(question);
       const chatStarted = performance.now();
@@ -269,6 +271,11 @@ describe("the Brain evaluation", () => {
         "automatic"
       );
       const chatMs = performance.now() - chatStarted;
+      // oxlint-disable-next-line no-await-in-loop -- count this question before the next
+      const overview = await brainWorkOverview(env);
+      const current = overview.recall.ways.meaning.recalls;
+      scans.push(current - previous);
+      previous = current;
       const scoredChat = scorePack(question, pack);
       expect(scoredChat.packTokens).toBeLessThanOrEqual(
         turnRecallBudget.tokens
@@ -321,7 +328,9 @@ describe("the Brain evaluation", () => {
       })}`
     );
     // All three passes search by meaning exactly where the store's parser
-    // finds signal. Count only the shared store, once per eligible query.
+    // finds signal. A company fallback searches with the same vector
+    // because team hits can displace neighbours even before rescoring.
+    // Check each question so a second scan cannot hide a missing one.
     const eligible = questions.filter(
       ({ question }) =>
         termsOf(question).telling.length > 0 || exactsOf(question).length > 0
@@ -330,13 +339,16 @@ describe("the Brain evaluation", () => {
       embeddingFailures,
       fullSearches,
       explicitSearches,
-      chatSearches: vectorSearches - fullSearches - explicitSearches,
     }).toStrictEqual({
       embeddingFailures: 0,
       fullSearches: eligible,
       explicitSearches: eligible,
-      chatSearches: eligible,
     });
+    for (const [index, { question }] of questions.entries()) {
+      const signal =
+        termsOf(question).telling.length > 0 || exactsOf(question).length > 0;
+      expect(signal ? [1, 2] : [0]).toContain(scans[index]);
+    }
     expect(leaking).toStrictEqual([]);
     expect(uncut).toStrictEqual([]);
 
