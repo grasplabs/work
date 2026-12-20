@@ -488,7 +488,6 @@ const nothingFound = ({ mode }: RecallRequest): Finding => ({
   words: [],
   stopWords: [],
   terms: [],
-  checkedTerms: [],
   exact: [],
   capped: [],
   meaning: [],
@@ -1247,12 +1246,26 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         }
       },
     };
-    const found = this.#linked(() =>
-      find(this.ctx.storage.sql, asked, way, undefined, candidates)
-    );
-    if (candidates) {
-      collectEvidence(found, candidates.add);
-    }
+    // Stamp the same synchronous snapshot as the ranking, even when an
+    // upstream denial forces a second read.
+    const rank = (excluded?: ReadonlySet<string>) =>
+      this.#linked(() => {
+        const result = find(
+          this.ctx.storage.sql,
+          asked,
+          way,
+          excluded,
+          excluded ? undefined : candidates
+        );
+        if (candidates && !excluded) {
+          collectEvidence(result, candidates.add);
+        }
+        if (asked.withSnapshot) {
+          result.snapshot = { epoch: this.#epoch(), revocable: keys.size > 0 };
+        }
+        return result;
+      });
+    const found = rank();
     if (!access || keys.size === 0) {
       return found;
     }
@@ -1272,9 +1285,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         return nothingFound(asked);
       }
       const excluded = new Set([...denied, ...(withheld ?? [])]);
-      const ranked = this.#linked(() =>
-        find(this.ctx.storage.sql, asked, way, excluded)
-      );
+      const ranked = rank(excluded);
       // Check the final evidence too, including traversed edges.
       collectEvidence(ranked, (source) => {
         if (

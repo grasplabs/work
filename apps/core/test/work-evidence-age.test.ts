@@ -8,6 +8,7 @@ import { z } from "zod";
 import { addSource } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { embedderModel } from "../src/embedder.ts";
+import { settleOnboardingBrain } from "../src/onboarding/brain-bridge.ts";
 import { intakeIds } from "../src/onboarding/brain-intake.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
@@ -19,7 +20,10 @@ import {
   toolStep,
   transcript,
 } from "./agent-chat.ts";
-import { withRemovalsRefused } from "./brain-erasures-failing.ts";
+import {
+  erasuresFailing,
+  withRemovalsRefused,
+} from "./brain-erasures-failing.ts";
 import { handOverNow } from "./brain-interviews-harness.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { answering as objectAnswering, withEnv } from "./chat-env-faults.ts";
@@ -58,7 +62,7 @@ import { outcome, signedInApi } from "./sign-in.ts";
 // onboarding as it draws the work and gives it to the Brain, its Knowledge
 // tab, and what a chat's model is told of its hours in a real turn
 // (`show_thinking`), and of the team's claims, drawings and routines it is
-// handed from the Brain (brain-search.ts `oldSourcesOf`), by the recall
+// handed from the Brain (brain-search.ts `forModel`), by the recall
 // before a question and by its own search. The model provider is faked behind connect. Connect
 // checks a model call's grant against its own clock, which a faked `Date`
 // in the tests' isolate never reaches: so the interviews are made old
@@ -101,9 +105,7 @@ import { outcome, signedInApi } from "./sign-in.ts";
 // - A day, or a week, told to the model.
 // - Someone's newer agreement marking new what doesn't rest on them.
 // - Anything but a team's claim, drawing or routine marked old.
-// - What is old answering after the recall's time, and the recall then
-//   handing over, and marking the chat, after all; or read twice for a
-//   first question, which asks no analysis.
+// - A late search marking a chat, or a search reading onboarding.
 
 const idp = mockIdp();
 
@@ -150,10 +152,12 @@ const agreedSchema = z.record(z.string(), z.string());
  * everywhere it keeps one: when each person last agreed, the generation
  * drawn of them, whose agreements each piece of work was drawn from, when
  * each fact was approved, and the week noted with each claim and drawing
- * of them. Nothing else changes, so nothing is due that wasn't. When each
- * agreed then is returned, by person.
+ * of them. For a team already handed over, leave its recorded weeks
+ * untouched and schedule intake to refresh them from the approvals.
  */
-const agreedLongAgo = async (): Promise<Map<string, string>> =>
+const agreedLongAgo = async (
+  refreshTeam?: string
+): Promise<Map<string, string>> =>
   await runInDurableObject(onboardingStore(env), (_instance, state) => {
     const { sql } = state.storage;
     const people = sql
@@ -190,19 +194,27 @@ const agreedLongAgo = async (): Promise<Map<string, string>> =>
         revision
       );
     }
-    for (const table of ["brain_claims", "brain_drawings"]) {
-      for (const { source, heard } of sql
-        .exec<{
-          source: string;
-          heard: string | null;
-        }>(`SELECT source, heard FROM ${table}`)
-        .toArray()) {
-        sql.exec(
-          `UPDATE ${table} SET heard = ? WHERE source = ?`,
-          heard === null ? null : weekBack(heard),
-          source
-        );
+    if (refreshTeam === undefined) {
+      for (const table of ["brain_claims", "brain_drawings"]) {
+        for (const { source, heard } of sql
+          .exec<{
+            source: string;
+            heard: string | null;
+          }>(`SELECT source, heard FROM ${table}`)
+          .toArray()) {
+          sql.exec(
+            `UPDATE ${table} SET heard = ? WHERE source = ?`,
+            heard === null ? null : weekBack(heard),
+            source
+          );
+        }
       }
+    } else {
+      sql.exec(
+        "INSERT INTO brain_teams (team, due_at) VALUES (?, ?) ON CONFLICT (team) DO UPDATE SET due_at = excluded.due_at",
+        refreshTeam,
+        new Date().toISOString()
+      );
     }
     const works = sql
       .exec<{
@@ -226,6 +238,16 @@ const agreedLongAgo = async (): Promise<Map<string, string>> =>
       people.map(({ person, agreed_at: agreed }) => [person, back(agreed)])
     );
   });
+
+const claimWeeks = async (claims: readonly { source: string }[]) => {
+  await handOverNow();
+  const brain = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
+  const versions = await brain.readCurrent({
+    reader: { person: "member", groups: ["company", "members"] },
+    sources: claims.map(({ source }) => `claim:${source}`),
+  });
+  return versions.map(({ evidenceWeek }) => evidenceWeek ?? null);
+};
 
 /** A drawing the model answers with. */
 const drawingReply = (value: unknown): ProviderReply => ({
@@ -452,15 +474,13 @@ const lastTryWhile = async (
     vi.useRealTimers();
     const { gave: next } = await intake(ids, [lastCited]);
     const claims = await store.standingClaims();
-    const heard = await store.heardOf(
-      claims
-        .filter(({ team }) => team === ids.team)
-        .map(({ source }) => ({ producer: "claim" as const, id: source }))
+    const heard = await claimWeeks(
+      claims.filter(({ team }) => team === ids.team)
     );
     return {
       team: ids.team,
       rikWeek: isoWeekOf(rikAgreed),
-      result: { last, next, weeks: [...heard.values()] },
+      result: { last, next, weeks: heard },
     };
   } finally {
     vi.useRealTimers();
@@ -845,7 +865,11 @@ describe(
           says("They come in through Zendesk.")
         );
         const { chat, ask } = await chats.newChat();
-        await ask(question);
+        await withEnv(
+          chats,
+          { ONBOARDING: undefined },
+          async () => await ask(question)
+        );
         const [recall] = await toolResults(chats.stub, chat.id, {
           recalls: true,
         });
@@ -858,7 +882,25 @@ describe(
       };
       const fresh = await handed();
       // Its people told it long ago; nothing new said since.
-      await agreedLongAgo();
+      const sources = async () => {
+        const { items, memories } =
+          await member.api.brainSources.search(question);
+        expect(JSON.stringify({ items, memories })).not.toMatch(
+          /evidenceWeek|\d{4}-W\d{2}/u
+        );
+        return items
+          .filter(
+            ({ source }) =>
+              source.producer === "claim" || source.producer === "drawing"
+          )
+          .map(({ source, version }) => ({ source, version }));
+      };
+      const initial = await sources();
+      expect(initial).toHaveLength(2);
+      await agreedLongAgo(ids.team);
+      await intake(ids, [zendeskClaim], backs);
+      await handOverNow();
+      await expect(sources()).resolves.toStrictEqual(initial);
       const old = await handed();
       // Drawn again from the same interviews, today, as a new source.
       await store.drawWorkAgain(tickets.id, { type: "system" });
@@ -918,19 +960,18 @@ describe(
           store.standingDrawings(),
         ]);
         const own = claims.filter(({ team }) => team === ids.team);
-        const heard = await store.heardOf(
-          own.map(({ source }) => ({ producer: "claim" as const, id: source }))
-        );
+        const heard = await claimWeeks(own);
         return {
           claims: own.length,
-          weeks: [...new Set(heard.values())].flatMap((week) =>
+          weeks: [...new Set(heard)].flatMap((week) =>
             week === null ? [] : [week]
           ),
           drawings: drawings.filter(({ team }) => team === ids.team).length,
         };
       };
       const fresh = await claimed();
-      const agreed = await agreedLongAgo();
+      const agreed = await agreedLongAgo(ids.team);
+      await intake(ids);
       const old = await claimed();
       const longAgo = isoWeekOf(agreed.get(ids.max) ?? "");
       // Rik says it too, today: a sixth, though a claim rests on five. The
@@ -1000,10 +1041,8 @@ describe(
       const claimed = async () => {
         const claims = await store.standingClaims();
         const own = claims.filter(({ team }) => team === ids.team);
-        const heard = await store.heardOf(
-          own.map(({ source }) => ({ producer: "claim" as const, id: source }))
-        );
-        return { claims: own.length, weeks: [...heard.values()] };
+        const heard = await claimWeeks(own);
+        return { claims: own.length, weeks: heard };
       };
       /** The list, with `coLeads` leading the team beside Lea. */
       const leadingBeside = async (coLeads: readonly string[]) => {
@@ -1584,9 +1623,7 @@ describe(
       const claimed = async () => {
         const claims = await store.standingClaims();
         const own = claims.filter(({ team }) => team === ids.team);
-        const heard = await store.heardOf(
-          own.map(({ source }) => ({ producer: "claim" as const, id: source }))
-        );
+        const heard = await claimWeeks(own);
         const backers = await runInDurableObject(store, (_instance, state) =>
           state.storage.sql
             .exec<{ person: string }>(
@@ -1600,7 +1637,7 @@ describe(
           claims: own.length,
           texts: own.map(({ text }) => text),
           backers,
-          weeks: [...heard.values()],
+          weeks: heard,
         };
       };
       const before = await claimed();
@@ -1873,7 +1910,7 @@ describe(
       });
     });
 
-    it("hands over no claim or drawing that no longer stands, nor says it is old, nor any side of a fact it is a side of, while its withdrawal waits on the Brain", async () => {
+    it("refuses a failed removal and excludes the drawing and its routine while erasure is owed", async () => {
       const store = onboardingStore(env);
       const ids: Ids = await sevenTeam();
       await mapped(ids);
@@ -1976,26 +2013,41 @@ describe(
       const fresh = await handed();
       const disputedFresh = await disputed();
       const missingFresh = await missing();
-      // The drawing falls in onboarding, but the Brain still holds it.
       const device = await openLink(ids.rik);
-      const { refused, stands, falling, disputedFalling, missingFalling } =
-        await withRemovalsRefused(async () => {
-          const withdrawal = await outcome(interviewOf(device).withdraw());
-          const [claims, drawings] = await Promise.all([
-            store.standingClaims(),
-            store.standingDrawings(),
-          ]);
-          return {
-            refused: withdrawal !== "ok",
-            stands: {
-              claims: claims.filter(({ team }) => team === ids.team).length,
-              drawings: drawings.filter(({ team }) => team === ids.team).length,
-            },
-            falling: await handed(),
-            disputedFalling: await disputed(),
-            missingFalling: await missing(),
-          };
-        });
+      await withRemovalsRefused(async () => {
+        await expect(outcome(interviewOf(device).withdraw())).resolves.not.toBe(
+          "ok"
+        );
+        const standingDrawings = await store.standingDrawings();
+        expect(
+          standingDrawings.some(({ source }) => source === drawing?.source)
+        ).toBeTruthy();
+        await expect(handed()).resolves.toStrictEqual(fresh);
+      });
+      // Removal succeeds on retry. Fail both the inline erase and the
+      // request's drain, so only the clock can settle the debt.
+      const failing = erasuresFailing();
+      await withEnv(
+        { stub: store },
+        { BRAIN_STORE: failing.BRAIN_STORE },
+        async () => {
+          await interviewOf(device, failing).withdraw();
+        }
+      );
+      const owed = async () => {
+        const entries = await store.owedErasures({ claims: true });
+        return entries.some(
+          (entry) =>
+            entry.kind === "drawing" && entry.source === drawing?.source
+        );
+      };
+      await expect(owed()).resolves.toBeTruthy();
+      const falling = await handed();
+      const disputedFalling = await disputed();
+      const missingFalling = await missing();
+      await settleOnboardingBrain(env);
+      await expect(owed()).resolves.toBeFalsy();
+      await expect(handed()).resolves.toStrictEqual(falling);
       // The claim, the drawing and its routine, none old; and the
       // document, never marked.
       const standing = {
@@ -2009,18 +2061,17 @@ describe(
       // The drawing no longer stands: neither it nor its routine is
       // handed over, and nothing is said to be old.
       const withheld = { ...standing, drawing: [], routine: [] };
-      // Both sides of how long one takes, contested; then neither, as the
-      // drawing's side no longer stands: never theirs alone, still marked
-      // contested beside a side it doesn't hand over.
+      // A private correction found by its own words stays readable.
+      // It no longer cites the drawing or competes with the lost report.
       const bothSides = {
         drawings: true,
         theirs: true,
         contested: [true],
         marked: true,
       };
-      const noSide = {
+      const privateOnly = {
         drawings: false,
-        theirs: false,
+        theirs: true,
         contested: [],
         marked: false,
       };
@@ -2033,8 +2084,6 @@ describe(
         truncated: false,
       };
       expect({
-        refused,
-        stands,
         fresh,
         falling,
         disputedFresh,
@@ -2042,12 +2091,10 @@ describe(
         missingFresh,
         missingFalling,
       }).toStrictEqual({
-        refused: true,
-        stands: { claims: 1, drawings: 0 },
         fresh: { recall: standing, search: standing },
         falling: { recall: withheld, search: withheld },
         disputedFresh: { recall: bothSides, search: bothSides },
-        disputedFalling: { recall: noSide, search: noSide },
+        disputedFalling: { recall: privateOnly, search: privateOnly },
         missingFresh: [found, found],
         missingFalling: [notFound, notFound],
       });
@@ -2139,116 +2186,95 @@ describe(
         const member = await signedInApi(idp, "user");
         const chats = await personalChatsOf(member.userId);
         const device = await openLink(ids.rik);
-        const restore = crypto.randomUUID();
-        const restored = async () => {
-          await runInDurableObject(brain, (_instance, state) => {
-            state.storage.sql.exec(
-              "DELETE FROM restores WHERE export = ?",
-              restore
-            );
-          });
-        };
         const defers = "status" in reply || "hang" in reply;
         let analyses = 0;
-        let refused = false;
-        // A failed store removal leaves a drawing visible to the index
-        // after the onboarding has withdrawn it.
-        const withdraw = async () => {
-          await runInDurableObject(brain, (_instance, state) => {
-            state.storage.sql.exec(
-              "INSERT INTO restores (export, checked, part, restored, state, started_at) VALUES (?, 0, 0, 0, 'running', ?)",
-              restore,
-              Date.now()
-            );
-          });
-          try {
-            await interviewOf(device)
-              .withdraw()
-              .catch(() => {
-                refused = true;
-              });
-          } finally {
-            await restored();
-          }
-        };
+        const withdraw = async () => await interviewOf(device).withdraw();
         await answeringProvider(() => says("Noted."), {
           answerAnalysis: async () => {
             analyses += 1;
-            if (analyses === 1 || (defers && analyses !== 3)) {
+            if (analyses === 3) {
+              return recallDecision("skip");
+            }
+            if (analyses === 1 || (defers && analyses !== 4)) {
               return recallDecision("search", null);
             }
-            if (analyses === 3 && !duringSearch) {
+            if (analyses === 4 && !duringSearch) {
               await withdraw();
             }
             return reply;
           },
         });
+        // Measure the standing result separately. A turn that has already
+        // replayed the drawing must stop when that history is revoked.
+        const baseline = await chats.newChat();
+        const topic = "How are new tickets handled in Zendesk?";
+        await baseline.ask(topic);
+        await baseline.ask(thinQuestion);
+        const before = await toolResults(chats.stub, baseline.chat.id, {
+          recalls: true,
+        });
         const { chat, ask } = await chats.newChat();
-        let stands: number;
-        try {
-          await ask("How are new tickets handled in Zendesk?");
-          await ask(thinQuestion);
-          if (duringSearch) {
-            const pause = { reached: false, released: false };
-            await withEnv(
-              chats,
-              {
-                BRAIN_STORE: objectAnswering(
-                  env.BRAIN_STORE,
-                  "find",
-                  async (own, req, ...rest) => {
-                    if (
-                      !pause.reached &&
-                      typeof req === "object" &&
-                      req !== null &&
-                      "question" in req &&
-                      req.question === resolved
-                    ) {
-                      pause.reached = true;
-                      while (!pause.released) {
-                        // oxlint-disable-next-line no-await-in-loop -- resume when the withdrawal completes in its own request
-                        await scheduler.wait(1);
-                      }
+        await ask(topic);
+        if (duringSearch) {
+          const pause = { reached: false, released: false };
+          await withEnv(
+            chats,
+            {
+              BRAIN_STORE: objectAnswering(
+                env.BRAIN_STORE,
+                "find",
+                async (own, req, ...rest) => {
+                  if (
+                    !pause.reached &&
+                    typeof req === "object" &&
+                    req !== null &&
+                    "links" in req &&
+                    req.links === "shared" &&
+                    "question" in req &&
+                    req.question === resolved
+                  ) {
+                    pause.reached = true;
+                    while (!pause.released) {
+                      // oxlint-disable-next-line no-await-in-loop -- resume when the withdrawal completes in its own request
+                      await scheduler.wait(1);
                     }
-                    return await own(req, ...rest);
                   }
-                ),
-              },
-              async () => {
-                const turn = ask(thinQuestion);
-                try {
-                  await vi.waitFor(() => {
-                    if (!pause.reached) {
-                      throw new Error("The resolved search hasn't started");
-                    }
-                  });
-                  await withdraw();
-                } finally {
-                  pause.released = true;
-                  await turn;
+                  return await own(req, ...rest);
                 }
+              ),
+            },
+            async () => {
+              const turn = ask(thinQuestion);
+              try {
+                await vi.waitFor(() => {
+                  if (!pause.reached) {
+                    throw new Error("The resolved search hasn't started");
+                  }
+                });
+                await withdraw();
+              } finally {
+                pause.released = true;
+                await turn;
               }
-            );
-          } else {
-            await ask(thinQuestion);
-          }
-          if (defers) {
-            // Search again once the planner recovers. The withdrawn drawing
-            // must still stay out, even though its store removal failed.
-            await ask(thinQuestion);
-          }
-          const drawings = await store.standingDrawings();
-          stands = drawings.filter(({ team }) => team === ids.team).length;
-        } finally {
-          await restored();
+            }
+          );
+        } else {
+          await ask(thinQuestion);
         }
+        if (defers) {
+          // Search again once the planner recovers. The withdrawn drawing
+          // must still stay out.
+          await ask(thinQuestion);
+        }
+        const drawings = await store.standingDrawings();
+        const stands = drawings.filter(({ team }) => team === ids.team).length;
         const recalls = await toolResults(chats.stub, chat.id, {
           recalls: true,
         });
-        expect(recalls).toHaveLength(3);
+        expect(recalls).toHaveLength(1);
         const people = [...tellers, ids.lea, ids.sam];
         const standingPack = packSchema.parse(
-          readResult(recalls[1]?.text).returned
+          readResult(before[1]?.text).returned
         );
         const routine = standingPack.memories.filter(
           ({ source }) => source === `drawing:${drawing.source}`
@@ -2257,13 +2283,14 @@ describe(
         expect(routine.some(({ match }) => match === undefined)).toBe(
           resolvedSearch
         );
-        const [, standing, falling] = recalls.map(({ text }) => {
-          const marked = markedIn(text, people);
-          return { drawing: marked.drawing, routine: marked.routine };
-        });
-        expect({ analyses, refused, stands, standing, falling }).toStrictEqual({
-          analyses: defers ? 4 : 3,
-          refused: true,
+        const [, standing, falling] = [...before, ...recalls].map(
+          ({ text }) => {
+            const marked = markedIn(text, people);
+            return { drawing: marked.drawing, routine: marked.routine };
+          }
+        );
+        expect({ analyses, stands, standing, falling }).toStrictEqual({
+          analyses: defers ? 5 : 4,
           stands: 0,
           standing: { drawing: [false], routine: [false] },
           falling: { drawing: [], routine: [] },
@@ -2271,7 +2298,7 @@ describe(
       }
     );
 
-    it("reads what stands once for a chat's first question that finds only the team's claim by its meaning: the decision precedes the search", async () => {
+    it("needs no onboarding read for a chat's first question that finds only the team's claim by its meaning: the decision precedes the search", async () => {
       const store = onboardingStore(env);
       const ids: Ids = await sevenTeam();
       await mapped(ids);
@@ -2317,34 +2344,21 @@ describe(
       const warmUp = await chats.newChat();
       await warmUp.ask("Warm-up.");
       const { chat, ask } = await chats.newChat();
-      let asked = 0;
       await withEnv(
         chats,
-        {
-          ONBOARDING: objectAnswering(
-            env.ONBOARDING,
-            "heardOf",
-            async (own, ...args) => {
-              asked += 1;
-              return await own(...args);
-            }
-          ),
-        },
-        async () => {
-          await ask(question);
-        }
+        { ONBOARDING: undefined },
+        async () => await ask(question)
       );
       const [recall] = await toolResults(chats.stub, chat.id, {
         recalls: true,
       });
       expect({
-        asked,
         failed: recall?.isError,
         claim: recall?.text.includes(claim.text),
-      }).toStrictEqual({ asked: 1, failed: false, claim: true });
+      }).toStrictEqual({ failed: false, claim: true });
     });
 
-    it("hands nothing over, and marks nothing, when what is old answers after the recall's time", async () => {
+    it("hands nothing over, and marks nothing, when the Brain answers after the recall's time", async () => {
       const store = onboardingStore(env);
       const ids: Ids = await sevenTeam();
       await mapped(ids);
@@ -2374,13 +2388,13 @@ describe(
       const { chat, ask } = await chats.newChat();
       const held = Promise.withResolvers<boolean>();
       let asked = 0;
-      // What is old answers only once the turn went on without it.
+      // The shared store answers only once the turn went on without it.
       await withEnv(
         chats,
         {
-          ONBOARDING: objectAnswering(
-            env.ONBOARDING,
-            "heardOf",
+          BRAIN_STORE: objectAnswering(
+            env.BRAIN_STORE,
+            "find",
             async (own, ...args) => {
               asked += 1;
               // Read in the chat's own turn; only its answer waits.
@@ -2412,7 +2426,7 @@ describe(
         told: recall?.text.includes("The recall took too long."),
         private: await object.isPrivateRead(),
       }).toStrictEqual({
-        asked: 1,
+        asked: 2,
         failed: true,
         told: true,
         private: false,

@@ -30,7 +30,6 @@ import type {
   BreakableEmbedder,
   Breakage,
 } from "../../embed/test/test-models.ts";
-import { findingsWithout } from "../src/across.ts";
 import { vectorModelNameOf } from "../src/contract.ts";
 import migrations from "../src/db/migrations/migrations.js";
 import { embedBatch } from "../src/embedding.ts";
@@ -636,7 +635,7 @@ describe("embedding through the queue", () => {
     });
   });
 
-  it("keeps checked sources until the host withholds them and excludes denied keys and groups before ranking", async () => {
+  it("excludes denied keys and groups before ranking", async () => {
     const { source } = await sourcedPolicy();
     await tick(semanticHost());
     const query = {
@@ -645,13 +644,6 @@ describe("embedding through the queue", () => {
     };
     const finding = await store().find(query);
     expect(finding.memories.meaning).toMatchObject([{ source: { source } }]);
-    expect(findingsWithout(query, [finding], () => false)).toStrictEqual([
-      finding,
-    ]);
-    expect(
-      findingsWithout(query, [finding], (key) => key === source)[0]?.memories
-        .meaning
-    ).toStrictEqual([]);
     const deniedBy = async (key: string) => {
       await runInDurableObject(store(), (instance) => {
         Reflect.set(instance, "sharedAccess", {

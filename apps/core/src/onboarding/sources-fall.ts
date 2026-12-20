@@ -34,5 +34,6 @@ export class SourcesFallError extends Error {
  * restore too. The sources it erased: their erasure is owed no more.
  */
 export type SourceRemover = (
-  sources: readonly FallingSource[]
+  sources: readonly FallingSource[],
+  removed: (batch: readonly FallingSource[]) => void
 ) => Promise<readonly FallingSource[]>;

@@ -1106,7 +1106,7 @@ const devPerson = {
  * team's work may no longer show, or it is no longer made) is marked in
  * the transaction of the change that drops it, before that change commits
  * (`#recountStanding`, `#noteClaims`, `#fallenFirst`), so it leaves both
- * before it is out of the Brain.
+ * after the Brain has closed its key.
  */
 const standingClaim = eq(brainClaims.erase, false);
 
@@ -1474,9 +1474,6 @@ const counted = (value: number | undefined): number =>
 
 /** How many people's links one query marks as taken. */
 const takenPage = 90;
-
-/** How many claims or drawings one query reads the age of (`heardOf`). */
-const heardPage = 90;
 
 /** How many interviews a snapshot read parses at once. */
 const adminFactsPage = 100;
@@ -6854,8 +6851,7 @@ export class Onboarding extends CoreObject {
       await this.#fallenFirst(() => {
         this.ctx.storage.transactionSync(() => {
           // Each standing, and each marked that this object hasn't seen
-          // taken out (a removal that failed, a restart): it may be in use
-          // still, so it is taken out before the reading goes.
+          // taken out since a restart, goes before the reading does.
           const inUse = this.#db
             .select({
               source: brainDrawings.source,
@@ -11541,71 +11537,6 @@ export class Onboarding extends CoreObject {
   }
 
   /**
-   * The week each of `sources`, claims and drawings the onboarding gave the
-   * Brain, rests on (`heard`, noted with it: brain-intake.ts `intakeOf`),
-   * by `producer:id`, as a recall cites it, null where its week isn't
-   * known: only those standing now, so one that is falling or fell, or
-   * isn't the onboarding's, isn't in it, and is never handed over. For
-   * what a chat's model is handed (brain-search.ts `toldStanding`): a few
-   * reads by key, never every record, and never a day, a person or a
-   * count.
-   */
-  heardOf(
-    sources: readonly { producer: "claim" | "drawing"; id: string }[]
-  ): Map<string, string | null> {
-    const heard = new Map<string, string | null>();
-    const asked = (producer: "claim" | "drawing"): string[] => [
-      ...new Set(
-        sources.flatMap((source) =>
-          source.producer === producer ? [source.id] : []
-        )
-      ),
-    ];
-    const noted = (
-      producer: "claim" | "drawing",
-      rows: readonly { source: string; heard: string | null }[]
-    ): void => {
-      for (const { source, heard: week } of rows) {
-        heard.set(`${producer}:${source}`, week);
-      }
-    };
-    const claims = asked("claim");
-    const drawings = asked("drawing");
-    // A few at a time: a query binds a hundred values at most.
-    for (let at = 0; at < claims.length; at += heardPage) {
-      noted(
-        "claim",
-        this.#db
-          .select({ source: brainClaims.source, heard: brainClaims.heard })
-          .from(brainClaims)
-          .where(
-            and(
-              inArray(brainClaims.source, claims.slice(at, at + heardPage)),
-              standingClaim
-            )
-          )
-          .all()
-      );
-    }
-    for (let at = 0; at < drawings.length; at += heardPage) {
-      noted(
-        "drawing",
-        this.#db
-          .select({ source: brainDrawings.source, heard: brainDrawings.heard })
-          .from(brainDrawings)
-          .where(
-            and(
-              inArray(brainDrawings.source, drawings.slice(at, at + heardPage)),
-              standingDrawing
-            )
-          )
-          .all()
-      );
-    }
-    return heard;
-  }
-
-  /**
    * How many people do each piece of work, by its Brain id (`intakeIds.workflow`), as the team's
    * map has it: what an opportunity counted from people's own counts is sized by. A count of
    * whoever does it, never of who told it.
@@ -11679,13 +11610,17 @@ export class Onboarding extends CoreObject {
    * The claim `source` as the hand-over adds it now: its sentence and its
    * team, only while it stands (`standingClaim`). Null otherwise.
    */
-  claimToHand(source: string): { text: string; team: string } | null {
+  claimToHand(
+    source: string
+  ): { text: string; team: string; heard: string | null } | null {
     const [row] = this.#db
       .select()
       .from(brainClaims)
       .where(and(eq(brainClaims.source, source), standingClaim))
       .all();
-    return row === undefined ? null : { text: row.text, team: row.team };
+    return row === undefined
+      ? null
+      : { text: row.text, team: row.team, heard: row.heard };
   }
 
   /**
@@ -11965,7 +11900,11 @@ export class Onboarding extends CoreObject {
     );
     const current = new Set(shown.map(({ record }) => record));
     const held = this.#db
-      .select({ source: brainClaims.source, record: brainClaims.record })
+      .select({
+        source: brainClaims.source,
+        record: brainClaims.record,
+        heard: brainClaims.heard,
+      })
       .from(brainClaims)
       .where(and(eq(brainClaims.team, team), eq(brainClaims.erase, false)))
       .all();
@@ -11975,21 +11914,18 @@ export class Onboarding extends CoreObject {
         dropped.map(({ source }) => ({ producer: "claim", id: source }))
       );
     }
-    const kept = new Set(held.map(({ record }) => record));
+    const kept = new Map(held.map((item) => [item.record, item]));
     for (const { record, kind, text, heard } of shown) {
-      if (kept.has(record)) {
-        // As old as what it rests on now.
-        this.#db
-          .update(brainClaims)
-          .set({ heard: heard ?? null })
-          .where(
-            and(
-              eq(brainClaims.team, team),
-              eq(brainClaims.record, record),
-              eq(brainClaims.erase, false)
-            )
-          )
-          .run();
+      const previous = kept.get(record);
+      if (previous) {
+        if (previous.heard !== (heard ?? null)) {
+          this.#db
+            .update(brainClaims)
+            .set({ heard: heard ?? null })
+            .where(eq(brainClaims.source, previous.source))
+            .run();
+          this.#noteHandOver("claim", previous.source);
+        }
       } else {
         const source = crypto.randomUUID();
         this.#db
@@ -12022,7 +11958,11 @@ export class Onboarding extends CoreObject {
     );
     const current = new Set(shown.map(({ record }) => record));
     const held = this.#db
-      .select({ source: brainDrawings.source, record: brainDrawings.record })
+      .select({
+        source: brainDrawings.source,
+        record: brainDrawings.record,
+        heard: brainDrawings.heard,
+      })
       .from(brainDrawings)
       .where(and(eq(brainDrawings.team, team), standingDrawing))
       .all();
@@ -12032,22 +11972,19 @@ export class Onboarding extends CoreObject {
         dropped.map(({ source }) => ({ producer: "drawing", id: source }))
       );
     }
-    const kept = new Set(held.map(({ record }) => record));
+    const kept = new Map(held.map((item) => [item.record, item]));
     const at = new Date().toISOString();
     for (const { record, workflow, name, local, drawing, heard } of shown) {
-      if (kept.has(record)) {
-        // As old as what it rests on now.
-        this.#db
-          .update(brainDrawings)
-          .set({ heard: heard ?? null })
-          .where(
-            and(
-              eq(brainDrawings.team, team),
-              eq(brainDrawings.record, record),
-              standingDrawing
-            )
-          )
-          .run();
+      const previous = kept.get(record);
+      if (previous) {
+        if (previous.heard !== (heard ?? null)) {
+          this.#db
+            .update(brainDrawings)
+            .set({ heard: heard ?? null })
+            .where(eq(brainDrawings.source, previous.source))
+            .run();
+          this.#noteHandOver("drawing", previous.source);
+        }
       } else {
         const source = crypto.randomUUID();
         this.#db
@@ -12128,9 +12065,7 @@ export class Onboarding extends CoreObject {
       .all()
       .map((row) => ({ ...row, producer: "drawing" as const }));
     const held = [...claims, ...drawings];
-    // One owed its erasure that this object hasn't seen taken out (it was
-    // marked just before a removal that failed, or before a restart) may
-    // still be in use: it is taken out again first.
+    // After a restart, close any owed keys again before proceeding.
     const owed = held.filter(
       ({ producer, source, erase }) =>
         erase && this.#mayBeInUse({ producer, id: source }, erase)
@@ -12322,9 +12257,8 @@ export class Onboarding extends CoreObject {
   /**
    * Whether `source`, marked to be erased or not (`erase`), may still be in
    * use in the Brain: standing, or marked but not seen taken out by this
-   * object (`#takenOut`: a removal that failed after the mark, or a restart
-   * since). The one rule for what a change takes out again before what
-   * rests on it goes (`#recountStanding`, a document's removal).
+   * object since a restart. Take it out before what rests on it goes
+   * (`#recountStanding`, a document's removal).
    */
   #mayBeInUse(source: FallingSource, erase: boolean): boolean {
     return !erase || !this.#takenOut.has(fallenKey(source));
@@ -12333,15 +12267,11 @@ export class Onboarding extends CoreObject {
   /**
    * Makes a change that may take team claims or drawings down
    * (`#recountStanding`, `#noteClaims`, `#noteDrawings`, a document's
-   * removal). Each it finds falling (`SourcesFallError`) is first marked
-   * here to be erased (`owedErasures`), in a transaction of its own, so
-   * one the Brain may have taken out never reads as standing here, on the
-   * Brain page or for the hand-over, whatever happens next. It is then
-   * taken out of use in the shared store (the Brain's `removeSources`:
-   * one transaction there, its key closed for good, also while its add is
-   * in flight) and erased there, so the Brain's ledger keeps it out after
-   * a restore too (an erasure that fails is left to core's clock: it is
-   * out of use already). Then the change is made again from the start,
+   * removal). A failed removal leaves the evidence standing and refuses
+   * the change. Each successful batch closes its keys in the shared store
+   * before we mark them for erasure here. A later erasure failure leaves
+   * that debt for the clock, with the evidence already out of use.
+   * Then the change is made again from the start,
    * every check read afresh, with `again` (a link's call then isn't
    * counted twice). One found falling then too, as things moved
    * meanwhile, goes the same way; each round takes out at least one more,
@@ -12362,54 +12292,12 @@ export class Onboarding extends CoreObject {
         throw error;
       }
       const { sources } = error;
-      const ofProducer = (producer: FallingSource["producer"]): string[] =>
-        sources.flatMap((source) =>
-          source.producer === producer ? [source.id] : []
-        );
-      this.ctx.storage.transactionSync(() => {
-        this.#db
-          .update(brainClaims)
-          .set({ erase: true })
-          .where(inList(brainClaims.source, ofProducer("claim")))
-          .run();
-        this.#db
-          .update(brainDrawings)
-          .set({ erase: true })
-          .where(inList(brainDrawings.source, ofProducer("drawing")))
-          .run();
-        // The differences the admin's review shows were checked in these
-        // drawings (`#reviewed`): one that falls (someone it rests on
-        // moved, went or took back a line) takes its team's differences
-        // with it, here, before the change commits. Its team's next intake
-        // checks them again from who still counts. Every work's of that
-        // team goes, not only the fallen drawing's: on the safe side.
-        const fallenTeams = this.#db
-          .select({ team: brainDrawings.team })
-          .from(brainDrawings)
-          .where(inList(brainDrawings.source, ofProducer("drawing")))
-          .all()
-          .map(({ team }) => team);
-        const fallenWorks = this.#db
-          .select({ id: works.id })
-          .from(works)
-          .where(inList(works.team, [...new Set(fallenTeams)]))
-          .all()
-          .map(({ id }) => id);
-        this.#db
-          .delete(checkedDifferences)
-          .where(inList(checkedDifferences.work, fallenWorks))
-          .run();
-        this.#opinionsFell(ofProducer("opinion"));
-      });
       if (this.#removeFallen === undefined) {
         throw new Error("Nothing takes sources out of the Brain here.", {
           cause: error,
         });
       }
       const erased = await this.#takeOut(this.#removeFallen, sources);
-      for (const source of sources) {
-        this.#takenOut.add(fallenKey(source));
-      }
       for (const { producer, id } of erased) {
         this.erasedFromBrain(producer, id);
       }
@@ -12417,19 +12305,59 @@ export class Onboarding extends CoreObject {
     }
   }
 
-  /**
-   * Takes `sources`, marked already, out of the Brain with `remove`: the
-   * ones it erased. When the Brain can't, the change is refused, its
-   * sources off the page: their teams are given again at their next
-   * intake (`#dueAgain`), so what still stands comes back once the Brain
-   * takes it.
-   */
+  #markRemoved(sources: readonly FallingSource[]): void {
+    const ofProducer = (producer: FallingSource["producer"]): string[] =>
+      sources.flatMap((source) =>
+        source.producer === producer ? [source.id] : []
+      );
+    this.ctx.storage.transactionSync(() => {
+      this.#db
+        .update(brainClaims)
+        .set({ erase: true })
+        .where(inList(brainClaims.source, ofProducer("claim")))
+        .run();
+      this.#db
+        .update(brainDrawings)
+        .set({ erase: true })
+        .where(inList(brainDrawings.source, ofProducer("drawing")))
+        .run();
+      // The differences the admin's review shows were checked in these
+      // drawings (`#reviewed`): one that falls (someone it rests on
+      // moved, went or took back a line) takes its team's differences
+      // with it, here, before the change commits. Its team's next intake
+      // checks them again from who still counts. Every work's of that
+      // team goes, not only the fallen drawing's: on the safe side.
+      const fallenTeams = this.#db
+        .select({ team: brainDrawings.team })
+        .from(brainDrawings)
+        .where(inList(brainDrawings.source, ofProducer("drawing")))
+        .all()
+        .map(({ team }) => team);
+      const fallenWorks = this.#db
+        .select({ id: works.id })
+        .from(works)
+        .where(inList(works.team, [...new Set(fallenTeams)]))
+        .all()
+        .map(({ id }) => id);
+      this.#db
+        .delete(checkedDifferences)
+        .where(inList(checkedDifferences.work, fallenWorks))
+        .run();
+      this.#opinionsFell(ofProducer("opinion"));
+    });
+    for (const source of sources) {
+      this.#takenOut.add(fallenKey(source));
+    }
+  }
+
   async #takeOut(
     remove: SourceRemover,
     sources: readonly FallingSource[]
   ): Promise<readonly FallingSource[]> {
     try {
-      return await remove(sources);
+      return await remove(sources, (removed) => {
+        this.#markRemoved(removed);
+      });
     } catch (error) {
       this.#dueAgain(this.#teamsOf(sources));
       throw error;

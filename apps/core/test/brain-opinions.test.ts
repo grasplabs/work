@@ -772,6 +772,7 @@ describe(
       await handOverNow();
       const before = await opinionsRecalled(reader, "invoices");
       const device = await openLink(backers[0] ?? "");
+      const beforePage = await pageOpinions();
       const whileRefused = await withRemovalsRefused(async () => {
         const refused = await outcome(interviewOf(device).withdraw());
         return {
@@ -790,10 +791,7 @@ describe(
         page: await pageOpinions(),
       }).toStrictEqual({
         before: 1,
-        // Refused whole: nothing of the withdrawal is made. The opinion is
-        // already marked, so it is off the page (fails closed), and back
-        // at the next run while five still back it.
-        whileRefused: { ok: false, read: 1, page: [] },
+        whileRefused: { ok: false, read: 1, page: beforePage },
         withdrew: true,
         after: [],
         page: [],

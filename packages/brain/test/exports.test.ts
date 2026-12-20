@@ -24,6 +24,7 @@ import { z } from "zod";
 import { catchUpDue } from "../src/catch-up.ts";
 import {
   exportFileNameSchema,
+  packItemTokens,
   removedSource,
   restoringNow,
 } from "../src/contract.ts";
@@ -2628,11 +2629,57 @@ describe("exports and restores", () => {
     return id;
   };
 
+  it("restores refreshed evidence without changing the cited version", async () => {
+    await putBack(shared(), emptyShared);
+    const group = unique();
+    const reader = readerOf(unique(), [group]);
+    const source = `drawing:${unique()}`;
+    const drawing = {
+      source,
+      access: team(group),
+      text: "Quartz delivery",
+      change: unique(),
+    };
+    await expect(
+      called(shared().addSource({ ...drawing, evidenceWeek: "2025-W54" }))
+    ).rejects.toThrow("evidenceWeek");
+    await shared().addSource({ ...drawing, evidenceWeek: "2025-W42" });
+    const refreshed = { ...drawing, evidenceWeek: "2026-W04" };
+    await shared().addSource(refreshed);
+    await exportedAndRestored();
+    await expect(
+      shared().readVersion({ source, version: 1, reader })
+    ).resolves.toMatchObject({
+      text: drawing.text,
+      evidenceWeek: refreshed.evidenceWeek,
+    });
+    const citation = { source, version: 1, position: 0, text: drawing.text };
+    const request = {
+      reader,
+      question: "Quartz",
+      budget: { tokens: packItemTokens(citation) },
+    };
+    await expect(shared().recall(request)).resolves.toMatchObject({
+      items: [
+        { ...citation, evidenceWeek: refreshed.evidenceWeek, whole: true },
+      ],
+    });
+    // The backing can become unknown under a new change key too.
+    await shared().addSource({
+      ...drawing,
+      change: unique(),
+      evidenceWeek: null,
+    });
+    const cleared = await shared().recall(request);
+    expect(cleared.items).toMatchObject([{ ...citation, whole: true }]);
+    expect(cleared.items[0]?.evidenceWeek).toBeUndefined();
+  });
+
   // GRA-1840: memories, entities, names, confirmations, extraction marks,
   // change keys and the write stamp in an export, and back. The threat
   // model is on GRA-1840; each test names the threats it holds.
   describe("memories in a company's export", () => {
-    it("rebuilds evidence from format 6 after titled passages change boundaries", async () => {
+    it("rebuilds evidence from format 7 after titled passages change boundaries", async () => {
       await putBack(shared(), emptyShared);
       const group = unique();
       const access = team(group);
@@ -2673,7 +2720,7 @@ describe("exports and restores", () => {
       older.quote_start = null;
       older.quote_end = null;
       await putBack(shared(), copy);
-      expect.soft(exportFormat).toBe(6);
+      expect.soft(exportFormat).toBe(7);
       await exportedAndRestored();
       const rows = await inStore((sql) =>
         sql
@@ -3428,6 +3475,9 @@ describe("exports and restores", () => {
         format: 1,
         parts: manifest.parts.map(({ memories: _none, ...part }) => part),
       });
+      await expect(refusalOf({ ...manifest, format: 6 })).resolves.toContain(
+        "made by an older release, which this one can't restore"
+      );
       const refusedNewer = await refusalOf({
         ...manifest,
         format: exportFormat + 1,

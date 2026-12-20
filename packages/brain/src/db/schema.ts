@@ -91,6 +91,7 @@ export const sourceVersions = sqliteTable(
     row: integer().primaryKey(),
     source: text().notNull(),
     version: integer().notNull(),
+    evidenceWeek: text("evidence_week"),
     file: text()
       .notNull()
       .references(() => files.hash),

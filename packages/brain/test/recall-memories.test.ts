@@ -18,7 +18,7 @@ import type {
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { findingsWithout, packAcross } from "../src/across.ts";
+import { packAcross } from "../src/across.ts";
 import { foldName } from "../src/entities.ts";
 import { hubRelationsMax, stepsMax } from "../src/recall-memories.ts";
 import { hasTellingWord } from "../src/words.ts";
@@ -96,7 +96,6 @@ const memoryFinding = (...words: FoundMemory[]): Finding => ({
   words: [],
   stopWords: [],
   terms: [],
-  checkedTerms: [],
   exact: [],
   capped: [],
   meaning: [],
@@ -121,24 +120,6 @@ describe("disputes across searches", () => {
   const support = foundReport("m2", "E_ref", "Support");
   const correction = (linkedAbout: string, value = "Finance") =>
     memoryFinding({ ...foundReport("p1", "private", value), linkedAbout });
-
-  it("keeps a standing dispute when only its predecessor is withheld", () => {
-    const company = memoryFinding({ ...support, previous: sales.id });
-    company.memories.rivals = [
-      { ...sales, supersededBy: support.id, supersededAt: new Date(1) },
-    ];
-    const kept = findingsWithout(
-      { question: "role", checked: ["drawing:"] },
-      [company, correction("E_ref")],
-      (source) => source === "drawing:m1"
-    );
-    const pack = packAcross("role", 1000, kept);
-    expect(pack.contested[0]?.memories.toSorted()).toStrictEqual(["m2", "p1"]);
-    expect(pack.memories.map(({ memory }) => memory).toSorted()).toStrictEqual([
-      "m2",
-      "p1",
-    ]);
-  });
 
   it("disputes the current shared value with a private correction while preserving its prior version", () => {
     const supersededAt = new Date("2025-03-01");
@@ -253,7 +234,7 @@ describe("disputes across searches", () => {
       ids: ["m1", "m2", "p1"],
     },
   ])(
-    "packs and withholds $scenario together in either order",
+    "packs $scenario together in either order",
     ({ left, right, about, attribute, ids }) => {
       for (const [findings, other] of [
         [left, right],
@@ -273,15 +254,6 @@ describe("disputes across searches", () => {
           0
         );
         expect(pack(cost - 1).memories).toStrictEqual([]);
-        const kept = findingsWithout(
-          { question: attribute, checked: ["drawing:"] },
-          findings,
-          (source) => source === "drawing:m1",
-          other
-        );
-        expect(
-          kept.flatMap((item) => Object.values(item.memories).flat())
-        ).toStrictEqual([]);
       }
     }
   );
@@ -322,48 +294,6 @@ describe("directed recall across stores", () => {
     expect(packed.memories).toStrictEqual([]);
     expect(packed.truncated).toBeTruthy();
     expect(packAcross("role", 300, [finding]).memories).toHaveLength(3);
-  });
-
-  it("keeps every side of an independent word match when its neighbour is withheld", () => {
-    const finding = memoryFinding({ ...second, step: 0 });
-    finding.memories.entities = [bridge, first];
-    const kept = findingsWithout(
-      { question: "role", checked: ["drawing:"] },
-      [finding],
-      (source) => source === "drawing:B"
-    );
-    const pack = packAcross("role", 30, kept);
-    expect(pack.contested).toStrictEqual([
-      { about: "W", attribute: "role", memories: ["O2", "O1"] },
-    ]);
-    expect(pack.memories.map((memory) => memory.contested)).toStrictEqual([
-      true,
-      true,
-    ]);
-  });
-
-  it("keeps a company rival to a personal correction when only its bridge is withheld", () => {
-    const company = memoryFinding();
-    company.memories.entities = [bridge, { ...first, contested: false }];
-    const personal = memoryFinding({
-      ...foundReport("O2", "private", "Two"),
-      linkedAbout: "W",
-    });
-    const kept = findingsWithout(
-      { question: "role", checked: ["drawing:"] },
-      [company, personal],
-      (source) => source === "drawing:B"
-    );
-    expect(kept[0]?.memories.rivals).toStrictEqual([
-      { ...foundReport("O1", "W", "One"), step: 1 },
-    ]);
-    const pack = packAcross("role", 30, kept);
-    expect(
-      pack.memories.map(({ memory, contested }) => [memory, contested])
-    ).toStrictEqual([
-      ["O2", true],
-      ["O1", true],
-    ]);
   });
 
   it("packs a direct word match independently of a longer relation", () => {
@@ -413,7 +343,7 @@ describe("reader evidence for directed paths", () => {
       change: crypto.randomUUID(),
     });
     const after = await shared().find(request);
-    const kept = findingsWithout(request, [after], () => true);
+    const kept = [after];
     expect(statementsOf(packAcross(question, 1800, kept))).toStrictEqual(
       statementsOf(packAcross(question, 1800, [before]))
     );
@@ -723,16 +653,10 @@ describe("recall through memories", () => {
       tokens: packMemoryTokens(answer),
     });
     expect(statementsOf(small)).not.toContain(owner);
-    const finding = await shared().find({
-      reader,
-      question,
-      budget: { tokens: 2000 },
-    });
-    const remaining = findingsWithout(
-      { question, checked: ["drawing:"] },
-      [finding],
-      () => true
-    );
+    await shared().removeSources({ sources: [version.source] });
+    const remaining = [
+      await shared().find({ reader, question, budget: { tokens: 2000 } }),
+    ];
     expect(
       remaining[0]?.memories.entities.map(({ statement }) => statement)
     ).not.toContain(owner);
@@ -1411,7 +1335,7 @@ describe("recall through memories", () => {
     const repack = (gone: boolean) =>
       packAcross(alias, 3000, byAlias, {
         question: name,
-        findings: findingsWithout(literal, passages, () => gone),
+        findings: gone ? [] : passages,
       });
     expect(repack(false).memories).toMatchObject([
       { quote: null, context: null },

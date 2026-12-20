@@ -283,7 +283,15 @@ export const quoteOf = (
 
 /** `found` as an item of the pack, given `text`. */
 const itemOf = (
-  { source, version, position, found: how, addedAt, readAt }: Found,
+  {
+    source,
+    version,
+    position,
+    found: how,
+    addedAt,
+    evidenceWeek,
+    readAt,
+  }: Found,
   text: string,
   whole: boolean
 ): PackItem => ({
@@ -294,6 +302,7 @@ const itemOf = (
   whole,
   found: how,
   addedAt,
+  ...(evidenceWeek === undefined ? {} : { evidenceWeek }),
   ...(readAt === undefined ? {} : { readAt }),
 });
 
@@ -311,6 +320,9 @@ const memoryItemOf = (
   quote: null,
   context: null,
   source: memory.source,
+  ...(memory.evidenceWeek === undefined
+    ? {}
+    : { evidenceWeek: memory.evidenceWeek }),
   writer: memory.writer,
   speaker: memory.speaker,
   validFrom: memory.validFrom,

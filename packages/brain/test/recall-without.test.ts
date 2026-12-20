@@ -3,7 +3,7 @@ import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { findingsWithout, packAcross } from "../src/across.ts";
+import { packAcross } from "../src/across.ts";
 import {
   exactCandidatesMax,
   packItemTokens,
@@ -12,23 +12,8 @@ import {
 } from "../src/contract.ts";
 import { countRowsRead } from "./rows-read.ts";
 
-// What the host withholds of what a store found (a team's claim or drawing
-// the onboarding no longer holds standing: core's brain-search.ts
-// `toldStanding`), taken out before anything is packed of it
-// (`findingsWithout`). The ways it can fail: a word or a phrase only it
-// holds still counting as found; it taking room in the budget, so what
-// stands is shortened or left out; or, left out by the budget itself, still
-// making the pack say it was cut short; a word only it holds counting as
-// found though it ranks past every list a store gives, or a phrase only
-// it takes past the exact way's cap. Each is compared with the store
-// before the withheld sources were added: the pack must be the same. And
-// what stands of the sources the host checks still counts as found past
-// the lists, as it did before the host checked them; a phrase that
-// sources the host doesn't check take past the cap alone stays capped
-// whatever it withholds; and the sources it checks cost a recall nothing
-// of theirs the reader doesn't find: neither their old versions nor those
-// the reader may not read are read.
-
+// Removing a source must restore the exact ranking, coverage and budget
+// from before it was added, even if it never made the shortlist.
 const reader = { person: "reader", groups: [] };
 const store = () => env.BRAIN_STORE.getByName(`person:${reader.person}`);
 const add = async (source: string, text: string) =>
@@ -39,34 +24,24 @@ const add = async (source: string, text: string) =>
     access: { kind: "owner", person: reader.person },
   });
 
-/** The sources the host withholds here. */
-const gone = (source: string): boolean => source.startsWith("drawing:");
-
-/** The sources the host checks: those it may withhold. */
 const checked = ["drawing:"];
 
-/** The pack of what the store finds for `request`, without what is withheld. */
-const packedWithout = async (
-  request: RecallRequest & { checked: readonly string[] }
-) =>
-  packAcross(
-    request.question,
-    request.budget.tokens,
-    findingsWithout(request, [await store().find(request)], gone)
-  );
+const afterRemoval = async (request: RecallRequest, source: string) => {
+  await store().removeSources({ sources: [source] });
+  return await store().recall(request);
+};
 
-/** The pack of everything the store finds, withheld or not. */
 const packedWith = async (request: RecallRequest) =>
   packAcross(request.question, request.budget.tokens, [
     await store().find(request),
   ]);
 
-describe("recall without what the host withholds", () => {
+describe("recall after removing a source", () => {
   beforeEach(async () => {
     await reset();
   });
 
-  it("says a word or phrase only what is withheld holds not found, as before it was added", async () => {
+  it("says a word or phrase only what is removed holds not found, as before it was added", async () => {
     await add("upload:kept", "New tickets arrive in Zendesk.");
     const request = {
       question: 'How are tickets opened in "Xenocobalt"?',
@@ -80,7 +55,7 @@ describe("recall without what the host withholds", () => {
     expect({
       before: before.notFound,
       found: found.notFound,
-      without: await packedWithout(request),
+      without: await afterRemoval(request, "drawing:gone"),
     }).toStrictEqual({
       before: ["Xenocobalt", "opened", "xenocobalt"],
       found: [],
@@ -88,7 +63,7 @@ describe("recall without what the host withholds", () => {
     });
   });
 
-  it("spends none of the budget on what is withheld, whether it would have been packed or left out, and says the pack is cut short only as before", async () => {
+  it("spends none of the budget on what is removed, whether it would have been packed or left out, and says the pack is cut short only as before", async () => {
     await add(
       "upload:kept",
       "Tickets arrive in Zendesk, every one of them, all day long."
@@ -115,7 +90,7 @@ describe("recall without what the host withholds", () => {
     // fit beside it: the budget leaves it out.
     await add("drawing:after", "Zendesk ".padEnd(700, "x"));
     const after = await packedWith(request);
-    const afterWithout = await packedWithout(request);
+    const afterWithout = await afterRemoval(request, "drawing:after");
     // Found before it, by every word of the question, and shorter: it
     // takes the room.
     await add("drawing:first", "Tickets arrive in Zendesk queues.");
@@ -132,7 +107,7 @@ describe("recall without what the host withholds", () => {
       },
       first: first.items.map(({ source }) => source),
       afterWithout,
-      firstWithout: await packedWithout(request),
+      firstWithout: await afterRemoval(request, "drawing:first"),
     }).toStrictEqual({
       before: { sources: ["upload:kept"], whole: [true], truncated: false },
       after: { sources: ["upload:kept"], truncated: true },
@@ -142,7 +117,7 @@ describe("recall without what the host withholds", () => {
     });
   });
 
-  it("says a word only a withheld passage past the words list holds not found, and one only a standing passage there holds found", async () => {
+  it("says a word only a removed passage past the words list holds not found, and one only a standing passage there holds found", async () => {
     // Ten passages holding every word of the question but its last two,
     // ranked first: the words list, whole.
     for (let index = 0; index < recallLimit; index += 1) {
@@ -178,7 +153,7 @@ describe("recall without what the host withholds", () => {
       listed: found.words.map(({ source }) => source).includes("drawing:past"),
       standing: standing.notFound,
       unchecked: unchecked.notFound,
-      without: await packedWithout(request),
+      without: await afterRemoval(request, "drawing:past"),
     }).toStrictEqual({
       before: ["xenocobalt"],
       listed: false,
@@ -189,7 +164,7 @@ describe("recall without what the host withholds", () => {
     });
   });
 
-  it("says a phrase not found when only a withheld candidate past the exact way's cap made it capped", async () => {
+  it("says a phrase not found when only a removed candidate past the exact way's cap made it capped", async () => {
     // As many candidates as the exact way checks, each holding the
     // phrase's words apart, never the phrase.
     await add(
@@ -216,7 +191,7 @@ describe("recall without what the host withholds", () => {
     expect({
       before: before.notFound,
       standing: standing.notFound,
-      without: await packedWithout(request),
+      without: await afterRemoval(request, "drawing:past"),
     }).toStrictEqual({
       before: ["Zendesk tickets", "queued"],
       // Capped, so never said not found.
@@ -225,7 +200,7 @@ describe("recall without what the host withholds", () => {
     });
   });
 
-  it("keeps a phrase capped that unchecked candidates alone take past the exact way's cap, though a withheld one ranks first", async () => {
+  it("keeps a phrase capped that unchecked candidates alone take past the exact way's cap, though a removed one ranks first", async () => {
     // One more candidate than the exact way checks, each holding the
     // phrase's words apart, never the phrase.
     await add(
@@ -243,7 +218,7 @@ describe("recall without what the host withholds", () => {
     const before = await store().recall(request);
     // Shorter than all of them: the first candidate.
     await add("drawing:first", "tickets of the zendesk");
-    const without = await packedWithout(request);
+    const without = await afterRemoval(request, "drawing:first");
     expect({
       before: before.notFound,
       without: without.notFound,

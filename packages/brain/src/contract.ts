@@ -303,6 +303,11 @@ export const sourceTitleSchema = wellFormedString()
   .max(syncItemLimits.titleLength)
   .optional();
 
+/** Newest supporting approval, precise only to the ISO week. */
+export const evidenceWeekSchema = z
+  .string()
+  .regex(/^\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/u);
+
 /**
  * A version of a source to add: which source, the change it is, its text,
  * who may read this version; in a person's own store alone, the group it
@@ -311,6 +316,7 @@ export const sourceTitleSchema = wellFormedString()
  * version; and, to draw memories from it, whose words it is (`extract`).
  */
 export const newSourceSchema = z.strictObject({
+  evidenceWeek: evidenceWeekSchema.nullish(),
   source: sourceIdSchema,
   change: changeKeySchema,
   group: sourceIdSchema.optional(),
@@ -394,6 +400,7 @@ export const instructionsTextSchema = wellFormedString()
 export const newInstructionsSchema = newSourceSchema
   .omit({
     about: true,
+    evidenceWeek: true,
     extract: true,
     group: true,
     readAt: true,
@@ -505,12 +512,8 @@ export const listPrefixesMax = 16;
  * search and surrounding chunks, keeping the memories' own citations.
  * Only the requested lists can count as matches for `notFound`.
  *
- * `checked`: key prefixes of the sources the host checks after `find`,
- * and may withhold before it packs (across.ts `findingsWithout`). A store
- * says a telling term found by one of theirs apart (`checkedTerms`), with
- * one of them that holds it, so a term only a withheld source past the
- * lists holds is never counted as found. Checked sources never contribute
- * to automatic term frequencies.
+ * `checked` names prefixes excluded from automatic frequency and prose
+ * signals. Their readable passages still count toward term coverage.
  */
 export const recallRequestSchema = z
   .strictObject({
@@ -575,6 +578,7 @@ export type RecallOutcome = z.infer<typeof recallOutcomeSchema>;
 /** Automatic shared recall passes the groups common to everyone. They
  * narrow incidental matches, never extend the reader's access. */
 export const findRequestSchema = recallRequestSchema.safeExtend({
+  withSnapshot: z.literal(true).optional(),
   companyGroups: readerSchema.shape.groups.optional(),
   // Repeat the memory walk with verified shared ids. Keep its original
   // passage context, but never rank passages a second time.
@@ -674,6 +678,7 @@ export type FoundBy = "exact" | "words" | "stop words" | "meaning";
  * budget allowed.
  */
 export interface PackItem extends SourceVersionRef {
+  evidenceWeek?: string;
   position: number;
   text: string;
   whole: boolean;
@@ -715,6 +720,7 @@ export interface Pack {
  * its citation and its text.
  */
 export interface FoundPassage extends SourceVersionRef {
+  evidenceWeek?: string;
   addedAt: number;
   row: number;
   position: number;
@@ -745,6 +751,8 @@ export interface OrderedPassage extends FoundPassage {
  * may read, as for `recall`.
  */
 export interface Finding {
+  /** A local epoch alone cannot validate candidates checked upstream. */
+  snapshot?: { epoch: string; revocable: boolean };
   /** Coverage outside the pack counts company passages alone. */
   companyCoverage?: true;
   /** Rows independently admitted outside company scope. */
@@ -787,12 +795,9 @@ export interface Finding {
    */
   stopWords: (OrderedPassage & { stops: number })[];
   /**
-   * The telling terms, by index, that any passage the reader may read
-   * holds, of a source none of the request's `checked` prefixes names.
+   * The telling terms held by any readable passage, by index.
    */
   terms: number[];
-  /** One witness per term held only by checked sources. */
-  checkedTerms: { term: number; source: SourceId }[];
   /**
    * The candidates for the question's exact parts: each passage among the
    * first `exactCandidatesMax` of a part (`parts`, by index), and those of
@@ -826,8 +831,8 @@ export interface Finding {
    * most `recallLimit`; and the other current
    * sides of each contested one found, including possible counterparts
    * of linked one-value facts. Only ranked hits can start a group.
-   * Automatic lists also retain the top company reports for repacking
-   * after withholding. The same limit applies after merging.
+   * Automatic lists also retain the top company reports for the company
+   * fallback. The same limit applies after merging.
    */
   memories: {
     words: FoundMemory[];
@@ -1140,6 +1145,7 @@ export type ReadableRequest = z.infer<typeof readableRequestSchema>;
 
 /** A version of a source, whole: its original text, and when it was added. */
 export interface SourceVersion extends SourceVersionRef {
+  evidenceWeek?: string;
   text: string;
   addedAt: Date;
   /** Only on a current version explicitly read with `withAbout`. */
@@ -3315,6 +3321,7 @@ export type MemoryFoundBy = "meaning" | "words" | "entities" | "contested";
  * entity the question names (0 to 2).
  */
 export interface FoundMemory extends Memory {
+  evidenceWeek?: string;
   previous?: MemoryId;
   /** Cosine of a statement found by meaning. */
   score?: number;
@@ -3344,6 +3351,7 @@ export interface FoundMemory extends Memory {
  * was found.
  */
 export interface PackMemory extends Revision {
+  evidenceWeek?: string;
   memory: MemoryId;
   about: EntityId;
   attribute: MemoryAttribute | null;

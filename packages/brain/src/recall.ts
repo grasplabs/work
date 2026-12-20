@@ -317,7 +317,7 @@ const passageOrder = `source_versions.added_at DESC, length(chunks.text),
 const chunkColumns = `chunks.row AS row, source_versions.source AS source,
   source_versions.version AS version, chunks.position AS position,
   chunks.text AS text, length(chunks.text) AS length,
-  source_versions.added_at AS added_at,
+  source_versions.added_at AS added_at, source_versions.evidence_week,
   ${readAtOf("chunks.version_row")} AS read_at`;
 
 // Use the projected chunk columns for both the cut and the page order.
@@ -325,13 +325,6 @@ const wordOrder = `body_words DESC, words DESC, stops DESC, exact DESC,
   added_at DESC, length, source, position`;
 
 /** One witness for each term found only in sources the host checks. */
-const checkedTermsSql = `(SELECT json_group_array(json_object('term', held.term,
-      'source', source_versions.source))
-    FROM held
-    JOIN chunks ON chunks.row = held.row
-    JOIN source_versions ON source_versions.row = chunks.version_row
-    WHERE NOT held.open)`;
-
 /**
  * Count readable chunks before cutting. Keep alternatives for cross-store
  * ranking, preferring rarer combinations within a coverage tie. A term
@@ -383,12 +376,11 @@ listed AS (
 )
 SELECT ${chunkColumns}, CASE WHEN seq = 1 THEN ${candidates} END AS candidates, listed.body_words, listed.words, listed.stops, listed.exact,
   listed.matches, listed.verbatim,
-  CASE WHEN seq = 1 THEN (SELECT json_group_array(term) FROM frequency) END AS terms,
+  CASE WHEN seq = 1 THEN (SELECT json_group_array(DISTINCT term) FROM found) END AS terms,
   CASE WHEN seq = 1 THEN (
     SELECT json_group_array(coalesce(hits, 0) ORDER BY asked.key)
     FROM json_each(?1) AS asked LEFT JOIN frequency ON term = asked.key
-  ) END AS counts,
-  CASE WHEN seq = 1 THEN ${checked === undefined ? "'[]'" : checkedTermsSql} END AS checked_terms
+  ) END AS counts
 FROM listed
 JOIN chunks ON chunks.row = listed.row
 JOIN source_versions ON source_versions.row = chunks.version_row
@@ -413,12 +405,7 @@ const candidateSql = (from: "found" | "ranked", prefixes: number | undefined) =>
  * where `exact` counts those held as written. Count stop words only for
  * chunks in `matched`, which the reader may read.
  * The first row carries the terms (by index) that any chunk found holds: those
- * no chunk the reader may read holds are what was not found. With the
- * prefixes of the sources the host checks (bound at `checks`:
- * `checkedSql`), only those of a chunk it doesn't (`terms`), and for each
- * other term the source of the newest chunk holding it, the
- * likeliest to stand still (`checked_terms`), from one grouping of what
- * was found by term (`held`).
+ * no chunk the reader may read holds are what was not found.
  */
 const recallSql = (
   scope: string,
@@ -436,17 +423,7 @@ found AS MATERIALIZED (${foundBy("chunk_words", "text", "$.exact", scope, checke
   UNION ALL${foundBy("chunk_stems", "stems", "$.forms", scope, checked)}
   UNION ALL${foundBy("chunk_words", "context", "$.forms", scope, checked)}
   UNION ALL${foundBy("chunk_stems", "context", "$.forms", scope, checked)}
-),${
-    checked === undefined
-      ? ""
-      : `
-held AS MATERIALIZED (
-  SELECT term, max(NOT checked) AS open,
-    max(CASE WHEN checked THEN row END) AS row
-  FROM found
-  GROUP BY term
-),`
-  }
+),
 matched AS (
   SELECT row, count(DISTINCT term) AS words,
     count(DISTINCT term) FILTER (WHERE body) AS body_words, sum(exact) AS exact${
@@ -489,12 +466,7 @@ listed AS (
   FROM page
 )
 SELECT listed.*, CASE WHEN seq = 1 THEN ${candidates} END AS candidates,
-  CASE WHEN seq = 1 THEN ${
-    checked === undefined
-      ? "(SELECT json_group_array(DISTINCT term) FROM found)"
-      : "(SELECT json_group_array(term) FROM held WHERE open)"
-  } END AS terms,
-  CASE WHEN seq = 1 THEN ${checked === undefined ? "'[]'" : checkedTermsSql} END AS checked_terms
+  CASE WHEN seq = 1 THEN (SELECT json_group_array(DISTINCT term) FROM found) END AS terms
 FROM listed
 ORDER BY seq`
   }`;
@@ -644,6 +616,7 @@ interface Row extends Record<string, SqlStorageValue> {
   text: string;
   length: number;
   added_at: number;
+  evidence_week: string | null;
   read_at: number | null;
 }
 
@@ -658,28 +631,6 @@ const indexesOf = (json: SqlStorageValue | undefined): number[] => {
     : [];
 };
 
-/** The terms of a statement's `checked_terms` (JSON), each with its source. */
-const checkedTermsOf = (
-  json: SqlStorageValue | undefined
-): Finding["checkedTerms"] => {
-  if (typeof json !== "string") {
-    return [];
-  }
-  const parsed: unknown = JSON.parse(json);
-  return Array.isArray(parsed)
-    ? parsed.flatMap((held: unknown) =>
-        typeof held === "object" &&
-        held !== null &&
-        "term" in held &&
-        "source" in held &&
-        typeof held.term === "number" &&
-        typeof held.source === "string"
-          ? [{ term: held.term, source: held.source }]
-          : []
-      )
-    : [];
-};
-
 /** `row` as a passage of a finding. */
 const passageOf = ({
   row,
@@ -689,6 +640,7 @@ const passageOf = ({
   text,
   length,
   added_at: addedAt,
+  evidence_week: evidenceWeek,
   read_at: readAt,
 }: Row): OrderedPassage => ({
   row,
@@ -698,6 +650,7 @@ const passageOf = ({
   text,
   length,
   addedAt,
+  ...(evidenceWeek === null ? {} : { evidenceWeek }),
   ...(readAt === null ? {} : { readAt }),
 });
 
@@ -735,10 +688,7 @@ const byWords = (
   search: Search,
   checked: readonly string[] | undefined,
   limit: number = recallLimit
-): Pick<
-  Finding,
-  "words" | "stopWords" | "terms" | "checkedTerms" | "automatic"
-> => {
+): Pick<Finding, "words" | "stopWords" | "terms" | "automatic"> => {
   const { scope, bindings } = scopeOf(search, 6);
   const checks = checked === undefined ? [] : [JSON.stringify(checked)];
   const prefixes =
@@ -754,7 +704,6 @@ const byWords = (
         stops: number;
         exact: number;
         terms: string | null;
-        checked_terms: string | null;
       }
     >(
       recallSql(
@@ -810,7 +759,6 @@ const byWords = (
     })),
     stopWords: more.map((row) => ({ ...passageOf(row), stops: row.stops })),
     terms: indexesOf(rows[0]?.terms),
-    checkedTerms: checkedTermsOf(rows[0]?.checked_terms),
   };
 };
 
@@ -1315,7 +1263,6 @@ const automaticPassages = (
     words: [...common.words, ...extra],
     stopWords: [],
     terms: common.terms,
-    checkedTerms: common.checkedTerms,
     exact: exact.filter(
       (hit) => hit.restricted !== true || strong.has(hit.row)
     ),
@@ -1394,15 +1341,11 @@ export const find = (
     words: [],
     stopWords: [],
     terms: [],
-    checkedTerms: [],
   };
   const {
     memoryWords,
     ...words
-  }: Pick<
-    Finding,
-    "words" | "stopWords" | "terms" | "checkedTerms" | "automatic"
-  > & {
+  }: Pick<Finding, "words" | "stopWords" | "terms" | "automatic"> & {
     memoryWords: Reached[];
   } =
     terms.telling.length === 0
@@ -1460,7 +1403,12 @@ export const find = (
         subjects: [],
         memories: { words: [], meaning: [], entities: [], rivals: [] },
       };
-  const result = { ...words, ...exact, meaning: meant.passages, ...found };
+  const result = {
+    ...words,
+    ...exact,
+    meaning: meant.passages,
+    ...found,
+  };
   if (company === undefined) {
     return result;
   }

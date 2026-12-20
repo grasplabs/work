@@ -1283,7 +1283,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     });
   });
 
-  it("keep a claim a refused withdrawal would drop owed its erasure, and take it out at the next try, also after the object restarted", async () => {
+  it("leave a claim standing on refusal and remove it on retry after restart", async () => {
     const { ids, max } = await drawnTeam({ eight: true });
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();
@@ -1307,7 +1307,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
       withdrew: answer === "ok",
       after: await recalled(max, "Zendesk", "claim"),
     }).toStrictEqual({
-      whileRefused: { ok: false, owed: true, read: [zendeskClaim.text] },
+      whileRefused: { ok: false, owed: false, read: [zendeskClaim.text] },
       withdrew: true,
       after: [],
     });

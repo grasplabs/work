@@ -6,7 +6,7 @@ import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { findingsWithout, packAcross } from "../src/across.ts";
+import { packAcross } from "../src/across.ts";
 import type { FindRequest } from "../src/contract.ts";
 import {
   exactCandidatesMax,
@@ -600,7 +600,7 @@ describe("automatic shared recall", () => {
   });
 
   it.each(["Harbor", "cobalt quartz"])(
-    "retains a company memory for %s after a full page of team reports is withheld",
+    "retains a company memory for %s after a full page of team reports is removed",
     async (question) => {
       const first = await remember(
         audience("company"),
@@ -628,8 +628,8 @@ describe("automatic shared recall", () => {
         only: "memories" as const,
         checked: ["checked:"],
       };
-      const found = await shared().find(request);
-      const left = findingsWithout(request, [found], () => true);
+      await shared().removeSources({ sources: ["checked:reports"] });
+      const left = [await shared().find(request)];
       expect(
         packAcross(question, budget.tokens, left).memories.map(
           (hit) => hit.statement
@@ -655,7 +655,7 @@ describe("automatic shared recall", () => {
     expect(pack.items.map((hit) => hit.source)).toStrictEqual(["calendar"]);
   });
 
-  it("ignores a pending source when narrowing a day lookup", async () => {
+  it("ignores a removed source when narrowing a day lookup", async () => {
     await add("dispatch", "Quartz delivery on 2027-03-14.");
     await Promise.all(
       [15, 16, 17, 18].map(
@@ -670,8 +670,8 @@ describe("automatic shared recall", () => {
       companyGroups,
       checked: ["checked:"],
     };
-    const found = await shared().find(request);
-    const left = findingsWithout(request, [found], () => true);
+    await shared().removeSources({ sources: ["checked:calendar"] });
+    const left = [await shared().find(request)];
     expect(
       packAcross(request.question, budget.tokens, left).items.map(
         (hit) => hit.source
@@ -702,18 +702,6 @@ describe("automatic shared recall", () => {
       ["drawing:open", 0],
     ]);
     expect(pack.notFound).toStrictEqual(["handles", "quartz", "marble"]);
-    const left = packAcross(
-      question,
-      budget.tokens,
-      findingsWithout(request, [found], (source) => source === "drawing:open")
-    );
-    expect({
-      missing: left.notFound,
-      sources: left.items.map(({ source }) => source),
-    }).toStrictEqual({
-      missing: [...pack.notFound, "garnet"],
-      sources: ["upload:depot"],
-    });
     const revoked = await automaticPack({
       ...request,
       reader: readerOf("reader", "company"),
@@ -726,9 +714,18 @@ describe("automatic shared recall", () => {
       missing: ["depot", "handles", "cobalt", "quartz", "marble"],
       sources: ["drawing:open"],
     });
+    await shared().removeSources({ sources: ["drawing:open"] });
+    const left = await automaticPack({ ...request, companyGroups });
+    expect({
+      missing: left.notFound,
+      sources: left.items.map(({ source }) => source),
+    }).toStrictEqual({
+      missing: [...pack.notFound, "garnet"],
+      sources: ["upload:depot"],
+    });
   });
 
-  it("counts a withheld company term only when the team text is packed", async () => {
+  it("counts a removed company term only when the team text is packed", async () => {
     await add("drawing:open", "Garnet shipment.", "company");
     await add("manifest", "Cobalt garnet warehouse.");
     const request = {
@@ -738,8 +735,8 @@ describe("automatic shared recall", () => {
       companyGroups,
       checked: ["drawing:"],
     };
-    const found = await shared().find(request);
-    const kept = findingsWithout(request, [found], () => true);
+    await shared().removeSources({ sources: ["drawing:open"] });
+    const kept = [await shared().find(request)];
     expect(packAcross(request.question, 1, kept).notFound).toStrictEqual([
       "cobalt",
       "garnet",
@@ -749,7 +746,7 @@ describe("automatic shared recall", () => {
     ).toStrictEqual([]);
   });
 
-  it("keeps the company cap after withholding a team phrase", async () => {
+  it("keeps the company cap after removing a team phrase", async () => {
     await add(
       "guide",
       Array.from({ length: exactCandidatesMax }, (_, i) =>
@@ -766,12 +763,8 @@ describe("automatic shared recall", () => {
       companyGroups,
       checked: ["drawing:"],
     };
-    const found = await shared().find(request);
-    const kept = findingsWithout(
-      request,
-      [found],
-      (source) => source === "drawing:team"
-    );
+    await shared().removeSources({ sources: ["drawing:team"] });
+    const kept = [await shared().find(request)];
     expect(packAcross(request.question, 1, kept).notFound).toStrictEqual([]);
   });
 
@@ -1093,12 +1086,8 @@ describe("automatic shared recall", () => {
     await add("rota", "Staff meet at Dover harbor.");
     const before = await automaticPack(request);
     await add("drawing:map", "Dover harbor deliveries");
-    const found = await shared().find(request);
-    const after = findingsWithout(
-      request,
-      [found],
-      (source) => source === "drawing:map"
-    );
+    await shared().removeSources({ sources: ["drawing:map"] });
+    const after = [await shared().find(request)];
     expect(packAcross(request.question, budget.tokens, after)).toStrictEqual(
       before
     );

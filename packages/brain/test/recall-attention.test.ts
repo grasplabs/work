@@ -2,7 +2,7 @@ import { reset, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { findingsWithout, packAcross } from "../src/across.ts";
+import { packAcross } from "../src/across.ts";
 import { recallLimit } from "../src/contract.ts";
 
 const reader = { person: "reader", groups: ["team:planning"] };
@@ -90,7 +90,7 @@ describe("automatic passage recall", () => {
     await expect(shared().recall(asked)).resolves.toStrictEqual(split);
   });
 
-  it("keeps checked sources out of frequencies even before withholding", async () => {
+  it("keeps checked sources out of frequencies even before removal", async () => {
     await add("dock", "Dock.");
     await add("crane", "Crane.");
     const asked = { ...request("dock crane"), checked: ["drawing:"] };
@@ -98,13 +98,8 @@ describe("automatic passage recall", () => {
     await add("drawing:gone", "Dock.");
     const finding = await shared().find(asked);
     expect(finding.automatic?.counts).toStrictEqual([1, 1]);
-    expect(
-      packAcross(
-        asked.question,
-        3000,
-        findingsWithout(asked, [finding], () => true)
-      )
-    ).toStrictEqual(before);
+    await shared().removeSources({ sources: ["drawing:gone"] });
+    await expect(shared().recall(asked)).resolves.toStrictEqual(before);
   });
 
   it("ranks a checked-only customer name above a common unchecked word", async () => {
@@ -226,13 +221,13 @@ describe("automatic passage recall", () => {
       Object.defineProperty(sql, "exec", {
         value: (...args: Parameters<typeof sql.exec>) => {
           const cursor = exec(...args);
-          if (cursor.columnNames.includes("checked_terms")) {
+          if (cursor.columnNames.includes("counts")) {
             const read = cursor.toArray.bind(cursor);
             Object.defineProperty(cursor, "toArray", {
               value: () => {
                 const rows = read();
                 for (const row of rows) {
-                  for (const key of ["terms", "counts", "checked_terms"]) {
+                  for (const key of ["terms", "counts"]) {
                     if (typeof row[key] === "string") {
                       copies.push(key);
                     }
@@ -252,10 +247,10 @@ describe("automatic passage recall", () => {
     });
     expect(finding.words).toHaveLength(4 * recallLimit);
     expect(finding.automatic?.counts).toStrictEqual(terms.map(() => 0));
-    expect(
-      finding.checkedTerms.map(({ term }) => term).toSorted((a, b) => a - b)
-    ).toStrictEqual(terms.map((_, i) => i));
-    expect(copies).toStrictEqual(["terms", "counts", "checked_terms"]);
+    expect(finding.terms.toSorted((a, b) => a - b)).toStrictEqual(
+      terms.map((_, i) => i)
+    );
+    expect(copies).toStrictEqual(["terms", "counts"]);
   });
 
   it("prefers a tenfold rarer term even in a long passage without matching stop words", async () => {

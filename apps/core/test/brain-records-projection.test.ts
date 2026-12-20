@@ -224,7 +224,7 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
       throw new Error("Missing team fact");
     }
     const citation: unknown = expect.stringMatching(/^record:/u);
-    expect(forModel(pack, new Set()).evidence).toMatchObject([
+    expect(forModel(pack).evidence).toMatchObject([
       {
         source: citation,
         text: "Cinnabar manual\nCheck amethyst monthly.",
@@ -512,7 +512,7 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
         throw new Error("Missing company fact");
       }
       const store = brainOf(inJurisdiction(env, env.BRAIN_STORE));
-      const key = forModel(found, new Set()).evidence[0]?.source ?? "";
+      const key = forModel(found).evidence[0]?.source ?? "";
       const unavailable = await failingBrain(admin.session, "eraseSource");
       await unavailable.forget(
         kind === "source" ? { source: source.id } : { statements: [first.id] }

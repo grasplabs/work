@@ -24,7 +24,7 @@ import {
 import { fuse, packOf } from "./pack.ts";
 import type { Entry } from "./pack.ts";
 import { hasTellingWord, holdsTerm, termsOf, wordsOf } from "./words.ts";
-import type { Word, WordMemo } from "./words.ts";
+import type { WordMemo } from "./words.ts";
 
 // A recall's pack from what one store or several found (`Finding`, each a
 // store's `find`): the stores a reader may read from are searched apart,
@@ -72,6 +72,7 @@ export const canUseMeaning = (question: string): boolean =>
  */
 export const foundNothing = ({
   memories,
+  snapshot: _snapshot,
   otherSubjects: _unranked,
   automatic: _automatic,
   companyCoverage: _coverage,
@@ -110,7 +111,16 @@ const allOf = <T extends FoundPassage>(
 
 /** `passage` as an entry of a way's list (pack.ts), found by `how`. */
 const foundAs = (
-  { row, source, version, position, text, addedAt, readAt }: FoundPassage,
+  {
+    row,
+    source,
+    version,
+    position,
+    text,
+    addedAt,
+    evidenceWeek,
+    readAt,
+  }: FoundPassage,
   how: FoundBy
 ): Entry => ({
   kind: "passage",
@@ -123,6 +133,7 @@ const foundAs = (
     text,
     addedAt,
     found: how,
+    ...(evidenceWeek === undefined ? {} : { evidenceWeek }),
     ...(readAt === undefined ? {} : { readAt }),
   },
 });
@@ -178,12 +189,7 @@ const byWords = (
       ...telling.map((passage) => foundAs(passage, "words")),
       ...stops.map((passage) => foundAs(passage, "stop words")),
     ],
-    terms: new Set(
-      findings.flatMap(({ terms, checkedTerms }) => [
-        ...terms,
-        ...checkedTerms.map(({ term }) => term),
-      ])
-    ),
+    terms: new Set(findings.flatMap(({ terms }) => terms)),
   };
 };
 
@@ -415,8 +421,7 @@ const joinDisputes = (
  * Every memory `findings` found, tagged with its store, as one fact per
  * side a link joins (a link found along entities also applies to the
  * words hit for the same fact and to any sides neither way ranked), by
- * fact: what `memoriesOf` groups before either list is cut, and
- * `findingsWithout` withholds whole.
+ * fact: what `memoriesOf` groups before either list is cut.
  */
 const factsOf = (
   findings: readonly Finding[],
@@ -758,137 +763,6 @@ export const packAcross = (
       .map(({ word }) => word),
   ];
   return { ...pack, notFound, truncated: pack.truncated || cut };
-};
-
-/** Every passage `finding` holds, by any way. */
-const passagesOf = ({
-  words,
-  stopWords,
-  exact,
-  meaning,
-}: Finding): FoundPassage[] => [...words, ...stopWords, ...exact, ...meaning];
-
-/**
- * `findings` (one per store, each `find` of `request`) without what any
- * of them found of the sources `gone` names among those the request's
- * `checked` prefixes name (the host's: a team's claim or drawing no
- * longer standing), before anything is packed of them: so none of it
- * takes room in the budget, makes the pack cut short, or counts as found
- * in `notFound`. No other source is ever taken out. Each of its passages
- * goes from every way, and each of its memories with every side of a
- * fact it contests (`contestedIn`, in any store, as `memoriesOf` groups
- * them): a contested fact goes whole or not at all, so no side is handed
- * over alone, or as if nothing contested it. What each store says of
- * what it found beyond its lists counts only where nothing gone is
- * behind it: a telling term a checked source holds (`checkedTerms`) only
- * while the one source it names isn't gone or a passage listed and kept
- * holds it, and a capped part only while the candidate past its most
- * isn't gone, nor any of its candidates, unless those of sources no
- * prefix names take it past its most alone (`past` null). On the safe
- * side: such a term or part may then be said not found though another
- * passage past the lists holds it. A telling term a source no prefix names holds
- * (`terms`) stays found. The names found (`subjects`, `otherSubjects`)
- * stay: their pins are checked again on every replay. `findings` itself
- * where nothing is gone.
- */
-export const findingsWithout = (
-  { question, checked }: { question: string; checked: readonly string[] },
-  findings: readonly Finding[],
-  gone: (source: string) => boolean,
-  other?: readonly Finding[]
-): readonly Finding[] => {
-  const goes = (source: string): boolean =>
-    checked.some((prefix) => source.startsWith(prefix)) && gone(source);
-  const passageGoes = ({ source }: FoundPassage): boolean => goes(source);
-  const memoryGoes = ({ source }: FoundMemory): boolean =>
-    source !== null && goes(source.source);
-  if (
-    ![...findings, ...(other ?? [])].some(
-      (finding) =>
-        passagesOf(finding).some(passageGoes) ||
-        Object.values(finding.memories).some((list) => list.some(memoryGoes)) ||
-        finding.checkedTerms.some(({ source }) => goes(source)) ||
-        finding.capped.some(({ past }) => past !== null && goes(past))
-    )
-  ) {
-    return findings;
-  }
-  const out = new Set<string>();
-  const disputed = new Set<string>();
-  for (const sides of factsOf(findings, other).facts.values()) {
-    const current = sides.filter((side) => side.supersededBy === undefined);
-    const whole = contestedIn(current);
-    if (whole) {
-      for (const side of sides) {
-        disputed.add(memoryKeyOf(side));
-      }
-    }
-    const falling =
-      whole && current.some(memoryGoes) ? sides : sides.filter(memoryGoes);
-    for (const memory of falling) {
-      out.add(memoryKeyOf(memory));
-    }
-  }
-  const { telling } = termsOf(question);
-  const memo: WordMemo = new Map();
-  const holds = (passages: readonly FoundPassage[], term: Word): boolean =>
-    passages.some(({ text }) => holdsTerm(wordsOf(text, memo), term));
-  const kept = <T extends FoundPassage>(passages: readonly T[]): T[] =>
-    passages.filter((passage) => !passageGoes(passage));
-  return findings.map((finding, store) => {
-    const memoryKept = (memory: FoundMemory): boolean =>
-      !out.has(memoryKeyOf({ ...memory, store }));
-    const rivals = finding.memories.rivals.filter(memoryKept);
-    const entities = finding.memories.entities
-      .filter(memoryKept)
-      .filter((memory) => {
-        if (
-          memory.bridge === undefined ||
-          !out.has(memoryKeyOf({ store, id: memory.bridge }))
-        ) {
-          return true;
-        }
-        // Only the route fell away. The fact still stands against any
-        // independent match, but can no longer introduce the dispute.
-        if (
-          memory.contested ||
-          disputed.has(memoryKeyOf({ store, id: memory.id }))
-        ) {
-          const { bridge: _bridge, priority: _priority, ...side } = memory;
-          rivals.push(side);
-        }
-        return false;
-      });
-    // A mixed list cannot stand in for the missing company witness.
-    // packAcross counts any actual replacement in the pack.
-    const remaining = finding.companyCoverage ? [] : kept(passagesOf(finding));
-    const goneParts = new Set(
-      finding.exact
-        .filter((hit) => hit.restricted !== true && passageGoes(hit))
-        .flatMap(({ parts }) => parts)
-    );
-    return {
-      ...finding,
-      words: kept(finding.words),
-      stopWords: kept(finding.stopWords),
-      exact: kept(finding.exact),
-      meaning: kept(finding.meaning),
-      checkedTerms: finding.checkedTerms.filter(({ term, source }) => {
-        const word = telling[term];
-        return word !== undefined && (!goes(source) || holds(remaining, word));
-      }),
-      capped: finding.capped.filter(
-        ({ part, past }) =>
-          past === null || (!goes(past) && !goneParts.has(part))
-      ),
-      memories: {
-        words: finding.memories.words.filter(memoryKept),
-        meaning: finding.memories.meaning.filter(memoryKept),
-        entities,
-        rivals,
-      },
-    };
-  });
 };
 
 /**
