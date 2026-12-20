@@ -48,8 +48,10 @@ import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
 import { Route as homeRoute } from "../routes/_shell.inbox.tsx";
 import { tabOn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
+import { useCore } from "../use-core.ts";
 import { at, person } from "./home-fixtures.ts";
 import { countOpenHomeItems } from "./home-items.ts";
+import { useUnsentGuard } from "./home-unsent.ts";
 
 // Home at its address in tests, under a frame that counts what waits as
 // the sidebar's Home row does (`useWaitingFeed`) and holds Grasp's chat
@@ -100,6 +102,7 @@ const ChatBox = () => <ChatFooter chat={useGlobalChat()} listening={false} />;
 /** The frame's count of what waits, as the sidebar's Home row shows it, and the chat's box. */
 const Frame = ({ who }: { who: Identity }) => {
   const feed = useWaitingFeed(who);
+  useUnsentGuard(useCore());
   return (
     <>
       {feed === undefined ? null : (
@@ -293,6 +296,7 @@ export const openHome = async ({
   let failing = failReads;
   let heldReads = Promise.withResolvers<null>();
   const restores: string[] = [];
+  const signed: string[] = [];
   const asked = {
     restores,
     starts,
@@ -304,6 +308,7 @@ export const openHome = async ({
     removed,
     followUps,
     opened,
+    signed,
     get refreshes() {
       return refreshes;
     },
@@ -629,7 +634,10 @@ export const openHome = async ({
         return mail;
       },
       rewriteDraft,
-      signature: async () => await Promise.resolve(signature),
+      signature: async ({ itemId }: { itemId: string }) => {
+        signed.push(itemId);
+        return await Promise.resolve(signature);
+      },
       sendReply: async (input: (typeof replies)[number]) => {
         replies.push(input);
         await beforeSend;
@@ -908,10 +916,17 @@ export const pickRow = async (id: string): Promise<HTMLElement> => {
     `[data-home-mail="${id}"] h3 button[aria-expanded]`
   );
   if (toggle === null) {
-    await press(
-      document.querySelector<HTMLElement>(`[data-home-row="${id}"] a`) ??
-        undefined
-    );
+    // With the mouse: from the keyboard (`press`), focus goes to the card too.
+    await act(async () => {
+      document.querySelector(`[data-home-row="${id}"] a`)?.dispatchEvent(
+        new MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          detail: 1,
+        })
+      );
+      await Promise.resolve();
+    });
     return staged();
   }
   if (toggle.getAttribute("aria-expanded") === "false") {

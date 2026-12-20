@@ -31,7 +31,7 @@ import {
 import type { HostCheck, SessionEnded } from "./core-connection.ts";
 import { changeFailureText } from "./core-dropped-error.ts";
 import { CoreTimeoutError, timeoutMs, wait } from "./core.ts";
-import { keptOriginal, readOriginal } from "./home/home-originals.ts";
+import { originals } from "./home/home-originals.ts";
 import { keptKey, keptLinesKey } from "./onboarding/kept.ts";
 import { tabLink } from "./pages/tab-link.ts";
 import { keepChatLink, pendingChatLink } from "./settings/chat-link.ts";
@@ -588,14 +588,14 @@ describe("the tab's one connection to core", () => {
     const home = tabOn({
       home: { originalEmail: async () => await Promise.resolve(mail) },
     });
-    const read = await readOriginal(home, "brief:1", "state-1");
+    const read = await originals.read(home, "brief:1", "state-1");
 
     // Signed out on another device, or removed: core closes the connection.
     opened[0]?.endSession();
     await vi.advanceTimersByTimeAsync(0);
 
     expect({
-      mail: [read, keptOriginal(home, "brief:1", "state-1")],
+      mail: [read, originals.known(home, "brief:1", "state-1")],
       told: frame.told,
       ended,
       opened: opened.length,

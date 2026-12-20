@@ -9,15 +9,13 @@ import { toast } from "@grasp-os/ui/components/toast";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useState } from "react";
+import { useId } from "react";
 
 import { useAskInChat } from "../chat/global-chat.tsx";
 import { ExactText } from "../chat/held-writes.tsx";
 import { codeText } from "../error-words.ts";
 import { formatList } from "../format.ts";
-import { useCore } from "../use-core.ts";
 import { Why } from "../why-tooltip.tsx";
-import { give } from "./give-core.ts";
 import type { CardAct } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { QuietActions } from "./home-mail-actions.tsx";
@@ -29,6 +27,7 @@ import { isMail, pickedOf } from "./home-mail-stack.ts";
 import type { MailItem, MailReply } from "./home-mail-stack.ts";
 import { layout, surface } from "./home-mail-styles.ts";
 import { whoGets } from "./home-mail-words.ts";
+import { signatures, useKeptRead } from "./home-originals.ts";
 import { firstProblem } from "./home-recipients.ts";
 import type { SentReply } from "./home-send-grace.ts";
 
@@ -199,66 +198,34 @@ const useHeld = (
     : fileHold;
 };
 
-/**
- * The signature the mail goes out with, read once it is included, so Copy
- * takes the mail as it goes out: undefined until it is read, null for none.
- */
-const useSignature = (
-  itemId: string,
-  included: boolean
-): string | null | undefined => {
-  const core = useCore();
-  const [read, setRead] = useState<{ itemId: string; text: string | null }>();
-  const wanted = included && read?.itemId !== itemId;
-  useEffect(() => {
-    let current = true;
-    const load = async () => {
-      if (!wanted) {
-        return;
-      }
-      const given = await give(
-        core,
-        async (session) => await session.home.signature({ itemId })
-      );
-      if (current) {
-        setRead({ itemId, text: given.went ? given.value : null });
-      }
-    };
-    void load();
-    return () => {
-      current = false;
-    };
-  }, [core, itemId, wanted]);
-  if (!included) {
-    return null;
-  }
-  return read?.itemId === itemId ? read.text : undefined;
-};
-
 /** Copies the reply as it goes out, its signature under it. */
 const CopyReply = ({
   itemId,
+  revision,
   text,
   signed,
 }: {
   itemId: string;
+  revision: string;
   text: string;
   signed: boolean;
 }) => {
   const { t } = useLingui();
-  const signature = useSignature(itemId, signed);
+  // Read once it is included, so Copy takes the mail as it goes out.
+  const read = useKeptRead(signatures, itemId, revision, signed);
+  const signature = read?.text;
   return (
     <CopyButton
-      disabled={signature === undefined}
+      disabled={signed && read === undefined}
       onCopy={() => {
-        if (signed && signature === null) {
+        if (signed && typeof signature !== "string") {
           toast(t`Copied without your signature. It couldn't be read.`);
         }
       }}
       value={
-        signature === undefined || signature === null
-          ? text
-          : `${text}\n\n${signature}`
+        signed && typeof signature === "string"
+          ? `${text}\n\n${signature}`
+          : text
       }
     />
   );
@@ -382,6 +349,7 @@ const Answer = ({
       {text.trim() === "" ? null : (
         <CopyReply
           itemId={item.id}
+          revision={prepared.revision}
           signed={reply.includeSignature === true}
           text={text}
         />

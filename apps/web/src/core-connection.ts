@@ -25,6 +25,7 @@ import {
 } from "./core.ts";
 import type { Session } from "./core.ts";
 import { forgetOriginals } from "./home/home-originals.ts";
+import { forgetUnsent } from "./home/home-unsent.ts";
 import { liveBuild, onItsWay } from "./newer-build.ts";
 import { forgetKeptSetups } from "./onboarding/kept.ts";
 import { forgetAppAddresses } from "./pages/app-addresses.ts";
@@ -85,6 +86,7 @@ const forgetSignedOut = (): void => {
   forgetMadeTips();
   forgetClosedNotices();
   forgetOriginals();
+  forgetUnsent();
 };
 
 /**

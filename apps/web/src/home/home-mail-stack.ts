@@ -20,7 +20,7 @@ import type { HomeItem } from "./home-items.ts";
 import type { HomeRow } from "./home-list.tsx";
 import { fitsReply } from "./home-mail-files.tsx";
 import type { MailFile } from "./home-mail-files.tsx";
-import { useWorks } from "./home-mail-kept.ts";
+import { useWorks, worksOf } from "./home-mail-kept.ts";
 import { firstNames, markOf, progressWords } from "./home-mail-words.ts";
 import {
   copies,
@@ -30,6 +30,7 @@ import {
 } from "./home-recipients.ts";
 import type { Copy, Line } from "./home-recipients.ts";
 import type { Writing } from "./home-rewrite-history.ts";
+import { keepUnsent } from "./home-unsent.ts";
 import { useAddressChange } from "./use-address-change.ts";
 
 // All of Home's mail is one card, and one row of its list, from two mails
@@ -132,6 +133,26 @@ export const pickedOf = (
   };
 };
 
+/** Whether a reply holds what the person wrote, attached or chose, which only a send keeps. */
+const isChanged = (
+  work: MailWork | undefined,
+  prepared: HomePrepared | null
+): boolean => {
+  if (work === undefined) {
+    return false;
+  }
+  const { texts, files = [], people } = work;
+  const answers = answersOf(prepared);
+  const ready = prepared?.recipients ?? null;
+  return (
+    files.length > 0 ||
+    Object.entries(texts).some(
+      ([choice, { text }]) => text !== answers[Number(choice)]?.body
+    ) ||
+    (people !== undefined && ready !== null && !sameRecipients(people, ready))
+  );
+};
+
 const untouched: MailWork = {
   choice: 0,
   texts: {},
@@ -230,9 +251,17 @@ const joinedOf = (
   );
 };
 
-/** Where a press that takes itself away leads: a mail of the card, or its heading after the last. */
+/**
+ * Where a press that takes itself away leads: a mail of the card, or its
+ * heading after the last. The next one above the mail that left opens
+ * there, and the line it left, with Undo, is what stays in view.
+ */
 export interface Landing {
   id: string | undefined;
+  /** The mail that left: while the mouse rests on it, nothing moves. */
+  after?: string;
+  /** The mail above it that opens. */
+  opens?: string | undefined;
 }
 
 /**
@@ -341,7 +370,14 @@ const useFolds = (
       if (!follow) {
         return;
       }
-      setLanding({ id: next });
+      const places = mails.map((item) => item.id);
+      const above =
+        next !== undefined && places.indexOf(next) < places.indexOf(id);
+      setLanding({
+        id: above ? id : next,
+        after: id,
+        opens: above ? next : undefined,
+      });
       if (next !== undefined) {
         setAt(next);
       }
@@ -364,12 +400,15 @@ const useFolds = (
 /** Home's mail: its card and row, and what each mail of it draws. */
 export const useMailStack = ({
   cards,
+  later,
   outcomes,
   chosen,
   canPrepare,
 }: {
   /** Home's cards in their order, those that left this visit too. */
   cards: readonly HomeItem[];
+  /** What was put off and comes back. */
+  later: readonly HomeItem[];
   outcomes: ReadonlyMap<string, CardOutcome>;
   /** The card the address picked. */
   chosen: string | undefined;
@@ -544,6 +583,25 @@ export const useMailStack = ({
     if (next.length > 0) {
       void ask(next, true);
     }
+  });
+
+  useEffect(() => {
+    // Done or dismissed, a mail's reply is no longer wanted; one on its way may still be refused.
+    const wanted = [...cards, ...later].filter((item) => {
+      const outcome = outcomes.get(item.id);
+      return (
+        isMail(item) &&
+        (outcome === undefined ||
+          outcome.kind === "sending" ||
+          (outcome.kind === "setAside" && outcome.state.status === "snoozed"))
+      );
+    });
+    keepUnsent(core, () => {
+      const kept = worksOf(core);
+      return wanted.some(
+        (item) => isMail(item) && isChanged(kept[item.id], preparedOf(item))
+      );
+    });
   });
 
   /** Prepares `item` now, because the person asked. */
@@ -853,10 +911,17 @@ export const useMailStack = ({
         },
         onWork: (change: Partial<MailWork>) => {
           touch(item.id);
-          patch(item, (was) => ({
-            seen: was.seen ?? ready ?? undefined,
-            ...change,
-          }));
+          patch(item, (was) => {
+            // Words are written to who is there to read them: a newer draft
+            // adds nobody to them, as once the people themselves were changed.
+            const fixed =
+              was.people ?? (change.texts === undefined ? null : ready);
+            return {
+              seen: was.seen ?? ready ?? undefined,
+              ...(fixed === null ? {} : { people: fixed }),
+              ...change,
+            };
+          });
         },
         /** The person sent it as it stands. */
         onSend: () => {

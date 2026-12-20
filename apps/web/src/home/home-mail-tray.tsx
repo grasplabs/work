@@ -52,22 +52,27 @@ const styles = stylex.create({
   },
 });
 
-/** What opens and folds the mail of `id` in `box`, while it waits: what focus and scrolling land on. */
+/** What opens and folds the mail of `id` in `box`, or the line it left: what focus and scrolling land on. */
 export const mailToggle = (box: HTMLElement | null, id: string) =>
-  box?.querySelector<HTMLElement>(
-    `[data-home-mail="${CSS.escape(id)}"] h3 button[aria-expanded]`
-  );
+  box
+    ?.querySelector(`[data-home-mail="${CSS.escape(id)}"]`)
+    ?.querySelector<HTMLElement>(
+      "h3 button[aria-expanded], [data-home-receipt]"
+    );
 
 /** The tray of all mail. `children`: a MailRow for each. */
 export const MailTray = ({
   card,
   stage,
+  held,
   onRest,
   children,
 }: {
   card: NonNullable<ReturnType<typeof useMailStack>["card"]>;
   /** Where its last mail is in its leave. */
   stage: DepartStage | undefined;
+  /** The mouse rests where a mail just left: nothing scrolls until it goes. */
+  held: boolean;
   /** Someone rests on it once all of it left: it stays while they do. */
   onRest: (rests: boolean) => void;
   children: ReactNode;
@@ -76,7 +81,7 @@ export const MailTray = ({
   const tray = useRef<HTMLElement>(null);
   const { all, finished, grouped, landing, mark, progress, title, waiting } =
     card;
-  useSettledScroll(landing, tray, () =>
+  useSettledScroll(held ? undefined : landing, tray, () =>
     landing?.id === undefined
       ? tray.current?.querySelector<HTMLElement>("h2")
       : mailToggle(tray.current, landing.id)

@@ -1391,6 +1391,22 @@ describe("Home", () => {
     }).toStrictEqual({ times: 1, open: "true" });
   });
 
+  it("takes focus to the card of a row pressed with the keys, and leaves it on the row for the mouse", async () => {
+    const meeting = briefMeeting("9", "Standup");
+    await openHome({ items: [appMessage("note-2", "Invoices"), meeting] });
+    await pickRow(meeting.id);
+    const byMouse = card(meeting.id).contains(document.activeElement);
+    await press(
+      document.querySelector<HTMLElement>(
+        `[data-home-row="${meeting.id}"] a`
+      ) ?? undefined
+    );
+    expect({
+      byMouse,
+      byKeys: card(meeting.id).contains(document.activeElement),
+    }).toStrictEqual({ byMouse: false, byKeys: true });
+  });
+
   it("asks about a card in the chat's empty box, its title quoted whole", async () => {
     await openHome({ items: [appMessage("note-2", "Invoices overdue?")] });
     await press(buttonIn(card("appMessage:note-2"), "Ask in chat"));

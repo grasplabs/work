@@ -44,6 +44,7 @@ import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
 import { useSendGrace } from "./home-send-grace.ts";
 import type { SentReply } from "./home-send-grace.ts";
 import { homeStyles } from "./home-styles.ts";
+import { atRest, paneOf } from "./use-settled-scroll.ts";
 import { useStaysBeside } from "./use-stays-beside.ts";
 
 // Home: what waits on the person, for every person, in two columns. On
@@ -140,17 +141,39 @@ const ownsFocus = (from: HTMLElement) =>
  * mail that opened in the mail's card, else that card's own title, which is
  * no control.
  */
-const nextFocus = (
-  box: HTMLElement | null,
-  slot: string,
-  landing: Landing | undefined
-) =>
+const nextFocus = (box: HTMLElement | null, slot: string, landing?: Landing) =>
   (slot === mailSlot && landing?.id !== undefined
     ? mailToggle(box, landing.id)
     : null) ??
   box?.querySelector<HTMLElement>(
     `[data-home-slot="${CSS.escape(slot)}"] [tabindex="-1"]`
   );
+
+const nextFrame = async () => {
+  const { promise, resolve } = Promise.withResolvers<number>();
+  requestAnimationFrame(resolve);
+  return await promise;
+};
+
+/** Whether the person has why core refused what was asked of `item` in view, on its card in `box`. */
+const isFailureSeen = async (
+  box: HTMLElement | null,
+  { id }: HomeItem
+): Promise<boolean> => {
+  // It is said once the card is drawn again, and stands still once it opened.
+  await nextFrame();
+  await nextFrame();
+  await atRest(box);
+  const said = box?.querySelector<HTMLElement>(
+    `:is([data-home-mail="${CSS.escape(id)}"], [data-home-item="${CSS.escape(id)}"]:not([data-home-slot="${mailSlot}"])) [role="alert"]`
+  );
+  if (!said || said.closest("[inert]") !== null) {
+    return false;
+  }
+  const seen = paneOf(said)?.getBoundingClientRect();
+  const { top, bottom } = said.getBoundingClientRect();
+  return seen === undefined || (top >= seen.top && bottom <= seen.bottom);
+};
 
 /**
  * Whether the card of more apps comes after the cards: once they stand
@@ -233,6 +256,7 @@ export const HomePage = ({
   } = useDeparted(read, () => repliesUnderWay(core));
   const mail = useMailStack({
     cards,
+    later,
     outcomes,
     chosen,
     canPrepare: read.feed.brief?.canMake === true,
@@ -258,8 +282,11 @@ export const HomePage = ({
     }
   });
   /** Says why core refused what was asked of a card, where the person isn't looking at it any more. */
-  const tellRefused = (item: HomeItem, reason: string) => {
-    if (slotOf(item) === selected) {
+  const tellRefused = async (item: HomeItem, reason: string) => {
+    if (
+      slotOf(item) === selected &&
+      (await isFailureSeen(cardsBox.current, item))
+    ) {
       return;
     }
     toast.error(reason, {
@@ -276,6 +303,15 @@ export const HomePage = ({
         },
       },
     });
+  };
+  /** A row picked brings its card into view; from the keyboard, focus goes there too. */
+  const pick = (item: HomeItem, byKeys: boolean) => {
+    lead(item.id);
+    if (byKeys) {
+      nextFocus(cardsBox.current, slotOf(item))?.focus({
+        preventScroll: true,
+      });
+    }
   };
   /** Says a notice was set aside, with the way back where its card was. */
   const tellDone = (item: HomeItem, back: boolean, done: boolean) => {
@@ -366,7 +402,7 @@ export const HomePage = ({
     await now.current.left(...given);
   };
   const onRefused = (...given: Parameters<typeof tellRefused>) => {
-    now.current.tellRefused(...given);
+    void now.current.tellRefused(...given);
   };
   const sends = useSendGrace({
     onSent: ({ item, to }) => {
@@ -391,7 +427,7 @@ export const HomePage = ({
           : t`Not sent: ${title}`;
       void onOutcome(item, undefined, words, { quiet: true });
       mail.reveal(item.id);
-      tellRefused(item, reason);
+      void tellRefused(item, reason);
     },
   });
   const send = (reply: SentReply, action: MailAction) => {
@@ -440,7 +476,6 @@ export const HomePage = ({
       await onLeft(place, of, outcome, words, action);
     },
     onRefused,
-    outcome: outcomes.get(item.id),
     ...(isMail(item)
       ? {
           reply: mail.replyOf(item),
@@ -520,7 +555,7 @@ export const HomePage = ({
                 <HomeList
                   all={all}
                   listRef={listRef}
-                  onPick={lead}
+                  onPick={pick}
                   rows={rows}
                   selected={rows[lit]?.item.id}
                 />
@@ -561,6 +596,7 @@ export const HomePage = ({
                 mail={mail}
                 onHold={onHold}
                 onRest={setRests}
+                outcomes={outcomes}
                 stages={stages}
               />
               {shutter === null ? null : (

@@ -31,11 +31,11 @@ const callSchema = z.tuple([
     z.array(z.string()),
     z.tuple([
       z.object({
-        recipients: z.object({
-          to: listSchema,
-          cc: listSchema,
-          bcc: listSchema,
-        }),
+        itemId: z.string(),
+        // Only once the person chose them.
+        recipients: z
+          .object({ to: listSchema, cc: listSchema, bcc: listSchema })
+          .optional(),
       }),
     ]),
   ]),
@@ -90,15 +90,16 @@ export const maySend = async (person: Person): Promise<void> => {
   );
 };
 
-/** Who each reply `page` gives to core goes to, as its calls say it: from before it opens. */
-export const repliesOf = (page: Page): HomeRecipients[] => {
-  const replies: HomeRecipients[] = [];
+/** The mail of each reply `page` gives to core, and whom it goes to, as its calls say it: from before it opens. */
+export const repliesOf = (page: Page) => {
+  const replies: { itemId: string; recipients?: HomeRecipients | undefined }[] =
+    [];
   page.on("websocket", (socket) => {
     socket.on("framesent", ({ payload }) => {
       const said = String(payload);
       if (said.includes('"sendReply"')) {
         const call = callSchema.parse(JSON.parse(said));
-        replies.push(call[1][3][0].recipients);
+        replies.push(call[1][3][0]);
       }
     });
   });

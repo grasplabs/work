@@ -1,4 +1,4 @@
-import { useReducedMotion } from "@grasp-os/ui/lib/utils";
+import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useEffect, useEffectEvent } from "react";
 import type { RefObject } from "react";
 
@@ -37,11 +37,21 @@ const distance = (
   return below > 0 ? Math.min(below, above) : 0;
 };
 
+/** Once what opens and folds in `box` has come to rest. */
+export const atRest = async (box: HTMLElement | null): Promise<void> => {
+  const moving = (box?.getAnimations?.({ subtree: true }) ?? [])
+    // One that never ends, as a shimmer, is no part opening.
+    .filter((each) => each.effect?.getTiming().iterations !== Infinity)
+    .map(async ({ finished }) => await finished);
+  await Promise.allSettled(moving);
+};
+
 /**
  * Brings an element into view once, when what opens and folds in `within`
  * has come to rest: `cause` says when, a new object each time. Scrolled
  * sooner, or once for each part that moves, the page would chase a place
- * that is still going. A newer cause, or the card going, calls it off.
+ * that is still going. A newer cause, the card going, or the
+ * person scrolling by themselves calls it off.
  */
 export const useSettledScroll = (
   cause: object | undefined,
@@ -64,20 +74,22 @@ export const useSettledScroll = (
     }
   });
   useEffect(() => {
-    let current = cause !== undefined;
-    const moving = (within.current?.getAnimations({ subtree: true }) ?? [])
-      // One that never ends, as a shimmer, is no part opening.
-      .filter((each) => each.effect?.getTiming().iterations !== Infinity)
-      .map(async ({ finished }) => await finished);
+    if (cause === undefined) {
+      return nothing;
+    }
+    const off = new AbortController();
+    const { signal } = off;
     const settle = async () => {
-      await Promise.allSettled(moving);
-      if (current) {
+      await atRest(within.current);
+      if (!signal.aborted) {
         show();
       }
     };
     void settle();
-    return () => {
-      current = false;
+    const callOff = () => {
+      off.abort();
     };
+    window.addEventListener("wheel", callOff, { passive: true, signal });
+    return callOff;
   }, [cause, within]);
 };

@@ -8,6 +8,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreDroppedError } from "../core-dropped-error.ts";
+import { wait } from "../core.ts";
 import { tabOn } from "../test-core.ts";
 import {
   appMessage,
@@ -28,7 +29,7 @@ import {
   said,
   staged,
 } from "./home-harness.tsx";
-import { keptOriginal, readOriginal } from "./home-originals.ts";
+import { originals } from "./home-originals.ts";
 import { sendGraceMs } from "./home-send-grace.ts";
 
 // Home's mail, against core faked at its RPC session: one mail shown at a
@@ -282,6 +283,24 @@ const instruction = async (words: string) => {
     await Promise.resolve();
   });
 };
+
+/** Taps `button`, each time in the same place. */
+const tap = async (button: HTMLElement | undefined) => {
+  const at = { bubbles: true, clientX: 90, clientY: 400 };
+  await act(async () => {
+    button?.dispatchEvent(
+      new PointerEvent("pointerdown", { ...at, pointerType: "touch" })
+    );
+    button?.dispatchEvent(
+      new MouseEvent("click", { ...at, cancelable: true, detail: 1 })
+    );
+    await Promise.resolve();
+  });
+};
+
+/** Whether the browser asks before it goes to another page. */
+const asksFirst = () =>
+  !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
 /** Whether the mail shown waits for the person to have its reply prepared. */
 const offersToPrepare = (within: ParentNode = staged()) =>
@@ -1063,6 +1082,21 @@ describe("Home's mail", () => {
     expect(copied).toHaveBeenCalledWith("See you Friday.\n\nAnna Visser\nAcme");
   });
 
+  it("reads the signature once for a draft, however often its mail opens", async () => {
+    const [first, second] = pair();
+    const { asked } = await openHome({
+      items: [{ ...first, hasSignature: true }, second],
+      brief: canMake,
+      signature: "Anna Visser",
+    });
+    await press(toggle(mailOf(first.id)));
+    await press(toggle(mailOf(first.id)));
+    expect({
+      signed: asked.signed,
+      copy: isOff(buttonIn(mailOf(first.id), "Copy")),
+    }).toStrictEqual({ signed: [first.id], copy: false });
+  });
+
   it("keeps the third draft and its focused editor when the first send finishes late", async () => {
     const gate = Promise.withResolvers<null>();
     const { asked, urgent, third } = await delivery(gate.promise);
@@ -1096,6 +1130,95 @@ describe("Home's mail", () => {
       unfolded: [undefined, "false", "true"],
     });
   });
+
+  it("takes a second tap where a mail just left for no press on the next", async () => {
+    const { asked, urgent, second } = await delivery();
+    await tap(buttonIn(mailOf(urgent.id), "Dismiss"));
+    await tap(buttonIn(mailOf(second.id), "Dismiss"));
+    await tap(buttonIn(mailOf(second.id), "Send"));
+    expect({
+      dismissed: asked.dismiss,
+      progress: progress(),
+    }).toStrictEqual({
+      dismissed: [{ itemId: urgent.id, kind: "brief" }],
+      progress: "1 dismissed · 2 remaining",
+    });
+  });
+
+  it("stays at the line the last mail left, with Undo, as the first one that still waits opens above it", async () => {
+    const { urgent, second, third } = await delivery();
+    await press(toggle(mailOf(third.id)));
+    await keyboard(buttonIn(mailOf(third.id), "Dismiss"));
+    const focused = document.activeElement;
+    expect({
+      at: focused?.closest<HTMLElement>("[data-home-mail]")?.dataset.homeMail,
+      says: focused?.textContent,
+      undo: buttonIn(mailOf(third.id), "Undo: Meeting") !== undefined,
+      first: toggle(mailOf(urgent.id))?.getAttribute("aria-expanded"),
+      second: toggle(mailOf(second.id))?.getAttribute("aria-expanded"),
+    }).toStrictEqual({
+      at: third.id,
+      says: "Dismissed · Meeting",
+      undo: true,
+      first: "true",
+      second: "false",
+    });
+  });
+
+  it("has the browser ask before the page goes with a reply the person changed, on every page, until it was sent", async () => {
+    const [first, second] = pair();
+    const { leave, comeBack } = await openHome({
+      items: [first, second],
+      brief: canMake,
+    });
+    const untouched = asksFirst();
+    await write("Friday, then.");
+    const written = asksFirst();
+    await leave();
+    const elsewhere = asksFirst();
+    await comeBack();
+    await send(mailOf(first.id));
+    expect({ untouched, written, elsewhere, sent: asksFirst() }).toStrictEqual({
+      untouched: false,
+      written: true,
+      elsewhere: true,
+      sent: false,
+    });
+  });
+
+  it.each([
+    { where: "in view", top: 100, told: false },
+    { where: "out of view", top: 900, told: true },
+  ])(
+    "says elsewhere why core refused a reply only while its card says so $where",
+    async ({ top, told }) => {
+      // A body of 600 that scrolls, as nothing is laid out here.
+      document.body.style.overflowY = "auto";
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+        function place(this: Element) {
+          return this.getAttribute("role") === "alert"
+            ? new DOMRect(0, top, 100, 20)
+            : new DOMRect(0, 0, 100, 600);
+        }
+      );
+      const [first, second] = pair();
+      await openHome({
+        items: [first, second],
+        brief: canMake,
+        sendRefusals: ["home.slot_taken"],
+      });
+      await send(mailOf(first.id));
+      vi.useRealTimers();
+      await act(async () => {
+        await wait(100);
+      });
+      expect({
+        card: mailOf(first.id).querySelector('[role="alert"]') !== null,
+        told:
+          document.querySelector('[data-slot="toast"]:not([inert])') !== null,
+      }).toStrictEqual({ card: true, told });
+    }
+  );
 
   it("leaves pointer focus alone when a draft is dismissed", async () => {
     await delivery();
@@ -1357,12 +1480,12 @@ describe("Home's mail", () => {
       },
     });
     await Promise.all([
-      readOriginal(core, "brief:1", "state-1"),
-      readOriginal(core, "brief:1", "state-1"),
+      originals.read(core, "brief:1", "state-1"),
+      originals.read(core, "brief:1", "state-1"),
     ]);
     expect({
       asked,
-      kept: keptOriginal(core, "brief:1", "state-1")?.text,
+      kept: originals.known(core, "brief:1", "state-1")?.text,
     }).toStrictEqual({
       asked: [{ itemId: "brief:1", state: "state-1" }],
       kept: "All of it.",
@@ -1524,53 +1647,71 @@ describe("Home's mail", () => {
     }
   );
 
-  it("sends to exactly whom the person chose once a newer draft goes to more people, and names those", async () => {
-    const [mail] = pair();
-    const { asked, change } = await openHome({
-      items: [
+  it.each([
+    {
+      did: "took Cc off",
+      act: async () => {
+        await press(buttonIn(staged(), "Remove Cc and all recipients"));
+      },
+      keeps: [],
+    },
+    {
+      did: "wrote in the reply",
+      act: async () => {
+        await write("Friday, then.");
+      },
+      keeps: ["sam@client.test"],
+    },
+  ])(
+    "sends to exactly whom it went to as the person $did once a newer draft goes to more people, and names those",
+    async ({ act: edit, keeps }) => {
+      const [mail] = pair();
+      const { asked, change } = await openHome({
+        items: [
+          {
+            ...mail,
+            prepared: preparedReply({
+              revision: "one",
+              recipients: {
+                to: ["lena@client.test"],
+                cc: ["sam@client.test"],
+                bcc: [],
+              },
+            }),
+          },
+        ],
+        brief: canMake,
+      });
+      await edit();
+      await change([
         {
           ...mail,
           prepared: preparedReply({
-            revision: "one",
+            revision: "newer",
             recipients: {
               to: ["lena@client.test"],
-              cc: ["sam@client.test"],
+              cc: ["sam@client.test", "kim@client.test"],
               bcc: [],
             },
           }),
         },
-      ],
-      brief: canMake,
-    });
-    await press(buttonIn(staged(), "Remove Cc and all recipients"));
-    await change([
-      {
-        ...mail,
-        prepared: preparedReply({
-          revision: "newer",
-          recipients: {
-            to: ["lena@client.test"],
-            cc: ["sam@client.test", "kim@client.test"],
-            bcc: [],
-          },
-        }),
-      },
-    ]);
-    const told = staged().textContent.includes(
-      "New in this conversation: kim@client.test. Add them if they should get your reply."
-    );
-    const cc = people(staged(), "Cc");
-    await send(staged());
-    expect({
-      told,
-      cc,
-      sent: asked.replies.map(({ recipients }) => recipients),
-    }).toStrictEqual({
-      told: true,
-      cc: [],
-      sent: [{ to: ["lena@client.test"], cc: [], bcc: [] }],
-    });
-  });
+      ]);
+      const told = staged().textContent.includes(
+        "New in this conversation: kim@client.test. Add them if they should get your reply."
+      );
+      const cc = people(staged(), "Cc");
+      await send(staged());
+      expect({
+        told,
+        cc,
+        sent: asked.replies.map(({ recipients }) => recipients),
+      }).toStrictEqual({
+        told: true,
+        cc: keeps,
+        sent: [{ to: ["lena@client.test"], cc: keeps, bcc: [] }],
+      });
+    }
+  );
 
   it("says under its line what is wrong with an address, and holds Send until it is put right", async () => {
     const mail = briefReply("1", "Confirm delivery", {

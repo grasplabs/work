@@ -169,7 +169,8 @@ const HomeListRow = ({
 }: {
   row: HomeRow;
   selected: boolean;
-  onPick: (id: string) => void;
+  /** `byKeys`: pressed from the keyboard. */
+  onPick: (item: HomeItem, byKeys: boolean) => void;
 }) => {
   const { item, stage } = row;
   const under = useUnder(row);
@@ -187,7 +188,8 @@ const HomeListRow = ({
         event.shiftKey ||
         event.altKey;
       if (!elsewhere) {
-        onPick(item.id);
+        // A click from the keyboard counts no presses.
+        onPick(item, event.detail === 0);
       }
     },
   });
@@ -261,7 +263,8 @@ export const HomeList = ({
   /** The row whose card is looked at. */
   selected: string | undefined;
   all: boolean;
-  onPick: (id: string) => void;
+  /** `byKeys`: pressed from the keyboard. */
+  onPick: (item: HomeItem, byKeys: boolean) => void;
   /** Ref to the list element, measured on single-column shutter openings. */
   listRef?: RefObject<HTMLUListElement | null>;
 }) => {
