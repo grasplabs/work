@@ -90,44 +90,56 @@ describe("memory query costs", () => {
     }
   });
 
-  it("judges a matching role history once even when fewer than ten hits survive", async () => {
-    await reset();
-    const store = shared();
-    const person = {
-      key: "p",
-      kind: "person" as const,
-      names: ["Taylor Jones"],
-    };
-    const measure = await countRowsRead(store);
-    const addRoles = async (part: number, id?: string) =>
-      await remember(
-        audience("sales"),
-        [{ ...person, id }],
-        Array.from({ length: 100 }, (_, i) =>
-          fact("p", `Robotics ${part} ${i}`, {
-            attribute: "role",
-            value: `role-${part}-${i}`,
-          })
-        ),
-        reader
-      );
-    const read = async (added: string[]) =>
-      await measure(async () => {
-        const { memories } = await store.find({
-          reader,
-          question: "robotics",
-          budget: { tokens: 2000 },
+  // All roles in one write share a timestamp. Break the tie by word
+  // coverage so the current role lands inside the first batch at both
+  // sizes or outside it at both, regardless of the generated IDs.
+  it.each(["robotics senior", "robotics apprentice"])(
+    "keeps reads linear when only one role in the history survives a search for %s",
+    async (question) => {
+      await reset();
+      const store = shared();
+      const person = {
+        key: "p",
+        kind: "person" as const,
+        names: ["Taylor Jones"],
+      };
+      const measure = await countRowsRead(store);
+      const addRoles = async (part: number, id?: string) =>
+        await remember(
+          audience("sales"),
+          [{ ...person, id }],
+          Array.from({ length: 100 }, (_, i) =>
+            fact(
+              "p",
+              `Robotics ${i === 99 ? "senior" : "apprentice"} ${part} ${i}`,
+              {
+                attribute: "role",
+                value: `role-${part}-${i}`,
+              }
+            )
+          ),
+          reader
+        );
+      const read = async (added: string[]) =>
+        await measure(async () => {
+          const { memories } = await store.find({
+            reader,
+            question,
+            budget: { tokens: 2000 },
+          });
+          expect(memories.words.map((m) => m.id)).toStrictEqual(
+            added.slice(-1)
+          );
         });
-        expect(memories.words.map((m) => m.id)).toStrictEqual(added.slice(-1));
-      });
-    const first = await addRoles(0);
-    const few = await read(first.memories);
-    await addRoles(1, first.entities.p);
-    await addRoles(2, first.entities.p);
-    const last = await addRoles(3, first.entities.p);
-    const many = await read(last.memories);
-    expect(many).toBeLessThan(5 * few);
-  });
+      const first = await addRoles(0);
+      const few = await read(first.memories);
+      await addRoles(1, first.entities.p);
+      await addRoles(2, first.entities.p);
+      const last = await addRoles(3, first.entities.p);
+      const many = await read(last.memories);
+      expect(many).toBeLessThan(5 * few);
+    }
+  );
 
   it("skips many-value reports restated across aliases through multiple word batches", async () => {
     await reset();
