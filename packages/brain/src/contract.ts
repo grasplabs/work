@@ -130,6 +130,9 @@ export const principalMaxLength = 256;
  */
 export const recallLimit = 10;
 
+/** Shared subjects sent as ranked links to the personal store. */
+export const rankedSubjectsMax = 3 * recallLimit;
+
 /**
  * Most chunks the exact way checks in code for each exact part: of those
  * the reader may read that hold all its words, the likeliest to hold it in
@@ -524,7 +527,7 @@ export const recallRequestSchema = z
         z.literal("shared"),
         z.strictObject({
           prefix: wellFormedString().min(1).max(identifierMaxLength),
-          ranked: z.array(entityIdSchema).max(3 * recallLimit),
+          ranked: z.array(entityIdSchema).max(rankedSubjectsMax),
           others: z.array(entityIdSchema),
         }),
       ])

@@ -41,6 +41,26 @@ const add = async (source: string, text: string, group = "team") =>
     access: audience(group),
   });
 
+const namesakes = async (group: string, name: string, statement: string) => {
+  const people = Array.from({ length: recallLimit }, (_, index) => ({
+    key: `p${index}`,
+    kind: "person" as const,
+    names: [name],
+    identifiers: [
+      {
+        type: "email" as const,
+        value: `${crypto.randomUUID()}@example.test`,
+      },
+    ],
+  }));
+  const result = await remember(
+    audience(group),
+    people,
+    people.map(({ key }) => fact(key, statement))
+  );
+  return Object.values(result.entities);
+};
+
 describe("automatic shared recall", () => {
   beforeEach(async () => {
     await reset();
@@ -206,9 +226,18 @@ describe("automatic shared recall", () => {
     }
   );
 
-  it.each([0, hubRelationsMax])(
-    "follows a company name through its owner despite lowercase team prose and %i team relations",
-    async (count) => {
+  it.each([
+    { count: 0, attribute: "responsibility", writer: "directory" },
+    {
+      count: hubRelationsMax,
+      attribute: "responsibility",
+      writer: "directory",
+    },
+    { count: 0, attribute: "role", writer: "writer" },
+    { count: 0, attribute: "role", writer: "directory" },
+  ])(
+    "judges a company owner's role with a team $attribute from $writer and $count team relations",
+    async ({ count, attribute, writer }) => {
       const first = await remember(
         audience("company"),
         [
@@ -257,8 +286,8 @@ describe("automatic shared recall", () => {
           fact(
             "owner",
             "Secret Ops Lead",
-            { attribute: "role", value: "Secret Ops Lead" },
-            "directory"
+            { attribute, value: "Secret Ops Lead" },
+            writer
           ),
           ...others.map(({ key }) =>
             fact("owner", `Manages ${key}`, { attribute: "owns", object: key })
@@ -276,9 +305,16 @@ describe("automatic shared recall", () => {
         question: "review drift account owner role",
       });
       const [bridge] = first.memories;
-      expect(found.memories.entities).toContainEqual(
-        expect.objectContaining({ statement: "Director", bridge })
+      expect(
+        found.memories.entities.filter((hit) => hit.attribute === "role")
+      ).toMatchObject(
+        attribute === "role"
+          ? []
+          : [{ statement: "Director", bridge, about: first.entities.owner }]
       );
+      expect(
+        found.memories.rivals.filter((hit) => hit.attribute === "role")
+      ).toStrictEqual([]);
       expect(found.memories.entities.map((hit) => hit.statement)).not.toContain(
         "Confidential"
       );
@@ -291,100 +327,161 @@ describe("automatic shared recall", () => {
     }
   );
 
-  it("keeps a company name witness on its company card when team prose hides the name", async () => {
-    const customers = ["Anchor", "Drift"].map((name) => ({
-      key: "customer",
-      kind: "customer" as const,
-      names: [name],
-      identifiers: [{ type: "email" as const, value: `${name}@example.test` }],
-    }));
-    const team = await remember(audience("team"), customers.slice(0, 1), [
-      fact("customer", "Internal"),
-    ]);
-    const company = await remember(audience("company"), customers.slice(1), [
-      fact("customer", "Open", { attribute: "status", value: "open" }),
-    ]);
-    await remember(
-      audience("team"),
-      [
+  it.each(["unrelated", "writer", "directory"])(
+    "keeps a deferred company witness on its card and checks the team report from %s",
+    async (writer) => {
+      const customers = ["Anchor", "Drift"].map((name) => ({
+        key: "customer",
+        kind: "customer" as const,
+        names: [name],
+        identifiers: [
+          { type: "email" as const, value: `${name}@example.test` },
+        ],
+      }));
+      const team = await remember(audience("team"), customers.slice(0, 1), [
+        fact("customer", "Internal"),
+      ]);
+      const company = await remember(audience("company"), customers.slice(1), [
+        fact("customer", "Open", { attribute: "status", value: "open" }),
+      ]);
+      await remember(
+        audience("team"),
+        [
+          {
+            key: "both",
+            kind: "customer",
+            identifiers: customers.flatMap((customer) => customer.identifiers),
+          },
+        ],
+        [fact("both", "Directory")],
+        reader
+      );
+      await add("boats", "Boats drift slowly.");
+      await add("clouds", "Clouds drift away.");
+      const request = {
+        reader,
+        budget,
+        links: "shared" as const,
+        question: "review drift",
+      };
+      const named = await shared().find({
+        ...request,
+        question: "review DRIFT",
+      });
+      expect(named.subjects[0]?.entity).toBe(team.entities.customer);
+      const automatic = { ...request, companyGroups };
+      const found = await shared().find(automatic);
+      expect(found.subjects).toMatchObject([
         {
-          key: "both",
-          kind: "customer",
-          identifiers: customers.flatMap((customer) => customer.identifiers),
+          entity: company.entities.customer,
+          evidence: { about: company.entities.customer },
         },
-      ],
-      [fact("both", "Directory")],
-      reader
-    );
+      ]);
+
+      // A personal correction still needs its counterpart when newer
+      // reports consume every ranked slot on this card.
+      await remember(
+        audience("company"),
+        [
+          {
+            key: "customer",
+            kind: "customer",
+            id: company.entities.customer ?? "",
+          },
+        ],
+        Array.from({ length: recallLimit }, (_, index) =>
+          fact("customer", `Note ${index}`)
+        ),
+        readerOf("reader", "company")
+      );
+      const crowded = await shared().find(automatic);
+      expect(crowded.memories.rivals.map((hit) => hit.statement)).toContain(
+        "Open"
+      );
+
+      // Enough newer namesakes defer this witness to the personal pass.
+      const cards = Array.from({ length: recallLimit + 1 }, (_, i) => ({
+        key: `other${i}`,
+        kind: "customer" as const,
+        names: ["Drift"],
+        identifiers: [
+          { type: "email" as const, value: `other${i}@example.test` },
+        ],
+      }));
+      await remember(
+        audience("company"),
+        cards,
+        cards.map(({ key }) => fact(key, "Unrelated"))
+      );
+      // A team correction or dispute on the linked card can invalidate
+      // the status without invalidating the company's name witness.
+      if (writer !== "unrelated") {
+        await remember(
+          audience("team"),
+          [
+            {
+              key: "customer",
+              kind: "customer",
+              id: team.entities.customer ?? "",
+            },
+          ],
+          [
+            fact(
+              "customer",
+              "Closed",
+              { attribute: "status", value: "closed" },
+              writer
+            ),
+          ],
+          reader
+        );
+      }
+      const { otherSubjects } = await shared().find(automatic);
+      const id = company.entities.customer ?? "";
+      const memory = otherSubjects?.witnesses.get(id);
+      if (!otherSubjects || memory === undefined) {
+        throw new Error("Missing deferred company witness");
+      }
+      const extra = await shared().counterparts({
+        reader,
+        companyGroups,
+        at: otherSubjects.at,
+        companyOnly: [...otherSubjects.companyOnly],
+        subjects: [[id, memory]],
+      });
+      expect(extra.subjects).toStrictEqual(found.subjects);
+      expect(extra.rivals.map((hit) => hit.statement)).toStrictEqual(
+        writer === "unrelated" ? ["Open"] : []
+      );
+    }
+  );
+
+  it("defers excess company names when both audiences fill their word and entity ranks", async () => {
     await add("boats", "Boats drift slowly.");
     await add("clouds", "Clouds drift away.");
-    const request = {
-      reader,
-      budget,
-      links: "shared" as const,
-      question: "review drift",
-    };
-    const named = await shared().find({ ...request, question: "review DRIFT" });
-    expect(named.subjects[0]?.entity).toBe(team.entities.customer);
-    const automatic = { ...request, companyGroups };
-    const found = await shared().find(automatic);
-    expect(found.subjects).toMatchObject([
-      {
-        entity: company.entities.customer,
-        evidence: { about: company.entities.customer },
-      },
-    ]);
-
-    // A personal correction still needs its counterpart when newer
-    // reports consume every ranked slot on this card.
-    await remember(
-      audience("company"),
-      [
-        {
-          key: "customer",
-          kind: "customer",
-          id: company.entities.customer ?? "",
-        },
-      ],
-      Array.from({ length: recallLimit }, (_, index) =>
-        fact("customer", `Note ${index}`)
-      ),
-      readerOf("reader", "company")
-    );
-    const crowded = await shared().find(automatic);
-    expect(crowded.memories.rivals.map((hit) => hit.statement)).toContain(
-      "Open"
-    );
-
-    // Enough newer namesakes defer this witness to the personal pass.
-    const cards = Array.from({ length: recallLimit + 1 }, (_, i) => ({
-      key: `other${i}`,
-      kind: "customer" as const,
-      names: ["Drift"],
-      identifiers: [
-        { type: "email" as const, value: `other${i}@example.test` },
-      ],
-    }));
-    await remember(
-      audience("company"),
-      cards,
-      cards.map(({ key }) => fact(key, "Unrelated"))
-    );
-    const { otherSubjects } = await shared().find(automatic);
-    const id = company.entities.customer ?? "";
-    const memory = otherSubjects?.witnesses.get(id);
-    if (!otherSubjects || memory === undefined) {
-      throw new Error("Missing deferred company witness");
-    }
-    const extra = await shared().counterparts({
+    const open = [
+      ...(await namesakes("company", "Drift", "Copper")),
+      ...(await namesakes("company", "Drift", "Directory")),
+    ];
+    const direct = [
+      ...(await namesakes("team", "Harbor", "Copper delivery")),
+      ...(await namesakes("team", "Harbor", "Internal")),
+    ];
+    const found = await shared().find({
       reader,
       companyGroups,
-      at: otherSubjects.at,
-      companyOnly: [...otherSubjects.companyOnly],
-      subjects: [[id, memory]],
+      budget,
+      links: "shared",
+      question: "review drift Harbor copper delivery",
     });
-    expect(extra.subjects).toStrictEqual(found.subjects);
-    expect(extra.rivals.map((hit) => hit.statement)).toStrictEqual(["Open"]);
+    const ranked = found.subjects.map(({ entity }) => entity);
+    expect(ranked).toHaveLength(3 * recallLimit);
+    const deferred = [...(found.otherSubjects?.witnesses.keys() ?? [])];
+    expect([...ranked, ...deferred].toSorted()).toStrictEqual(
+      [...open, ...direct].toSorted()
+    );
+    expect(deferred).toHaveLength(recallLimit);
+    expect(found.otherSubjects?.companyOnly).toStrictEqual(new Set(deferred));
   });
 
   it("ranks the requested team attribute and its bridge before newer notes", async () => {

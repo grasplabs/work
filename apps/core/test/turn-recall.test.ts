@@ -3732,7 +3732,7 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
           ...fact,
           about: "owner",
           statement: "Secret Ops Lead",
-          attribute: "role",
+          attribute: "responsibility",
           value: "Secret Ops Lead",
           basis: { kind: "writer", writer: "team" },
         },

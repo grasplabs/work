@@ -2,6 +2,7 @@ import {
   attributeAliases,
   entityKinds,
   memoryAttributeSchema,
+  rankedSubjectsMax,
   recallLimit,
   vectorModelNameOf,
 } from "./contract.ts";
@@ -926,6 +927,19 @@ const linkedPaths = () => {
 const targetsMax = 6;
 const answersMax = 4;
 
+// A company name can propose only company rows. Corrections and disputes
+// still depend on everything the reader sees, even across a team link.
+const currentReports = (
+  sql: SqlStorage,
+  rows: number[],
+  { reader, at }: MemorySearch,
+  companyOnly?: Reader,
+  superseded?: Set<number>
+) =>
+  chosenMemories(sql, rows, reader, at, superseded, companyOnly).filter(
+    (row) => row.restricted !== 1
+  );
+
 // Each seek starts at an anchor of a visible neighbour. Read only the
 // requested attributes, never all facts on that neighbour. The reverse
 // index has no attribute prefix, so skip hubs before seeking incoming
@@ -933,14 +947,14 @@ const answersMax = 4;
 // reports again, including restatements across aliases.
 const answersOf = (
   sql: SqlStorage,
-  targets: number[],
+  targets: { row: number; id: string }[],
   attributes: Set<string>,
-  search: MemorySearch,
-  hubs: ReturnType<typeof hubChecks>
+  { search, hubs, companyOnly }: PathScope
 ) => {
-  const { reader, at } = search;
-  const answers: Reached[] = [];
-  for (const target of targets) {
+  const { at } = search;
+  const reader = companyOnly ?? search.reader;
+  const answers: { answer: Reached; target: string }[] = [];
+  for (const { row: target, id } of targets) {
     try {
       const mapping = identityMapping(
         sql,
@@ -987,7 +1001,7 @@ const answersOf = (
             page.push(row);
             if (page.length === recallLimit) {
               current.push(
-                ...chosenMemories(sql, page, reader, at, superseded)
+                ...currentReports(sql, page, search, companyOnly, superseded)
               );
               page.length = 0;
               if (current.length - start >= recallLimit) {
@@ -995,10 +1009,15 @@ const answersOf = (
               }
             }
           }
-          current.push(...chosenMemories(sql, page, reader, at, superseded));
+          current.push(
+            ...currentReports(sql, page, search, companyOnly, superseded)
+          );
         }
       }
-      answers.push(...current.map((row) => foundOf(row, search, { step: 1 })));
+      // The reader's canonical card can differ from the bridge endpoint.
+      for (const row of current) {
+        answers.push({ answer: foundOf(row, search, { step: 1 }), target: id });
+      }
     } catch (error) {
       if (!(error instanceof IdentityLimitError)) {
         throw error;
@@ -1008,7 +1027,9 @@ const answersOf = (
       hubs.unavailable.add(target);
     }
   }
-  return answers.toSorted((a, b) => byFreshness(foundOrder(a), foundOrder(b)));
+  return answers.toSorted((a, b) =>
+    byFreshness(foundOrder(a.answer), foundOrder(b.answer))
+  );
 };
 
 const kindAliases: Record<(typeof entityKinds)[number], string> = {
@@ -1039,7 +1060,7 @@ const neighboursOf = (
   limit: number
 ) => {
   const bridges = new Map<string, StepCandidate>();
-  const targets: number[] = [];
+  const targets: { row: number; id: string }[] = [];
   const requestedKind = (edge: StepCandidate) =>
     terms.has(
       reached.has(edge.entity_row)
@@ -1058,7 +1079,7 @@ const neighboursOf = (
     const id = outgoing ? edge.object : edge.about;
     if (!reached.has(target) && !bridges.has(id)) {
       bridges.set(id, edge);
-      targets.push(target);
+      targets.push({ row: target, id });
       if (targets.length === limit) {
         break;
       }
@@ -1068,6 +1089,7 @@ const neighboursOf = (
 };
 
 interface PathScope {
+  companyOnly?: Reader | undefined;
   search: MemorySearch;
   hubs: ReturnType<typeof hubChecks>;
   reached: ReadonlySet<number>;
@@ -1103,32 +1125,36 @@ const directedPaths = (
   const selected = new Map(ranked.map((hit) => [hit.row, hit]));
   const priority = (hit: StepCandidate) => selected.get(hit.row)?.priority ?? 0;
   let room = targetsMax;
-  const matches = scopes.flatMap(
-    ({ edges: relations, reached, search, hubs, words: eligible }) => {
-      if (!room) {
-        return [];
-      }
-      const { bridges, targets } = neighboursOf(
-        relations.toSorted((a, b) => priority(b) - priority(a)),
-        reached,
-        kinds,
-        room
-      );
-      room -= targets.length;
-      const found = attributes.size
-        ? answersOf(sql, targets, attributes, search, hubs)
-        : [];
-      // A words hit is already ranked independently. Only a reader
-      // name may additionally promote it through a reader-visible edge.
-      const candidates = byWords ? [...found, ...eligible] : found;
-      return candidates.map((answer) => {
-        const edge =
-          bridges.get(answer.about) ??
-          (answer.object === null ? undefined : bridges.get(answer.object));
-        return { answer, bridge: edge && selected.get(edge.row) };
-      });
+  const matches = scopes.flatMap((scope) => {
+    const { edges: relations, reached, words: eligible } = scope;
+    if (!room) {
+      return [];
     }
-  );
+    const { bridges, targets } = neighboursOf(
+      relations.toSorted((a, b) => priority(b) - priority(a)),
+      reached,
+      kinds,
+      room
+    );
+    room -= targets.length;
+    const found = attributes.size
+      ? answersOf(sql, targets, attributes, scope)
+      : [];
+    // A words hit is already ranked independently. Only a reader
+    // name may additionally promote it through a reader-visible edge.
+    if (byWords) {
+      for (const answer of eligible) {
+        const target = bridges.has(answer.about) ? answer.about : answer.object;
+        if (target !== null) {
+          found.push({ answer, target });
+        }
+      }
+    }
+    return found.map(({ answer, target }) => {
+      const edge = bridges.get(target);
+      return { answer, bridge: edge && selected.get(edge.row) };
+    });
+  });
   const direct = new Set(ranked.map(({ id }) => id));
   const paths = matches.flatMap(({ answer, bridge }) => {
     if (!bridge || direct.has(answer.id)) {
@@ -1452,7 +1478,8 @@ const byEntities = (
     return [
       direct,
       {
-        search: walk,
+        search,
+        companyOnly: search.company,
         hubs: common,
         reached,
         words: [],
@@ -1497,6 +1524,13 @@ const byEntities = (
     const companyOnly = new Set<string>();
     if (publicOnly.length) {
       const open = directSubjects(publicOnly, words, proposal, linkingRequest);
+      // Both audiences share one ranked link budget. The personal pass
+      // can still bring back any overflow by its company witness.
+      for (const { id, memory } of open.direct.splice(
+        rankedSubjectsMax - direct.length
+      )) {
+        open.witnesses.set(id, memory);
+      }
       paths.start(open.direct);
       for (const { entity, linked } of open.direct) {
         links.set(entity, linked);
@@ -1758,12 +1792,14 @@ const placeCompanyReports = (
 const counterpartsFor = (
   sql: SqlStorage,
   subjects: CounterpartsRequest["subjects"],
-  search: MemorySearch
+  search: MemorySearch,
+  companyOnly?: Reader
 ): Counterparts => {
   if (!subjects.length) {
     return { subjects: [], rivals: [] };
   }
-  const { reader, at } = search;
+  const { at } = search;
+  const reader = companyOnly ?? search.reader;
   const named = identityBatches(subjects, (batch) => {
     const anchors = sql
       .exec<{ row: number }>(
@@ -1804,13 +1840,13 @@ const counterpartsFor = (
       before: [],
       reached: [],
     },
-    search
+    companyOnly ? { reader, at } : search
   );
-  const rivals = chosenMemories(
+  const rivals = currentReports(
     sql,
     chosenRows(ranked, 0, direct),
-    reader,
-    at
+    search,
+    companyOnly
   ).map((row) => foundOf(row, search, {}));
   rivals.push(...rivalsOf(sql, rivals, search));
   const { restrictedMemories, restrictedConfirmations } = search.company
@@ -1818,8 +1854,12 @@ const counterpartsFor = (
     : {};
   return {
     subjects: subjectsOf(sql, named, reader, at),
-    rivals,
-    ...(restrictedMemories && { restricted: restrictedMemories }),
+    rivals:
+      companyOnly && restrictedMemories
+        ? rivals.filter((hit) => !restrictedMemories.has(hit.id))
+        : rivals,
+    ...(!companyOnly &&
+      restrictedMemories && { restricted: restrictedMemories }),
     ...(restrictedConfirmations && { restrictedConfirmations }),
   };
 };
@@ -1848,7 +1888,13 @@ export const counterpartsOf = (
     publicIds.has(id) ? "open" : "direct"
   );
   const found = counterpartsFor(sql, direct, search);
-  const extra = counterpartsFor(sql, open, { reader: company, at });
+  const extra = counterpartsFor(sql, open, search, company);
+  if (extra.restrictedConfirmations) {
+    found.restrictedConfirmations = new Set([
+      ...(found.restrictedConfirmations ?? []),
+      ...extra.restrictedConfirmations,
+    ]);
+  }
   found.subjects.push(...extra.subjects);
   found.rivals.push(...extra.rivals);
   return found;
