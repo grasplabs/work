@@ -243,6 +243,19 @@ export interface HeldEntity {
   alone: boolean;
 }
 
+// A live identifier outside this erasure (?1) protects even a card
+// whose restore was abandoned before all its lines were written.
+const noIndependentLiveIdSql = `NOT EXISTS (
+  SELECT 1 FROM entity_names other
+  WHERE other.entity = entities.row AND other.type IN ('email', 'ref')
+    AND NOT EXISTS (
+      SELECT 1 FROM json_each(?1) owned
+      WHERE other.type = owned.value ->> 0
+        AND other.folded = owned.value ->> 1
+    )
+)`;
+
+// A running restore refuses live erasures, but the ledger can replay.
 // During checking an independent identifier can still arrive in a later
 // part. Once checked, even an identifier not written yet protects the card
 // until its own erasure, which may be different from the current one.
@@ -274,15 +287,8 @@ const entitiesHolding = (
           SELECT entities.row AS row, entities.id AS id,
             entities.kind = 'person' OR (
               entities.kind NOT IN (SELECT value FROM json_each(?2))
-              AND NOT EXISTS (
-                SELECT 1 FROM entity_names other
-                WHERE other.entity = entities.row AND other.type IN ('email', 'ref')
-                  AND NOT EXISTS (
-                    SELECT 1 FROM json_each(?1) owned
-                    WHERE other.type = owned.value ->> 0
-                      AND other.folded = owned.value ->> 1
-                  )
-              ) AND ${checkedWithoutIndependentId("entities.id")}) AS alone
+              AND ${noIndependentLiveIdSql}
+              AND ${checkedWithoutIndependentId("entities.id")}) AS alone
           FROM holders CROSS JOIN entities ON entities.row = holders.entity
           ORDER BY entities.row`,
           JSON.stringify(identifiers),
@@ -508,10 +514,13 @@ export const applyPerson = (
   const staged = sql
     .exec<{ entity: string }>(
       `SELECT DISTINCT entity FROM restore_cards
-        WHERE subject IN (SELECT value FROM json_each(?1))
+        WHERE subject IN (SELECT value FROM json_each(?2))
         UNION SELECT r.entity FROM restore_cards r
-        WHERE r.subject IN (SELECT 'other:' || value FROM json_each(?1))
-        AND ${checkedWithoutIndependentId("r.entity")}`,
+        LEFT JOIN entities ON entities.id = r.entity
+        WHERE r.subject IN (SELECT 'other:' || value FROM json_each(?2))
+        AND ${checkedWithoutIndependentId("r.entity")}
+        AND ${noIndependentLiveIdSql}`,
+      JSON.stringify(identifiers),
       JSON.stringify(subjects)
     )
     .toArray()

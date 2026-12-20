@@ -31,6 +31,7 @@ import {
   changeLineSchema,
   removalLineSchema,
   confirmationLineSchema,
+  discardUnwrittenCardsSql,
   dropPartsBeyond,
   exportKeyOf,
   exportFormat,
@@ -1083,13 +1084,24 @@ const settle = (
       id
     )
     .toArray();
+  if (settled.length === 0) {
+    return;
+  }
+  if (state === "failed") {
+    // After adoption even unwritten cards have a complete set of identifiers.
+    sql.exec(
+      `${discardUnwrittenCardsSql} AND EXISTS (
+        SELECT 1 FROM exports WHERE id = ? AND state = 'restoring'
+      )`,
+      id
+    );
+    return;
+  }
   // Done, its export is no longer held: the ledger may name what its files
   // hold (an erasure before or during the restore).
-  if (settled.length > 0 && state === "done") {
-    retireIfStale(storage, id);
-    // The store holds the cards as their lines gave them now.
-    sql.exec("DELETE FROM restore_cards");
-  }
+  retireIfStale(storage, id);
+  // The store holds the cards as their lines gave them now.
+  sql.exec("DELETE FROM restore_cards");
 };
 
 /** The restore's state settled in a transaction of its own. */

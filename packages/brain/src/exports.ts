@@ -1513,6 +1513,11 @@ const handedBackSql = `restores.state = 'failed' AND restores.damaged = 0
     WHERE exports.id = restores.export AND exports.state = 'restoring'
   )`;
 
+// A stopped check may have seen only some of a card's identifiers.
+// Keep staging only for cards the store actually holds.
+export const discardUnwrittenCardsSql =
+  "DELETE FROM restore_cards WHERE entity NOT IN (SELECT id FROM entities)";
+
 /**
  * Every adopted export whose check stopped (`handedBackSql`) handed back
  * to the sweep: its rows deleted, its files kept. Its restore stays
@@ -1529,6 +1534,9 @@ const handBackStopped = (storage: DurableObjectStorage): void => {
       `SELECT export FROM restores WHERE ${handedBackSql}`
     )
     .toArray();
+  if (handed.length > 0) {
+    sql.exec(discardUnwrittenCardsSql);
+  }
   for (const { export: id } of handed) {
     sql.exec("DELETE FROM export_sources WHERE export = ?", id);
     sql.exec("DELETE FROM export_parts WHERE export = ?", id);
@@ -1557,9 +1565,7 @@ const giveUpRestores = (
   // wrote something of, which the store holds by their name alone; their
   // rows go with them (forget.ts) or with an erasure that takes them.
   if (given.length > 0) {
-    storage.sql.exec(
-      "DELETE FROM restore_cards WHERE entity NOT IN (SELECT id FROM entities)"
-    );
+    storage.sql.exec(discardUnwrittenCardsSql);
   }
   for (const restore of given) {
     // Adopted, and its check found a damaged part: what its files hold is
