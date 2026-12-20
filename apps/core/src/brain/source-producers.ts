@@ -1,9 +1,9 @@
-import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   oversizedChatQuestion,
   oversizedRunResult,
   runStatusText,
-} from "@grasp-os/shared/brain-sources";
+} from "@grasp-os/brain/skills";
+import type { AuditEntry } from "@grasp-os/shared/audit";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { log } from "@grasp-os/shared/log";
 import { redact } from "@grasp-os/shared/redact";

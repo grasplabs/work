@@ -1,7 +1,6 @@
 import {
   currentReadMax,
   instructionsTextSchema,
-  shippedSkillsPrefix,
 } from "@grasp-os/brain/contract";
 import type {
   Access,
@@ -21,6 +20,8 @@ import {
 } from "@grasp-os/brain/skill-needs";
 import type { HeldCapabilities } from "@grasp-os/brain/skill-needs";
 import { skillCardOf, skillNameSchema } from "@grasp-os/brain/skills";
+import { skillProviderSchema } from "@grasp-os/shared/connect";
+import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
@@ -32,6 +33,7 @@ import { companyGroup, readerMemberOf } from "./readers.ts";
 import type { ReaderEnv, SkillsReach } from "./readers.ts";
 import { meaningOf } from "./recall.ts";
 import {
+  shippedSkillsPrefix,
   skillAtSchema,
   skillKeyOf,
   skillOfKey,
@@ -87,10 +89,18 @@ export const skillTextOf = (name: string, text: unknown): string => {
   // Its card names it, and what it says it needs, and of itself for Home,
   // is the format's (skill-needs.ts): a declaration that can't be read is
   // refused here, never read later as needing nothing.
+  const needs = skillNeedsOf(checkedText);
+  const home = homeSkillMetaOf(checkedText);
   if (
     skillCardOf(checkedText)?.name !== name ||
-    skillNeedsOf(checkedText) === null ||
-    homeSkillMetaOf(checkedText) === null
+    needs === null ||
+    home === null ||
+    !needs.connections.every(
+      (id) => skillProviderSchema.safeParse(id).success
+    ) ||
+    ![...needs.tools, ...home.readTools, ...home.writeTools].every(
+      (tool) => permissionActionSchema.safeParse(tool).success
+    )
   ) {
     throw skillErrors.create("skills.invalid");
   }

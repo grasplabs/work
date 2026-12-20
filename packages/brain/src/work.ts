@@ -239,6 +239,7 @@ const stepPattern = /^[a-z][a-z0-9_]{0,31}$/u;
 
 /** What a handler may use while it runs an item. */
 export interface WorkContext {
+  builtInSkillPrefix?: string;
   extractionCounts: WorkOverview["extraction"];
   /** The store's storage, to read what the item is about and write what it made. */
   storage: DurableObjectStorage;
@@ -330,6 +331,7 @@ export interface ItemHandOvers {
  * bucket and its side of hand-overs.
  */
 export interface WorkHost {
+  builtInSkillPrefix?: string;
   extractionCounts: WorkOverview["extraction"];
   ask: AskModel;
   embedders: Embedders;
@@ -1631,6 +1633,7 @@ const runItem = async (
         storage,
         signal,
         bucket: host.bucket,
+        builtInSkillPrefix: host.builtInSkillPrefix,
         contextTokens: host.contextTokens,
         extractionCounts: host.extractionCounts,
         handOvers,

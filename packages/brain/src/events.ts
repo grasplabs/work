@@ -8,7 +8,7 @@ import { jsonSlices, sqliteStringMaxBytes } from "./sql-lists.ts";
 // closed:
 //
 // - A trail of one person read back: only routines-observed.ts reads this
-//   table, and it answers what at least `minTeamShown` distinct people of
+//   table, and it answers what at least `minPeople` distinct people of
 //   a team did, never an event. No member of the contract answers an
 //   event, so no recall, export or figure about one person holds one.
 // - A person in a row: the host names a team's group, never a person

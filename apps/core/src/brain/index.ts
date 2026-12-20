@@ -205,7 +205,7 @@ export type {
   InstructionFile,
   InstructionFileVersion,
 } from "./instructions.ts";
-export { skillVersionRefOf } from "./skill-keys.ts";
+export { shippedSkillsPrefix, skillVersionRefOf } from "./skill-keys.ts";
 export type {
   Skill,
   SkillAt,

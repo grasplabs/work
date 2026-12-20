@@ -260,7 +260,7 @@ const trapAsked = () =>
 const skillReader = { person: "anna", groups: [groupOf("anna")] };
 const selection = {
   reader: skillReader,
-  prefixes: ["skill:team:", "skill:company:", "skill:grasp:"],
+  prefixes: ["skill:team:", "skill:company:", "skill:bundled:"],
   task: "estimates",
   held: [],
   overrides: [],
@@ -860,7 +860,7 @@ describe("embedding through the queue", () => {
 
   it("lists and selects current overrides from the first read after migration while the queue is paused", async () => {
     const own = env.BRAIN_STORE.getByName("person:anna");
-    await writeSkill("skill:grasp:budget", "Review estimates");
+    await writeSkill("skill:bundled:budget", "Review estimates");
     await writeSkill("skill:company:budget", "Initial estimates");
     await writeSkill("skill:company:budget", "Revised estimates");
     await writeSkill("skill:team:finance:budget", "Team estimates");
@@ -875,7 +875,9 @@ describe("embedding through the queue", () => {
         const { sql } = state.storage;
         state.storage.transactionSync(() => {
           // Leave one waiting key in place to exercise migration with concurrent work.
-          sql.exec("DELETE FROM work_items WHERE key <> 'skill:grasp:budget'");
+          sql.exec(
+            "DELETE FROM work_items WHERE key <> 'skill:bundled:budget'"
+          );
           sql.exec(
             "INSERT OR REPLACE INTO work_model_bucket VALUES (1, 0, 0, ?, 0, 'account')",
             Number.MAX_SAFE_INTEGER

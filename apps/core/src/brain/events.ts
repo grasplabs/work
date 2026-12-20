@@ -246,7 +246,9 @@ export const erasePersonShared = async (
 export const observedRoutinesOf = async (
   env: BrainEnv
 ): Promise<SeenInTeam[]> => {
-  const routines = await brain(env).observedRoutines();
+  const routines = await brain(env).observedRoutines({
+    minPeople: minTeamShown,
+  });
   return routines.flatMap((routine) =>
     routine.team.startsWith(teamPrefix)
       ? [{ ...routine, team: routine.team.slice(teamPrefix.length) }]

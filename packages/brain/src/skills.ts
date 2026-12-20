@@ -1,4 +1,4 @@
-import { skillNameSchema } from "@grasp-os/shared/skills";
+import { skillNameSchema } from "@grasp-os/shared/brain-code";
 import { parseDocument } from "yaml";
 import { z } from "zod";
 
@@ -12,7 +12,12 @@ import { holdsTerm, termsOf, wordsOf } from "./words.ts";
 // The store scores metadata in skill-index.ts after checking the reader.
 // The host supplies capabilities and the order of scopes for selection.
 
-export { skillNameSchema } from "@grasp-os/shared/skills";
+export {
+  oversizedChatQuestion,
+  oversizedRunResult,
+  runStatusText,
+} from "./proposal-sources.ts";
+export { skillNameSchema } from "@grasp-os/shared/brain-code";
 
 /** Most characters of a skill's description, as the format has it. */
 export const skillDescriptionMaxLength = 1024;

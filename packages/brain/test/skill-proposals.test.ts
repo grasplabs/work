@@ -322,7 +322,7 @@ describe("skill proposals", () => {
 
   it("keeps a closing delimiter on its own line and refuses a superseded change when refining", async () => {
     await accessExcept();
-    const source = "skill:person:weekly-report";
+    const source = "skill:private:weekly-report";
     const save = async (change: string, text: string) =>
       await own().addInstructions({
         source,
@@ -351,7 +351,7 @@ describe("skill proposals", () => {
 
   it("does not send a superseded skill or apply a draft to a different target", async () => {
     await accessExcept();
-    const source = "skill:person:weekly-report";
+    const source = "skill:private:weekly-report";
     const edit = async (step: string) =>
       await own().addInstructions({
         source,
@@ -385,7 +385,7 @@ describe("skill proposals", () => {
     ]);
     await expect(
       settling(proposal, {
-        source: "skill:person:another",
+        source: "skill:private:another",
         change: "proposal-test",
       })
     ).rejects.toThrow(staleProposal);
@@ -397,7 +397,7 @@ describe("skill proposals", () => {
     await accessExcept();
     const model = draftingModel();
     await own().addInstructions({
-      source: "skill:person:weekly-report",
+      source: "skill:private:weekly-report",
       change: "create",
       access: { kind: "owner", person },
       text: drafted,
@@ -651,13 +651,16 @@ describe("skill proposals", () => {
     const next = await exampleRun("Sent a later report.");
     await propose(key, [next], model.ask);
     // Same workflow key and text. Neither decision may use the new runs.
-    const add = { source: "skill:person:weekly-report", change: key };
+    const add = { source: "skill:private:weekly-report", change: key };
     await expect(settling(first)).rejects.toThrow(staleProposal);
     await expect(settling(first, add)).rejects.toThrow(staleProposal);
     const [replacement] = await own().skillProposals({ reader: readerOf() });
     if (!replacement) {
       throw new Error("Expected the replacement to remain open");
     }
+    await expect(
+      settling(replacement, { ...add, source: "instructions:weekly-report" })
+    ).rejects.toThrow("add.source");
     const accepted = await settling(replacement, add);
     await propose(key, [next], model.ask);
     const dismissKey = await keyOf();
@@ -689,7 +692,7 @@ describe("skill proposals", () => {
       text: "Workflow run completed.\n\nDifferent result.",
       access: { kind: "owner", person },
     });
-    const add = { source: "skill:person:weekly-report", change: draft.key };
+    const add = { source: "skill:private:weekly-report", change: draft.key };
     await expect(settling(draft, add)).rejects.toThrow(staleProposal);
     await expect(settling(draft)).rejects.toThrow(staleProposal);
     await expect(own().keyState(add.source)).resolves.toBe("free");
@@ -725,7 +728,7 @@ describe("skill proposals", () => {
     await expect(
       own().skillProposals({ reader: readerOf() })
     ).resolves.toStrictEqual([]);
-    const add = { source: "skill:person:weekly-report", change: key };
+    const add = { source: "skill:private:weekly-report", change: key };
     await expect(settling(draft, add)).rejects.toThrow(staleProposal);
     const example = await exampleRun();
     await propose(key, [example], draftingModel().ask);

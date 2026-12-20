@@ -616,15 +616,15 @@ export const restoringNow = `${refusalPrefix} it is restoring an export, so it a
  * check as it opened (open-check.ts): it holds a version of a source with
  * no subject, which an erasure, finding sources by their subject, would
  * pass over. A fault of its storage, never a refusal of what was asked,
- * and no later call mends it: Grasp must repair the storage. Exact, so a
+ * and no later call mends it: the host must repair the storage. Exact, so a
  * host tells it from every other failure.
  */
 export const storeUnsupported =
-  "The Brain can't use this store: it holds a source with no recorded subject, which erasures can't reach, so it answers nothing and changes nothing until Grasp support repairs its storage";
+  "The Brain can't use this store: it holds a source with no recorded subject, which erasures can't reach, so it answers nothing and changes nothing until its storage is repaired";
 
 /**
  * The keys of what is kept whole, never indexed for recall: instruction files
- * (`instructions:`) and skills (`skill:`, core's skills, #2198), both added
+ * (`instructions:`) and skills (`skill:`), both added
  * with `addInstructions`. `addInstructions` takes only such keys and
  * `addSource` none, so their bodies never enter recall. Skill metadata has a separate index.
  */

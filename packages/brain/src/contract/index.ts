@@ -43,6 +43,7 @@ import type {
   SourceErased,
   SourceRemoval,
   NewEvents,
+  ObservedRoutinesRequest,
   ObservedRoutine,
   PersonErasure,
   WriterErasure,
@@ -426,8 +427,8 @@ export interface Brain {
   retireEventTeams: (teams: string[], next?: string | null) => Promise<void>;
   /**
    * The routines seen in each team's events now (routines-observed.ts):
-   * sequences completed in a single task by at least `minTeamShown`
-   * distinct people. A gap over four hours between rounded-down hour
+   * sequences completed in a single task by at least `minPeople`
+   * distinct people (five by default). A gap over four hours between rounded-down hour
    * buckets starts a new task, as does a change of known item. Consecutive
    * repeats collapse into one step. The search limits length, loops and
    * branches and omits teams exceeding its working memory budget. Worked
@@ -435,7 +436,9 @@ export interface Brain {
    * on fewer people since (an erasure, an expiry) is gone at the next.
    * The shared store's alone.
    */
-  observedRoutines: () => Promise<ObservedRoutine[]>;
+  observedRoutines: (
+    request?: ObservedRoutinesRequest
+  ) => Promise<ObservedRoutine[]>;
   /**
    * Erases `person`'s own store whole, the one place what only they may
    * read is kept: everything it holds, and from then on every call is
@@ -1101,7 +1104,6 @@ export type {
 export {
   skillListRequestSchema,
   skillSelectionRequestSchema,
-  shippedSkillsPrefix,
   proposalKeySchema,
   proposalRequestSchema,
   proposalsRequestSchema,
@@ -1145,6 +1147,7 @@ export type {
   NewEvents,
   ObservedRoutineStep,
   ObservedVariant,
+  ObservedRoutinesRequest,
   ObservedRoutine,
   PersonEvents,
   PersonErasure,
@@ -1183,6 +1186,7 @@ export {
   retiredTeamsPerPage,
   newEventSchema,
   newEventsSchema,
+  observedRoutinesRequestSchema,
   personEventsSchema,
   isInGroup,
   personErasureSchema,

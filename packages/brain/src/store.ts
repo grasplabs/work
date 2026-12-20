@@ -37,6 +37,7 @@ import {
   memoriesRequestSchema,
   memoryAttributeSchema,
   newEventsSchema,
+  observedRoutinesRequestSchema,
   newInstructionsSchema,
   newMemoriesSchema,
   newSourceSchema,
@@ -93,6 +94,7 @@ import type {
   SourceBookmark,
   NewEvents,
   RepeatedSourcesRequest,
+  ObservedRoutinesRequest,
   ObservedRoutine,
   RetireWrittenRequest,
   VersionChange,
@@ -1748,6 +1750,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         this.ctx.storage.sql,
         asked,
         this.#kind.kind === "person",
+        this.builtInSkillPrefix,
         withheld
       )
     );
@@ -1948,14 +1951,19 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   /**
    * The routines seen in each team's events now (routines-observed.ts),
-   * each held to `minTeamShown` distinct people inside the read itself.
+   * each held to `minPeople` distinct people inside the read itself.
    */
-  async observedRoutines(): Promise<ObservedRoutine[]> {
+  async observedRoutines(
+    request: ObservedRoutinesRequest = {}
+  ): Promise<ObservedRoutine[]> {
     if (this.#kind.kind === "person") {
       throw new Error(sharedOnly);
     }
     await this.#ready();
-    return observedRoutines(this.ctx.storage.sql);
+    return observedRoutines(
+      this.ctx.storage.sql,
+      checked(observedRoutinesRequestSchema, request)
+    );
   }
 
   /** Commit retention before the host reads the next page of retired teams. */
@@ -2289,6 +2297,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       {
         ask,
         embedders,
+        builtInSkillPrefix: this.builtInSkillPrefix,
         extractionCounts: this.#extractionCounts,
         bucket: this.#bucket,
         contextTokens,
@@ -2316,6 +2325,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       tickAt
     );
   }
+
+  /** A host-installed skill namespace, fixed across selection, exports and restores. */
+  protected readonly builtInSkillPrefix?: `skill:${string}`;
 
   /**
    * What the store's own alarm works with: the host's model calls and
@@ -2451,7 +2463,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       wordsRebuilding(sql) ||
       catchUpDue(sql) ||
       embeddingDue(storage) ||
-      exportsDue(sql)
+      exportsDue(sql, this.builtInSkillPrefix)
     ) {
       return now;
     }
@@ -2601,7 +2613,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    */
   #exports(): void {
     try {
-      exportsStep(this.ctx.storage);
+      exportsStep(this.ctx.storage, this.builtInSkillPrefix);
     } catch {
       // One fixed event, nothing of the error: it may be the database's
       // own words.
@@ -3134,7 +3146,13 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
     return await this.#changing(async () => {
       await this.#ready();
-      return await startRestore(this.ctx.storage, this.#bucket, asked, of);
+      return await startRestore(
+        this.ctx.storage,
+        this.#bucket,
+        asked,
+        of,
+        this.builtInSkillPrefix
+      );
     });
   }
 
@@ -3150,7 +3168,13 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       throw new Error(restoresShared);
     }
     await this.#ready();
-    await checkRestore(this.ctx.storage, this.#bucket, asked, of);
+    await checkRestore(
+      this.ctx.storage,
+      this.#bucket,
+      asked,
+      of,
+      this.builtInSkillPrefix
+    );
   }
 
   /** Where the restore of export `id` is: null when none was started. */

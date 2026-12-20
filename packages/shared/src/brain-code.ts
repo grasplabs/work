@@ -5,6 +5,15 @@ import { brainQuestionMaxLength } from "./brain-sources.ts";
 // The part of the Brain contract that SDK code and the store have in
 // common. Keep it independent of the store and the host's runtime types.
 
+/**
+ * A skill's name, as the Agent Skills format has it: lowercase letters,
+ * digits and single hyphens, at most 64 characters.
+ */
+export const skillNameSchema = z
+  .string()
+  .max(64)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
+
 /** Most characters of a question (the host's page holds to it too). */
 export const questionMaxLength = brainQuestionMaxLength;
 
