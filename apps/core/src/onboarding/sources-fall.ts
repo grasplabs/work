@@ -35,5 +35,5 @@ export class SourcesFallError extends Error {
  */
 export type SourceRemover = (
   sources: readonly FallingSource[],
-  removed: (batch: readonly FallingSource[]) => void
+  beforeBatch: (batch: readonly FallingSource[]) => () => void
 ) => Promise<readonly FallingSource[]>;

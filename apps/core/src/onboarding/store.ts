@@ -1110,6 +1110,9 @@ const devPerson = {
  */
 const standingClaim = eq(brainClaims.erase, false);
 
+/** One durable intent per batch that might already have closed its keys. */
+const pendingRemovalPrefix = "pending_removal:";
+
 /** A falling source's key among those an object saw taken out (`#takenOut`). */
 const fallenKey = ({ producer, id }: FallingSource): string =>
   `${producer}:${id}`;
@@ -1716,6 +1719,9 @@ export class Onboarding extends CoreObject {
    */
   readonly #takenOut = new Set<string>();
 
+  // Never recover a batch whose caller can still acknowledge it.
+  readonly #removing = new Set<string>();
+
   /** Whether arming the alarm is asked for already, once the change that asked is done (`#armSoon`). */
   #arming = false;
 
@@ -1777,6 +1783,7 @@ export class Onboarding extends CoreObject {
       .values({ id: 1, flow: start === null ? null : JSON.stringify(start) })
       .onConflictDoNothing()
       .run();
+    this.#recoverRemovals();
     // Woken with work due and no alarm set (a migration made a team due,
     // say, on an onboarding long finished): the alarm is set for it.
     void ctx.blockConcurrencyWhile(async () => {
@@ -10309,6 +10316,7 @@ export class Onboarding extends CoreObject {
     // more, or a team it leaves with nobody who told its work, is out of use in the Brain
     // before this transaction commits (`#recountStanding`): made again
     // then, from what the intake gave, its model never asked twice.
+    this.#recoverRemovals();
     const { given, fell } = await this.#fallenFirst(() =>
       this.ctx.storage.transactionSync(() => {
         // One rule for whom a record rests on (GRA-1084): someone counts
@@ -10747,6 +10755,7 @@ export class Onboarding extends CoreObject {
    * and the order of erasures and adds to the usual settlement.
    */
   brainWorkDue(): boolean {
+    this.#recoverRemovals();
     return (
       this.kickoffErasuresOwed().length > 0 ||
       this.rosterErasuresOwed().length > 0 ||
@@ -12305,7 +12314,46 @@ export class Onboarding extends CoreObject {
     }
   }
 
-  #markRemoved(sources: readonly FallingSource[]): void {
+  // A lost response leaves the change uncommitted but its keys possibly
+  // closed. Keep the old row as erasure debt and give any still-standing
+  // record a fresh key. Backing belongs to the record, not its source.
+  #recoverRemovals(): void {
+    const { kv } = this.ctx.storage;
+    for (const [key, sources] of kv.list<FallingSource[]>({
+      prefix: pendingRemovalPrefix,
+    })) {
+      if (this.#removing.has(key)) {
+        continue;
+      }
+      this.ctx.storage.transactionSync(() => {
+        for (const { producer, id } of sources) {
+          const table = {
+            claim: brainClaims,
+            drawing: brainDrawings,
+            opinion: brainOpinions,
+          }[producer];
+          const [standing] = this.#db
+            .update(table)
+            .set({ erase: true })
+            .where(and(eq(table.source, id), eq(table.erase, false)))
+            .returning()
+            .all();
+          if (standing) {
+            const source = crypto.randomUUID();
+            this.#db
+              .insert(table)
+              .values({ ...standing, source, erase: false })
+              .run();
+            this.#noteHandOver(producer, source);
+          }
+        }
+        kv.delete(key);
+      });
+      this.#deliverAudit();
+    }
+  }
+
+  #markRemoved(key: string, sources: readonly FallingSource[]): void {
     const ofProducer = (producer: FallingSource["producer"]): string[] =>
       sources.flatMap((source) =>
         source.producer === producer ? [source.id] : []
@@ -12344,6 +12392,7 @@ export class Onboarding extends CoreObject {
         .where(inList(checkedDifferences.work, fallenWorks))
         .run();
       this.#opinionsFell(ofProducer("opinion"));
+      this.ctx.storage.kv.delete(key);
     });
     for (const source of sources) {
       this.#takenOut.add(fallenKey(source));
@@ -12354,13 +12403,21 @@ export class Onboarding extends CoreObject {
     remove: SourceRemover,
     sources: readonly FallingSource[]
   ): Promise<readonly FallingSource[]> {
+    // Batches in one call run serially, so at most one needs recovery.
+    const key = pendingRemovalPrefix + crypto.randomUUID();
+    this.#removing.add(key);
     try {
-      return await remove(sources, (removed) => {
-        this.#markRemoved(removed);
+      return await remove(sources, (batch) => {
+        this.ctx.storage.kv.put(key, batch);
+        return () => {
+          this.#markRemoved(key, batch);
+        };
       });
     } catch (error) {
       this.#dueAgain(this.#teamsOf(sources));
       throw error;
+    } finally {
+      this.#removing.delete(key);
     }
   }
 

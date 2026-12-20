@@ -24,7 +24,7 @@ import {
   erasuresFailing,
   withRemovalsRefused,
 } from "./brain-erasures-failing.ts";
-import { handOverNow } from "./brain-interviews-harness.ts";
+import { handOverNow, restartOnboarding } from "./brain-interviews-harness.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { answering as objectAnswering, withEnv } from "./chat-env-faults.ts";
 import { mockIdp } from "./idp.ts";
@@ -1909,6 +1909,70 @@ describe(
         again: 0,
       });
     });
+
+    it.each(["settlement", "restart"])(
+      "hands a standing drawing back under a fresh key on %s after the removal reply is lost",
+      async (recovery) => {
+        const store = onboardingStore(env);
+        const ids = await sevenTeam();
+        await mapped(ids);
+        await sevenTold(ids);
+        const tellers = [ids.max, ids.mia, ids.mo, ids.noor, ids.pim, ids.rik];
+        await answering(
+          [ticketsFrom(tellers, "Open the ticket in Xenocobalt.")],
+          async () => await store.drawNext()
+        );
+        await intake(ids, [zendeskClaim], backs);
+        await handOverNow();
+        const drawing = async () => {
+          const drawings = await onboardingStore(env).standingDrawings();
+          return drawings.find(({ team }) => team === ids.team);
+        };
+        const original = await drawing();
+        if (!original) {
+          throw new Error("Missing drawing");
+        }
+        const brain = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
+        const key = `drawing:${original.source}`;
+        const reader = { person: "member", groups: ["company", "members"] };
+        await expect(
+          brain.readCurrent({ reader, sources: [key] })
+        ).resolves.toHaveLength(1);
+        const device = await openLink(ids.rik);
+        const lost = objectAnswering(
+          env.BRAIN_STORE,
+          "removeSources",
+          async (remove, request) => {
+            await remove(request);
+            throw new Error("Lost removal reply");
+          }
+        );
+        await withEnv({ stub: store }, { BRAIN_STORE: lost }, async () => {
+          await expect(
+            outcome(interviewOf(device).withdraw())
+          ).resolves.not.toBe("ok");
+        });
+        await expect(
+          brain.readCurrent({ reader, sources: [key] })
+        ).resolves.toHaveLength(0);
+        if (recovery === "restart") {
+          await restartOnboarding();
+        }
+        await settleOnboardingBrain(env);
+        await handOverNow();
+        const recovered = await drawing();
+        expect(recovered?.source).not.toBe(original.source);
+        await expect(brain.keyState(key)).resolves.toBe("erased");
+        const pack = await brain.recall({
+          reader,
+          question: "Xenocobalt",
+          budget: { tokens: 4000 },
+        });
+        expect(pack.items.map(({ source }) => source)).toContain(
+          `drawing:${recovered?.source}`
+        );
+      }
+    );
 
     it("refuses a failed removal and excludes the drawing and its routine while erasure is owed", async () => {
       const store = onboardingStore(env);

@@ -18,9 +18,9 @@ import type {
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { log } from "@grasp-os/shared/log";
 
-import { recordPrefix } from "../brain-record-access.ts";
+import { recordAccess, recordPrefix } from "../brain-record-access.ts";
 import { questionVectorOf } from "../embedder.ts";
-import { memoryPin, recalledMemoryPin } from "./access.ts";
+import { memoryPin, recalledMemoryPin, withheldSources } from "./access.ts";
 import type { PinnedMemory } from "./access.ts";
 import { entityNamesOf, sharedEntityRefPrefix } from "./memories.ts";
 import { standingMemoriesOf } from "./memory-listing.ts";
@@ -463,14 +463,28 @@ const findingsOf = async (
     const { withoutMeaning: _missing, ...search } = request;
     const linked = await own.find({
       ...search,
+      ...(request.mode === "automatic" && { withSnapshot: true as const }),
       linkedMemories: true,
       links: { prefix: sharedEntityRefPrefix, ranked, others },
     });
-    const local = {
-      ...standalone,
+    const { snapshot, ...passages } = standalone;
+    const local: Finding = {
+      ...passages,
       subjects: linked.subjects,
       memories: linked.memories,
     };
+    if (snapshot && snapshot.epoch === linked.snapshot?.epoch) {
+      local.snapshot = {
+        epoch: snapshot.epoch,
+        revocable: snapshot.revocable || linked.snapshot.revocable,
+        revocableKeys: [
+          ...new Set([
+            ...snapshot.revocableKeys,
+            ...linked.snapshot.revocableKeys,
+          ]),
+        ],
+      };
+    }
     const links = await unstandingOf(env, own, request.reader, local);
     return { local, links };
   };
@@ -989,6 +1003,32 @@ const retains = (previous: Reader, next: Reader) => {
   return previous.groups.every((group) => groups.has(group));
 };
 
+// A D1 withdrawal leaves the Brain epoch unchanged. Recheck every
+// candidate that could have affected the literal ranking or term counts.
+const stillAllowed = async (
+  env: RecallEnv,
+  personId: string,
+  [shared, own]: Findings
+) => {
+  const records = shared.snapshot?.revocableKeys ?? [];
+  const personal = own?.snapshot?.revocableKeys ?? [];
+  const [lostRecords, lostPersonal] = await Promise.all([
+    records.length > 0 ? recordAccess(env).withheld(records) : undefined,
+    personal.length > 0
+      ? withheldSources(env, personId, personal, "deny")
+      : undefined,
+  ]);
+  return (lostRecords?.size ?? 0) === 0 && (lostPersonal?.size ?? 0) === 0;
+};
+
+const sameEpochs = (earlier: Findings, next: Findings) =>
+  earlier.length === next.length &&
+  earlier.every(
+    (result, index) =>
+      result?.snapshot !== undefined &&
+      result.snapshot.epoch === next[index]?.snapshot?.epoch
+  );
+
 /**
  * Start a turn's search with current membership.
  * The follow-up search resolves membership again before reading.
@@ -1036,10 +1076,10 @@ export const startTurnRecallAs = (
       const refresh = prior.found.some(
         (result) => result?.snapshot?.revocable === true
       );
-      const previous = prior.found[0].snapshot;
+      const [shared, own] = prior.found;
       return {
         fallback: async () => {
-          if (!keepFirst || !previous) {
+          if (!keepFirst || !shared.snapshot || (own && !own.snapshot)) {
             return null;
           }
           if (refresh) {
@@ -1048,8 +1088,13 @@ export const startTurnRecallAs = (
             );
           }
           // A timeout gives us no second snapshot to compare.
-          return previous.epoch ===
-            (await brain(env).accessEpoch(prior.request.reader))
+          const { reader } = prior.request;
+          const [sharedEpoch, ownEpoch] = await Promise.all([
+            brain(env).accessEpoch(reader),
+            own && ownBrainOf(env, reader)?.accessEpoch(reader),
+          ]);
+          return shared.snapshot.epoch === sharedEpoch &&
+            (!own || own.snapshot?.epoch === ownEpoch)
             ? withOwnership(prior)
             : null;
         },
@@ -1061,21 +1106,17 @@ export const startTurnRecallAs = (
             "automatic",
             refreshed
           );
+          // Read the resolved subject last so it wins if either store
+          // changes while refreshing the literal question.
+          const earlier =
+            keepFirst && refresh ? await findAs(env, prior) : prior;
           const next = await findAs(env, asked);
-          if (!keepFirst) {
-            return withOwnership(packedFrom(personId, next));
-          }
-          // A withdrawal can invalidate even a rival or a term below the
-          // cut. On differing epochs use only the last snapshot read.
-          const earlier = refresh ? await findAs(env, prior) : prior;
-          const epoch = next.found[0].snapshot?.epoch;
           if (
-            epoch === undefined ||
-            epoch !== earlier.found[0].snapshot?.epoch
+            !keepFirst ||
+            !sameEpochs(earlier.found, next.found) ||
+            (refresh && !(await stillAllowed(env, personId, earlier.found)))
           ) {
-            return withOwnership(
-              packedFrom(personId, refresh ? earlier : next)
-            );
+            return withOwnership(packedFrom(personId, next));
           }
           return withOwnership(
             packedFrom(personId, { ...next, first: earlier })

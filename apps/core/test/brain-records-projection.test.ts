@@ -12,12 +12,14 @@ import { recordSource } from "../src/brain-origins.ts";
 import { recordAccess } from "../src/brain-record-access.ts";
 import { forModel } from "../src/brain-search.ts";
 import {
+  addSource,
   coversBrainReads,
   erasedForGoodAs,
   eraseSource,
   recallAs,
   readSourceVersionAs,
   sourceKeyOf,
+  startTurnRecallAs,
 } from "../src/brain.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainRecords, teamMembers } from "../src/db/core/schema.ts";
@@ -94,7 +96,99 @@ const failingBrain = async (
   return await core.authenticate().brain;
 };
 
+const upload = async (text: string) => {
+  const source = { producer: "upload", id: unique() } as const;
+  await addSource(env, {
+    source,
+    change: unique(),
+    text,
+    readers: { kind: "everyone" },
+  });
+  return source;
+};
+
 describe("organizational records in Brain search", { timeout: 60_000 }, () => {
+  it.each([
+    {
+      change: "epoch",
+      mineral: "cinnabar",
+      literalText: "Northbound dispatch",
+      resolvedText: "Southbound courier",
+      tokens: 80,
+    },
+    {
+      change: "withdrawal",
+      mineral: "chalcopyrite",
+      literalText: "Westbound freight",
+      resolvedText: "Eastbound train",
+      tokens: 80,
+    },
+    {
+      change: "withdrawal",
+      mineral: "dolomite",
+      literalText: "Overnight delivery",
+      resolvedText: "Express shipment",
+      tokens: 4000,
+    },
+  ])(
+    "keeps the resolved subject across a shared $change between searches ($tokens tokens)",
+    async ({ change, mineral, literalText, resolvedText, tokens }) => {
+      const admin = await signedInApi(idp, "admin");
+      const documentSource = document("Shipping");
+      const rule = fact(documentSource.id, `Ship ${mineral} separately.`);
+      await admin.api.brain.addRecords([documentSource, rule]);
+      const unavailable = await failingBrain(admin.session, "eraseSource");
+      const literal = await upload(literalText);
+      const resolved = await upload(resolvedText);
+      const store = brainOf(inJurisdiction(env, env.BRAIN_STORE));
+      let reads = 0;
+      const searchEnv = {
+        ...env,
+        BRAIN_STORE: answering(
+          env.BRAIN_STORE,
+          "find",
+          async (find, request) => {
+            const result = await find(request);
+            reads += 1;
+            if (reads === 2) {
+              await (change === "epoch"
+                ? store.removeSources({ sources: [sourceKeyOf(literal)] })
+                : unavailable.forget({ statements: [rule.id] }));
+            }
+            return result;
+          }
+        ),
+      };
+      const question = `${resolvedText} ${mineral}`;
+      const scope = { personal: false, budget: { tokens } };
+      const turn = startTurnRecallAs(searchEnv, admin.userId, {
+        question: `${literalText} ${mineral}`,
+        ...scope,
+      });
+      const first = await turn.first;
+      // The small pack reports the term as found only through the index.
+      expect(first.pack.items.map(({ source }) => source)).toStrictEqual(
+        tokens === 80 ? [literal] : [literal, await recordSource(rule.id)]
+      );
+      expect(first.pack.notFound).toStrictEqual([]);
+      const next = await turn.prepareNext(question);
+      const { pack } = await next.read();
+      expect(pack.items[0]?.source).toStrictEqual(resolved);
+      expect(pack.notFound).toStrictEqual(
+        change === "withdrawal" ? [mineral] : []
+      );
+      const fresh = await startTurnRecallAs(env, admin.userId, {
+        question,
+        ...scope,
+      }).first;
+      expect(pack).toStrictEqual(fresh.pack);
+      await admin.api.brain.forget({ source: documentSource.id });
+      await store.removeSources({
+        sources: [sourceKeyOf(literal), sourceKeyOf(resolved)],
+      });
+    }
+  );
+
   it("limits staff list facts and tools to their audiences and erases withdrawn keys", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");

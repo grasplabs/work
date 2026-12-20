@@ -169,13 +169,13 @@ describe("recall after a personal source loses access", () => {
     await add("checked:calendar", date.padEnd(700, "x"));
     await add("visible", passages(date, exactCandidatesMax));
     const unfiltered = await store().find(request);
-    expect(unfiltered.capped).toStrictEqual([{ part: 0, past: null }]);
-    await withdraw();
+    expect(unfiltered.capped).toStrictEqual([0]);
+    const calls: string[][] = [];
+    await withdraw(calls);
     const filtered = await store().find(request);
     await store().eraseSource({ source: "run:hidden", reason: "deleted" });
-    expect(filtered.capped).toStrictEqual([
-      { part: 0, past: "checked:calendar" },
-    ]);
+    expect(calls[0]).toContain("run:hidden");
+    expect(filtered.capped).toStrictEqual([0]);
     await expect(store().find(request)).resolves.toStrictEqual(filtered);
   });
 

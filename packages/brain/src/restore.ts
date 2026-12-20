@@ -347,6 +347,7 @@ const versionLineSchema = exportLineSchema.superRefine((line, context) => {
     change: "restore",
     text: line.text,
     access: line.access,
+    ...(line.evidenceWeek === null ? {} : { evidenceWeek: line.evidenceWeek }),
     ...(line.thread === undefined ? {} : { thread: line.thread }),
   });
   if (

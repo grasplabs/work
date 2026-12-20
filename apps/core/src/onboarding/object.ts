@@ -20,9 +20,9 @@ import { settle } from "./voice.ts";
 const takeOut = async (
   env: Env,
   sources: readonly FallingSource[],
-  removed: (batch: readonly FallingSource[]) => void
+  beforeBatch: (batch: readonly FallingSource[]) => () => void
 ): Promise<FallingSource[]> => {
-  await removeSharedSources(env, sources, removed);
+  await removeSharedSources(env, sources, beforeBatch);
   const erased: FallingSource[] = [];
   for (const source of sources) {
     try {
@@ -61,8 +61,8 @@ const takeOut = async (
  * here, apart from the object's constructor, so no other env reaches them.
  */
 const hooksOf = (own: Env): OnboardingHooks => ({
-  removeFallen: async (sources, removed) =>
-    await takeOut(own, sources, removed),
+  removeFallen: async (sources, beforeBatch) =>
+    await takeOut(own, sources, beforeBatch),
   proposer: proposerOf(own),
   arrange: async () => {
     await arrangeTeams(own, async () => await brainTeams(own));

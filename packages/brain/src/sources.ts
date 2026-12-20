@@ -280,7 +280,7 @@ const newerThan = (
 const madeBefore = (
   db: DrizzleSqliteDODatabase,
   storage: DurableObjectStorage,
-  { added, hash, readers }: Adding
+  { added, hash, readers, readerChange }: Adding
 ): AddedVersion | undefined => {
   // Handovers for a source run serially and read its current backing.
   // Refresh only that metadata, even on a retry of the same text.
@@ -289,6 +289,7 @@ const madeBefore = (
     evidenceWeek: string | null;
   }) => {
     if (
+      readerChange === undefined &&
       added.evidenceWeek !== undefined &&
       added.evidenceWeek !== held.evidenceWeek
     ) {
@@ -503,13 +504,33 @@ const record = (
   const version = (last?.version ?? 0) + 1;
   const readerSet = readerSetOf(db, added.access);
   const addedAt = new Date();
+  // The supporting week can change without moving the version while a
+  // reader change fetches the text. Inherit it here, in the same write.
+  const replaced = db
+    .select({
+      versionRow: currentVersions.versionRow,
+      judgedRow: currentVersions.judgedRow,
+      file: sourceVersions.file,
+      evidenceWeek: sourceVersions.evidenceWeek,
+      version: sourceVersions.version,
+    })
+    .from(currentVersions)
+    .innerJoin(
+      sourceVersions,
+      eq(sourceVersions.row, currentVersions.versionRow)
+    )
+    .where(eq(currentVersions.source, added.source))
+    .get();
   const { row } = db
     .insert(sourceVersions)
     .values({
       source: added.source,
       version,
       file: hash,
-      evidenceWeek: added.evidenceWeek ?? null,
+      evidenceWeek:
+        adding.readerChange === undefined
+          ? (added.evidenceWeek ?? null)
+          : (replaced?.evidenceWeek ?? null),
       readerSet,
       addedAt,
     })
@@ -534,20 +555,6 @@ const record = (
   }
   // The version before stops being found by meaning as it stops being
   // current: its chunks' vector codes go with the pointer.
-  const replaced = db
-    .select({
-      versionRow: currentVersions.versionRow,
-      judgedRow: currentVersions.judgedRow,
-      file: sourceVersions.file,
-      version: sourceVersions.version,
-    })
-    .from(currentVersions)
-    .innerJoin(
-      sourceVersions,
-      eq(sourceVersions.row, currentVersions.versionRow)
-    )
-    .where(eq(currentVersions.source, added.source))
-    .get();
   if (replaced !== undefined) {
     // Current readers govern older versions too. Replacing evidence
     // can also change the placement of a pinned memory.
@@ -997,6 +1004,7 @@ const versionToKeep = (
 ):
   | {
       made: boolean;
+      evidenceWeek: string | null;
       row: number;
       version: number;
       file: string;
@@ -1098,6 +1106,7 @@ export const changeReaders = async (
           source,
           change,
           text,
+          evidenceWeek: kept.evidenceWeek,
           access: given,
           ...(isThread(store.storage.sql, source) === true
             ? { thread: true }

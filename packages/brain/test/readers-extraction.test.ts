@@ -128,6 +128,7 @@ const lease = async (access: Access, name: string) => {
     change: unique("c"),
     text: `${token}: ${name} rents the north warehouse.`,
     access,
+    evidenceWeek: "2026-W12",
     extract: drawing,
   });
   return source;
@@ -186,6 +187,13 @@ describe("memories of a source whose readers change", () => {
     await ticks();
 
     expect(modelCalls).toBe(0);
+    const reader = inGroup(added);
+    await expect(
+      shared().readCurrent({ reader, sources: [source] })
+    ).resolves.toMatchObject([{ version: 2, evidenceWeek: "2026-W12" }]);
+    await expect(
+      shared().recall({ reader, question: name, budget: { tokens: 4000 } })
+    ).resolves.toMatchObject({ memories: [{ evidenceWeek: "2026-W12" }] });
     const firstAfter = await statementsOf(inGroup(first), name);
 
     expect({

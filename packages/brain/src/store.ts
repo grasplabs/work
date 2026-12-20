@@ -1255,13 +1255,22 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
           asked,
           way,
           excluded,
-          excluded ? undefined : candidates
+          !excluded || asked.withSnapshot ? candidates : undefined
         );
-        if (candidates && !excluded) {
+        if (candidates && (!excluded || asked.withSnapshot)) {
           collectEvidence(result, candidates.add);
         }
         if (asked.withSnapshot) {
-          result.snapshot = { epoch: this.#epoch(), revocable: keys.size > 0 };
+          // A denied shortlist can expose a different set of candidates.
+          // Only allowed keys can contribute to the returned ranking.
+          const revocableKeys = [...keys].filter(
+            (key) => excluded?.has(key) !== true
+          );
+          result.snapshot = {
+            epoch: this.#epoch(),
+            revocable: keys.size > 0,
+            revocableKeys,
+          };
         }
         return result;
       });
@@ -1285,6 +1294,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         return nothingFound(asked);
       }
       const excluded = new Set([...denied, ...(withheld ?? [])]);
+      keys.clear();
       const ranked = rank(excluded);
       // Check the final evidence too, including traversed edges.
       collectEvidence(ranked, (source) => {
@@ -1378,7 +1388,16 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const readable = await this.#readable();
     this.#countWithoutMeaning(asked);
     if (!readable) {
-      return nothingFound(asked);
+      const empty = nothingFound(asked);
+      // A personal store with no schema yet has no evidence to revoke.
+      if (asked.withSnapshot && !this.#erased && !this.#schema) {
+        empty.snapshot = {
+          epoch: this.#epoch(),
+          revocable: false,
+          revocableKeys: [],
+        };
+      }
+      return empty;
     }
     await this.#wakeForModel(asked);
     return await this.#find(asked);
@@ -1818,7 +1837,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     }
     if (
       (await this.#ledgerStep()) !== "through" ||
-      !this.#schema ||
+      this.#unsupported ||
       this.#erased
     ) {
       return crypto.randomUUID();
@@ -1828,7 +1847,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   #epoch(): string {
     const { sql } = this.ctx.storage;
-    return isRestoring(sql) ? crypto.randomUUID() : accessEpochOf(sql);
+    return this.#schema && isRestoring(sql)
+      ? crypto.randomUUID()
+      : accessEpochOf(sql);
   }
 
   /** Of some versions, those the reader may read now: no text read. */

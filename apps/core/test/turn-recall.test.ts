@@ -4180,7 +4180,11 @@ describe("the recall before a question hands over memories", setUpTime, () => {
         says("Sam covers Utrecht this Friday."),
         says("Ada.")
       );
-      await chat.ask("Who covers Utrecht this Friday?");
+      // This checks ranking across two scripted turns. Slow analysis and
+      // search deadlines have separate tests with an advancing clock.
+      await withRecallClock(
+        async () => await chat.ask("Who covers Utrecht this Friday?")
+      );
       const place = question.includes("Amersfoort") ? "Amersfoort" : "Utrecht";
       const schedule = `${place} shift schedule: Ada.`;
       await added(
@@ -4190,7 +4194,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       await added(schedule, owner(chat.personId));
       await added("Utrecht staff directory: Sam.", owner(chat.personId));
       chat.provider.analysisReplies.push(analysed(`${place} shift schedule`));
-      await chat.ask(question);
+      await withRecallClock(async () => await chat.ask(question));
       expect(chat.provider.analyses).toHaveLength(2);
       const recall = recallIn(chat.provider.requests.at(-1)?.body) ?? "";
       expect(recall).toContain(schedule);
@@ -6039,6 +6043,33 @@ const resolvedPack = async (
 };
 
 describe("two searches ranked together", setUpTime, () => {
+  it.each(["read", "fallback"] as const)(
+    "drops private evidence removed before %s while shared access stays unchanged",
+    async (method) => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const question = word();
+      const followUp = word();
+      const source = await added(question, owner(userId));
+      const current = await temporaryCompanyUpload(followUp);
+      const search = startTurnRecallAs(env, userId, {
+        question,
+        personal: true,
+        budget: turnRecallBudget,
+      });
+      const first = await search.first;
+      expect(first.pack.items.map((item) => item.source)).toContainEqual(
+        source
+      );
+      const next = await search.prepareNext(followUp);
+      const own = personalBrainOf(inJurisdiction(env, env.BRAIN_STORE), userId);
+      await own.removeSources({ sources: [`upload:${source.id}`] });
+      const result = await next[method]();
+      expect(result?.pack.items.map((item) => item.source) ?? []).toStrictEqual(
+        method === "read" ? [current] : []
+      );
+    }
+  );
+
   it("drops a withdrawn first pass both on a follow-up and on fallback", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const question = word();

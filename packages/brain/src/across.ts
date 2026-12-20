@@ -208,9 +208,7 @@ const byExact = (
   byWordsRank: ReadonlyMap<number, number>
 ) => {
   const candidates = allOf(findings, ({ exact }) => exact);
-  const capped = new Set(
-    findings.flatMap((finding) => finding.capped.map(({ part }) => part))
-  );
+  const capped = new Set(findings.flatMap((finding) => finding.capped));
   // Each part's first `exactCandidatesMax` of all stores, as one store's
   // statement ranks them.
   const among = new Map<number, number[]>();

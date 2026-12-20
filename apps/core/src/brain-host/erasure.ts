@@ -149,16 +149,18 @@ const sharedRemovalSchema = z.array(sourceRefSchema);
 export const removeSharedSources = async <T extends SourceRef>(
   env: BrainEnv,
   sources: readonly T[],
-  removed?: (batch: readonly T[]) => void
+  beforeBatch?: (batch: readonly T[]) => () => void
 ): Promise<void> => {
   const keys = checked(sharedRemovalSchema, sources).map((source) =>
     sourceKeyOf(source)
   );
   const store = brain(env);
   for (let at = 0; at < keys.length; at += removalsMax) {
+    // Record the intent before the RPC. Only acknowledge a returned batch.
+    const committed = beforeBatch?.(sources.slice(at, at + removalsMax));
     // oxlint-disable-next-line no-await-in-loop -- one batch at a time
     await store.removeSources({ sources: keys.slice(at, at + removalsMax) });
-    removed?.(sources.slice(at, at + removalsMax));
+    committed?.();
   }
 };
 

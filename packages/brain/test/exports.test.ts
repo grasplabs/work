@@ -1725,30 +1725,35 @@ describe("exports and restores", () => {
       });
     });
 
-    it("fails a restore whose instruction file is longer than an add takes, and writes nothing of it (threat 8)", async () => {
-      await putBack(shared(), emptyShared);
-      const marker = unique();
-      await shared().addInstructions({
-        source: `instructions:${unique()}`,
-        change: "1",
-        text: marker,
-        access: team(`team:${unique()}`),
-      });
-      const { id } = await shared().startExport("test");
-      await settled(shared(), id);
-      // Within what a document's text may be, past an instruction file's.
-      await rewriteParts(id, (body) =>
-        body.replace(marker, "x".repeat(instructionsMaxLength + 1))
-      );
-      await putBack(shared(), emptyShared);
-      await shared().startRestore(id, "test");
-      const restore = await restoreSettled(id);
+    it.each(["oversized text", "an evidence week"])(
+      "rejects an instruction file with %s and restores nothing (threat 8)",
+      async (invalid) => {
+        await putBack(shared(), emptyShared);
+        const marker = unique();
+        await shared().addInstructions({
+          source: `instructions:${unique()}`,
+          change: "1",
+          text: marker,
+          access: team(`team:${unique()}`),
+        });
+        const { id } = await shared().startExport("test");
+        await settled(shared(), id);
+        // Within what a document's text may be, past an instruction file's.
+        await rewriteParts(id, (body) =>
+          invalid === "oversized text"
+            ? body.replace(marker, "x".repeat(instructionsMaxLength + 1))
+            : body.replace('"evidenceWeek":null', '"evidenceWeek":"2026-W12"')
+        );
+        await putBack(shared(), emptyShared);
+        await shared().startRestore(id, "test");
+        const restore = await restoreSettled(id);
 
-      expect({
-        state: restore?.state,
-        held: await versionsHeld(),
-      }).toStrictEqual({ state: "failed", held: 0 });
-    });
+        expect({
+          state: restore?.state,
+          held: await versionsHeld(),
+        }).toStrictEqual({ state: "failed", held: 0 });
+      }
+    );
 
     it("restores into a store that holds only Grasp's own skills, which stay", async () => {
       await putBack(shared(), emptyShared);

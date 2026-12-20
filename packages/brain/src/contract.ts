@@ -752,7 +752,12 @@ export interface OrderedPassage extends FoundPassage {
  */
 export interface Finding {
   /** A local epoch alone cannot validate candidates checked upstream. */
-  snapshot?: { epoch: string; revocable: boolean };
+  snapshot?: {
+    epoch: string;
+    /** Upstream checks include candidates outside the packed budget. */
+    revocable: boolean;
+    revocableKeys: string[];
+  };
   /** Coverage outside the pack counts company passages alone. */
   companyCoverage?: true;
   /** Rows independently admitted outside company scope. */
@@ -809,14 +814,8 @@ export interface Finding {
     /** Automatic recall counts this part only when the pack shows it. */
     restricted?: boolean;
   })[];
-  /**
-   * The exact parts, by index, more than `exactCandidatesMax` passages may
-   * hold, each with the source of the first candidate past them (`past`):
-   * the one that makes it capped. Null where passages of sources no
-   * `checked` prefix names are more than that alone: capped whatever of
-   * the checked ones is withheld.
-   */
-  capped: { part: number; past: SourceId | null }[];
+  /** Indexes of exact parts with more than `exactCandidatesMax` readable candidates. */
+  capped: number[];
   /**
    * The passages nearest the question's vector, nearest first, with their
    * cosine and when their version was added, which ties are ordered by.
