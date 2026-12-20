@@ -487,7 +487,7 @@ const nothingFound = ({ mode }: RecallRequest): Finding => ({
   capped: [],
   meaning: [],
   subjects: [],
-  memories: { words: [], entities: [], rivals: [] },
+  memories: { words: [], entities: [], meaning: [], rivals: [] },
 });
 
 const encoder = new TextEncoder();
@@ -1187,13 +1187,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   /** Exclude inaccessible sources before ranking, limits and term counts.
    * Check only indexed ranges for the host's revocable producers. Any
    * new keys or groups that arrived during the check must wait for the next read. */
-  async #search<T>(
-    read: (withheld?: ReadonlySet<string>) => T,
-    only?: RecallRequest["only"]
-  ): Promise<T> {
+  async #search<T>(read: (withheld?: ReadonlySet<string>) => T): Promise<T> {
     const access = this.#sourceAccess();
-    // Revocable producers supply passages only, never memories.
-    if (access === undefined || only === "memories") {
+    if (access === undefined) {
       return read();
     }
     const { sql } = this.ctx.storage;
@@ -1239,17 +1235,15 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       ]);
     }
     await this.#wakeForModel(asked);
-    return await this.#search(
-      (withheld) =>
-        this.#linked(() =>
-          recall(
-            this.ctx.storage.sql,
-            asked,
-            countingInto(this.#recallCounts),
-            withheld
-          )
-        ),
-      asked.only
+    return await this.#search((withheld) =>
+      this.#linked(() =>
+        recall(
+          this.ctx.storage.sql,
+          asked,
+          countingInto(this.#recallCounts),
+          withheld
+        )
+      )
     );
   }
 
@@ -1269,17 +1263,15 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return nothingFound(asked);
     }
     await this.#wakeForModel(asked);
-    return await this.#search(
-      (withheld) =>
-        this.#linked(() =>
-          find(
-            this.ctx.storage.sql,
-            asked,
-            countingInto(this.#recallCounts),
-            withheld
-          )
-        ),
-      asked.only
+    return await this.#search((withheld) =>
+      this.#linked(() =>
+        find(
+          this.ctx.storage.sql,
+          asked,
+          countingInto(this.#recallCounts),
+          withheld
+        )
+      )
     );
   }
 

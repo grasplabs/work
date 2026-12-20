@@ -306,7 +306,11 @@ const packSchema = z.object({
     z.object({ source: z.string(), old: z.boolean().optional() })
   ),
   memories: z.array(
-    z.object({ source: z.string().nullable(), old: z.boolean().optional() })
+    z.object({
+      source: z.string().nullable(),
+      old: z.boolean().optional(),
+      match: z.literal("meaning").optional(),
+    })
   ),
 });
 
@@ -2048,44 +2052,47 @@ describe(
       });
     });
 
-    // The first pass finds the drawing's passage by meaning, never its
-    // memories (its routine); a second pass, for words of the analysis's
-    // own, finds them too.
+    // The literal question now finds both the drawing and its routine
+    // by meaning. A resolved search can also find the routine by words.
     const resolved = "How are new tickets opened in Xenocobalt?";
 
     it.each([
       {
         analysis: "the literal question",
         reply: recallDecision("search", null),
-        routine: [],
+        resolvedSearch: false,
       },
       {
         analysis: "the same words",
         reply: recallDecision("search", thinQuestion),
-        routine: [],
+        resolvedSearch: false,
       },
       {
         analysis: "a search of its own",
         reply: recallDecision("search", resolved),
-        routine: [false],
+        resolvedSearch: true,
       },
       {
         analysis: "a second pass already in progress",
         duringSearch: true,
         reply: recallDecision("search", resolved),
-        routine: [false],
+        resolvedSearch: true,
       },
-      { analysis: "a failure", reply: { status: 500 }, routine: [] },
-      { analysis: "no answer in time", reply: { hang: true }, routine: [] },
+      { analysis: "a failure", reply: { status: 500 }, resolvedSearch: false },
+      {
+        analysis: "no answer in time",
+        reply: { hang: true },
+        resolvedSearch: false,
+      },
     ] satisfies {
       analysis: string;
       duringSearch?: boolean;
       reply: ProviderReply;
-      routine: boolean[];
+      resolvedSearch: boolean;
     }[])(
       "withholds a drawing withdrawn during planning or the resolved search ($analysis)",
       async (scenario) => {
-        const { reply, routine } = scenario;
+        const { reply, resolvedSearch } = scenario;
         const duringSearch = "duringSearch" in scenario;
         const store = onboardingStore(env);
         const ids: Ids = await sevenTeam();
@@ -2098,8 +2105,12 @@ describe(
         );
         await intake(ids, [zendeskClaim], backs);
         await handOverNow();
-        // Embedded: found by meaning.
         await brainWorkedNow();
+        const noted = await store.standingDrawings();
+        const drawing = noted.find(({ team }) => team === ids.team);
+        if (!drawing) {
+          throw new Error("Missing the team's drawing");
+        }
         const member = await signedInApi(idp, "user");
         const chats = await personalChatsOf(member.userId);
         const device = await openLink(ids.rik);
@@ -2212,6 +2223,16 @@ describe(
         });
         expect(recalls).toHaveLength(3);
         const people = [...tellers, ids.lea, ids.sam];
+        const standingPack = packSchema.parse(
+          readResult(recalls[1]?.text).returned
+        );
+        const routine = standingPack.memories.filter(
+          ({ source }) => source === `drawing:${drawing.source}`
+        );
+        expect(routine.length).toBeGreaterThan(0);
+        expect(routine.some(({ match }) => match === undefined)).toBe(
+          resolvedSearch
+        );
         const [, standing, falling] = recalls.map(({ text }) => {
           const marked = markedIn(text, people);
           return { drawing: marked.drawing, routine: marked.routine };
@@ -2220,7 +2241,7 @@ describe(
           analyses: defers ? 4 : 3,
           refused: true,
           stands: 0,
-          standing: { drawing: [false], routine },
+          standing: { drawing: [false], routine: [false] },
           falling: { drawing: [], routine: [] },
         });
       }

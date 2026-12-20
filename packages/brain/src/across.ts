@@ -386,6 +386,7 @@ const factsOf = (
   other?: readonly Finding[]
 ): {
   words: MemoryOf[];
+  meaning: MemoryOf[];
   entities: MemoryOf[];
   facts: Map<string, MemoryOf[]>;
 } => {
@@ -395,6 +396,7 @@ const factsOf = (
     findings.flatMap((finding, store) =>
       pick(finding.memories).map((memory) => ({ ...memory, store }))
     );
+  const meaning = tagged((list) => list.meaning);
   const words = tagged((list) => list.words);
   const entities = tagged((list) => list.entities);
   // A correction found by either question contests the fact in both.
@@ -406,6 +408,7 @@ const factsOf = (
     ) ?? [];
   const all = [
     ...sides,
+    ...meaning,
     ...words,
     ...entities,
     ...tagged((list) => list.rivals),
@@ -445,7 +448,7 @@ const factsOf = (
   const facts = Map.groupBy(distinct.values(), (memory) =>
     factKey(memory, memory.linkedAbout)
   );
-  return { words, entities, facts };
+  return { words, meaning, entities, facts };
 };
 
 /** Any side can report a dispute, or different stores can disagree on the value. */
@@ -476,10 +479,10 @@ const contestedIn = (sides: readonly MemoryOf[]): boolean => {
 const memoriesOf = (
   findings: readonly Finding[],
   otherFindings?: readonly Finding[]
-): { words: Entry[]; entities: Entry[] } => {
+): { words: Entry[]; meaning: Entry[]; entities: Entry[] } => {
   // Grouped before either list is cut so a shared hit can never crowd out
   // its correction.
-  const { words, entities, facts } = factsOf(findings, otherFindings);
+  const { words, meaning, entities, facts } = factsOf(findings, otherFindings);
   const byKey = new Map(
     entities.map((memory) => [memoryKeyOf(memory), memory])
   );
@@ -502,11 +505,21 @@ const memoriesOf = (
   };
   const groupOf = (memory: MemoryOf) => {
     const key = memoryKeyOf(memory);
-    const sides = facts.get(factKey(memory, memory.linkedAbout)) ?? [];
+    const reports = facts.get(factKey(memory, memory.linkedAbout)) ?? [];
+    const sides = reports.filter((side) => side.supersededBy === undefined);
+    const previous = reports.find(
+      (side) =>
+        side.store === memory.store &&
+        side.id === memory.previous &&
+        side.supersededBy === memory.id
+    );
     const contested = contestedIn(sides);
     return {
       key,
       memory: { ...memory, contested },
+      ...(previous
+        ? { previous: { key: memoryKeyOf(previous), memory: previous } }
+        : {}),
       rivals: contested
         ? sides
             .filter((other) => memoryKeyOf(other) !== key)
@@ -517,7 +530,10 @@ const memoriesOf = (
         : [],
     };
   };
-  const entryOf = (memory: MemoryOf, found: "words" | "entities"): Entry => {
+  const entryOf = (
+    memory: MemoryOf,
+    found: "words" | "entities" | "meaning"
+  ): Entry => {
     const bridge = found === "entities" ? memory.bridge : undefined;
     const support =
       bridge === undefined
@@ -531,6 +547,10 @@ const memoriesOf = (
     };
   };
   return {
+    meaning: meaning
+      .toSorted((a, b) => (b.score ?? 0) - (a.score ?? 0) || byMemory(a, b))
+      .slice(0, recallLimit)
+      .map((memory) => entryOf(memory, "meaning")),
     words: words
       .toSorted(
         (a, b) =>
@@ -586,6 +606,7 @@ const rankedFor = (
       memories.words,
       memories.entities,
       byMeaning(findings),
+      memories.meaning,
     ],
     automatic,
     exact.dates
@@ -756,17 +777,17 @@ export const findingsWithout = (
   const out = new Set<string>();
   const disputed = new Set<string>();
   for (const sides of factsOf(findings, other).facts.values()) {
-    const whole = contestedIn(sides);
+    const current = sides.filter((side) => side.supersededBy === undefined);
+    const whole = contestedIn(current);
     if (whole) {
       for (const side of sides) {
         disputed.add(memoryKeyOf(side));
       }
     }
-    const falling = sides.filter(memoryGoes);
-    if (falling.length > 0) {
-      for (const memory of whole ? sides : falling) {
-        out.add(memoryKeyOf(memory));
-      }
+    const falling =
+      whole && current.some(memoryGoes) ? sides : sides.filter(memoryGoes);
+    for (const memory of falling) {
+      out.add(memoryKeyOf(memory));
     }
   }
   const { telling } = termsOf(question);
@@ -819,6 +840,7 @@ export const findingsWithout = (
       ),
       memories: {
         words: finding.memories.words.filter(memoryKept),
+        meaning: finding.memories.meaning.filter(memoryKept),
         entities,
         rivals,
       },

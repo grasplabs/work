@@ -7,7 +7,7 @@ import type {
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
@@ -38,9 +38,11 @@ import {
   toolStep,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
+import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { openedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
+import { embedStatements } from "./meaning-vectors.ts";
 import { answeringProvider, recallDecision } from "./model-provider.ts";
 import { signedInApi } from "./sign-in.ts";
 
@@ -1151,6 +1153,15 @@ describe("a card of theirs saved again, or retried", () => {
 });
 
 describe("a chat's recall that linked a private note to a shared card", () => {
+  // A company role embedded during a split can match the next person's
+  // question by meaning, even when their names have no words in common.
+  beforeEach(async () => {
+    const before = await copyOfStore();
+    return async () => {
+      await restoreStore(before);
+    };
+  });
+
   it.each([
     ["note", "Kris Mulder"],
     ["correction", "Kim Visser"],
@@ -1723,6 +1734,12 @@ describe("a chat's recall that linked a private note to a shared card", () => {
         says("Noted."),
         says("Sent after.")
       );
+      // The follow-up tests replay. A fresh semantic search can
+      // independently rediscover the still-readable note.
+      provider.analysisReplies.push(
+        recallDecision("search"),
+        recallDecision("skip")
+      );
       await ask(`What do I know about ${jan}?`);
       const first = JSON.stringify(provider.requests.at(-1)?.body);
       if (parted) {
@@ -1797,6 +1814,12 @@ describe("a chat's recall that linked a private note to a shared card", () => {
           : [says("Noted.")]),
         says("Sent after.")
       );
+      // The follow-up tests replay. A fresh semantic search can
+      // independently rediscover the still-readable note.
+      provider.analysisReplies.push(
+        recallDecision("search"),
+        recallDecision("skip")
+      );
       await ask(how === "searched" ? "Look him up" : `Who is ${jan}?`);
       const first = JSON.stringify(provider.requests.at(-1)?.body);
       // Still theirs to read, by their other team, yet no longer what the
@@ -1844,6 +1867,12 @@ describe("a destination of a chat that recalled a linked correction", () => {
         personal: true,
         budget: { tokens: 1800 },
       });
+    // The rewrite can match the correction without naming Jan.
+    await embedStatements(
+      personalBrainOf(inJurisdiction(env, env.BRAIN_STORE), member.userId),
+      "procurement",
+      new Map([[right, 1]])
+    );
     const initial = search();
     const before = await initial.first;
     expect(before.pack.memories.map(({ statement }) => statement)).toContain(
@@ -2022,12 +2051,21 @@ describe("a destination of a chat that recalled a linked correction", () => {
           only: "memories",
           budget: { tokens: hit === "contested" ? 750 : 42 },
         });
+      // Check the original graph search before a semantic match can
+      // raise the result's rank in the single-result budget.
+      const graph = await search();
+      // A second route must not revive the path once its link loses standing.
+      await embedStatements(own, jan, new Map([[short, 1]]));
       const { pack, resting, standing } = await search();
-      const handed = pack.memories
-        .filter(({ store }) => store === "own")
-        .map(({ statement }) => statement);
-      expect({ handed: handed.toSorted(), rivalPath }).toStrictEqual({
-        handed: hit === "contested" ? [short, "Supervises"] : [short],
+      const handed = [graph.pack, pack].map(({ memories: hits }) =>
+        hits
+          .filter(({ store }) => store === "own")
+          .map(({ statement }) => statement)
+          .toSorted()
+      );
+      const expected = hit === "contested" ? [short, "Supervises"] : [short];
+      expect({ handed, rivalPath }).toStrictEqual({
+        handed: [expected, expected],
         rivalPath: hit === "contested" ? [memories[0]] : undefined,
       });
       const pins = [

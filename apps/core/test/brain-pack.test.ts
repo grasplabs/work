@@ -1,3 +1,4 @@
+import { packAcross } from "@grasp-os/brain/across";
 import {
   brainOf,
   exactCandidatesMax,
@@ -7,13 +8,18 @@ import {
   recallBudgetMax,
   recallLimit,
 } from "@grasp-os/brain/contract";
-import type { Access, Brain, NewMemory } from "@grasp-os/brain/contract";
+import type { Access, Brain, NewMemory, Pack } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/auth.ts";
-import { addSource, readSourceVersionAs, recallAs } from "../src/brain.ts";
+import {
+  addSource,
+  readSourceVersionAs,
+  recallAs,
+  recalledTokens,
+} from "../src/brain.ts";
 import type { RecalledPack, SourceReaders, SourceRef } from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -731,20 +737,9 @@ const contested = async (store: Brain, access: Access, name: string) => {
 };
 
 /** The tokens all of `pack` takes, as the Brain counts them. */
-const tokensOf = (pack: RecalledPack): number =>
-  pack.items.reduce(
-    (sum, item) =>
-      sum +
-      packItemTokens({
-        ...item,
-        source: `${item.source.producer}:${item.source.id}`,
-      }),
-    0
-  ) +
-  pack.memories.reduce(
-    (sum, memory) => sum + packMemoryTokens({ ...memory, source: null }),
-    0
-  );
+const tokensOf = (pack: Pack): number =>
+  pack.items.reduce((sum, item) => sum + packItemTokens(item), 0) +
+  pack.memories.reduce((sum, memory) => sum + packMemoryTokens(memory), 0);
 
 describe("contested facts in a pack across stores", () => {
   it("packs every side of each store's contested fact or none, at every budget", async () => {
@@ -776,11 +771,30 @@ describe("contested facts in a pack across stores", () => {
         personal: true,
       });
     const whole = await recall(recallBudgetMax);
+    // The budget applies only to packing. Read the two stores once so
+    // every integer budget sees the same candidates, even on a busy runner.
+    const request = {
+      reader: { person: reader, groups: ["company", `team:${teamId}`] },
+      question,
+      budget: { tokens: recallBudgetMax },
+    };
+    const findings = await Promise.all([
+      brainOf(stores).find(request),
+      personalBrainOf(stores, reader).find(request),
+    ]);
     const counts = new Set<string>();
     const broken: string[] = [];
-    for (let tokens = 1; tokens <= tokensOf(whole); tokens += 1) {
-      // oxlint-disable-next-line no-await-in-loop -- one budget at a time
-      const pack = await recall(tokens);
+    const transitions = new Set([1]);
+    let previous = "";
+    const total = recalledTokens(whole);
+    for (let tokens = 1; tokens <= total; tokens += 1) {
+      const pack = packAcross(question, tokens, findings);
+      const ids = JSON.stringify(pack.memories.map(({ memory }) => memory));
+      if (tokens > 1 && ids !== previous) {
+        transitions.add(tokens - 1);
+        transitions.add(tokens);
+      }
+      previous = ids;
       const sidesByFact = new Map<string, number>();
       for (const { about, attribute } of pack.memories) {
         if (attribute === "renewal_date") {
@@ -802,6 +816,17 @@ describe("contested facts in a pack across stores", () => {
       }
     }
 
+    // Check Core's result immediately before and after each transition.
+    for (const tokens of transitions) {
+      const pack = packAcross(question, tokens, findings);
+      // oxlint-disable-next-line no-await-in-loop -- one budget at a time
+      const actual = await recall(tokens);
+      expect(actual.memories.map(({ memory }) => memory)).toStrictEqual(
+        pack.memories.map(({ memory }) => memory)
+      );
+      expect(actual.contested).toStrictEqual(pack.contested);
+      expect(recalledTokens(actual)).toBeLessThanOrEqual(tokens);
+    }
     expect(
       whole.contested.map(({ memories }) => memories.length)
     ).toStrictEqual([3, 3]);

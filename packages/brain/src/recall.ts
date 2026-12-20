@@ -25,6 +25,7 @@ import type { WayRunner } from "./recall-counts.ts";
 import {
   currentFactsFor,
   findMemories,
+  memoriesByMeaning,
   memoriesByTheirWords,
 } from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
@@ -828,10 +829,10 @@ export const find = (
   way: WayRunner,
   withheld?: ReadonlySet<string>
 ): Finding => {
-  const reader = forIdentityRead(askedReader);
+  const reader = forIdentityRead(askedReader, withheld);
   const withMemories = only !== "passages";
   const withPassages = only !== "memories";
-  const exacts = withPassages ? exactsOf(question) : [];
+  const exacts = exactsOf(question);
   const terms = termsOf(question);
   const search = {
     automatic: mode === "automatic",
@@ -841,7 +842,7 @@ export const find = (
         ? undefined
         : JSON.stringify([...withheld]),
   };
-  const asks = withPassages && terms.telling.length + exacts.length > 0;
+  const asks = terms.telling.length + exacts.length > 0;
   // Memories are read as of the moment asked, or the store's read moment
   // (memories.ts `readMoment`), never the caller's clock: a memory written
   // in the same millisecond is seen. Their two clocks say what was
@@ -879,13 +880,20 @@ export const find = (
             : [],
         }));
   const exact =
-    exacts.length === 0
+    !withPassages || exacts.length === 0
       ? { exact: [], capped: [] }
       : way("exact", () => byExact(sql, exacts, reader, search, checked));
   const meant =
     meaning === undefined || !asks || asOf !== undefined
-      ? []
-      : way("meaning", () => byMeaning(sql, meaning, reader, search.withheld));
+      ? { passages: [], memories: [] }
+      : way("meaning", () => ({
+          passages: withPassages
+            ? byMeaning(sql, meaning, reader, search.withheld)
+            : [],
+          memories: withMemories
+            ? memoriesByMeaning(sql, memorySearch, meaning)
+            : [],
+        }));
   const found = withMemories
     ? findMemories(
         sql,
@@ -894,22 +902,26 @@ export const find = (
           ...memorySearch,
           links,
           words: memoryWords,
+          meaning: meant.memories,
           inProse: proseUsage(sql, reader, search, checked),
           withPassages,
         },
         way
       )
-    : { subjects: [], memories: { words: [], entities: [], rivals: [] } };
+    : {
+        subjects: [],
+        memories: { words: [], entities: [], meaning: [], rivals: [] },
+      };
   if (currentFor) {
     found.memories = currentFactsFor(
       sql,
       found.memories,
-      currentFor,
+      forIdentityRead(currentFor, withheld),
       memorySearch.at,
       new Set(attachedDisputes)
     );
   }
-  return { ...words, ...exact, meaning: meant, ...found };
+  return { ...words, ...exact, meaning: meant.passages, ...found };
 };
 
 /**

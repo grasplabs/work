@@ -367,6 +367,11 @@ export const packContestedOf = (
         .toSorted(),
     }));
 
+const memoryRole = (world: OutWorld, item: unknown) =>
+  Object.entries(world.memories).find(([, id]) =>
+    textOf(item).includes(id)
+  )?.[0] ?? "";
+
 /**
  * What a pack holds of `world`: its passages and memories, its contested
  * facts, what it says wasn't found, and whether the budget cut it short.
@@ -386,7 +391,14 @@ const packOf = (
   }
 ) => ({
   items: pack.items.filter((item) => ofWorld(world, item)),
-  memories: (pack.memories ?? []).filter((memory) => ofWorld(world, memory)),
+  // The twins have different random words in both the question and
+  // statements. Compare their complete membership in role order. The
+  // same-question tests in brain-leaks-meaning compare rank as well.
+  memories: (pack.memories ?? [])
+    .filter((memory) => ofWorld(world, memory))
+    .toSorted((left, right) =>
+      memoryRole(world, left).localeCompare(memoryRole(world, right))
+    ),
   contested: packContestedOf(world, pack.contested ?? []),
   notFound: pack.notFound,
   truncated: pack.truncated,

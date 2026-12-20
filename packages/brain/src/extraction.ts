@@ -1394,6 +1394,7 @@ const writePiece = async (
     entities: kept.entities,
     memories: kept.memories,
     extractors: kept.extractors,
+    saidAt: payload.saidAt,
     ...(last ? { extracted: { source, version } } : {}),
   });
   // What is in the word of a person an erasure took is left out here

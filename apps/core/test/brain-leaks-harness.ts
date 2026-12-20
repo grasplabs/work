@@ -134,7 +134,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * `value` without what recall found by meaning: every list of `items`
+ * `value` without what recall found by meaning: every list of `items` or `memories`
  * without those found by meaning, the rest of them in an order of their
  * own (a passage found by words is ranked by its meaning too, so the
  * order among them follows the question's meaning), and no `fromOwn`
@@ -151,20 +151,88 @@ const apartFromMeaning = (value: unknown): unknown => {
   if (!isRecord(value)) {
     return value;
   }
+  // Keep the entire dispute when a word or entity found a side. Only
+  // a group brought in solely by a semantic match varies with its twin.
+  const excluded = new Set<string>();
+  const direct = new Set<string>();
+  const semanticGroups = new Set<unknown>();
+  const memories: unknown[] = Array.isArray(value.memories)
+    ? value.memories
+    : [];
+  // Source search and per-item token counts omit the group ids. The pack
+  // emits each match immediately followed by its contested rivals.
+  const semanticRows = new Set<unknown>();
+  let byMeaning = false;
+  for (const item of memories.filter(isRecord)) {
+    if (item.found !== "contested") {
+      byMeaning = item.found === "meaning";
+    }
+    if (typeof item.memory !== "string") {
+      if (byMeaning) {
+        semanticRows.add(item);
+      }
+      continue;
+    }
+    if (item.found === "meaning") {
+      excluded.add(item.memory);
+    } else if (item.found === "words" || item.found === "entities") {
+      direct.add(item.memory);
+    }
+  }
+  const contested: unknown[] = Array.isArray(value.contested)
+    ? value.contested
+    : [];
+  for (const group of contested.filter(isRecord)) {
+    if (!Array.isArray(group.memories)) {
+      continue;
+    }
+    const ids = group.memories.filter((id: unknown) => typeof id === "string");
+    if (ids.some((id) => direct.has(id))) {
+      for (const id of ids) {
+        excluded.delete(id);
+      }
+    } else if (ids.some((id) => excluded.has(id))) {
+      semanticGroups.add(group);
+      for (const id of ids) {
+        excluded.add(id);
+      }
+    }
+  }
+  const keep = (item: unknown, memory: boolean) => {
+    if (!isRecord(item)) {
+      return true;
+    }
+    if (!memory) {
+      return item.found !== "meaning";
+    }
+    return typeof item.memory === "string"
+      ? !excluded.has(item.memory)
+      : !semanticRows.has(item);
+  };
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key]) => key !== "fromOwn")
-      .map(([key, part]) =>
-        key === "items" && Array.isArray(part)
-          ? [
-              key,
-              part
-                .filter((item) => !(isRecord(item) && item.found === "meaning"))
-                .map(textOf)
-                .toSorted(),
-            ]
-          : [key, apartFromMeaning(part)]
-      )
+      .map(([key, part]) => {
+        if ((key === "items" || key === "memories") && Array.isArray(part)) {
+          return [
+            key,
+            part
+              .filter((item) => keep(item, key === "memories"))
+              .map(textOf)
+              .toSorted(),
+          ];
+        }
+        if (key === "contested" && Array.isArray(part)) {
+          return [
+            key,
+            part
+              .filter((group) => !semanticGroups.has(group))
+              .map(textOf)
+              .toSorted(),
+          ];
+        }
+        return [key, apartFromMeaning(part)];
+      })
   );
 };
 
@@ -410,6 +478,20 @@ export const embeddedOf = async (
         .one()
   );
 
+// A passage and the memories drawn from it finish in separate work
+// slices. Compare full answers only once both indexes have caught up.
+const statementsEmbedded = async () =>
+  await runInDurableObject(
+    inJurisdiction(env, env.BRAIN_STORE).getByName("brain"),
+    (_instance, state) =>
+      state.storage.sql
+        .exec(
+          `SELECT 1 FROM memories WHERE row>coalesce((SELECT memory_cursor FROM embedding_state),0)
+         UNION ALL SELECT 1 FROM work_items WHERE kind='memory.embed' LIMIT 1`
+        )
+        .toArray().length === 0
+  );
+
 /**
  * Each of `people`'s own stores settled (brain-worked.ts
  * `ownStoreSettled`), then the shared store ticked, as core's clock does,
@@ -428,7 +510,8 @@ export const embeddedThrough = async (
   for (let ticks = 0; ticks < embedTicksMost; ticks += 1) {
     // oxlint-disable-next-line no-await-in-loop -- read before each tick
     const { chunks, embedded } = await embeddedOf(sources);
-    if (embedded === chunks) {
+    // oxlint-disable-next-line no-await-in-loop -- check the same tick
+    if (embedded === chunks && (await statementsEmbedded())) {
       return;
     }
     clock.at = Math.max(clock.at, Date.now()) + 60_000;

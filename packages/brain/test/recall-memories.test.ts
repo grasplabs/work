@@ -100,7 +100,7 @@ const memoryFinding = (...words: FoundMemory[]): Finding => ({
   exact: [],
   capped: [],
   meaning: [],
-  memories: { words, entities: [], rivals: [] },
+  memories: { words, entities: [], meaning: [], rivals: [] },
 });
 
 const managerReport = (
@@ -121,6 +121,44 @@ describe("disputes across searches", () => {
   const support = foundReport("m2", "E_ref", "Support");
   const correction = (linkedAbout: string, value = "Finance") =>
     memoryFinding({ ...foundReport("p1", "private", value), linkedAbout });
+
+  it("keeps a standing dispute when only its predecessor is withheld", () => {
+    const company = memoryFinding({ ...support, previous: sales.id });
+    company.memories.rivals = [
+      { ...sales, supersededBy: support.id, supersededAt: new Date(1) },
+    ];
+    const kept = findingsWithout(
+      { question: "role", checked: ["drawing:"] },
+      [company, correction("E_ref")],
+      (source) => source === "drawing:m1"
+    );
+    const pack = packAcross("role", 1000, kept);
+    expect(pack.contested[0]?.memories.toSorted()).toStrictEqual(["m2", "p1"]);
+    expect(pack.memories.map(({ memory }) => memory).toSorted()).toStrictEqual([
+      "m2",
+      "p1",
+    ]);
+  });
+
+  it("disputes the current shared value with a private correction while preserving its prior version", () => {
+    const supersededAt = new Date("2025-03-01");
+    const company = memoryFinding();
+    company.memories.meaning = [{ ...support, previous: sales.id, score: 1 }];
+    company.memories.rivals = [
+      { ...sales, supersededBy: support.id, supersededAt },
+    ];
+    const pack = packAcross("role", 1000, [company, correction("E_ref")]);
+    expect(pack.contested).toHaveLength(1);
+    expect(pack.contested[0]?.memories.toSorted()).toStrictEqual(["m2", "p1"]);
+    expect(pack.memories).toContainEqual(
+      expect.objectContaining({
+        memory: sales.id,
+        contested: false,
+        supersededBy: support.id,
+        supersededAt,
+      })
+    );
+  });
 
   it.each([
     {

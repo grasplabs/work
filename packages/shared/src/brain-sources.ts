@@ -150,7 +150,7 @@ export interface BrainSearchItem {
  * How recall found a memory: by its words, along the entities the
  * question names, or as another side of a contested fact it found.
  */
-export type BrainMemoryFoundBy = "words" | "entities" | "contested";
+export type BrainMemoryFoundBy = "meaning" | "words" | "entities" | "contested";
 
 /**
  * A memory of a pack: the Brain's store it is in (the person's own, theirs

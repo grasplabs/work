@@ -30,10 +30,11 @@ import type {
   BreakableEmbedder,
   Breakage,
 } from "../../embed/test/test-models.ts";
+import { findingsWithout } from "../src/across.ts";
 import { vectorModelNameOf } from "../src/contract.ts";
 import migrations from "../src/db/migrations/migrations.js";
 import { embedBatch } from "../src/embedding.ts";
-import { workAttemptsMax } from "../src/work.ts";
+import { workAttemptsMax, workParkedMs, workParksMax } from "../src/work.ts";
 import { countRowsRead } from "./rows-read.ts";
 
 /** No hand-overs: these tests hand nothing over. */
@@ -279,6 +280,84 @@ const writeSkill = async (
     text: `---\nname: ${source.split(":").at(-1)}\ndescription: ${description}\n---\nPrivate instructions`,
   });
 
+// Script only the model boundary. The query vector, model and floor
+// are the same inputs the host supplies for passages.
+const semanticHost = (model = int8): Embedders => ({
+  model,
+  embed: async ({ texts }) => {
+    asked.push(...texts);
+    return await Promise.resolve({
+      kind: "vectors",
+      model,
+      results: texts.map((text) =>
+        text.includes("Polaris") ? [0, 1] : [1, 0]
+      ),
+    });
+  },
+});
+const memoryCounts = async () =>
+  await runInDurableObject(store(), (_instance, state) =>
+    state.storage.sql
+      .exec(
+        "SELECT (SELECT count(*) FROM memory_vector_codes) AS codes,(SELECT count(*) FROM memory_vector_blocks) AS blocks"
+      )
+      .one()
+  );
+const writeReports = async (
+  person: string,
+  statements: string[],
+  validUntil?: Date
+) =>
+  await store().addMemories({
+    change: crypto.randomUUID(),
+    access: readBy(person),
+    entities: [{ key: "c", kind: "customer", names: ["Example"] }],
+    memories: statements.map((statement) => ({
+      about: "c",
+      type: "fact",
+      statement,
+      speaker: { kind: "internal", person },
+      basis: { kind: "writer", writer: person },
+      validUntil,
+    })),
+  });
+const searchReports = (question: string, vector: number[]) => ({
+  question,
+  reader: skillReader,
+  budget: { tokens: 2000 },
+  meaning: { model: int8, vector, floor: 0.9 },
+});
+
+const sourcedPolicy = async () => {
+  const statement = "A vacation policy";
+  const source = "claim:policy/report";
+  const version = await add(source, statement, readBy("anna"));
+  await store().addMemories({
+    change: "source",
+    access: readBy("anna"),
+    entities: [{ key: "c", kind: "customer", names: ["Helios"] }],
+    memories: [
+      {
+        about: "c",
+        statement,
+        type: "fact",
+        speaker: { kind: "outside" },
+        basis: { kind: "source", source, version, quote: statement },
+      },
+    ],
+  });
+  return { statement, source };
+};
+
+const withholdPolicy = async (source: string) => {
+  await runInDurableObject(store(), (instance) => {
+    Reflect.set(instance, "sharedAccess", {
+      prefixes: [{ prefix: "claim:" }],
+      withheld: async () => await Promise.resolve(new Set([source])),
+    });
+  });
+};
+
 describe("embedding through the queue", () => {
   beforeAll(async () => {
     [int8, float] = await Promise.all([
@@ -297,6 +376,401 @@ describe("embedding through the queue", () => {
     ]);
     asked.length = 0;
     await breakBulk(null);
+  });
+
+  it("finds statements by meaning across languages and keeps unreadable teams out of the scan", async () => {
+    const traffic = await vectorTraffic();
+    const policy = "Our vacation policy grants four weeks";
+    const project = "Projekt Polaris";
+    const {
+      memories: [first = ""],
+    } = await writeReports("anna", [policy, project]);
+    await tick(semanticHost());
+    const dutch = searchReports("verlofbeleid", [1, 0]);
+    const original = await store().find(dutch);
+    expect(original.memories.words).toStrictEqual([]);
+    expect(original.memories.meaning).toMatchObject([{ id: first, score: 1 }]);
+    const crossLanguage = await store().recall(dutch);
+    const paraphrase = await store().recall(
+      searchReports("rocket rollout", [0, 1])
+    );
+    const both = await store().recall(searchReports("Polaris launch", [0, 1]));
+    expect({
+      crossLanguage: crossLanguage.memories,
+      paraphrase: paraphrase.memories,
+      both: both.memories,
+    }).toMatchObject({
+      crossLanguage: [{ statement: policy, found: "meaning" }],
+      paraphrase: [{ statement: project, found: "meaning" }],
+      both: [{ statement: project }],
+    });
+    expect(traffic).toStrictEqual([]);
+  });
+
+  it("scans only readable blocks and tails and removes a writer's packed codes", async () => {
+    await writeReports("anna", ["Vacation days"]);
+    await tick(semanticHost());
+    const dutch = searchReports("verlofbeleid", [1, 0]);
+    const original = await store().find(dutch);
+    const reads = await countRowsRead(store());
+    const before = await reads(async () => await store().find(dutch));
+    await writeReports(
+      "bob",
+      Array.from({ length: 80 }, (_, i) => `Hidden ${i}`)
+    );
+    await writeReports(
+      "bob",
+      Array.from({ length: 60 }, (_, i) => `Confidential ${i}`)
+    );
+    await tick(semanticHost());
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 141,
+      blocks: 1,
+    });
+    await expect(store().find(dutch)).resolves.toStrictEqual(original);
+    await expect(
+      reads(async () => await store().find(dutch))
+    ).resolves.toBeLessThanOrEqual(before + 10);
+    const bob = await store().find({
+      ...dutch,
+      reader: { person: "bob", groups: [groupOf("bob")] },
+    });
+    expect(bob.memories.meaning).toHaveLength(10);
+    await store().eraseWriter({
+      writer: "bob",
+      reason: "deleted",
+      change: "reset",
+    });
+    await tick(semanticHost());
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 1,
+      blocks: 0,
+    });
+  });
+
+  it("finds a live tail after a full shortlist of expired reports", async () => {
+    const ended = new Date("2020-05-01");
+    for (const prefix of ["old", "older", "oldest"]) {
+      // oxlint-disable-next-line no-await-in-loop -- preserve packed row order
+      await writeReports(
+        "anna",
+        Array.from({ length: 90 }, (_, i) => `${prefix} policy ${i}`),
+        ended
+      );
+    }
+    await writeReports("anna", ["Current policy"]);
+    await tick(semanticHost());
+    await tick(semanticHost());
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 271,
+      blocks: 2,
+    });
+    const pack = await store().recall(searchReports("verlofbeleid", [1, 0]));
+    expect(pack.memories).toMatchObject([
+      { statement: "Current policy", found: "meaning" },
+    ]);
+  });
+
+  it("deletes statement codes on retirement and person erasure", async () => {
+    const {
+      memories: [first = ""],
+    } = await writeReports("anna", ["Vacation days", "Projekt Polaris"]);
+    await tick(semanticHost());
+    await store().retireMemory({
+      memory: first,
+      writer: "anna",
+      reader: skillReader,
+      change: "retire",
+    });
+    const remaining = await store().find(searchReports("verlofbeleid", [1, 0]));
+    expect(remaining.memories.meaning).toStrictEqual([]);
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 1,
+      blocks: 0,
+    });
+    await store().erasePersonShared({
+      person: "anna",
+      reason: "person_erased",
+      identifiers: [],
+    });
+    await tick(semanticHost());
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 0,
+      blocks: 0,
+    });
+  });
+
+  it("embeds the same words independently for two teams and retires only the writer's copy", async () => {
+    const statement = "Our vacation policy";
+    const {
+      memories: [memory = ""],
+    } = await writeReports("anna", [statement]);
+    await tick(semanticHost());
+    asked.length = 0;
+    await writeReports("bob", [statement]);
+    await tick(semanticHost());
+    expect(asked).toStrictEqual([statement]);
+    await store().retireWritten({ memory, writer: "anna", change: "withdraw" });
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 1,
+      blocks: 0,
+    });
+    const pack = await store().recall(searchReports("verlofbeleid", [1, 0]));
+    expect(pack.memories).toStrictEqual([]);
+  });
+
+  it("keeps a retirement that lands during embedding", async () => {
+    const {
+      memories: [memory = ""],
+    } = await writeReports("anna", ["Vacation days"]);
+    const barrier = gate();
+    const pending = tick(embeddersOf(int8, env.EMBEDDER, barrier.before));
+    await barrier.reached;
+    try {
+      await store().retireMemory({
+        memory,
+        writer: "anna",
+        reader: skillReader,
+        change: "retire",
+      });
+    } finally {
+      barrier.open();
+      await pending;
+    }
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 0,
+      blocks: 0,
+    });
+  });
+
+  it("keeps checked sources until the host withholds them and excludes denied keys and groups before ranking", async () => {
+    const { source } = await sourcedPolicy();
+    await tick(semanticHost());
+    const query = {
+      ...searchReports("verlofbeleid", [1, 0]),
+      checked: ["claim:"],
+    };
+    const finding = await store().find(query);
+    expect(finding.memories.meaning).toMatchObject([{ source: { source } }]);
+    expect(findingsWithout(query, [finding], () => false)).toStrictEqual([
+      finding,
+    ]);
+    expect(
+      findingsWithout(query, [finding], (key) => key === source)[0]?.memories
+        .meaning
+    ).toStrictEqual([]);
+    const deniedBy = async (key: string) => {
+      await runInDurableObject(store(), (instance) => {
+        Reflect.set(instance, "sharedAccess", {
+          prefixes: [{ prefix: "claim:", grouped: key.endsWith("/") }],
+          withheld: async () => await Promise.resolve(new Set([key])),
+        });
+      });
+      const denied = await store().find(query);
+      return denied.memories.meaning;
+    };
+    await expect(deniedBy(source)).resolves.toStrictEqual([]);
+    await expect(deniedBy("claim:policy/")).resolves.toStrictEqual([]);
+  });
+
+  it("finds statements by meaning for quoted common words in a memories-only search", async () => {
+    const statement = "A question of existence";
+    await writeReports("anna", [statement]);
+    await tick(semanticHost());
+    const pack = await store().recall({
+      ...searchReports('"to be or not to be"', [1, 0]),
+      only: "memories",
+    });
+    expect(pack.memories).toMatchObject([{ statement, found: "meaning" }]);
+  });
+
+  it.each(["words", "meaning", "entities"])(
+    "checks access before memories-only recall by %s",
+    async (way) => {
+      const { source } = await sourcedPolicy();
+      await tick(semanticHost());
+      const request = {
+        ...(way === "meaning"
+          ? searchReports("verlofbeleid", [1, 0])
+          : {
+              question: way === "words" ? "vacation" : "Helios",
+              reader: skillReader,
+              budget: { tokens: 2000 },
+            }),
+        only: "memories" as const,
+      };
+      const initial = await store().recall(request);
+      expect(initial.memories).toMatchObject([{ found: way }]);
+      await withholdPolicy(source);
+      const denied = await store().recall(request);
+      expect(denied.memories).toStrictEqual([]);
+      const finding = await store().find(request);
+      expect(finding.subjects).toStrictEqual([]);
+      expect(finding.memories).toMatchObject({
+        words: [],
+        meaning: [],
+        entities: [],
+        rivals: [],
+      });
+    }
+  );
+
+  it("makes successful statements searchable before retrying a partial batch", async () => {
+    const statements = ["Vacation rules", "Leave policy", "Projekt Polaris"];
+    await writeReports("anna", statements);
+    await tick({
+      model: int8,
+      embed: async () =>
+        await Promise.resolve({
+          kind: "vectors",
+          model: int8,
+          results: [[1, 0], null, [0, 1]],
+        }),
+    });
+    const policy = await store().find(searchReports("verlofbeleid", [1, 0]));
+    const project = await store().find(searchReports("rocket rollout", [0, 1]));
+    expect(policy.memories.meaning).toMatchObject([
+      { statement: "Vacation rules" },
+    ]);
+    expect(project.memories.meaning).toMatchObject([
+      { statement: "Projekt Polaris" },
+    ]);
+    await tick(semanticHost(), 120_000);
+    expect(asked).toStrictEqual(["Leave policy"]);
+    await expect(memoryCounts()).resolves.toMatchObject({ codes: 3 });
+  });
+
+  it("embeds later batches while a withheld statement waits for access", async () => {
+    const { source } = await sourcedPolicy();
+    const neighbours = Array.from(
+      { length: embedBatch + 2 },
+      (_, i) => `Polaris ${i}`
+    );
+    await writeReports("anna", neighbours);
+    await withholdPolicy(source);
+    await tick(semanticHost());
+    await tick(semanticHost());
+    await expect(memoryCounts()).resolves.toMatchObject({
+      codes: neighbours.length,
+    });
+    await runInDurableObject(store(), (instance) => {
+      Reflect.deleteProperty(instance, "sharedAccess");
+    });
+    await tick(semanticHost(), 120_000);
+    const retried = await store().find(searchReports("verlofbeleid", [1, 0]));
+    expect(retried.memories.meaning).toMatchObject([{ source: { source } }]);
+  });
+
+  it("retires the old model after rebuilding around a permanently parked statement", async () => {
+    await add("doc", "A short passage", readBy("anna"));
+    await writeReports("anna", ["Polaris"]);
+    await tick(semanticHost());
+    await tick(semanticHost());
+    const { source } = await sourcedPolicy();
+    await withholdPolicy(source);
+    for (
+      let attempt = 0;
+      attempt <= workAttemptsMax * workParksMax;
+      attempt += 1
+    ) {
+      // oxlint-disable-next-line no-await-in-loop -- drive the real queue through each backoff and park
+      await tick(semanticHost(), workParkedMs + 1);
+    }
+    const { parked } = await store().workOverview();
+    expect(parked).toContainEqual(
+      expect.objectContaining({ kind: "memory.embed", final: true })
+    );
+    await writeReports("anna", ["Another statement"]);
+    await store().reembed();
+    await tick(semanticHost(float));
+    await tick(semanticHost(float));
+    await tick(semanticHost(float));
+    await expect(embeddingNow()).resolves.toMatchObject({ rebuilt: true });
+    const models = await runInDurableObject(store(), (_instance, state) =>
+      state.storage.sql
+        .exec(`SELECT name,
+      (SELECT count(*) FROM vector_codes WHERE model=m.id) AS passages,
+      (SELECT count(*) FROM memory_vector_codes WHERE model=m.id) AS memories
+      FROM vector_models m`)
+        .toArray()
+    );
+    expect(models).toStrictEqual([
+      { name: vectorModelNameOf(float), passages: 2, memories: 2 },
+    ]);
+  });
+
+  it("keeps the previous model until every page of statements has been embedded", async () => {
+    await add("doc", "A short passage", readBy("anna"));
+    await Promise.all(
+      [100, 100, 50].map(
+        async (count, batch) =>
+          await writeReports(
+            "anna",
+            Array.from({ length: count }, (_, i) => `Statement ${batch} ${i}`)
+          )
+      )
+    );
+    const codesOf = async (model: EmbedModel) =>
+      await runInDurableObject(store(), (_instance, state) =>
+        state.storage.sql
+          .exec(
+            `SELECT (SELECT count(*) FROM memory_vector_codes WHERE model=m.id) AS codes,
+           (SELECT count(*) FROM memory_vector_blocks WHERE model=m.id) AS blocks
+           FROM vector_models m WHERE name=?`,
+            vectorModelNameOf(model)
+          )
+          .toArray()
+          .at(0)
+      );
+    const finish = async (model: EmbedModel, remaining = 20): Promise<void> => {
+      if (remaining === 0) {
+        throw new Error("Embedding did not settle");
+      }
+      await tick(semanticHost(model), 120_000);
+      const overview = await embeddingNow();
+      if (!overview.rebuilt) {
+        await finish(model, remaining - 1);
+      }
+    };
+    const complete = { codes: 250, blocks: 1 };
+    await finish(int8);
+    await expect(codesOf(int8)).resolves.toStrictEqual(complete);
+    await store().reembed();
+    await tick(semanticHost(float));
+    await expect(codesOf(int8)).resolves.toStrictEqual(complete);
+    const unavailable: Embedders = {
+      model: float,
+      embed: async () => await Promise.resolve({ kind: "unavailable" }),
+    };
+    await tick(unavailable);
+    await tick(unavailable);
+    await expect(codesOf(int8)).resolves.toStrictEqual(complete);
+    await expect(embeddingNow()).resolves.toMatchObject({ rebuilt: false });
+    await finish(float);
+    expect([await codesOf(float), await codesOf(int8)]).toStrictEqual([
+      complete,
+      undefined,
+    ]);
+  });
+
+  it("reuses statement codes within a reader set and removes them with their source", async () => {
+    const { statement, source } = await sourcedPolicy();
+    await tick(semanticHost());
+    asked.length = 0;
+    await writeReports("anna", [statement]);
+    await tick(semanticHost());
+    expect(asked).toStrictEqual([]);
+    const query = searchReports("verlofbeleid", [1, 0]);
+    const all = await store().find(query);
+    expect(all.memories.meaning).toHaveLength(2);
+    await store().eraseSource({ source, reason: "deleted" });
+    const erased = await store().find(query);
+    expect(erased.memories.meaning).toMatchObject([{ writer: "anna" }]);
+    await tick(semanticHost());
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 1,
+      blocks: 0,
+    });
   });
 
   it("lists and selects current overrides from the first read after migration while the queue is paused", async () => {
