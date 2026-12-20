@@ -436,26 +436,32 @@ const directionMark = /[\u{200E}\u{200F}\u{61C}]|\\u\{(?:200E|200F|61C)\}/giu;
 // currency and unit, so even a quote beginning or ending there cannot
 // silently drop one. Keep punctuation inside identifiers, but allow prose
 // punctuation and quotation marks around a run of words to vary.
-const comparison = String.raw`(?<![!<>=≠≤≥\p{Dash}])(?:!==|===|==|!=|<=|>=|<>|[<>=≠≤≥])[ \t]*`;
 // A list marker is separate. Only a sign touching the currency or
 // number belongs to it. Never take the currency of the next amount.
 const amount = String.raw`(?:[+\p{Dash}]?\p{Sc}[ \t]*|\p{Sc}[ \t]*[+\p{Dash}]|[+\p{Dash}])?[.,]?(?=\p{N})`;
+// Keep explicit comparisons even before words. Bare angle brackets need
+// an amount so email addresses and arrows stay ordinary prose.
+const comparison = String.raw`(?<![!<>=≠≤≥+*/\p{Dash}])(?:!==|===|==|!=|<=|>=|<>|[=≠≤≥]|[<>](?=[ \t]*${amount}))[ \t]*`;
 const identifier = String.raw`${wordPattern.source}(?:[.@_/#\p{Dash}]${wordPattern.source}|(?<=\p{N}),\p{N}+)*`;
-const suffix = String.raw`(?:[ \t]*[%‰]|(?<=\p{N})[ \t]*\p{Sc}(?!\s*(?:[+\p{Dash}]\s*)?[.,]?\p{N})|\+\+|#)?`;
+const suffix = String.raw`(?:[ \t]*[%‰]|(?<=\p{N})[ \t]*\p{Sc}(?![ \t]*[+\p{Dash}]?[.,]?\p{N})|\+\+|#)?`;
 const quoteToken = new RegExp(
-  `${shownEscape}|(?:(?:${comparison})?${amount})?${identifier}${suffix}`,
+  `${shownEscape}|(?:${comparison})?(?:${amount})?${identifier}${suffix}`,
   "gu"
 );
 
 // Mask in place so offsets still address the original UTF-16 text.
 // Match Unicode dashes as written, including supplementary code points.
 const quotePunctuation = /[＋％＄＜＞＝！＃．，]/gu;
+// At the start of a line, read "> 3 people" as quoted text. A currency
+// after the marker ("> £50") still makes it a comparison.
+const blockquote = /^(?:[ \t]*>)+[ \t]+(?=\p{N})/gmu;
 
 export const quoteTokens = function* quoteTokens(
   text: string
 ): Generator<PlacedWord> {
   const masked = text
     .replaceAll(directionMark, (mark) => " ".repeat(mark.length))
+    .replaceAll(blockquote, (mark) => " ".repeat(mark.length))
     .replaceAll(quotePunctuation, (mark) => mark.normalize("NFKC"));
   for (const match of masked.matchAll(quoteToken)) {
     const word = foldForSearch(match[0])

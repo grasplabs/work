@@ -945,12 +945,16 @@ describe("matching a quote against a text", () => {
       ["+ $2M ARR", "$2M ARR"],
       ["costs -\n500", "costs 500"],
       ["> Acme Corp approved the budget.", "Acme Corp approved the budget."],
+      ["> 3 engineers joined", "3 engineers joined"],
+      ["Thanks!\n> 50 seats at $10", "50 seats at $10"],
+      ["Budget: ＞ £50", "Budget: > £50"],
       ["From: Alice <alice@acme.test>", "Alice alice@acme.test"],
       ["Step 1 -> Done", "Step 1 Done"],
       ["A => B", "A B"],
       ["5–10", "5-10"],
       ["2-5 million", "2–5 million"],
       ["Item 1 $-50", "Item 1"],
+      ["Item 1 $ -50", "Item 1"],
       ["Total: 100\n$-50", "Total: 100"],
       ["Item 1 $.50", "Item 1"],
     ] as const) {
@@ -986,10 +990,33 @@ describe("matching a quote against a text", () => {
       ["$-50", "50"],
       ["+50%", "50%"],
       ["Item 1 $-50", "-50"],
+      ["Item 1 $ -50", "-50"],
       ["Total: 100\n$-50", "-50"],
       ["Item 1 $.50", ".50"],
+      ["Threshold: > 10", "Threshold: < 10"],
+      ["> £50", "< £50"],
+      ["status != null", "status = null"],
+      ["status !== active", "status === active"],
+      ["a <> b", "a = b"],
+      ["x += 5", "x = 5"],
+      ["x *= 5", "x = 5"],
+      ["x /= 5", "x = 5"],
     ] as const) {
       expect.soft(quoteIndexOf(text).holds(quote), text).toBe(false);
+    }
+  });
+
+  it("keeps a trailing currency before another line or a spaced operator", () => {
+    for (const [text, price] of [
+      ["1. Price: 100€\n2. Tax: 20€", "Price: 100"],
+      ["Total: 100€\n- 2 items", "100"],
+      ["100€ - 200€", "100"],
+      ["100€ – 200€", "100"],
+      ["100€ + 20€", "100"],
+    ] as const) {
+      const index = quoteIndexOf(text);
+      expect.soft(index.holds(`${price}€`), text).toBe(true);
+      expect.soft(index.holds(price), text).toBe(false);
     }
   });
 
