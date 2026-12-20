@@ -14,8 +14,8 @@ import { z } from "zod";
 // Memories drawn from a source whose readers change (store.ts
 // `changeReaders`, GRA-1761): a memory is read only by a reader of both its
 // version and the current one, so a narrowing that lands before the
-// drawing ran still gives those who remain what is drawn, a widening draws
-// again for the readers it adds, and a narrowed reader reads none. Through
+// drawing ran still gives those who remain what is drawn, a widening copies
+// the completed drawing for the readers it adds, and a narrowed reader reads none. Through
 // the shared store's own calls and its queue, the model answered by the
 // test.
 
@@ -42,8 +42,10 @@ const noHandOvers: HandOvers = {
 const answers = new Map<string, unknown>();
 
 /** The model: proposes what the test set for the token, and supports all of it. */
+let modelCalls = 0;
 const ask: AskModel = async ({ purpose, input }: ModelRequest) => {
   await Promise.resolve();
+  modelCalls += 1;
   const proposed = [...answers].find(([token]) => input.includes(token))?.[1];
   if (purpose === "brain.extract") {
     return {
@@ -161,7 +163,7 @@ describe("memories of a source whose readers change", () => {
     });
   });
 
-  it("draws them again for a reader a widening adds, and a narrowed reader reads none", async () => {
+  it("copies them for a reader a widening adds, and a narrowed reader reads none", async () => {
     const [first, added, narrowed] = [unique("g"), unique("g"), unique("g")];
     const name = unique("Beta");
     const source = await lease(
@@ -173,6 +175,7 @@ describe("memories of a source whose readers change", () => {
       first: await statementsOf(inGroup(first), name),
       added: await statementsOf(inGroup(added), name),
     };
+    modelCalls = 0;
     // Widened to `added` and narrowed from `narrowed` at once.
     await shared().changeReaders({
       source,
@@ -182,6 +185,7 @@ describe("memories of a source whose readers change", () => {
     });
     await ticks();
 
+    expect(modelCalls).toBe(0);
     const firstAfter = await statementsOf(inGroup(first), name);
 
     expect({
