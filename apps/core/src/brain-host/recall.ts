@@ -374,16 +374,19 @@ const includeCounterparts = (
 const directOrSupported = (hit: FoundMemory) =>
   hit.step === 0 || hit.bridge !== undefined;
 
-const closeByMeaning = (hit: { score?: number }) => (hit.score ?? 0) >= 0.5;
+// With the shipped model, adding the section path put incidental inbox
+// requests as high as 0.562 and five paraphrases at 0.587 or above
+// (brain-eval-turns.test.ts). Keep the plain passage floor for plain text.
+const closeByMeaning = (hit: { score?: number; contextual?: boolean }) =>
+  (hit.score ?? 0) >= (hit.contextual ? 0.57 : 0.5);
 
 /**
  * A weak automatic match can block every later connector call. For example,
  * "mail" alone brings a team's inbox notes into a request to check email.
  * Keep a restricted answer when the question names an entity, has an exact
  * match, shares two telling words (one if there is only one), or matches by
- * meaning well above the search floor. With the shipped model the team's
- * inbox note scored below 0.50 on unrelated mail tasks and above it on the
- * questions about that note. Explicit searches keep the full search floor.
+ * meaning well above the search floor. Explicit searches keep the full
+ * search floor.
  */
 const sharedForTurn = async (
   store: Brain,

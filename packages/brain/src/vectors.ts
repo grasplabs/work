@@ -1,5 +1,5 @@
 import type {
-  ChunkRef,
+  Finding,
   FoundChunk,
   Reader,
   VectorModel,
@@ -1074,20 +1074,6 @@ export const searchVectors = (
 };
 
 /**
- * A chunk recall's vector way found, with its row, its text and its
- * cosine to the question's vector (by its 8-bit code), which recall
- * across stores orders by.
- */
-export interface NearChunk extends ChunkRef {
-  row: number;
-  text: string;
-  score: number;
-  addedAt: number;
-  /** When its version was last read where it lives (`FoundPassage.readAt`). */
-  readAt?: number;
-}
-
-/**
  * For recall: the chunks `searchVectors` finds for the model named
  * `model`, nearest first, at most `limit`, with their rows and texts, of
  * those whose cosine is at least `floor`, the model's (contract.ts
@@ -1106,7 +1092,7 @@ export const nearChunks = (
   limit: number,
   floor: number,
   withheld?: string
-): NearChunk[] => {
+): Finding["meaning"] => {
   const stored = storedModel(sql, model);
   if (stored === undefined || vector.length !== stored.centre.length) {
     return [];
@@ -1126,13 +1112,21 @@ export const nearChunks = (
   }
   const texts = new Map(
     sql
-      .exec<{ row: number; text: string; read_at: number | null }>(
-        `SELECT row, text, ${readAtOf("chunks.version_row")} AS read_at
+      .exec<{
+        row: number;
+        text: string;
+        contextual: number;
+        read_at: number | null;
+      }>(
+        `SELECT row, text, context <> '' AS contextual, ${readAtOf("chunks.version_row")} AS read_at
         FROM chunks WHERE row IN (SELECT value FROM json_each(?))`,
         JSON.stringify(closest.map(({ chunk }) => chunk))
       )
       .toArray()
-      .map(({ row, text, read_at: readAt }) => [row, { text, readAt }])
+      .map(({ row, text, contextual, read_at: readAt }) => [
+        row,
+        { text, contextual, readAt },
+      ])
   );
   return closest.flatMap(
     ({ chunk, addedAt, found: { source, version, position, score } }) => {
@@ -1146,6 +1140,7 @@ export const nearChunks = (
               version,
               position,
               text: held.text,
+              contextual: held.contextual === 1,
               score,
               addedAt,
               ...(held.readAt === null ? {} : { readAt: held.readAt }),
