@@ -4120,6 +4120,39 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("shows the plan in the chat's place on Review without room beside it, as on a phone, and the chat again on Back", async () => {
+    const { matchMedia } = globalThis;
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query === "(max-width: 767px)"
+        ? Object.assign(new EventTarget(), { matches: true, media: query })
+        : matchMedia(query)
+    );
+    let send: ((update: ChatUpdate) => void) | undefined;
+    await opened(
+      fakeApps().apps,
+      builder,
+      "chat-plan-phone",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      }
+    );
+    await settled();
+    await planShown(send);
+    await reviewed();
+    const reviewing = { plan: planView() !== null, chat: askable() };
+    await press(button("Back"));
+    await settled();
+
+    expect({
+      reviewing,
+      back: { plan: planView() !== null, chat: askable() },
+    }).toStrictEqual({
+      reviewing: { plan: true, chat: false },
+      back: { plan: false, chat: true },
+    });
+  });
+
   it("comments on words the person picks in the plan: in Plan mode, with the words quoted", async () => {
     let send: ((update: ChatUpdate) => void) | undefined;
     const { sent } = await opened(

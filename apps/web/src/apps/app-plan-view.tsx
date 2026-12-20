@@ -91,8 +91,12 @@ const styles = stylex.create({
   send: { justifySelf: "end" },
 });
 
+/** What marks the words a comment is on (`::highlight()` in styles.css). */
+const markName = "plan-comment";
+
 /** The words picked in the plan, and where they end in its column. */
 interface Picked {
+  range: Range;
   quote: string;
   top: number;
   left: number;
@@ -119,6 +123,8 @@ const pickedIn = (column: HTMLElement): Picked | undefined => {
   const words = range.getBoundingClientRect();
   const within = column.getBoundingClientRect();
   return {
+    // Its own copy: the selection's goes with the selection.
+    range: range.cloneRange(),
     quote,
     top: words.bottom - within.top,
     left: words.left - within.left,
@@ -194,7 +200,8 @@ const PlanComment = ({
 
 /**
  * App `appId`'s plan, full size over its preview: the newest its chat's
- * agent wrote, with Back (`onBack`).
+ * agent wrote, with Back (`onBack`), to its chat where there is no room
+ * beside the plan.
  */
 export const AppPlanView = ({
   appId,
@@ -235,6 +242,25 @@ export const AppPlanView = ({
       element?.removeEventListener("keyup", pickByKeys);
     };
   }, []);
+  // The comment's box takes the cursor, and the page's selection with it:
+  // the words it is on stay marked while it is open.
+  useEffect(() => {
+    if (picked !== undefined && "highlights" in CSS) {
+      CSS.highlights.set(markName, new Highlight(picked.range));
+    }
+    return () => {
+      if ("highlights" in CSS) {
+        CSS.highlights.delete(markName);
+      }
+    };
+  }, [picked]);
+  // Without room beside the plan, as on a phone, its chat made way for it.
+  const goBack = (): void => {
+    onBack();
+    if (!chat.roomBeside) {
+      chat.openAbout({ kind: "app", id: appId });
+    }
+  };
   return (
     <section
       aria-label={t({
@@ -244,7 +270,7 @@ export const AppPlanView = ({
       {...stylex.props(styles.view)}
     >
       <header {...stylex.props(styles.bar)}>
-        <Button onClick={onBack} size="sm" style={styles.back} variant="ghost">
+        <Button onClick={goBack} size="sm" style={styles.back} variant="ghost">
           <Icon icon={ArrowLeftIcon} />
           <Trans>Back</Trans>
         </Button>
