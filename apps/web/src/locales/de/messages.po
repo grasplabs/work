@@ -14913,6 +14913,11 @@ msgstr "Bereich {position}, {name}, nach oben verschieben"
 msgid "Move the panel"
 msgstr "Bereich verschieben"
 
+#: src/home/home-mail-envelope.tsx
+msgctxt "puts someone on an email's To, Cc or Bcc line"
+msgid "Move to {name}"
+msgstr "Nach „{name}“ verschieben"
+
 #: src/home/home-filtered.tsx
 msgid "Move to Home"
 msgstr "Nach Home verschieben"
@@ -19367,6 +19372,7 @@ msgstr "Heute erinnert"
 #: src/apps/field-editor.tsx
 #: src/drafts/share-access.tsx
 #: src/drafts/sharing.tsx
+#: src/home/home-mail-envelope.tsx
 #: src/interview/transcript-looks.tsx
 #: src/interview/transcript.tsx
 #: src/routes/_shell.settings.members.tsx

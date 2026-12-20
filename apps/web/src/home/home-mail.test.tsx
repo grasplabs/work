@@ -8,10 +8,12 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreDroppedError } from "../core-dropped-error.ts";
+import { tabOn } from "../test-core.ts";
 import {
   appMessage,
   briefMeeting,
   briefReply,
+  person,
   preparedReply,
 } from "./home-fixtures.ts";
 import {
@@ -25,6 +27,7 @@ import {
   said,
   staged,
 } from "./home-harness.tsx";
+import { keptOriginal, readOriginal } from "./home-originals.ts";
 import { sendGraceMs } from "./home-send-grace.ts";
 
 // Home's mail, against core faked at its RPC session: one mail shown at a
@@ -145,6 +148,16 @@ const menuItem = async (name: string) => {
       (item) => item.textContent.trim() === name
     )
   );
+};
+
+/** Presses `what` in the menu on the name `address`, as with the keys or a finger. */
+const choose = async (address: string, what: string) => {
+  await press(
+    [...staged().querySelectorAll<HTMLElement>("span[title]")]
+      .find((each) => each.textContent === address)
+      ?.closest("button") ?? undefined
+  );
+  await menuItem(what);
 };
 
 const pickFiles = async (area: ParentNode, ...files: File[]) => {
@@ -999,6 +1012,29 @@ describe("Home's mail", () => {
     }).toStrictEqual({ unfolded: [undefined, "true"], off: true });
   });
 
+  it.each(["off", "none"] as const)(
+    "rewrites a reply the person copies, as Grasp may not send it (%s)",
+    async (sending) => {
+      const copied = vi
+        .spyOn(navigator.clipboard, "writeText")
+        .mockResolvedValue();
+      const mail = briefReply("1", "Reply today", {
+        sending,
+        prepared: preparedReply({ recipients: null }),
+      });
+      await openHome({
+        items: [mail],
+        brief: canMake,
+        rewriteDraft: async () =>
+          await Promise.resolve({ replacement: "Attached, shorter." }),
+      });
+      await press(buttonIn(strip(), "Rewrite"));
+      await press(buttonIn(strip(), "Shorter"));
+      await press(buttonIn(staged(), "Copy"));
+      expect(copied).toHaveBeenCalledWith("Attached, shorter.");
+    }
+  );
+
   it("copies the mail as it goes out, its signature under it", async () => {
     const copied = vi
       .spyOn(navigator.clipboard, "writeText")
@@ -1324,6 +1360,96 @@ describe("Home's mail", () => {
     }).toStrictEqual({ open: "true", opened: 1 });
   });
 
+  it("reads an email once for the visit however often it is opened, and again only when the conversation went on", async () => {
+    const mail = briefReply("1", "Confirm delivery");
+    const other = briefReply("2", "Another");
+    const { asked, change } = await openHome({
+      items: [mail, other],
+      item: mail.id,
+      brief: canMake,
+      // Cut where core stopped reading: said however short the text is.
+      originals: { [mail.id]: { text: "The dock closes.", truncated: true } },
+    });
+    await pickRow(other.id);
+    await pickRow(mail.id);
+    const unopened = asked.opened.length;
+    await press(buttonIn(staged(), "Original email"));
+    await pickRow(other.id);
+    await pickRow(mail.id);
+    await press(buttonIn(staged(), "Original email"));
+    const again = {
+      opened: asked.opened.length,
+      text: staged().textContent.includes("The dock closes."),
+      goesOn: staged().textContent.includes(
+        "This email goes on. Open it in your mailbox to read the rest."
+      ),
+    };
+    await change([{ ...mail, state: "state-2" }, other]);
+    expect({ unopened, again, opened: asked.opened }).toStrictEqual({
+      unopened: 0,
+      again: { opened: 1, text: true, goesOn: true },
+      opened: [
+        { itemId: mail.id, state: "state-1" },
+        { itemId: mail.id, state: "state-2" },
+      ],
+    });
+  });
+
+  it("asks once for an email wanted twice at once", async () => {
+    const asked: unknown[] = [];
+    const core = tabOn({
+      home: {
+        originalEmail: async (input: unknown) => {
+          asked.push(input);
+          return await Promise.resolve({
+            text: "All of it.",
+            truncated: false,
+          });
+        },
+      },
+    });
+    await Promise.all([
+      readOriginal(core, "brief:1", "state-1"),
+      readOriginal(core, "brief:1", "state-1"),
+    ]);
+    expect({
+      asked,
+      kept: keptOriginal(core, "brief:1", "state-1")?.text,
+    }).toStrictEqual({
+      asked: [{ itemId: "brief:1", state: "state-1" }],
+      kept: "All of it.",
+    });
+  });
+
+  it("never shows the next person an email the one before them read, and tries again for one that couldn't be read", async () => {
+    const mail = briefReply("1", "Confirm delivery");
+    const other = briefReply("2", "Another");
+    await openHome({
+      items: [mail],
+      brief: canMake,
+      originals: { [mail.id]: { text: "The dock closes.", truncated: false } },
+    });
+    await press(buttonIn(staged(), "Original email"));
+    const theirs = staged().textContent.includes("The dock closes.");
+    closeHome();
+    const { asked } = await openHome({
+      items: [mail, other],
+      item: mail.id,
+      who: { ...person, userId: "user-2" },
+      brief: canMake,
+    });
+    await press(buttonIn(staged(), "Original email"));
+    const own = staged().textContent.includes("The dock closes.");
+    await pickRow(other.id);
+    await pickRow(mail.id);
+    await press(buttonIn(staged(), "Original email"));
+    expect({ theirs, own, opened: asked.opened.length }).toStrictEqual({
+      theirs: true,
+      own: false,
+      opened: 2,
+    });
+  });
+
   it("shows the start of an email that can't be read whole, and says so", async () => {
     const mail = briefReply("1", "Confirm delivery", {
       snippet: "Can you deliver on Friday?",
@@ -1334,6 +1460,40 @@ describe("Home's mail", () => {
     expect(staged().textContent).toContain(
       "Only the start of this email can be shown here."
     );
+  });
+
+  it("moves a name to another line from the menu on it, holds Send once the last one left To, and takes one person off", async () => {
+    const mail = briefReply("1", "Confirm delivery", {
+      prepared: preparedReply({
+        recipients: {
+          to: ["lena@client.test"],
+          cc: ["kim@client.test", "sam@client.test", "eva@client.test"],
+          bcc: [],
+        },
+      }),
+    });
+    const { asked } = await openHome({ items: [mail], brief: canMake });
+    await choose("lena@client.test", "Move to Bcc");
+    const moved = {
+      focused: document.activeElement?.textContent,
+      to: people(staged(), "To"),
+      why: whyHeld(),
+    };
+    await choose("kim@client.test", "Move to To");
+    await choose("sam@client.test", "Remove");
+    await send(staged());
+    expect({ moved, to: asked.replies[0]?.recipients }).toStrictEqual({
+      moved: {
+        focused: "lena@client.test",
+        to: [],
+        why: "Add someone to send it to first.",
+      },
+      to: {
+        to: ["kim@client.test"],
+        cc: ["eva@client.test"],
+        bcc: ["lena@client.test"],
+      },
+    });
   });
 
   it("sends to the people the person chose, on the lines they opened", async () => {

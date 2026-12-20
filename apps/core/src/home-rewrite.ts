@@ -32,11 +32,9 @@ export const rewriteDraft = async (
   }: z.output<typeof rewriteDraftSchema>
 ) => {
   const { prepared, entry } = await ownCard(env, person, itemId);
-  if (
-    prepared?.revision !== revision ||
-    !hasDraft(prepared) ||
-    prepared.recipients === null
-  ) {
+  // Whom it goes to, or whether Grasp may send it, is no part of its words:
+  // a reply the person copies is rewritten as well.
+  if (prepared?.revision !== revision || !hasDraft(prepared)) {
     throw homePreferencesErrors.create("home.thread_moved");
   }
   const now = new Date();

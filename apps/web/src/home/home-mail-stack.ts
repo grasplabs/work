@@ -23,7 +23,12 @@ import { fitsReply } from "./home-mail-files.tsx";
 import type { MailFile } from "./home-mail-files.tsx";
 import { useWorks } from "./home-mail-kept.ts";
 import { firstNames, markOf, progressWords } from "./home-mail-words.ts";
-import { copies, everyoneOf, sameRecipients } from "./home-recipients.ts";
+import {
+  copies,
+  everyoneOf,
+  movedTo,
+  sameRecipients,
+} from "./home-recipients.ts";
 import type { Copy, Line } from "./home-recipients.ts";
 import type { Writing } from "./home-rewrite-history.ts";
 import { useAddressChange } from "./use-address-change.ts";
@@ -931,6 +936,24 @@ export const useMailStack = ({
                   revision: prepared?.revision ?? null,
                   seen: ready ?? was.seen,
                 };
+          });
+        },
+        /**
+         * Puts someone who is on one line on another; a Cc or Bcc left with
+         * nobody on it goes. Nothing changes once they left that line.
+         */
+        onMove: (address: string, from: Line, line: Line) => {
+          focus(item.id);
+          patch(item, (was) => {
+            const before = was.people ?? ready;
+            return before?.[from].includes(address) === true
+              ? {
+                  people: movedTo(before, address, line),
+                  lines: [],
+                  revision: prepared?.revision ?? null,
+                  seen: ready ?? was.seen,
+                }
+              : {};
           });
         },
         onLine: (line: Copy, shows: boolean) => {

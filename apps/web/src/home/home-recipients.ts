@@ -13,7 +13,8 @@ export type Line = keyof HomeRecipients;
 export const copies = ["cc", "bcc"] as const satisfies readonly Line[];
 export type Copy = (typeof copies)[number];
 
-const lines = ["to", ...copies] as const satisfies readonly Line[];
+/** Every line, in the order they are read. */
+export const lines = ["to", ...copies] as const satisfies readonly Line[];
 
 /** Everyone on an envelope, whatever line they are on. */
 export const everyoneOf = ({ to, cc, bcc }: HomeRecipients): string[] => [
@@ -56,6 +57,20 @@ export const withAddresses = (
     return isNew;
   });
   return [...people.slice(0, at), ...fresh, ...people.slice(at)];
+};
+
+/** The envelope with `address` on `line` alone, whatever lines it was on. */
+export const movedTo = (
+  people: HomeRecipients,
+  address: string,
+  line: Line
+): HomeRecipients => {
+  const others = (each: Line) =>
+    people[each].filter(
+      (other) => other.toLowerCase() !== address.toLowerCase()
+    );
+  const left = { to: others("to"), cc: others("cc"), bcc: others("bcc") };
+  return { ...left, [line]: withAddresses(left[line], [address]) };
 };
 
 /** What keeps an address from getting the mail: it isn't whole yet, or another line has it already. */

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { draggable, NAME_HANDLE } from "./floating.ts";
+import { draggable, followPointer, NAME_HANDLE } from "./floating.ts";
 
 // Where a press on a floating panel's head may start a drag: the head's
 // ground and its own move control, and the panel's name, which is a
@@ -51,5 +51,36 @@ describe("a press on a floating panel's head", () => {
       otherControl: false,
       secondButton: false,
     });
+  });
+});
+
+const at = (kind: string, clientX: number, clientY = 0) =>
+  new PointerEvent(kind, { pointerId: 7, clientX, clientY });
+
+describe("a pointer followed from a press", () => {
+  it.each([
+    ["pointerup", { clientX: 40, clientY: 5 }],
+    ["pointercancel", undefined],
+  ] as const)("ends with where it was let go on %s", (type, where) => {
+    const end = vi.fn<Parameters<typeof followPointer>[2]>();
+    followPointer(
+      at("pointerdown", 0),
+      () => {
+        // Only its end is asked about.
+      },
+      end
+    );
+    window.dispatchEvent(at("pointermove", 30));
+    window.dispatchEvent(at(type, 40, 5));
+    window.dispatchEvent(at("pointerup", 60));
+    expect(
+      end.mock.calls.map(([moved, pointer]) => ({
+        moved,
+        where: pointer && {
+          clientX: pointer.clientX,
+          clientY: pointer.clientY,
+        },
+      }))
+    ).toStrictEqual([{ moved: true, where }]);
   });
 });

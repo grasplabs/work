@@ -1,6 +1,14 @@
 import type { HomeRecipients } from "@grasp-os/shared/home-preferences";
 import { Button } from "@grasp-os/ui/components/button";
 import { ghostVars } from "@grasp-os/ui/components/button.stylex";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
 import { Text } from "@grasp-os/ui/components/text";
 import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
 import { focusRing, tapTarget } from "@grasp-os/ui/lib/styles";
@@ -9,20 +17,29 @@ import {
   font,
   media,
   radius,
+  shadow,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
+import { nothing } from "@grasp-os/ui/lib/utils";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type {
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+  RefObject,
+} from "react";
+import { flushSync } from "react-dom";
 
+import { followPointer } from "../frame/panels/floating.ts";
 import { CollapsibleSection } from "./collapsible-section.tsx";
 import {
   copies,
   endsAddress,
+  lines,
   problemOf,
   readAddresses,
   withAddresses,
@@ -37,6 +54,11 @@ import { watchLeaving } from "./watch-leaving.ts";
 // people are, so every row has the same height and edges; it is no menu, as
 // a reply goes out from the mailbox its mail came to. Cc and Bcc are rows
 // only while they are used.
+//
+// A name moves to another line: dragged there with a mouse, onto the line
+// or its button where it isn't there yet, or through the menu a press on it
+// opens, which is the way with the keys and on a phone. A finger scrolls the
+// page, so it never drags.
 
 /** One line of an envelope: its name, each chip on it and the field share this height. */
 const lineHeight = {
@@ -46,6 +68,7 @@ const lineHeight = {
 
 const styles = stylex.create({
   envelope: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     minWidth: 0,
@@ -62,6 +85,28 @@ const styles = stylex.create({
     paddingBlock: space["1"],
     paddingInline: space["4"],
   },
+  /** Where the name being dragged would go. */
+  lit: { backgroundColor: colors.accentActive },
+  // A name under the pointer, over all it passes: on the card's own ground,
+  // as its own is see-through, and hung a little below the pointer, so the
+  // line or the button it is aimed at can be read.
+  lifted: {
+    backgroundColor: colors.card,
+    backgroundImage: `linear-gradient(${colors.badgeSecondary}, ${colors.badgeSecondary})`,
+    marginBlockStart: space["3"],
+    position: "absolute",
+    zIndex: 2,
+    left: 0,
+    top: 0,
+    width: "max-content",
+    paddingInlineEnd: space.badgeLabelPadding,
+    boxShadow: shadow.md,
+    pointerEvents: "none",
+  },
+  at: (x: number, y: number) => ({ transform: `translate(${x}px, ${y}px)` }),
+  /** Its place on the line it came from. */
+  leaves: { opacity: 0.4 },
+  add: { display: "inline-flex", borderRadius: radius.full },
   label: { display: "inline-flex", alignItems: "center", height: lineHeight },
   value: {
     display: "flex",
@@ -146,6 +191,12 @@ const styles = stylex.create({
     backgroundColor: "transparent",
     cursor: "pointer",
   },
+  person: {
+    position: "relative",
+    display: "inline-flex",
+    cursor: { default: "pointer", [media.hover]: "grab" },
+    userSelect: "none",
+  },
   takeOff: {
     position: "relative",
     display: "inline-flex",
@@ -229,6 +280,10 @@ export interface EnvelopeProps {
   /** Whether `address` is known to be in the conversation; a reply reaches nobody else. */
   knows: (address: string) => boolean;
   onPeople: (line: Line, people: string[]) => void;
+  /** Puts someone on another line than the one they are on. */
+  onMove: (address: string, from: Line, line: Line) => void;
+  /** Names the draft and the conversation it is of: another ends a drag. */
+  version: string;
   onLine: (line: Copy, open: boolean) => void;
   /** The envelope was left: its lines with nobody on them go. */
   onTidy: () => void;
@@ -284,25 +339,133 @@ const caretTo = (field: HTMLInputElement, at: number) => {
   });
 };
 
-/** One person on a line: an address, and the way to take it off. One that can't get the mail is a press away from being put right. */
-const Person = ({
+/** A press on a name, which may drag it; `onDrag` hears that it does. */
+type Lift = (event: ReactPointerEvent<HTMLElement>, onDrag: () => void) => void;
+
+/** A name on a line, and the lines it can go to: a press opens them as a menu, a drag takes it there. */
+const Name = ({
   address,
-  wrong,
-  noteId,
-  onEdit,
+  line,
+  takesFocus,
+  onLift,
+  onMove,
   onRemove,
 }: {
   address: string;
+  /** The line it is on. */
+  line: Line;
+  takesFocus: object | undefined;
+  onLift: Lift;
+  onMove: (line: Line) => void;
+  onRemove: () => void;
+}) => {
+  const { t } = useLingui();
+  const names = useLineNames();
+  const button = useTakesFocus<HTMLButtonElement>(takesFocus);
+  const [open, setOpen] = useState(false);
+  /** Whether letting go of the mouse here opens the menu: not after a drag, nor once the press closed it. */
+  const opens = useRef(false);
+  return (
+    <DropdownMenu
+      onOpenChange={(next, details) => {
+        // A mouse's press may be the start of a drag: the menu waits for its end.
+        if (next && details.event?.type === "pointerdown") {
+          details.cancel();
+        } else {
+          setOpen(next);
+        }
+      }}
+      open={open}
+    >
+      <DropdownMenuTrigger asChild>
+        <button
+          onClick={() => {
+            if (opens.current) {
+              opens.current = false;
+              setOpen(true);
+            }
+          }}
+          onPointerDown={(event) => {
+            opens.current = !open;
+            onLift(event, () => {
+              opens.current = false;
+            });
+          }}
+          ref={button}
+          type="button"
+          {...stylex.props(styles.bare, styles.person, styles.name, focusRing)}
+        >
+          <span aria-hidden="true" {...stylex.props(tapTarget)} />
+          <span title={address} {...stylex.props(styles.name)}>
+            {address}
+          </span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{address}</DropdownMenuLabel>
+          {lines
+            .filter((each) => each !== line)
+            .map((each) => {
+              const name = names[each];
+              return (
+                <DropdownMenuItem
+                  key={each}
+                  onSelect={() => {
+                    onMove(each);
+                  }}
+                >
+                  {t({
+                    message: `Move to ${name}`,
+                    context: "puts someone on an email's To, Cc or Bcc line",
+                  })}
+                </DropdownMenuItem>
+              );
+            })}
+          <DropdownMenuItem onSelect={onRemove}>{t`Remove`}</DropdownMenuItem>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
+/** One person on a line: an address, to move and to take off. One that can't get the mail is a press away from being put right. */
+const Person = ({
+  address,
+  line,
+  wrong,
+  noteId,
+  leaves,
+  takesFocus,
+  onEdit,
+  onLift,
+  onMove,
+  onRemove,
+}: {
+  address: string;
+  line: Line;
   wrong: boolean;
   /** What says what is wrong with it. */
   noteId: string;
+  /** It is being dragged off the line. */
+  leaves: boolean;
+  /** It was just moved here. */
+  takesFocus: object | undefined;
   onEdit: () => void;
+  onLift: Lift;
+  onMove: (line: Line) => void;
   onRemove: () => void;
 }) => {
   const { t } = useLingui();
   return (
     <span {...stylex.props(styles.slot)}>
-      <span {...stylex.props(styles.chip, wrong && styles.wrong)}>
+      <span
+        {...stylex.props(
+          styles.chip,
+          wrong && styles.wrong,
+          leaves && styles.leaves
+        )}
+      >
         {wrong ? (
           <button
             aria-describedby={noteId}
@@ -314,9 +477,14 @@ const Person = ({
             {address}
           </button>
         ) : (
-          <span title={address} {...stylex.props(styles.name)}>
-            {address}
-          </span>
+          <Name
+            address={address}
+            line={line}
+            onLift={onLift}
+            onMove={onMove}
+            onRemove={onRemove}
+            takesFocus={takesFocus}
+          />
         )}
         <button
           aria-label={t`Remove ${address}`}
@@ -385,10 +553,22 @@ const PeopleRow = ({
   onPeople,
   onTouch,
   line,
+  dragged,
+  moved,
   takesFocus,
   onClose,
-}: Pick<EnvelopeProps, "people" | "knows" | "onPeople" | "onTouch"> & {
+  onLift,
+  onMove,
+}: Pick<
+  EnvelopeProps,
+  "people" | "knows" | "onMove" | "onPeople" | "onTouch"
+> & {
   line: Line;
+  /** The name under the pointer, of whatever line. */
+  dragged: Dragged | undefined;
+  /** The name moved last, of whatever line. */
+  moved: { address: string } | undefined;
+  onLift: (address: string, line: Line, ...press: Parameters<Lift>) => void;
   /** The caret goes to it as it shows. */
   takesFocus?: object | undefined;
   onClose?: () => void;
@@ -430,20 +610,32 @@ const PeopleRow = ({
     <Person
       address={each}
       key={each}
+      leaves={dragged?.address === each && dragged.from === line}
+      line={line}
       noteId={noteId}
       onEdit={() => {
         edit(people.indexOf(each));
+      }}
+      onLift={(...press) => {
+        onLift(each, line, ...press);
+      }}
+      onMove={(to) => {
+        onMove(each, line, to);
       }}
       onRemove={() => {
         keep(people.filter((other) => other !== each));
         field.current?.focus({ preventScroll: true });
       }}
+      takesFocus={moved?.address === each ? moved : undefined}
       wrong={isWrong(each)}
     />
   );
   const at = edited?.at ?? people.length;
   return (
-    <div {...stylex.props(styles.row)}>
+    <div
+      data-envelope-line={line}
+      {...stylex.props(styles.row, dragged?.to === line && styles.lit)}
+    >
       <label htmlFor={fieldId} {...stylex.props(styles.label)}>
         <Text as="span" color="muted" size="sm">
           {name}
@@ -571,22 +763,197 @@ const PeopleRow = ({
   );
 };
 
-/** Opens a line; it takes focus as it comes back for a line closed by hand. */
+/** Opens a line; it takes focus as it comes back for a line closed by hand. A name let go on it opens it too. */
 const AddLine = ({
-  name,
+  line,
+  lit,
   takesFocus,
   onOpen,
 }: {
-  name: string;
+  line: Copy;
+  lit: boolean;
   takesFocus: object | undefined;
   onOpen: () => void;
 }) => {
   const button = useTakesFocus<HTMLButtonElement>(takesFocus);
+  const name = useLineNames()[line];
   return (
-    <Button onClick={onOpen} ref={button} size="xs" variant="ghost">
-      {`+ ${name}`}
-    </Button>
+    <span
+      data-envelope-line={line}
+      {...stylex.props(styles.add, lit && styles.lit)}
+    >
+      <Button onClick={onOpen} ref={button} size="xs" variant="ghost">
+        {`+ ${name}`}
+      </Button>
+    </span>
   );
+};
+
+/** A press on a name, which a move makes a drag. */
+interface Held {
+  address: string;
+  /** The line it is dragged from. */
+  from: Line;
+  /** The envelope it was picked up in: another that comes meanwhile ends it. */
+  version: string;
+  start: { pointerId: number; clientX: number; clientY: number };
+  /** How far along the name the pointer is. */
+  grip: number;
+  /** Hears that it is dragged. */
+  onDrag: () => void;
+}
+
+/** A name under the pointer. */
+interface Dragged extends Pick<Held, "address" | "from"> {
+  /** The other line it is over, where it would go. */
+  to: Line | undefined;
+  /** Where it is drawn, from the envelope's corner. */
+  x: number;
+  y: number;
+}
+
+/** Where a pointer is, on the screen. */
+interface Point {
+  clientX: number;
+  clientY: number;
+}
+
+/** The line of `box` under a pointer: its row, or the button that opens it. */
+const lineAt = (
+  box: HTMLElement,
+  { clientX, clientY }: Point
+): Line | undefined => {
+  const under = document
+    .elementFromPoint(clientX, clientY)
+    ?.closest<HTMLElement>("[data-envelope-line]");
+  return under !== null && under !== undefined && box.contains(under)
+    ? lines.find((line) => line === under.dataset.envelopeLine)
+    : undefined;
+};
+
+/**
+ * Drags a name from its line to the one it is let go on, the one lit then.
+ * Nothing of the envelope changes meanwhile, and what is lit is worked out
+ * again as the page scrolls under a pointer that rests; a line not there
+ * yet opens as the name lands on it. Let go where something else came under
+ * the pointer than was lit, it moves nobody. Escape, a pointer the browser
+ * takes away, another draft or the card going ends the drag with everyone
+ * where they were.
+ */
+const useDrag = ({
+  envelope,
+  version,
+  onMove,
+}: Pick<EnvelopeProps, "version" | "onMove"> & {
+  envelope: RefObject<HTMLElement | null>;
+}) => {
+  const [held, setHeld] = useState<Held>();
+  const [at, setAt] = useState<Pick<Dragged, "to" | "x" | "y">>();
+  if (held !== undefined && held.version !== version) {
+    setHeld(undefined);
+    setAt(undefined);
+  }
+  /** The line under the pointer it would go to: none on its own. */
+  const aimed = (box: HTMLElement, { from }: Held, pointer: Point) => {
+    const over = lineAt(box, pointer);
+    return over === from ? undefined : over;
+  };
+  const follow = useEffectEvent((by: Held, pointer: Point) => {
+    const box = envelope.current;
+    if (box !== null) {
+      by.onDrag();
+      const corner = box.getBoundingClientRect();
+      const next = {
+        to: aimed(box, by, pointer),
+        x: pointer.clientX - corner.left - by.grip,
+        y: pointer.clientY - corner.top,
+      };
+      // Lit at once: letting go right after goes by it.
+      flushSync(() => {
+        setAt(next);
+      });
+    }
+  });
+  const letGo = useEffectEvent((by?: Held, pointer?: Point) => {
+    const box = envelope.current;
+    setHeld(undefined);
+    setAt(undefined);
+    if (by !== undefined && pointer !== undefined && box !== null) {
+      const to = aimed(box, by, pointer);
+      if (to !== undefined && to === at?.to) {
+        onMove(by.address, by.from, to);
+      }
+    }
+  });
+  useEffect(() => {
+    if (held === undefined) {
+      return nothing;
+    }
+    const listening = new AbortController();
+    const { signal } = listening;
+    /** Where the pointer was last, once it drags. */
+    let last: Point | undefined;
+    const stop = followPointer(
+      held.start,
+      (_dx, _dy, pointer) => {
+        last = pointer;
+        follow(held, pointer);
+      },
+      (_moved, pointer) => {
+        letGo(held, pointer);
+      }
+    );
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape") {
+          // The drag's own: what else listens for it stays as it is.
+          event.preventDefault();
+          event.stopPropagation();
+          letGo();
+        }
+      },
+      { capture: true, signal }
+    );
+    // Of whatever scrolls: a scroll doesn't bubble, so it is heard on its way down.
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (last !== undefined) {
+          follow(held, last);
+        }
+      },
+      { capture: true, passive: true, signal }
+    );
+    return () => {
+      stop();
+      listening.abort();
+    };
+  }, [held]);
+  const lift = (
+    address: string,
+    from: Line,
+    ...[event, onDrag]: Parameters<Lift>
+  ) => {
+    if (event.button !== 0 || event.pointerType === "touch") {
+      return;
+    }
+    const { pointerId, clientX, clientY } = event;
+    const name = event.currentTarget.getBoundingClientRect();
+    setHeld({
+      address,
+      from,
+      version,
+      start: { pointerId, clientX, clientY },
+      grip: clientX - name.left,
+      onDrag,
+    });
+  };
+  const dragged: Dragged | undefined =
+    held === undefined || at === undefined
+      ? undefined
+      : { address: held.address, from: held.from, ...at };
+  return { dragged, lift };
 };
 
 /**
@@ -599,15 +966,23 @@ export const EnvelopeRows = ({
   people,
   open,
   knows,
+  onMove,
   onPeople,
   onLine,
   onTidy,
   onTouch,
+  version,
 }: EnvelopeProps) => {
-  const names = useLineNames();
   // What was pressed last: the line opened takes the caret, the one closed gives it to its button.
   const [landing, setLanding] = useState<{ line: Copy; open: boolean }>();
+  /** Who was moved last: their name takes the focus it had on the line it left. */
+  const [moved, setMoved] = useState<{ address: string }>();
   const envelope = useRef<HTMLDivElement>(null);
+  const move = (address: string, left: Line, line: Line) => {
+    onMove(address, left, line);
+    setMoved({ address });
+  };
+  const { dragged, lift } = useDrag({ envelope, version, onMove: move });
   const tidy = useEffectEvent(onTidy);
   useEffect(
     () =>
@@ -623,7 +998,16 @@ export const EnvelopeRows = ({
     setLanding({ line, open: shown });
   };
   const addable = copies.filter((line) => !open.includes(line));
-  const row = { people, knows, onPeople, onTouch };
+  const row = {
+    people,
+    knows,
+    dragged,
+    moved,
+    onLift: lift,
+    onMove: move,
+    onPeople,
+    onTouch,
+  };
   return (
     <div ref={envelope} {...stylex.props(styles.envelope)}>
       <FromRow
@@ -633,7 +1017,8 @@ export const EnvelopeRows = ({
               {addable.map((line) => (
                 <AddLine
                   key={line}
-                  name={names[line]}
+                  line={line}
+                  lit={dragged?.to === line}
                   onOpen={() => {
                     show(line, true);
                   }}
@@ -664,6 +1049,18 @@ export const EnvelopeRows = ({
           />
         </CollapsibleSection>
       ))}
+      {dragged === undefined ? null : (
+        <span
+          aria-hidden="true"
+          {...stylex.props(
+            styles.chip,
+            styles.lifted,
+            styles.at(dragged.x, dragged.y)
+          )}
+        >
+          {dragged.address}
+        </span>
+      )}
     </div>
   );
 };

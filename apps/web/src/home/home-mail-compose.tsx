@@ -126,7 +126,7 @@ const Writing = ({
     itemId,
     prepared,
     reply,
-    sends && !disabled && work.uncertain !== prepared.revision
+    !disabled && work.uncertain !== prepared.revision
   );
   return (
     <div data-rewriting="" {...stylex.props(layout.stack)}>
@@ -143,21 +143,23 @@ const Writing = ({
           <MailFiles disabled={disabled} reply={reply} />
         </div>
       )}
-      {sends ? (
+      {sends || work.uncertain !== prepared.revision ? (
         <RewriteStrip rewriting={rewriting}>
-          <span {...stylex.props(layout.atEnd)}>
-            <AttachFiles disabled={disabled} reply={reply} />
-            {includeSignature === undefined ? null : (
-              <Signature
-                disabled={disabled}
-                onSign={(next) => {
-                  onTouch();
-                  onWork({ includeSignature: next });
-                }}
-                signed={includeSignature}
-              />
-            )}
-          </span>
+          {sends ? (
+            <span {...stylex.props(layout.atEnd)}>
+              <AttachFiles disabled={disabled} reply={reply} />
+              {includeSignature === undefined ? null : (
+                <Signature
+                  disabled={disabled}
+                  onSign={(next) => {
+                    onTouch();
+                    onWork({ includeSignature: next });
+                  }}
+                  signed={includeSignature}
+                />
+              )}
+            </span>
+          ) : null}
         </RewriteStrip>
       ) : null}
     </div>
@@ -178,7 +180,7 @@ export const Compose = ({
   disabled: boolean;
   onSend: () => void;
 }) => {
-  const { people, work, onWork, onLine, onPeople, onTidy } = reply;
+  const { people, work, onWork, onLine, onMove, onPeople, onTidy } = reply;
   const { choice } = pickedOf(prepared, work);
   const sends = item.subject.sending === "on" && people !== null;
   const known = new Set(
@@ -200,11 +202,13 @@ export const Compose = ({
           from={item.subject.mailbox ?? item.source?.account ?? undefined}
           knows={(address) => known.has(address.toLowerCase())}
           onLine={onLine}
+          onMove={onMove}
           onPeople={onPeople}
           onTidy={onTidy}
           onTouch={touch}
           open={reply.lines}
           people={people}
+          version={JSON.stringify([item.subject.state, prepared.revision])}
         />
       )}
       <Angles

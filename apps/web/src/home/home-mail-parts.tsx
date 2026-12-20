@@ -32,7 +32,6 @@ import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
-import { give } from "./give-core.ts";
 import type { CardOutcome } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { isMail } from "./home-mail-stack.ts";
@@ -40,6 +39,7 @@ import type { MailItem } from "./home-mail-stack.ts";
 import { layout, prose } from "./home-mail-styles.ts";
 import { mailTime, markOf, receiptWords } from "./home-mail-words.ts";
 import type { MailMark } from "./home-mail-words.ts";
+import { keptOriginal, readOriginal } from "./home-originals.ts";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
 
 // What Home's cards are read from: who wrote a mail and what about, a
@@ -213,9 +213,9 @@ export const WhoLine = ({ item }: { item: MailItem }) => (
 );
 
 /**
- * The mail's own words, read once they are asked for and again when the
- * conversation goes on meanwhile: undefined until they are there, null when
- * they can't be read.
+ * The mail's own words, read once they are asked for, kept while Home is
+ * (home-originals.ts), and read again only when the conversation went on:
+ * undefined until they are there, null when they can't be read.
  */
 const useOriginal = (
   { id, subject: { state } }: MailItem,
@@ -226,20 +226,18 @@ const useOriginal = (
     state: string;
     mail: OriginalEmail | null;
   }>();
-  const wanted = reading && state !== null && read?.state !== state;
+  const known = state === null ? undefined : keptOriginal(core, id, state);
+  const wanted =
+    reading && state !== null && known === undefined && read?.state !== state;
   useEffect(() => {
     let current = true;
     const load = async () => {
       if (!wanted) {
         return;
       }
-      const given = await give(
-        core,
-        async (session) =>
-          await session.home.originalEmail({ itemId: id, state })
-      );
+      const mail = await readOriginal(core, id, state);
       if (current) {
-        setRead({ state, mail: given.went ? given.value : null });
+        setRead({ state, mail });
       }
     };
     void load();
@@ -250,7 +248,7 @@ const useOriginal = (
   if (state === null) {
     return null;
   }
-  return read?.state === state ? read.mail : undefined;
+  return known ?? (read?.state === state ? read.mail : undefined);
 };
 
 /** The mail's own words, with the way to it in its mailbox under them. */
