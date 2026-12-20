@@ -1734,6 +1734,12 @@ describe("a chat's recall that linked a private note to a shared card", () => {
         says("Noted."),
         says("Sent after.")
       );
+      // The follow-up tests replay. A fresh semantic search can
+      // independently rediscover the still-readable note.
+      provider.analysisReplies.push(
+        recallDecision("search"),
+        recallDecision("skip")
+      );
       await ask(`What do I know about ${jan}?`);
       const first = JSON.stringify(provider.requests.at(-1)?.body);
       if (parted) {
@@ -1808,6 +1814,12 @@ describe("a chat's recall that linked a private note to a shared card", () => {
           : [says("Noted.")]),
         says("Sent after.")
       );
+      // The follow-up tests replay. A fresh semantic search can
+      // independently rediscover the still-readable note.
+      provider.analysisReplies.push(
+        recallDecision("search"),
+        recallDecision("skip")
+      );
       await ask(how === "searched" ? "Look him up" : `Who is ${jan}?`);
       const first = JSON.stringify(provider.requests.at(-1)?.body);
       // Still theirs to read, by their other team, yet no longer what the
@@ -1855,6 +1867,12 @@ describe("a destination of a chat that recalled a linked correction", () => {
         personal: true,
         budget: { tokens: 1800 },
       });
+    // The rewrite can match the correction without naming Jan.
+    await embedStatements(
+      personalBrainOf(inJurisdiction(env, env.BRAIN_STORE), member.userId),
+      "procurement",
+      new Map([[right, 1]])
+    );
     const initial = search();
     const before = await initial.first;
     expect(before.pack.memories.map(({ statement }) => statement)).toContain(
@@ -2008,9 +2026,6 @@ describe("a destination of a chat that recalled a linked correction", () => {
         entities,
         memories: lines,
       });
-      // Give the same result a second route into recall. A semantic
-      // match must not revive the path once its link loses standing.
-      await embedStatements(own, jan, new Map([[short, 1]]));
       // Check the rival independently, before the packed hit can
       // contribute the same link to the combined replay pins.
       const disputePath = async () => {
@@ -2036,12 +2051,21 @@ describe("a destination of a chat that recalled a linked correction", () => {
           only: "memories",
           budget: { tokens: hit === "contested" ? 750 : 42 },
         });
+      // Check the original graph search before a semantic match can
+      // raise the result's rank in the single-result budget.
+      const graph = await search();
+      // A second route must not revive the path once its link loses standing.
+      await embedStatements(own, jan, new Map([[short, 1]]));
       const { pack, resting, standing } = await search();
-      const handed = pack.memories
-        .filter(({ store }) => store === "own")
-        .map(({ statement }) => statement);
-      expect({ handed: handed.toSorted(), rivalPath }).toStrictEqual({
-        handed: hit === "contested" ? [short, "Supervises"] : [short],
+      const handed = [graph.pack, pack].map(({ memories: hits }) =>
+        hits
+          .filter(({ store }) => store === "own")
+          .map(({ statement }) => statement)
+          .toSorted()
+      );
+      const expected = hit === "contested" ? [short, "Supervises"] : [short];
+      expect({ handed, rivalPath }).toStrictEqual({
+        handed: [expected, expected],
         rivalPath: hit === "contested" ? [memories[0]] : undefined,
       });
       const pins = [

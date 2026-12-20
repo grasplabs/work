@@ -182,9 +182,7 @@ type SharedFinding = Finding & { omittedFacts?: ReadonlyMap<string, string> };
  * to a shared one, the shared memories its corrections corrected, which
  * it stands on (`unstandingOf`): pinned with what links it (`linkPins`).
  */
-type OwnFinding = Finding & {
-  standing: ReadonlyMap<EntityId, readonly ErasedMemory[]>;
-};
+type OwnFinding = Finding & CheckedLinks;
 
 /**
  * Which of the sources (`producer:id`) a recall's stores found its caller
@@ -255,7 +253,7 @@ const findingsLeft = (
   // withholding leaves as they were.
   return own === undefined || found[1] === undefined
     ? [shared]
-    : [shared, { ...own, standing: found[1].standing }];
+    : [shared, { ...found[1], ...own }];
 };
 
 /** `items` of a pack, each citing its source as its producer named it. */
@@ -717,7 +715,7 @@ const withheldLinks = (
   { withheld, standing }: CheckedLinks
 ): OwnFinding => {
   if (withheld.size === 0) {
-    return { ...finding, standing };
+    return { ...finding, standing, withheld };
   }
   const stands = ({ about, object }: Pick<FoundMemory, "about" | "object">) =>
     !withheld.has(about) && (object === null || !withheld.has(object));
@@ -733,6 +731,7 @@ const withheldLinks = (
   return {
     ...finding,
     standing,
+    withheld,
     subjects: finding.subjects.map((subject) =>
       withheld.has(subject.entity) ? { ...subject, linked: null } : subject
     ),
@@ -873,6 +872,16 @@ interface Packed {
   original?: Original | undefined;
 }
 
+// A rewrite can omit the name that exposed a withdrawn link. Apply
+// either pass's failed standing checks to both before grouping rivals.
+const withoutLostLinks = (pass: Findings, other?: Findings): Findings => {
+  const [shared, own] = pass;
+  const lost = other?.[1]?.withheld;
+  return own && lost && lost.size > 0
+    ? [shared, withheldLinks(own, { standing: own.standing, withheld: lost })]
+    : pass;
+};
+
 /** `found` packed for `request` without `withheld`. */
 const packedFrom = (
   personId: string,
@@ -886,9 +895,11 @@ const packedFrom = (
     withhold,
   }: Omit<Packed, "packed" | "pack" | "paired" | "findings" | "original">
 ): Packed => {
-  const excluded = correctionsWithoutRivals(found, first?.found);
-  const current = withoutCorrections(found, excluded);
-  const prior = first && withoutCorrections(first.found, excluded);
+  const latest = withoutLostLinks(found, first?.found);
+  const earlier = first && withoutLostLinks(first.found, found);
+  const excluded = correctionsWithoutRivals(latest, earlier);
+  const current = withoutCorrections(latest, excluded);
+  const prior = earlier && withoutCorrections(earlier, excluded);
   const findings = findingsLeft(request, current, withheld, prior);
   const original = first &&
     prior && {

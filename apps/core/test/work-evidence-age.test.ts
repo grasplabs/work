@@ -1,4 +1,3 @@
-import { brainOf } from "@grasp-os/brain/contract";
 import { nameKey } from "@grasp-os/shared/thinking";
 import { isoWeekOf } from "@grasp-os/shared/work-knowledge";
 import { runInDurableObject } from "cloudflare:test";
@@ -9,7 +8,6 @@ import { z } from "zod";
 import { addSource } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { intakeIds } from "../src/onboarding/brain-intake.ts";
-import { drawingText, routineFacts } from "../src/onboarding/routine.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   chatObjectOf,
@@ -31,7 +29,7 @@ import {
   eachAloneInTheStore,
   interviewOf,
 } from "./interview-link.ts";
-import { embedStatements, meantAs } from "./meaning-vectors.ts";
+import { meantAs } from "./meaning-vectors.ts";
 import { answeringProvider, recallDecision } from "./model-provider.ts";
 import type { Answer, ProviderReply } from "./model-provider.ts";
 import {
@@ -308,7 +306,11 @@ const packSchema = z.object({
     z.object({ source: z.string(), old: z.boolean().optional() })
   ),
   memories: z.array(
-    z.object({ source: z.string().nullable(), old: z.boolean().optional() })
+    z.object({
+      source: z.string().nullable(),
+      old: z.boolean().optional(),
+      match: z.literal("meaning").optional(),
+    })
   ),
 });
 
@@ -2050,50 +2052,47 @@ describe(
       });
     });
 
-    // Control whether the literal pass finds the routine by meaning.
-    // The resolved question can also find it by its words.
+    // The literal question now finds both the drawing and its routine
+    // by meaning. A resolved search can also find the routine by words.
     const resolved = "How are new tickets opened in Xenocobalt?";
 
     it.each([
       {
         analysis: "the literal question",
         reply: recallDecision("search", null),
-        routine: [],
-      },
-      {
-        analysis: "a routine found by meaning",
-        reply: recallDecision("search", null),
-        semantic: true,
-        routine: [false],
+        resolvedSearch: false,
       },
       {
         analysis: "the same words",
         reply: recallDecision("search", thinQuestion),
-        routine: [],
+        resolvedSearch: false,
       },
       {
         analysis: "a search of its own",
         reply: recallDecision("search", resolved),
-        routine: [false],
+        resolvedSearch: true,
       },
       {
         analysis: "a second pass already in progress",
         duringSearch: true,
         reply: recallDecision("search", resolved),
-        routine: [false],
+        resolvedSearch: true,
       },
-      { analysis: "a failure", reply: { status: 500 }, routine: [] },
-      { analysis: "no answer in time", reply: { hang: true }, routine: [] },
+      { analysis: "a failure", reply: { status: 500 }, resolvedSearch: false },
+      {
+        analysis: "no answer in time",
+        reply: { hang: true },
+        resolvedSearch: false,
+      },
     ] satisfies {
       analysis: string;
       duringSearch?: boolean;
-      semantic?: boolean;
       reply: ProviderReply;
-      routine: boolean[];
+      resolvedSearch: boolean;
     }[])(
       "withholds a drawing withdrawn during planning or the resolved search ($analysis)",
       async (scenario) => {
-        const { reply, routine } = scenario;
+        const { reply, resolvedSearch } = scenario;
         const duringSearch = "duringSearch" in scenario;
         const store = onboardingStore(env);
         const ids: Ids = await sevenTeam();
@@ -2106,23 +2105,12 @@ describe(
         );
         await intake(ids, [zendeskClaim], backs);
         await handOverNow();
+        await brainWorkedNow();
         const noted = await store.standingDrawings();
         const drawing = noted.find(({ team }) => team === ids.team);
         if (!drawing) {
           throw new Error("Missing the team's drawing");
         }
-        const scores = new Map([[drawingText(drawing), 1]]);
-        if ("semantic" in scenario) {
-          for (const { statement } of routineFacts(drawing)) {
-            scores.set(statement, 1);
-          }
-        }
-        await embedStatements(
-          brainOf(inJurisdiction(env, env.BRAIN_STORE)),
-          thinQuestion,
-          scores
-        );
-        await brainWorkedNow();
         const member = await signedInApi(idp, "user");
         const chats = await personalChatsOf(member.userId);
         const device = await openLink(ids.rik);
@@ -2235,6 +2223,16 @@ describe(
         });
         expect(recalls).toHaveLength(3);
         const people = [...tellers, ids.lea, ids.sam];
+        const standingPack = packSchema.parse(
+          readResult(recalls[1]?.text).returned
+        );
+        const routine = standingPack.memories.filter(
+          ({ source }) => source === `drawing:${drawing.source}`
+        );
+        expect(routine.length).toBeGreaterThan(0);
+        expect(routine.some(({ match }) => match === undefined)).toBe(
+          resolvedSearch
+        );
         const [, standing, falling] = recalls.map(({ text }) => {
           const marked = markedIn(text, people);
           return { drawing: marked.drawing, routine: marked.routine };
@@ -2243,7 +2241,7 @@ describe(
           analyses: defers ? 4 : 3,
           refused: true,
           stands: 0,
-          standing: { drawing: [false], routine },
+          standing: { drawing: [false], routine: [false] },
           falling: { drawing: [], routine: [] },
         });
       }
