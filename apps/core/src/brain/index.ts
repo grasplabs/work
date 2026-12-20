@@ -25,12 +25,8 @@
 // callable export. Inside this folder, readers.ts verifies membership,
 // source-keys.ts scopes keys to producers and stores.ts opens stores.
 
-export { asQuestion, planRecall, recallHistoryLimit } from "@grasp-os/brain";
-export type {
-  PlanRecallInput,
-  RecallMessage,
-  RecallPlan,
-} from "@grasp-os/brain";
+export { asQuestion, recallHistoryLimit } from "@grasp-os/brain";
+export type { RecallMessage, RecallModel } from "@grasp-os/brain";
 export { removalsMax } from "@grasp-os/brain/contract";
 /** The kinds of memory, as a pack names each (`PackMemory.type`). */
 export { memoryTypes } from "@grasp-os/brain/contract";
@@ -102,12 +98,11 @@ export type {
 } from "./recall-contract.ts";
 export {
   recallAs,
+  recallConversationAs,
   recallOwnedAs,
   recallPassagesAs,
   recalledTokens,
-  startTurnRecallAs,
 } from "./recall.ts";
-export type { TurnPass } from "./recall.ts";
 export {
   coversBrainReads,
   recalledMemoryPin,

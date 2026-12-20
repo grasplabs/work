@@ -37,7 +37,7 @@ import type { PinnedMemory, RecalledPack, SourceRef } from "./index.ts";
 
 // One search of the Brain for a chat (GRA-2203): the recall before a
 // question (turn-recall.ts) and the model's own search (`searchBrain`,
-// agent-tools.ts) both search with `recallOwnedAs`, over everything the
+// agent-tools.ts) both search over everything the
 // turn may read (documents' passages and memories, the person's own store
 // beside the shared one where they read as themselves), and hand over
 // what they found the same way (`handOver`), in the same shape

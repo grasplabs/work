@@ -1,3 +1,5 @@
+import { withinTime } from "@grasp-os/shared/deadline";
+
 import { foundNothing, packAcross } from "./across.ts";
 import type {
   Brain,
@@ -16,6 +18,8 @@ import {
   sharedEntityRefPrefix,
   standingMemoriesOf,
 } from "./links.ts";
+import { asQuestion, planRecall } from "./recall-plan.ts";
+import type { RecallConversation, RecallPlan } from "./recall-plan.ts";
 
 /** A host authorizes the reader and binds its stores. No namespace or credentials cross this boundary. */
 export type BrainStoreHandle = Pick<
@@ -928,8 +932,11 @@ const startTurnRecall = (
     // embedding until read() leaves fallback available if the embedder fails.
     prepareNext: async (scope: RecallScope) => {
       const prior = await first;
+      // The personal store is bound to the first reader for the whole turn.
+      if (prior.request.reader.person !== scope.reader.person) {
+        throw new Error("Cannot change reader during recall");
+      }
       const keepFirst =
-        prior.request.reader.person === scope.reader.person &&
         retains(prior.request.reader, scope.reader) &&
         (!prior.company ||
           (scope.company !== undefined &&
@@ -990,37 +997,196 @@ const startTurnRecall = (
   };
 };
 
-/** Bind the shared store and, for personal recall, the verified reader's own store. */
-export const createBrainClient = (options: BrainClientOptions) => {
-  const search = async (request: RecallRequest, company?: Reader) =>
-    packedFrom(await findAs(options, { request, company }));
+export interface SearchWindow {
+  /** Milliseconds since the epoch, including the host's work after the search. */
+  deadline: number;
+  /** Leave this much time for fallback and handover after a second pass. */
+  reserveMs: number;
+}
+
+type SearchPlan = Extract<RecallPlan, { action: "search" }>;
+type Deferred = Extract<RecallPlan, { action: "defer" }>;
+
+export type ConversationalRecallRequest = RecallConversation &
+  Pick<RecallRequest, "budget"> & {
+    embed?: (
+      query: string
+    ) => Promise<Pick<RecallRequest, "meaning" | "withoutMeaning">>;
+    /** Search the original words when a decision fails. By default, read nothing. */
+    fallbackOnDefer?: boolean;
+    /** Set false to count the result yourself after a successful handover. */
+    recordOutcome?: boolean;
+    /** Open a run only for a search, before resolving membership or embedding. */
+    beforeSearch?: (
+      query: string,
+      resolved?: string
+    ) => Promise<SearchWindow | undefined>;
+    onDefer?: (reason: Deferred["reason"]) => void;
+    onFallback?: () => void;
+  } & (
+    | { reader: Reader; scope?: never }
+    | {
+        reader?: never;
+        /** Resolve membership afresh before each pass. */
+        scope: () => Promise<RecallScope>;
+      }
+  );
+
+export type ConversationalRecallResult =
+  | Exclude<RecallPlan, SearchPlan>
+  | (SearchPlan & RecallPass & { noteOutcome: () => Promise<void> });
+
+const before = async <T>(
+  deadline: number | undefined,
+  work: () => Promise<T>
+) => {
+  if (deadline === undefined) {
+    return await work();
+  }
+  const left = deadline - Date.now();
+  if (left <= 0) {
+    throw new DOMException("The recall took too long", "TimeoutError");
+  }
+  return await withinTime(work, left);
+};
+
+type StoresFor = (reader: Reader) => BrainClientOptions;
+
+const searchConversation = async (
+  storesFor: StoresFor,
+  request: ConversationalRecallRequest,
+  plan: SearchPlan
+) => {
+  const { query, resolved } = plan;
+  const { budget, embed } = request;
+  const scope = async (): Promise<RecallScope> =>
+    request.scope ? await request.scope() : { reader: request.reader };
+  const queryFor = async (question: string) => {
+    const { meaning, withoutMeaning } = (await embed?.(question)) ?? {};
+    return { question, meaning, withoutMeaning };
+  };
+  const window = await request.beforeSearch?.(query, resolved);
+  const deadline = window?.deadline;
+  const { turn, first } = await before(deadline, async () => {
+    const [{ reader, company }, literal] = await Promise.all([
+      scope(),
+      queryFor(query),
+    ]);
+    const search = startTurnRecall(
+      storesFor(reader),
+      { ...literal, reader, budget },
+      company
+    );
+    return { turn: search, first: await search.first };
+  });
+
+  const finish = async (pass: RecallPass) => {
+    const noteOutcome = async () => {
+      await turn.noteOutcome(pass.pack);
+    };
+    if (request.recordOutcome !== false) {
+      await noteOutcome();
+    }
+    return { ...plan, ...pass, noteOutcome };
+  };
+  const cutoff = window ? window.deadline - window.reserveMs : undefined;
+  const remaining = cutoff === undefined ? undefined : cutoff - Date.now();
+  if (resolved === undefined || (remaining !== undefined && remaining < 1)) {
+    return await finish(first);
+  }
+  // Unknown membership cannot authorize a fallback, even on timeout.
+  const prepare = async () => await turn.prepareNext(await scope());
+  const next =
+    remaining === undefined
+      ? await prepare()
+      : await withinTime(prepare, remaining);
+  let second: RecallPass;
+  try {
+    second = await before(
+      cutoff,
+      async () => await next.read(await queryFor(resolved))
+    );
+  } catch (error) {
+    const fallback = await before(deadline, next.fallback);
+    if (!fallback) {
+      throw error;
+    }
+    request.onFallback?.();
+    return await finish(fallback);
+  }
+  return await finish(second);
+};
+
+/** Bind stores directly, or lazily for a reader verified after the decision. */
+export const createBrainClient = (options: BrainClientOptions | StoresFor) => {
+  const storesFor = typeof options === "function" ? options : () => options;
+  const search = async (
+    stores: BrainClientOptions,
+    request: RecallRequest,
+    company?: Reader
+  ) => packedFrom(await findAs(stores, { request, company }));
+
+  /**
+   * Resolve a conversation before reading either store.
+   *
+   * @example
+   * const result = await brain.recall({ question, history, model, reader, budget });
+   * if (result.action === "search") {
+   *   return result.pack;
+   * }
+   */
+  function recall(
+    request: ConversationalRecallRequest
+  ): Promise<ConversationalRecallResult>;
+  function recall(request: RecallRequest): Promise<ClientPack>;
+  async function recall(
+    request: RecallRequest | ConversationalRecallRequest
+  ): Promise<ClientPack | ConversationalRecallResult> {
+    if (!("model" in request)) {
+      const stores = storesFor(request.reader);
+      const { pack } = await search(stores, request);
+      await noteRecallOutcome(stores, request, pack);
+      return pack;
+    }
+    const plan = await planRecall(request);
+    if (plan.action === "skip") {
+      return plan;
+    }
+    if (plan.action === "defer") {
+      request.onDefer?.(plan.reason);
+      if (request.fallbackOnDefer !== true) {
+        return plan;
+      }
+      return await searchConversation(storesFor, request, {
+        action: "search",
+        query: asQuestion(request.question),
+      });
+    }
+    return await searchConversation(storesFor, request, plan);
+  }
+
   return {
     /** Include private-read attribution and the dependencies to recheck on replay. */
     recallOwned: async (request: RecallRequest, company?: Reader) => {
-      const result = withOwnership(await search(request, company));
-      await noteRecallOutcome(options, request, result.pack);
+      const stores = storesFor(request.reader);
+      const result = withOwnership(await search(stores, request, company));
+      await noteRecallOutcome(stores, request, result.pack);
       return result;
     },
-    recall: async (request: RecallRequest) => {
-      const { pack } = await search(request);
-      await noteRecallOutcome(options, request, pack);
-      return pack;
-    },
+    recall,
     /** Code gets shared passages alone, with no contribution from memory ranking. */
     recallPassages: async (request: RecallRequest) => {
       if (request.reader.person !== null) {
         throw new Error("Passage recall requires a non-personal reader");
       }
+      const stores = storesFor(request.reader);
       const pack = packAcross(request.question, request.budget.tokens, [
-        await options.shared.find({ ...request, only: "passages" }),
+        await stores.shared.find({ ...request, only: "passages" }),
       ]);
-      await noteRecallOutcome(options, request, pack);
+      await noteRecallOutcome(stores, request, pack);
       const { items, notFound, truncated } = pack;
       return { items, notFound, truncated };
     },
-    /** The caller refreshes the reader before prepareNext and records only the final handover with noteOutcome. */
-    startTurnRecall: (request: RecallRequest, company?: Reader) =>
-      startTurnRecall(options, request, company),
   };
 };
 

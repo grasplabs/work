@@ -1,4 +1,5 @@
 import { questionMaxLength } from "@grasp-os/shared/brain-code";
+import { withinTime } from "@grasp-os/shared/deadline";
 import {
   shownEscape,
   unseenShown,
@@ -14,9 +15,12 @@ export interface RecallMessage {
   content: string;
 }
 
-export interface PlanRecallInput {
+export interface RecallConversation {
   question: string;
   history?: readonly RecallMessage[];
+  model: RecallModel;
+  /** Absolute deadline in milliseconds since the epoch, including decision validation. */
+  decisionDeadline?: number;
 }
 
 /** Let hosts stop reading history once they have enough for the decision. */
@@ -72,10 +76,13 @@ const requestFor = (latest: string, history: readonly RecallMessage[]) => {
 
 export type RecallModelRequest = ReturnType<typeof requestFor>;
 
-/** Return the decoded JSON value using the supplied schema. The host chooses the provider and deadline. */
-export type RecallModel = (request: RecallModelRequest) => Promise<unknown>;
+/** Return the decoded JSON value using the supplied schema. The signal is aborted when the decision ends. */
+export type RecallModel = (
+  request: RecallModelRequest,
+  signal: AbortSignal
+) => Promise<unknown>;
 
-/** Search the original words and the resolved alternative under one budget. The host may prioritize the resolution. */
+/** Search the original words and the resolved alternative under one budget. The resolved alternative takes priority. */
 export type RecallPlan =
   | { action: "skip" }
   | {
@@ -117,31 +124,13 @@ const keepsReferences = (query: string, resolved: string): boolean => {
   );
 };
 
-/**
- * Plan automatic retrieval before reading any store. The host supplies a
- * bounded model call and later executes the plan with current permissions.
- * A failed decision defers to explicit search. Searching a short reply
- * on its own can retrieve unrelated private information.
- *
- * @example
- * ```ts
- * const plan = await planRecall({
- *   question: "How long?",
- *   history: [{ role: "user", content: "What did we agree with the supplier?" }],
- * }, model);
- * if (plan.action === "search") {
- *   // Search plan.query and, when present, plan.resolved under one budget.
- * }
- * ```
- */
-export const planRecall = async (
-  { question, history = [] }: PlanRecallInput,
-  ask: RecallModel
+// A failed decision defers to explicit search. Searching a short reply
+// on its own can retrieve unrelated private information.
+const decide = async (
+  { question, history = [], model }: RecallConversation,
+  query: string,
+  signal: AbortSignal
 ): Promise<RecallPlan> => {
-  const query = asQuestion(question);
-  if (!query) {
-    return { action: "skip" };
-  }
   const literal = { action: "search", query } as const;
   // A suffix outside the analysis window might change the request.
   const latest = unseenShown(query);
@@ -154,7 +143,7 @@ export const planRecall = async (
   const request = requestFor(latest, history);
   let answer: unknown;
   try {
-    answer = await ask(request);
+    answer = await model(request, signal);
   } catch {
     return { action: "defer", reason: "unavailable" };
   }
@@ -194,4 +183,36 @@ export const planRecall = async (
   return decision.action === "subject"
     ? { action: "search", query: resolved }
     : { ...literal, resolved };
+};
+
+export const planRecall = async (
+  request: RecallConversation
+): Promise<RecallPlan> => {
+  const query = asQuestion(request.question);
+  if (!query) {
+    return { action: "skip" };
+  }
+  const { decisionDeadline } = request;
+  const analysis = new AbortController();
+  try {
+    if (decisionDeadline === undefined) {
+      return await decide(request, query, analysis.signal);
+    }
+    const plan = await withinTime(
+      async () => await decide(request, query, analysis.signal),
+      Math.max(0, decisionDeadline - Date.now()),
+      analysis.signal
+    );
+    // A delayed timer can lose the race even after the wait expired.
+    if (Date.now() <= decisionDeadline) {
+      return plan;
+    }
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === "TimeoutError")) {
+      throw error;
+    }
+  } finally {
+    analysis.abort();
+  }
+  return { action: "defer", reason: "late" };
 };

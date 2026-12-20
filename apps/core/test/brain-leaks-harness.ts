@@ -129,6 +129,7 @@ export const ownedRecall = surfaces.filter(
 export const meaningSurfaces = new Set([
   "core recallAs",
   "core automatic recall",
+  "core recallConversationAs",
   "core recallOwnedAs",
   "core recallPassagesAs",
   "core recalledTokens",
@@ -345,6 +346,7 @@ export const findingsIn = (
 export const readingSurfaces = new Set([
   "core recallAs",
   "core automatic recall",
+  "core recallConversationAs",
   "core recallOwnedAs",
   "core readSourceVersionAs",
   "core readInstructionFilesAs",
@@ -369,7 +371,6 @@ export const readingSurfaces = new Set([
   "core contestedAs",
   "core ownEntityAs",
   "core ownEntityIdAs",
-  "core startTurnRecallAs",
   "core profileAs",
   "memoriesRpc shelf",
   "memoriesRpc memories",
@@ -412,6 +413,7 @@ export const reading = surfaces.filter(([name]) => readingSurfaces.has(name));
 export const recallSurfaces = new Set([
   "core recallAs",
   "core automatic recall",
+  "core recallConversationAs",
   "core recallOwnedAs",
   "core recallPassagesAs",
   "store recall",
