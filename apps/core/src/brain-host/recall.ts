@@ -993,6 +993,23 @@ const forHandover = async (personId: string, pass: Packed) => {
     : await companyPack(personId, pass);
 };
 
+/** Count each completed search once, however many lookups it needed. */
+const noteRecallOutcome = async (
+  store: Brain,
+  { mode }: RecallRequest,
+  { items, memories, truncated }: Pack
+): Promise<void> => {
+  try {
+    await store.noteRecallOutcome({
+      mode,
+      empty: items.length === 0 && memories.length === 0,
+      truncated,
+    });
+  } catch {
+    // A failed diagnostic must never discard a completed pack.
+  }
+};
+
 /**
  * `recallAs`'s pack, with what it was packed from: the request, what each
  * store found, what of it was withheld (`withheld`, of the sources under
@@ -1048,7 +1065,9 @@ const packedAs = async (
     first,
     fallback
   );
-  return await forHandover(personId, packed);
+  const result = await forHandover(personId, packed);
+  await noteRecallOutcome(store, request, result.packed);
+  return result;
 };
 
 const handedPlacements = (pack: RecalledPack) =>
@@ -1388,11 +1407,12 @@ export const recallPassagesAs = async (
     { ...recall, personal: false },
     "sdk"
   );
-  const { items, notFound, truncated } = packAcross(
-    request.question,
-    request.budget.tokens,
-    [await brain(env).find(request)]
-  );
+  const store = brain(env);
+  const pack = packAcross(request.question, request.budget.tokens, [
+    await store.find(request),
+  ]);
+  await noteRecallOutcome(store, request, pack);
+  const { items, notFound, truncated } = pack;
   return { items: recalledItems(items), notFound, truncated };
 };
 

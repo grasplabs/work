@@ -942,7 +942,7 @@ const Recall = ({ report }: { report: BrainReport }) => {
   const { recall } = report;
   return (
     <PagePart
-      description={`Since the Brain store last restarted (${agoWords(Date.parse(recall.since), Date.parse(report.now))}). Counts cover shared store lookups. Trimming counts only automatic results packed in this store, where ranking or the token budget left out matches.`}
+      description={`Since the shared store restarted (${agoWords(Date.parse(recall.since), Date.parse(report.now))}). Each recall counts once, even when it needs several lookups. A trimmed result left out matches because of ranking or the token budget. The table counts each shared store lookup by method.`}
       id={partIds.recall}
       title="Recall"
     >
@@ -1002,11 +1002,12 @@ const Recall = ({ report }: { report: BrainReport }) => {
   );
 };
 
+/** How often the shared store reads, reuses or skips sources. */
 const Extraction = ({ report }: { report: BrainReport }) => {
   const { extraction } = report;
   return (
     <PagePart
-      description={`Since the shared store restarted (${agoWords(Date.parse(extraction.since), Date.parse(report.now))}). Full and batch reads count model calls, including retries. Incremental extractions include deletions that needed no model call.`}
+      description={`Since the shared store restarted (${agoWords(Date.parse(extraction.since), Date.parse(report.now))}). Reads count model calls, including retries. Incremental extractions also include deletion-only edits that needed no model call.`}
       title="Memory extraction"
     >
       <PartRows>

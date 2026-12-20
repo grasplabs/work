@@ -24,6 +24,8 @@ import {
   brainWorkOverview,
   eraseSource,
   recallAs,
+  recallPassagesAs,
+  startTurnRecallAs,
   workBrain,
 } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -478,6 +480,73 @@ const recallCountsOf = (report: BrainReport | null) =>
       };
 
 describe("recall, as staff see it", () => {
+  it("counts each automatic pack once across company fallback and budget cuts", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const question = "orchard harvest";
+    const turn = async (tokens: number) => {
+      const { pack } = await startTurnRecallAs(env, userId, {
+        question,
+        budget: { tokens },
+        personal: true,
+      }).first;
+      return pack;
+    };
+    const { recall: before } = await brainWorkOverview(env);
+    await expect(turn(4000)).resolves.toMatchObject({
+      items: [],
+      memories: [],
+      truncated: false,
+    });
+    const first = await reported((report) => report?.recall);
+    // The vector triggered both the initial lookup and the company lookup.
+    expect(first?.ways.meaning.recalls).toBe(before.ways.meaning.recalls + 2);
+    expect(first).toMatchObject({
+      modes: { automatic: before.modes.automatic + 1 },
+      empty: before.empty + 1,
+      trimmed: before.trimmed,
+    });
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: "The orchard harvest starts on Friday.",
+      readers: { kind: "everyone" },
+    });
+    await expect(turn(1)).resolves.toMatchObject({
+      items: [],
+      memories: [],
+      truncated: true,
+    });
+    await expect(reported((report) => report?.recall)).resolves.toMatchObject({
+      modes: { automatic: before.modes.automatic + 2 },
+      empty: before.empty + 2,
+      trimmed: before.trimmed + 1,
+    });
+  });
+
+  it("counts an SDK search after applying its passage budget", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const question = marker();
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text: `${question} names a delivery route.`,
+      readers: { kind: "everyone" },
+    });
+    const { recall: before } = await brainWorkOverview(env);
+    const pack = await recallPassagesAs(env, userId, {
+      question,
+      budget: { tokens: 1 },
+      personal: false,
+    });
+    expect(pack).toMatchObject({ items: [], truncated: true });
+    const { recall } = await brainWorkOverview(env);
+    expect(recall).toMatchObject({
+      modes: { search: before.modes.search + 1 },
+      empty: before.empty + 1,
+      trimmed: before.trimmed,
+    });
+  });
+
   it("counts recalls by each way, with nothing of the question, and none without meaning while the embedder answers", async () => {
     const marked = marker();
     const { userId } = await signedInWithRole(idp, "user");
@@ -494,8 +563,6 @@ describe("recall, as staff see it", () => {
     }
 
     const whole = { tokens: 4000 };
-    // Of the shared store alone, which the report shows: a person's own
-    // store counts its own recalls.
     // Words alone (a marker is an ID, so it would be an exact part too).
     await recallAs(env, userId, {
       question: "warehouse invoice",

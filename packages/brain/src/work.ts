@@ -1363,7 +1363,6 @@ const askWithin = async (
   const left = deadline - Date.now();
   let reply: unknown;
   try {
-    onSend?.();
     reply = await host.ask({
       purpose,
       role,
@@ -1384,6 +1383,7 @@ const askWithin = async (
     // Never sent: the item's own end, never the model's trouble.
     throw stopped.by.error;
   }
+  onSend?.();
   const parsed = modelReplySchema.safeParse(reply);
   if (!parsed.success || parsed.data.kind === "refused") {
     throw new WorkError("model_refused");

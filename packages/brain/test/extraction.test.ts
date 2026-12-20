@@ -1419,6 +1419,50 @@ describe("extracting memories", () => {
     await expect(entitiesNamed(reader, bridge)).resolves.toStrictEqual([]);
   });
 
+  it("counts empty sources and deletion-only edits once when their writes retry", async () => {
+    const access = audience(unique("sales"));
+    const extract = fromOutside();
+    const header = "Another delivery arrived. ".repeat(20);
+    const { source } = await added(
+      `${header}\n\nOrders close Friday.`,
+      access,
+      { extract }
+    );
+    await tick();
+    const { extraction } = await shared().workOverview();
+    const versions = [
+      await added(header, access, { source, extract }),
+      await added("Thanks for the update.", access, { extract }),
+    ];
+    await runInDurableObject(shared(), (_store, state) => {
+      state.storage.sql.exec(
+        "CREATE TRIGGER abort_drawing BEFORE INSERT ON memory_changes BEGIN SELECT RAISE(ABORT, 'interrupted'); END"
+      );
+    });
+    try {
+      await tick();
+      const aborted = await shared().workOverview();
+      expect(aborted.extraction).toStrictEqual(extraction);
+    } finally {
+      await runInDurableObject(shared(), (_store, state) => {
+        state.storage.sql.exec("DROP TRIGGER abort_drawing");
+      });
+    }
+    await tick(60);
+    const marked = await runInDurableObject(shared(), (_store, state) =>
+      versions.map((item) =>
+        isExtracted(state.storage, item.source, item.version)
+      )
+    );
+    expect(marked).toStrictEqual([true, true]);
+    const retried = await shared().workOverview();
+    expect(retried.extraction).toStrictEqual({
+      ...extraction,
+      skippedEmpty: extraction.skippedEmpty + 1,
+      diffed: extraction.diffed + 1,
+    });
+  });
+
   it("keeps surviving quotes on deletion and spacing changes without asking either model", async () => {
     const group = unique("sales");
     const reader = { person: unique("p"), groups: [group] };
@@ -2050,6 +2094,7 @@ describe("extracting memories", () => {
             })
         )
       );
+      const { extraction } = await store.workOverview();
       const sent: string[] = [];
       const askBatch: AskModel = async (request) => {
         if (request.input.includes("[DOC 0]")) {
@@ -2099,8 +2144,10 @@ describe("extracting memories", () => {
           isExtracted(state.storage, source, version)
         )
       );
+      const after = await store.workOverview();
       expect({
         marks,
+        batches: after.extraction.batched,
         handoffChecked: withheld.has(handoff),
         sentKept: sent.includes(`${keys[3]} ships Friday`),
         privateSent: sent.some(
@@ -2109,6 +2156,7 @@ describe("extracting memories", () => {
         ),
       }).toStrictEqual({
         marks: [false, false, false, true],
+        batches: extraction.batched,
         handoffChecked: true,
         sentKept: true,
         privateSent: false,

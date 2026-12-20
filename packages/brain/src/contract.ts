@@ -561,6 +561,14 @@ export const recallRequestSchema = z
   );
 export type RecallRequest = z.infer<typeof recallRequestSchema>;
 
+/** Only the outcome of the host's pack crosses back to the shared store. */
+export const recallOutcomeSchema = z.strictObject({
+  mode: recallRequestSchema.shape.mode,
+  empty: z.boolean(),
+  truncated: z.boolean(),
+});
+export type RecallOutcome = z.infer<typeof recallOutcomeSchema>;
+
 // A search narrowed to groups may still need the original reader's
 // confirmation preference and current facts. Only the narrower reader
 // grants access to results.
@@ -598,11 +606,11 @@ export interface WayCounts {
  */
 export interface RecallOverview {
   since: Date;
-  /** Completed store calls, including finds the host packs across stores. */
+  /** Completed packs, including those the host combines across stores. */
   modes: { automatic: number; search: number };
-  /** No passages or memories returned by this store. */
+  /** Packs with no passages or memories after ranking and budgeting. */
   empty: number;
-  /** Automatic packs cut short in this store by ranking or budget. */
+  /** Automatic packs cut short by ranking or budget. */
   trimmed: number;
   ways: Record<SearchWay, WayCounts>;
   /** Recalls the host made without the question's vector, by why. */
@@ -3467,6 +3475,8 @@ export interface Brain {
    * cut short) depends on what the reader may not read.
    */
   recall: (request: RecallRequest) => Promise<Pack>;
+  /** Count a pack the host made from one or more finds. Shared store only. */
+  noteRecallOutcome: (outcome: RecallOutcome) => Promise<void>;
   /**
    * What `recall` finds before packing: the requested lists (`only`) with
    * what they are ordered by (`Finding`). A host recalling from several

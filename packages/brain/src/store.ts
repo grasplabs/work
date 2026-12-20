@@ -58,6 +58,7 @@ import {
   erasedRequestSchema,
   readableRequestSchema,
   findRequestSchema,
+  recallOutcomeSchema,
   recallRequestSchema,
   restoringNow,
   retireRequestSchema,
@@ -157,6 +158,7 @@ import type {
   SharedPersonErasure,
   WriterErasure,
   WriterErased,
+  RecallOutcome,
   RecallRequest,
   Pack,
   RestoreStatus,
@@ -1278,11 +1280,10 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const readable = await this.#readable();
     this.#countWithoutMeaning(asked);
     if (!readable) {
-      countOutcome(this.#recallCounts, asked.mode, true);
       return nothingFound(asked);
     }
     await this.#wakeForModel(asked);
-    const result = await this.#search((withheld) =>
+    return await this.#search((withheld) =>
       this.#linked(() =>
         find(
           this.ctx.storage.sql,
@@ -1292,18 +1293,15 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         )
       )
     );
-    // The host applies the cutoff after merging stores. Never re-pack here
-    // or attribute a result from a person's own store to the shared one.
-    countOutcome(
-      this.#recallCounts,
-      asked.mode,
-      result.words.length === 0 &&
-        result.stopWords.length === 0 &&
-        result.exact.length === 0 &&
-        result.meaning.length === 0 &&
-        Object.values(result.memories).every((list) => list.length === 0)
-    );
-    return result;
+  }
+
+  /** The host alone sees the final pack after combining and filtering finds. */
+  noteRecallOutcome(outcome: RecallOutcome): void {
+    if (this.#kind.kind !== "shared") {
+      throw new Error(sharedOnly);
+    }
+    const { mode, empty, truncated } = checked(recallOutcomeSchema, outcome);
+    countOutcome(this.#recallCounts, mode, empty, truncated);
   }
 
   async counterparts(request: CounterpartsRequest): Promise<Counterparts> {

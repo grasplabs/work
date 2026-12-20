@@ -88,7 +88,7 @@ describe("recall's counts, as staff see them", () => {
     await reset();
   });
 
-  it("counts completed searches and automatic lookups, including empty results from either API", async () => {
+  it("counts packed outcomes once and each lookup by way", async () => {
     await addWithVector("Harbor cranes unload pallets.");
     await recall("pallets");
     await recall("absent", { mode: "automatic" });
@@ -101,8 +101,8 @@ describe("recall's counts, as staff see them", () => {
     expect(totals).toStrictEqual({
       ways: { words: way(4), exact: way(0), entities: way(4), meaning: way(0) },
       withoutMeaning: noneWithout,
-      modes: { automatic: 2, search: 2 },
-      empty: 2,
+      modes: { automatic: 1, search: 1 },
+      empty: 1,
       trimmed: 0,
     });
   });

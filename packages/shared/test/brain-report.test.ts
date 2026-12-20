@@ -68,24 +68,33 @@ describe("Brain diagnostics", () => {
     withoutMeaning: { timed_out: 0, failed: 0, refused: 0, unusable: 0 },
   };
 
-  it("accepts only fixed counters and a start time", () => {
-    expect(extraction.parse(counts)).toStrictEqual(counts);
-    expect(recall.parse(result)).toStrictEqual(result);
+  it("drops fields from newer reports at every level", () => {
+    expect(extraction.parse({ ...counts, source: "private" })).toStrictEqual(
+      counts
+    );
+    expect(
+      recall.parse({
+        ...result,
+        question: "private",
+        modes: { ...result.modes, reader: "private" },
+        ways: {
+          ...result.ways,
+          future: method,
+          words: { ...method, term: "private" },
+        },
+      })
+    ).toStrictEqual(result);
+  });
+
+  it("requires nonnegative whole counters", () => {
     for (const extra of [
-      { source: "private" },
       { copied: -1 },
       { diffed: 0.5 },
       { full: undefined },
     ]) {
       expect(extraction.safeParse({ ...counts, ...extra }).success).toBeFalsy();
     }
-    for (const extra of [
-      { question: "private" },
-      { empty: -1 },
-      { trimmed: 0.5 },
-      { modes: { ...result.modes, reader: "private" } },
-      { ways: { ...result.ways, words: { ...method, term: "private" } } },
-    ]) {
+    for (const extra of [{ empty: -1 }, { trimmed: 0.5 }]) {
       expect(recall.safeParse({ ...result, ...extra }).success).toBeFalsy();
     }
   });

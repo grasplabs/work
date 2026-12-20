@@ -372,8 +372,9 @@ const madeBefore = (
   return { source: added.source, version: current.version };
 };
 
-// True only for a completed copy. Decide after judging, inside the version write. The prior drawing may
-// have finished while the producer or changeReaders was reading the file.
+// True only for a completed copy. Decide after judging, inside the version
+// write. The prior drawing may have finished while the producer or
+// changeReaders was reading the file.
 const drawVersion = (
   storage: DurableObjectStorage,
   { added, hash, readers, chunks: pieces, readerChange, revocable }: Adding,
