@@ -457,17 +457,44 @@ test("a person in a hurry sends only the mail they pressed Send on, can always t
   await expect(how).toHaveText("3 emails");
   await expect(button("Dock", "Send")).toBeVisible();
 
-  // On to the next mail's head, and a press there once it stands still.
+  // On to the next mail's head as it stood before the press: its Send, of
+  // a reply as long, is there by then.
+  await reply("Dock").fill("Hi Lena,\n\nTuesday works.");
   await page.waitForTimeout(1500);
+  await button("Dock", "Send").hover();
+  const [sendX] = await middleOf(button("Dock", "Send"));
+  const head = await of("Audit").getByRole("heading").boundingBox();
+  const aimed = [sendX, (head?.y ?? 0) + 20] as const;
   await button("Dock", "Send").click();
-  await page.waitForTimeout(400);
-  const head = await middleOf(of("Audit").getByRole("heading"));
-  await page.mouse.move(...head);
-  await page.waitForTimeout(300);
-  await page.mouse.click(...head);
+  await page.waitForTimeout(250);
+  await page.mouse.move(...aimed);
+  await page.waitForTimeout(200);
+  const under = await page.evaluate(([atX, atY]) => {
+    const there = document.elementFromPoint(atX, atY);
+    return [
+      there?.closest("button")?.textContent,
+      there?.closest("li")?.getAttribute("aria-label"),
+    ];
+  }, aimed);
+  await page.mouse.click(...aimed);
+  expect(under).toStrictEqual(["Send", expect.stringContaining("Audit")]);
   await expect(how).toHaveText("1 sending · 2 remaining");
   await button("Dock", "Undo").click();
   await expect(how).toHaveText("3 emails");
+
+  // A lower one sent, and then the one over it, which never moved.
+  await page.setViewportSize({ width: 1280, height: 1200 });
+  await page.waitForTimeout(1500);
+  const over = await middleOf(button("Dock", "Send"));
+  await button("Audit", "Send").click();
+  await page.waitForTimeout(400);
+  expect(await middleOf(button("Dock", "Send"))).toStrictEqual(over);
+  await page.mouse.click(...over);
+  await expect(how).toHaveText("2 sending · 1 remaining");
+  await button("Audit", "Undo").click();
+  await button("Dock", "Undo").click();
+  await expect(how).toHaveText("3 emails");
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   // Two on their way, both taken back one right after the other; and what
   // only opens answers just after a mail left.
