@@ -1,7 +1,7 @@
 import type { ViewedApp } from "@grasp-os/shared/apps";
 import { AppWindowIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Navigate } from "@tanstack/react-router";
 
 import { OpenedApp } from "../apps/app-page.tsx";
 import { buildsApp } from "../apps/app-role.ts";
@@ -49,6 +49,22 @@ const AppRoute = () => {
     );
   }
   const { app, contents, opensOn, workspace } = page.data;
+  // Nothing is live yet: the address is the draft's, so publishing it never
+  // turns the page under the person.
+  if (
+    search.env === "live" &&
+    workspace !== undefined &&
+    app.currentVersion === null
+  ) {
+    return (
+      <Navigate
+        params={{ app: app.id }}
+        replace
+        search={{ ...search, env: undefined }}
+        to="/apps/$app"
+      />
+    );
+  }
   return (
     <OpenedApp
       app={app}

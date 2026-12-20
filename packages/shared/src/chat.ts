@@ -615,7 +615,7 @@ export interface PreviewProblem {
    * `warning`: what a draft's check shows and never fails on: a
    * `console.error` call of the kit's, such as React's development
    * warnings, or a call that asked for what a preview can't reach
-   * (`app.preview_side_effect`, `permission.unavailable`).
+   * (`isOutOfReach` in preview-reach.ts).
    */
   kind: "error" | "rejection" | "console" | "failed" | "warning";
   message: string;

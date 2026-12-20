@@ -402,7 +402,7 @@ describe("an App's chat building its App", { timeout: 180_000 }, () => {
       failed: returned(failed?.text),
       checks: turnChecks(provider),
     }).toStrictEqual({
-      called: { ok: true, answer: [] },
+      called: { ok: true, answer: [], testData: true },
       deep: { failed: true, said: true },
       failed: {
         tooMany:

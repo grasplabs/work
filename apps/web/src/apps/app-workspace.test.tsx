@@ -1363,6 +1363,13 @@ const recovery = (name: string) => {
   };
 };
 
+/** The line above the App's preview, if any. */
+const lineAbove = () => recovery("Invoices, your version").line;
+
+/** The same line where it is an alert, which is read out as it appears. */
+const alertAbove = () =>
+  document.querySelector('[data-slot="alert"][role="alert"]');
+
 /** What the bar says of the App, and whether a spinner turns beside it. */
 const barSays = () => ({
   says: barStatus()?.textContent,
@@ -1984,7 +1991,11 @@ describe(AppWorkspace, () => {
       badge: document
         .querySelector("header")
         ?.textContent.includes("Test data"),
-    }).toStrictEqual({ draft: true, versions: [], badge: false });
+    }).toStrictEqual({
+      draft: true,
+      versions: ["Draft*", "Live"],
+      badge: false,
+    });
   });
 
   it("shows its builder their own version whether or not anything is only theirs, so the chat's first change comes into its frame, and offers what the team sees whenever the team has a version", async () => {
@@ -2034,7 +2045,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("keeps Reload, the full page and Fix with Grasp in the preview's menu, and Live with Fix with Grasp in Data's", async () => {
+  it("keeps Reload, the full page and Fix with Grasp in the preview's menu, and Fix with Grasp alone in Data's", async () => {
     socketsTo(new PreviewingCore());
     const { router } = await opened(
       fakeApps().apps,
@@ -2070,12 +2081,7 @@ describe(AppWorkspace, () => {
       theirs: [
         ["Reload", "Open full page /apps/invoice-desk/full", "Fix with Grasp"],
       ],
-      data: [
-        [
-          "See what your team sees /apps/invoice-desk?view=data&env=live",
-          "Fix with Grasp",
-        ],
-      ],
+      data: [["Fix with Grasp"]],
     });
   });
 
@@ -2129,8 +2135,16 @@ describe(AppWorkspace, () => {
           ],
         ],
       },
-      point: { versions: [], tab: [], more: [["Reload", "Fix with Grasp"]] },
-      version: { versions: [], tab: [], more: [["Reload", "Fix with Grasp"]] },
+      point: {
+        versions: ["Draft*", "Live"],
+        tab: [],
+        more: [["Reload", "Fix with Grasp"]],
+      },
+      version: {
+        versions: ["Draft*", "Live"],
+        tab: [],
+        more: [["Reload", "Fix with Grasp"]],
+      },
     });
   });
 
@@ -2195,7 +2209,6 @@ describe(AppWorkspace, () => {
         document.querySelector(
           'section[aria-label="Invoices, as your team sees it"]'
         ) !== null,
-      warning: says("Changes here affect the app’s live data."),
       badge: document
         .querySelector("header")
         ?.textContent.includes("Test data"),
@@ -2205,7 +2218,6 @@ describe(AppWorkspace, () => {
       versions: ["Draft*", "Live"],
       draft: true,
       live: false,
-      warning: false,
       badge: false,
     };
     const published = {
@@ -2213,7 +2225,6 @@ describe(AppWorkspace, () => {
       versions: ["Draft", "Live*"],
       draft: false,
       live: true,
-      warning: true,
       badge: false,
     };
     const back = { ...working, address: `${working.address}&env=draft` };
@@ -3057,7 +3068,7 @@ describe(AppWorkspace, () => {
     ]);
   });
 
-  it("covers a draft none of whose calls worked with Grasp's own card, until one does: Open Live first where the App is live, Fix with Grasp where it isn't", async () => {
+  it("covers a draft none of whose calls worked with Grasp's own card, until one does: Open Live where the App is live, as nothing of it is broken, Fix with Grasp where it isn't", async () => {
     const seen: Record<string, unknown> = {};
     for (const [name, currentVersion] of [
       ["published", 1],
@@ -3082,7 +3093,7 @@ describe(AppWorkspace, () => {
       await settled();
       // oxlint-disable-next-line no-await-in-loop -- see above
       const bridge = bridgeOf(await startFrame());
-      const refused = callOf("emails.top", "app.preview_side_effect");
+      const refused = callOf("emails.top", "app.preview_no_sample");
       // oxlint-disable-next-line no-await-in-loop -- see above
       await tells(bridge, refused);
       const covered = recovery("Invoices, your version");
@@ -3098,14 +3109,14 @@ describe(AppWorkspace, () => {
     }
 
     const after = { frame: "shown", card: null, line: null };
-    const title = "This preview can't show real data";
+    const title = "This part only works on Live";
     expect(seen).toStrictEqual({
       published: {
         covered: {
           frame: "covered",
           card: {
             title,
-            acts: ["Open Live", "Fix with Grasp", "Show the app anyway"],
+            acts: ["Open Live", "Show the app anyway"],
           },
           line: null,
         },
@@ -3122,6 +3133,191 @@ describe(AppWorkspace, () => {
         status: "",
         after,
       },
+    });
+  });
+
+  it("has Draft and Live in every view, each saying whose data it runs on, and Live out of use until it is published, saying why", async () => {
+    const seen: Record<string, unknown> = {};
+    for (const currentVersion of [null, 1]) {
+      socketsTo(new PreviewingCore(undefined, deskOfDraft));
+      // oxlint-disable-next-line no-await-in-loop -- one workspace after the other
+      const { router } = await opened(
+        fakeApps({ currentVersion }).apps,
+        builder,
+        "chat-switching",
+        async () => await Promise.resolve(watching()),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "draft",
+        undefined,
+        "desktop"
+      );
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await settled();
+      const said: Record<string, string | undefined> = {};
+      for (const name of ["Draft", "Live"]) {
+        const choice = button(name);
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        await act(async () => {
+          choice.focus();
+          await Promise.resolve();
+        });
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await settled();
+        said[name] = (choice.getAttribute("aria-describedby") ?? "")
+          .split(" ")
+          .map(
+            (id) => document.querySelector(`#${CSS.escape(id)}`)?.textContent
+          )
+          .join("");
+      }
+      const inView: Record<string, readonly string[]> = {};
+      for (const view of ["code", "data", "settings"]) {
+        // oxlint-disable-next-line no-await-in-loop -- one view after the other
+        await act(async () => {
+          router.history.push(`/apps/invoice-desk?view=${view}`);
+          await router.load();
+        });
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await settled();
+        inView[view] = previewVersions();
+      }
+      // From General, which is of neither version, Live opens in Preview.
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await press(button("Live"));
+      seen[String(currentVersion)] = {
+        said,
+        inView,
+        off: off(button("Live")),
+        pressed: router.state.location.href,
+      };
+      takenDown();
+    }
+
+    const versions = ["Draft*", "Live"];
+    const inView = { code: versions, data: versions, settings: versions };
+    const draft = "Draft runs on made-up data, Live on your own.";
+    expect(seen).toStrictEqual({
+      null: {
+        said: { Draft: draft, Live: "Publish to use your own data." },
+        inView,
+        off: true,
+        pressed: "/apps/invoice-desk?view=settings",
+      },
+      1: {
+        said: {
+          Draft: draft,
+          Live: "Live runs on your own data, and changes are real.",
+        },
+        inView,
+        off: false,
+        pressed: "/apps/invoice-desk?env=live",
+      },
+    });
+  });
+
+  it("says over the App each time that a draft's press sent nothing, before anything else that fails, also once its line was closed", async () => {
+    const core = new PreviewingCore(undefined, deskOfDraft);
+    socketsTo(core);
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      builder,
+      "chat-sending",
+      async () => await Promise.resolve(watching())
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    const bridge = bridgeOf(await startFrame());
+    const reply: FrameCall = {
+      ...callOf("emails.send", "app.preview_side_effect"),
+      kind: "action",
+    };
+    await tells(bridge, callOf("emails.list", null), {
+      ...callOf("emails.sum", "app.preview_no_sample"),
+      kind: "action",
+    });
+    const summed = lineAbove();
+    await tells(bridge, reply);
+    const replied = lineAbove();
+    const first = alertAbove();
+    await tells(bridge, reply);
+    const again = lineAbove();
+    // A new alert, so a screen reader says it again.
+    const anew = alertAbove() !== null && alertAbove() !== first;
+    await press(button("Dismiss"));
+    const closed = lineAbove();
+    await tells(bridge, reply);
+
+    const nothingSent = {
+      says: "Nothing was sent or changed: it's a draft.",
+      acts: ["Dismiss"],
+    };
+    const limited = {
+      says: "Part of this app only works on Live.",
+      acts: ["Fix with Grasp", "Dismiss"],
+    };
+    expect({
+      summed,
+      replied,
+      again,
+      anew,
+      closed,
+      afterClosed: lineAbove(),
+    }).toStrictEqual({
+      summed: limited,
+      replied: nothingSent,
+      again: nothingSent,
+      anew: true,
+      closed: limited,
+      afterClosed: nothingSent,
+    });
+  });
+
+  it("says that a draft's press sent nothing above Grasp's own card too, once nothing the App reads works", async () => {
+    const core = new PreviewingCore(undefined, deskOfDraft);
+    socketsTo(core);
+    await opened(
+      fakeApps({ currentVersion: null }).apps,
+      builder,
+      "chat-sending-covered",
+      async () => await Promise.resolve(watching())
+    );
+    await act(async () => {
+      await core.reached;
+    });
+    await settled();
+    const bridge = bridgeOf(await startFrame());
+    await tells(
+      bridge,
+      { ...callOf("emails.send", "app.preview_side_effect"), kind: "action" },
+      callOf("emails.top", "app.preview_no_sample")
+    );
+    const both = recovery("Invoices, your version");
+    await press(button("Dismiss"));
+
+    const covered = {
+      frame: "covered",
+      card: {
+        title: "This part only works on Live",
+        acts: ["Fix with Grasp", "Show the app anyway"],
+      },
+    };
+    expect({
+      both,
+      closed: recovery("Invoices, your version"),
+    }).toStrictEqual({
+      both: {
+        ...covered,
+        line: {
+          says: "Nothing was sent or changed: it's a draft.",
+          acts: ["Dismiss"],
+        },
+      },
+      closed: { ...covered, line: null },
     });
   });
 
@@ -6295,9 +6491,9 @@ describe(AppWorkspace, () => {
       otherViews: {
         code: {
           views: ["Preview", "Code*", "Data", "General"],
-          slots: ["site-header-start", "site-header-end"],
+          slots: ["site-header-start", "site-header-center", "site-header-end"],
           wayBack: null,
-          versions: [],
+          versions: ["Draft*", "Live"],
           controlsInStart: false,
           controlsInCenter: false,
           statusInEnd: false,
@@ -6306,9 +6502,9 @@ describe(AppWorkspace, () => {
         },
         data: {
           views: ["Preview", "Code", "Data*", "General"],
-          slots: ["site-header-start", "site-header-end"],
+          slots: ["site-header-start", "site-header-center", "site-header-end"],
           wayBack: null,
-          versions: [],
+          versions: ["Draft*", "Live"],
           controlsInStart: false,
           controlsInCenter: false,
           statusInEnd: false,
@@ -6317,9 +6513,9 @@ describe(AppWorkspace, () => {
         },
         settings: {
           views: ["Preview", "Code", "Data", "General*"],
-          slots: ["site-header-start", "site-header-end"],
+          slots: ["site-header-start", "site-header-center", "site-header-end"],
           wayBack: null,
-          versions: [],
+          versions: ["Draft*", "Live"],
           controlsInStart: false,
           controlsInCenter: false,
           statusInEnd: false,

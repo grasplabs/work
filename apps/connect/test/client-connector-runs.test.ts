@@ -1023,6 +1023,33 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
+  it("describes a native contract with no connection named, as a draft App's sample data is checked, and never tells of a client's connector or an unknown one", async () => {
+    const id = clientConnectorId();
+    await live(id);
+
+    const native = await hosted.connectorContract({
+      contract: "google-workspace.gmail.users.labels@1",
+    });
+    expect({
+      native: Object.entries(native.actions).map(([name, { readOnly }]) => [
+        name,
+        readOnly,
+      ]),
+      clients: await outcome(
+        hosted.connectorContract({ contract: `${id}.items@1` })
+      ),
+      unknown: await outcome(
+        hosted.connectorContract({
+          contract: "google-workspace.gmail.nothing@1",
+        })
+      ),
+    }).toStrictEqual({
+      native: [["list", true]],
+      clients: "connect.contract_not_found",
+      unknown: "connect.contract_not_found",
+    });
+  });
+
   it("checks a stored GET against its contract only when called, leaving other reads and writes available", async () => {
     const id = clientConnectorId();
     const { id: version } = await live(id);

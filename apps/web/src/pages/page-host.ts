@@ -28,7 +28,7 @@ import { inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { loadAnewForFailedStart } from "../newer-build.ts";
 import { CallHealth } from "./call-health.ts";
-import type { CallTrouble } from "./call-health.ts";
+import type { CallTold } from "./call-health.ts";
 import { frameActs } from "./frame-acts.ts";
 import { inTime, isPong, stage, StageTimeoutError } from "./frame-stages.ts";
 import { startFrame } from "./frame-start.ts";
@@ -374,8 +374,8 @@ export interface PageOpening {
   pages?: (pages: readonly string[]) => void;
   /** The build its frame shows, once its page runs: the version it opened. */
   shows?: (at: PreviewAt) => void;
-  /** What fails of its calls now (call-health.ts); null once nothing does. */
-  trouble?: (trouble: CallTrouble | null) => void;
+  /** What fails of its calls now, and the last act a preview refused (call-health.ts). */
+  trouble?: CallTold;
 }
 
 /**
@@ -429,14 +429,14 @@ const askingFor =
  * always heard of.
  */
 const callHealth = (
-  tell: ((trouble: CallTrouble | null) => void) | undefined,
+  tell: CallTold | undefined,
   cleanups: (() => void)[]
 ): CallHealth =>
   new CallHealth(
-    gathered<[CallTrouble | null]>(
+    gathered<Parameters<CallTold>>(
       pageLimits.requests,
-      (trouble) => {
-        tell?.(trouble);
+      (trouble, refused) => {
+        tell?.(trouble, refused);
       },
       cleanups
     )
@@ -1110,8 +1110,8 @@ export interface PreviewListeners {
    * then each it took. None for a start that failed, which showed nothing.
    */
   shows?: (at: PreviewAt) => void;
-  /** What fails of its calls now (call-health.ts); null once nothing does. */
-  trouble?: (trouble: CallTrouble | null) => void;
+  /** What fails of its calls now, and the last act a preview refused (call-health.ts). */
+  trouble?: CallTold;
   /** The frame runs a newer build of the draft now. */
   moved?: () => void;
 }

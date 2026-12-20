@@ -4918,6 +4918,7 @@ msgstr "Volver a {name}"
 msgid "Back to {title}"
 msgstr "Volver a {title}"
 
+#: src/pages/frame-failure.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 msgid "Back to Apps"
 msgstr "Volver a Aplicaciones"
@@ -5896,10 +5897,6 @@ msgstr "Los cambios y todo lo que cuesta dinero piden permiso antes"
 #: src/connections/connector-information.tsx
 msgid "Changes ask first"
 msgstr "Los cambios piden permiso antes"
-
-#: src/apps/app-workspace.tsx
-msgid "Changes here affect the app’s live data."
-msgstr "Los cambios que hagas aquí afectan a los datos reales de la app."
 
 #: src/drafts/share-with-team.tsx
 msgid "Changes only you see"
@@ -8809,9 +8806,25 @@ msgstr "El borrador tiene un problema"
 msgid "Draft has a problem · Fix"
 msgstr "El borrador tiene un problema · Corregir"
 
+#: src/pages/call-failed.tsx
+msgid "Draft has no made-up data for it."
+msgstr "El borrador no tiene datos inventados para ella."
+
+#: src/pages/call-failed.tsx
+msgid "Draft has no made-up data for it. Open Live to see it work."
+msgstr "El borrador no tiene datos inventados para ella. Abre En vivo para verla funcionar."
+
 #: src/connections/descriptions.ts
 msgid "Draft newsletters and manage email contacts"
 msgstr "Redacta boletines y gestiona contactos de correo"
+
+#: src/pages/draft-rule.ts
+msgid "Draft runs on made-up data, Live on your own."
+msgstr "Borrador usa datos inventados; En vivo, los tuyos."
+
+#: src/error-words.ts
+msgid "Draft sends and changes nothing. This part only works on Live."
+msgstr "El borrador no envía ni cambia nada. Esta parte solo funciona en vivo."
 
 #: src/brain/opportunities-page.tsx
 msgctxt "drafts a skill from an opportunity"
@@ -13887,6 +13900,10 @@ msgctxt "workflows that are on"
 msgid "Live"
 msgstr "Activo"
 
+#: src/apps/app-workspace.tsx
+msgid "Live runs on your own data, and changes are real."
+msgstr "En vivo usa tus datos y los cambios son reales."
+
 #: src/drafts/publish-popover.tsx
 msgid "Live version can't open"
 msgstr "La versión publicada no se abre"
@@ -14937,10 +14954,6 @@ msgstr "Mis apps"
 #: ../research/client/enroll.tsx
 msgid "My own work"
 msgstr "Mi propio trabajo"
-
-#: src/apps/fix-with-grasp.ts
-msgid "My version of the App asks for data a preview can't reach. Add sample data for the preview, and keep the real data for the live App:"
-msgstr "Mi versión de la App pide datos a los que una vista previa no puede acceder. Añade datos de ejemplo para la vista previa y mantén los datos reales para la App en vivo:"
 
 #: src/apps/fix-with-grasp.ts
 msgid "My version of the App didn't work. Find out why and fix it:"
@@ -16543,6 +16556,10 @@ msgstr "Aún no hay nada que ejecutar"
 msgid "Nothing was added. Fix these rows and try again."
 msgstr "No se ha añadido nada. Corrige estas filas e inténtalo de nuevo."
 
+#: src/pages/call-failed.tsx
+msgid "Nothing was sent or changed: it's a draft."
+msgstr "Nada enviado ni cambiado: es un borrador."
+
 #: src/brain/brain.ts
 #: src/workflows/step-inspector.tsx
 msgid "Nothing yet"
@@ -17679,6 +17696,10 @@ msgstr "París"
 msgid "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
 msgstr "No se pudo cargar una parte de Inicio, así que pueden faltar elementos. Vuelve a cargar la página para intentarlo de nuevo."
 
+#: src/apps/fix-with-grasp.ts
+msgid "Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app that this part only works on Live, and add no made-up data to the code:"
+msgstr "Una parte de mi versión de la app pide algo que un borrador no puede hacer. Haz que el resto funcione sin ello, di claramente en la app que esta parte solo funciona en vivo y no añadas datos inventados al código:"
+
 #: src/error-words.ts
 msgid "Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where."
 msgstr "Una parte del registro de auditoría archivado no se puede leer. Elige Comprobar ahora en Integridad y archivo para ver dónde."
@@ -17696,8 +17717,8 @@ msgid "Part of this app needs access it doesn't have yet."
 msgstr "Una parte de esta app necesita un acceso que todavía no tiene."
 
 #: src/pages/call-failed.tsx
-msgid "Part of this app needs real data, which previews can't reach yet."
-msgstr "Una parte de esta app necesita datos reales, a los que las vistas previas todavía no pueden acceder."
+msgid "Part of this app only works on Live."
+msgstr "Una parte de esta app solo funciona en vivo."
 
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
@@ -18354,25 +18375,9 @@ msgstr "Vista previa de tu chat"
 msgid "Preview width: {name}"
 msgstr "Ancho de la vista previa: {name}"
 
-#: src/pages/page-frame.tsx
-msgid "Preview: changes nothing, reads no real data"
-msgstr "Vista previa: no cambia nada ni lee datos reales"
-
 #: src/activity/audit-words.ts
 msgid "Previewed a file"
 msgstr "Previsualizó un archivo"
-
-#: src/pages/call-failed.tsx
-msgid "Previews can't reach connected apps or company data yet. Ask Grasp to add sample data, or publish the app to use real data."
-msgstr "Las vistas previas todavía no pueden acceder a aplicaciones conectadas ni a datos de la empresa. Pide a Grasp que añada datos de ejemplo o publica la app para usar datos reales."
-
-#: src/error-words.ts
-msgid "Previews can't reach connected apps or company data yet. Open Live or publish the app to use real data."
-msgstr "Las vistas previas todavía no pueden acceder a aplicaciones conectadas ni a datos de la empresa. Abre En vivo o publica la app para usar datos reales."
-
-#: src/pages/call-failed.tsx
-msgid "Previews can't reach connected apps or company data yet. Open Live to use real data."
-msgstr "Las vistas previas todavía no pueden acceder a aplicaciones conectadas ni a datos de la empresa. Abre En vivo para usar datos reales."
 
 #: src/frame/ui-words.tsx
 msgctxt "the question before"
@@ -18537,6 +18542,10 @@ msgstr "Publícalo para fijar sus parámetros."
 #: src/apps/app-tiles.tsx
 msgid "Publish it with a page to open it."
 msgstr "Publícala con una página."
+
+#: src/apps/app-workspace.tsx
+msgid "Publish to use your own data."
+msgstr "Publica para usar tus propios datos."
 
 #: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
@@ -21265,10 +21274,6 @@ msgstr "Ver esta versión"
 #: src/connections/descriptions.ts
 msgid "See upcoming meetings, booking links, and availability"
 msgstr "Consulta próximas reuniones, enlaces de reserva y disponibilidad"
-
-#: src/apps/app-workspace.tsx
-msgid "See what your team sees"
-msgstr "Ver lo que ve tu equipo"
 
 #: src/connections/descriptions.ts
 msgid "See which companies visit your website"
@@ -25358,6 +25363,10 @@ msgstr "Esta App no guarda registros, así que tampoco guarda archivos."
 msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
 msgstr "Esta aplicación guarda lo que le envían personas de fuera de la empresa a través de una dirección de correo o un webhook, así que no se puede compartir con un invitado. Aún se puede compartir con personas de la empresa."
 
+#: src/pages/frame-failure.tsx
+msgid "This app may not be shared with you, or it may not exist."
+msgstr "Puede que esta app no esté compartida contigo o que no exista."
+
 #: src/error-words.ts
 msgid "This App needed too much computing power and was stopped. Tell the person who built it."
 msgstr "Esta aplicación necesitó demasiada capacidad de cálculo y se detuvo. Avisa a quien la creó."
@@ -26088,6 +26097,14 @@ msgstr "Esta página quiere abrir otro sitio en una pestaña nueva. Ábrelo solo
 msgid "This page was stopped"
 msgstr "Esta página se detuvo"
 
+#: src/pages/call-failed.tsx
+msgid "This part only works on Live"
+msgstr "Esta parte solo funciona en vivo"
+
+#: src/error-words.ts
+msgid "This part only works on Live. Draft has no made-up data for it."
+msgstr "Esta parte solo funciona en vivo. El borrador no tiene datos inventados para ella."
+
 #: src/interview/closed.tsx
 msgid "This permanently deletes your interview, including the audio, transcript, feedback and measurements. Your consent is withdrawn and your link stops working. Backups may keep a copy for up to 30 days."
 msgstr "Se eliminará tu entrevista de forma permanente, incluidos el audio, la transcripción, tus comentarios y las mediciones. Se retirará tu consentimiento y tu enlace dejará de funcionar. Las copias de seguridad pueden conservar los datos hasta 30 días."
@@ -26107,10 +26124,6 @@ msgstr "Este plan ya no está, o ya se construyó."
 #: src/error-words.ts
 msgid "This plan needs a connection that isn't set up yet. Connect it, then choose Build it."
 msgstr "Este plan necesita una conexión que todavía no está configurada. Conéctala y luego pulsa Constrúyelo."
-
-#: src/pages/call-failed.tsx
-msgid "This preview can't show real data"
-msgstr "Esta vista previa no puede mostrar datos reales"
 
 #: src/onboarding/ai-choice.tsx
 msgid "This provider has no model to offer yet."
@@ -28902,10 +28915,6 @@ msgctxt "a source of the Brain"
 msgid "What your team said"
 msgstr "Lo que dijo tu equipo"
 
-#: src/apps/app-workspace.tsx
-msgid "What your team sees"
-msgstr "Lo que ve tu equipo"
-
 #: src/activity/audit-log.tsx
 msgid "Whatever the filters, a JSON file also lists everyone's calls whose outcome is unknown as it ends, up to 1,000: whose each is, the connection, what it did and when. For only the events the filters match, choose CSV."
 msgstr "Sean cuales sean los filtros, un archivo JSON también lista las llamadas de resultado desconocido de todos al terminar, hasta 1.000: de quién es cada una, la conexión, qué hizo y cuándo. Para solo los eventos que coinciden con los filtros, elige CSV."
@@ -29940,6 +29949,10 @@ msgstr "No puedes abrir esta App"
 #: src/pages/frame-failure.tsx
 msgid "You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see."
 msgstr "No puedes abrir esta aplicación: tu rol no lo permite o usa datos que no puedes ver."
+
+#: src/pages/frame-failure.tsx
+msgid "You can't open this page"
+msgstr "No puedes abrir esta página"
 
 #: src/brain/memory-document.tsx
 msgid "You can't read anything the Brain remembers about this."

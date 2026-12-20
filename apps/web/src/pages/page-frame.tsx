@@ -33,7 +33,8 @@ import type { PendingLink } from "../link-confirmation.tsx";
 import { useCore } from "../use-core.ts";
 import { CallFailedCard, CallFailedStrip } from "./call-failed.tsx";
 import type { FrameHelp } from "./call-failed.tsx";
-import type { CallTrouble } from "./call-health.ts";
+import type { CallCause, CallTold, CallTrouble } from "./call-health.ts";
+import { draftRule } from "./draft-rule.ts";
 import { FrameCover, FrameLoading } from "./frame-cover.tsx";
 import { fixable, FrameFailure } from "./frame-failure.tsx";
 import { frameQuestions } from "./frame-questions.ts";
@@ -75,6 +76,20 @@ const styles = stylex.create({
     borderBlockEndColor: colors.border,
   },
   chrome: { gap: space[2], padding: space[3] },
+  // One line on a phone too: what the bar says stays whole, and the App's
+  // name goes out of sight where there is no room for all of it, there for
+  // screen readers still: it wraps under a first line that holds nothing,
+  // and only that line shows.
+  label: { flexShrink: 0 },
+  named: { minWidth: 0 },
+  name: {
+    display: "flex",
+    flexWrap: "wrap",
+    height: "1lh",
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    "::before": { content: "''", width: 1, height: "1lh" },
+  },
   barEnd: { display: "flex", flexGrow: 1, justifyContent: "flex-end" },
   page: {
     position: "relative",
@@ -274,8 +289,8 @@ interface FrameProps extends FrameSource {
   onPages?: ((pages: readonly string[]) => void) | undefined;
   /** Told the build it shows, as its page runs and with each it takes. */
   onShows: (at: PreviewAt) => void;
-  /** Told what fails of its calls now; null once nothing does. */
-  onTrouble: (trouble: CallTrouble | null) => void;
+  /** Told what fails of its calls now, and the last act a preview refused. */
+  onTrouble: CallTold;
   /** With `preview`: told the frame runs a newer build of the draft now. */
   onUpdated: () => void;
   title: string;
@@ -387,8 +402,8 @@ const Frame = ({
               shows: (at) => {
                 showsTo.current(at);
               },
-              trouble: (trouble) => {
-                troubleTo.current(trouble);
+              trouble: (trouble, refused) => {
+                troubleTo.current(trouble, refused);
               },
               moved: () => {
                 updatedTo.current();
@@ -624,9 +639,17 @@ const FrameTop = ({
   }
   return (
     <header {...stylex.props(styles.bar, styles.chrome)}>
-      {bar.label === undefined ? null : <Badge>{bar.label}</Badge>}
-      <Heading level={embedded ? 2 : 1} size="2xs">
-        {appName}
+      {bar.label === undefined ? null : (
+        <Badge style={styles.label}>{bar.label}</Badge>
+      )}
+      <Heading level={embedded ? 2 : 1} size="2xs" style={styles.named}>
+        {bar.label === undefined ? (
+          appName
+        ) : (
+          <span {...stylex.props(styles.name)}>
+            <span>{appName}</span>
+          </span>
+        )}
       </Heading>
       <span {...stylex.props(styles.barEnd)}>
         <FrameStatusLine status={status} />
@@ -657,14 +680,23 @@ const coverOf = (
 interface FrameCalls {
   /** What fails of them now (call-health.ts). */
   trouble: CallTrouble | null;
+  /** The last act of the person's a preview refused; 0 for none (call-health.ts). */
+  refused: number;
   /** Whether the person wants to see an App all of whose calls fail. */
   shownAnyway: boolean;
   /** The trouble whose line the person closed. */
   closedFor?: string | undefined;
+  /** The last refused act whose line the person closed. */
+  closedRefused: number;
 }
 
 /** A start whose page has called nothing yet. */
-const noCalls: FrameCalls = { trouble: null, shownAnyway: false };
+const noCalls: FrameCalls = {
+  trouble: null,
+  refused: 0,
+  shownAnyway: false,
+  closedRefused: 0,
+};
 
 /** How a frame in `state` ended, if it did. */
 const endedOf = (
@@ -674,9 +706,41 @@ const endedOf = (
     ? state
     : undefined;
 
-/** What fails, as one line says it. */
-const lineOf = ({ cause, name }: CallTrouble): string =>
-  `${cause}:${name ?? ""}`;
+/** What the line over an App says (`CallFailedStrip`). */
+interface Lined {
+  cause: CallCause;
+  /** What it is about: another is a new line, read out anew. */
+  line: string;
+  /** What closing it keeps. */
+  closes: Partial<FrameCalls>;
+}
+
+/**
+ * What the line over an App says, if anything, of a frame whose `calls` go
+ * as they do: first that an act of the person's sent and changed nothing,
+ * each time again, also over an App that is `covering`; then what else
+ * fails, which a covered App's card says already. Each until the person
+ * closes it.
+ */
+const linedOf = (
+  { trouble, refused, closedFor, closedRefused }: FrameCalls,
+  covering: boolean
+): Lined | undefined => {
+  if (refused > closedRefused) {
+    return {
+      cause: "change",
+      line: `refused:${refused}`,
+      closes: { closedRefused: refused },
+    };
+  }
+  if (trouble === null || covering) {
+    return undefined;
+  }
+  const line = `${trouble.cause}:${trouble.name ?? ""}`;
+  return line === closedFor
+    ? undefined
+    : { cause: trouble.cause, line, closes: { closedFor: line } };
+};
 
 /**
  * The number of the build a frame `shows`: a preview's revision of the
@@ -709,12 +773,12 @@ const factsOf = (
 /**
  * How the calls of a frame's page go (`FrameCalls`), in `state`: whether
  * the App is covered, as none of them worked (`covering`), or has the line
- * over it of those that don't (`lined`). Tells `onMissing` while the live
+ * over it of those that don't, or sent nothing (`lined`). Tells `onMissing` while the live
  * App misses access, so the page around it doesn't say it twice.
  */
 const useFrameCalls = (state: PageState, onMissing: FrameHelp["onMissing"]) => {
   const [calls, setCalls] = useState<FrameCalls>(noCalls);
-  const { trouble, shownAnyway, closedFor } = calls;
+  const { trouble, shownAnyway } = calls;
   const missing = trouble?.cause === "unavailable";
   useEffect(() => {
     onMissing?.(missing);
@@ -727,10 +791,7 @@ const useFrameCalls = (state: PageState, onMissing: FrameHelp["onMissing"]) => {
   return {
     trouble,
     covering: covering ? shown : undefined,
-    lined:
-      shown === undefined || covering || closedFor === lineOf(shown)
-        ? undefined
-        : shown,
+    lined: runs(state) ? linedOf(calls, covering) : undefined,
     setCalls,
   };
 };
@@ -744,8 +805,9 @@ const useFrameCalls = (state: PageState, onMissing: FrameHelp["onMissing"]) => {
  * its person signed out, what happened shows where the page was
  * (`FrameFailure`). One that runs while its calls fail is covered while
  * none of them worked (`CallFailedCard`), until the person wants to see it
- * anyway, and has a line above it once some did (`CallFailedStrip`). With
- * `help`, for who builds the App, each offers what helps.
+ * anyway, and has a line above it once some did, or once a preview sent
+ * nothing for what the person pressed (`CallFailedStrip`). With `help`,
+ * for who builds the App, each offers what helps.
  */
 const FramedPage = ({
   source,
@@ -1002,15 +1064,15 @@ const FramedPage = ({
       <LeaveConfirmDialog {...leaveDialog} />
       {lined === undefined ? null : (
         <CallFailedStrip
+          cause={lined.cause}
           help={help}
-          key={lineOf(lined)}
+          key={lined.line}
           onClose={() => {
-            setCalls((calls) => ({ ...calls, closedFor: lineOf(lined) }));
+            setCalls((calls) => ({ ...calls, ...lined.closes }));
           }}
           onRetry={retry}
           preview={preview}
           style={styles.strip}
-          trouble={lined}
         />
       )}
       {/* Never the blank frame: covered from the first moment until its
@@ -1022,13 +1084,13 @@ const FramedPage = ({
           covering === undefined ? null : (
             <div {...stylex.props(styles.failure)}>
               <CallFailedCard
+                cause={covering.cause}
                 help={help}
                 onRetry={retry}
                 onShowAnyway={() => {
                   setCalls((calls) => ({ ...calls, shownAnyway: true }));
                 }}
                 preview={preview}
-                trouble={covering}
               />
             </div>
           )
@@ -1058,11 +1120,12 @@ const FramedPage = ({
           {...(onCalled === undefined ? {} : { onCalled })}
           onPages={onPages}
           onShows={setShows}
-          onTrouble={(next) => {
+          onTrouble={(next, refused) => {
             // Worked again: what fails after is said again.
             setCalls(({ closedFor, ...calls }) => ({
               ...calls,
               trouble: next,
+              refused,
               closedFor: next === null ? undefined : closedFor,
             }));
           }}
@@ -1167,9 +1230,10 @@ export const PageFrame = ({
 
 /**
  * The pages of the draft of `app`, running in a sandboxed frame as a
- * preview: its server code changes nothing and reads no real data, and
- * what goes wrong goes to the agent. With `point`, of that checkpoint of
- * the draft, or with `version`, of that version of the App, read-only.
+ * preview: its server code changes nothing outside it and reads made-up
+ * data (`draftRule`), and what goes wrong goes to the agent. With `point`,
+ * of that checkpoint of the draft, or with `version`, of that version of
+ * the App, read-only.
  * `onEnded` is told once it failed (`FrameProps`). Without either, each
  * newer revision of the draft the page heard (`told`) says a write is on its
  * way, and its build, once core pushed it, comes into the open frame: each write
@@ -1240,7 +1304,7 @@ export const PreviewFrame = ({
           ? { kind: "bare" }
           : {
               kind: "chrome",
-              label: t`Preview: changes nothing, reads no real data`,
+              label: t(draftRule),
             }
       }
       embedded

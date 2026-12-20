@@ -4,7 +4,7 @@ import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 
-import type { CallCause, CallTrouble } from "./call-health.ts";
+import type { CallCause } from "./call-health.ts";
 import { FixButton } from "./fix-button.tsx";
 import type { OfferedFix } from "./fix-button.tsx";
 import { PreviewFailed } from "./preview-failed.tsx";
@@ -12,7 +12,7 @@ import { PreviewFailed } from "./preview-failed.tsx";
 // What Grasp says over an App that runs while calls of its server code
 // fail (call-health.ts): a card in its place while nothing of it works,
 // one line above it once some of it does. Both name the cause and offer
-// first what helps with it: the live App where a preview can't go, the
+// first what helps with it: the live App for what a draft never does, the
 // connection a live App misses, Grasp's help with everything else. Someone
 // who only uses the App hears that it doesn't load and may try again:
 // never why, and nothing that builds it.
@@ -29,7 +29,8 @@ export interface FrameHelp {
 }
 
 interface CallFailedProps {
-  trouble: CallTrouble;
+  /** Why a call failed, as the frame told it. */
+  cause: CallCause;
   /** Whether the frame shows a preview of the App's draft, not the live App. */
   preview: boolean;
   /** For who builds the App, in its workspace; none for anyone else. */
@@ -41,7 +42,20 @@ interface CallFailedProps {
 const causeIn = (cause: CallCause, preview: boolean): CallCause =>
   preview && cause === "unavailable" ? "sandbox" : cause;
 
-/** What helps with `cause`, the one that helps most first; one main button at most. */
+/** What a draft never does, and the live App does: nothing is broken to fix. */
+const isLimit = (cause: CallCause): boolean =>
+  cause === "sandbox" || cause === "change";
+
+/**
+ * Whether anything helps with `cause`: trying again never does with what a
+ * draft can't do, nor is there anything to fix in what it refused to send.
+ */
+const helps = (cause: CallCause, help: FrameHelp | undefined): boolean =>
+  !isLimit(cause) ||
+  help?.onOpenLive !== undefined ||
+  (help !== undefined && cause === "sandbox");
+
+/** What helps with `cause` (`helps`), the one that helps most first; one main button at most. */
 const CallActions = ({
   cause,
   help,
@@ -67,9 +81,8 @@ const CallActions = ({
   if (help === undefined) {
     return retry(true);
   }
-  const first =
-    (cause === "unavailable" ? help.access?.(size) : undefined) ??
-    (cause === "sandbox" && help.onOpenLive !== undefined ? (
+  if (isLimit(cause) && help.onOpenLive !== undefined) {
+    return (
       <Button
         onClick={() => {
           help.onOpenLive?.();
@@ -79,7 +92,9 @@ const CallActions = ({
       >
         {t`Open Live`}
       </Button>
-    ) : undefined);
+    );
+  }
+  const first = cause === "unavailable" ? help.access?.(size) : undefined;
   const follows = first !== undefined;
   return (
     <>
@@ -100,22 +115,22 @@ const CallActions = ({
  * once the person wants to see it anyway (`onShowAnyway`).
  */
 export const CallFailedCard = ({
-  trouble,
+  cause: told,
   preview,
   help,
   onRetry,
   onShowAnyway,
 }: CallFailedProps & { onShowAnyway: () => void }) => {
   const { t } = useLingui();
-  const cause = causeIn(trouble.cause, preview);
+  const cause = causeIn(told, preview);
   const said = (): { title: string; sentence: string } => {
-    if (cause === "sandbox") {
+    if (isLimit(cause)) {
       return {
-        title: t`This preview can't show real data`,
+        title: t`This part only works on Live`,
         sentence:
           help?.onOpenLive === undefined
-            ? t`Previews can't reach connected apps or company data yet. Ask Grasp to add sample data, or publish the app to use real data.`
-            : t`Previews can't reach connected apps or company data yet. Open Live to use real data.`,
+            ? t`Draft has no made-up data for it.`
+            : t`Draft has no made-up data for it. Open Live to see it work.`,
       };
     }
     if (help === undefined && !preview) {
@@ -137,7 +152,11 @@ export const CallFailedCard = ({
   const { title, sentence } = said();
   return (
     <PreviewFailed
-      actions={<CallActions cause={cause} help={help} onRetry={onRetry} />}
+      actions={
+        helps(cause, help) ? (
+          <CallActions cause={cause} help={help} onRetry={onRetry} />
+        ) : undefined
+      }
       onShowAnyway={onShowAnyway}
       sentence={sentence}
       title={title}
@@ -150,7 +169,7 @@ export const CallFailedCard = ({
  * until the failed part works or the person closes it (`onClose`).
  */
 export const CallFailedStrip = ({
-  trouble,
+  cause: told,
   preview,
   help,
   onRetry,
@@ -158,10 +177,13 @@ export const CallFailedStrip = ({
   style,
 }: CallFailedProps & { onClose: () => void; style?: LayoutStyle }) => {
   const { t } = useLingui();
-  const cause = causeIn(trouble.cause, preview);
+  const cause = causeIn(told, preview);
   const said = (): string => {
+    if (cause === "change") {
+      return t`Nothing was sent or changed: it's a draft.`;
+    }
     if (cause === "sandbox") {
-      return t`Part of this app needs real data, which previews can't reach yet.`;
+      return t`Part of this app only works on Live.`;
     }
     return cause === "unavailable" && help !== undefined
       ? t`Part of this app needs access it doesn't have yet.`
@@ -170,15 +192,19 @@ export const CallFailedStrip = ({
   return (
     <Alert
       appearance="banner"
-      live="polite"
+      // Said at once and each time, where it answers what the person pressed.
+      live={cause === "change" ? "assertive" : "polite"}
       onClose={onClose}
       style={style}
-      variant="warning"
+      // A draft's limit is how drafts work: no warning, as nothing is broken.
+      variant={isLimit(cause) ? "default" : "warning"}
     >
       <AlertTitle>{said()}</AlertTitle>
-      <AlertAction>
-        <CallActions cause={cause} help={help} onRetry={onRetry} size="xs" />
-      </AlertAction>
+      {helps(cause, help) ? (
+        <AlertAction>
+          <CallActions cause={cause} help={help} onRetry={onRetry} size="xs" />
+        </AlertAction>
+      ) : null}
     </Alert>
   );
 };

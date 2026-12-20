@@ -22,9 +22,12 @@ export interface FixFacts extends FrameFacts {
 
 /** What is wrong, in one sentence, and what is asked of the agent. */
 const introOf = (i18n: I18n, { env, reason, code }: FixFacts): string => {
-  if (env === "draft" && code === "app.preview_side_effect") {
+  if (
+    env === "draft" &&
+    (code === "app.preview_no_sample" || code === "app.preview_side_effect")
+  ) {
     return i18n._(
-      msg`My version of the App asks for data a preview can't reach. Add sample data for the preview, and keep the real data for the live App:`
+      msg`Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app that this part only works on Live, and add no made-up data to the code:`
     );
   }
   if (env === "live" && code === "permission.unavailable") {

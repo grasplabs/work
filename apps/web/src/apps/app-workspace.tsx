@@ -31,6 +31,11 @@ import {
   ToggleGroupItem,
 } from "@grasp-os/ui/components/toggle-group";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import {
   AppWindowIcon,
   ArchiveIcon,
   EllipsisIcon,
@@ -38,18 +43,12 @@ import {
   Maximize2Icon,
   RefreshCwIcon,
   SparklesIcon,
-  UsersIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import {
-  Link,
-  useNavigate,
-  useRouter,
-  useRouterState,
-} from "@tanstack/react-router";
+import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { ReactNode, Ref, RefObject } from "react";
 
@@ -74,6 +73,7 @@ import type { Loaded } from "../load-from-core.tsx";
 import { appHref, isSubPath, pageHref } from "../pages/app-address.ts";
 import type { FrameHelp } from "../pages/call-failed.tsx";
 import { takeCardPicture } from "../pages/card-picture.ts";
+import { draftRule } from "../pages/draft-rule.ts";
 import type { OfferedFix } from "../pages/fix-button.tsx";
 import { FrameCover } from "../pages/frame-cover.tsx";
 import { FrameStatusLine } from "../pages/frame-status.tsx";
@@ -229,28 +229,24 @@ const styles = stylex.create({
     minHeight: 0,
   },
   strip: { flexShrink: 0 },
+  // One line of its own, however narrow a tooltip is elsewhere.
+  oneLine: { maxWidth: "calc(100vw - 1rem)" },
   padded: { padding: space[4] },
 });
 
 /**
  * What else the workspace does, in every view of it: the preview's Reload
  * and full page, which its controls have no room for on a phone
- * (`preview`), what the team sees, where nothing else leads there
- * (`team`), and Fix with Grasp (`fix`), whatever the page says of the App.
+ * (`preview`), and Fix with Grasp (`fix`), whatever the page says of the App.
  */
 const MoreMenu = ({
-  app,
   preview,
-  team,
   fix,
 }: {
-  app: string;
   preview: PreviewControlsProps | undefined;
-  team: boolean;
   fix: OfferedFix;
 }) => {
   const { t } = useLingui();
-  const held = useWorkspaceSearch();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -282,18 +278,6 @@ const MoreMenu = ({
             </a>
           </DropdownMenuItem>
         )}
-        {team ? (
-          <DropdownMenuItem asChild icon={UsersIcon}>
-            <Link
-              params={{ app }}
-              replace
-              search={versionSearch(held, "live")}
-              to="/apps/$app"
-            >
-              {t`See what your team sees`}
-            </Link>
-          </DropdownMenuItem>
-        ) : null}
         <DropdownMenuItem
           disabled={fix.unavailable !== undefined}
           icon={SparklesIcon}
@@ -308,8 +292,23 @@ const MoreMenu = ({
   );
 };
 
-/** The same address as Publish's live link, with a history entry for each switch. */
-const PreviewVersion = ({ env }: { env: WorkspaceEnv }) => {
+/**
+ * Which version the workspace shows, and the one thing that says whose data
+ * it runs on: Draft always on made-up data, Live always on the person's
+ * own, where changes are real. There in every view for who builds the App,
+ * Live out of use until it is published (`published`), saying why. Each choice is a new history
+ * entry, at the address of Publish's live link; from General, which has
+ * nothing of either version's to show, it leads to Preview. A press on the
+ * version that shows says what it is, on a phone too; one that leads to the
+ * other says nothing over what opens, which may have something to say.
+ */
+const PreviewVersion = ({
+  env,
+  published,
+}: {
+  env: WorkspaceEnv;
+  published: boolean;
+}) => {
   const { t } = useLingui();
   const navigate = useNavigate({ from: "/apps/$app" });
   const held = useWorkspaceSearch();
@@ -319,16 +318,33 @@ const PreviewVersion = ({ env }: { env: WorkspaceEnv }) => {
       onValueChange={([next]) => {
         if ((next === "draft" || next === "live") && next !== env) {
           void navigate({
-            search: versionSearch(held, next),
+            search: versionSearch(
+              held.view === "settings" ? { ...held, view: undefined } : held,
+              next
+            ),
           });
         }
       }}
       value={[env]}
     >
-      <ToggleGroupItem value="draft">{t`Draft`}</ToggleGroupItem>
-      <ToggleGroupItem value="live">
-        {t({ message: "Live", context: "where an App stands" })}
-      </ToggleGroupItem>
+      <Tooltip toggleable={env === "draft"}>
+        <TooltipTrigger asChild>
+          <ToggleGroupItem value="draft">{t`Draft`}</ToggleGroupItem>
+        </TooltipTrigger>
+        <TooltipContent style={styles.oneLine}>{t(draftRule)}</TooltipContent>
+      </Tooltip>
+      <Tooltip toggleable={env === "live" || !published}>
+        <TooltipTrigger asChild>
+          <ToggleGroupItem disabled={!published} value="live">
+            {t({ message: "Live", context: "where an App stands" })}
+          </ToggleGroupItem>
+        </TooltipTrigger>
+        <TooltipContent style={styles.oneLine}>
+          {published
+            ? t`Live runs on your own data, and changes are real.`
+            : t`Publish to use your own data.`}
+        </TooltipContent>
+      </Tooltip>
     </ToggleGroup>
   );
 };
@@ -347,15 +363,12 @@ const WorkspaceBar = ({
   status,
   repair,
   version,
-  team = false,
 }: {
   app: ViewedApp;
   back: LinkedCrumb;
   view: WorkspaceView;
-  /** The selected version when Preview can switch between draft and live. */
+  /** The version shown, for who may switch between the draft and Live. */
   version?: WorkspaceEnv | undefined;
-  /** Whether "…" leads to what the team sees: nothing else on the page does. */
-  team?: boolean;
   /** The preview's own controls, beside the views while it shows. */
   preview?: PreviewControlsProps | undefined;
   /** What the preview's frame is doing besides showing the App. */
@@ -383,12 +396,7 @@ const WorkspaceBar = ({
       actions={
         <>
           {repair === undefined ? null : (
-            <MoreMenu
-              app={app.id}
-              fix={repair}
-              preview={previewing ? preview : undefined}
-              team={team}
-            />
+            <MoreMenu fix={repair} preview={previewing ? preview : undefined} />
           )}
           {shares ? (
             <ShareWithTeam
@@ -413,10 +421,15 @@ const WorkspaceBar = ({
       // sidebar stays the product's own, Apps marked in it.
       lead={<StudioViews view={view} withVersion={version !== undefined} />}
       middle={
-        previewing ? (
+        previewing || version !== undefined ? (
           <>
-            {version === undefined ? null : <PreviewVersion env={version} />}
-            <PreviewControls {...preview} />
+            {version === undefined ? null : (
+              <PreviewVersion
+                env={version}
+                published={app.currentVersion !== null}
+              />
+            )}
+            {previewing ? <PreviewControls {...preview} /> : null}
           </>
         ) : undefined
       }
@@ -651,58 +664,6 @@ const ReadOnlyBar = ({
         }}
       />
     </>
-  );
-};
-
-/**
- * On the line of changes only its builders see: what the team sees
- * instead (`?env=live`), with the way back over it (`TeamViewBar`).
- */
-const TeamViewLink = ({ app }: { app: string }) => {
-  const { t } = useLingui();
-  const held = useWorkspaceSearch();
-  return (
-    <Button size="xs" variant="ghost" asChild>
-      <Link
-        params={{ app }}
-        replace
-        search={versionSearch(held, "live")}
-        to="/apps/$app"
-      >
-        {t`See what your team sees`}
-      </Link>
-    </Button>
-  );
-};
-
-/**
- * Over the main area while it shows what the team sees (`?env=live`,
- * with a way back where the version switch is unavailable).
- */
-const TeamViewBar = ({ app, back }: { app: string; back: boolean }) => {
-  const { t } = useLingui();
-  const held = useWorkspaceSearch();
-  return (
-    <Alert appearance="banner" icon={UsersIcon} style={styles.strip}>
-      <AlertTitle>{t`What your team sees`}</AlertTitle>
-      <AlertDescription>
-        {t`Changes here affect the app’s live data.`}
-      </AlertDescription>
-      {back ? (
-        <AlertAction>
-          <Button size="xs" variant="ghost" asChild>
-            <Link
-              params={{ app }}
-              replace
-              search={versionSearch(held, "draft")}
-              to="/apps/$app"
-            >
-              {t`Back to your version`}
-            </Link>
-          </Button>
-        </AlertAction>
-      ) : null}
-    </Alert>
   );
 };
 
@@ -1124,36 +1085,6 @@ const MainArea = ({
   </div>
 );
 
-/** Preview has a two-way switch. Code and Data offer Live in one place. */
-const versionControl = ({
-  app,
-  view,
-  shown,
-  theirs,
-  changesLine,
-}: {
-  app: App;
-  view: WorkspaceView;
-  shown: ReadOnlyShown | undefined;
-  theirs: boolean;
-  changesLine: boolean;
-}): "toggle" | "changes" | "menu" | undefined => {
-  if (
-    app.currentVersion === null ||
-    shown !== undefined ||
-    view === "settings"
-  ) {
-    return undefined;
-  }
-  if (view === "preview") {
-    return "toggle";
-  }
-  if (theirs) {
-    return undefined;
-  }
-  return changesLine ? "changes" : "menu";
-};
-
 /**
  * Whether the workspace shows what the team sees (`?env=live`, or the App
  * opened on it), never an earlier state or version History opened.
@@ -1356,12 +1287,16 @@ const isPagelessDraft = ({
 const stanceOn = (view: WorkspaceView, theirs: boolean): PageStance =>
   theirs && view !== "settings" ? "live" : "building";
 
-/** Shown above a published App's workspace preview when resources aren't served yet. */
+/**
+ * Shown above what the team sees of a published App when resources aren't
+ * served yet: never above the draft, which runs on sample data and needs
+ * none of them.
+ */
 const WorkspaceResourcesBanner = ({
   app,
   identity,
   view,
-  shown,
+  theirs,
   settingUp,
   said,
   onConnected,
@@ -1369,7 +1304,8 @@ const WorkspaceResourcesBanner = ({
   app: ViewedApp;
   identity: Identity;
   view: WorkspaceView;
-  shown: ReadOnlyShown | undefined;
+  /** Whether the workspace shows what the team sees. */
+  theirs: boolean;
   settingUp: boolean;
   /** Whether the App's frame says it misses access already, with what gives it. */
   said: boolean;
@@ -1378,7 +1314,7 @@ const WorkspaceResourcesBanner = ({
   if (
     said ||
     view !== "preview" ||
-    shown !== undefined ||
+    !theirs ||
     settingUp ||
     app.currentVersion === null
   ) {
@@ -1562,7 +1498,6 @@ const Building = ({
     }
   );
   const startWhy = usePreviewStart(theirs, reloads, resets);
-  const control = versionControl({ app, view, shown, theirs, changesLine });
   // What the preview's frame is doing besides showing the App, said in
   // the bar beside its controls.
   const [status, setStatus] = useState<FrameStatus>();
@@ -1607,22 +1542,17 @@ const Building = ({
           repair={repair}
           settingUp={settingUp}
           status={status}
-          version={control === "toggle" ? showing : undefined}
-          team={control === "menu"}
+          version={showing}
           view={view}
         />
       }
     >
-      {theirs ? <TeamViewBar app={app.id} back={control !== "toggle"} /> : null}
       {changesLine && draft !== undefined ? (
         <UnpublishedChanges
           subject={{ kind: "app", id: app.id }}
           draft={draft}
           onChanged={reread}
           running={busy}
-          teamView={
-            control === "changes" ? <TeamViewLink app={app.id} /> : undefined
-          }
         />
       ) : null}
       <WorkspaceResourcesBanner
@@ -1631,7 +1561,7 @@ const Building = ({
         onConnected={reloadPreview}
         said={missing}
         settingUp={settingUp}
-        shown={shown}
+        theirs={theirs}
         view={view}
       />
       <MainArea

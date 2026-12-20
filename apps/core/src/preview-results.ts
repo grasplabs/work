@@ -41,8 +41,12 @@ import { previewAccessMs } from "./page-frame.ts";
 // checks them: a revocation the object never heard of hands out nothing of
 // it either.
 
-/** Raised with each change of what a kept build holds: one of another format is none. */
-const previewResultFormat = 12;
+/**
+ * Raised with each change of what a kept build holds, the page runtime its
+ * frame loads included where core now answers what an older one takes for a
+ * mistake of the draft's (preview-reach.ts): one of another format is none.
+ */
+const previewResultFormat = 14;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";

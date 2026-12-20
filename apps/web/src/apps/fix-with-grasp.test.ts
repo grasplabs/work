@@ -13,13 +13,13 @@ const inspects =
   "Inspect the App's build, code and diagnostics with your own check tools.";
 
 describe("Fix with Grasp's question", () => {
-  it("says which version is shown and the platform's code alone, asking for sample data where a preview can't go, and which access is missing where the live App can't", () => {
+  it("says which version is shown and the platform's code alone, asking for an app that works without it where a draft can't go, with no made-up data in its code, and which access is missing where the live App can't", () => {
     expect(
       [
         fixQuestion(i18n, {
           env: "draft",
           at: 3,
-          code: "app.preview_side_effect",
+          code: "app.preview_no_sample",
         }),
         fixQuestion(i18n, {
           env: "live",
@@ -31,9 +31,9 @@ describe("Fix with Grasp's question", () => {
       ].map((question) => question.split("\n"))
     ).toStrictEqual([
       [
-        "My version of the App asks for data a preview can't reach. Add sample data for the preview, and keep the real data for the live App:",
+        "Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app that this part only works on Live, and add no made-up data to the code:",
         "- Shown: Draft, revision 3",
-        "- Error code: app.preview_side_effect",
+        "- Error code: app.preview_no_sample",
         inspects,
       ],
       [

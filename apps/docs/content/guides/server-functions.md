@@ -162,6 +162,18 @@ Every function in an App may use the App's declared bindings according to its fu
 - Bindings for `people`, `files`, `links`, and default company-wide Brain reads serve as declared without separate admin approval.
 - Changing executable code in an App requires an admin to re-approve its connector bindings even when the tool list stays identical. Editing only the README keeps existing approvals when Grasp verifies that the published code is unchanged.
 
+### Read sample data in the draft
+
+Until you publish, the preview reaches nothing outside the App. Reads of mail and calendars through the Google Workspace and Microsoft 365 contracts answer sample data instead: made-up messages and meetings dated around today, in the same output types as the live App. Write the action as the live App needs it, and never add sample data of your own.
+
+- Sample data honors the request. A search returns only what it matches, pages end, an ID from a list opens, and an unknown ID fails as a failed connector call does in the live App.
+- Whichever mailbox or calendar you name, the answers are those of `you@example.com`. Read the owner's address from the answer rather than comparing it with one you expect.
+- It includes what real mailboxes hold: a thread of 31 messages, an empty subject, a message with no text, attachments, an untitled event, an all-day event and one in another time zone.
+- A connector action that sends or changes something rejects with `app.preview_side_effect`, and nothing happens.
+- Every other connector read, a model call and a Brain read reject with `app.preview_no_sample`.
+
+Catch both errors where the page can go on without that part. Read as the page opens rather than only behind a button, so the preview shows the App working at once. After you publish, the same calls use the real accounts once their bindings are approved.
+
 ### Stream progress from foreground actions
 
 Declare `stream` on an action to publish live progress snapshots to the Page that started it. Call `await ctx.emit(progress)` with the full current state (such as total items added or full text generated so far), never incremental deltas. Grasp validates each snapshot against `stream` and may drop an older snapshot for a slow Page when a newer one arrives. Persist any state that must survive cancellation through a mutation.

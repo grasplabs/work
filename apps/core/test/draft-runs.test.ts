@@ -156,7 +156,7 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
         .map(({ source, at: where, kind }) => ({ source, at: where, kind }))
         .toSorted((a, b) => a.at.localeCompare(b.at)),
     }).toStrictEqual({
-      consulted: "app.preview_side_effect",
+      consulted: "app.preview_no_sample",
       passed: true,
       broken: "internal.unexpected",
       seen: true,

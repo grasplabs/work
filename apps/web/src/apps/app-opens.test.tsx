@@ -435,6 +435,7 @@ describe("opening an App", () => {
       unpublished: { live: false, draft: () => unchanged },
       namesDraft: { env: "draft", draft: () => unchanged },
       namesLive: { env: "live" },
+      namesLiveUnpublished: { env: "live", live: false },
     } as const;
     const seen: Record<string, string[]> = {};
     for (const [name, holds] of Object.entries(cases)) {
@@ -456,10 +457,10 @@ describe("opening an App", () => {
     expect(seen).toStrictEqual({
       unchanged: ["Live"],
       changed: ["Draft"],
-      // Nothing live to switch to.
-      unpublished: [],
+      unpublished: ["Draft"],
       namesDraft: ["Draft"],
       namesLive: ["Live"],
+      namesLiveUnpublished: ["Draft"],
     });
   });
 

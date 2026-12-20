@@ -4918,6 +4918,7 @@ msgstr "Terug naar {name}"
 msgid "Back to {title}"
 msgstr "Terug naar {title}"
 
+#: src/pages/frame-failure.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 msgid "Back to Apps"
 msgstr "Terug naar Apps"
@@ -5896,10 +5897,6 @@ msgstr "Wijzigingen en alles wat geld kost, vragen eerst"
 #: src/connections/connector-information.tsx
 msgid "Changes ask first"
 msgstr "Wijzigingen vragen eerst"
-
-#: src/apps/app-workspace.tsx
-msgid "Changes here affect the app’s live data."
-msgstr "Wat je hier wijzigt, verandert de livegegevens van de app."
 
 #: src/drafts/share-with-team.tsx
 msgid "Changes only you see"
@@ -8809,9 +8806,25 @@ msgstr "Concept heeft een probleem"
 msgid "Draft has a problem · Fix"
 msgstr "Concept heeft een probleem · Oplossen"
 
+#: src/pages/call-failed.tsx
+msgid "Draft has no made-up data for it."
+msgstr "Het concept heeft er geen verzonnen gegevens voor."
+
+#: src/pages/call-failed.tsx
+msgid "Draft has no made-up data for it. Open Live to see it work."
+msgstr "Het concept heeft er geen verzonnen gegevens voor. Open Live om het te zien werken."
+
 #: src/connections/descriptions.ts
 msgid "Draft newsletters and manage email contacts"
 msgstr "Nieuwsbrieven opstellen en e-mailcontacten beheren"
+
+#: src/pages/draft-rule.ts
+msgid "Draft runs on made-up data, Live on your own."
+msgstr "Concept gebruikt verzonnen gegevens, Live je eigen."
+
+#: src/error-words.ts
+msgid "Draft sends and changes nothing. This part only works on Live."
+msgstr "Het concept verstuurt en wijzigt niets. Dit deel werkt alleen in Live."
 
 #: src/brain/opportunities-page.tsx
 msgctxt "drafts a skill from an opportunity"
@@ -13887,6 +13900,10 @@ msgctxt "workflows that are on"
 msgid "Live"
 msgstr "Live"
 
+#: src/apps/app-workspace.tsx
+msgid "Live runs on your own data, and changes are real."
+msgstr "Live gebruikt je eigen gegevens, wijzigingen zijn echt."
+
 #: src/drafts/publish-popover.tsx
 msgid "Live version can't open"
 msgstr "Live versie opent niet"
@@ -14937,10 +14954,6 @@ msgstr "Mijn apps"
 #: ../research/client/enroll.tsx
 msgid "My own work"
 msgstr "Mijn eigen werk"
-
-#: src/apps/fix-with-grasp.ts
-msgid "My version of the App asks for data a preview can't reach. Add sample data for the preview, and keep the real data for the live App:"
-msgstr "Mijn versie van de App vraagt om gegevens waar een voorbeeld niet bij kan. Voeg voorbeeldgegevens toe voor het voorbeeld en houd de echte gegevens voor de live App:"
 
 #: src/apps/fix-with-grasp.ts
 msgid "My version of the App didn't work. Find out why and fix it:"
@@ -16543,6 +16556,10 @@ msgstr "Nog niets om uit te voeren"
 msgid "Nothing was added. Fix these rows and try again."
 msgstr "Er is niets toegevoegd. Corrigeer deze rijen en probeer het opnieuw."
 
+#: src/pages/call-failed.tsx
+msgid "Nothing was sent or changed: it's a draft."
+msgstr "Niets verstuurd of gewijzigd: dit is een concept."
+
 #: src/brain/brain.ts
 #: src/workflows/step-inspector.tsx
 msgid "Nothing yet"
@@ -17679,6 +17696,10 @@ msgstr "Parijs"
 msgid "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
 msgstr "Een deel van Home kon niet worden geladen, dus er kunnen items ontbreken. Laad de pagina opnieuw om het nog eens te proberen."
 
+#: src/apps/fix-with-grasp.ts
+msgid "Part of my version of the app asks for something a draft can't do. Make the rest work without it, say plainly in the app that this part only works on Live, and add no made-up data to the code:"
+msgstr "Een deel van mijn versie van de app vraagt om iets wat een concept niet kan. Laat de rest zonder dat werken, zeg in de app duidelijk dat dit deel alleen in Live werkt en zet geen verzonnen gegevens in de code:"
+
 #: src/error-words.ts
 msgid "Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where."
 msgstr "Een deel van de gearchiveerde audittrail kan niet worden gelezen. Kies Nu controleren onder Integriteit en archief om te zien waar."
@@ -17696,8 +17717,8 @@ msgid "Part of this app needs access it doesn't have yet."
 msgstr "Een deel van deze app heeft toegang nodig die nog ontbreekt."
 
 #: src/pages/call-failed.tsx
-msgid "Part of this app needs real data, which previews can't reach yet."
-msgstr "Een deel van deze app heeft echte gegevens nodig, waar voorbeelden nog niet bij kunnen."
+msgid "Part of this app only works on Live."
+msgstr "Een deel van deze app werkt alleen in Live."
 
 #: src/inbox/outcome-details.tsx
 msgid "Part of what was sent is cut short above. Show it all, or exactly what was sent, before you say it didn't happen."
@@ -18354,25 +18375,9 @@ msgstr "Voorbeeld van je chat"
 msgid "Preview width: {name}"
 msgstr "Breedte van het voorbeeld: {name}"
 
-#: src/pages/page-frame.tsx
-msgid "Preview: changes nothing, reads no real data"
-msgstr "Voorbeeld: wijzigt niets, leest geen echte gegevens"
-
 #: src/activity/audit-words.ts
 msgid "Previewed a file"
 msgstr "Een voorbeeld van een bestand bekeken"
-
-#: src/pages/call-failed.tsx
-msgid "Previews can't reach connected apps or company data yet. Ask Grasp to add sample data, or publish the app to use real data."
-msgstr "Voorbeelden kunnen nog niet bij gekoppelde apps of bedrijfsgegevens. Vraag Grasp om voorbeeldgegevens toe te voegen, of publiceer de app om echte gegevens te gebruiken."
-
-#: src/error-words.ts
-msgid "Previews can't reach connected apps or company data yet. Open Live or publish the app to use real data."
-msgstr "Voorbeelden kunnen nog niet bij gekoppelde apps of bedrijfsgegevens. Open Live of publiceer de app om echte gegevens te gebruiken."
-
-#: src/pages/call-failed.tsx
-msgid "Previews can't reach connected apps or company data yet. Open Live to use real data."
-msgstr "Voorbeelden kunnen nog niet bij gekoppelde apps of bedrijfsgegevens. Open Live om echte gegevens te gebruiken."
 
 #: src/frame/ui-words.tsx
 msgctxt "the question before"
@@ -18537,6 +18542,10 @@ msgstr "Publiceer hem om de parameters in te stellen."
 #: src/apps/app-tiles.tsx
 msgid "Publish it with a page to open it."
 msgstr "Publiceer hem met een pagina."
+
+#: src/apps/app-workspace.tsx
+msgid "Publish to use your own data."
+msgstr "Publiceer om je eigen gegevens te gebruiken."
 
 #: src/apps/app-tiles.tsx
 #: src/apps/apps-overview.tsx
@@ -21265,10 +21274,6 @@ msgstr "Deze versie bekijken"
 #: src/connections/descriptions.ts
 msgid "See upcoming meetings, booking links, and availability"
 msgstr "Komende afspraken, boekingslinks en beschikbaarheid bekijken"
-
-#: src/apps/app-workspace.tsx
-msgid "See what your team sees"
-msgstr "Zien wat je team ziet"
 
 #: src/connections/descriptions.ts
 msgid "See which companies visit your website"
@@ -25358,6 +25363,10 @@ msgstr "Deze App bewaart geen gegevens, dus ook geen bestanden."
 msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
 msgstr "Deze app bewaart wat mensen buiten het bedrijf hem via een e-mailadres of een webhook sturen, dus hij kan niet met een gast gedeeld worden. Met mensen in het bedrijf kan hij nog wel gedeeld worden."
 
+#: src/pages/frame-failure.tsx
+msgid "This app may not be shared with you, or it may not exist."
+msgstr "Misschien is deze app niet met je gedeeld, of bestaat hij niet."
+
 #: src/error-words.ts
 msgid "This App needed too much computing power and was stopped. Tell the person who built it."
 msgstr "Deze app had te veel rekenkracht nodig en is gestopt. Laat het weten aan wie de app heeft gebouwd."
@@ -26088,6 +26097,14 @@ msgstr "Deze pagina wil een andere site openen in een nieuw tabblad. Open die al
 msgid "This page was stopped"
 msgstr "Deze pagina is gestopt"
 
+#: src/pages/call-failed.tsx
+msgid "This part only works on Live"
+msgstr "Dit deel werkt alleen in Live"
+
+#: src/error-words.ts
+msgid "This part only works on Live. Draft has no made-up data for it."
+msgstr "Dit deel werkt alleen in Live. Het concept heeft er geen verzonnen gegevens voor."
+
 #: src/interview/closed.tsx
 msgid "This permanently deletes your interview, including the audio, transcript, feedback and measurements. Your consent is withdrawn and your link stops working. Backups may keep a copy for up to 30 days."
 msgstr "Je verwijdert je interview definitief, inclusief de audio, het transcript, je feedback en de meetgegevens. Je trekt je toestemming in en je link werkt niet meer. In back-ups kan nog maximaal 30 dagen een kopie staan."
@@ -26107,10 +26124,6 @@ msgstr "Dit plan is er niet meer, of het is al gebouwd."
 #: src/error-words.ts
 msgid "This plan needs a connection that isn't set up yet. Connect it, then choose Build it."
 msgstr "Dit plan heeft een koppeling nodig die nog niet is ingesteld. Koppel die en kies dan Bouwen."
-
-#: src/pages/call-failed.tsx
-msgid "This preview can't show real data"
-msgstr "Dit voorbeeld kan geen echte gegevens tonen"
 
 #: src/onboarding/ai-choice.tsx
 msgid "This provider has no model to offer yet."
@@ -28902,10 +28915,6 @@ msgctxt "a source of the Brain"
 msgid "What your team said"
 msgstr "Wat je team zei"
 
-#: src/apps/app-workspace.tsx
-msgid "What your team sees"
-msgstr "Wat je team ziet"
-
 #: src/activity/audit-log.tsx
 msgid "Whatever the filters, a JSON file also lists everyone's calls whose outcome is unknown as it ends, up to 1,000: whose each is, the connection, what it did and when. For only the events the filters match, choose CSV."
 msgstr "Welke filters je ook kiest, een JSON-bestand bevat ook de aanroepen met onbekende uitkomst van iedereen zoals ze er aan het eind staan, tot 1.000: van wie elke aanroep is, de verbinding, wat hij deed en wanneer. Wil je alleen de gebeurtenissen die bij de filters passen, kies dan CSV."
@@ -29940,6 +29949,10 @@ msgstr "Je kunt deze App niet openen"
 #: src/pages/frame-failure.tsx
 msgid "You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see."
 msgstr "Je kunt deze app niet openen: je rol staat het niet toe, of hij gebruikt gegevens die je niet mag zien."
+
+#: src/pages/frame-failure.tsx
+msgid "You can't open this page"
+msgstr "Je kunt deze pagina niet openen"
 
 #: src/brain/memory-document.tsx
 msgid "You can't read anything the Brain remembers about this."

@@ -17,12 +17,13 @@ import { submissionErrors } from "@grasp-os/shared/submissions";
 
 /**
  * Why a call failed, as the page can help with it:
- * - `sandbox`: it asked for what a preview never reaches;
+ * - `sandbox`: it asked a preview for what it has no sample data for;
+ * - `change`: it asked a preview to send or change something outside it;
  * - `unavailable`: for a connection, the Brain or a model the App isn't
  *   given;
  * - `error`: the App's own code, or the platform, failed.
  */
-export type CallCause = "sandbox" | "unavailable" | "error";
+export type CallCause = "sandbox" | "change" | "unavailable" | "error";
 
 /** What fails of a running App's calls now. */
 export interface CallTrouble {
@@ -41,9 +42,19 @@ export interface CallTrouble {
   readonly blocking: boolean;
 }
 
+/**
+ * Told what fails now (null: nothing), and apart from it which of the
+ * person's acts a preview refused to send or change something for came last,
+ * counted from 1 as each is refused, while what any of them called still
+ * does so; 0 for none. The page says each one, whatever else fails: nobody
+ * may take an answer for sent.
+ */
+export type CallTold = (trouble: CallTrouble | null, refused: number) => void;
+
 /** The refusals the page has words of its own for. */
 const refusals: Readonly<Record<string, CallCause>> = {
-  "app.preview_side_effect": "sandbox",
+  "app.preview_no_sample": "sandbox",
+  "app.preview_side_effect": "change",
   "permission.unavailable": "unavailable",
 };
 
@@ -88,19 +99,31 @@ const functionName = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/u;
 /** The longest name kept of a function. */
 const nameMost = 128;
 
-/** Most functions whose failures are kept at once. */
+/** Most functions whose failures are kept at once, and whose refusals are. */
 const failingMost = 50;
 
 /** Which trouble the page says first: what Grasp can fix in the App's code. */
-const order: readonly CallCause[] = ["error", "unavailable", "sandbox"];
+const order: readonly CallCause[] = [
+  "error",
+  "unavailable",
+  "sandbox",
+  "change",
+];
 
 /** A preview's build as failures are kept by it; none for a live App's. */
 const buildKey = (at: PreviewAt | undefined): string | undefined =>
   at === undefined ? undefined : JSON.stringify(at);
 
+/** Whether the page would say `next` as it says `told`. */
+const isSame = (next: CallTrouble | null, told: CallTrouble | null): boolean =>
+  next?.cause === told?.cause &&
+  next?.code === told?.code &&
+  next?.name === told?.name &&
+  next?.blocking === told?.blocking;
+
 /** Follows the calls of one start of an App's frame, and tells what fails of them. */
 export class CallHealth {
-  readonly #tell: (trouble: CallTrouble | null) => void;
+  readonly #tell: CallTold;
   #succeeded = false;
   /** What fails now, by function: until it succeeds. */
   readonly #failing = new Map<
@@ -112,9 +135,19 @@ export class CallHealth {
       readonly build: string | undefined;
     }
   >();
+  /**
+   * The functions by which a preview refused an act of the person's, each
+   * with the build that called it, until it succeeds. Kept apart from what
+   * fails, which neither hides them nor leaves them no room: of too many,
+   * the one refused longest ago goes.
+   */
+  readonly #refusing = new Map<string, string | undefined>();
+  /** How many of the person's acts a preview refused so far. */
+  #refused = 0;
   #told: CallTrouble | null = null;
+  #toldRefused = 0;
 
-  constructor(tell: (trouble: CallTrouble | null) => void) {
+  constructor(tell: CallTold) {
     this.#tell = tell;
   }
 
@@ -131,11 +164,14 @@ export class CallHealth {
     if (outcome === "succeeded") {
       this.#succeeded = true;
       this.#failing.delete(key);
+      this.#refusing.delete(key);
     } else if (outcome === "failed" && code !== null) {
       const cause = causeOf(code);
       if (cause === undefined) {
         // It ran, and said no: what it failed with before is over.
         this.#failing.delete(key);
+      } else if (cause === "change" && kind !== "query") {
+        this.#refuse(key, buildKey(at));
       } else if (this.#failing.has(key) || this.#failing.size < failingMost) {
         // A mutation or an action is an act on an App that shows already.
         this.#failing.set(key, {
@@ -161,17 +197,51 @@ export class CallHealth {
         this.#failing.delete(key);
       }
     }
+    for (const [key, from] of this.#refusing) {
+      if (from !== build) {
+        this.#refusing.delete(key);
+      }
+    }
     this.#say(0);
   }
 
+  /** A preview refused an act of the person's that called `key`, of `build`. */
+  #refuse(key: string, build: string | undefined): void {
+    this.#refused += 1;
+    // It got that far: what it failed with before is over.
+    this.#failing.delete(key);
+    this.#refusing.delete(key);
+    this.#refusing.set(key, build);
+    const [longestAgo] = this.#refusing.keys();
+    if (longestAgo !== undefined && this.#refusing.size > failingMost) {
+      this.#refusing.delete(longestAgo);
+    }
+  }
+
   /**
-   * Tells what fails now, if that changed. Held while nothing has
-   * succeeded and some calls still wait (`waiting`): one of them may yet
-   * show the App. While nothing of the App works, it is a query's failure
-   * that says why, never an action's or a mutation's, however it failed:
-   * that is what the page covers the App with.
+   * Tells what fails now, and the last refused act, if either changed. What
+   * fails is held while nothing has succeeded and some calls still wait
+   * (`waiting`): one of them may yet show the App. A refused act never is.
    */
   #say(waiting: number): void {
+    const next = this.#trouble();
+    const holds = next !== null && !this.#succeeded && waiting > 0;
+    const trouble = holds ? this.#told : next;
+    const refused = this.#refusing.size > 0 ? this.#refused : 0;
+    if (isSame(trouble, this.#told) && refused === this.#toldRefused) {
+      return;
+    }
+    this.#told = trouble;
+    this.#toldRefused = refused;
+    this.#tell(trouble, refused);
+  }
+
+  /**
+   * What the page says first of what fails now. While nothing of the App
+   * works, it is a query's failure that says why, never an action's or a
+   * mutation's, however it failed: that is what the page covers the App with.
+   */
+  #trouble(): CallTrouble | null {
     const all = [...this.#failing.values()];
     const queries = all.filter(({ reads }) => reads);
     const blocking = !this.#succeeded && queries.length > 0;
@@ -179,28 +249,8 @@ export class CallHealth {
     const [first] = order.flatMap((cause) =>
       failing.filter((each) => each.cause === cause)
     );
-    if (first !== undefined && !this.#succeeded && waiting > 0) {
-      return;
-    }
-    const next: CallTrouble | null =
-      first === undefined
-        ? null
-        : {
-            cause: first.cause,
-            code: first.code,
-            name: first.name,
-            blocking,
-          };
-    const told = this.#told;
-    if (
-      next?.cause === told?.cause &&
-      next?.code === told?.code &&
-      next?.name === told?.name &&
-      next?.blocking === told?.blocking
-    ) {
-      return;
-    }
-    this.#told = next;
-    this.#tell(next);
+    return first === undefined
+      ? null
+      : { cause: first.cause, code: first.code, name: first.name, blocking };
   }
 }

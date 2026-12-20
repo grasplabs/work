@@ -81,7 +81,10 @@ test("a builder makes an App from what they want done, shares it with their team
   const chat = await openSideChat(page);
   await expect(chat.getByText(appReady)).toBeVisible(agentTurn);
   const version = page.getByRole("group", { name: "App version" });
-  await expect(version).toHaveCount(0);
+  // Nothing is live yet: Live is there, out of use.
+  await expect(version.getByRole("button", { name: "Live" })).toBeDisabled(
+    built
+  );
 
   // The preview is the draft's page, on a store of its own.
   const preview = page.getByRole("region", { name: /, your version$/u });
@@ -186,8 +189,7 @@ test("a builder makes an App from what they want done, shares it with their team
   ).toBeVisible(built);
   // What the team sees is one step away: its real records, the contact
   // the person it is shared with added, and none of the preview's.
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "See what your team sees" }).click();
+  await version.getByRole("button", { name: "Live" }).click();
   await expect(
     page.getByRole("rowheader", { name: "Grace Hopper" })
   ).toBeVisible(built);

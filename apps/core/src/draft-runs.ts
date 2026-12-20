@@ -83,13 +83,16 @@ import {
 //   binds, named by the App and its preview's seed, which refuses to be a
 //   listed store (`DataStore.keepThrowaway`).
 // - The draft reaches outside systems, or starts real work: its
-//   invocations bind no resource (no connection, Brain, model, template or
-//   other App), start no workflow, send no run an event and tell no
-//   webhook, so the function host refuses each such request as the
-//   preview's limit (`app.preview_side_effect`, `Invocation.preview`); a
-//   page's workflow commands and watches, and a workflow reference's
-//   queries, are refused before anything runs, with the same code. Its
-//   code runs in the release runner's isolates, with no network and no env.
+//   invocations bind no resource but sample data (sample-resources.ts,
+//   which has its threat model): mail and calendars this release made up,
+//   never a connection, the Brain, a model, a template or another App.
+//   They start no workflow, send no run an event and tell no webhook. The
+//   function host refuses each such request as the preview's limit
+//   (`app.preview_side_effect` for a change, `app.preview_no_sample` for
+//   what has no sample, `Invocation.preview`); a page's workflow commands
+//   and watches, and a workflow reference's queries, are refused before
+//   anything runs, with the same codes. Its code runs in the release
+//   runner's isolates, with no network and no env.
 // - Someone who doesn't build the App: the draft's address takes only
 //   its own cookie, for one person, who must build the App, read again before
 //   the call starts and before every protected step (`builderGate`). Each
@@ -617,7 +620,9 @@ interface DraftCall {
 
 /**
  * The invocation of `run` for `by`: the preview's throwaway store, the
- * builder's gate before the call and every commit, and nothing else bound.
+ * builder's gate before the call and every commit, and sample data in place
+ * of every connection. Who calls and the people the App declares are the
+ * real ones, as on Live.
  */
 const invocationOf = (
   env: Env,
@@ -641,6 +646,11 @@ const invocationOf = (
   deadline,
   runId: null,
   preview: true,
+  // Loaded by the first request of a connection, never as core starts.
+  resources: async (declaration, byDefault) => {
+    const { sampleResources } = await import("./sample-resources.ts");
+    return await sampleResources(env)(declaration, byDefault);
+  },
   authorize,
   people: memberPeople(env, {
     app: run.app,
@@ -751,8 +761,8 @@ const draftCallOf = (
  * reads runs through the App's binding of the workflow, a preview has
  * none of: no run (`run` answers `null`), none it may start (`canStart`
  * answers `false`), so a page built on `useWorkflow` shows as it does
- * before its first start; any other query is refused as the preview's
- * limit (`app.preview_side_effect`). The draft must declare the workflow,
+ * before its first start; any other query is refused as having no sample
+ * data (`app.preview_no_sample`). The draft must declare the workflow,
  * and the arguments be the query's.
  */
 const draftWorkflowQuery = (
@@ -761,7 +771,7 @@ const draftWorkflowQuery = (
 ): FunctionResult => {
   const query = workflowQueryOf(release, call.reference);
   if (query.name !== "run" && query.name !== "canStart") {
-    throw appErrors.create("app.preview_side_effect");
+    throw appErrors.create("app.preview_no_sample");
   }
   checkedValue(query.args, call.args, "contract.invalid_args");
   return { ok: true, value: query.name === "run" ? null : false };

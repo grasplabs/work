@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { GraspError } from "../src/app/client-error.ts";
 import {
+  fallbackOf,
   isPreviewOutdated,
   PageBoundary,
   reportProblems,
@@ -107,7 +108,7 @@ describe("a frame's page reporting what went wrong as it runs", () => {
 
   it("says only as a warning what a preview can't reach, however the App's code lets it through", () => {
     const refusal = new GraspError({
-      code: "app.preview_side_effect",
+      code: "app.preview_no_sample",
       message: "Not in a preview.",
       category: "operational",
       retryable: false,
@@ -138,6 +139,44 @@ describe("a frame's page reporting what went wrong as it runs", () => {
     }).toStrictEqual({
       published: "rejection",
       beside: "warning",
+    });
+  });
+
+  it("offers to try again in place of what failed, but never what a draft can't do, which says so alone", async () => {
+    const shown: Record<string, string> = {};
+    for (const code of [
+      "app.preview_side_effect",
+      "app.preview_no_sample",
+      "permission.unavailable",
+    ]) {
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      root.render(
+        fallbackOf(
+          new GraspError({
+            code,
+            message: "Not now.",
+            category: "operational",
+            retryable: false,
+            requestId: null,
+          }),
+          () => {
+            throw new Error("Nobody pressed it");
+          }
+        )
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await vi.waitFor(() => {
+        expect(container.querySelector('[role="alert"]')).not.toBeNull();
+      });
+      shown[code] = container.textContent ?? "";
+      root.unmount();
+    }
+
+    expect(shown).toStrictEqual({
+      "app.preview_side_effect": "Not now.",
+      "app.preview_no_sample": "Not now.",
+      "permission.unavailable": "Not now.Try again",
     });
   });
 

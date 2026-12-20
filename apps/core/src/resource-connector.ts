@@ -118,16 +118,20 @@ interface BoundAction {
   readonly returns: ReadSchema;
 }
 
-/** What connect says a connection serves of `contract`, if it serves it. */
-const contractOf = async (
+/**
+ * What connect says a connection serves of `contract`, if it serves it; or,
+ * with no connection, what this release's connectors do
+ * (sample-resources.ts).
+ */
+export const contractOf = async (
   env: Env,
   contract: string,
-  connectionId: ConnectionId
+  connectionId?: ConnectionId
 ): Promise<ConnectorContract | undefined> => {
   try {
     const served: ConnectorContract = await env.CONNECT.connectorContract({
       contract,
-      connectionId,
+      ...(connectionId === undefined ? {} : { connectionId }),
     });
     return served;
   } catch (error) {
@@ -232,7 +236,7 @@ export type ContractReader = ReturnType<typeof contractReader>;
  * constraint of the contract's JSON Schema, and, when `exact`, is already
  * in that form; undefined otherwise.
  */
-const checked = (
+export const checked = (
   read: ReadSchema,
   value: unknown,
   exact: boolean

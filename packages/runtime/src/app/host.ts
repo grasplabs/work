@@ -95,6 +95,11 @@ export type {
   WorkflowEventContract,
 } from "./bound-workflows.ts";
 export { connectorCatalogSource } from "./codegen-connector-catalog.ts";
+export type {
+  ConnectorAction,
+  ConnectorContract,
+  ContractAction,
+} from "./connector-contracts.ts";
 export type { CatalogAction } from "./codegen-connector-catalog.ts";
 export {
   contractFingerprint,

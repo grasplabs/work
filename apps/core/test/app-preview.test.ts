@@ -2258,6 +2258,29 @@ export const Route = createFileRoute("/")({ component: Desk });
     expect(opened.cold).toBeTruthy();
   });
 
+  it("builds afresh, once, a preview the release before kept whole: the page runtime in its frame takes what a draft has no sample of for a mistake", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskSaying("Good"),
+    });
+    const kept = await apps.preview.open(app);
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const built = z.looseObject({}).parse(state.storage.kv.get("built"));
+      state.storage.kv.put("built", { ...built, format: 12 });
+    });
+    await evictDurableObject(previewOf(app));
+    const reopened = await apps.preview.open(app);
+    const again = await apps.preview.open(app);
+
+    expect({
+      kept: kept.cold,
+      reopened: reopened.cold,
+      again: again.cold,
+    }).toStrictEqual({ kept: undefined, reopened: true, again: undefined });
+  });
+
   it("is still fixing once restarted on a build of the release before that this release refused", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);

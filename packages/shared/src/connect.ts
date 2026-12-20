@@ -3651,7 +3651,8 @@ export interface ConnectApi
    * its connector's actions of that family, read from the release's
    * manifests: nothing is loaded and no token is read. A connection to a
    * connector serves `connector.<connector>@1`, its server's tools as it
-   * lists them now. `connect.contract_not_found` for
+   * lists them now. Without `connectionId`, a native contract as this
+   * release describes it. `connect.contract_not_found` for
    * any other contract, or one with no actions it can serve;
    * `connect.server_unavailable` when a connector's server can't be
    * reached to read it.
@@ -4140,10 +4141,14 @@ export const connectorContractIdSchema = z
     )
   );
 
-/** Which contract to read, and the connection that must serve it. */
+/**
+ * Which contract to read, and the connection that must serve it. Without
+ * one, the native contract as this release's connectors describe it, for
+ * an App's draft that has no connection (core's sample-resources.ts).
+ */
 export const connectorContractRequestSchema = z.strictObject({
   contract: connectorContractIdSchema,
-  connectionId: connectionIdSchema,
+  connectionId: connectionIdSchema.optional(),
 });
 export type ConnectorContractRequest = z.input<
   typeof connectorContractRequestSchema
