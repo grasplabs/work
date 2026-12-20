@@ -668,6 +668,7 @@ export const embeddingState = sqliteTable(
   {
     id: integer().primaryKey(),
     model: text(),
+    memoryCursor: integer("memory_cursor").notNull().default(0),
     walkedTo: integer("walked_to").notNull(),
     walked: integer({ mode: "boolean" }).notNull(),
     /**
@@ -1001,6 +1002,7 @@ export const memories = sqliteTable(
     lineageOrder: integer("lineage_order").notNull(),
     /** Whose word it is, as JSON (contract.ts `Speaker`). */
     speaker: text().notNull(),
+    saidAt: integer("said_at"),
     validFrom: integer("valid_from"),
     validUntil: integer("valid_until"),
     learnedAt: integer("learned_at").notNull(),
@@ -1571,5 +1573,58 @@ export const skillCards = sqliteTable(
   (table) => [
     index("skill_cards_page_idx").on(table.addedAt, table.source),
     index("skill_cards_title_idx").on(table.title),
+  ]
+);
+
+/** The packed scan and per-memory rescore data are derived, never exported. */
+export const memoryVectorBlocks = sqliteTable(
+  "memory_vector_blocks",
+  {
+    id: integer().primaryKey(),
+    model: integer()
+      .notNull()
+      .references(() => vectorModels.id),
+    readerSet: integer("reader_set")
+      .notNull()
+      .references(() => readerSets.id),
+    memories: blob({ mode: "buffer" }).notNull(),
+    bits: blob({ mode: "buffer" }).notNull(),
+  },
+  (table) => [
+    index("memory_vector_blocks_group_idx").on(table.model, table.readerSet),
+  ]
+);
+
+export const memoryVectorCodes = sqliteTable(
+  "memory_vector_codes",
+  {
+    memory: integer()
+      .notNull()
+      .references(() => memories.row),
+    model: integer()
+      .notNull()
+      .references(() => vectorModels.id),
+    readerSet: integer("reader_set")
+      .notNull()
+      .references(() => readerSets.id),
+    hash: text().notNull(),
+    bits: blob({ mode: "buffer" }).notNull(),
+    fine: blob({ mode: "buffer" }).notNull(),
+    inverseLength: real("inverse_length").notNull(),
+    block: integer().references(() => memoryVectorBlocks.id),
+  },
+  (table) => [
+    primaryKey({ columns: [table.memory, table.model] }),
+    index("memory_vector_codes_group_idx").on(
+      table.model,
+      table.readerSet,
+      table.block
+    ),
+    index("memory_vector_codes_block_idx").on(table.block),
+    index("memory_vector_codes_reuse_idx").on(
+      table.model,
+      table.readerSet,
+      table.hash
+    ),
   ]
 );

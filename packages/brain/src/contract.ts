@@ -523,7 +523,7 @@ export const recallRequestSchema = z
         z.literal("shared"),
         z.strictObject({
           prefix: wellFormedString().min(1).max(identifierMaxLength),
-          ranked: z.array(entityIdSchema).max(2 * recallLimit),
+          ranked: z.array(entityIdSchema).max(3 * recallLimit),
           others: z.array(entityIdSchema),
         }),
       ])
@@ -542,16 +542,6 @@ export const recallRequestSchema = z
       .max(listPrefixesMax)
       .optional(),
   })
-  .refine(
-    ({ only, meaning, withoutMeaning }) =>
-      only !== "memories" ||
-      (meaning === undefined && withoutMeaning === undefined),
-    {
-      message:
-        "A memories-only search takes no embedding or reason it is missing",
-      path: ["only"],
-    }
-  )
   .refine(
     ({ meaning, withoutMeaning }) =>
       meaning === undefined || withoutMeaning === undefined,
@@ -791,6 +781,7 @@ export interface Finding {
    */
   memories: {
     words: FoundMemory[];
+    meaning: FoundMemory[];
     entities: FoundMemory[];
     rivals: FoundMemory[];
   };
@@ -2514,16 +2505,22 @@ export interface AddedMemories {
   entities: Record<string, EntityId>;
 }
 
+export interface Revision {
+  /** Only on a historical report, relative to this reader and moment. */
+  supersededBy?: MemoryId;
+  supersededAt?: Date;
+}
+
 /**
  * A memory as a reader reads it. `endedAt` is when it stopped being
  * believed as this reader sees it: retired, or ended by a newer memory of
- * its lineage that the reader may read; null while current. `confirmed`
+ * its lineage or a later assertion by the same verified person. `confirmed`
  * is a person's confirmation the reader may see: only one who can read
  * the memory and every memory it was confirmed over. `contested`: another
  * current memory the reader may read, of another lineage, says something
  * else for the same entity and one-value attribute.
  */
-export interface Memory {
+export interface Memory extends Revision {
   id: MemoryId;
   about: EntityId;
   attribute: MemoryAttribute | null;
@@ -3249,11 +3246,11 @@ export interface Card {
 // Memories in a recall's pack (recall-memories.ts, pack.ts).
 
 /**
- * How recall found a memory: by its statement's words (`words`), or along
+ * How recall found a memory: by its statement's words or meaning, along
  * the relations of an entity the question names (`entities`), at most two
  * steps; or as another side of a contested fact it found (`contested`).
  */
-export type MemoryFoundBy = "words" | "entities" | "contested";
+export type MemoryFoundBy = "meaning" | "words" | "entities" | "contested";
 
 /**
  * A memory one store found for a recall, with what its way orders it by,
@@ -3263,6 +3260,9 @@ export type MemoryFoundBy = "words" | "entities" | "contested";
  * entity the question names (0 to 2).
  */
 export interface FoundMemory extends Memory {
+  previous?: MemoryId;
+  /** Cosine of a statement found by meaning. */
+  score?: number;
   /** For a linked one-value fact, its subject in the first store. */
   linkedAbout?: EntityId;
   /** Relations traversed from a linked personal subject, for replay even
@@ -3287,7 +3287,7 @@ export interface FoundMemory extends Memory {
  * otherwise, or when it has none), whether it is contested, and how it
  * was found.
  */
-export interface PackMemory {
+export interface PackMemory extends Revision {
   memory: MemoryId;
   about: EntityId;
   attribute: MemoryAttribute | null;
@@ -3348,8 +3348,8 @@ export const counterpartsRequestSchema = z.strictObject({
   at: z.date(),
   subjects: z
     .array(z.tuple([entityIdSchema, memoryIdSchema]))
-    // A words hit can name its subject, a graph hit either endpoint.
-    .max(3 * recallLimit),
+    // A words or meaning hit can name its subject, a graph hit either endpoint.
+    .max(4 * recallLimit),
 });
 export type CounterpartsRequest = z.infer<typeof counterpartsRequestSchema>;
 export interface Counterparts {

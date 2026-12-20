@@ -3,6 +3,7 @@ import {
   entityKinds,
   memoryAttributeSchema,
   recallLimit,
+  vectorModelNameOf,
 } from "./contract.ts";
 import type {
   Counterparts,
@@ -42,6 +43,7 @@ import type {
   MemorySearch,
   MemoryStatement,
 } from "./memories.ts";
+import { memoryScores, nearestMemories } from "./memory-vectors.ts";
 import { byBytes, byFreshness, foundOrder } from "./order.ts";
 import { readableSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
@@ -1315,7 +1317,7 @@ const sidesSql = memoriesSql({
     CROSS JOIN entities AS subject ON subject.id = asked.value ->> 0
     CROSS JOIN memories AS m ON m.entity = subject.row
       AND m.attribute = asked.value ->> 1 AND m.one_value = 1`,
-  filter: "judged.is_current = 1",
+  filter: "(judged.is_current = 1 OR judged.superseded_by IS NOT NULL)",
   order: "confirmation IS NULL, m.learned_at DESC, m.id DESC",
 });
 
@@ -1332,8 +1334,12 @@ const rivalsOf = (
   const facts = new Map<string, [string, string]>();
   const paths = new Map<string, Set<ErasedMemory>>();
   const ids = new Set(found.map(({ id }) => id));
+  const previous = new Set(found.map((hit) => hit.previous));
   for (const memory of found) {
-    if (memory.contested && memory.attribute !== null) {
+    if (
+      (memory.contested || memory.previous !== undefined) &&
+      memory.attribute !== null
+    ) {
       const key = `${memory.about}:${memory.attribute}`;
       if (memory.via) {
         const via = paths.get(key) ?? new Set();
@@ -1356,7 +1362,10 @@ const rivalsOf = (
     search.at,
     -1
   )
-    .filter(({ id }) => !ids.has(id))
+    .filter(
+      ({ id, superseded_by }) =>
+        !ids.has(id) && (superseded_by === null || previous.has(id))
+    )
     .map((row) => {
       const rival = foundOf(row, search, {});
       const via = paths.get(`${rival.about}:${rival.attribute}`);
@@ -1462,6 +1471,58 @@ const contextOf = (
 /** A memory a way found, before its context is read. */
 export type Reached = FoundMemory;
 
+export const memoriesByMeaning = (
+  sql: SqlStorage,
+  search: MemorySearch,
+  meaning: NonNullable<RecallRequest["meaning"]>,
+  withheld?: ReadonlySet<string>,
+  checked?: readonly string[]
+): Reached[] => {
+  const name = vectorModelNameOf(meaning.model);
+  const excluded = [
+    ...(checked ?? []),
+    ...[...(withheld ?? [])].filter((key) => key.endsWith("/")),
+  ];
+  const current = nearestMemories(
+    sql,
+    search.reader,
+    name,
+    meaning.vector,
+    (page) =>
+      chosenMemories(sql, page, search.reader, search.at).filter(
+        ({ source }) =>
+          source === null ||
+          (withheld?.has(source) !== true &&
+            !excluded.some((prefix) => source.startsWith(prefix)))
+      )
+  );
+  if (!current.length) {
+    return [];
+  }
+  const scores = memoryScores(
+    sql,
+    name,
+    meaning.vector,
+    current.map((row) => row.row)
+  );
+  return current
+    .flatMap((row) => {
+      const score = scores.get(row.row);
+      return score !== undefined && score >= meaning.floor
+        ? [{ ...foundOf(row, search, {}), score }]
+        : [];
+    })
+    .toSorted(
+      (a, b) =>
+        b.score - a.score ||
+        byFreshness(
+          { ...a, confirmed: !!a.confirmed, learnedAt: a.learnedAt.getTime() },
+          { ...b, confirmed: !!b.confirmed, learnedAt: b.learnedAt.getTime() }
+        )
+    )
+    .slice(0, recallLimit);
+};
+
 /**
  * The words way over memories: the current memories the reader may read
  * as of `at` that hold the question's telling words (memories.ts
@@ -1490,6 +1551,7 @@ export const findMemories = (
   {
     question,
     words,
+    meaning,
     links,
     withPassages,
     inProse,
@@ -1497,6 +1559,7 @@ export const findMemories = (
   }: MemorySearch & {
     question: string;
     words: Reached[];
+    meaning: Reached[];
     links: RecallRequest["links"];
     withPassages: boolean;
     inProse: (word: string) => boolean;
@@ -1515,13 +1578,21 @@ export const findMemories = (
       linking === "shared" ? undefined : linking,
       inProse
     );
-    return byEntities(sql, named, words, scope, linking, paths, question);
+    return byEntities(
+      sql,
+      named,
+      [...words, ...meaning],
+      scope,
+      linking,
+      paths,
+      question
+    );
   };
   const { entities, rivals, ...matched } =
     question.trim() === ""
       ? { subjects: [], entities: [], rivals: [] }
       : way("entities", search);
-  const ranked = [...words, ...entities];
+  const ranked = [...words, ...meaning, ...entities];
   rivals.push(...rivalsOf(sql, [...ranked, ...rivals], scope));
   for (const rival of rivals) {
     paths.record(rival);
@@ -1536,6 +1607,7 @@ export const findMemories = (
     ...matched,
     memories: {
       words: words.map(withContext),
+      meaning: meaning.map(withContext),
       entities: entities.map(withContext),
       rivals: rivals.map((hit) =>
         disputes.has(factKey(hit)) ? withContext(hit) : hit

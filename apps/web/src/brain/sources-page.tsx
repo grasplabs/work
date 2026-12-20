@@ -421,6 +421,7 @@ const useFoundLabel = () => {
 const MemoryFoundBadge = ({ found }: { found: BrainMemoryFoundBy }) => {
   const { t } = useLingui();
   const label = {
+    meaning: useFoundLabel()("meaning"),
     words: t({
       message: "By its words",
       context: "how search found a memory",

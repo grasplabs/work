@@ -486,7 +486,7 @@ const nothingFound: Finding = {
   capped: [],
   meaning: [],
   subjects: [],
-  memories: { words: [], entities: [], rivals: [] },
+  memories: { words: [], entities: [], meaning: [], rivals: [] },
 };
 
 const encoder = new TextEncoder();

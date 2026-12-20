@@ -279,6 +279,54 @@ const writeSkill = async (
     text: `---\nname: ${source.split(":").at(-1)}\ndescription: ${description}\n---\nPrivate instructions`,
   });
 
+// Script only the model boundary. The query vector, model and floor
+// are the same inputs the host supplies for passages.
+const semanticHost = (): Embedders => ({
+  model: int8,
+  embed: async ({ texts }) => {
+    asked.push(...texts);
+    return await Promise.resolve({
+      kind: "vectors",
+      model: int8,
+      results: texts.map((text) =>
+        text.includes("Polaris") ? [0, 1] : [1, 0]
+      ),
+    });
+  },
+});
+const memoryCounts = async () =>
+  await runInDurableObject(store(), (_instance, state) =>
+    state.storage.sql
+      .exec(
+        "SELECT (SELECT count(*) FROM memory_vector_codes) AS codes,(SELECT count(*) FROM memory_vector_blocks) AS blocks"
+      )
+      .one()
+  );
+const writeReports = async (
+  person: string,
+  statements: string[],
+  validUntil?: Date
+) =>
+  await store().addMemories({
+    change: crypto.randomUUID(),
+    access: readBy(person),
+    entities: [{ key: "c", kind: "customer", names: ["Example"] }],
+    memories: statements.map((statement) => ({
+      about: "c",
+      type: "fact",
+      statement,
+      speaker: { kind: "internal", person },
+      basis: { kind: "writer", writer: person },
+      validUntil,
+    })),
+  });
+const searchReports = (question: string, vector: number[]) => ({
+  question,
+  reader: skillReader,
+  budget: { tokens: 2000 },
+  meaning: { model: int8, vector, floor: 0.9 },
+});
+
 describe("embedding through the queue", () => {
   beforeAll(async () => {
     [int8, float] = await Promise.all([
@@ -297,6 +345,209 @@ describe("embedding through the queue", () => {
     ]);
     asked.length = 0;
     await breakBulk(null);
+  });
+
+  it("finds statements by meaning across languages and keeps unreadable teams out of the scan", async () => {
+    const traffic = await vectorTraffic();
+    const policy = "Our vacation policy grants four weeks";
+    const project = "Projekt Polaris";
+    const {
+      memories: [first = ""],
+    } = await writeReports("anna", [policy, project]);
+    await tick(semanticHost());
+    const dutch = searchReports("verlofbeleid", [1, 0]);
+    const original = await store().find(dutch);
+    expect(original.memories.words).toStrictEqual([]);
+    expect(original.memories.meaning).toMatchObject([{ id: first, score: 1 }]);
+    const crossLanguage = await store().recall(dutch);
+    const paraphrase = await store().recall(
+      searchReports("rocket rollout", [0, 1])
+    );
+    const both = await store().recall(searchReports("Polaris launch", [0, 1]));
+    expect({
+      crossLanguage: crossLanguage.memories,
+      paraphrase: paraphrase.memories,
+      both: both.memories,
+    }).toMatchObject({
+      crossLanguage: [{ statement: policy, found: "meaning" }],
+      paraphrase: [{ statement: project, found: "meaning" }],
+      both: [{ statement: project }],
+    });
+    expect(traffic).toStrictEqual([]);
+  });
+
+  it("scans only readable blocks and tails and removes a writer's packed codes", async () => {
+    await writeReports("anna", ["Vacation days"]);
+    await tick(semanticHost());
+    const dutch = searchReports("verlofbeleid", [1, 0]);
+    const original = await store().find(dutch);
+    const reads = await countRowsRead(store());
+    const before = await reads(async () => await store().find(dutch));
+    await writeReports(
+      "bob",
+      Array.from({ length: 80 }, (_, i) => `Hidden ${i}`)
+    );
+    await writeReports(
+      "bob",
+      Array.from({ length: 60 }, (_, i) => `Confidential ${i}`)
+    );
+    await tick(semanticHost());
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 141,
+      blocks: 1,
+    });
+    await expect(store().find(dutch)).resolves.toStrictEqual(original);
+    await expect(
+      reads(async () => await store().find(dutch))
+    ).resolves.toBeLessThanOrEqual(before + 10);
+    const bob = await store().find({
+      ...dutch,
+      reader: { person: "bob", groups: [groupOf("bob")] },
+    });
+    expect(bob.memories.meaning).toHaveLength(10);
+    await store().eraseWriter({
+      writer: "bob",
+      reason: "deleted",
+      change: "reset",
+    });
+    await tick(semanticHost());
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 1,
+      blocks: 0,
+    });
+  });
+
+  it("finds a live tail after a full shortlist of expired reports", async () => {
+    const ended = new Date("2020-05-01");
+    for (const prefix of ["old", "older", "oldest"]) {
+      // oxlint-disable-next-line no-await-in-loop -- preserve packed row order
+      await writeReports(
+        "anna",
+        Array.from({ length: 90 }, (_, i) => `${prefix} policy ${i}`),
+        ended
+      );
+    }
+    await writeReports("anna", ["Current policy"]);
+    await tick(semanticHost());
+    await tick(semanticHost());
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 271,
+      blocks: 2,
+    });
+    const pack = await store().recall(searchReports("verlofbeleid", [1, 0]));
+    expect(pack.memories).toMatchObject([
+      { statement: "Current policy", found: "meaning" },
+    ]);
+  });
+
+  it("deletes statement codes on retirement and person erasure", async () => {
+    const {
+      memories: [first = ""],
+    } = await writeReports("anna", ["Vacation days", "Projekt Polaris"]);
+    await tick(semanticHost());
+    await store().retireMemory({
+      memory: first,
+      writer: "anna",
+      reader: skillReader,
+      change: "retire",
+    });
+    const remaining = await store().find(searchReports("verlofbeleid", [1, 0]));
+    expect(remaining.memories.meaning).toStrictEqual([]);
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 1,
+      blocks: 0,
+    });
+    await store().erasePersonShared({
+      person: "anna",
+      reason: "person_erased",
+      identifiers: [],
+    });
+    await tick(semanticHost());
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 0,
+      blocks: 0,
+    });
+  });
+
+  it("embeds the same words independently for two teams and retires only the writer's copy", async () => {
+    const statement = "Our vacation policy";
+    const {
+      memories: [memory = ""],
+    } = await writeReports("anna", [statement]);
+    await tick(semanticHost());
+    asked.length = 0;
+    await writeReports("bob", [statement]);
+    await tick(semanticHost());
+    expect(asked).toStrictEqual([statement]);
+    await store().retireWritten({ memory, writer: "anna", change: "withdraw" });
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 1,
+      blocks: 0,
+    });
+    const pack = await store().recall(searchReports("verlofbeleid", [1, 0]));
+    expect(pack.memories).toStrictEqual([]);
+  });
+
+  it("keeps a retirement that lands during embedding", async () => {
+    const {
+      memories: [memory = ""],
+    } = await writeReports("anna", ["Vacation days"]);
+    const barrier = gate();
+    const pending = tick(embeddersOf(int8, env.EMBEDDER, barrier.before));
+    await barrier.reached;
+    try {
+      await store().retireMemory({
+        memory,
+        writer: "anna",
+        reader: skillReader,
+        change: "retire",
+      });
+    } finally {
+      barrier.open();
+      await pending;
+    }
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 0,
+      blocks: 0,
+    });
+  });
+
+  it("reuses statement codes within a reader set and removes them with their source", async () => {
+    const statement = "A vacation policy";
+    const source = "policy";
+    const version = await add(source, statement, readBy("anna"));
+    await store().addMemories({
+      change: "source",
+      access: readBy("anna"),
+      entities: [{ key: "c", kind: "customer", names: ["Policy"] }],
+      memories: [
+        {
+          about: "c",
+          statement,
+          type: "fact",
+          speaker: { kind: "outside" },
+          basis: { kind: "source", source, version, quote: statement },
+        },
+      ],
+    });
+    await tick(semanticHost());
+    asked.length = 0;
+    await writeReports("anna", [statement]);
+    await tick(semanticHost());
+    expect(asked).toStrictEqual([]);
+    const query = searchReports("verlofbeleid", [1, 0]);
+    const all = await store().find(query);
+    expect(all.memories.meaning).toHaveLength(2);
+    const checked = await store().find({ ...query, checked: ["policy"] });
+    expect(checked.memories.meaning).toMatchObject([{ writer: "anna" }]);
+    await store().eraseSource({ source, reason: "deleted" });
+    const erased = await store().find(query);
+    expect(erased.memories.meaning).toMatchObject([{ writer: "anna" }]);
+    await tick(semanticHost());
+    await expect(memoryCounts()).resolves.toStrictEqual({
+      codes: 1,
+      blocks: 0,
+    });
   });
 
   it("lists and selects current overrides from the first read after migration while the queue is paused", async () => {

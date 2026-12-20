@@ -142,8 +142,7 @@ const recallRequestAs = async (
   const [member, meaning] = await Promise.all([
     membership ??
       memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
-    // Only current passages can be found by meaning.
-    asOf === undefined && only !== "memories" ? meaningOf(env, question) : {},
+    asOf === undefined ? meaningOf(env, question) : {},
   ]);
   return {
     ...(sources === "automatic" && reach === "person"
@@ -271,18 +270,17 @@ const recalledItems = (items: Pack["items"]): RecalledItem[] =>
 const storesOf = (findings: readonly Finding[]): Map<string, MemoryStore> =>
   new Map(
     findings.flatMap(({ memories }, at) =>
-      [...memories.words, ...memories.entities, ...memories.rivals].map(
-        ({ id }) => [id, at === 0 ? "shared" : "own"] as const
-      )
+      Object.values(memories)
+        .flat()
+        .map(({ id }) => [id, at === 0 ? "shared" : "own"] as const)
     )
   );
 
 /**
  * What a pack hands over, as one comparable value: each item's citation,
  * text and how it was found, the memories by id, the contested facts, the
- * words it says were not found and whether it was cut short. A memory's
- * way of being found is left out: the model is never told it (turn-recall.ts
- * `forModel`).
+ * words it says were not found and whether it was cut short. Include
+ * semantic matches and revision dates as the model sees them.
  */
 const handedOver = ({
   items,
@@ -299,7 +297,12 @@ const handedOver = ({
       text,
       found,
     ]),
-    memories.map(({ memory }) => memory),
+    memories.map(({ memory, found, supersededBy, supersededAt }) => [
+      memory,
+      found === "meaning",
+      supersededBy,
+      supersededAt,
+    ]),
     contested.map(({ about, attribute, memories: sides }) => [
       about,
       attribute,
@@ -371,7 +374,7 @@ const includeCounterparts = (
 const directOrSupported = (hit: FoundMemory) =>
   hit.step === 0 || hit.bridge !== undefined;
 
-const closeByMeaning = (hit: { score: number }) => hit.score >= 0.5;
+const closeByMeaning = (hit: { score?: number }) => (hit.score ?? 0) >= 0.5;
 
 /**
  * A weak automatic match can block every later connector call. For example,
@@ -396,6 +399,7 @@ const sharedForTurn = async (
     words.every(strong) &&
     meaning.every(closeByMeaning) &&
     memories.words.every(strong) &&
+    memories.meaning.every(closeByMeaning) &&
     memories.entities.every(directOrSupported)
   ) {
     return shared;
@@ -406,7 +410,7 @@ const sharedForTurn = async (
       { source: hit.source, version: hit.version },
     ])
   );
-  const matched = [...memories.words, ...memories.entities, ...memories.rivals];
+  const matched = Object.values(memories).flat();
   const ids = new Set(matched.map(({ id }) => id));
   const [visible, readable] = await Promise.all([
     readableIn(store, reader, [...versions.values()]),
@@ -435,7 +439,11 @@ const sharedForTurn = async (
   const disputed = new Set(
     matched.filter((hit) => contested.has(factKeyOf(hit))).map(({ id }) => id)
   );
+  const current = new Set(
+    matched.filter((hit) => hit.supersededBy === undefined).map((hit) => hit.id)
+  );
   const common = (hit: Memory) =>
+    current.has(hit.id) &&
     allowed.has(hit.id) &&
     !disputed.has(hit.id) &&
     !contested.has(factKeyOf(hit));
@@ -447,6 +455,7 @@ const sharedForTurn = async (
     ) ||
     words.some((hit) => strong(hit) && restricted(hit)) ||
     meaning.some((hit) => closeByMeaning(hit) && restricted(hit)) ||
+    memories.meaning.some((hit) => closeByMeaning(hit) && !common(hit)) ||
     memories.entities.some((hit) => directOrSupported(hit) && !common(hit)) ||
     memories.words.some((hit) => strong(hit) && !common(hit))
   ) {
@@ -476,8 +485,12 @@ const sharedForTurn = async (
   const direct = new Set(shared.subjects.map(({ entity }) => entity));
   const kept = {
     words: company.memories.words.filter(common),
+    meaning: memories.meaning.filter(common),
     entities: company.memories.entities.filter(common),
-    rivals: company.memories.rivals.filter(common),
+    rivals: [
+      ...company.memories.rivals.filter(common),
+      ...memories.rivals.filter((hit) => hit.contested && common(hit)),
+    ],
   };
   const counterparts = matched.filter(
     (hit) =>
@@ -570,6 +583,7 @@ const withheldLinks = (
     ),
     memories: {
       words: finding.memories.words.map(unlinked),
+      meaning: finding.memories.meaning.map(unlinked),
       entities: finding.memories.entities.filter(kept),
       rivals: finding.memories.rivals.filter(kept),
     },
@@ -820,9 +834,9 @@ const linkPins = (
       include(memory);
     }
   }
-  const relations = [...own.memories.entities, ...own.memories.rivals].flatMap(
-    ({ id, via }) => (via && ownIds.has(id) ? via : [])
-  );
+  const relations = Object.values(own.memories)
+    .flat()
+    .flatMap(({ id, via }) => (via && ownIds.has(id) ? via : []));
   for (const relation of relations) {
     include(relation);
   }

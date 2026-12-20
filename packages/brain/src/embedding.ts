@@ -17,6 +17,12 @@ import type {
   VectorsToPut,
 } from "./contract.ts";
 import { fileKeyOf } from "./files.ts";
+import {
+  statementsFor,
+  putMemoryCodes,
+  reusableCode,
+} from "./memory-vectors.ts";
+import type { Code } from "./memory-vectors.ts";
 import { finishSkill } from "./skill-index.ts";
 import {
   fineOf,
@@ -429,9 +435,108 @@ export const enqueueEmbedding = (
   });
 };
 
+// Only immutable row ranges travel through the durable queue, never
+// statements. The cursor advances in the transaction that queues a range.
+// Restore, extraction and direct writes all allocate fresh memory rows.
+const memoryEmbedding = defineWork({
+  kind: "memory.embed",
+  payload: z.strictObject({ after: z.int(), last: z.int() }),
+  run: async ({ after, last }, context) => {
+    const { storage, embedders, signal } = context;
+    const { model } = embedders;
+    if (!model) {
+      return;
+    }
+    const name = vectorModelNameOf(model);
+    const rows = statementsFor(storage.sql, after, last, name, embedBatch);
+    const end = rows.at(-1);
+    if (!end) {
+      return;
+    }
+    const sources = rows.flatMap((row) =>
+      row.source === null ? [] : [row.source]
+    );
+    context.watch(sources);
+    const blocked = await context.withheldSources?.(sources, "retry");
+    signal.throwIfAborted();
+    const texts = new Map<string, string>();
+    const codes = new Map<string, Code | number[]>();
+    const allowed = rows.filter(
+      (row) => row.source === null || blocked?.has(row.source) !== true
+    );
+    for (const row of allowed) {
+      const reused = reusableCode(storage.sql, name, row);
+      if (reused) {
+        codes.set(row.key, reused);
+      } else {
+        texts.set(row.key, row.statement);
+      }
+    }
+    let dimensions = embedders.centre?.length;
+    if (texts.size) {
+      for (const [key, result] of await resultsOf(texts, model, context)) {
+        if (result === null) {
+          throw new WorkError("embedder_unavailable");
+        }
+        if (result === "unembeddable") {
+          continue;
+        }
+        dimensions ??= result.length;
+        if (dimensions !== result.length) {
+          throw new WorkError("embedder_unavailable");
+        }
+        codes.set(key, result);
+      }
+    }
+    signal.throwIfAborted();
+    storage.transactionSync(() => {
+      if (codes.size) {
+        const first = codes.values().next().value;
+        const size =
+          dimensions ??
+          (first && !Array.isArray(first) ? first.fine.byteLength : 0);
+        putMemoryCodes(
+          storage.sql,
+          {
+            name,
+            centre: embedders.centre ?? Array.from({ length: size }, () => 0),
+          },
+          allowed,
+          codes
+        );
+      }
+      if (end.row < last && rows.length === embedBatch) {
+        context.keep({ after: end.row, last });
+        context.again(rows.length);
+      }
+    });
+  },
+});
+
+const walkMemories = (storage: DurableObjectStorage, after: number) => {
+  const { sql } = storage;
+  const { last } = sql
+    .exec<{ last: number | null }>(
+      "SELECT max(row) AS last FROM (SELECT row FROM memories WHERE row>? ORDER BY row LIMIT ?)",
+      after,
+      walkPerTick
+    )
+    .one();
+  if (last === null) {
+    return;
+  }
+  enqueueWork(storage, memoryEmbedding, {
+    key: `memory.embed:${last}`,
+    payload: { after, last },
+    priority: "recent",
+  });
+  sql.exec("UPDATE embedding_state SET memory_cursor=?", last);
+};
+
 interface State extends Record<string, SqlStorageValue> {
   model: string | null;
   walked_to: number;
+  memory_cursor: number;
   walked: number;
   rebuilt: number;
 }
@@ -439,7 +544,7 @@ interface State extends Record<string, SqlStorageValue> {
 const stateOf = (sql: SqlStorage): State | undefined =>
   sql
     .exec<State>(
-      "SELECT model, walked_to, walked, rebuilt FROM embedding_state"
+      "SELECT model, memory_cursor, walked_to, walked, rebuilt FROM embedding_state"
     )
     .toArray()
     .at(0);
@@ -505,7 +610,7 @@ const walkStep = (
       sql.exec(
         `INSERT INTO embedding_state (id, model, walked_to, walked, rebuilt)
         VALUES (1, ?, 0, 0, 0)
-        ON CONFLICT (id) DO UPDATE SET model = excluded.model, walked_to = 0,
+        ON CONFLICT (id) DO UPDATE SET model = excluded.model, memory_cursor=0, walked_to = 0,
           walked = 0, rebuilt = 0`,
         model
       );
@@ -513,6 +618,7 @@ const walkStep = (
     if (model === null) {
       return false;
     }
+    walkMemories(storage, fresh ? 0 : state.memory_cursor);
     if (!fresh && state.walked === 1) {
       if (
         state.rebuilt === 1 ||
@@ -589,6 +695,17 @@ const dropStep = (storage: DurableObjectStorage, model: string): void => {
 export const embeddingDue = (storage: DurableObjectStorage): boolean => {
   const { sql } = storage;
   const state = stateOf(sql);
+  if (
+    state?.model !== null &&
+    sql
+      .exec(
+        "SELECT 1 FROM memories WHERE row>? LIMIT 1",
+        state?.memory_cursor ?? 0
+      )
+      .toArray().length
+  ) {
+    return true;
+  }
   if (state === undefined || state.model === null) {
     return false;
   }
@@ -645,7 +762,7 @@ export const reembed = (storage: DurableObjectStorage): boolean =>
       return false;
     }
     sql.exec(
-      "UPDATE embedding_state SET walked_to = 0, walked = 0, rebuilt = 0"
+      "UPDATE embedding_state SET memory_cursor=0, walked_to = 0, walked = 0, rebuilt = 0"
     );
     sql.exec(
       "DELETE FROM unembeddable WHERE model = (SELECT model FROM embedding_state)"

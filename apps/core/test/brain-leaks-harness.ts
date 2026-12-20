@@ -133,7 +133,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * `value` without what recall found by meaning: every list of `items`
+ * `value` without what recall found by meaning: every list of `items` or `memories`
  * without those found by meaning, the rest of them in an order of their
  * own (a passage found by words is ranked by its meaning too, so the
  * order among them follows the question's meaning), and no `fromOwn`
@@ -150,20 +150,42 @@ const apartFromMeaning = (value: unknown): unknown => {
   if (!isRecord(value)) {
     return value;
   }
+  // A memory matched only by meaning brings its entire dispute along.
+  // Compare direct matches here. Same-question probes still compare the
+  // complete groups, their ranks and their pins before and after the write.
+  const direct = (item: unknown) =>
+    !isRecord(item) || (item.found !== "meaning" && item.found !== "contested");
+  const kept = new Set(
+    Array.isArray(value.memories)
+      ? value.memories
+          .filter(direct)
+          .filter(isRecord)
+          .map((item) => item.memory)
+      : []
+  );
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key]) => key !== "fromOwn")
-      .map(([key, part]) =>
-        key === "items" && Array.isArray(part)
-          ? [
-              key,
-              part
-                .filter((item) => !(isRecord(item) && item.found === "meaning"))
-                .map(textOf)
-                .toSorted(),
-            ]
-          : [key, apartFromMeaning(part)]
-      )
+      .map(([key, part]) => {
+        if ((key === "items" || key === "memories") && Array.isArray(part)) {
+          return [key, part.filter(direct).map(textOf).toSorted()];
+        }
+        if (key === "contested" && Array.isArray(part)) {
+          return [
+            key,
+            part
+              .filter(
+                (group) =>
+                  isRecord(group) &&
+                  Array.isArray(group.memories) &&
+                  group.memories.some((id: unknown) => kept.has(id))
+              )
+              .map(textOf)
+              .toSorted(),
+          ];
+        }
+        return [key, apartFromMeaning(part)];
+      })
   );
 };
 
@@ -407,6 +429,20 @@ export const embeddedOf = async (
         .one()
   );
 
+// A passage and the memories drawn from it finish in separate work
+// slices. Compare full answers only once both indexes have caught up.
+const statementsEmbedded = async () =>
+  await runInDurableObject(
+    inJurisdiction(env, env.BRAIN_STORE).getByName("brain"),
+    (_instance, state) =>
+      state.storage.sql
+        .exec(
+          `SELECT 1 FROM memories WHERE row>coalesce((SELECT memory_cursor FROM embedding_state),0)
+         UNION ALL SELECT 1 FROM work_items WHERE kind='memory.embed' LIMIT 1`
+        )
+        .toArray().length === 0
+  );
+
 /**
  * Each of `people`'s own stores settled (brain-worked.ts
  * `ownStoreSettled`), then the shared store ticked, as core's clock does,
@@ -425,7 +461,8 @@ export const embeddedThrough = async (
   for (let ticks = 0; ticks < embedTicksMost; ticks += 1) {
     // oxlint-disable-next-line no-await-in-loop -- read before each tick
     const { chunks, embedded } = await embeddedOf(sources);
-    if (embedded === chunks) {
+    // oxlint-disable-next-line no-await-in-loop -- check the same tick
+    if (embedded === chunks && (await statementsEmbedded())) {
       return;
     }
     clock.at = Math.max(clock.at, Date.now()) + 60_000;

@@ -323,6 +323,7 @@ export const memoryLineSchema = z.strictObject({
   version: z.int().positive().nullable(),
   writer: z.string().nullable(),
   speaker: speakerSchema,
+  saidAt: z.int().nonnegative().nullable(),
   /** The world clock, in milliseconds. */
   validFrom: z.int().nullable(),
   validUntil: z.int().nullable(),
@@ -416,9 +417,9 @@ export type MemoriesLine =
 
 /**
  * The format of the exports this release writes, and the only one it
- * restores. Format 5 preserves immutable anchors and explicit isolation.
+ * restores. Format 6 preserves assertion dates. Vectors are rebuilt on restore.
  */
-export const exportFormat = 5;
+export const exportFormat = 6;
 
 /** An export's manifest, as written last. */
 export const manifestSchema = z.strictObject({
@@ -765,7 +766,7 @@ const memoryPhaseSqlOf = (
   m.attribute AS attribute, m.value AS value, m.type AS type,
   m.statement AS statement, m.quote AS quote, m.source AS source,
   m.version AS version, m.subject AS subject, m.writer AS writer,
-  m.writer_subject AS writer_subject, m.speaker AS speaker, m.valid_from AS valid_from,
+  m.writer_subject AS writer_subject, m.speaker AS speaker, m.said_at AS said_at, m.valid_from AS valid_from,
   m.valid_until AS valid_until, m.learned_at AS learned_at,
   CASE WHEN m.retired_at <= ?4 THEN m.retired_at END AS retired_at,
   CASE WHEN m.retired_at <= ?4 THEN m.retired_change END AS retired_change,
@@ -936,6 +937,7 @@ const memoriesLineOf = (
       version,
       writer: row.writer,
       speaker: jsonOf(row.speaker),
+      saidAt: row.said_at,
       validFrom: row.valid_from,
       validUntil: row.valid_until,
       learnedAt: row.learned_at,

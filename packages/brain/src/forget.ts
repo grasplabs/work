@@ -1,3 +1,5 @@
+import { removeMemoryVectors } from "./memory-vectors.ts";
+
 // What erasure deletes of memories (erasure.ts): the memories resting on
 // a version it deletes, or drawn from a source it erases, or those a
 // writer's erasure hid (`deleteMemories`, a batch at a time), each
@@ -63,6 +65,7 @@ export const deleteMemories = (
     "DELETE FROM entity_names WHERE memory IN (SELECT value FROM json_each(?))",
     listed
   );
+  removeMemoryVectors(sql, listed);
   // Their words and stems go with them (migration 0008's trigger).
   sql.exec(
     "DELETE FROM memories WHERE row IN (SELECT value FROM json_each(?))",

@@ -100,7 +100,7 @@ const memoryFinding = (...words: FoundMemory[]): Finding => ({
   exact: [],
   capped: [],
   meaning: [],
-  memories: { words, entities: [], rivals: [] },
+  memories: { words, entities: [], meaning: [], rivals: [] },
 });
 
 const managerReport = (

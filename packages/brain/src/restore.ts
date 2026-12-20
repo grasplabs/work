@@ -832,10 +832,10 @@ const restoreMemory = async (
       .exec<{ row: number }>(
         `INSERT INTO memories (id, entity, attribute, object, value, value_key,
           one_value, type, statement, quote, source, version, subject, writer,
-          writer_subject, lineage, lineage_order, speaker, valid_from,
+          writer_subject, lineage, lineage_order, speaker, said_at, valid_from,
           valid_until, learned_at, retired_at, retired_change, readers,
           extractor)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         RETURNING row`,
         line.id,
         about,
@@ -855,6 +855,7 @@ const restoreMemory = async (
         lineageOf(line),
         line.version ?? 0,
         JSON.stringify(line.speaker),
+        line.saidAt,
         line.validFrom,
         line.validUntil,
         line.learnedAt,

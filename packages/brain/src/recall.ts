@@ -21,7 +21,11 @@ import { readMoment } from "./memories.ts";
 import { readAtOf } from "./read-at.ts";
 import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
-import { findMemories, memoriesByTheirWords } from "./recall-memories.ts";
+import {
+  findMemories,
+  memoriesByMeaning,
+  memoriesByTheirWords,
+} from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
 import { nearChunks } from "./vectors.ts";
 import { allOf, placedOf, sequenceOf, termsOf } from "./words.ts";
@@ -740,7 +744,7 @@ export const find = (
         ? undefined
         : JSON.stringify([...withheld]),
   };
-  const asks = withPassages && terms.telling.length + exacts.length > 0;
+  const asks = terms.telling.length + exacts.length > 0;
   // Memories are read as of the moment asked, or the store's read moment
   // (memories.ts `readMoment`), never the caller's clock: a memory written
   // in the same millisecond is seen. Their two clocks say what was
@@ -774,8 +778,15 @@ export const find = (
       : way("exact", () => byExact(sql, exacts, reader, search, checked));
   const meant =
     meaning === undefined || !asks || asOf !== undefined
-      ? []
-      : way("meaning", () => byMeaning(sql, meaning, reader, search.withheld));
+      ? { passages: [], memories: [] }
+      : way("meaning", () => ({
+          passages: withPassages
+            ? byMeaning(sql, meaning, reader, search.withheld)
+            : [],
+          memories: withMemories
+            ? memoriesByMeaning(sql, memorySearch, meaning, withheld, checked)
+            : [],
+        }));
   const found = withMemories
     ? findMemories(
         sql,
@@ -784,13 +795,17 @@ export const find = (
           ...memorySearch,
           links,
           words: memoryWords,
+          meaning: meant.memories,
           inProse: proseUsage(sql, reader, search, checked),
           withPassages,
         },
         way
       )
-    : { subjects: [], memories: { words: [], entities: [], rivals: [] } };
-  return { ...words, ...exact, meaning: meant, ...found };
+    : {
+        subjects: [],
+        memories: { words: [], entities: [], meaning: [], rivals: [] },
+      };
+  return { ...words, ...exact, meaning: meant.passages, ...found };
 };
 
 /**
