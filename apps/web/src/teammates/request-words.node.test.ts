@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   hasWords,
-  isFrom,
   senderOf,
   subjectFrom,
   withoutGaps,
@@ -43,16 +42,17 @@ describe("whom a pasted message is from", () => {
   );
 
   it.each([
-    ["From: Noa <noa@buyer.example>", "Noa@buyer.example ", true],
-    ['From: "jo@buyer.example" <noa@buyer.example>', "jo@buyer.example", false],
-    ["From:\nJo <jo@buyer.example>", "jo@buyer.example", true],
-    ["From:\nJo <jo_jo@buyer.example>", "jo@buyer.example", false],
-    ["From: Jo", "jo@buyer.example", false],
-  ])("in %j can be %j: %j", (text, to, can) => {
-    const sender = senderOf(text);
-
-    expect(sender && isFrom(sender, to)).toBe(can);
-  });
+    ['From: "jo@buyer.example" <noa@buyer.example>', "noa@buyer.example"],
+    ["From:\nJo <jo@buyer.example>", "jo@buyer.example"],
+    ["Subject: Moving\nFrom: Jo <jo@buyer.example>", "jo@buyer.example"],
+    ["From:\njo@buyer.example for noa@buyer.example", undefined],
+    ["From: Jo", undefined],
+  ])(
+    "is in %j one whole mailbox or none, wherever its head says it",
+    (text, mailbox) => {
+      expect(senderOf(text)?.mailbox).toBe(mailbox);
+    }
+  );
 });
 
 describe("something to answer", () => {

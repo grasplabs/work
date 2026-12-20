@@ -34,9 +34,12 @@ export const blank = (starter: Starter): Begun => ({
 export const isBlank = ({ to, subject, text, files }: Begun): boolean =>
   to === "" && subject === "" && text === "" && files.length === 0;
 
-/** The files of a request, those not said yet for whom being for whom it goes to now: what happens next may be about someone else. */
-export const bound = ({ files, to }: Pick<Begun, "files" | "to">): Attached[] =>
-  isAddress(to.trim())
+/** The files of a request once it goes to `next`: those not said yet for whom are for the address that stood there, unless it was still being typed. */
+export const bound = (
+  { files, to }: Pick<Begun, "files" | "to">,
+  next: string
+): Attached[] =>
+  next !== to && next.slice(0, -1) !== to && isAddress(to.trim())
     ? files.map(({ file, whom = to.trim().toLowerCase() }) => ({ file, whom }))
     : files;
 

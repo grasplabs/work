@@ -18,8 +18,10 @@ const subjectName = /^(?:subject|betreff|onderwerp|asunto|objet)$/iu;
 interface HeadLine {
   name: string;
   said: string;
-  /** It stands on one line, with no mark that could be part of what it says. */
+  /** No mark of its name could be part of what it says. */
   plain: boolean;
+  /** What it says is on the line below its name. */
+  wraps: boolean;
 }
 
 /** The head at the very top of `text`, and the lines under it. What a line's name leaves empty is on the line below. */
@@ -38,44 +40,33 @@ const partsOf = (text: string): { head: HeadLine[]; under: string[] } => {
     head.push({
       name,
       said: (wraps ? below : (said ?? "")).trim(),
-      plain: !wraps && close?.replaceAll(/[\s:]/gu, "") === open,
+      plain: close?.replaceAll(/[\s:]/gu, "") === open,
+      wraps,
     });
     at += wraps ? 2 : 1;
   }
 };
 
-/** Whom a message says it is from: in its own words, and the address where that is beyond doubt. */
+/** Whom a message says it is from: in its own words, and the one address they are, read whole. */
 export interface Sender {
   said: string;
-  address?: string;
+  mailbox: string | undefined;
+  /** That address where it is on the very first line, sure enough to fill in. */
+  address: string | undefined;
 }
 
-/** Whom `text` says it is from in the head at its top; the address only from its very first line, read whole. */
+/** Whom `text` says it is from in the head at its top. */
 export const senderOf = (text: string): Sender | undefined => {
   const { head } = partsOf(text);
   const from = head.find(({ name }) => fromName.test(name));
   if (from === undefined) {
     return undefined;
   }
-  const { said, plain } = from;
-  const address =
-    plain && from === head[0]
-      ? mailboxOf(said)?.address.toLowerCase()
-      : undefined;
-  return address !== undefined && isAddress(address)
-    ? { said, address }
-    : { said };
-};
-
-/** Whether that can be whoever has the address `to`. */
-export const isFrom = ({ said, address }: Sender, to: string): boolean => {
-  const whom = to.trim().toLowerCase();
-  return address === undefined
-    ? said
-        .toLowerCase()
-        .split(/[\s<>()[\]",;:]+/u)
-        .includes(whom)
-    : address === whom;
+  const { said, plain, wraps } = from;
+  const read = plain ? mailboxOf(said)?.address.toLowerCase() : undefined;
+  const mailbox = read !== undefined && isAddress(read) ? read : undefined;
+  const isSure = from === head[0] && !wraps;
+  return { said, mailbox, address: isSure ? mailbox : undefined };
 };
 
 /** What the message is about, in one short line: its subject, else its first words. */

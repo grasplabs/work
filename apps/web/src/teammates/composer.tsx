@@ -64,7 +64,7 @@ import { keep, keptAs, ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { PriceColumns } from "./parts.tsx";
 import { filesNamed } from "./price-trouble.ts";
-import { hasWords, isFrom, senderOf, subjectFrom } from "./request-words.ts";
+import { hasWords, senderOf, subjectFrom } from "./request-words.ts";
 import type { Sender } from "./request-words.ts";
 import { send, useSending } from "./sending.ts";
 import { tellDesks } from "./sync.ts";
@@ -160,7 +160,6 @@ const Line = ({
   type,
   fieldRef,
   onWrite,
-  onFocus,
   onSend,
 }: {
   label: string;
@@ -170,7 +169,6 @@ const Line = ({
   type: "email" | "text";
   fieldRef?: Ref<HTMLInputElement>;
   onWrite: (value: string) => void;
-  onFocus?: () => void;
   /** Enter, which sends from here as it does from the words. */
   onSend: () => void;
 }) => {
@@ -190,7 +188,6 @@ const Line = ({
         onChange={({ currentTarget }) => {
           onWrite(currentTarget.value);
         }}
-        onFocus={onFocus}
         onKeyDown={({ key, nativeEvent }) => {
           if (key === "Enter" && !nativeEvent.isComposing) {
             onSend();
@@ -335,10 +332,7 @@ const LeftOut = ({
                 onAdd(file);
               }}
               suggestion={t`Add ${name} again`}
-            >
-              <Icon icon={PaperclipIcon} />
-              {t`Add ${name} again`}
-            </Suggestion>
+            />
           );
         })}
       </Suggestions>
@@ -440,6 +434,7 @@ const useRequest = ({
   const { asks: findsTimes } = useTimes(teammate);
   const change = (next: Partial<Begun>) => {
     const value = { ...begun, ...next };
+    value.files = bound({ ...value, to: begun.to }, value.to);
     const still = isBlank(value) && value.times === blank(starter).times;
     setKept(still && instead === undefined ? undefined : value);
     setProblem(undefined);
@@ -449,7 +444,7 @@ const useRequest = ({
     const all = withFiles(begun.files, added);
     const why = problemWithFiles(filesOf({ ...begun, files: all }).along);
     if (why === undefined) {
-      change({ files: bound({ ...begun, files: all }) });
+      change({ files: all });
     } else {
       setProblem(why);
     }
@@ -564,12 +559,6 @@ const useRequest = ({
     problem,
     twin,
     change,
-    /** Whom it goes to is about to change: the files so far are for whom it went to. */
-    bind: () => {
-      if (kept !== undefined && kept.files.length > 0) {
-        setKept({ ...kept, files: bound(kept) });
-      }
-    },
     add,
     submit,
     addToTwin,
@@ -781,11 +770,9 @@ export const Composer = ({
           const from = senderOf(typed);
           const isNew = from?.said !== senderOf(text)?.said;
           // Whom the person said it goes to is never changed, nor kept for another's message, unasked.
-          const other =
-            from === undefined || isFrom(from, to) ? undefined : from;
+          const other = same(from?.mailbox ?? null, to) ? undefined : from;
           change({
             text: typed,
-            files: bound(begun),
             ...(own.to
               ? { sender: isNew ? other : sender }
               : { to: from?.address ?? "" }),
@@ -801,9 +788,6 @@ export const Composer = ({
               <Line
                 fieldRef={toField}
                 label={t({ message: "To", context: "an email's field" })}
-                onFocus={() => {
-                  request.bind();
-                }}
                 onWrite={(value) => {
                   change({
                     to: value,

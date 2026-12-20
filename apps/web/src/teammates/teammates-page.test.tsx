@@ -328,10 +328,6 @@ const toField = (): HTMLInputElement | null =>
 /** Writes whom the reply goes to, in place of what stood there. */
 const sendTo = async (address: string): Promise<void> => {
   await act(async () => {
-    document.querySelector<HTMLElement>('[role="textbox"]')?.focus();
-    await Promise.resolve();
-  });
-  await act(async () => {
     const into = toField();
     into?.focus();
     if (into !== null) {
@@ -806,6 +802,7 @@ describe("teammates", () => {
   it("asks nothing where the message can be from the address the person wrote", async () => {
     const core = fakeCore();
     await open(core, `?item=${teammateId}`);
+    await paste("Can I move my account?");
     await sendTo("chris@client.example");
     await paste("From:\nChris <chris@client.example>\n\nCan you help me?");
     expect(pageText()).not.toContain("Who gets the reply?");
@@ -815,22 +812,37 @@ describe("teammates", () => {
     });
   });
 
-  it("leaves files out once the request goes to another address, until the person adds them again", async () => {
+  it("leaves files out while the request goes to another address than they were added for", async () => {
     const core = fakeCore();
     await open(core, `?item=${teammateId}`);
-    await paste("From: Rosa <rosa@client.example>\n\nCan I get a quote?");
+    await paste("Can I get a quote?");
     await addFiles("prices.csv", "terms.txt");
+    // Half an address is nobody's yet.
+    await sendTo("rosa@client.co");
+    await sendTo("rosa@client.com");
     expect(along()).toStrictEqual(["Remove prices.csv", "Remove terms.txt"]);
 
-    // Who it goes to is read from the next message.
-    await paste("From: Louise <louise@client.example>\n\nAnd for me?");
-    expect(along()).toStrictEqual([]);
-    // By hand as well, and they come along again with whom they were for.
-    await sendTo("rosa@client.example");
-    expect(along()).toStrictEqual(["Remove prices.csv", "Remove terms.txt"]);
+    // Another in its place at once, and back.
     await sendTo("louise@client.example");
     expect(along()).toStrictEqual([]);
+    await sendTo("rosa@client.com");
+    expect(along()).toStrictEqual(["Remove prices.csv", "Remove terms.txt"]);
+  });
 
+  it("leaves files out where someone else is to get the reply, until the person adds them again", async () => {
+    const core = fakeCore();
+    await open(core, `?item=${teammateId}`);
+    await paste("Can I get a quote?");
+    await sendTo("rosa@client.example");
+    await addFiles("prices.csv", "terms.txt");
+    await paste("From:\nNora <nora@client.example>\n\nAnd for me?");
+    await press("Someone else");
+    expect(toField()?.value).toBe("");
+    expect(pageText()).not.toContain("Who gets the reply?");
+
+    // It is read from the next message.
+    await paste("From: Louise <louise@client.example>\n\nAnd for me?");
+    expect(along()).toStrictEqual([]);
     await press("Add prices.csv again");
     expect(along()).toStrictEqual(["Remove prices.csv"]);
     await ask();
