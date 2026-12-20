@@ -1,3 +1,5 @@
+import { isGraspKind } from "@grasp-os/shared/brain-code";
+import type { GraspEntityKind } from "@grasp-os/shared/brain-code";
 import type {
   BrainEntityKind,
   BrainEntityRef,
@@ -29,7 +31,7 @@ import * as stylex from "@stylexjs/stylex";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 
-import { attributeLabelOf } from "./attribute-labels.ts";
+import { keyLabel, attributeLabelOf } from "./attribute-labels.ts";
 
 // The words of the Brain's Memories page (memories-page.tsx): what a kind
 // of thing and an attribute are called, where a memory came from, an
@@ -49,7 +51,7 @@ const styles = stylex.create({
 /** A kind of thing the Brain remembers, as the page names one. */
 export const useKindName = (): ((kind: BrainEntityKind) => string) => {
   const { t } = useLingui();
-  const names: Record<BrainEntityKind, string> = {
+  const names: Record<GraspEntityKind, string> = {
     person: t({
       message: "Person",
       context: "a kind of thing the Brain remembers, as one",
@@ -99,11 +101,11 @@ export const useKindName = (): ((kind: BrainEntityKind) => string) => {
       context: "a kind of thing the Brain remembers, as one",
     }),
   };
-  return (kind) => names[kind];
+  return (kind) => (isGraspKind(kind) ? names[kind] : keyLabel(kind));
 };
 
 /** The icon of each kind of thing the Brain remembers, for its tile. */
-const kindIcons: Record<BrainEntityKind, IconData> = {
+const kindIcons: Record<GraspEntityKind, IconData> = {
   person: CircleUserIcon,
   team: UsersIcon,
   customer: BuildingIcon,
@@ -122,7 +124,12 @@ const kindIcons: Record<BrainEntityKind, IconData> = {
 export const entityIcon = (
   entity: BrainEntityRef,
   kind: BrainEntityKind
-): IconData => (entity.store === "own" ? LockIcon : kindIcons[kind]);
+): IconData => {
+  if (entity.store === "own") {
+    return LockIcon;
+  }
+  return isGraspKind(kind) ? kindIcons[kind] : TagIcon;
+};
 
 /** How many memories, as a card or a document counts them: "#+" when there are more than were read. */
 export const memoryCount = (count: number, more = false): string =>

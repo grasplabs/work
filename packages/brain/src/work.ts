@@ -6,20 +6,8 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import type { z } from "zod";
 
 import type { BrainBucket } from "./bucket.ts";
-import {
-  handOverAnswerSchema,
-  modelReplySchema,
-  modelRoles,
-  purposeMaxLength,
-  modelTimeoutMaxMs,
-  parkedListed,
-  sourceIdMaxLength,
-  wellFormedString,
-  workErrors,
-  workErrorsParkedAtOnce,
-  workPriorities,
-} from "./contract.ts";
 import type {
+  Vocabulary,
   AskModel,
   EmbedModel,
   EmbedReply,
@@ -34,6 +22,19 @@ import type {
   WorkErrorCode,
   WorkOverview,
   WorkPriority,
+} from "./contract.ts";
+import {
+  handOverAnswerSchema,
+  modelReplySchema,
+  modelRoles,
+  purposeMaxLength,
+  modelTimeoutMaxMs,
+  parkedListed,
+  sourceIdMaxLength,
+  wellFormedString,
+  workErrors,
+  workErrorsParkedAtOnce,
+  workPriorities,
 } from "./contract.ts";
 import { workItems, workModelBucket } from "./db/schema.ts";
 import { WorkError } from "./work-error.ts";
@@ -240,6 +241,7 @@ const stepPattern = /^[a-z][a-z0-9_]{0,31}$/u;
 /** What a handler may use while it runs an item. */
 export interface WorkContext {
   builtInSkillPrefix?: string;
+  vocabulary: Vocabulary;
   extractionCounts: WorkOverview["extraction"];
   /** The store's storage, to read what the item is about and write what it made. */
   storage: DurableObjectStorage;
@@ -332,6 +334,7 @@ export interface ItemHandOvers {
  */
 export interface WorkHost {
   builtInSkillPrefix?: string;
+  vocabulary: Vocabulary;
   extractionCounts: WorkOverview["extraction"];
   ask: AskModel;
   embedders: Embedders;
@@ -1635,6 +1638,7 @@ const runItem = async (
         bucket: host.bucket,
         builtInSkillPrefix: host.builtInSkillPrefix,
         contextTokens: host.contextTokens,
+        vocabulary: host.vocabulary,
         extractionCounts: host.extractionCounts,
         handOvers,
         owner: host.owner,

@@ -15,6 +15,7 @@ import type {
   PersonReader,
   Reader,
 } from "@grasp-os/brain/contract";
+import { graspVocabulary } from "@grasp-os/shared/brain-code";
 import { instructionsMaxLength } from "@grasp-os/shared/instruction-files";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -33,7 +34,10 @@ import {
   exportPartBytes,
   manifestSchema as storeManifestSchema,
 } from "../src/exports.ts";
-import { checkInstructions, proposeInstructions } from "../src/extraction.ts";
+import {
+  checkInstructions,
+  proposeInstructions as instructionsFor,
+} from "../src/extraction.ts";
 import type { BrainStore } from "../src/store.ts";
 import { workParksMax } from "../src/work.ts";
 import { lookupContexts } from "./memory-contexts.ts";
@@ -2684,7 +2688,7 @@ describe("exports and restores", () => {
   // change keys and the write stamp in an export, and back. The threat
   // model is on GRA-1840; each test names the threats it holds.
   describe("memories in a company's export", () => {
-    it("rebuilds evidence from format 7 after titled passages change boundaries", async () => {
+    it("rebuilds evidence from format 8 after titled passages change boundaries", async () => {
       await putBack(shared(), emptyShared);
       const group = unique();
       const access = team(group);
@@ -2725,7 +2729,7 @@ describe("exports and restores", () => {
       older.quote_start = null;
       older.quote_end = null;
       await putBack(shared(), copy);
-      expect.soft(exportFormat).toBe(7);
+      expect.soft(exportFormat).toBe(8);
       await exportedAndRestored();
       const rows = await inStore((sql) =>
         sql
@@ -3218,7 +3222,7 @@ describe("exports and restores", () => {
             statement: text,
             extractor: {
               read: {
-                prompt: await sha256(proposeInstructions),
+                prompt: await sha256(instructionsFor(graspVocabulary)),
                 model: "test/careful",
               },
               check: {
@@ -3480,7 +3484,7 @@ describe("exports and restores", () => {
         format: 1,
         parts: manifest.parts.map(({ memories: _none, ...part }) => part),
       });
-      await expect(refusalOf({ ...manifest, format: 6 })).resolves.toContain(
+      await expect(refusalOf({ ...manifest, format: 7 })).resolves.toContain(
         "made by an older release, which this one can't restore"
       );
       const refusedNewer = await refusalOf({

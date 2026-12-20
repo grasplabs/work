@@ -1242,9 +1242,9 @@ describe("what the store refuses", () => {
         speaker: { kind: "internal", person: unique("other") },
         basis: theirOwn,
       }),
-      // A person's own word, written by them: taken.
+      // A preference by type requires their own word even without a personal field.
       bob({
-        attribute: "preference",
+        type: "preference",
         value: "Short calls",
         speaker: herself,
         basis: theirOwn,
@@ -1266,9 +1266,9 @@ describe("what the store refuses", () => {
       remember(
         group,
         [customer()],
-        [fact(writer, { attribute: "role", value: "x" })]
+        [fact(writer, { attribute: "bad key", value: "x" })]
       )
-    ).rejects.toThrow("attribute its entity's kind hasn't");
+    ).rejects.toThrow("attribute");
     await expect(
       remember(
         group,
@@ -2151,7 +2151,7 @@ describe("what a reader sees of a retire and of an extraction", () => {
 
 describe("an instruction, a retire's repeat, and an extraction mark's readers", () => {
   // Threat 6: an instruction never steers anyone but its writer.
-  it("takes an instruction only for its writer alone, and a preference for a group too", async () => {
+  it("keeps instructions and personal attributes readable by their writer alone", async () => {
     const group = unique("g");
     const person = unique("pat");
     const said = async (
@@ -2190,12 +2190,14 @@ describe("an instruction, a retire's repeat, and an extraction mark's readers", 
         }),
         said("instruction", "instruction", alone),
         said("preference", "preference", audience(group)),
+        said("preference", "preference", alone),
       ])
     ).resolves.toStrictEqual([
       "refused",
       "refused",
       "refused",
       "added",
+      "refused",
       "added",
     ]);
   });
@@ -2569,7 +2571,7 @@ describe("pages, attributes, and a retired newer memory", () => {
     ).toStrictEqual(names.toSorted());
   });
 
-  it("refuses a read under an attribute no kind lists, or the entity's kind lacks, and answers an unseen entity as an unknown one", async () => {
+  it("accepts open attribute filters, refuses malformed keys and hides unseen entities", async () => {
     const group = unique("g");
     const made = await remember(
       audience(group),
@@ -2584,11 +2586,11 @@ describe("pages, attributes, and a retired newer memory", () => {
         .catch(() => "refused");
 
     expect([
-      await read("renewl_date", readerOf(unique("r"), group)),
+      await read("Invalid key", readerOf(unique("r"), group)),
       await read("role", readerOf(unique("r"), group)),
       await read("role", readerOf(unique("stranger"))),
       await read("renewal_date", readerOf(unique("r"), group)),
-    ]).toStrictEqual(["refused", "refused", 0, 0]);
+    ]).toStrictEqual(["refused", 0, 0, 0]);
   });
 });
 

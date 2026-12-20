@@ -1,5 +1,6 @@
-import { attributeRuleOf, entityKinds } from "@grasp-os/brain/contract";
+import { attributeRuleOf } from "@grasp-os/brain/contract";
 import type { EntityKind } from "@grasp-os/brain/contract";
+import { graspVocabulary, isGraspKind } from "@grasp-os/shared/brain-code";
 
 import { deDocuments, deProbes } from "./de.ts";
 import { enDocuments, enProbes } from "./en.ts";
@@ -138,8 +139,12 @@ export const valuesOf = ({ value }: Pick<EvalFact, "value">): string[] =>
 /** What is wrong with `fact` in `text`, if anything. */
 const factProblems = (where: string, text: string, fact: EvalFact) => {
   const problems: string[] = [];
-  const rule = attributeRuleOf(fact.about.kind, fact.attribute);
-  if (!entityKinds.includes(fact.about.kind) || rule === undefined) {
+  const rule = attributeRuleOf(
+    graspVocabulary,
+    fact.about.kind,
+    fact.attribute
+  );
+  if (!isGraspKind(fact.about.kind) || rule === undefined) {
     problems.push(`${where}: ${fact.about.kind} has no ${fact.attribute}`);
   }
   if (!text.includes(fact.quote)) {

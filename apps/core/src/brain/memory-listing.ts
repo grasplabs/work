@@ -29,6 +29,7 @@ import type {
   VersionChangePart,
 } from "@grasp-os/brain/contract";
 import { memoryText } from "@grasp-os/runtime/brain";
+import { isGraspKind, isPersonalIdentifier } from "@grasp-os/shared/brain-code";
 import { brainShelfSearchMinLength } from "@grasp-os/shared/brain-memories";
 import { z } from "zod";
 
@@ -134,6 +135,7 @@ export interface StoredEntity {
    * never shared (`publishAs`).
    */
   borrowed: boolean;
+  personalIdentifier?: true;
   /**
    * The shared entity a borrowed one stands for, while they may read it:
    * what a forgotten memory of theirs about it is saved again about
@@ -141,6 +143,30 @@ export interface StoredEntity {
    */
   standsFor?: EntityId;
 }
+
+/** Read every page of identifiers for both the share action and its button.
+ * Declared kinds can have shared mailboxes. A person reference is always private. */
+export const entityForSharing = async (
+  store: Brain,
+  reader: PersonReader,
+  entity: EntityId
+): Promise<(Entity & { personalIdentifier?: true }) | null> => {
+  const [read, { identifiers }] = await Promise.all([
+    store.readEntity({ entity, reader }),
+    entityNamesOf(store, reader, entity),
+  ]);
+  if (read === null) {
+    return null;
+  }
+  const declared = isGraspKind(read.kind);
+  return identifiers.some(
+    (identifier) =>
+      (identifier.type === "ref" || !declared) &&
+      isPersonalIdentifier(identifier)
+  )
+    ? { ...read, personalIdentifier: true }
+    : read;
+};
 
 /** Whether the card is that shared entity's still (`standingMemoriesOf`). */
 export const standingFor = async (
@@ -440,7 +466,9 @@ export const memoriesAs = async (
       history: true,
       ...(after === undefined ? {} : { after }),
     }),
-    store.readEntity({ entity: entity.id, reader }),
+    entity.store === "own"
+      ? entityForSharing(store, reader, entity.id)
+      : store.readEntity({ entity: entity.id, reader }),
   ]);
   return {
     entity:

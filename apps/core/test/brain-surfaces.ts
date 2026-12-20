@@ -1434,7 +1434,14 @@ const memoryFixture = async ({
     change: crypto.randomUUID(),
     access: { kind: "audience", group },
     entities: [marked("c")],
-    memories: [memory("c", { kind: "writer", writer: stranger() })],
+    // A valid open key can itself carry private information.
+    memories: [
+      memory(
+        "c",
+        { kind: "writer", writer: stranger() },
+        { attribute: markers.join("_").slice(0, 64), value: "Active" }
+      ),
+    ],
   });
   // A group the reader is in: memories only one person may read are kept
   // in that person's own store, never in the shared one this probes.
@@ -7942,13 +7949,13 @@ const personMemoryProbes = (calls: PersonMemoryCalls) => {
             })
         ),
         await answer(
-          "an attribute named by the markers",
+          "a malformed attribute containing the markers",
           async () =>
             await calls.remember(personId, {
               change: crypto.randomUUID(),
               about: { kind: "customer", names: ["Plain"] },
               ...plain,
-              attribute: markers.join("_").slice(0, 64),
+              attribute: `!${markers.join("_")}`.slice(0, 64),
             })
         ),
         await answer(
@@ -8404,11 +8411,11 @@ const memoryPageProbes = (calls: MemoryPageCalls) =>
             })
         ),
         await answer(
-          "an attribute named by the markers",
+          "a malformed attribute containing the markers",
           async () =>
             await calls.remember(personId, {
               ...plainAdd({ store: "shared", id: fixture.seen }),
-              attribute: markers.join(""),
+              attribute: `!${markers.join("_")}`.slice(0, 64),
               value: "Active",
             })
         ),

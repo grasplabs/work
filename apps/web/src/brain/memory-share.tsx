@@ -475,6 +475,7 @@ export const shareFor = (
     name === null ||
     entity.unreadable ||
     entity.borrowed ||
+    entity.personalIdentifier ||
     entity.kind === "person"
   ) {
     return undefined;

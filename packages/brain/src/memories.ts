@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import { invalidateAccess } from "./access-epoch.ts";
 import {
-  entityAttributes,
   factSidesShown,
   memoryAttributeSchema,
   memoryTypes,
@@ -522,19 +521,6 @@ export type MemoryStatement = ReturnType<typeof memoriesSql> & {
   preferredRow?: number;
 };
 
-const relationAttributes = Object.values(entityAttributes).flatMap((rules) =>
-  Object.entries(rules).filter(([, rule]) => "relation" in rule)
-);
-const oneValueRelations = {
-  attributes: [
-    ...new Set(
-      relationAttributes
-        .filter(([, rule]) => rule.values === "one")
-        .map(([name]) => name)
-    ),
-  ],
-};
-
 // Attribute queries bind their attribute at ?6. Seek only outgoing
 // objects for that attribute, or both directions for a whole card.
 const relationsOf = (
@@ -543,18 +529,14 @@ const relationsOf = (
   subjects: Set<number>
 ) => {
   if (query.relations === "one") {
-    return oneValueRelations;
+    return { oneValue: true };
   }
   // Only a changed relation subject can have competing targets.
   if (query.relations === "changed") {
-    return subjects.size
-      ? { ...oneValueRelations, whole: [...subjects] }
-      : false;
+    return subjects.size ? { oneValue: true, whole: [...subjects] } : false;
   }
   if (query.relations === "attribute" && typeof attribute === "string") {
-    return relationAttributes.some(([name]) => name === attribute)
-      ? { attributes: [attribute] }
-      : false;
+    return { attribute };
   }
   if (query.relations === false) {
     return false;

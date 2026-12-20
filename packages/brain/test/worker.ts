@@ -5,7 +5,9 @@ import type { EmbedModel } from "@grasp-os/embed/model-files";
 
 import { BreakableEmbedder, floatModel } from "../../embed/test/test-models.ts";
 
+export { BrainStore as OpenStore } from "../src/store.ts";
 export { BrainStore } from "./alarm-store.ts";
+export { FleetStore } from "./fleet-store.ts";
 export { BreakableEmbedder } from "../../embed/test/test-models.ts";
 
 /** Embedders of another build: the float test model, for a change of model. */

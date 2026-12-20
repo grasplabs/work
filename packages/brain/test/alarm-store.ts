@@ -1,3 +1,5 @@
+import { graspVocabulary } from "@grasp-os/shared/brain-code";
+
 // The store as the tests' Worker binds it: as a host subclasses it, so a
 // person's own store works its queue on its own alarm, here with no
 // model, as core runs while none ships.
@@ -13,6 +15,7 @@ const quietAsk: AskModel = async () => {
 
 /** The store, its own alarm working as a host with no model works it. */
 export class BrainStore extends Store {
+  protected override readonly vocabulary = graspVocabulary;
   protected override readonly builtInSkillPrefix = "skill:bundled:";
 
   // oxlint-disable-next-line class-methods-use-this -- the store's hook for its host

@@ -2,6 +2,7 @@ import { defineTool } from "@earendil-works/pi-durable";
 import { arr, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import type { Static } from "@earendil-works/pi-schema";
 import { delegateActorOf } from "@grasp-os/shared/audit";
+import { entityKeyPattern } from "@grasp-os/shared/brain-code";
 import type {
   BrainEntityKind,
   ChatSavedMemory,
@@ -80,7 +81,10 @@ const parameters = obj({
         description: "The person you are talking with.",
       }),
       obj({
-        kind: oneOf(memoryChoices.kinds, "What it is."),
+        kind: str({
+          pattern: entityKeyPattern.source,
+          description: `A singular lowercase kind. Always use "person" for an individual human, including an employee, customer contact, patient, captain or candidate. Prefer these when applicable: ${memoryChoices.kinds.join(", ")}.`,
+        }),
         name: str({
           minLength: 1,
           maxLength: memoryChoices.valueMaxLength,
@@ -99,10 +103,10 @@ const parameters = obj({
     { description: "Who or what it is about." }
   ),
   attribute: opt(
-    oneOf(
-      memoryChoices.attributes,
-      'What it says of them, one their kind has: for "me", "role", "responsibility", "expertise", "preference" or "instruction"; for a customer "status", "renewal_date", "next_step"… Leave it out when none fits.'
-    )
+    str({
+      pattern: entityKeyPattern.source,
+      description: `A concise snake_case field. Prefer these when applicable: ${memoryChoices.attributes.join(", ")}. Omit for a note.`,
+    })
   ),
   value: opt(
     str({
@@ -361,7 +365,7 @@ export const rememberTool = (
     description: [
       "Keeps something the person told you that will still matter in their later chats: a lasting fact about them, their work or the people and things they deal with, a decision, or how they want you to work. It is kept as their own word, for them alone; they see a notice of it and can undo it.",
       "Memory is for what helps you help them next time. Most messages hold nothing worth keeping, so save rarely, and never what only matters to this chat.",
-      `A save replaces what you saved before only when it names the same subject (the person as "me", or another by the id an earlier save answered) and an attribute that holds one value. These attributes hold many values side by side, so a save adds beside the earlier ones: ${memoryChoices.manyValueAttributes.join(", ")}. Another person or thing named only by its name is a new one: name one you saved before by its id.`,
+      `A save replaces what you saved before only when it names the same subject (the person as "me", or another by the id an earlier save answered) and an attribute that holds one value. Unlisted attributes and these listed attributes hold many values side by side, so a save adds beside the earlier ones: ${memoryChoices.manyValueAttributes.join(", ")}. Another person or thing named only by its name is a new one: name one you saved before by its id.`,
       'When the person says something of theirs you saved or recalled no longer holds (it changed, they changed their mind, it was wrong: "it\'s sushi now" after "I love pizza"), name those memories in `replaces`: they stay as history, no longer in use, and the person can undo it. Something that sits beside them ("I also like sushi") replaces nothing: leave `replaces` out.',
     ].join("\n"),
     parameters,

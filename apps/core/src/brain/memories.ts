@@ -6,7 +6,7 @@ import {
 import {
   changeReused,
   entityIdSchema,
-  entityKinds,
+  memoryAttributeSchema,
   erasedSource,
   memoriesPerAddMax,
   memoryIdSchema,
@@ -32,8 +32,8 @@ import type {
 import {
   memoryAboutSchema as codeMemoryAboutSchema,
   memoryText,
-  valueRules,
 } from "@grasp-os/runtime/brain";
+import { graspEntityKinds, valueRules } from "@grasp-os/shared/brain-code";
 import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { withinTime } from "@grasp-os/shared/deadline";
@@ -58,7 +58,7 @@ import { checked, whileNotRestoring } from "./validation.ts";
 // by those who can read everything its chat read, and a person's own chat
 // read only what they may. An instruction is the Brain's to keep its
 // writer's own (`owner` of that writer), which this is.
-export const attributeNames = [...new Set(valueRules.map(({ name }) => name))];
+const attributeNames = [...new Set(valueRules.map(({ name }) => name))];
 
 /** Of those, the ones that hold many values side by side. */
 const manyValueAttributes = [
@@ -66,12 +66,10 @@ const manyValueAttributes = [
 ];
 
 /**
- * What a memory a person says may name, as the Brain lists them, and the
- * Brain's own bounds on its texts: for the chat's tool to offer, so the
- * model chooses from these and no other number is invented.
+ * Suggested kinds and fields for the chat tool, with the store’s text limits.
  */
 export const memoryChoices = {
-  kinds: entityKinds,
+  kinds: graspEntityKinds,
   types: memoryTypes,
   attributes: attributeNames,
   manyValueAttributes,
@@ -97,7 +95,7 @@ const memoryAboutSchema = codeMemoryAboutSchema.extend({
 const rememberedSchema = z.strictObject({
   change: changeSchema,
   about: memoryAboutSchema,
-  attribute: z.enum(attributeNames).optional(),
+  attribute: memoryAttributeSchema.optional(),
   value: memoryText(valueMaxLength).optional(),
   type: z.enum(memoryTypes),
   statement: memoryText(statementMaxLength),
@@ -223,8 +221,7 @@ export const placedMemory = async (
  * their earlier memory, which stays as history. `change` names this one
  * save, minted by core (a chat's tool call): the same change again
  * answers what it saved. Refused once they are no longer a member, and by
- * the Brain for what its rules refuse (an attribute their entity's kind
- * doesn't have, say).
+ * the Brain for what its rules refuse, such as a relation given as text.
  */
 export const rememberAs = async (
   env: BrainEnv & ReaderEnv,

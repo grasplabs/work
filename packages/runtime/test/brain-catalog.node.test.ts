@@ -90,7 +90,19 @@ describe("Brain requests and results at the SDK boundary", () => {
     expect(
       input.safeParse({ ...fact, about: { ...about, own: true } }).success
     ).toBeFalsy();
-    for (const attribute of ["instruction", "preference", "manager"]) {
+    // A relation on a person can be a text field in another domain.
+    const vessel = {
+      ...fact,
+      about: { kind: "vessel", names: ["Aurora"] },
+      attribute: "manager",
+    };
+    expect(input.safeParse(vessel).success).toBeTruthy();
+    for (const attribute of [
+      "instruction",
+      "preference",
+      "manager",
+      "invalid key",
+    ]) {
       expect(input.safeParse({ ...fact, attribute }).success).toBeFalsy();
     }
   });

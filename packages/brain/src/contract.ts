@@ -1,6 +1,33 @@
 // The public contract. Keep its entry point explicit so consumers need
 // no knowledge of the domain layout.
-export * from "@grasp-os/shared/brain-code";
+export {
+  skillNameSchema,
+  questionMaxLength,
+  recallBudgetMax,
+  sourceIdMaxLength,
+  wellFormedString,
+  memoryIdSchema,
+  type MemoryId,
+  entityKeyPattern,
+  entityKindSchema,
+  memoryAttributeSchema,
+  type EntityKind,
+  type MemoryAttribute,
+  type AttributeRule,
+  type KindDefinition,
+  type Vocabulary,
+  isPersonalAttribute,
+  namesPerEntityMax,
+  statementMaxLength,
+  valueMaxLength,
+  entityIdSchema,
+  type EntityId,
+  identifierSchema,
+  type Identifier,
+  memoryText,
+  recallQuestionSchema,
+  recallBudgetSchema,
+} from "@grasp-os/shared/brain-contract";
 export type {
   KeyState,
   SourceId,
@@ -299,6 +326,8 @@ export {
   vectorsToPutSchema,
   vectorSearchSchema,
   attributeRuleOf,
+  emptyVocabulary,
+  isPersonsOwnWordOnly,
   memoryTypes,
   memoriesPerAddMax,
   quoteMaxLength,

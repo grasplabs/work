@@ -6,7 +6,6 @@ import { invalidateAccess } from "./access-epoch.ts";
 import type { BrainBucket } from "./bucket.ts";
 import { prepareChunks, writeChunks } from "./chunk-index.ts";
 import {
-  attributeRuleOf,
   erasedConfirmer,
   isWholeKey,
   newInstructionsSchema,
@@ -17,7 +16,7 @@ import {
   sourceIdSchema,
   storeBytesMax,
 } from "./contract.ts";
-import type { Access, RestoreStatus } from "./contract.ts";
+import type { Access, RestoreStatus, Vocabulary } from "./contract.ts";
 import { enqueueEmbedding } from "./embedding.ts";
 import { keepNames } from "./entities.ts";
 import {
@@ -32,6 +31,7 @@ import {
   changeLineSchema,
   removalLineSchema,
   confirmationLineSchema,
+  discardUnwrittenCardsSql,
   dropPartsBeyond,
   exportKeyOf,
   exportFormat,
@@ -75,6 +75,7 @@ import {
 } from "./memories.ts";
 import {
   closeCards,
+  restoreIdentifier,
   closedOf,
   entityClosureOf,
   isErasedPerson,
@@ -86,9 +87,10 @@ import {
 } from "./people.ts";
 import type { Naming } from "./people.ts";
 import { readerSetKeyOf, readerSetOf } from "./reader-sets.ts";
-import { planOf, restatementOf, valueKeyFor } from "./remember.ts";
+import { restatementOf, valueKeyFor } from "./remember.ts";
 import { memoriesWrittenSinceSql, restoreFailedSql } from "./restoring.ts";
 import { indexSkill } from "./skill-index.ts";
+import { isPersonalType } from "./vocabulary.ts";
 import { indexMemoryWords } from "./word-index.ts";
 import { WorkError, defineWork, enqueueWork } from "./work.ts";
 import type { WorkContext } from "./work.ts";
@@ -412,39 +414,36 @@ const addOf = (line: MemoryLine): unknown => ({
   ],
 });
 
-/**
- * Whether `line` is a memory an add would take as groups' (the add's
- * own rules: contract.ts `newMemoriesSchema` and its plan), resting on a
- * version or a writer, never both; drawn by extraction from a version
- * alone.
- */
+// Format 8 stores relation shape and cardinality. A host may retire
+// fields or change their rules between the export and this restore.
 const isMemoryToRestore = (line: MemoryLine): boolean => {
-  if (
-    !readByGroups(line.access) ||
-    (line.writer === null) === (line.source === null) ||
-    (line.source === null) !== (line.version === null) ||
-    (line.source === null && (line.extractor ?? null) !== null)
-  ) {
-    return false;
+  const keys = new Set(line.entities.map(({ id }) => id));
+  const mentioned = new Set([line.about]);
+  if (line.object !== null) {
+    mentioned.add(line.object);
   }
-  const adding = newMemoriesSchema.safeParse(addOf(line));
-  if (!adding.success) {
-    return false;
-  }
-  try {
-    planOf(adding.data);
-  } catch {
-    return false;
-  }
-  return true;
+  return (
+    keys.size === line.entities.length &&
+    keys.size === mentioned.size &&
+    [...mentioned].every((id) => keys.has(id)) &&
+    (line.attribute === null
+      ? !line.oneValue
+      : (line.value === null) !== (line.object === null)) &&
+    (!isPersonalType(line.type) ||
+      (line.speaker.kind === "internal" &&
+        line.speaker.person === line.writer)) &&
+    readByGroups(line.access) &&
+    (line.writer === null) !== (line.source === null) &&
+    (line.source === null) === (line.version === null) &&
+    (line.source !== null || (line.extractor ?? null) === null) &&
+    newMemoriesSchema.safeParse(addOf(line)).success
+  );
 };
 
 /** A line of a part (exports.ts): a version's, or one of the memories' steps'. */
 const partLineSchema = z.union([
   versionLineSchema,
-  memoryLineSchema.refine(isMemoryToRestore, {
-    message: "Not a memory to restore",
-  }),
+  memoryLineSchema,
   confirmationLineSchema.refine(
     // A person's erasure leaves their confirmations standing, its
     // confirmer replaced (people.ts).
@@ -503,6 +502,9 @@ const partLinesOf = async (
     const checked = partLineSchema.safeParse(json);
     if (
       !checked.success ||
+      (!isVersionLine(checked.data) &&
+        checked.data.kind === "memory" &&
+        !isMemoryToRestore(checked.data)) ||
       (builtInSkillPrefix !== undefined &&
         isVersionLine(checked.data) &&
         checked.data.source.startsWith(builtInSkillPrefix))
@@ -780,7 +782,8 @@ const keepWritten = (
   line: MemoryLine,
   row: number,
   rows: ReadonlyMap<string, number>,
-  naming: Naming
+  naming: Naming,
+  vocabulary: Vocabulary
 ): void => {
   // What it replaces, of what this store holds, as its add checked it,
   // with when an undo ended that: each restored before it, as lines come
@@ -799,7 +802,8 @@ const keepWritten = (
   const kept = strippedOf(
     sql,
     line.entities.map((entity) => ({ ...entity, key: entity.id })),
-    naming.identifiers
+    naming.identifiers,
+    vocabulary
   ).entities;
   for (const { id, names, identifiers } of kept) {
     const entity = rows.get(id);
@@ -817,7 +821,8 @@ const restoreMemory = async (
   storage: DurableObjectStorage,
   db: DrizzleSqliteDODatabase,
   line: MemoryLine,
-  span: EvidenceSpan | null | undefined
+  span: EvidenceSpan | null | undefined,
+  vocabulary: Vocabulary
 ): Promise<void> => {
   const subject = line.source === null ? null : await subjectOf(line.source);
   const writerSubject =
@@ -837,14 +842,9 @@ const restoreMemory = async (
       ? undefined
       : entityRowsOf(sql, line);
     const about = rows?.get(line.about);
-    const kind = line.entities.find(({ id }) => id === line.about)?.kind;
-    if (rows === undefined || about === undefined || kind === undefined) {
+    if (rows === undefined || about === undefined) {
       return;
     }
-    const rule =
-      line.attribute === null
-        ? undefined
-        : attributeRuleOf(kind, line.attribute);
     // The set is stored (reads match readers by it); a memory names it by
     // its key.
     readerSetOf(db, line.access);
@@ -862,8 +862,8 @@ const restoreMemory = async (
         line.attribute,
         line.object === null ? null : (rows.get(line.object) ?? null),
         line.value,
-        valueKeyFor(rule, { ...line, restatement }),
-        rule?.values === "one" ? 1 : 0,
+        valueKeyFor(line.attribute, { ...line, restatement }),
+        line.oneValue ? 1 : 0,
         line.type,
         line.statement,
         line.quote,
@@ -888,7 +888,7 @@ const restoreMemory = async (
         ...spanColumns(span)
       )
       .one();
-    keepWritten(sql, line, row, rows, naming);
+    keepWritten(sql, line, row, rows, naming, vocabulary);
   });
 };
 
@@ -1049,10 +1049,11 @@ const restoreMemoriesLine = async (
   storage: DurableObjectStorage,
   db: DrizzleSqliteDODatabase,
   line: MemoriesLine,
-  spans: ReadonlyMap<PartLine, EvidenceSpan | null>
+  spans: ReadonlyMap<PartLine, EvidenceSpan | null>,
+  vocabulary: Vocabulary
 ): Promise<void> => {
   if (line.kind === "memory") {
-    await restoreMemory(storage, db, line, spans.get(line));
+    await restoreMemory(storage, db, line, spans.get(line), vocabulary);
   } else if (line.kind === "confirmation") {
     await restoreConfirmation(storage, line);
   } else if (line.kind === "extraction") {
@@ -1083,13 +1084,24 @@ const settle = (
       id
     )
     .toArray();
+  if (settled.length === 0) {
+    return;
+  }
+  if (state === "failed") {
+    // After adoption even unwritten cards have a complete set of identifiers.
+    sql.exec(
+      `${discardUnwrittenCardsSql} AND EXISTS (
+        SELECT 1 FROM exports WHERE id = ? AND state = 'restoring'
+      )`,
+      id
+    );
+    return;
+  }
   // Done, its export is no longer held: the ledger may name what its files
   // hold (an erasure before or during the restore).
-  if (settled.length > 0 && state === "done") {
-    retireIfStale(storage, id);
-    // The store holds the cards as their lines gave them now.
-    sql.exec("DELETE FROM restore_cards");
-  }
+  retireIfStale(storage, id);
+  // The store holds the cards as their lines gave them now.
+  sql.exec("DELETE FROM restore_cards");
 };
 
 /** The restore's state settled in a transaction of its own. */
@@ -1141,6 +1153,7 @@ const checkPart = async (
   id: string,
   index: number,
   part: Manifest["parts"][number],
+  vocabulary: Vocabulary,
   builtInSkillPrefix?: string
 ): Promise<void> => {
   const [lines, holdings] = await Promise.all([
@@ -1163,33 +1176,31 @@ const checkPart = async (
   storage.transactionSync(() => {
     const { sql } = storage;
     recordExportSources(sql, id, [...(holdings ?? []), ...fromLines]);
-    // Each card of a person an erasure took, as the export gives it, closed
-    // before any line is written (every part is checked first, on every
-    // start): so every line about it is passed over, whichever comes first
-    // in the export, and nothing rests on what an earlier start recorded.
+    // Stage exact identifiers across the entire export before deciding
+    // which cards belong to erased people, including name-only lines.
     for (const [at, { entities }] of memoryLines.entries()) {
       const subjects = namings[at] ?? [];
-      // Every card of kind `person` it gives, by its identifiers' subjects:
-      // so an erasure before the restore is through takes it by its id.
       for (const [place, entity] of entities.entries()) {
-        for (const subject of entity.kind === "person"
-          ? (subjects[place] ?? [])
-          : []) {
+        for (const subject of subjects[place] ?? []) {
+          const staged = restoreIdentifier(vocabulary, entity.kind, subject);
+          if (staged === undefined) {
+            continue;
+          }
           sql.exec(
             "INSERT OR IGNORE INTO restore_cards (subject, entity) VALUES (?, ?)",
-            subject,
+            staged,
             entity.id
           );
         }
       }
-      closeCards(sql, id, entities, subjects);
     }
     // What a person's erasure took by a card or by its id, whose line is
     // passed over: its files hold it still.
     staleIfClosed(
       sql,
       id,
-      memoryLines.flatMap((line) => [
+      memoryLines.flatMap((line, at) => [
+        ...(namings[at]?.flat() ?? []),
         memoryClosureOf(line.id),
         entityClosureOf(line.about),
         ...(line.object === null ? [] : [entityClosureOf(line.object)]),
@@ -1216,6 +1227,7 @@ const checkPart = async (
  */
 const adoptChecked = (storage: DurableObjectStorage, id: string): void => {
   storage.transactionSync(() => {
+    closeCards(storage.sql);
     storage.sql.exec(
       `UPDATE exports SET state = 'done', finished_at = ?1
       WHERE id = ?2 AND state = 'restoring'
@@ -1236,7 +1248,7 @@ const adoptChecked = (storage: DurableObjectStorage, id: string): void => {
  */
 const restorePart = async (
   id: string,
-  { storage, bucket, again, builtInSkillPrefix }: WorkContext,
+  { storage, bucket, again, builtInSkillPrefix, vocabulary }: WorkContext,
   db: DrizzleSqliteDODatabase
 ): Promise<void> => {
   const { sql } = storage;
@@ -1259,7 +1271,9 @@ const restorePart = async (
       settleNow(storage, id, "failed");
       return;
     }
-    adoptChecked(storage, id);
+    if (row.part === 0) {
+      adoptChecked(storage, id);
+    }
   }
   const index = checking ? row.checked : row.part;
   const part = parts[index];
@@ -1268,7 +1282,15 @@ const restorePart = async (
     return;
   }
   if (checking) {
-    await checkPart(storage, bucket, id, index, part, builtInSkillPrefix);
+    await checkPart(
+      storage,
+      bucket,
+      id,
+      index,
+      part,
+      vocabulary,
+      builtInSkillPrefix
+    );
     again(1);
     return;
   }
@@ -1302,7 +1324,7 @@ const restorePart = async (
       }
     } else {
       // oxlint-disable-next-line no-await-in-loop -- a line at a time, each its own transaction, in order
-      await restoreMemoriesLine(storage, db, line, spans);
+      await restoreMemoriesLine(storage, db, line, spans, vocabulary);
     }
   }
   const last = index + 1 >= parts.length;

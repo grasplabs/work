@@ -15,7 +15,10 @@ import {
   brainRelationSideSchema,
 } from "@grasp-os/runtime/brain";
 import { delegateActorOf } from "@grasp-os/shared/audit";
-import { entityKinds, identifierSchema } from "@grasp-os/shared/brain-code";
+import {
+  entityKeyPattern,
+  identifierSchema,
+} from "@grasp-os/shared/brain-code";
 import { brainQuestionMaxLength } from "@grasp-os/shared/brain-sources";
 import type { Json } from "@grasp-os/shared/json";
 import { isAdmin } from "@grasp-os/shared/roles";
@@ -392,7 +395,7 @@ const notFound = arr(str(), {
 /** An entity, as the model reads it. */
 const entity = obj({
   id: str(),
-  kind: oneOf(entityKinds),
+  kind: str({ pattern: entityKeyPattern.source }),
   name: nullable(str()),
 });
 
@@ -489,9 +492,9 @@ export const brainAgentApi: AgentApi = {
       reads: true,
       callers: ["code"],
       description:
-        "The entities it remembers things about (people, customers, projects and other things) that match: of a `kind`, by a whole `name` (case and accents aside), or an exact `identifier` (an email, or a reference such as `crm:ACME-1`); at least one. `next`, while more follow, is the `after` of the next page. In your person's own chat (in Grasp, or their direct message on a chat app), what their teams and the whole company may read, never what only they may; in a turn nobody started, what the whole company may read alone.",
+        "The entities it remembers things about (people, customers, projects and other things) that match: of a `kind`, by a whole `name` (case and accents aside), or an exact `identifier` (an email, or a reference such as `crm:ACME-1`); at least one. Always use `person` for an individual human, including an employee, customer contact, patient, captain or candidate. `next`, while more follow, is the `after` of the next page. In your person's own chat (in Grasp, or their direct message on a chat app), what their teams and the whole company may read, never what only they may; in a turn nobody started, what the whole company may read alone.",
       parameters: obj({
-        kind: opt(oneOf(entityKinds)),
+        kind: opt(str({ pattern: entityKeyPattern.source })),
         name: opt(str({ minLength: 1 })),
         identifier: opt(
           obj({

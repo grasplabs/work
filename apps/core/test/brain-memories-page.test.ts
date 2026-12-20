@@ -914,7 +914,7 @@ describe("the Brain's memories, as a person reads them", () => {
       });
     const refusals = {
       malformed: await outcomeOf(asShown({ kind: "customer" })),
-      unknownKind: await outcomeOf(asShown({ kind: "planet", name: "Mars" })),
+      invalidKind: await outcomeOf(asShown({ kind: "Planet!", name: "Mars" })),
       unknownKey: await outcomeOf(
         asShown({ kind: "customer", name: "Hooli", id: hooli.entity })
       ),
@@ -956,7 +956,7 @@ describe("the Brain's memories, as a person reads them", () => {
     }).toStrictEqual({
       refusals: {
         malformed: "brain.request_invalid",
-        unknownKind: "brain.request_invalid",
+        invalidKind: "brain.request_invalid",
         unknownKey: "brain.request_invalid",
         oversized: "brain.request_invalid",
         blank: "brain.request_invalid",

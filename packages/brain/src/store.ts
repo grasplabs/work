@@ -13,7 +13,7 @@ import { catchUpDue, catchUpStep } from "./catch-up.ts";
 import {
   bookmarkRequestSchema,
   cardRequestSchema,
-  attributeRuleOf,
+  emptyVocabulary,
   changeRequestSchema,
   confirmRequestSchema,
   contestedRequestSchema,
@@ -35,7 +35,6 @@ import {
   handOverRequestSchema,
   isWholeKey,
   memoriesRequestSchema,
-  memoryAttributeSchema,
   newEventsSchema,
   observedRoutinesRequestSchema,
   newInstructionsSchema,
@@ -90,6 +89,7 @@ import {
   versionRequestSchema,
 } from "./contract.ts";
 import type {
+  Vocabulary,
   BookmarkRequest,
   SourceBookmark,
   NewEvents,
@@ -465,9 +465,6 @@ const notInstructions =
   "The Brain refused it: an instruction file or a skill is added with addInstructions";
 const onlyInstructions =
   "The Brain refused it: addInstructions takes only an instruction file's or a skill's key";
-/** What a read of memories under an attribute it can't have answers. */
-const noSuchAttribute =
-  "The Brain refused it: the attribute is not one the entity's kind has";
 
 /** What a store whose name says no one's answers every call. */
 const noOnes =
@@ -579,6 +576,7 @@ const hasSchema = (sql: SqlStorage): boolean =>
  * is.
  */
 export class BrainStore extends DurableObject<BrainStoreEnv> {
+  protected readonly vocabulary: Vocabulary = emptyVocabulary;
   readonly #db = drizzle(this.ctx.storage);
 
   /**
@@ -1013,6 +1011,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   /** The parts erasure.ts works with: the store's part of the bucket. */
   get #erasures(): ErasureStore {
     return {
+      vocabulary: this.vocabulary,
       storage: this.ctx.storage,
       bucket: this.#bucket,
       groups: this.#kind.kind === "person",
@@ -1027,6 +1026,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       bucket: this.#bucket,
       groups: this.#kind.kind === "person",
       revocable: this.#sourceAccess()?.prefixes ?? [],
+      vocabulary: this.vocabulary,
       extractionCounts: this.#extractionCounts,
     };
   }
@@ -1257,7 +1257,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
           asked,
           way,
           excluded,
-          !excluded || asked.withSnapshot ? candidates : undefined
+          !excluded || asked.withSnapshot ? candidates : undefined,
+          this.vocabulary
         );
         if (candidates && (!excluded || asked.withSnapshot)) {
           collectEvidence(result, candidates.add);
@@ -2298,6 +2299,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         ask,
         embedders,
         builtInSkillPrefix: this.builtInSkillPrefix,
+        vocabulary: this.vocabulary,
         extractionCounts: this.#extractionCounts,
         bucket: this.#bucket,
         contextTokens,
@@ -3214,6 +3216,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
               storage: this.ctx.storage,
               db: this.#db,
               bucket: this.#bucket,
+              vocabulary: this.vocabulary,
               shared: this.#kind.kind === "shared",
             },
             adding
@@ -3224,39 +3227,20 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   /**
    * A page of the memories about an entity the reader may read
-   * (memories.ts). An attribute no kind lists is refused; one the entity's
-   * kind lacks is refused when the reader may see the entity, and reads
-   * as an unknown id's empty page when they may not.
+   * (memories.ts). Any valid attribute key can filter the page. A hidden
+   * entity and an unknown one both answer with an empty page.
    */
   async readMemories(request: MemoriesRequest): Promise<MemoriesRead> {
     const asked = checked(memoriesRequestSchema, request);
     this.#mayRead(asked.reader);
     const { attribute } = asked;
     const reader = forIdentityRead(asked.reader);
-    if (
-      attribute !== undefined &&
-      !memoryAttributeSchema.safeParse(attribute).success
-    ) {
-      throw new Error(noSuchAttribute);
-    }
     if (!(await this.#readable())) {
       return { memories: [], more: false };
     }
     const { sql } = this.ctx.storage;
-    return this.#linked(() => {
-      if (attribute !== undefined) {
-        const seen = readEntity(sql, {
-          entity: asked.entity,
-          reader,
-        });
-        if (
-          seen !== null &&
-          attributeRuleOf(seen.kind, attribute) === undefined
-        ) {
-          throw new Error(noSuchAttribute);
-        }
-      }
-      return readMemories(sql, {
+    return this.#linked(() =>
+      readMemories(sql, {
         entity: asked.entity,
         reader,
         ...(attribute === undefined ? {} : { attribute }),
@@ -3264,8 +3248,8 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         history: asked.history ?? false,
         ...(asked.after === undefined ? {} : { after: asked.after }),
         limit: asked.limit,
-      });
-    });
+      })
+    );
   }
 
   /** A page of the contested facts the reader may read (memories.ts). */
@@ -3546,6 +3530,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return (await this.#readable())
       ? this.#linked(() =>
           readCard(this.ctx.storage.sql, {
+            vocabulary: this.vocabulary,
             entity: asked.entity,
             reader: forIdentityRead(asked.reader),
             ...this.#pageMoments(asked.after, asked.asOf),

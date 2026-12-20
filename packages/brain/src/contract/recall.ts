@@ -5,12 +5,12 @@ import {
   entityIdSchema,
   sourceIdMaxLength,
   memoryIdSchema,
-} from "@grasp-os/shared/brain-code";
+} from "@grasp-os/shared/brain-contract";
 import type {
   MemoryId,
   EntityId,
   MemoryAttribute,
-} from "@grasp-os/shared/brain-code";
+} from "@grasp-os/shared/brain-contract";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { z } from "zod";
 

@@ -1,12 +1,14 @@
+import { kindDefinitionOf } from "@grasp-os/shared/brain-contract";
+
 import {
-  attributeAliases,
-  entityKinds,
-  memoryAttributeSchema,
+  attributeRuleOf,
+  emptyVocabulary,
   rankedSubjectsMax,
   recallLimit,
   vectorModelNameOf,
 } from "./contract.ts";
 import type {
+  Vocabulary,
   Counterparts,
   CounterpartsRequest,
   ErasedMemory,
@@ -117,30 +119,38 @@ const possessive = /['’]s$/iu;
 const contraction =
   /^(?:[Ii]t|[Hh]e|[Ss]he|[Tt]hat|[Tt]here|[Hh]ere|[Ww]hat|[Ww]ho|[Ww]here|[Ww]hen|[Ww]hy|[Hh]ow|[Ll]et)['’]s$/u;
 
-const vocabulary = memoryAttributeSchema.options.map((attribute) => ({
-  attribute,
-  parts: attribute.split("_"),
-  aliases: sequenceOf(attributeAliases[attribute] ?? ""),
-}));
-const attributeWords = new Set(
-  vocabulary.flatMap(({ parts, aliases }) => [...parts, ...aliases])
-);
-const requestedAttributes = (words: Set<string>) =>
-  new Set<string>(
-    vocabulary.flatMap(({ attribute, parts, aliases }) =>
-      parts.every((word) => words.has(word)) ||
-      aliases.some((word) => words.has(word))
-        ? [attribute]
-        : []
-    )
+const keyParts = /[_-]+/gu;
+const termsFor = (vocabulary: Vocabulary) => {
+  const attributes = Object.values(vocabulary).flatMap(
+    ({ attributes: rules }) =>
+      Object.entries(rules ?? {}).map(([attribute, rule]) => ({
+        attribute,
+        parts: attribute.split(keyParts),
+        aliases: sequenceOf(rule.aliases ?? ""),
+      }))
   );
-
-const qualifiers = new Set<string>([
-  ...entityKinds,
-  ...sequenceOf(
-    "department group afdeling groep abteilung gruppe équipe service département groupe equipo departamento grupo"
-  ),
-]);
+  const attributeWords = new Set(
+    attributes.flatMap(({ parts, aliases }) => [...parts, ...aliases])
+  );
+  const qualifiers = new Set([
+    ...Object.keys(vocabulary),
+    ...sequenceOf(
+      "department group afdeling groep abteilung gruppe équipe service département groupe equipo departamento grupo"
+    ),
+  ]);
+  return { attributes, attributeWords, qualifiers, vocabulary };
+};
+type VocabularyTerms = ReturnType<typeof termsFor>;
+const cache = new WeakMap<Vocabulary, VocabularyTerms>();
+const vocabularyTerms = (vocabulary: Vocabulary) => {
+  const cached = cache.get(vocabulary);
+  if (cached) {
+    return cached;
+  }
+  const terms = termsFor(vocabulary);
+  cache.set(vocabulary, terms);
+  return terms;
+};
 
 const sentenceEnd = /[.!?…][\p{Pe}\p{Pf}"']*$/u;
 const quoted = /^["'“‘«„].+["'”’»“][.!?,;:]*$/u;
@@ -173,7 +183,8 @@ const germanDeterminer =
 const cueFor = (
   tokens: NameTokens,
   token: NameTokens[number],
-  index: number
+  index: number,
+  { qualifiers, attributeWords }: VocabularyTerms
 ) => {
   const { key, part, written } = token;
   const previous = tokens[index - 1];
@@ -206,12 +217,12 @@ const cueFor = (
   return null;
 };
 
-const nameCues = (words: string[], bare: string[]) => {
+const nameCues = (words: string[], bare: string[], terms: VocabularyTerms) => {
   const tokens = nameTokens(words, bare);
   const cues = new Map<string, NonNullable<ReturnType<typeof cueFor>>>();
   for (const [index, token] of tokens.entries()) {
     const { key } = token;
-    const cue = cueFor(tokens, token, index);
+    const cue = cueFor(tokens, token, index, terms);
     if (
       cue &&
       (cue === "acronym" ||
@@ -265,10 +276,10 @@ interface Named {
  * a memory gave it, exactly. Its size is the question's, which the
  * contract bounds (`questionMaxLength`).
  */
-const namedBy = (question: string): Named => {
+const namedBy = (question: string, terms: VocabularyTerms): Named => {
   const words = question.split(spaces).filter((word) => word.length > 0);
   const bareWords = words.map((word) => word.replaceAll(edges, ""));
-  const cues = nameCues(words, bareWords);
+  const cues = nameCues(words, bareWords, terms);
   const identifiers = new Map<string, [string, string]>();
   for (const word of new Set([...words, ...bareWords])) {
     if (word.includes("@")) {
@@ -648,11 +659,12 @@ const least = (a: string, b: string): string => (byBytes(a, b) <= 0 ? a : b);
 const byName = (
   sql: SqlStorage,
   question: string,
+  terms: VocabularyTerms,
   reader: Reader,
   at: number,
   inProse: (word: string) => boolean
 ) => {
-  const asked = namedBy(question);
+  const asked = namedBy(question, terms);
   const subjects = new Map<number, NamedSubject>();
   for (const subject of sql.exec<NamedSubject & { probe: string | null }>(
     namedSql,
@@ -727,12 +739,13 @@ const resolveSubjects = (
 const namedSubjects = (
   sql: SqlStorage,
   question: string,
+  terms: VocabularyTerms,
   reader: Reader,
   at: number,
   links: Exclude<RecallRequest["links"], "shared">,
   inProse: (word: string) => boolean
 ): NamedSubject[] => {
-  const subjects = byName(sql, question, reader, at, inProse);
+  const subjects = byName(sql, question, terms, reader, at, inProse);
   const shared = links ? [...new Set([...links.ranked, ...links.others])] : [];
   for (const slice of jsonSlices(shared, linkedPerStatement)) {
     for (const subject of sql.exec<NamedSubject & { linked: string }>(
@@ -1038,41 +1051,82 @@ const answersOf = (
   );
 };
 
-const kindAliases: Record<(typeof entityKinds)[number], string> = {
-  person: "people persoon mensen Personen personne persona",
-  team: "ploeg équipe equipo",
-  customer: "client klant klanten Kunde Kunden cliente",
-  supplier: "vendor leverancier Lieferant Lieferanten fournisseur proveedor",
-  project: "Projekt projet proyecto",
-  product: "Produkt produit producto",
-  tool: "gereedschap Werkzeug outil herramienta",
-  routine: "task taak taken Aufgabe tâche tarea rutina",
-  app: "application applicatie Anwendung aplicación",
-  workflow: "werkstroom werkstromen Arbeitsablauf Arbeitsabläufe flux flujo",
-  connection: "verbinding Verbindung connexion conexión",
-  term: "begrip Begriff terme término",
-};
 const stemsOf = (text: string) =>
   wordsOf(text).flatMap(({ word, stems }) => [word, ...stems]);
-const kindTerms = entityKinds.map((kind) => ({
-  kind,
-  forms: stemsOf(`${kind} ${kindAliases[kind]}`),
-}));
+const requestedAttributes = (
+  question: string,
+  ranked: StepCandidate[],
+  stems: ReadonlySet<string>,
+  { attributes, vocabulary }: VocabularyTerms,
+  automatic: boolean
+) => {
+  const words = new Set(sequenceOf(question));
+  const requested = new Set(
+    attributes.flatMap(({ attribute, parts, aliases }) =>
+      parts.every((part) => words.has(part)) ||
+      aliases.some((alias) => words.has(alias))
+        ? [attribute]
+        : []
+    )
+  );
+  // A restricted key can rank its own hit, but must never choose a
+  // public bridge or answer. Cache only the lexical match, never access.
+  const matches = new Map<string, boolean>();
+  for (const hit of ranked) {
+    const { attribute, subject_kind: kind } = hit;
+    if (
+      attribute === null ||
+      requested.has(attribute) ||
+      attributeRuleOf(vocabulary, kind, attribute) !== undefined
+    ) {
+      continue;
+    }
+    let wanted = matches.get(attribute);
+    if (wanted === undefined) {
+      wanted = attribute
+        .split(keyParts)
+        .every((part) => stemsOf(part).some((stem) => stems.has(stem)));
+      matches.set(attribute, wanted);
+    }
+    if (wanted) {
+      if (automatic && hit.restricted === 1) {
+        hit.priority = 3;
+      } else {
+        requested.add(attribute);
+      }
+    }
+  }
+  return requested;
+};
 
 const neighboursOf = (
   ranked: StepCandidate[],
   reached: ReadonlySet<number>,
   terms: ReadonlySet<string>,
+  vocabulary: Vocabulary,
   limit: number
 ) => {
   const bridges = new Map<string, StepCandidate>();
   const targets: { row: number; id: string }[] = [];
-  const requestedKind = (edge: StepCandidate) =>
-    terms.has(
-      reached.has(edge.entity_row)
-        ? (edge.object_kind ?? "")
-        : edge.subject_kind
-    );
+  // Stem each distinct visible kind once, even across repeated edges.
+  const matches = new Map<string, boolean>();
+  const requestedKind = (edge: StepCandidate) => {
+    const kind = reached.has(edge.entity_row)
+      ? edge.object_kind
+      : edge.subject_kind;
+    if (kind === null) {
+      return false;
+    }
+    const cached = matches.get(kind);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const wanted = stemsOf(
+      `${kind.replaceAll(keyParts, " ")} ${kindDefinitionOf(vocabulary, kind)?.aliases ?? ""}`
+    ).some((form) => terms.has(form));
+    matches.set(kind, wanted);
+    return wanted;
+  };
   const relations = ranked.filter((hit) => hit.object !== null);
   for (const edge of relations.toSorted(
     (a, b) => Number(requestedKind(b)) - Number(requestedKind(a))
@@ -1108,9 +1162,17 @@ const directedPaths = (
   ranked: StepCandidate[],
   question: string,
   words: Reached[],
-  scopes: PathScope[]
+  scopes: PathScope[],
+  lexicon: VocabularyTerms
 ) => {
-  const attributes = requestedAttributes(new Set(sequenceOf(question)));
+  const terms = new Set(stemsOf(question));
+  const attributes = requestedAttributes(
+    question,
+    ranked,
+    terms,
+    lexicon,
+    scopes[0]?.search.company !== undefined
+  );
   const byWords = words.length > 0 && termsOf(question).telling.length >= 2;
   if (!attributes.size && !byWords) {
     return [];
@@ -1120,12 +1182,6 @@ const directedPaths = (
       hit.priority = 3;
     }
   }
-  const terms = new Set(stemsOf(question));
-  const kinds = new Set<string>(
-    kindTerms
-      .filter(({ forms }) => forms.some((form) => terms.has(form)))
-      .map(({ kind }) => kind)
-  );
   // An edge proposed only by a company name must keep both endpoints
   // in company coordinates. A team alias can change either endpoint.
   const selected = new Map(ranked.map((hit) => [hit.row, hit]));
@@ -1139,7 +1195,8 @@ const directedPaths = (
     const { bridges, targets } = neighboursOf(
       relations.toSorted((a, b) => priority(b) - priority(a)),
       reached,
-      kinds,
+      terms,
+      lexicon.vocabulary,
       room
     );
     room -= targets.length;
@@ -1427,6 +1484,7 @@ const byEntities = (
   linking: RecallRequest["links"],
   paths: ReturnType<typeof linkedPaths>,
   question: string,
+  lexicon: VocabularyTerms,
   publicSubjects?: NamedSubject[]
 ): Pick<Finding["memories"], "entities" | "rivals"> &
   Pick<Finding, "subjects" | "otherSubjects"> => {
@@ -1583,7 +1641,8 @@ const byEntities = (
             ranked,
             question,
             words,
-            pathScopes(ranked, proposal)
+            pathScopes(ranked, proposal),
+            lexicon
           )
         : [];
 
@@ -2037,9 +2096,11 @@ export const findMemories = (
     withPassages,
     inProse,
     companyProse,
+    vocabulary = emptyVocabulary,
     ...scope
   }: MemorySearch & {
     question: string;
+    vocabulary?: Vocabulary | undefined;
     words: Reached[];
     meaning: Reached[];
     links: RecallRequest["links"];
@@ -2057,12 +2118,14 @@ export const findMemories = (
   | "restrictedConfirmations"
 > => {
   const paths = linkedPaths();
+  const lexicon = vocabularyTerms(vocabulary);
   const { reader, at } = scope;
   const search = () => {
     const linking = reader.person === null ? undefined : links;
     const named = namedSubjects(
       sql,
       question,
+      lexicon,
       reader,
       at,
       linking === "shared" ? undefined : linking,
@@ -2073,6 +2136,7 @@ export const findMemories = (
         ? namedSubjects(
             sql,
             question,
+            lexicon,
             scope.company,
             at,
             undefined,
@@ -2087,6 +2151,7 @@ export const findMemories = (
       linking,
       paths,
       question,
+      lexicon,
       publicSubjects
     );
   };

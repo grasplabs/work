@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { entityKinds, speakerSchema } from "./contract.ts";
+import { entityKindSchema, speakerSchema } from "./contract.ts";
 import type {
   EntitiesCursor,
   Entity,
@@ -41,7 +41,6 @@ import { foldName, sequenceOf } from "./words.ts";
 // is capped.
 
 /** An entity's kind as stored. */
-const kindSchema = z.enum(entityKinds);
 
 /** A name's type as stored. */
 const nameTypeSchema = z.enum(["name", "email", "ref"]);
@@ -393,11 +392,11 @@ export const namedOf = (
   const entities = found.map(({ row, id, kind }) => {
     const named = names.get(row) ?? null;
     if (named === null) {
-      return { id, kind: kindSchema.parse(kind), name: null };
+      return { id, kind: entityKindSchema.parse(kind), name: null };
     }
     const [name, source, version, memory] = named;
     held.push({ source, version, memory });
-    return { id, kind: kindSchema.parse(kind), name };
+    return { id, kind: entityKindSchema.parse(kind), name };
   });
   return { entities, held };
 };

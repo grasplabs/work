@@ -136,6 +136,7 @@ export const entityOut = ({
   name,
   unreadable,
   borrowed,
+  personalIdentifier,
   standsFor,
 }: StoredEntity): BrainEntityListed => ({
   entity: { store, id },
@@ -143,6 +144,7 @@ export const entityOut = ({
   name,
   unreadable,
   borrowed,
+  ...(personalIdentifier && { personalIdentifier }),
   ...(standsFor === undefined ? {} : { standsFor }),
 });
 

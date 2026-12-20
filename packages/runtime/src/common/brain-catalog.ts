@@ -1,9 +1,13 @@
 import {
-  attributeEntries,
+  attributeRuleOf,
+  graspVocabulary,
   entityIdSchema,
-  entityKinds,
+  entityKindSchema,
+  memoryAttributeSchema,
   identifierSchema,
   isPersonalAttribute,
+  isPersonalIdentifier,
+  isGraspKind,
   memoryIdSchema,
   namesPerEntityMax,
   recallQuestionSchema,
@@ -35,7 +39,7 @@ const skillVersion = {
   name: skillNameSchema,
   version: z.int().positive(),
 };
-const kind = z.enum(entityKinds);
+const kind = entityKindSchema;
 export const brainRelationSideSchema = z.enum(["about", "object"]);
 const entity = z.strictObject({
   id: entityIdSchema,
@@ -58,15 +62,6 @@ export const memoryAboutSchema = z.strictObject({
   names: z.array(memoryText(valueMaxLength)).max(namesPerEntityMax).default([]),
   identifiers: z.array(identifierSchema).max(namesPerEntityMax).default([]),
 });
-
-// Attributes with a text value, as opposed to a relation to another
-// entity. The App's facts exclude a person's own words.
-export const valueRules = attributeEntries.flatMap(([name, rule]) =>
-  rule.relation === undefined ? [{ name, many: rule.values === "many" }] : []
-);
-const factAttributes = valueRules
-  .map(({ name }) => name)
-  .filter((name) => !isPersonalAttribute(name));
 
 const inputs = {
   recall: z.strictObject({
@@ -96,12 +91,31 @@ const inputs = {
         request.name !== undefined ||
         request.identifier !== undefined
     ),
-  fact: z.strictObject({
-    about: memoryAboutSchema,
-    attribute: z.enum([...new Set(factAttributes)]).optional(),
-    value: memoryText(valueMaxLength).optional(),
-    statement: memoryText(statementMaxLength),
-  }),
+  fact: z
+    .strictObject({
+      about: memoryAboutSchema.refine(
+        (about) =>
+          isGraspKind(about.kind) ||
+          !about.identifiers.some(isPersonalIdentifier),
+        {
+          path: ["identifiers"],
+          message:
+            "Use person for individuals. Custom kinds cannot have email or Grasp person identifiers.",
+        }
+      ),
+      attribute: memoryAttributeSchema
+        .refine((name) => !isPersonalAttribute(name))
+        .optional(),
+      value: memoryText(valueMaxLength).optional(),
+      statement: memoryText(statementMaxLength),
+    })
+    .refine(
+      ({ about, attribute }) =>
+        attribute === undefined ||
+        attributeRuleOf(graspVocabulary, about.kind, attribute)?.relation ===
+          undefined,
+      { path: ["attribute"], message: "Apps can write text fields only" }
+    ),
   memory: z.strictObject({ memory: memoryIdSchema }),
 };
 

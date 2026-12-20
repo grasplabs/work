@@ -92,6 +92,8 @@ export interface BrainEntityListed {
    * shared.
    */
   borrowed: boolean;
+  /** On the open card, a personal identifier prevents sharing. */
+  personalIdentifier?: true;
   /**
    * The shared entity a borrowed one stands for, while they may read it:
    * what Undo saves a forgotten memory about it again about, by `remember`

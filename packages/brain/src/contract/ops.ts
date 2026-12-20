@@ -2,7 +2,7 @@ import {
   wellFormedString,
   identifierSchema,
   namesPerEntityMax,
-} from "@grasp-os/shared/brain-code";
+} from "@grasp-os/shared/brain-contract";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
 import { z } from "zod";
 

@@ -1,13 +1,11 @@
 import {
   entityIdSchema,
-  isPersonalAttribute,
   memoryIdSchema,
   memoryTypes,
   writtenCursorSchema,
 } from "@grasp-os/brain/contract";
 import type {
   Access,
-  Entity,
   EntityId,
   EntityKind,
   Memory,
@@ -17,6 +15,7 @@ import type {
   RetiredMemory,
   WrittenCursor,
 } from "@grasp-os/brain/contract";
+import { isPersonalAttribute } from "@grasp-os/shared/brain-code";
 import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { z } from "zod";
@@ -28,7 +27,7 @@ import {
   landedMemory,
   placedMemory,
 } from "./memories.ts";
-import { storedMemories } from "./memory-listing.ts";
+import { entityForSharing, storedMemories } from "./memory-listing.ts";
 import type { StoredMemory } from "./memory-listing.ts";
 import { companyGroup, personReaderOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
@@ -118,11 +117,11 @@ const toShare = async (
 ): Promise<{ read: Memory; kind: EntityKind; name: string } | null> => {
   const own = ownBrain(env, reader.person);
   let read: Memory | undefined;
-  let entity: Entity | null;
+  let entity: Awaited<ReturnType<typeof entityForSharing>>;
   try {
     [read, entity] = await Promise.all([
       keptMemory(own, reader, ref.entity, ref.memory, { history: false }),
-      own.readEntity({ entity: ref.entity, reader }),
+      entityForSharing(own, reader, ref.entity),
     ]);
   } catch (error) {
     throw erasedAs(error);
@@ -136,6 +135,7 @@ const toShare = async (
     read === undefined ||
     entity === null ||
     name === null ||
+    entity.personalIdentifier ||
     !isShareable(read, entity.kind)
   ) {
     return null;

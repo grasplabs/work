@@ -1,4 +1,4 @@
-import { skillNameSchema } from "@grasp-os/shared/brain-code";
+import { skillNameSchema } from "@grasp-os/shared/brain-contract";
 import { parseDocument } from "yaml";
 import { z } from "zod";
 
@@ -17,7 +17,7 @@ export {
   oversizedRunResult,
   runStatusText,
 } from "./proposal-sources.ts";
-export { skillNameSchema } from "@grasp-os/shared/brain-code";
+export { skillNameSchema } from "@grasp-os/shared/brain-contract";
 
 /** Most characters of a skill's description, as the format has it. */
 export const skillDescriptionMaxLength = 1024;

@@ -146,7 +146,8 @@ type Relations =
   | boolean
   | {
       whole?: readonly number[];
-      attributes?: readonly string[];
+      attribute?: string;
+      oneValue?: boolean;
     };
 
 type IdentityKey = Pick<Evidence, "kind" | "type" | "folded">;
@@ -190,28 +191,38 @@ const orderedEvidence = (evidence: Evidence[], standing: boolean) => ({
   ),
 });
 
-// When a version can replace the object of a one-value fact, seek
-// just those attributes. An object range would scan the whole hub.
+// Seek outgoing targets on the subject index. Stored cardinality is
+// authoritative even if the host later retires a definition.
 const relationEnds = (
   sql: SqlStorage,
   audience: Audience,
   bindings: ReturnType<typeof evidenceBindings>["bindings"],
   anchors: number[],
-  attributes?: readonly string[]
-) =>
-  sql.exec<{ other: number }>(
+  attribute: string | undefined,
+  oneValue: boolean | undefined
+) => {
+  let index = "";
+  if (attribute !== undefined) {
+    index = "INDEXED BY memories_entity_idx";
+  } else if (oneValue === true) {
+    index = "INDEXED BY memories_entity_object_idx";
+  }
+  return sql.exec<{ other: number }>(
     `WITH ${readableSql}
-      SELECT m.object AS other FROM json_each(?1) asked CROSS JOIN memories m ${attributes ? "INDEXED BY memories_entity_idx" : ""} ON m.entity=asked.value
+      SELECT m.object AS other FROM json_each(?1) asked CROSS JOIN memories m ${index} ON m.entity=asked.value
       WHERE m.object IS NOT NULL AND m.learned_at<=?4 AND ${visibleTo(audience)}
+      ${oneValue === true ? "AND m.one_value=1" : ""}
+      ${attribute === undefined ? "" : "AND m.attribute=?"}
       ${
-        attributes === undefined
-          ? `UNION ALL SELECT m.entity FROM json_each(?1) asked CROSS JOIN memories m ON m.object=asked.value
+        index
+          ? ""
+          : `UNION ALL SELECT m.entity FROM json_each(?1) asked CROSS JOIN memories m ON m.object=asked.value
       WHERE m.learned_at<=?4 AND ${visibleTo(audience)}`
-          : "AND m.attribute IN (SELECT value FROM json_each(?))"
       }`,
     ...bindings(anchors),
-    ...(attributes === undefined ? [] : [JSON.stringify(attributes)])
+    ...(attribute === undefined ? [] : [attribute])
   );
+};
 
 // Seek past repeated mentions on each anchor in either direction.
 const anchorKeys = (rows = "?1") => `keys(entity,type,folded) AS (
@@ -247,7 +258,8 @@ const evidenceOf = (
   standing = false
 ) => {
   const initial = new Set(seeds);
-  const { whole, attributes } = typeof relations === "boolean" ? {} : relations;
+  const { whole, attribute, oneValue } =
+    typeof relations === "boolean" ? {} : relations;
   const reached = new Set(whole ?? initial);
   const keys = new Set<string>();
   const next: (string | number)[][] = [];
@@ -347,7 +359,8 @@ const evidenceOf = (
         audience,
         bindings,
         [...reached],
-        attributes
+        attribute,
+        oneValue
       );
       for (const { other } of ends) {
         include(other);
@@ -1512,8 +1525,8 @@ const resolveEvidence = (
     aliases: () =>
       new Map([...ids].map(([row, id]) => [id, ids.get(canonical(row))])),
     liveKeysOf: (members: ReadonlySet<number>) =>
-      evidence.flatMap(({ row, type, folded }) =>
-        members.has(row) ? [JSON.stringify([type, folded])] : []
+      evidence.flatMap(({ row, type, folded, kind }) =>
+        members.has(row) ? [JSON.stringify([type, folded, kind])] : []
       ),
     mapping,
     evidenceRows,

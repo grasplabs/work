@@ -5,6 +5,7 @@ import {
   vectorModelNameOf,
 } from "./contract.ts";
 import type {
+  Vocabulary,
   Finding,
   FindRequest,
   FoundPassage,
@@ -1267,7 +1268,8 @@ export const find = (
   }: FindRequest,
   way: WayRunner,
   withheld?: ReadonlySet<string>,
-  candidates?: CandidateSources
+  candidates?: CandidateSources,
+  vocabulary?: Vocabulary
 ): Finding => {
   const reader = forIdentityRead(askedReader, withheld);
   const withMemories = only !== "passages";
@@ -1352,6 +1354,7 @@ export const find = (
           question,
           ...memorySearch,
           links,
+          vocabulary,
           words: memoryWords,
           meaning: meant.memories,
           inProse: proseUsage(sql, reader, search, checked),

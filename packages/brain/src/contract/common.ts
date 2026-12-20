@@ -1,4 +1,4 @@
-import { wellFormedString } from "@grasp-os/shared/brain-code";
+import { wellFormedString } from "@grasp-os/shared/brain-contract";
 
 /** Most groups a reader can be in. */
 export const readerGroupsMax = 1000;

@@ -107,6 +107,98 @@ const entityOf = (written: unknown): string =>
   rememberedSchema.safeParse(written).data?.entity ?? "";
 
 describe("an App's code remembers and forgets for its users", setUpTime, () => {
+  it("finds open kinds and reads their fields without granting personal writes", async () => {
+    const admin = await person("admin");
+    const builder = await person("builder");
+    const app = await appOf(builder, admin);
+    const input = {
+      about: {
+        kind: "vessel",
+        names: ["Aurora"],
+        identifiers: [{ type: "ref", value: "fleet:V-42" }],
+      },
+      attribute: "operating_area",
+      value: "North Sea",
+      statement: "Aurora operates in the North Sea.",
+    };
+    const { entity } = rememberedSchema.parse(
+      await onPage(app, builder, "remember", input)
+    );
+    expect(
+      idsOf(await onPage(app, builder, "find", { kind: "vessel" }))
+    ).toStrictEqual([entity]);
+    await expect(
+      onPage(app, builder, "get", { entity })
+    ).resolves.toMatchObject({
+      entity: { kind: "vessel", name: "Aurora" },
+      attributes: [
+        {
+          attribute: input.attribute,
+          memories: [{ value: input.value, statement: input.statement }],
+        },
+      ],
+    });
+    for (const attribute of ["preference", "instruction"]) {
+      expect(
+        isCodeWriteRequest("remember", { ...input, attribute })
+      ).toBeFalsy();
+      expect(
+        isCodeWriteRequest("remember", { ...input, type: attribute })
+      ).toBeFalsy();
+    }
+  });
+
+  it("refuses personal identifiers on custom kinds through the App write gate", async () => {
+    const admin = await person("admin");
+    const builder = await person("builder");
+    const app = await appOf(builder, admin);
+    const requests = [
+      {
+        kind: "employee",
+        identifiers: [{ type: "email", value: "sam@example.test" }],
+      },
+      {
+        kind: "vessel",
+        identifiers: [{ type: "ref", value: "grasp:person:sam" }],
+      },
+    ];
+    const results = await Promise.all(
+      requests.map(
+        async (about) =>
+          await onPage(app, builder, "remember", {
+            about,
+            statement: "Scheduled for May.",
+          })
+      )
+    );
+    expect(results).toStrictEqual([
+      { failed: "permission.invalid_args" },
+      { failed: "permission.invalid_args" },
+    ]);
+  });
+
+  it("refuses credential-shaped keys instead of storing them as fields", async () => {
+    const appAdmin = await person("admin");
+    const builder = await person("builder");
+    const app = await appOf(builder, appAdmin);
+    const key = "sk-hynix-semiconductor-europe";
+    const input = {
+      about: { kind: "vessel", names: ["Aurora"] },
+      statement: "Aurora sails today.",
+      value: "today",
+    };
+    await expect(
+      onPage(app, builder, "remember", { ...input, attribute: key })
+    ).resolves.toStrictEqual({ failed: "brain.request_invalid" });
+    await expect(
+      onPage(app, builder, "remember", {
+        ...input,
+        about: { ...input.about, kind: key },
+        attribute: "departure",
+      })
+    ).resolves.toStrictEqual({ failed: "brain.request_invalid" });
+  });
+
   it("remembers for the App's users, read back through its own code; nothing else finds it; forgets only its own; and a call made again is one memory and one event", async () => {
     const admin = await person("admin");
     const ada = await person("builder");

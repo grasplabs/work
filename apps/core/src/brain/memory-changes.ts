@@ -6,7 +6,8 @@ import {
   sharedMemoryRefOf,
 } from "@grasp-os/brain";
 import {
-  entityKinds,
+  memoryAttributeSchema,
+  entityKindSchema,
   memoryTypes,
   valueMaxLength,
 } from "@grasp-os/brain/contract";
@@ -27,12 +28,7 @@ import {
 } from "@grasp-os/shared/brain-memories";
 import { z } from "zod";
 
-import {
-  attributeNames,
-  erasedAs,
-  keptMemory,
-  rememberAs,
-} from "./memories.ts";
+import { erasedAs, keptMemory, rememberAs } from "./memories.ts";
 import type { Remembered, RememberedMemory } from "./memories.ts";
 import { entityRefSchema, storeNamed } from "./memory-listing.ts";
 import { personReaderOf } from "./readers.ts";
@@ -287,7 +283,7 @@ const addingSchema = z.strictObject({
   about: entityRefSchema,
   shown: z
     .strictObject({
-      kind: z.enum(entityKinds),
+      kind: entityKindSchema,
       name: memoryText(valueMaxLength).refine(
         (name) => !unshownCharacters.test(name),
         "a name the page showed holds no control or direction marks"
@@ -295,7 +291,7 @@ const addingSchema = z.strictObject({
     })
     .optional(),
   type: z.enum(memoryTypes).default("fact"),
-  attribute: z.enum(attributeNames).optional(),
+  attribute: memoryAttributeSchema.optional(),
   value: memoryText(valueMaxLength).optional(),
   statement: memoryText(addedStatementMax),
   // Minted once by the page when the person starts writing it.
@@ -313,8 +309,7 @@ export type Adding = z.input<typeof addingSchema>;
  * stands for it, found by its exact identifier alone (`sharedEntityRefOf`,
  * as `correctAs` finds it), so no name of the shared entity is copied and
  * nothing of it outlives their access. Of `type` (a fact unless given),
- * under `attribute` with `value` when given (the Brain's rules refuse one
- * the entity's kind lacks): what a forgotten memory of theirs said, saved
+ * under `attribute` with `value` when given: what a forgotten memory of theirs said, saved
  * again by the page's Undo. The person's own entity takes it whatever is
  * left of it (a forget of its last memory hides it from every read), and
  * one of theirs by its id also once they forgot every memory of it

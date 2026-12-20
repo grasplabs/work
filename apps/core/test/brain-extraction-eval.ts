@@ -1,4 +1,3 @@
-import { entityKinds } from "@grasp-os/brain/contract";
 import type {
   EntitiesCursor,
   Entity,
@@ -8,6 +7,7 @@ import type {
   MemoriesCursor,
   Reader,
 } from "@grasp-os/brain/contract";
+import { graspVocabulary, graspEntityKinds } from "@grasp-os/shared/brain-code";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
@@ -16,7 +16,7 @@ import { z } from "zod";
 // and names the prompts it ran, so it must know them as extraction does;
 // the package exports only its contract and store.
 // oxlint-disable-next-line no-restricted-imports -- extraction's own prompts, see above
-import { proposeInstructions } from "../../../packages/brain/src/extraction.ts";
+import { proposeInstructions as instructionsFor } from "../../../packages/brain/src/extraction.ts";
 import {
   addSource,
   brainExportFile,
@@ -195,7 +195,7 @@ const readTeam = async (
     groups: [`team:${teamId}`],
   };
   const entities: Entity[] = [];
-  for (const kind of entityKinds) {
+  for (const kind of graspEntityKinds) {
     entities.push(
       // oxlint-disable-next-line no-await-in-loop -- a kind at a time
       ...(await allPages<Entity, EntitiesCursor>(async (after) => {
@@ -270,7 +270,7 @@ const readTeam = async (
 };
 
 /** The opening of the read call's instructions: how a request is told for one. */
-const readOpening = proposeInstructions.slice(0, 48);
+const readOpening = instructionsFor(graspVocabulary).slice(0, 48);
 
 /** Whether `request` is extraction's read call. */
 export const isReadCall = (request: SentRequest): boolean =>

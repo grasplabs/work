@@ -21,6 +21,7 @@ import type {
   ModelRequest,
   Reader,
 } from "@grasp-os/brain/contract";
+import { graspVocabulary } from "@grasp-os/shared/brain-code";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -33,13 +34,15 @@ import {
   checkInstructions,
   enqueueExtraction,
   isExtracted,
-  proposeInstructions,
+  proposeInstructions as instructionsFor,
 } from "../src/extraction.ts";
 import type { BrainStore } from "../src/store.ts";
 import { workParkedMs } from "../src/work.ts";
+import { copyOf, restore as restoreStore } from "./store-copy.ts";
 
 type Store = DurableObjectStub<BrainStore>;
 
+const open = (): Store => env.OPEN_STORE.getByName("brain");
 const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
 const unique = (name: string): string =>
@@ -109,10 +112,11 @@ const ask: AskModel = async (request) => {
 let clock = Date.now();
 const tick = async (
   minutes = 1,
-  contextTokens: number | null = null
+  contextTokens: number | null = null,
+  store: Store = shared()
 ): Promise<void> => {
   clock += minutes * 60_000;
-  await shared().work({
+  await store.work({
     ask,
     at: new Date(clock),
     embedders: noModel,
@@ -160,7 +164,10 @@ const filingSchema = z.object({
 // ID character is a letter (a third of a token) or a digit (one token).
 // Three tokens per character keep each statement below its length limit.
 const batchWindow =
-  2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 200);
+  2 *
+  (tokensOf(instructionsFor(graspVocabulary)) +
+    tokensOf(checkInstructions) +
+    200);
 const batchPadding = "数".repeat(400);
 
 /** A check call's message, as far as which statements it shows. */
@@ -811,6 +818,74 @@ describe("extracting memories", () => {
     await expect(entitiesNamed(seller, name)).resolves.toStrictEqual([]);
   });
 
+  it("erases a misclassified employee and keeps the card out of later extractions", async () => {
+    const group = unique("staff");
+    const reader = { person: unique("p"), groups: [group] };
+    const name = unique("Alice");
+    const email = `${name}@example.org`;
+    const quote = `${name} runs logistics.`;
+    const text = `${quote} Contact ${email}`;
+    answers.set(
+      name,
+      answering({
+        entities: [
+          { key: "c", kind: "employee", names: [name], emails: [email] },
+        ],
+        memories: [customerFact(quote, quote, "role", "logistics")],
+      })
+    );
+    const extract = async () => {
+      await added(text, audience(group), { extract: fromOutside() });
+      await tick();
+    };
+    await extract();
+    await expect(readAs(reader, name)).resolves.toMatchObject([
+      { value: "logistics" },
+    ]);
+    await shared().erasePersonShared({
+      person: unique("person"),
+      identifiers: [{ type: "email", value: email }],
+      reason: "person_erased",
+    });
+    await expect(entitiesNamed(reader, name)).resolves.toStrictEqual([]);
+    await extract();
+    await expect(entitiesNamed(reader, name)).resolves.toStrictEqual([]);
+  });
+
+  it("keeps an unfiled fact and a mentioned entity when field proposals do not fit", async () => {
+    const group = unique("fleet");
+    const reader = { person: unique("p"), groups: [group] };
+    const name = unique("Aurora");
+    const device = unique("Sonar");
+    const quote = `${name} carries ${device}.`;
+    const area = `${name} sails in the Baltic.`;
+    answers.set(
+      name,
+      answering({
+        entities: [
+          { key: "c", kind: "vessel", names: [name] },
+          { key: "device", kind: "instrument", names: [device] },
+        ],
+        memories: [
+          { ...documentFact(0, quote), attribute: "carries", object: "device" },
+          customerFact(area, area, "a".repeat(65), "Baltic"),
+        ],
+      })
+    );
+    await added(`${quote} ${area}`, audience(group), {
+      extract: fromOutside(),
+    });
+    await tick();
+    const [ship] = await entitiesNamed(reader, name);
+    const card = await shared().readCard({ reader, entity: ship?.id ?? "" });
+    expect(card?.relations).toMatchObject([
+      { attribute: null, other: { name: device } },
+    ]);
+    expect(card?.notes).toMatchObject([
+      { attribute: null, statement: area, value: "Baltic" },
+    ]);
+  });
+
   it("copies both sides of a relation without carrying a private alias or restoring an erased person", async () => {
     const restricted = unique("team");
     const company = unique("all");
@@ -1436,7 +1511,10 @@ describe("extracting memories", () => {
     await tick();
     const start = calls.length;
     const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 400);
+      2 *
+      (tokensOf(instructionsFor(graspVocabulary)) +
+        tokensOf(checkInstructions) +
+        400);
     const whole = `${text}\nShipping starts Friday.`;
     await added(whole, audience(group), { source, extract: fromOutside() });
     await tick(1, window);
@@ -1727,7 +1805,7 @@ describe("extracting memories", () => {
       extract: fromOutside({ saidAt: new Date(0) }),
     });
     await tick();
-    expect(calls[start]?.system).toBe(proposeInstructions);
+    expect(calls[start]?.system).toBe(instructionsFor(graspVocabulary));
   });
 
   it("checks an undated document without resolving a weekday, an offset or a relative expiry", async () => {
@@ -1811,7 +1889,7 @@ describe("extracting memories", () => {
     const reads = calls.filter(({ input }) => input.includes(token));
     expect(reads).toHaveLength(2);
     expect(reads.find(({ input }) => input === datedText)?.system).toBe(
-      proposeInstructions
+      instructionsFor(graspVocabulary)
     );
     const batch = reads.find(({ input }) => input.includes(first));
     expect(batch?.input).toContain(second);
@@ -1994,7 +2072,10 @@ describe("extracting memories", () => {
       return '{"entities":[],"memories":[]}';
     });
     const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 400);
+      2 *
+      (tokensOf(instructionsFor(graspVocabulary)) +
+        tokensOf(checkInstructions) +
+        400);
     await tick(1, window);
     expect(events).toStrictEqual(["batch", "piece"]);
     await tick();
@@ -3201,7 +3282,10 @@ describe("extracting memories", () => {
     );
     // A window of the instructions and about 200 tokens of text a piece.
     const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 200);
+      2 *
+      (tokensOf(instructionsFor(graspVocabulary)) +
+        tokensOf(checkInstructions) +
+        200);
     for (let round = 0; round < 10; round += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one piece a tick at most
       await tick(1, window);
@@ -3522,7 +3606,10 @@ describe("extracting memories", () => {
       extract,
     });
     const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 150);
+      2 *
+      (tokensOf(instructionsFor(graspVocabulary)) +
+        tokensOf(checkInstructions) +
+        150);
     await tick(1, window);
     // The store's restart puts the first item back; the second piece's
     // item was never put on the queue.
@@ -3647,7 +3734,7 @@ describe("extracting memories", () => {
     await added(`${token}: ${name} is active.`, audience(group), {
       extract: fromOutside(),
     });
-    await tick(1, tokensOf(proposeInstructions));
+    await tick(1, tokensOf(instructionsFor(graspVocabulary)));
     const asked = callsOf(token).length;
     // Back from parked, with a model of a larger window.
     await tick(workParkedMs / 60_000 + 1, null);
@@ -3726,6 +3813,64 @@ describe("extracting memories", () => {
     });
 
     expect(queued).toBe("refused");
+  });
+
+  it("redraws an interrupted relation under the vocabulary in force on resume", async () => {
+    const fleet = env.FLEET_STORE.getByName("brain");
+
+    const group = unique("fleet");
+    const name = unique("Aurora");
+    const quote = `${name} carries Sonar in the Baltic.`;
+    const entity = { key: "ship", kind: "vessel", names: [name] };
+    const memory = { about: "ship", type: "fact", statement: quote, quote };
+    answers.set(
+      name,
+      answering({
+        entities: [
+          entity,
+          { key: "device", kind: "instrument", names: ["Sonar"] },
+        ],
+        memories: [{ ...memory, attribute: "carries", object: "device" }],
+      })
+    );
+    await fleet.addSource({
+      source: unique("doc"),
+      change: crypto.randomUUID(),
+      access: audience(group),
+      text: quote,
+      extract: fromOutside(),
+    });
+    await runInDurableObject(fleet, (_store, state) => {
+      state.storage.sql.exec(
+        "CREATE TRIGGER stop_write BEFORE INSERT ON memory_changes BEGIN SELECT RAISE(ABORT, 'interrupted'); END"
+      );
+    });
+    await tick(60, null, fleet);
+    await runInDurableObject(fleet, (_store, state) => {
+      state.storage.sql.exec("DROP TRIGGER stop_write");
+    });
+    expect(callsOf(name).map(({ purpose }) => purpose)).toStrictEqual([
+      "brain.extract",
+      "brain.extract.check",
+    ]);
+    await restoreStore(open(), await copyOf(fleet));
+    answers.set(
+      name,
+      answering({
+        entities: [entity],
+        memories: [{ ...memory, attribute: "Operating Area", value: "Baltic" }],
+      })
+    );
+    await tick(60, null, open());
+    const reader = { person: "sam", groups: [group] };
+    const found = await open().findEntities({ reader, name });
+    const card = await open().readCard({
+      reader,
+      entity: found.entities[0]?.id ?? "",
+    });
+    expect(card?.attributes).toMatchObject([
+      { attribute: "operating_area", memories: [{ value: "Baltic" }] },
+    ]);
   });
 
   it("writes what a piece kept without asking again when its write was refused, whole or not at all", async () => {
@@ -4048,7 +4193,7 @@ describe("extracting memories", () => {
     await tick(1, batchWindow);
 
     const read = {
-      prompt: await sha256(proposeInstructions),
+      prompt: await sha256(instructionsFor(graspVocabulary)),
       model: "test/reader",
     };
     const check = await sha256(checkInstructions);
@@ -4111,7 +4256,10 @@ describe("extracting memories", () => {
       extract: fromOutside(),
     });
     const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 3);
+      2 *
+      (tokensOf(instructionsFor(graspVocabulary)) +
+        tokensOf(checkInstructions) +
+        3);
     await tick(1, window);
     const asked = callsOf(token).length;
     // Back from parked, with a window that holds the text.
@@ -4240,7 +4388,7 @@ describe("extracting memories", () => {
     // The first piece holds the 150 facts and not the rest.
     const window =
       2 *
-      (tokensOf(proposeInstructions) +
+      (tokensOf(instructionsFor(graspVocabulary)) +
         tokensOf(checkInstructions) +
         facts.reduce((tokens, line) => tokens + tokensOf(`${line} `), 0) +
         2);
@@ -4560,7 +4708,7 @@ describe("extracting memories", () => {
       });
       const window =
         2 *
-        (tokensOf(proposeInstructions) +
+        (tokensOf(instructionsFor(graspVocabulary)) +
           tokensOf(checkInstructions) +
           tokensOf(text) +
           10);
@@ -4620,7 +4768,7 @@ describe("extracting memories", () => {
     // Just above what the piece needs: the text is one piece.
     const window =
       2 *
-      (tokensOf(proposeInstructions) +
+      (tokensOf(instructionsFor(graspVocabulary)) +
         tokensOf(checkInstructions) +
         tokensOf(text) +
         2);

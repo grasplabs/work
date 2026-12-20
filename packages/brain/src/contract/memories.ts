@@ -1,24 +1,22 @@
 import type {
   EntityKind,
-  AttributeRule,
   MemoryId,
   EntityId,
   MemoryAttribute,
-} from "@grasp-os/shared/brain-code";
+} from "@grasp-os/shared/brain-contract";
 import {
-  entityAttributes,
+  memoryAttributeSchema,
   memoryText,
   valueMaxLength,
   wellFormedString,
   entityIdSchema,
-  entityKinds,
+  entityKindSchema,
   namesPerEntityMax,
   identifierSchema,
-  isPersonalAttribute,
   statementMaxLength,
   memoryIdSchema,
   recallBudgetSchema,
-} from "@grasp-os/shared/brain-code";
+} from "@grasp-os/shared/brain-contract";
 import { z } from "zod";
 
 import { foldForSearch } from "../words.ts";
@@ -34,12 +32,17 @@ import {
 } from "./sources.ts";
 import type { SourceVersionRef, Speaker, SourceId, Access } from "./sources.ts";
 
+export {
+  attributeRuleOf,
+  emptyVocabulary,
+  isPersonsOwnWordOnly,
+} from "../vocabulary.ts";
+
 // Memories and entities (memories.ts, entities.ts).
 //
 // A memory is a small dated statement drawn from a source or written by
-// someone: what it is about (an entity, and an attribute from the fixed
-// list of that entity's kind, `entityAttributes`), its two clocks (when it
-// was true in the world: `validFrom`, `validUntil`; when the Brain
+// someone: what it is about (an entity and an optional attribute), its
+// two clocks (when it was true in the world: `validFrom`, `validUntil`; when the Brain
 // learned it: `learnedAt`, and stopped believing it: `endedAt`), the quote
 // it rests on and the source version it came from, whose word it is
 // (`Speaker`), and who may read it. An entity is a thing memories are
@@ -52,7 +55,7 @@ import type { SourceVersionRef, Speaker, SourceId, Access } from "./sources.ts";
 // of the same lineage about the same entity and one-value attribute ends
 // the one before, which stays as history; a memory of another lineage
 // that says something else makes the fact contested: both stay current
-// and are read together, each with its source. A memory with no listed
+// and are read together, each with its source. A memory with no
 // attribute never contests another, and ends only an earlier one of its
 // lineage that it restates: the same statement as search folds text
 // (case, accents, spacing and a final full stop aside, every sign kept),
@@ -79,15 +82,6 @@ import type { SourceVersionRef, Speaker, SourceId, Access } from "./sources.ts";
 // inside itself: an entity, and each of its names and identifiers, is
 // visible only to a reader who can read a memory that mentions it with
 // them.
-
-/** The rule of `attribute` for an entity of `kind`, or none when it isn't listed. */
-export const attributeRuleOf = (
-  kind: EntityKind,
-  attribute: string
-): AttributeRule | undefined => {
-  const rules: Readonly<Record<string, AttributeRule>> = entityAttributes[kind];
-  return Object.hasOwn(rules, attribute) ? rules[attribute] : undefined;
-};
 
 /**
  * What a memory says, as a kind: a fact, a decision, a preference or an
@@ -149,7 +143,7 @@ export const newEntitySchema = z
   .strictObject({
     key: wellFormedString().min(1).max(64),
     id: entityIdSchema.optional(),
-    kind: z.enum(entityKinds),
+    kind: entityKindSchema,
     names: z.array(nameSchema).max(namesPerEntityMax).default([]),
     identifiers: z.array(identifierSchema).max(namesPerEntityMax).default([]),
     own: z.literal(true).optional(),
@@ -196,22 +190,6 @@ export const memoryBasisSchema = z.discriminatedUnion("kind", [
 export type MemoryBasis = z.infer<typeof memoryBasisSchema>;
 
 /**
- * Whether a memory of `type`, filed under `attribute`, may only be an
- * internal person's own word: an instruction or a preference, by its type
- * or by its attribute (a person's `instruction` and `preference`). Such a
- * memory is taken only as written by that person themselves (a writer's
- * basis, the same person as its speaker): never drawn from a source, so
- * text in a document or a mail never becomes one, whoever it quotes.
- */
-const isPersonsOwnWordOnly = (
-  type: MemoryType,
-  attribute: string | undefined
-): boolean =>
-  type === "instruction" ||
-  type === "preference" ||
-  isPersonalAttribute(attribute);
-
-/**
  * A memory to add: what it is about (an entity's key in the add), filed
  * under an attribute of that entity's kind, or none; for a relation, the
  * entity it relates to (`object`, required for a relation attribute,
@@ -235,7 +213,7 @@ const isPersonsOwnWordOnly = (
 export const newMemorySchema = z
   .strictObject({
     about: wellFormedString().min(1).max(64),
-    attribute: wellFormedString().min(1).max(64).optional(),
+    attribute: memoryAttributeSchema.optional(),
     object: wellFormedString().min(1).max(64).optional(),
     value: memoryText(valueMaxLength).optional(),
     type: z.enum(memoryTypes),
@@ -259,18 +237,6 @@ export const newMemorySchema = z
       validUntil === undefined ||
       validUntil > validFrom,
     { message: "Ends before it starts", path: ["validUntil"] }
-  )
-  .refine(
-    ({ type, attribute, speaker, basis }) =>
-      !isPersonsOwnWordOnly(type, attribute) ||
-      (basis.kind === "writer" &&
-        speaker.kind === "internal" &&
-        speaker.person === basis.writer),
-    {
-      message:
-        "An instruction or preference is only an internal person's own word, written by them",
-      path: ["type"],
-    }
   );
 export type NewMemory = z.infer<typeof newMemorySchema>;
 
@@ -298,7 +264,7 @@ export type NewMemory = z.infer<typeof newMemorySchema>;
  * that fails is refused in the words of an unknown one. It is not part of
  * the change: a repeat with another reader gets the first answer.
  *
- * An instruction (by type or by attribute) is only ever its writer's own:
+ * An instruction or a field the host marks as personal is only ever its writer's own:
  * its `access` must be `owner` of that writer. Shared with a group it
  * would steer colleagues' agents without the approved publish that shared
  * skills and instruction files need. A consumer presents one as an
@@ -324,8 +290,8 @@ export const newMemoriesSchema = z
   .refine(
     ({ access, memories }) =>
       memories.every(
-        ({ type, attribute, basis }) =>
-          (type !== "instruction" && attribute !== "instruction") ||
+        ({ type, basis }) =>
+          type !== "instruction" ||
           (basis.kind === "writer" &&
             access.kind === "owner" &&
             access.person === basis.writer)
@@ -394,7 +360,7 @@ export const memoriesCursorSchema = z
   .strictObject({
     at: z.date(),
     learned: z.date(),
-    attribute: wellFormedString().min(1).max(64).nullable(),
+    attribute: memoryAttributeSchema.nullable(),
     confirmed: z.boolean(),
     learnedAt: z.date(),
     memory: memoryIdSchema,
@@ -409,17 +375,15 @@ export type MemoriesCursor = z.infer<typeof memoriesCursorSchema>;
  * Memories about an entity to read, for a reader: those current now, or
  * as of a moment (believed then and true then, by both clocks); with
  * `history`, the ended ones too, `endedAt` and current both as of that
- * moment (ended by then, as seen then). Of one attribute only, if given:
- * one no kind lists, or that the entity's kind lacks, is refused (for an
- * entity the reader may not see, the answer is the empty page an unknown
- * id gets). A page of at most `limit` (a page size, at most
+ * moment (ended by then, as seen then). An optional field selects one attribute,
+ * including an open one. A page of at most `limit` (a page size, at most
  * `memoriesReadMax`), after `after`.
  */
 export const memoriesRequestSchema = z
   .strictObject({
     entity: entityIdSchema,
     reader: readerSchema,
-    attribute: wellFormedString().min(1).max(64).optional(),
+    attribute: memoryAttributeSchema.optional(),
     asOf: z.date().optional(),
     history: z.boolean().optional(),
     after: memoriesCursorSchema.optional(),
@@ -455,7 +419,7 @@ export const contestedCursorSchema = z.strictObject({
   at: z.date(),
   learnedAt: z.date(),
   entity: entityIdSchema,
-  attribute: wellFormedString().min(1).max(64),
+  attribute: memoryAttributeSchema,
 });
 export type ContestedCursor = z.infer<typeof contestedCursorSchema>;
 
@@ -810,7 +774,7 @@ export type EntitiesCursor = z.infer<typeof entitiesCursorSchema>;
  */
 export const entitiesRequestSchema = z.strictObject({
   reader: readerSchema,
-  kind: z.enum(entityKinds).optional(),
+  kind: entityKindSchema.optional(),
   identifier: identifierSchema.optional(),
   name: memoryText(valueMaxLength).optional(),
   search: memoryText(valueMaxLength).optional(),
@@ -1041,8 +1005,8 @@ export interface CardRelation {
 
 /**
  * A page of an entity's card as a reader sees it: the entity, its
- * current values per attribute (`attributes`, in the order of the kind's
- * list), its relations, and its current memories filed under no
+ * current values per attribute (`attributes`, declared fields first in declaration
+ * order, then open fields alphabetically), its relations, and its current memories filed under no
  * attribute (`notes`); all from a page of the memories the reader may
  * read about it, in `readMemories`' order; whether more follow, and
  * where to go on from. An attribute's values may go on in the next page.
