@@ -118,6 +118,7 @@ export const withMeetingPrep = async (
           if (
             memory.type !== "fact" ||
             memory.contested ||
+            memory.supersededBy !== undefined ||
             memory.store !== "shared" ||
             statement.length > homeSkillLimits.prepBullet ||
             /[<>@]/u.test(statement) ||

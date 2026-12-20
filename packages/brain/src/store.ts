@@ -490,7 +490,7 @@ const nothingFound = ({ mode }: RecallRequest): Finding => ({
   capped: [],
   meaning: [],
   subjects: [],
-  memories: { words: [], entities: [], rivals: [] },
+  memories: { words: [], entities: [], meaning: [], rivals: [] },
 });
 
 const collectEvidence = (found: Finding, add: (source: string) => void) => {
@@ -1212,7 +1212,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     return (await this.#sourceAccess()?.withheld(keys)) ?? new Set();
   }
 
-  // Check only sources that contributed to this snapshot, including
+  // Check potential contributors to this snapshot, including
   // pre-limit counts, prose samples and vector shortlists. A denial may
   // uncover more candidates. Never keep any ranking from a denied pass.
   async #find(asked: FindRequest): Promise<Finding> {
@@ -1263,8 +1263,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       const ranked = this.#linked(() =>
         find(this.ctx.storage.sql, asked, way, excluded)
       );
-      // Passage exclusions cannot remove a memory's evidence. Never
-      // return such a memory if a producer starts supplying one.
+      // Check the final evidence too, including traversed edges.
       collectEvidence(ranked, (source) => {
         if (
           excluded.has(source) ||

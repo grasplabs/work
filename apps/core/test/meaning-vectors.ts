@@ -1,5 +1,5 @@
 import { vectorModelNameOf } from "@grasp-os/brain/contract";
-import type { VectorsToPut } from "@grasp-os/brain/contract";
+import type { Brain, VectorsToPut } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 
 import type { SourceRef } from "../src/brain.ts";
@@ -81,4 +81,41 @@ export const between = (
   const sum = a.map((value, at) => value + (b[at] ?? 0));
   const length = Math.hypot(...sum);
   return sum.map((value) => value / length);
+};
+
+// Give the statements a chosen angle to the actual question vector. A
+// quarter turn of each pair of coordinates gives an orthogonal unit vector.
+export const embedStatements = async (
+  store: Brain,
+  question: string,
+  scores: Map<string, number>
+) => {
+  const vector = await questionVectorIn(question);
+  const embeddingModel = await embedderModel();
+  const atScore = (score: number) =>
+    vector.map((value, i) => {
+      const other = i % 2 === 0 ? -(vector[i + 1] ?? 0) : (vector[i - 1] ?? 0);
+      return value * score + other * Math.sqrt(1 - score * score);
+    });
+  await store.work({
+    at: new Date(),
+    ask: async () =>
+      await Promise.resolve({ kind: "answer", text: "", model: "test" }),
+    handOvers: {
+      handOver: async (sources) =>
+        await Promise.resolve(
+          sources.map(() => ({ kind: "nothing" as const }))
+        ),
+    },
+    contextTokens: null,
+    embedders: {
+      model: embeddingModel,
+      embed: async ({ texts }) =>
+        await Promise.resolve({
+          kind: "vectors",
+          model: embeddingModel,
+          results: texts.map((text) => atScore(scores.get(text) ?? -1)),
+        }),
+    },
+  });
 };

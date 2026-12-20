@@ -237,7 +237,10 @@ describe("recall after a personal source loses access", () => {
     }).toStrictEqual({ batches: 2, recalls: 2 });
   });
 
-  it("refuses revoked evidence that remains in a memory after reranking", async () => {
+  it("reranks personal memories without the revoked source or its names", async () => {
+    const request = { reader, question: "Bilby", budget };
+    await add("visible", "Bilby parcel");
+    const before = await answers(request);
     const version = await add("run:hidden", "Bilby dispatch");
     await store().addMemories({
       change: crypto.randomUUID(),
@@ -249,10 +252,12 @@ describe("recall after a personal source loses access", () => {
         }),
       ],
     });
+    const initial = await store().find(request);
+    expect(initial.memories.words).toMatchObject([
+      { statement: "Bilby dispatch" },
+    ]);
     await withdraw();
-    await expect(
-      Promise.resolve(store().find({ reader, question: "Bilby", budget }))
-    ).rejects.toThrow("A withheld source remained in recall");
+    await expect(answers(request)).resolves.toStrictEqual(before);
   });
 
   it("drops a passage erased during upstream validation", async () => {

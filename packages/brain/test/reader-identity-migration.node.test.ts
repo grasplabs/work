@@ -8,13 +8,18 @@ const directory = new URL("../src/db/migrations/", import.meta.url);
 const migration = (name: string) =>
   readFileSync(new URL(name, directory), "utf-8");
 
-const store = () => {
+const beforeMigration = (target: string) => {
   const db = new DatabaseSync(":memory:");
   for (const name of readdirSync(directory).toSorted()) {
-    if (name.endsWith(".sql") && name < "0041") {
+    if (name.endsWith(".sql") && name < target) {
       db.exec(migration(name));
     }
   }
+  return db;
+};
+
+const store = () => {
+  const db = beforeMigration("0041");
   db.exec("INSERT INTO entities(id,kind) VALUES ('customer','customer')");
   const add = (name: string, correction?: string, marked = false) => {
     const attribute =
@@ -53,33 +58,38 @@ const store = () => {
   return { add, migrate, db };
 };
 
-describe("reader identity migration", () => {
-  it("ends unfinished exports before writing the new format", () => {
-    const { db, migrate } = store();
-    try {
-      db.exec(`INSERT INTO exports(id,deployment,up_to,cursor,state,parts,versions,started_at)
+describe("export format migrations", () => {
+  it.each(["0041_reader_identity.sql", "0045_memory_vectors.sql"])(
+    "%s ends unfinished exports before writing the new format",
+    (name) => {
+      const db = beforeMigration(name);
+      try {
+        db.exec(`INSERT INTO exports(id,deployment,up_to,cursor,state,parts,versions,started_at)
         VALUES ('old','test',1,1,'writing',1,0,1),('complete','test',1,1,'done',1,0,1);
         INSERT INTO export_parts(export,part,hash,versions,bytes) VALUES
         ('old',1,'hash',0,1),('complete',1,'hash',0,1)`);
-      migrate();
-      expect(
-        db
-          .prepare(
-            "SELECT state, finished_at IS NOT NULL AS finished FROM exports WHERE id='old'"
-          )
-          .get()
-      ).toMatchObject({ state: "failed", finished: 1 });
-      expect(
-        db
-          .prepare("SELECT export FROM export_parts")
-          .all()
-          .map((row) => row.export)
-      ).toStrictEqual(["complete"]);
-    } finally {
-      db.close();
+        db.exec(migration(name));
+        expect(
+          db
+            .prepare(
+              "SELECT state, finished_at IS NOT NULL AS finished FROM exports WHERE id='old'"
+            )
+            .get()
+        ).toMatchObject({ state: "failed", finished: 1 });
+        expect(
+          db
+            .prepare("SELECT export FROM export_parts")
+            .all()
+            .map((row) => row.export)
+        ).toStrictEqual(["complete"]);
+      } finally {
+        db.close();
+      }
     }
-  });
+  );
+});
 
+describe("reader identity migration", () => {
   it("keeps single-word mentions together before the first marked memory", () => {
     const { db, add, migrate } = store();
     try {

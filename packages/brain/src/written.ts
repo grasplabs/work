@@ -26,6 +26,7 @@ import {
   readMoment,
   unerasedSql,
 } from "./memories.ts";
+import { removeMemoryVectors } from "./memory-vectors.ts";
 import { accessOfKey } from "./reader-sets.ts";
 
 // What one writer wrote (contract.ts `listWritten`, `retireWritten`): a
@@ -551,7 +552,7 @@ export const retireWritten = (
     : [];
   // A physical match needs no alias evidence. Both projected ends
   // must be proved for the very same earlier copy's readers.
-  const retired = sql.exec(
+  const retired = sql.exec<{ row: number }>(
     `WITH copies AS MATERIALIZED (
        SELECT CAST(value ->> 0 AS INTEGER) AS audience, CAST(value ->> 1 AS INTEGER) AS entity,
          CAST(value ->> 2 AS INTEGER) AS object FROM json_each(?6)
@@ -566,7 +567,7 @@ export const retireWritten = (
         AND ((m.entity=taken.entity AND (m.one_value=1 OR m.object IS taken.object))
           OR EXISTS(SELECT 1 FROM copies c WHERE c.entity=m.entity AND c.audience=(SELECT id FROM reader_sets WHERE key=m.readers)
           AND c.object IS CASE WHEN m.one_value=0 THEN m.object END))
-      )`,
+      ) RETURNING row`,
     id,
     commonGroup ?? null,
     stamp,
@@ -574,6 +575,17 @@ export const retireWritten = (
     lineageOfWriter(writer),
     JSON.stringify(copies)
   );
+  const rows: number[] = [];
+  for (const { row } of retired) {
+    rows.push(row);
+    if (rows.length === 1000) {
+      removeMemoryVectors(sql, JSON.stringify(rows));
+      rows.length = 0;
+    }
+  }
+  if (rows.length) {
+    removeMemoryVectors(sql, JSON.stringify(rows));
+  }
   if (retired.rowsWritten > 0) {
     invalidateAccess(sql);
     raiseStamp(sql, stamp);

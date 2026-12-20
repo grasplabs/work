@@ -207,13 +207,13 @@ export const copyMemories = (
       .exec<{ row: number }>(
         `INSERT INTO memories(id,entity,attribute,object,value,value_key,
         one_value,type,statement,quote,source,version,subject,lineage,lineage_order,
-        speaker,valid_from,valid_until,learned_at,readers,extractor)
+        speaker,said_at,valid_from,valid_until,learned_at,readers,extractor)
       SELECT ?1,?2,attribute,?3,value,
         CASE WHEN ?3 IS NULL THEN value_key
           WHEN attribute IS NULL THEN substr(value_key,1,65)||(SELECT id FROM entities WHERE row=?3)
           ELSE (SELECT id FROM entities WHERE row=?3) END,
         one_value,type,statement,quote,source,?4,subject,lineage,?4,
-        speaker,valid_from,valid_until,?5,?6,extractor
+        speaker,said_at,valid_from,valid_until,?5,?6,extractor
       FROM memories WHERE row=?7 RETURNING row`,
         crypto.randomUUID(),
         entity,

@@ -771,6 +771,8 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // gave; on anyone else's entity (a team, a project, a shared desk) their
   // address alone.
   "brainStore.entities": { erased: "brain_shared" },
+  "brainStore.memory_vector_codes": { erased: "brain_shared" },
+  "brainStore.memory_vector_blocks": { erased: "brain_shared" },
   "brainStore.memories": { erased: "brain_shared" },
   "brainStore.entity_names": { erased: "brain_shared" },
   // Their confirmations stand, their id replaced (`erasedConfirmer`).

@@ -29,6 +29,7 @@ import type { ProjectionScope } from "./identity.ts";
 import {
   identityOfMemories,
   identityBatches,
+  memoryScope,
   maxIdentityRows,
   memoryProjection,
   resolveIdentity,
@@ -39,6 +40,7 @@ import {
   versionVisibleSql,
   visibleSql,
 } from "./memory-access.ts";
+import { removeMemoryVectors } from "./memory-vectors.ts";
 import { byWordsFound } from "./order.ts";
 import type { MemoryOrder, WordsOrder } from "./order.ts";
 import { readableSql } from "./reader-sets.ts";
@@ -328,6 +330,9 @@ export interface MemoryRow extends Record<string, SqlStorageValue> {
   valid_until: number | null;
   learned_at: number;
   ended_at: number | null;
+  superseded_by: string | null;
+  superseded_at: number | null;
+  previous: string | null;
   is_current: number;
   contested: number;
   confirmation: string | null;
@@ -418,17 +423,61 @@ ${
     : ""
 }
 seen AS MATERIALIZED (
-  SELECT m.row AS row, ${endedAtSql} AS ended_at
+  SELECT m.row AS row, ${endedAtSql} AS ended_at, m.learned_at,
+    (m.valid_from IS NULL OR m.valid_from <= ${validSql}) AND
+    (m.valid_until IS NULL OR m.valid_until > ${validSql}) AS valid,
+    m.one_value AND m.source IS NOT NULL AND m.said_at IS NOT NULL AS dated
   FROM ${currentOnly ? "latest" : "candidates"} c
   CROSS JOIN memories AS m ON m.row=c.row
   WHERE ${currentOnly ? "1" : `m.learned_at <= ?4 AND ${visibleSql("m")}`}
 ),
+-- Only verified source assertions may revise another source. Neither
+-- ingestion order nor the outside speaker tag identifies an author.
+dated AS MATERIALIZED (
+ SELECT m.row,m.id,m.entity,m.value_key,m.said_at AS asserted,
+  first_value(m.value_key) OVER (PARTITION BY m.entity,m.attribute,json_extract(m.speaker,'$.person')
+   ORDER BY m.said_at DESC,m.value_key DESC) AS highest_value,
+  first_value(m.id) OVER newest AS successor,
+  first_value(m.row) OVER newest AS successor_row,
+  first_value(m.value_key) OVER newest AS latest_value,
+  first_value(m.said_at) OVER newest AS latest_at,
+  first_value(m.learned_at) OVER newest AS learned
+ FROM seen a CROSS JOIN memories m ON m.row=a.row
+ WHERE a.dated AND a.valid AND a.ended_at IS NULL
+   AND json_extract(m.speaker,'$.kind')='internal'
+ WINDOW newest AS (PARTITION BY m.entity,m.attribute,json_extract(m.speaker,'$.person')
+   ORDER BY m.said_at DESC,m.value_key,m.id DESC)
+),
+resolutions AS (
+ SELECT c.memory,o.memory AS rival FROM memory_confirmations c
+ JOIN memory_confirmed_over o ON o.confirmation=c.row
+ JOIN memories target ON target.row=c.memory
+ WHERE c.at<=?4 AND NOT EXISTS (
+   SELECT 1 FROM memory_confirmed_over x LEFT JOIN memories other ON other.row=x.memory
+   WHERE x.confirmation=c.row AND (other.entity IS NOT target.entity OR NOT ${visibleSql("other")}))
+),
+revisions AS MATERIALIZED (
+ SELECT d.*,row_number() OVER (PARTITION BY successor ORDER BY asserted DESC,id DESC) AS position FROM dated d WHERE d.asserted<d.latest_at AND d.value_key IS NOT d.latest_value
+ AND d.highest_value=d.latest_value
+ AND NOT EXISTS (SELECT 1 FROM resolutions WHERE memory=d.row AND rival=d.successor_row)
+),
+-- Keep the expensive window and confirmation checks lazy. A writer's
+-- own profile, for instance, contains no dated source assertions.
+revision_of AS MATERIALIZED (
+ SELECT a.*,
+   CASE WHEN a.dated THEN (
+     SELECT json_array(r.successor,r.latest_at,r.learned) FROM revisions r WHERE r.row=a.row
+   ) END AS revision,
+   CASE WHEN a.dated THEN (
+     SELECT id FROM revisions r WHERE r.successor_row=a.row AND r.position=1
+   ) END AS previous
+ FROM seen a
+),
 judged AS MATERIALIZED (
-  SELECT seen.row AS row, seen.ended_at AS ended_at,
-    (seen.ended_at IS NULL
-      AND (m.valid_from IS NULL OR m.valid_from <= ${validSql})
-      AND (m.valid_until IS NULL OR m.valid_until > ${validSql})) AS is_current
-  FROM seen CROSS JOIN memories AS m ON m.row = seen.row
+ SELECT row, CASE WHEN revision IS NULL THEN ended_at ELSE max(learned_at,revision ->> 2) END AS ended_at,
+   ended_at IS NULL AND valid AND revision IS NULL AS is_current,
+   revision ->> 0 AS superseded_by, revision ->> 1 AS superseded_at, previous
+ FROM revision_of
 )`;
   const select = `
 SELECT m.row AS row, about.row AS entity_row, m.id AS id, about.id AS about,
@@ -438,7 +487,7 @@ SELECT m.row AS row, about.row AS entity_row, m.id AS id, about.id AS about,
   m.version AS version, m.writer AS writer, m.speaker AS speaker,
   m.valid_from AS valid_from, m.valid_until AS valid_until,
   m.learned_at AS learned_at, judged.ended_at AS ended_at,
-  judged.is_current AS is_current,
+  judged.is_current AS is_current,judged.superseded_by,judged.superseded_at,judged.previous,
   (judged.is_current = 1 AND EXISTS (${rivalSql})) AS contested,
   ${confirmationSql} AS confirmation${columns}
 FROM judged
@@ -661,6 +710,12 @@ export const memoryOf = (row: MemoryRow): Memory => {
     validUntil: dateOf(row.valid_until),
     learnedAt: new Date(row.learned_at),
     endedAt: dateOf(row.ended_at),
+    ...(row.superseded_by !== null && row.superseded_at !== null
+      ? {
+          supersededBy: row.superseded_by,
+          supersededAt: new Date(row.superseded_at),
+        }
+      : {}),
     confirmed:
       confirmed === null
         ? null
@@ -693,7 +748,7 @@ const memoryCursorAt = <T extends Record<string, SqlStorageValue>>(
     at,
     first,
     reader.person,
-    JSON.stringify(reader.groups),
+    memoryScope(reader),
     at,
     limit,
     ...rest,
@@ -828,7 +883,7 @@ const cardRows = (
     cardCandidatesSql(history),
     subject,
     reader.person,
-    JSON.stringify(reader.groups),
+    memoryScope(reader),
     learned,
     at,
     attribute ?? null,
@@ -1238,7 +1293,7 @@ export const listContested = (
             possibleDisputes,
             null,
             reader.person,
-            JSON.stringify(reader.groups),
+            memoryScope(reader),
             at
           )
           .toArray()
@@ -1308,7 +1363,7 @@ export const listContested = (
 /** `?1` the memory's id: that memory, if current for the reader. */
 const currentOneSql = memoriesSql({
   base: "SELECT row FROM memories WHERE id = ?1",
-  filter: "judged.is_current = 1",
+  filter: "(judged.is_current = 1 OR judged.superseded_by IS NOT NULL)",
   order: "m.row",
 });
 
@@ -1335,7 +1390,9 @@ export const confirmMemory = (
     return "nothing";
   }
   // A contested memory has an attribute: `rivalSql` asks for one.
-  const settles = target.attribute !== null && target.contested === 1;
+  const settles =
+    target.attribute !== null &&
+    (target.contested === 1 || target.superseded_by !== null);
   if (!settles && !(correction && target.writer === reader.person)) {
     return "nothing";
   }
@@ -1426,7 +1483,7 @@ export const retireMemory = (
   const asked = [
     id,
     reader.person,
-    JSON.stringify(reader.groups),
+    memoryScope(reader),
     lineageOfWriter(writer),
     readMoment(sql),
   ];
@@ -1448,6 +1505,9 @@ export const retireMemory = (
       undo ? 1 : 0
     )
     .toArray();
+  if (retired) {
+    removeMemoryVectors(sql, JSON.stringify([retired.row]));
+  }
   // Retired already, by this writer, and the reader may read it: a retry
   // or another call, answered with the time and change recorded then.
   const [again] =
@@ -1543,6 +1603,7 @@ export const rankedMemoryOf = (row: MemoryRow, search: MemorySearch) => {
   const memory = memoryOf(row);
   return {
     ...memory,
+    ...(row.previous === null ? {} : { previous: row.previous }),
     confirmedByReader: confirmedByReader(memory.confirmed?.by ?? null, search),
   };
 };
@@ -1742,7 +1803,7 @@ export const memoriesByWords = (
     wordMatches,
     JSON.stringify(telling),
     reader.person,
-    JSON.stringify(reader.groups),
+    memoryScope(reader),
     at
   )) {
     const last = winners[recallLimit - 1];

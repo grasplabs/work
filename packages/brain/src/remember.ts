@@ -71,7 +71,10 @@ export type Adding = z.output<typeof newMemoriesSchema>;
  * drew it, by its place in `memories` (extractors.ts). Never from a
  * caller: the contract's add takes none.
  */
-export type DrawnAdding = Adding & { extractors?: readonly Extractor[] };
+export type DrawnAdding = Adding & {
+  saidAt?: number | null;
+  extractors?: readonly Extractor[];
+};
 
 /** A memory of an add, with where its entities are in the add and its attribute's rule. */
 interface Planned {
@@ -339,7 +342,9 @@ interface Into {
   writers: ReadonlyMap<string, string>;
   /** Each memory's restatement key, by its place in the add as asked (`restatementOf`). */
   restatements: readonly string[];
-  /** The calls that drew each memory, by its place in the add as asked; none for an add extraction didn't make. */
+  /** Supplied by extraction from the source, never the model or the upload clock. */
+  saidAt: number | null;
+  /** The calls that drew each memory, in add order. */
   extractors: readonly Extractor[] | undefined;
   /** What each memory replaces, by its place in the add as asked (`replacedRowsOf`). */
   replaced: ReadonlyMap<number, readonly number[]>;
@@ -695,8 +700,8 @@ const writeMemory = (
       `INSERT INTO memories (id, entity, attribute, object, value, value_key,
         one_value, type, statement, quote, source, version, subject, writer,
         writer_subject, lineage, lineage_order, speaker, valid_from,
-        valid_until, learned_at, readers, extractor)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        valid_until, learned_at, readers, said_at, extractor)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       RETURNING row`,
       id,
       aboutRow,
@@ -720,6 +725,7 @@ const writeMemory = (
       memory.validUntil?.getTime() ?? null,
       into.learnedAt,
       into.readers,
+      into.saidAt,
       extractor === undefined ? null : extractorRowOf(sql, extractor)
     )
     .one();
@@ -1028,6 +1034,7 @@ export const writeAdd = (
       subjects,
       writers,
       restatements,
+      saidAt: asked.saidAt ?? null,
       extractors: asked.extractors,
       replaced,
       learnedAt: stampWrite(sql),

@@ -271,8 +271,11 @@ describe("the Brain evaluation", () => {
         "automatic"
       );
       const chatMs = performance.now() - chatStarted;
-      // oxlint-disable-next-line no-await-in-loop -- count this question before the next
-      const overview = await brainWorkOverview(env);
+      // oxlint-disable-next-line no-await-in-loop -- one per question
+      const [overview, digest] = await Promise.all([
+        brainWorkOverview(env),
+        questionDigestOf(brainEvalSet, question),
+      ]);
       const current = overview.recall.ways.meaning.recalls;
       scans.push(current - previous);
       previous = current;
@@ -288,8 +291,7 @@ describe("the Brain evaluation", () => {
       console.log(
         `BRAIN_EVAL_RESULT ${JSON.stringify({
           id: question.id,
-          // oxlint-disable-next-line no-await-in-loop -- one per question
-          digest: await questionDigestOf(brainEvalSet, question),
+          digest,
           ...groupingOf(sources, question),
           brain,
           explicit,

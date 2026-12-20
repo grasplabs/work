@@ -23,6 +23,7 @@ import type { WayRunner } from "./recall-counts.ts";
 import {
   currentFactsFor,
   findMemories,
+  memoriesByMeaning,
   memoriesByTheirWords,
 } from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
@@ -84,11 +85,32 @@ import type { Terms } from "./words.ts";
 // into words, each asked for as a quoted string (words.ts `termsOf`,
 // exact.ts).
 
-/** Optional restrictions on the sources searched, shared by every passage way. */
+/** Sources that may require upstream authorization before returning a ranking. */
 interface CandidateSources {
   prefixes: readonly string[];
   add: (source: string) => void;
 }
+
+// A memory can change identity, supersede another fact or take a
+// shortlist slot without surviving the cosine floor. Include every
+// revocable basis. For passage-only producers these are empty index
+// ranges, independent of how many sources they hold.
+const collectMemorySources = (
+  sql: SqlStorage,
+  candidates: CandidateSources | undefined
+) => {
+  if (!candidates) {
+    return;
+  }
+  for (const prefix of candidates.prefixes) {
+    for (const { source } of sql.exec<{ source: string }>(
+      "SELECT DISTINCT source FROM memories INDEXED BY memories_version_idx WHERE source GLOB ?",
+      `${prefix}*`
+    )) {
+      candidates.add(source);
+    }
+  }
+};
 
 interface Search {
   candidates: CandidateSources | undefined;
@@ -917,10 +939,13 @@ export const find = (
   withheld?: ReadonlySet<string>,
   candidates?: CandidateSources
 ): Finding => {
-  const reader = forIdentityRead(askedReader);
+  const reader = forIdentityRead(askedReader, withheld);
   const withMemories = only !== "passages";
+  if (withMemories) {
+    collectMemorySources(sql, candidates);
+  }
   const withPassages = only !== "memories" && !linkedMemories;
-  const exacts = withPassages ? exactsOf(question) : [];
+  const exacts = exactsOf(question);
   const terms = termsOf(question);
   const search = {
     candidates,
@@ -931,7 +956,7 @@ export const find = (
         ? undefined
         : JSON.stringify([...withheld]),
   };
-  const asks = withPassages && terms.telling.length + exacts.length > 0;
+  const asks = terms.telling.length + exacts.length > 0;
   // Memories are read as of the moment asked, or the store's read moment
   // (memories.ts `readMoment`), never the caller's clock: a memory written
   // in the same millisecond is seen. Their two clocks say what was
@@ -969,15 +994,20 @@ export const find = (
             : [],
         }));
   const exact =
-    exacts.length === 0
+    !withPassages || exacts.length === 0
       ? { exact: [], capped: [] }
       : way("exact", () => byExact(sql, exacts, reader, search, checked));
   const meant =
     meaning === undefined || !asks || asOf !== undefined
-      ? []
-      : way("meaning", () =>
-          byMeaning(sql, meaning, reader, search.withheld, candidates)
-        );
+      ? { passages: [], memories: [] }
+      : way("meaning", () => ({
+          passages: withPassages
+            ? byMeaning(sql, meaning, reader, search.withheld, candidates)
+            : [],
+          memories: withMemories
+            ? memoriesByMeaning(sql, memorySearch, meaning)
+            : [],
+        }));
   const found = withMemories
     ? findMemories(
         sql,
@@ -986,20 +1016,24 @@ export const find = (
           ...memorySearch,
           links,
           words: memoryWords,
+          meaning: meant.memories,
           inProse: proseUsage(sql, reader, search, checked),
           withPassages: only !== "memories",
         },
         way
       )
-    : { subjects: [], memories: { words: [], entities: [], rivals: [] } };
+    : {
+        subjects: [],
+        memories: { words: [], entities: [], meaning: [], rivals: [] },
+      };
   if (currentFor) {
     found.memories = currentFactsFor(
       sql,
       found.memories,
-      currentFor,
+      forIdentityRead(currentFor, withheld),
       memorySearch.at,
       new Set(attachedDisputes)
     );
   }
-  return { ...words, ...exact, meaning: meant, ...found };
+  return { ...words, ...exact, meaning: meant.passages, ...found };
 };
