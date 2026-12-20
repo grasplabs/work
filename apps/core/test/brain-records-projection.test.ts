@@ -8,7 +8,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { recordSource } from "../src/brain-origins.ts";
+import { recordSource, uploadSource } from "../src/brain-origins.ts";
 import { recordAccess } from "../src/brain-record-access.ts";
 import { forModel } from "../src/brain-search.ts";
 import {
@@ -21,6 +21,7 @@ import {
   sourceKeyOf,
   startTurnRecallAs,
 } from "../src/brain.ts";
+import type { SourceRef } from "../src/brain.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainRecords, teamMembers } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
@@ -96,15 +97,17 @@ const failingBrain = async (
   return await core.authenticate().brain;
 };
 
-const upload = async (text: string) => {
-  const source = { producer: "upload", id: unique() } as const;
+// Even with an all-digit upload ID, each dispatch fits in 21 tokens.
+// A record citation alone costs at least 27, even with an all-letter hash.
+const uploadOnlyTokens = 24;
+
+const upload = async (source: SourceRef, text: string) => {
   await addSource(env, {
     source,
     change: unique(),
     text,
     readers: { kind: "everyone" },
   });
-  return source;
 };
 
 describe("organizational records in Brain search", { timeout: 60_000 }, () => {
@@ -114,14 +117,14 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
       mineral: "cinnabar",
       literalText: "Northbound dispatch",
       resolvedText: "Southbound courier",
-      tokens: 80,
+      tokens: uploadOnlyTokens,
     },
     {
       change: "withdrawal",
       mineral: "chalcopyrite",
       literalText: "Westbound freight",
       resolvedText: "Eastbound train",
-      tokens: 80,
+      tokens: uploadOnlyTokens,
     },
     {
       change: "withdrawal",
@@ -136,10 +139,9 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
       const admin = await signedInApi(idp, "admin");
       const documentSource = document("Shipping");
       const rule = fact(documentSource.id, `Ship ${mineral} separately.`);
-      await admin.api.brain.addRecords([documentSource, rule]);
       const unavailable = await failingBrain(admin.session, "eraseSource");
-      const literal = await upload(literalText);
-      const resolved = await upload(resolvedText);
+      const literal = uploadSource(unique());
+      const resolved = uploadSource(unique());
       const store = brainOf(inJurisdiction(env, env.BRAIN_STORE));
       let reads = 0;
       const searchEnv = {
@@ -161,31 +163,41 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
       };
       const question = `${resolvedText} ${mineral}`;
       const scope = { personal: false, budget: { tokens } };
-      const turn = startTurnRecallAs(searchEnv, admin.userId, {
-        question: `${literalText} ${mineral}`,
-        ...scope,
-      });
-      const first = await turn.first;
-      // The small pack reports the term as found only through the index.
-      expect(first.pack.items.map(({ source }) => source)).toStrictEqual(
-        tokens === 80 ? [literal] : [literal, await recordSource(rule.id)]
-      );
-      expect(first.pack.notFound).toStrictEqual([]);
-      const next = await turn.prepareNext(question);
-      const { pack } = await next.read();
-      expect(pack.items[0]?.source).toStrictEqual(resolved);
-      expect(pack.notFound).toStrictEqual(
-        change === "withdrawal" ? [mineral] : []
-      );
-      const fresh = await startTurnRecallAs(env, admin.userId, {
-        question,
-        ...scope,
-      }).first;
-      expect(pack).toStrictEqual(fresh.pack);
-      await admin.api.brain.forget({ source: documentSource.id });
-      await store.removeSources({
-        sources: [sourceKeyOf(literal), sourceKeyOf(resolved)],
-      });
+      try {
+        await admin.api.brain.addRecords([documentSource, rule]);
+        await upload(literal, literalText);
+        await upload(resolved, resolvedText);
+        const turn = startTurnRecallAs(searchEnv, admin.userId, {
+          question: `${literalText} ${mineral}`,
+          ...scope,
+        });
+        const first = await turn.first;
+        // The small pack reports the term as found only through the index.
+        expect(first.pack.items.map(({ source }) => source)).toStrictEqual(
+          tokens === uploadOnlyTokens
+            ? [literal]
+            : [literal, await recordSource(rule.id)]
+        );
+        expect(first.pack.notFound).toStrictEqual([]);
+        const next = await turn.prepareNext(question);
+        const { pack } = await next.read();
+        expect(pack.items[0]?.source).toStrictEqual(resolved);
+        expect(pack.notFound).toStrictEqual(
+          change === "withdrawal" ? [mineral] : []
+        );
+        const fresh = await startTurnRecallAs(env, admin.userId, {
+          question,
+          ...scope,
+        }).first;
+        expect(pack).toStrictEqual(fresh.pack);
+      } finally {
+        await Promise.all([
+          admin.api.brain.forget({ source: documentSource.id }),
+          store.removeSources({
+            sources: [sourceKeyOf(literal), sourceKeyOf(resolved)],
+          }),
+        ]);
+      }
     }
   );
 
