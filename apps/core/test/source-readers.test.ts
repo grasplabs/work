@@ -721,6 +721,28 @@ describe("readers copied from the source", () => {
     }
   );
 
+  it("drops mirrored accounts when their owner is deleted", async () => {
+    const id = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO users (id, name, email, email_verified, created_at, updated_at) VALUES (?, ?, ?, 1, 0, 0)"
+    )
+      .bind(id, "Reader", `${id}@acme.test`)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO personal_accounts (connection_id, user_id) VALUES (?, ?)"
+    )
+      .bind(crypto.randomUUID(), id)
+      .run();
+    await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(id).run();
+    await expect(
+      env.DB.prepare(
+        "SELECT connection_id FROM personal_accounts WHERE user_id = ?"
+      )
+        .bind(id)
+        .first()
+    ).resolves.toBeNull();
+  });
+
   it(
     "requires a mirrored connection and a live proof to replay a copied reader list",
     setUpTime,

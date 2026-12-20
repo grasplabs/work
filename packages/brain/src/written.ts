@@ -1,3 +1,4 @@
+import { invalidateAccess } from "./access-epoch.ts";
 import type {
   Reader,
   RetiredMemory,
@@ -574,6 +575,7 @@ export const retireWritten = (
     JSON.stringify(copies)
   );
   if (retired.rowsWritten > 0) {
+    invalidateAccess(sql);
     raiseStamp(sql, stamp);
     return { retiredAt: new Date(stamp), change };
   }

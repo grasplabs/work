@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import { migrate } from "drizzle-orm/durable-sqlite/migrator";
 import { z } from "zod";
 
+import { accessEpochOf } from "./access-epoch.ts";
 import { packAcross } from "./across.ts";
 import { bucketUnder, countingWrites, keptUntilSettled } from "./bucket.ts";
 import type { BrainBucket } from "./bucket.ts";
@@ -122,6 +123,7 @@ import type {
   MemoryChangeOutcome,
   NewMemories,
   ReadableMemoriesRequest,
+  CheckedPin,
   ReadableMemory,
   Erased,
   ErasedMemory,
@@ -1215,69 +1217,64 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   // uncover more candidates. Never keep any ranking from a denied pass.
   async #find(asked: FindRequest): Promise<Finding> {
     const access = this.#sourceAccess();
-    const withheld = new Set<string>();
     const way = countingInto(this.#recallCounts);
-    const prefixes = access?.prefixes.map(({ prefix }) => prefix) ?? [];
-    for (;;) {
-      const keys = new Set<string>();
-      const matched = new Set<string>();
-      const candidates = access && {
-        prefixes,
-        add: (source: string) => {
-          const rule = access.prefixes.find(({ prefix }) =>
-            source.startsWith(prefix)
-          );
-          if (!rule) {
-            return;
-          }
-          matched.add(source);
+    const keys = new Set<string>();
+    const candidates = access && {
+      prefixes: access.prefixes.map(({ prefix }) => prefix),
+      add: (source: string) => {
+        const rule = access.prefixes.find(({ prefix }) =>
+          source.startsWith(prefix)
+        );
+        if (rule) {
           const slash = source.indexOf("/");
           keys.add(
             rule.grouped === true && slash !== -1
               ? source.slice(0, slash + 1)
               : source
           );
-        },
-      };
-      const found = this.#linked(() =>
-        find(this.ctx.storage.sql, asked, way, withheld, candidates)
-      );
-      if (candidates) {
-        collectEvidence(found, candidates.add);
-      }
-      if (!access || keys.size === 0) {
-        return found;
-      }
-      // A grouped check can deny the whole connection or individual
-      // captures pending erasure, even ones outside these candidates.
-      const snapshot = this.#changes();
-      // oxlint-disable-next-line no-await-in-loop -- each exclusion changes the next candidates
-      const denied = await access.withheld(keys);
-      // The upstream call yields the object. A local erasure or reader
-      // change during that call invalidates even an upstream allow.
-      if (snapshot !== this.#changes()) {
-        // oxlint-disable-next-line no-await-in-loop -- an erasure can remove the whole store
-        if (!(await this.#readable())) {
-          return nothingFound(asked);
         }
-        continue;
+      },
+    };
+    const found = this.#linked(() =>
+      find(this.ctx.storage.sql, asked, way, undefined, candidates)
+    );
+    if (candidates) {
+      collectEvidence(found, candidates.add);
+    }
+    if (!access || keys.size === 0) {
+      return found;
+    }
+    const snapshot = this.#changes();
+    const denied = await access.withheld(keys);
+    if (!this.#erased && denied.size === 0 && snapshot === this.#changes()) {
+      return found;
+    }
+    // A denial can expose another denied shortlist. A concurrent write
+    // can invalidate even an allow. Check the full ranges once in either
+    // case, then rank the current snapshot without another yield.
+    if (!(await this.#readable())) {
+      return nothingFound(asked);
+    }
+    return await this.#searchRanges((withheld) => {
+      if (this.#erased) {
+        return nothingFound(asked);
       }
-      if (denied.size === 0) {
-        return found;
-      }
-      const exclusions = [...denied].filter(
-        (key) => keys.has(key) || matched.has(key)
+      const excluded = new Set([...denied, ...(withheld ?? [])]);
+      const ranked = this.#linked(() =>
+        find(this.ctx.storage.sql, asked, way, excluded)
       );
-      if (exclusions.length === 0) {
-        return found;
-      }
-      for (const source of exclusions) {
-        if (withheld.has(source)) {
+      // Passage exclusions cannot remove a memory's evidence. Never
+      // return such a memory if a producer starts supplying one.
+      collectEvidence(ranked, (source) => {
+        if (
+          excluded.has(source) ||
+          excluded.has(source.slice(0, source.indexOf("/") + 1))
+        ) {
           throw new Error("A withheld source remained in recall");
         }
-        withheld.add(source);
-      }
-    }
+      });
+      return ranked;
+    });
   }
 
   /** Exclude inaccessible sources before ranking, limits and term counts.
@@ -1313,6 +1310,9 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       return read();
     }
     const withheld = await access.withheld(keys);
+    if (this.#erased) {
+      return read();
+    }
     for (const source of current()) {
       if (!keys.has(source)) {
         withheld.add(source);
@@ -1769,12 +1769,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       : { versions: [], more: false };
   }
 
-  // Every SQLite mutation advances total_changes, including erasure,
-  // identity withdrawal, background work and direct reader changes. Scope
-  // the counter to this live object so a restart or restore cannot reuse
-  // an old allow. A deleted or unreadable store never confirms one.
-  #historyEpoch = { changes: -1, token: crypto.randomUUID() };
-
   #changes(): number {
     return this.ctx.storage.sql
       .exec<{ changes: number }>("SELECT total_changes() AS changes")
@@ -1783,22 +1777,28 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
 
   async accessEpoch(reader: Reader): Promise<string> {
     this.#mayRead(checked(readerSchema, reader));
-    if (!(await this.#readable())) {
+    if (this.#kind.kind === "unknown") {
+      this.#refuseNoOnes();
+    }
+    if (
+      (await this.#ledgerStep()) !== "through" ||
+      !this.#schema ||
+      this.#erased
+    ) {
       return crypto.randomUUID();
     }
-    return this.#linked(() => {
-      const changes = this.#changes();
-      if (this.#historyEpoch.changes !== changes) {
-        this.#historyEpoch = { changes, token: crypto.randomUUID() };
-      }
-      return this.#historyEpoch.token;
-    });
+    return this.#epoch();
+  }
+
+  #epoch(): string {
+    const { sql } = this.ctx.storage;
+    return isRestoring(sql) ? crypto.randomUUID() : accessEpochOf(sql);
   }
 
   /** Of some versions, those the reader may read now: no text read. */
   async readableVersions(
     request: ReadableRequest
-  ): Promise<SourceVersionRef[]> {
+  ): Promise<CheckedPin<SourceVersionRef>[]> {
     const asked = checked(readableRequestSchema, request);
     this.#mayRead(asked.reader);
     if (!(await this.#readable())) {
@@ -1807,10 +1807,20 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const withheld = await this.#withheld(
       asked.versions.map(({ source }) => source)
     );
-    return readableVersions(this.#sources, {
-      ...asked,
-      versions: asked.versions.filter(({ source }) => !withheld.has(source)),
-    });
+    if (this.#erased) {
+      return [];
+    }
+    const pins: CheckedPin<SourceVersionRef>[] = readableVersions(
+      this.#sources,
+      {
+        ...asked,
+        versions: asked.versions.filter(({ source }) => !withheld.has(source)),
+      }
+    );
+    if (asked.withEpoch && pins[0]) {
+      pins[0].epoch = this.#epoch();
+    }
+    return pins;
   }
 
   /**
@@ -3225,12 +3235,20 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    */
   async readableMemories(
     request: ReadableMemoriesRequest
-  ): Promise<ReadableMemory[]> {
+  ): Promise<CheckedPin<ReadableMemory>[]> {
     const asked = checked(readableMemoriesRequestSchema, request);
     this.#mayRead(asked.reader);
-    return (await this.#readable())
-      ? this.#linked(() => readableMemories(this.ctx.storage.sql, asked))
-      : [];
+    if (!(await this.#readable())) {
+      return [];
+    }
+    const { sql } = this.ctx.storage;
+    const pins: CheckedPin<ReadableMemory>[] = this.#linked(() =>
+      readableMemories(sql, asked)
+    );
+    if (asked.withEpoch && pins[0]) {
+      pins[0].epoch = accessEpochOf(sql);
+    }
+    return pins;
   }
 
   /** Retires one of the writer's own memories the reader may read (memories.ts). */

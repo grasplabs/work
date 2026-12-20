@@ -6,6 +6,8 @@ import {
 } from "@grasp-os/brain/contract";
 import type {
   Brain,
+  CheckedPin,
+  SourceVersionRef,
   EntityId,
   Erased,
   ErasedMemory,
@@ -21,7 +23,7 @@ import { z } from "zod";
 
 import { memberRole } from "../auth/identity.ts";
 import { erasuresBegun } from "../brain-hand-overs.ts";
-import { owedRecordErasures, recordPrefix } from "../brain-record-access.ts";
+import { owedRecordErasures } from "../brain-record-access.ts";
 import { withheldRunsOf } from "../brain-run-access.ts";
 import { owedForgetsOf } from "../capture-generations.ts";
 import { chatTurnOf } from "../chat-source-keys.ts";
@@ -319,14 +321,22 @@ const mayBeOwn = (key: string): boolean =>
 // A conversation keeps only its last check, never a promise across turns.
 // Membership has no single counter: the exact current reader includes
 // teams, place and connection audiences, account proofs and expiring groups.
+interface Verdict<T> {
+  epoch: string;
+  pins: T[];
+}
+
+type Verdicts<T> = Map<string, Verdict<T>>;
+
 export interface HistoryVerdicts {
-  versions: Map<string, { source: string; version: number }[]>;
-  memories: Map<string, ReadableMemory[]>;
+  versions: Verdicts<SourceVersionRef>;
+  memories: Verdicts<ReadableMemory>;
 }
 
 export interface HistoryRead {
   readers: Map<Reach, Promise<Reader>>;
   epochs: Map<MemoryStore, Promise<string>>;
+  revocable: { prefix: string }[];
   previous: HistoryVerdicts | undefined;
   next: HistoryVerdicts;
 }
@@ -342,18 +352,42 @@ const historyReader = async (
   return await reading;
 };
 
-// Sample the store before the check. A racing mutation can only leave
-// the result under an older epoch, which the next check cannot use.
-const historyKey = async (
+// A cold batch gets its epoch in the same RPC as its pins. Only a
+// matching batch needs the cheap epoch read, shared across this turn.
+// Never cache a miss: a new source may satisfy it without revoking access.
+const historyBatch = <T>(
   history: HistoryRead,
   place: MemoryStore,
   store: Brain,
   reader: Reader,
-  pins: unknown
+  previous: Verdicts<T>,
+  next: Verdicts<T>,
+  asked: readonly unknown[],
+  about?: EntityId
 ) => {
-  const epoch = history.epochs.get(place) ?? store.accessEpoch(reader);
-  history.epochs.set(place, epoch);
-  return JSON.stringify([place, await epoch, reader, pins]);
+  const key = JSON.stringify([place, reader, about, asked]);
+  const reuse = async (cached: Verdict<T>) => {
+    const current = history.epochs.get(place) ?? store.accessEpoch(reader);
+    history.epochs.set(place, current);
+    if (cached.epoch !== (await current)) {
+      return null;
+    }
+    next.set(key, cached);
+    return cached.pins;
+  };
+  const remember = (pins: CheckedPin<T>[], local: T[] = pins): T[] => {
+    const [first] = pins;
+    if (first?.epoch !== undefined) {
+      const { epoch } = first;
+      delete first.epoch;
+      if (local.length === asked.length) {
+        next.set(key, { epoch, pins: local });
+      }
+    }
+    return pins;
+  };
+  const cached = previous.get(key);
+  return { reuse: cached && reuse(cached), remember };
 };
 
 const checkedVersions = async (
@@ -361,25 +395,46 @@ const checkedVersions = async (
   place: MemoryStore,
   store: Brain,
   reader: Reader,
-  versions: { source: string; version: number }[]
+  versions: SourceVersionRef[]
 ) => {
-  if (
-    !history?.previous ||
-    versions.length === 0 ||
-    versions.some(({ source }) =>
-      [recordPrefix, runPrefix, capturePrefix].some((prefix) =>
-        source.startsWith(prefix)
-      )
-    )
-  ) {
+  const previous = history?.previous;
+  if (!history || !previous) {
     return await readableIn(store, reader, versions);
   }
-  const key = await historyKey(history, place, store, reader, versions);
-  const result =
-    history.previous.versions.get(key) ??
-    (await readableIn(store, reader, versions));
-  history.next.versions.set(key, result);
-  return result;
+  const local = ({ source }: SourceVersionRef) =>
+    !history.revocable.some(({ prefix }) => source.startsWith(prefix));
+  const read = async (part: SourceVersionRef[]) =>
+    await store.readableVersions({ reader, versions: part, withEpoch: true });
+  return await checkedInParts(versions, async (part) => {
+    const stable = part.filter(local);
+    if (stable.length === 0) {
+      return await readableIn(store, reader, part);
+    }
+    const batch = historyBatch(
+      history,
+      place,
+      store,
+      reader,
+      previous.versions,
+      history.next.versions,
+      stable
+    );
+    if (!batch.reuse) {
+      // A cold check includes live pins in the same RPC.
+      const pins = await read(part);
+      return batch.remember(pins, pins.filter(local));
+    }
+    const [reused, live] = await Promise.all([
+      batch.reuse,
+      readableIn(
+        store,
+        reader,
+        part.filter((pin) => !local(pin))
+      ),
+    ]);
+    const checkedLocal = reused ?? batch.remember(await read(stable));
+    return [...checkedLocal, ...live];
+  });
 };
 
 const checkedMemories = async (
@@ -390,18 +445,33 @@ const checkedMemories = async (
   memories: ReadableMemoriesRequest["memories"],
   about?: EntityId
 ) => {
-  if (!history?.previous) {
+  const previous = history?.previous;
+  if (!history || !previous) {
     return await readableMemoriesIn(store, reader, memories, about);
   }
-  const key = await historyKey(history, place, store, reader, [
-    about,
-    memories,
-  ]);
-  const result =
-    history.previous.memories.get(key) ??
-    (await readableMemoriesIn(store, reader, memories, about));
-  history.next.memories.set(key, result);
-  return result;
+  return await checkedInParts(memories, async (part) => {
+    const batch = historyBatch(
+      history,
+      place,
+      store,
+      reader,
+      previous.memories,
+      history.next.memories,
+      part,
+      about
+    );
+    return (
+      (await batch.reuse) ??
+      batch.remember(
+        await store.readableMemories({
+          reader,
+          memories: part,
+          about,
+          withEpoch: true,
+        })
+      )
+    );
+  });
 };
 
 /**

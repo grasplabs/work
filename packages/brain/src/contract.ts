@@ -1094,6 +1094,7 @@ export interface VersionList {
 
 /** Versions to check a reader may still read, and who reads them. */
 export const readableRequestSchema = z.strictObject({
+  withEpoch: z.literal(true).optional(),
   versions: z
     .array(z.strictObject({ source: sourceIdSchema, version: versionSchema }))
     .max(readableCheckMax),
@@ -2766,6 +2767,7 @@ export interface VersionChange {
  * this before attributing a private correction to a shared entity.
  */
 export const readableMemoriesRequestSchema = z.strictObject({
+  withEpoch: z.literal(true).optional(),
   // A pin asks for both original endpoints. Answer in its own ids
   // only if both still resolve to the memory's cards for this reader.
   memories: z
@@ -2793,6 +2795,10 @@ export type ReadableMemoriesRequest = z.infer<
  * about and relates to for this reader now. Check both before replay.
  */
 export type ReadableMemory = ErasedMemory;
+
+/** With withEpoch, the first readable pin carries the batch's local
+ * epoch. Only complete, locally authorized batches may be reused. */
+export type CheckedPin<T> = T & { epoch?: string };
 
 /**
  * A memory to ask whether an erasure took it (`Brain.erasedOf`), with what
@@ -3537,7 +3543,9 @@ export interface Brain {
    * once read (a chat's earlier recall). Each left out alike, whether it
    * doesn't exist, was erased, or the reader may not read it.
    */
-  readableVersions: (request: ReadableRequest) => Promise<SourceVersionRef[]>;
+  readableVersions: (
+    request: ReadableRequest
+  ) => Promise<CheckedPin<SourceVersionRef>[]>;
   /** Validates local pins only. Upstream revocable sources always need a live check. */
   accessEpoch: (reader: Reader) => Promise<string>;
   /**
@@ -3910,7 +3918,7 @@ export interface Brain {
    */
   readableMemories: (
     request: ReadableMemoriesRequest
-  ) => Promise<ReadableMemory[]>;
+  ) => Promise<CheckedPin<ReadableMemory>[]>;
   /**
    * Of the keys and memories asked, those an erasure took for good, as
    * the erasure ledger alone says it, whoever may read them, in the order

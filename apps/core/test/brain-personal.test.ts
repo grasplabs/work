@@ -31,7 +31,11 @@ import type {
 } from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { brainVersionRead, readableSources } from "../src/history-access.ts";
+import {
+  brainMemoryRead,
+  brainVersionRead,
+  readableSources,
+} from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { ageOwnErasure, breakOwnStore } from "./brain-own-store.ts";
 import { holdNextBucketPut, ledgerOf } from "./brain-traces.ts";
@@ -343,6 +347,113 @@ describe("personal recall and replay", () => {
     expect(events).toStrictEqual(["start", "start", "finish", "finish"]);
   });
 
+  it("rechecks revocable pins while reusing local versions and memories", async () => {
+    const personId = await member();
+    const teamId = await teamOf(personId);
+    const source = newSource();
+    const readers = { kind: "team", teamId } as const;
+    await add(source, markerWord(), readers);
+    const {
+      memories: [memory = ""],
+    } = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: `team:${teamId}` },
+      entities: [{ key: "c", kind: "customer", names: ["Bilby"] }],
+      memories: [
+        {
+          about: "c",
+          type: "fact",
+          statement: "Bilby is a customer",
+          speaker: { kind: "internal", person: personId },
+          basis: { kind: "writer", writer: personId },
+        },
+      ],
+    });
+    const reader = { person: personId, groups: [`team:${teamId}`] };
+    const [basis] = await shared().readableMemories({
+      reader,
+      memories: [memory],
+    });
+    if (!basis) {
+      throw new Error("Missing team memory");
+    }
+    const local = brainVersionRead({ source, version: 1 });
+    const live = brainVersionRead({
+      source: { producer: "record", id: crypto.randomUUID() },
+      version: 1,
+    });
+    const pin = brainMemoryRead({
+      store: "shared",
+      memory,
+      basis: { ...basis, source: null },
+    });
+    const scope = {
+      personId,
+      agentId: chatAgentId,
+      workspaceId: personalWorkspaceId(personId),
+      chatId: chatIdSchema.parse(crypto.randomUUID()),
+    };
+    const cache = {};
+    let batches = 0;
+    let localReads = 0;
+    let liveReads = 0;
+    let memoryReads = 0;
+    const versions = answering(
+      env.BRAIN_STORE,
+      "readableVersions",
+      async (read, ...args) => {
+        batches += 1;
+        const pins = JSON.stringify(args);
+        if (pins.includes(keyOf(source))) {
+          localReads += 1;
+        }
+        if (pins.includes("record:")) {
+          liveReads += 1;
+        }
+        return await read(...args);
+      }
+    );
+    const observed = answering(
+      versions,
+      "readableMemories",
+      async (read, ...args) => {
+        memoryReads += 1;
+        return await read(...args);
+      }
+    );
+    const allowed = async () => {
+      const { readable } = await readableSources(
+        { ...env, BRAIN_STORE: observed },
+        scope,
+        [local, live, pin],
+        cache
+      );
+      return readable;
+    };
+    await expect(allowed()).resolves.toStrictEqual(new Set([local, pin]));
+    await add(newSource(), markerWord(), readers);
+    await expect(allowed()).resolves.toStrictEqual(new Set([local, pin]));
+    expect({ batches, localReads, liveReads, memoryReads }).toStrictEqual({
+      batches: 4,
+      localReads: 1,
+      liveReads: 4,
+      memoryReads: 1,
+    });
+    await shared().retireMemory({
+      reader,
+      memory,
+      writer: personId,
+      change: crypto.randomUUID(),
+    });
+    await expect(allowed()).resolves.toStrictEqual(new Set([local]));
+    await shared().changeReaders({
+      source: keyOf(source),
+      access: { kind: "audience", group: "other" },
+      change: crypto.randomUUID(),
+    });
+    await expect(allowed()).resolves.toStrictEqual(new Set());
+  });
+
   it("reuses unchanged history pins and drops them on membership or source changes", async () => {
     const personId = await member();
     const teamId = await teamOf(personId);
@@ -395,12 +506,13 @@ describe("personal recall and replay", () => {
       return readable.has(pin);
     };
     const initial = await allowed();
+    await add(newSource(), markerWord(), readers);
     const repeated = await allowed();
     expect({ initial, repeated, checks, epochs, accounts }).toStrictEqual({
       initial: true,
       repeated: true,
       checks: 1,
-      epochs: 2,
+      epochs: 1,
       accounts: 0,
     });
     await leaveTeam(teamId, personId);

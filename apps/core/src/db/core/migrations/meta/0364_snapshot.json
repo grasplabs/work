@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ba7272c7-3ff8-47c7-96a6-74fd14cd5bf0",
+  "id": "c6bd3458-3c67-46fc-8964-207d5e67ac43",
   "prevId": "4bd148eb-6f25-4b50-a04b-6d3aa82ccba7",
   "tables": {
     "access_revocations": {
@@ -8711,7 +8711,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },

@@ -15,9 +15,11 @@ import { appBrainReadsFit } from "./app-provenance.ts";
 import { appFor } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
+import { recordAccess } from "./brain-record-access.ts";
 import {
   coversBrainReads,
   erasedForGoodAs,
+  personalSourceAccess,
   pinnedPlacementKey,
   pinnedVersionRefSchema,
   readableMemoriesAs,
@@ -886,6 +888,10 @@ export const readableSources = async (
   const history: HistoryRead = {
     readers: new Map(),
     epochs: new Map(),
+    revocable: [
+      ...personalSourceAccess(env).prefixes,
+      ...recordAccess(env).prefixes,
+    ],
     previous: cache && (cache.last ?? emptyVerdicts()),
     next: emptyVerdicts(),
   };

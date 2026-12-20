@@ -1,3 +1,4 @@
+import { invalidateAccess } from "./access-epoch.ts";
 // What erasure deletes of memories (erasure.ts): the memories resting on
 // a version it deletes, or drawn from a source it erases, or those a
 // writer's erasure hid (`deleteMemories`, a batch at a time), each
@@ -28,6 +29,7 @@ export const deleteMemories = (
   if (rows.length === 0) {
     return [];
   }
+  invalidateAccess(sql);
   const listed = JSON.stringify(rows);
   const touched = sql
     .exec<{ entity: number | null; readers: string }>(

@@ -5685,7 +5685,7 @@ export const personalAccounts = sqliteTable(
     connectionId: text("connection_id").primaryKey(),
     userId: text("user_id")
       .notNull()
-      .references(() => users.id),
+      .references(() => users.id, { onDelete: "cascade" }),
   },
   (table) => [index("personal_accounts_user_idx").on(table.userId)]
 );

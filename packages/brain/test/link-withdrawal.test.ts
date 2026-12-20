@@ -547,6 +547,7 @@ const readsBetweenParts = async (
       ),
       Promise.all(
         [
+          async () => await shared().accessEpoch(reader),
           async () => await shared().readVersion({ ...at.janDoc, reader }),
           async () =>
             await shared().readableVersions({
@@ -593,7 +594,7 @@ const readsBetweenParts = async (
 /** Every read of `readsBetweenParts` refused that names a link, none other. */
 const heldBetweenParts = {
   linked: Array.from({ length: 9 }, () => "refused"),
-  unlinked: ["answered", "answered"],
+  unlinked: ["answered", "answered", "answered"],
 };
 
 /**
@@ -2679,6 +2680,22 @@ describe("a link whose evidence is erased", () => {
     expect(
       card?.relations.map(({ other: related }) => related.id)
     ).toStrictEqual([second.entities.p]);
+  });
+
+  it("invalidates the pinned placement as soon as its link is withdrawn", async () => {
+    const at = await setUp();
+    const pinned = {
+      reader: at.reader,
+      memories: [{ memory: at.procurement, about: at.entity, object: null }],
+      withEpoch: true as const,
+    };
+    const [before] = await shared().readableMemories(pinned);
+    expect(before?.epoch).toBe(await shared().accessEpoch(at.reader));
+    await erase(at.mistaken);
+    await expect(shared().accessEpoch(at.reader)).resolves.not.toBe(
+      before?.epoch
+    );
+    await expect(shared().readableMemories(pinned)).resolves.toStrictEqual([]);
   });
 
   it("parts Anna from Jan once the document that joined them is erased", async () => {

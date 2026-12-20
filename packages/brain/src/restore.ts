@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
+import { invalidateAccess } from "./access-epoch.ts";
 import type { BrainBucket } from "./bucket.ts";
 import { prepareChunks, writeChunks } from "./chunk-index.ts";
 import {
@@ -1392,6 +1393,7 @@ export const startRestore = async (
       id,
       Date.now()
     );
+    invalidateAccess(sql);
     recordRestoredExport(sql, manifest);
     // What the export learned by its stamp comes back: the store's stamp
     // is raised to it, never lowered (memories.ts `stampWrite`).
