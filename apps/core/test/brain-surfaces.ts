@@ -11899,6 +11899,28 @@ export const storeProbes = {
       "a marked item worked after a re-embed"
     )),
   ],
+  noteRecallOutcome: async ({ markers, personId }) => [
+    await answer("a recall outcome in the shared store", async () => {
+      await store().noteRecallOutcome({
+        mode: "automatic",
+        empty: false,
+        truncated: true,
+      });
+    }),
+    await answer("a marked recall outcome", async () => {
+      await store().noteRecallOutcome({
+        mode: unchecked(markers.join(" ")),
+        empty: false,
+        truncated: false,
+      });
+    }),
+    await answer("a recall outcome in a personal store", async () => {
+      await personalStore(personId).noteRecallOutcome({
+        empty: true,
+        truncated: false,
+      });
+    }),
+  ],
   workOverview: async ({ markers }) => [
     ...(await workMarked(
       markers,

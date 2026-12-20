@@ -561,6 +561,14 @@ export const recallRequestSchema = z
   );
 export type RecallRequest = z.infer<typeof recallRequestSchema>;
 
+/** Only the outcome of the host's pack crosses back to the shared store. */
+export const recallOutcomeSchema = z.strictObject({
+  mode: recallRequestSchema.shape.mode,
+  empty: z.boolean(),
+  truncated: z.boolean(),
+});
+export type RecallOutcome = z.infer<typeof recallOutcomeSchema>;
+
 // A search narrowed to groups may still need the original reader's
 // confirmation preference and current facts. Only the narrower reader
 // grants access to results.
@@ -601,9 +609,27 @@ export interface WayCounts {
  */
 export interface RecallOverview {
   since: Date;
+  /** Completed packs, including those the host combines across stores. */
+  modes: { automatic: number; search: number };
+  /** Packs with no passages or memories after ranking and budgeting. */
+  empty: number;
+  /** Automatic packs cut short by ranking or budget. */
+  trimmed: number;
   ways: Record<SearchWay, WayCounts>;
   /** Recalls the host made without the question's vector, by why. */
   withoutMeaning: Record<WithoutMeaningReason, number>;
+}
+
+/** Extraction since this instance started. Reads include retries and
+ * fallbacks, never checks. A batch counts once for the whole call. */
+export interface ExtractionOverview {
+  since: Date;
+  full: number;
+  /** Incremental reads and deletion-only edits that needed no reader. */
+  diffed: number;
+  copied: number;
+  skippedEmpty: number;
+  batched: number;
 }
 
 /** A version of a source, as an add records it. */
@@ -1252,7 +1278,6 @@ export interface ParkedWork {
   /** The queue's own id for it, never used twice: what a requeue names. */
   id: number;
   kind: string;
-  key: string;
   attempts: number;
   error: WorkErrorCode;
   /** The error's fixed wording (`workErrors`). */
@@ -1284,7 +1309,6 @@ export interface WorkPause {
  */
 export interface OverdueWork {
   kind: string;
-  key: string;
 }
 
 /** The work queue, as staff see it: what waits, what runs, what is parked. */
@@ -1377,6 +1401,7 @@ export interface WorkOverview {
   erasures: ErasuresOverview;
   /** Recall by each way, since the store started. */
   recall: RecallOverview;
+  extraction: ExtractionOverview;
 }
 
 /**
@@ -3459,6 +3484,8 @@ export interface Brain {
    * cut short) depends on what the reader may not read.
    */
   recall: (request: RecallRequest) => Promise<Pack>;
+  /** Count a pack the host made from one or more finds. Shared store only. */
+  noteRecallOutcome: (outcome: RecallOutcome) => Promise<void>;
   /**
    * What `recall` finds before packing: the requested lists (`only`) with
    * what they are ordered by (`Finding`). A host recalling from several

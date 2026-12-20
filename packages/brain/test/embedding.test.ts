@@ -1374,9 +1374,8 @@ describe("embedding through the queue", () => {
     const { embedding, parked } = await store().workOverview();
     expect({
       embedded: embedding.embedded,
-      parked: parked.map(({ kind, key, error, message }) => ({
+      parked: parked.map(({ kind, error, message }) => ({
         kind,
-        key,
         error,
         message,
       })),
@@ -1385,7 +1384,6 @@ describe("embedding through the queue", () => {
       parked: [
         {
           kind: "embed",
-          key: "doc",
           error: "embedder_unavailable",
           message: "The embedder gave no vectors for it.",
         },

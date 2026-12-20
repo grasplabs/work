@@ -83,12 +83,15 @@ const tick = async (host: HandOvers, aheadMs = 0): Promise<void> => {
 let parkedBefore = new Set<string>();
 
 /** The hand-overs parked now, as keys. */
-const parkedNow = async (): Promise<string[]> => {
-  const overview = await store().workOverview();
-  return overview.parked
-    .filter(({ kind }) => kind === "source.handover")
-    .map(({ key }) => key);
-};
+const parkedNow = async (): Promise<string[]> =>
+  await runInDurableObject(store(), (_instance, state) =>
+    state.storage.sql
+      .exec<{ key: string }>(
+        "SELECT key FROM work_items WHERE kind = 'source.handover' AND parked_at IS NOT NULL"
+      )
+      .toArray()
+      .map(({ key }) => key)
+  );
 
 /** The queue's hand-overs, waiting and parked since this test began. */
 const queued = async (): Promise<{ waiting: number; parked: string[] }> => {

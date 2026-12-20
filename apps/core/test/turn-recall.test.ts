@@ -95,6 +95,7 @@ import {
 import type { ProviderReply } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
+import { withRecallClock } from "./recall-clock.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { conversationTurn, newGroup } from "./teams-door.ts";
 import { connectDb, testBinding } from "./test-env.ts";
@@ -3016,12 +3017,14 @@ describe("what the recall before a question may reach", setUpTime, () => {
       const fact = `Depot ${depot} opens at seven`;
       const chat = await recallingChat(says("Noted."), says("And again."));
       const source = await added(fact, readers(chat.personId));
-      await chat.ask(`When does depot ${depot} open?`);
+      await withRecallClock(
+        async () => await chat.ask(`When does depot ${depot} open?`)
+      );
       /** Whether the next turn's first request still sent the fact. */
       const next = async () => {
         const before = chat.provider.requests.length;
         chat.provider.analysisReplies.push(recallDecision("skip"));
-        await chat.ask("Thanks!");
+        await withRecallClock(async () => await chat.ask("Thanks!"));
         const body = JSON.stringify(chat.provider.requests[before]?.body);
         return {
           fact: body.includes(fact),
@@ -3065,7 +3068,9 @@ describe("what the recall before a question may reach", setUpTime, () => {
     const fact = `Depot ${depot} opens at nine`;
     const teamChat = await chatOf(person.userId, says("Noted."), says("Ok."));
     await added(fact, { kind: "team", teamId });
-    await teamChat.ask(`When does depot ${depot} open?`);
+    await withRecallClock(
+      async () => await teamChat.ask(`When does depot ${depot} open?`)
+    );
     await db
       .delete(teamMembers)
       .where(
@@ -3075,7 +3080,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
         )
       );
     teamChat.provider.analysisReplies.push(recallDecision("skip"));
-    await teamChat.ask("Thanks!");
+    await withRecallClock(async () => await teamChat.ask("Thanks!"));
     const afterLeaving = JSON.stringify(teamChat.provider.requests[1]?.body);
 
     expect({
@@ -5146,7 +5151,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
           }
         ),
       },
-      async () => await chat.ask(question)
+      async () => await withRecallClock(async () => await chat.ask(question))
     );
     const body = chat.provider.requests[0]?.body;
     expect(checkedWitness).toBeTruthy();

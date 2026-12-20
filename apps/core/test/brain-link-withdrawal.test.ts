@@ -2117,7 +2117,14 @@ describe("a destination of a chat that recalled a linked correction", () => {
       // raise the result's rank in the single-result budget.
       const graph = await search();
       // A second route must not revive the path once its link loses standing.
-      await embedStatements(own, jan, new Map([[short, 1]]));
+      const scores = new Map([[short, 1]]);
+      if (hit === "contested") {
+        // The test model accepts even -1. Rank the long reports above
+        // "Supervises" so a UUID tie cannot make the rival an independent
+        // semantic hit. Only the dispute should bring it into the pack.
+        scores.set(incoming, 0);
+      }
+      await embedStatements(own, jan, scores);
       const { pack, resting, standing } = await search();
       const handed = [graph.pack, pack].map(({ memories: hits }) =>
         hits

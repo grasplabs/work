@@ -49,6 +49,7 @@ import {
 } from "../src/workflows/run-evidence.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { sourcesAs, textOf } from "./brain-surfaces.ts";
+import { parkedWithKeys } from "./brain-worked.ts";
 import { refusingNotes } from "./refused-notes.ts";
 import { storedGrant } from "./stored-grants.ts";
 import { connectionOwnerOutage } from "./test-env.ts";
@@ -259,7 +260,9 @@ const store = () => brainOf(inJurisdiction(env, env.BRAIN_STORE));
 const queuedFor = async (
   source: SourceRef
 ): Promise<{ waiting: boolean; parked: boolean }> => {
-  const { waiting, parked } = await store().workOverview();
+  const overview = await store().workOverview();
+  const { waiting } = overview;
+  const parked = await parkedWithKeys(overview);
   return {
     waiting: waiting.some(
       ({ kind, count }) => kind === "source.handover" && count > 0
