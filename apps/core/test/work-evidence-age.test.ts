@@ -299,6 +299,23 @@ const weighs = (work: string): Answer[] => [
  */
 const thinQuestion = "What happens with incoming support requests?";
 
+// Replace the test model's queued vector with the question's, so the
+// passage independently meets the semantic cutoff even among other hits.
+const matchByMeaning = async (
+  producer: "drawing" | "claim",
+  id: string,
+  question: string
+) => {
+  const brain = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
+  await runInDurableObject(brain, (_instance, state) => {
+    state.storage.sql.exec(
+      "DELETE FROM vector_codes WHERE chunk IN (SELECT chunks.row FROM chunks JOIN source_versions ON source_versions.row = chunks.version_row WHERE source_versions.source = ?)",
+      `${producer}:${id}`
+    );
+  });
+  await meantAs(brain, { producer, id }, 1, question);
+};
+
 /** The Brain's results as these tests read them (brain-search.ts `forModel`). */
 const packSchema = z.object({
   oldNote: z.string().optional(),
@@ -2098,12 +2115,19 @@ describe(
         );
         await intake(ids, [zendeskClaim], backs);
         await handOverNow();
-        // Embedded: found by meaning.
+        // Make the drawing itself a semantic match. A match for the
+        // claim no longer admits every passage its team can read.
+        const brain = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
+        const standingDrawings = await store.standingDrawings();
+        const drawing = standingDrawings.find(({ team }) => team === ids.team);
+        if (!drawing) {
+          throw new Error("Missing the team's drawing");
+        }
         await brainWorkedNow();
+        await matchByMeaning("drawing", drawing.source, thinQuestion);
         const member = await signedInApi(idp, "user");
         const chats = await personalChatsOf(member.userId);
         const device = await openLink(ids.rik);
-        const brain = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
         const restore = crypto.randomUUID();
         const restored = async () => {
           await runInDurableObject(brain, (_instance, state) => {
@@ -2247,21 +2271,7 @@ describe(
       // the first pass is thin, and a second would have room.
       const question = "Quokka zyxt?";
       await brainWorkedNow();
-      const brain = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
-      // The test model's own vector of it, put as the Brain's queue
-      // embedded it, gives way to the question's (`meantAs`).
-      await runInDurableObject(brain, (_instance, state) => {
-        state.storage.sql.exec(
-          "DELETE FROM vector_codes WHERE chunk IN (SELECT chunks.row FROM chunks JOIN source_versions ON source_versions.row = chunks.version_row WHERE source_versions.source = ?)",
-          `claim:${claim.source}`
-        );
-      });
-      await meantAs(
-        brain,
-        { producer: "claim", id: claim.source },
-        1,
-        question
-      );
+      await matchByMeaning("claim", claim.source, question);
       const member = await signedInApi(idp, "user");
       const chats = await personalChatsOf(
         member.userId,

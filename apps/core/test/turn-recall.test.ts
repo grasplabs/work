@@ -38,7 +38,12 @@ import {
 import type { RecalledItem, SourceReaders, SourceRef } from "../src/brain.ts";
 import type { ChannelPlace } from "../src/channels/door.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatAudiences, teamMembers, teams } from "../src/db/core/schema.ts";
+import {
+  chatAudiences,
+  connectionAudiences,
+  teamMembers,
+  teams,
+} from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainMemoryRead } from "../src/history-access.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
@@ -139,8 +144,10 @@ const owner = (personId: string): SourceReaders => ({
  * test's person reads it, so its text holds only words no other test asks
  * for.
  */
-const forEveryone = async (text: string): Promise<SourceRef> => {
-  const source = newSource();
+const forEveryone = async (
+  text: string,
+  source = newSource()
+): Promise<SourceRef> => {
   await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
     source: `upload:${source.id}`,
     change: crypto.randomUUID(),
@@ -148,6 +155,20 @@ const forEveryone = async (text: string): Promise<SourceRef> => {
     access: { kind: "audience", group: "company" },
   });
   return source;
+};
+
+// These public uploads may be embedded by a later test. Register
+// cleanup as each upload succeeds, even if the next step fails.
+const temporaryCompanyUpload = async (text: string, source?: SourceRef) => {
+  const upload = await forEveryone(text, source);
+  onTestFinished(async () => {
+    await eraseSource(env, {
+      source: upload,
+      readers: { kind: "everyone" },
+      reason: "deleted",
+    });
+  });
+  return upload;
 };
 
 /** What happens to a recalled source: nothing. */
@@ -232,8 +253,11 @@ const readersChanged = async (
 };
 
 /** Adds `text` to the Brain as a new source `readers` may read. */
-const added = async (text: string, readers: SourceReaders) => {
-  const source = newSource();
+const added = async (
+  text: string,
+  readers: SourceReaders,
+  source = newSource()
+) => {
   await addSource(env, {
     source,
     change: crypto.randomUUID(),
@@ -313,6 +337,43 @@ const analysed = (
   ...recallDecision("search", query),
   ...more,
 });
+
+// Let the real shared store finish the first search, then change the
+// audience before Core can refresh membership for the next one.
+const askAcrossChange = async (
+  chat: Awaited<ReturnType<typeof recallingChat>>,
+  literal: string,
+  resolved: string,
+  failSecond: boolean,
+  change: () => Promise<void>
+) => {
+  let changed = false;
+  await withEnv(
+    chat,
+    {
+      BRAIN_STORE: answering(env.BRAIN_STORE, "find", async (read, request) => {
+        const query =
+          typeof request === "object" &&
+          request !== null &&
+          "question" in request
+            ? request.question
+            : undefined;
+        if (failSecond && query === resolved) {
+          throw new Error("Search unavailable");
+        }
+        const result = await read(request);
+        if (!changed && query === literal) {
+          await change();
+          changed = true;
+        }
+        return result;
+      }),
+    },
+    async () => await chat.ask(literal)
+  );
+  expect(changed).toBeTruthy();
+  return recallIn(chat.provider.requests.at(-1)?.body);
+};
 
 /** The audit events of the chats' agent (`chatAgentId`). */
 const chatAgentEvents = async (): Promise<AuditEvent[]> => {
@@ -682,6 +743,148 @@ describe("the recall before a chat's question", setUpTime, () => {
     }
   );
 
+  it("filters team evidence independently for the literal and resolved questions in one turn", async () => {
+    const chat = await recallingChat(says("Noted."), says("Done."));
+    const { readers } = await teamOf(chat.personId);
+    const [order, depot, route, driver] = [word(), word(), word(), word()];
+    const literal = `${order} ${depot}`;
+    const resolved = `${route} ${driver}`;
+    const delivery = `Send ${order} to ${depot} tomorrow.`;
+    const assignment = `${driver} covers ${route} tonight.`;
+    const invoice = `Billing disputed ${order}.`;
+    const repair = `Roadworks delayed ${route}.`;
+    const reminder = `Call ${depot} later.`;
+    await added(delivery, readers);
+    await added(assignment, readers);
+    await added(invoice, readers);
+    await added(repair, readers);
+    await added(reminder, owner(chat.personId));
+
+    chat.provider.analysisReplies.push(
+      recallDecision("skip"),
+      analysed(resolved)
+    );
+    await chat.ask(`Who drives ${route} tonight?`);
+    await chat.ask(literal);
+
+    const evidence = recallIn(chat.provider.requests.at(-1)?.body) ?? "";
+    const passages = [delivery, assignment, reminder, invoice, repair];
+    expect(passages.filter((text) => evidence.includes(text))).toStrictEqual([
+      delivery,
+      assignment,
+      reminder,
+    ]);
+
+    // Both partial matches remain available when the person asks to search.
+    const explicit = async (question: string) => {
+      const pack = await recallAs(env, chat.personId, {
+        question,
+        personal: true,
+        budget: turnRecallBudget,
+      });
+      return pack.items.map(({ text }) => text);
+    };
+    await expect(explicit(literal)).resolves.toContain(invoice);
+    await expect(explicit(resolved)).resolves.toContain(repair);
+  });
+
+  it("keeps a company answer open when one team passage shares one word with each search", async () => {
+    const order = word();
+    const route = word();
+    const literal = `${order} ${word()}`;
+    const resolved = `${route} ${word()}`;
+    const chat = await recallingChat(says("Noted."), says("Done."));
+    const { readers } = await teamOf(chat.personId);
+    const delivery = `Delivery ${literal} is ready.`;
+    const schedule = `Schedule ${resolved} starts tomorrow.`;
+    const partial = `Billing disputed ${order} on ${route}.`;
+    await temporaryCompanyUpload(delivery);
+    await temporaryCompanyUpload(schedule);
+    await added(partial, readers);
+    chat.provider.analysisReplies.push(
+      recallDecision("skip"),
+      analysed(resolved)
+    );
+    await chat.ask("What was dispatched?");
+    await chat.ask(literal);
+
+    const recall = recallIn(chat.provider.requests.at(-1)?.body) ?? "";
+    expect(recall).toContain(schedule);
+    expect(recall).toContain(delivery);
+    expect(recall.indexOf(schedule)).toBeLessThan(recall.indexOf(delivery));
+    expect(recall).not.toContain(partial);
+    await chatObjectOf(chat.stub, chat.chat.id).requireBrainDestination(
+      chat.personId
+    );
+  });
+
+  // A connection can stay readable while losing its company classification.
+  // Reusing a weak hit would carry team evidence into an otherwise open turn.
+  it.each(["succeeds", "fails"])(
+    "drops the literal result when a connection narrows to the person's team and the resolved search %s",
+    async (outcome) => {
+      const order = word();
+      const literal = `${order} ${word()}`;
+      const resolved = word();
+      const chat = await recallingChat(
+        says("Noted."),
+        says("Done."),
+        toolStep("searchBrain", { question: literal }),
+        says("Found it.")
+      );
+      const { teamId } = await teamOf(chat.personId);
+      const { id } = await appConnection([], searches, {
+        audience: "everyone",
+      });
+      const invoice = `Billing disputed ${order}.`;
+      await added(
+        invoice,
+        { kind: "connection", connectionId: id },
+        {
+          producer: "connected",
+          id: `${id}/${crypto.randomUUID()}`,
+        }
+      );
+      const delivery = `Delivery ${resolved} leaves tomorrow.`;
+      await temporaryCompanyUpload(delivery);
+      chat.provider.analysisReplies.push(
+        recallDecision("skip"),
+        analysed(resolved),
+        recallDecision("skip")
+      );
+      await chat.ask("What was dispatched?");
+      const evidence = await askAcrossChange(
+        chat,
+        literal,
+        resolved,
+        outcome === "fails",
+        async () => {
+          await drizzle(env.DB)
+            .update(connectionAudiences)
+            .set({ teamId })
+            .where(eq(connectionAudiences.connectionId, id));
+        }
+      );
+      expect(evidence).not.toContain(invoice);
+      expect(evidence).toContain(
+        outcome === "fails" ? "The recall failed." : delivery
+      );
+      const object = chatObjectOf(chat.stub, chat.chat.id);
+      await object.requireBrainDestination(chat.personId);
+
+      // The person still belongs to the team. An explicit search can use it.
+      await chat.ask("Search the saved invoices.");
+      const [search] = await toolResults(chat.stub, chat.chat.id);
+      expect(search).toMatchObject({ tool: "searchBrain", isError: false });
+      expect(search?.text).toContain(invoice);
+      await expect(
+        object
+          .requireBrainDestination(chat.personId)
+          .catch((error: unknown) => agentErrors.codeOf(error))
+      ).resolves.toBe("agent.brain_destination_denied");
+    }
+  );
+
   it.each(["empty first search", "team match", "failed second search"])(
     "uses only current team access after a literal search (%s)",
     async (scenario) => {
@@ -690,7 +893,7 @@ describe("the recall before a chat's question", setUpTime, () => {
       const topic = word();
       const publicFact = `The ${topic} order has shipped.`;
       const teamFact = `The ${topic} order needs a refund.`;
-      const source = await added(publicFact, { kind: "everyone" });
+      await temporaryCompanyUpload(publicFact);
       await added(teamFact, readers);
       const literal = word();
       const previous = `Former team delivery for ${literal}.`;
@@ -702,46 +905,22 @@ describe("the recall before a chat's question", setUpTime, () => {
         analysed(topic)
       );
       await chat.ask("What happened to the order?");
-      let left = false;
-      await withEnv(
+      const result = await askAcrossChange(
         chat,
-        {
-          BRAIN_STORE: answering(
-            env.BRAIN_STORE,
-            "find",
-            async (own, req, ...rest) => {
-              const query =
-                typeof req === "object" && req !== null && "question" in req
-                  ? req.question
-                  : undefined;
-              if (scenario === "failed second search" && query === topic) {
-                throw new Error("Search unavailable");
-              }
-              const result = await own(req, ...rest);
-              if (!left && query === literal) {
-                left = true;
-                await drizzle(env.DB)
-                  .delete(teamMembers)
-                  .where(eq(teamMembers.teamId, teamId));
-              }
-              return result;
-            }
-          ),
-        },
-        async () => await chat.ask(literal)
+        literal,
+        topic,
+        scenario === "failed second search",
+        async () => {
+          await drizzle(env.DB)
+            .delete(teamMembers)
+            .where(eq(teamMembers.teamId, teamId));
+        }
       );
-      expect(left).toBeTruthy();
-      const result = recallIn(chat.provider.requests.at(-1)?.body);
       expect(result).toContain(
         scenario === "failed second search" ? "The recall failed." : publicFact
       );
       expect(result).not.toContain(teamFact);
       expect(result).not.toContain(previous);
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
     }
   );
 
@@ -1148,8 +1327,8 @@ describe("the recall before a chat's question", setUpTime, () => {
     const alpha = word();
     const beta = word();
     const question = `${alpha} ${beta}`;
-    // Public counts tie, so the shorter beta hits win. Extra team hits
-    // make beta common enough for alpha to win until we rebuild.
+    // Public counts tie. Incidental team matches must never change the
+    // order of company passages, even beside a strong team answer.
     const publicSources = await Promise.all(
       Array.from({ length: recallLimit }, () => [
         forEveryone(`${alpha} ${word()}.`),
@@ -1179,7 +1358,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     const next = await search.prepareNext(followUp);
     const combined = await next.read();
     expect(combined.pack.items[0]?.source).toStrictEqual(source);
-    expect(combined.pack.items[1]?.text).toContain(alpha);
+    expect(combined.pack.items[1]?.text).toContain(beta);
     const company = startTurnRecallAs(env, userId, {
       question,
       personal: false,
@@ -1189,7 +1368,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     const publicNext = await company.prepareNext(followUp);
     const expected = await publicNext.read();
     expect(expected.pack.items[0]?.text).toContain(beta);
-    const rebuilt = await combined.without(new Set([key]));
+    const rebuilt = combined.without(new Set([key]));
     expect(rebuilt.pack).toStrictEqual(expected.pack);
   });
 
@@ -3181,15 +3360,20 @@ describe("the recall before a question hands over memories", setUpTime, () => {
   it("uses each question for its own excerpt and marks the literal-only private read", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const readers = owner(userId);
-    const subject = word();
-    const shift = word();
+    // Fix both the query words and the citation costs at this budget.
+    const subject = "zqschedule";
+    const shift = "zqrotation";
     const schedule = `${subject} schedule starts Monday.`;
     const literal = `The ${shift} change is pending.`;
     await added(
       `Opening. ${"Padding ".repeat(110).trimEnd()}. ${literal}`,
-      readers
+      readers,
+      { producer: "upload", id: "literal-rotation" }
     );
-    await forEveryone(schedule);
+    await temporaryCompanyUpload(schedule, {
+      producer: "upload",
+      id: "resolved-schedule",
+    });
     const budget = { tokens: 100 };
     const search = startTurnRecallAs(env, userId, {
       question: `And ${shift}?`,
@@ -3205,6 +3389,43 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     ]);
     expect(recalledTokens(pack)).toBeLessThanOrEqual(budget.tokens);
     expect(fromOwn).toBeTruthy();
+  });
+
+  it("counts a resolved term from a packed literal hit after its company witness is withheld", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { readers } = await teamOf(userId);
+    const literal = `${word()} ${word()}`;
+    const retained = word();
+    const missing = word();
+    const resolved = `${retained} ${missing}`;
+    const source = await temporaryCompanyUpload(resolved);
+    const key = `upload:${source.id}`;
+    // Only the literal search can admit this team passage. The second
+    // team passage has no independent support in either search.
+    const detail = `Delivery ${literal} via ${retained}.`;
+    await added(detail, readers);
+    await added(`Invoice ${missing} disputed.`, readers);
+    const search = startTurnRecallAs(env, userId, {
+      question: literal,
+      personal: true,
+      budget: turnRecallBudget,
+      withhold: {
+        prefixes: ["upload:"],
+        of: async () => await Promise.resolve(new Set<string>()),
+      },
+    });
+    await search.first;
+    const next = await search.prepareNext(resolved);
+    const combined = await next.read();
+    expect(combined.kept).toContain(key);
+    expect(combined.pack.items.map(({ text }) => text)).toStrictEqual([
+      resolved,
+      detail,
+    ]);
+    expect(combined.pack.notFound).toStrictEqual([]);
+    const { pack } = combined.without(new Set([key]));
+    expect(pack.items.map(({ text }) => text)).toStrictEqual([detail]);
+    expect(pack.notFound).toStrictEqual([missing]);
   });
 
   it.each([true, false])(
@@ -3253,7 +3474,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       const combined = await next.read();
       expect(combined.pack.contested).toHaveLength(1);
       expect(combined.pack.memories).toHaveLength(2);
-      const { pack } = await combined.without(new Set([key]));
+      const { pack } = combined.without(new Set([key]));
       expect(pack.memories).toStrictEqual([]);
       expect(pack.contested).toStrictEqual([]);
     }
@@ -4644,7 +4865,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
       fromOwn: true,
       standing: [{ store: "shared" }],
     });
-    await expect(pass.without(new Set([key]))).resolves.toMatchObject({
+    expect(pass.without(new Set([key]))).toMatchObject({
       pack: { memories: [], contested: [] },
       fromOwn: true,
       resting: pass.resting,
@@ -4655,7 +4876,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
     const next = await search.prepareNext(right);
     const combined = await next.read();
     expect(combined.pack.contested).toHaveLength(1);
-    await expect(combined.without(new Set([key]))).resolves.toMatchObject({
+    expect(combined.without(new Set([key]))).toMatchObject({
       pack: { memories: [], contested: [] },
       fromOwn: true,
       resting: combined.resting,
@@ -5465,7 +5686,7 @@ describe("personal familiarity in recall", setUpTime, () => {
     });
   });
 
-  it("keeps the private confirmation at the cutoff when a weak team hit triggers company search", async () => {
+  it("keeps the private confirmation at the cutoff when checking company evidence", async () => {
     const [ada, bea] = await Promise.all([
       signedInWithRole(idp, "user"),
       signedInWithRole(idp, "user"),
@@ -5516,11 +5737,13 @@ describe("personal familiarity in recall", setUpTime, () => {
       words: await automatic(ada.userId, topic),
       entities: await automatic(ada.userId, name),
       group: await automatic(ada.userId, topic, false),
+      groupEntities: await automatic(ada.userId, name, false),
       other: await automatic(bea.userId, topic),
     }).toStrictEqual({
       words: preferred,
       entities: preferred,
       group: publicOrder,
+      groupEntities: publicOrder,
       other: publicOrder,
     });
     // With no access to the rivals, none of the confirmations counts.

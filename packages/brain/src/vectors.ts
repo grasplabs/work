@@ -9,7 +9,11 @@ import type {
 } from "./contract.ts";
 import { byNearness } from "./order.ts";
 import { readAtOf } from "./read-at.ts";
-import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
+import {
+  groupSetsSql,
+  readableSql,
+  withheldSourcesSql,
+} from "./reader-sets.ts";
 
 // The vector way: an exact 1-bit scan, no index structure, with the
 // nearest `rescoreCandidates` re-scored. Every chunk of a current version
@@ -807,12 +811,18 @@ const scan = (
   bits: Uint32Array,
   chunks: Float64Array,
   skip: Uint8Array | undefined,
-  nearest: Nearest
+  nearest: Nearest,
+  common?: Nearest
 ): void => {
   const words = query.length;
   for (let code = 0; code < chunks.length; code += 1) {
     if (skip?.[code] !== 1) {
-      offer(nearest, distanceOf(query, bits, code * words), chunks[code] ?? 0);
+      const distance = distanceOf(query, bits, code * words);
+      const chunk = chunks[code] ?? 0;
+      offer(nearest, distance, chunk);
+      if (common) {
+        offer(common, distance, chunk);
+      }
     }
   }
 };
@@ -852,7 +862,7 @@ const skipTail = `
  */
 const blocksSql = (withheld: boolean) => `
 WITH ${readableSql}${withheld ? skippedSlots : ""}
-SELECT vector_blocks.chunks AS chunks, vector_blocks.bits AS bits,
+SELECT readable.reader_set AS audience,vector_blocks.chunks AS chunks, vector_blocks.bits AS bits,
   (SELECT json_group_array(slot) FROM ${withheld ? "skipped" : "vector_removed"}
     WHERE block = vector_blocks.id) AS removed
 FROM readable
@@ -863,7 +873,7 @@ CROSS JOIN vector_blocks INDEXED BY vector_blocks_group_idx
 /** As `blocksSql`, through the codes' group index: the tail codes of the reader's groups. */
 const tailSql = (withheld: boolean) => `
 WITH ${readableSql}
-SELECT vector_codes.chunk AS chunk, vector_codes.bits AS bits
+SELECT readable.reader_set AS audience,vector_codes.chunk AS chunk, vector_codes.bits AS bits
 FROM readable
 CROSS JOIN vector_codes INDEXED BY vector_codes_group_idx
   ON vector_codes.model = ?1
@@ -929,7 +939,8 @@ const closestOf = (
   vector: readonly number[],
   reader: Reader,
   limit: number,
-  withheld: string | undefined
+  withheld: string | undefined,
+  company?: Reader
 ): Closest[] => {
   const { person, groups } = reader;
   const readerJson = JSON.stringify(groups);
@@ -939,7 +950,22 @@ const closestOf = (
   }
   const query = bitsOf(vector, stored.centre);
   const nearest = nearestOf(rescoreCandidates);
+  // Track the open shortlist independently, before the Hamming cut.
+  // Read each block once and rescore a shared candidate only once.
+  const audiences =
+    company &&
+    new Set(
+      sql
+        .exec<{ reader_set: number }>(
+          groupSetsSql(1),
+          JSON.stringify(company.groups)
+        )
+        .toArray()
+        .map((row) => row.reader_set)
+    );
+  const common = audiences && nearestOf(rescoreCandidates);
   const blocks = sql.exec<{
+    audience: number;
     chunks: ArrayBuffer;
     bits: ArrayBuffer;
     removed: string;
@@ -951,21 +977,25 @@ const closestOf = (
       new Uint32Array(block.bits),
       chunks,
       maskOf(block.removed, chunks.length),
-      nearest
+      nearest,
+      audiences?.has(block.audience) === true ? common : undefined
     );
   }
-  const tail = sql.exec<{ chunk: number; bits: ArrayBuffer }>(
+  const tail = sql.exec<{ audience: number; chunk: number; bits: ArrayBuffer }>(
     tailSql(withheld !== undefined),
     ...bindings
   );
   for (const code of tail) {
-    offer(
-      nearest,
-      distanceOf(query, new Uint32Array(code.bits), 0),
-      code.chunk
-    );
+    const distance = distanceOf(query, new Uint32Array(code.bits), 0);
+    offer(nearest, distance, code.chunk);
+    if (common && audiences?.has(code.audience)) {
+      offer(common, distance, code.chunk);
+    }
   }
-  const candidates = [...nearest.chunks.subarray(0, nearest.count)];
+  const open = new Set(common?.chunks.subarray(0, common.count));
+  const candidates = [
+    ...new Set([...nearest.chunks.subarray(0, nearest.count), ...open]),
+  ];
   if (candidates.length === 0) {
     return [];
   }
@@ -1010,7 +1040,23 @@ const closestOf = (
       { ...b.found, addedAt: b.addedAt }
     )
   );
-  return scored.slice(0, limit);
+  if (!common) {
+    return scored.slice(0, limit);
+  }
+  const readerRows = new Set(nearest.chunks.subarray(0, nearest.count));
+  let shared = 0;
+  let personal = 0;
+  return scored.filter(({ chunk }) => {
+    const inCommon = open.has(chunk);
+    const inReader = readerRows.has(chunk);
+    if (inCommon) {
+      shared += 1;
+    }
+    if (inReader) {
+      personal += 1;
+    }
+    return (inCommon && shared <= limit) || (inReader && personal <= limit);
+  });
 };
 
 /**
@@ -1065,7 +1111,8 @@ export const nearChunks = (
   reader: Reader,
   limit: number,
   floor: number,
-  withheld?: string
+  withheld?: string,
+  company?: Reader
 ): Finding["meaning"] => {
   const stored = storedModel(sql, model);
   if (stored === undefined || vector.length !== stored.centre.length) {
@@ -1079,7 +1126,8 @@ export const nearChunks = (
     vector,
     reader,
     limit,
-    withheld
+    withheld,
+    company
   ).filter(({ found }) => found.score >= floor);
   if (closest.length === 0) {
     return [];

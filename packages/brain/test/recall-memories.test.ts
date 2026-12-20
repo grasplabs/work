@@ -2766,7 +2766,7 @@ const idsOf = (pack: Pack) => pack.memories.map(({ memory }) => memory);
 
 describe("ordering confirmed memories", () => {
   it("puts the reader's confirmation first at both the words and entities cutoffs", async () => {
-    const { ada, bea, topic, name, ids, lower } = await dispute(
+    const { ada, bea, topic, name, ids, lower, before } = await dispute(
       recallLimit + 1
     );
     for (const reader of [ada, bea]) {
@@ -2774,14 +2774,27 @@ describe("ordering confirmed memories", () => {
         0,
         recallLimit
       );
-      // oxlint-disable-next-line no-await-in-loop -- check each reader's cut
-      const { memories } = await shared().find({
+      const request = {
         reader,
         question: `${topic} ${name}`,
         budget: { tokens: 20_000 },
-      });
-      expect(memories.words.map(({ id }) => id)).toStrictEqual(expected);
-      expect(memories.entities.map(({ id }) => id)).toStrictEqual(expected);
+      };
+      const automatic = { ...request, companyGroups: reader.groups };
+      // The company entity cut must use the private reader's ordering,
+      // but never a confirmation made after the requested moment.
+      // oxlint-disable-next-line no-await-in-loop -- check each reader's cut
+      const [explicit, current, historical] = await Promise.all([
+        shared().find(request),
+        shared().find(automatic),
+        shared().find({ ...automatic, asOf: before }),
+      ]);
+      for (const { memories } of [explicit, current]) {
+        expect(memories.words.map(({ id }) => id)).toStrictEqual(expected);
+        expect(memories.entities.map(({ id }) => id)).toStrictEqual(expected);
+      }
+      expect(historical.memories.entities.map(({ id }) => id)).toStrictEqual(
+        ids.slice(0, recallLimit)
+      );
     }
   });
 

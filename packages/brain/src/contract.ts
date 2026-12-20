@@ -571,14 +571,10 @@ export const recallRequestSchema = z
   );
 export type RecallRequest = z.infer<typeof recallRequestSchema>;
 
-// A search narrowed to groups may still need the original reader's
-// confirmation preference and current facts. Only the narrower reader
-// grants access to results.
+/** Automatic shared recall passes the groups common to everyone. They
+ * narrow incidental matches, never extend the reader's access. */
 export const findRequestSchema = recallRequestSchema.safeExtend({
-  currentFor: readerSchema.optional(),
-  // Public reports the host is attaching together as a complete dispute
-  // when the original reader alone can link their cards.
-  attachedDisputes: z.array(memoryIdSchema).optional(),
+  companyGroups: readerSchema.shape.groups.optional(),
 });
 export type FindRequest = z.infer<typeof findRequestSchema>;
 
@@ -727,6 +723,10 @@ export interface OrderedPassage extends FoundPassage {
  * may read, as for `recall`.
  */
 export interface Finding {
+  /** Coverage outside the pack counts company passages alone. */
+  companyCoverage?: true;
+  /** Rows independently admitted outside company scope. */
+  restrictedRows?: Set<number>;
   /** Names outside the shared rankings, with just their witness ids.
    * Only a hit in the personal rankings needs the full record. */
   otherSubjects?: { at: Date; witnesses: Map<EntityId, MemoryId> };
@@ -738,7 +738,7 @@ export interface Finding {
   }[];
   /** Automatic recall counts distinct readable chunks per term before any
    * limit, excluding checked sources. */
-  automatic?: { counts: number[] };
+  automatic?: { counts: number[]; readerCounts?: number[] };
   /** Automatic recall keeps up to four lists worth of candidates for
    * reranking with the combined frequencies of both stores. */
   words: (OrderedPassage & {
@@ -767,7 +767,12 @@ export interface Finding {
    * first `exactCandidatesMax` of a part (`parts`, by index), and those of
    * them whose word index holds it as a phrase (`nearParts`).
    */
-  exact: (OrderedPassage & { parts: number[]; nearParts: number[] })[];
+  exact: (OrderedPassage & {
+    parts: number[];
+    nearParts: number[];
+    /** Automatic recall counts this part only when the pack shows it. */
+    restricted?: boolean;
+  })[];
   /**
    * The exact parts, by index, more than `exactCandidatesMax` passages may
    * hold, each with the source of the first candidate past them (`past`):
@@ -3347,6 +3352,7 @@ export const packMemoryTokens = ({
 
 /** Named subjects only the other store ranked, at the original read moment. */
 export const counterpartsRequestSchema = z.strictObject({
+  companyGroups: readerSchema.shape.groups.optional(),
   reader: readerSchema,
   at: z.date(),
   subjects: z
@@ -3356,6 +3362,7 @@ export const counterpartsRequestSchema = z.strictObject({
 });
 export type CounterpartsRequest = z.infer<typeof counterpartsRequestSchema>;
 export interface Counterparts {
+  restricted?: Set<string>;
   subjects: Finding["subjects"];
   rivals: FoundMemory[];
 }

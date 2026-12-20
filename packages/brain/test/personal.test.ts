@@ -460,30 +460,6 @@ describe("a person's own store", () => {
   });
 
   // Threat 1: a caller asks someone's store as someone else.
-  it("checks both readers when a search narrows access", async () => {
-    const other = readerOf(`other-${crypto.randomUUID()}`);
-    await expect(
-      called(
-        own().find({
-          question: "Marker",
-          reader: { person: null, groups: ["company"] },
-          currentFor: me(),
-          budget: whole,
-        })
-      )
-    ).rejects.toThrow(/answers only the person whose it is/u);
-    await expect(
-      called(
-        own().find({
-          question: "Marker",
-          reader: me(),
-          currentFor: other,
-          budget: whole,
-        })
-      )
-    ).rejects.toThrow(/answers only the person whose it is/u);
-  });
-
   it("answers its person by the name the host gives it, and refuses to recall or find for anyone else", async () => {
     const kept = await add(own(), "Marker of their own", theirs());
     const other = readerOf(`other-${crypto.randomUUID()}`);
@@ -497,7 +473,22 @@ describe("a person's own store", () => {
     ).rejects.toThrow(refused);
     await expect(
       called(
-        own().counterparts({ reader: other, at: new Date(), subjects: [] })
+        own().find({
+          question: "Marker",
+          reader: { person: null, groups: ["company"] },
+          companyGroups: ["company"],
+          budget: whole,
+        })
+      )
+    ).rejects.toThrow(refused);
+    await expect(
+      called(
+        own().counterparts({
+          reader: other,
+          companyGroups: ["company"],
+          at: new Date(),
+          subjects: [],
+        })
       )
     ).rejects.toThrow(refused);
     const { items } = await personalBrainOf(env.BRAIN_STORE, person).recall({

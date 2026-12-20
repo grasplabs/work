@@ -1553,7 +1553,7 @@ describe("a chat's recall that linked a private note to a shared card", () => {
       const first = await search.first;
       const next = follow === null ? null : await search.prepareNext(follow);
       const turn = next ? await next.read() : first;
-      const { pack } = await turn.without(new Set([source ?? basis.source]));
+      const { pack } = turn.without(new Set([source ?? basis.source]));
       const remaining = pack.memories.filter(
         (memory) => memory.attribute === "role"
       );

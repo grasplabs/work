@@ -8,29 +8,34 @@ import {
 import type {
   Finding,
   FindRequest,
+  FoundPassage,
   OrderedPassage,
   Pack,
   Reader,
   RecallRequest,
 } from "./contract.ts";
 import { monthDayOf } from "./dates.ts";
-import { exactsOf } from "./exact.ts";
+import { exactsOf, foundIn, referenceWords } from "./exact.ts";
 import type { Exact } from "./exact.ts";
 import { forIdentityRead } from "./identity.ts";
 import { readMoment } from "./memories.ts";
 import { charactersPerStop, maxLengthPenalty } from "./order.ts";
 import { readAtOf } from "./read-at.ts";
-import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
+import { companyOf, readableSql, withheldSourcesSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
-import {
-  currentFactsFor,
-  findMemories,
-  memoriesByTheirWords,
-} from "./recall-memories.ts";
+import { findMemories, memoriesByTheirWords } from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
 import { nearChunks } from "./vectors.ts";
-import { allOf, placedOf, sequenceOf, termsOf } from "./words.ts";
-import type { Terms } from "./words.ts";
+import {
+  allOf,
+  placedOf,
+  sequenceOf,
+  termsOf,
+  wordsOf,
+  isTelling,
+  matchesAny,
+} from "./words.ts";
+import type { Terms, Word, WordMemo } from "./words.ts";
 
 // Recall: several ways at once, fused by rank into a pack (pack.ts). Words,
 // in one statement that finds, checks and ranks, and a second for the
@@ -621,6 +626,11 @@ const passageOf = ({
   ...(readAt === null ? {} : { readAt }),
 });
 
+// Automatic recall can reject a whole page of readable passages.
+// Keep one more page per way for that decision, without scanning vectors
+// again or paging until enough matches survive.
+const automaticCandidateLimit = 2 * recallLimit;
+
 /**
  * The candidates for the words way, and what they matched. Only explicit
  * searches also return the passages found by stop words alone.
@@ -630,7 +640,8 @@ const byWords = (
   { telling, stops }: Terms,
   reader: Reader,
   search: Search,
-  checked: readonly string[] | undefined
+  checked: readonly string[] | undefined,
+  limit: number = recallLimit
 ): Pick<
   Finding,
   "words" | "stopWords" | "terms" | "checkedTerms" | "automatic"
@@ -656,7 +667,7 @@ const byWords = (
       JSON.stringify(telling.map(({ exact, forms }) => ({ exact, forms }))),
       reader.person,
       JSON.stringify(reader.groups),
-      recallLimit,
+      limit,
       JSON.stringify(stops),
       ...bindings,
       ...checks
@@ -664,14 +675,14 @@ const byWords = (
     .toArray();
   // Stop words alone are useful for deliberate searches only.
   const more =
-    !search.automatic && rows.length < recallLimit && stops.length > 0
+    !search.automatic && rows.length < limit && stops.length > 0
       ? sql
           .exec<Row & { stops: number }>(
             stopsOnlySql(scope),
             JSON.stringify(stops),
             reader.person,
             JSON.stringify(reader.groups),
-            recallLimit - rows.length,
+            limit - rows.length,
             JSON.stringify(rows.map(({ row }) => row)),
             ...bindings
           )
@@ -775,24 +786,466 @@ const byExact = (
 
 /**
  * The meaning way: the chunks the reader may read whose vectors of the
- * question's model and build are nearest its vector, best first, at most
- * `recallLimit`, none below the model's floor (vectors.ts `nearChunks`).
+ * question's model and build are nearest its vector, best first,
+ * none below the model's floor (vectors.ts `nearChunks`).
  */
 const byMeaning = (
   sql: SqlStorage,
   meaning: NonNullable<RecallRequest["meaning"]>,
   reader: Reader,
-  withheld: string | undefined
+  withheld: string | undefined,
+  limit: number,
+  company?: Reader
 ): Finding["meaning"] =>
   nearChunks(
     sql,
     vectorModelNameOf(meaning.model),
     meaning.vector,
     reader,
-    recallLimit,
+    limit,
     meaning.floor,
-    withheld
+    withheld,
+    company
   );
+
+/** Only rows already found for the reader, in the same snapshot. A
+ * historical passage must share both audiences to support another one.
+ * Keep these keys local to the search. */
+const restrictedAudiences = (
+  sql: SqlStorage,
+  company: Reader,
+  found: Finding,
+  historical: boolean
+) => {
+  const rows = new Set(
+    [...found.words, ...found.meaning, ...found.exact].map(({ row }) => row)
+  );
+  if (rows.size === 0) {
+    return new Map<number, string>();
+  }
+  const current = historical ? "current" : "source_versions";
+  const restricted = sql.exec<{ row: number; audience: string }>(
+    `WITH ${readableSql}
+     SELECT chunks.row AS row,
+       json_array(source_versions.reader_set, ${current}.reader_set) AS audience
+     FROM json_each(?1) AS hit
+     CROSS JOIN chunks ON chunks.row = hit.value
+     CROSS JOIN source_versions ON source_versions.row = chunks.version_row
+     ${
+       historical
+         ? `CROSS JOIN current_versions ON current_versions.source = source_versions.source
+     CROSS JOIN source_versions AS current ON current.row = current_versions.version_row`
+         : ""
+     }
+     WHERE source_versions.reader_set NOT IN (SELECT reader_set FROM readable)
+       ${historical ? "OR current.reader_set NOT IN (SELECT reader_set FROM readable)" : ""}`,
+    JSON.stringify([...rows]),
+    company.person,
+    JSON.stringify(company.groups)
+  );
+  return new Map(
+    restricted.toArray().map(({ row, audience }) => [row, audience])
+  );
+};
+
+const undouble = (word: string) =>
+  word.replaceAll(/(?<letter>.)\k<letter>/gu, "$<letter>");
+
+// A direct stem is evidence in either direction. For two reduced forms,
+// look for shared spelling too. A stem can change the last letter or
+// double a letter in the root. A short common prefix alone is ambiguous.
+const supports = (term: Word, word: Word) =>
+  term.word === word.word ||
+  term.stems.includes(word.word) ||
+  word.stems.includes(term.word) ||
+  term.stems.some((stem) => {
+    if (!word.stems.includes(stem)) {
+      return false;
+    }
+    const shared = (root: string) =>
+      term.word.includes(root) && word.word.includes(root);
+    if ([term.word, word.word, stem].some(shared)) {
+      return true;
+    }
+    if (stem.length < 4) {
+      return false;
+    }
+    const root = undouble(stem);
+    return (
+      shared(stem.slice(0, 3)) ||
+      [word.word, term.word].every((form) =>
+        undouble(form)
+          .slice(-root.length - 2)
+          .includes(root)
+      )
+    );
+  });
+
+// A short value can follow a label directly. In prose, compare the
+// words immediately around the subject, not stop words anywhere in it.
+const directAnswer = (
+  text: string,
+  subject: Word,
+  distinct: readonly Word[],
+  stops: ReadonlySet<string>
+) => {
+  // A short bare stem of the question can be a different word. With
+  // just one subject, require more than that to admit a team passage.
+  const forms = new Set(
+    distinct
+      .filter(
+        (word) =>
+          supports(subject, word) &&
+          (word.word.length >= 4 || !subject.stems.includes(word.word))
+      )
+      .map(({ word }) => word)
+  );
+  const matches = (word: string) => forms.has(word);
+  const words = sequenceOf(text);
+  const newline = text.indexOf("\n");
+  if (newline > 0) {
+    const heading = sequenceOf(text.slice(0, newline));
+    if (heading.some(matches) && words.slice(heading.length).some(matches)) {
+      return true;
+    }
+  }
+  return words.some(
+    (word, index) =>
+      matches(word) &&
+      (words.length <= 2 ||
+        (index === 0 && text.trimStart().startsWith(": ", word.length)) ||
+        (stops.has(words[index - 1] ?? "") &&
+          stops.has(words[index + 1] ?? "")))
+  );
+};
+
+// A related passage has to supply a query term and share a separate
+// substantive word with an independent answer in exactly its audience.
+const relatedPassages = (
+  terms: Terms,
+  anchors: FoundPassage[],
+  candidates: FoundPassage[],
+  strong: Set<number>,
+  memo: WordMemo,
+  audiences: ReadonlyMap<number, string>
+) => {
+  const asked = matchesAny(terms.telling);
+  const context = (hit: FoundPassage) =>
+    wordsOf(hit.text, memo)
+      .filter(
+        (word) => word.word.length >= 5 && isTelling(word.word) && !asked(word)
+      )
+      .map(({ word, stems }) => ({
+        word,
+        stems: stems.filter((stem) => stem.length >= 5 && isTelling(stem)),
+      }));
+  const evidence = anchors.map((hit) => ({
+    audience: audiences.get(hit.row),
+    matches: matchesAny(context(hit)),
+  }));
+  for (const hit of candidates) {
+    const words = context(hit);
+    if (
+      evidence.some(
+        (anchor) =>
+          anchor.audience === audiences.get(hit.row) &&
+          words.some(anchor.matches)
+      )
+    ) {
+      strong.add(hit.row);
+    }
+  }
+};
+
+const asksForDay = (
+  terms: Terms,
+  exacts: readonly Exact[],
+  dates: Set<string>,
+  subjects: Word[],
+  exact: Finding["exact"],
+  count: number,
+  counts: number[],
+  memo: WordMemo
+) => {
+  // If the day distinguishes entries among many dates, it can be
+  // the primary lookup key. Prefer a named subject on that day over
+  // every other entry, even one whose vector mostly matches the date.
+  const day =
+    exacts.length === 1 && exacts[0]?.kind === "date" ? exacts[0] : undefined;
+
+  return (
+    day !== undefined &&
+    (subjects.length === 0 ||
+      (day.days.every((item) => item.year !== 0) &&
+        terms.stops.length > 0 &&
+        subjects.length <= dates.size &&
+        terms.telling.some(
+          ({ word }, index) =>
+            dates.has(word) && (counts[index] ?? 0) > count * 2
+        ) &&
+        !exact.some(
+          (hit) =>
+            hit.parts.includes(0) &&
+            subjects.some((term) =>
+              wordsOf(hit.text, memo).some((word) => supports(term, word))
+            )
+        )))
+  );
+};
+
+// A subject introducing a paragraph or repeated throughout a passage
+// carries more evidence than the same word buried in prose.
+const distinctiveMatch = (
+  text: string,
+  word: string,
+  count: number,
+  shared: number,
+  stops: number
+) => {
+  if (count === 0) {
+    return false;
+  }
+  const sections = text.split(/\n\s*\n/u);
+  const starts = sections.slice(1).some((part) => sequenceOf(part)[0] === word);
+  const occurrences = sequenceOf(text).filter((token) => token === word).length;
+  return (
+    (starts && (shared > 0 || word.length >= 8)) ||
+    (occurrences >= 3 && shared > 0 && count <= 3) ||
+    (shared >= 2 && shared === stops && count <= 3) ||
+    (count === 1 &&
+      placedOf(text).some(
+        (token) => token.word === word && text[token.start - 1] === "-"
+      ))
+  );
+};
+
+const strongPassages = (
+  found: Finding,
+  terms: Terms,
+  exacts: readonly Exact[],
+  exact: Finding["exact"],
+  common: Finding["words"],
+  checked: readonly string[] | undefined,
+  audiences: ReadonlyMap<number, string>
+) => {
+  if (audiences.size === 0) {
+    return new Set<number>();
+  }
+  const stable = (hit: FoundPassage) =>
+    checked === undefined ||
+    !checked.some((prefix) => hit.source.startsWith(prefix));
+  const memo: WordMemo = new Map();
+  // A date or identifier supplies one signal, never separate subjects
+  // for its individual components.
+  const dates = referenceWords(exacts);
+  const subjects = terms.telling.filter(({ word }) => !dates.has(word));
+  const matched = (words: readonly Word[]) =>
+    subjects.filter((term) => words.some((word) => supports(term, word)));
+  const lead = common.find(stable);
+  const leading = lead ? matched(wordsOf(lead.text, memo)) : [];
+  const stops = new Set(terms.stops.map((stop) => stop.slice(1, -1)));
+  const strong = new Set<number>();
+  const dated = new Set<number>();
+  const candidates = new Map<number, FoundPassage>();
+  for (const hit of exact) {
+    if (hit.restricted !== true) {
+      continue;
+    }
+    if (hit.parts.some((part) => exacts[part]?.kind !== "date")) {
+      strong.add(hit.row);
+    } else {
+      dated.add(hit.row);
+    }
+    candidates.set(hit.row, hit);
+  }
+  for (const hit of found.meaning) {
+    if (!dated.has(hit.row) && hit.score >= (hit.contextual ? 0.57 : 0.5)) {
+      strong.add(hit.row);
+    }
+    candidates.set(hit.row, hit);
+  }
+  for (const hit of found.words) {
+    candidates.set(hit.row, hit);
+  }
+  const dayLookup = asksForDay(
+    terms,
+    exacts,
+    dates,
+    subjects,
+    exact,
+    dated.size,
+    found.automatic?.counts ?? [],
+    memo
+  );
+  const corroborated = (
+    hit: FoundPassage,
+    words: Word[],
+    single?: Terms["telling"][number]
+  ) => {
+    if (
+      !found.automatic ||
+      exacts.length > 0 ||
+      subjects.length < 2 ||
+      (single && leading.includes(single))
+    ) {
+      return false;
+    }
+    const tokens = sequenceOf(hit.text);
+    const shared = [...stops].filter((word) => tokens.includes(word)).length;
+    // A lower-scoring vector alone is insufficient. Corroborate only
+    // the reader's best plain hit with the complete query phrasing and
+    // a literal term, or several distinct words of that phrasing.
+    const [semantic] = found.meaning;
+    if (
+      semantic?.row === hit.row &&
+      !semantic.contextual &&
+      shared === stops.size &&
+      (shared >= 3 || (shared > 0 && single && tokens.includes(single.word)))
+    ) {
+      return true;
+    }
+    if (!single || !words.some((word) => word.word === single.word)) {
+      return false;
+    }
+    const count = found.automatic.counts[subjects.indexOf(single)] ?? 0;
+    return distinctiveMatch(hit.text, single.word, count, shared, stops.size);
+  };
+  const evidence = (hit: FoundPassage) => {
+    if (strong.has(hit.row)) {
+      return "direct";
+    }
+    const words = wordsOf(hit.text, memo);
+    const matches = matched(words);
+    const [single] = matches;
+    if (matches.length < 2 && corroborated(hit, words, single)) {
+      return "standalone";
+    }
+    if (!single) {
+      return dated.has(hit.row) && dayLookup ? "standalone" : "none";
+    }
+    if (dated.has(hit.row)) {
+      return matches.length >= 2 ? "direct" : "standalone";
+    }
+    if (terms.telling.length === 1) {
+      return !leading.includes(single) ||
+        directAnswer(hit.text, single, words, stops)
+        ? "direct"
+        : "related";
+    }
+    const covered =
+      matches.length === 2 &&
+      subjects.length > 2 &&
+      matches.every((term) => leading.includes(term));
+    // A public passage can cover both terms of a concise answer.
+    // Count that pair when it accounts for at least half the answer's
+    // subject words and the vector search independently found it.
+    if (
+      covered &&
+      words.filter((word) => isTelling(word.word)).length <=
+        2 * matches.length &&
+      found.meaning.some((other) => other.row === hit.row && !other.contextual)
+    ) {
+      return "standalone";
+    }
+    return matches.length >= 2 && !covered ? "direct" : "related";
+  };
+  // An anchor must be independently strong and stable. Never expand
+  // recursively, or let a pending host check decide what else to read.
+  const restricted = (hit: FoundPassage) => audiences.has(hit.row);
+  const {
+    direct = [],
+    related = [],
+    standalone = [],
+  } = Object.groupBy([...candidates.values()].filter(restricted), evidence);
+  for (const hit of [...direct, ...standalone]) {
+    strong.add(hit.row);
+  }
+  const anchors = direct.filter(stable);
+  if (anchors.length > 0 && related.length > 0) {
+    relatedPassages(terms, anchors, related, strong, memo, audiences);
+  }
+  return strong;
+};
+
+/**
+ * Check every passage before it can enter any list.
+ * The index can find a phrase in the wrong order. Verify it before it
+ * admits the chunk by any other way. The company word list supplies both
+ * coverage beyond the limit and replacements for discarded matches.
+ */
+const automaticPassages = (
+  sql: SqlStorage,
+  found: Finding,
+  company: Reader,
+  terms: Terms,
+  exacts: readonly Exact[],
+  search: Search,
+  checked: readonly string[] | undefined
+) => {
+  const audiences = restrictedAudiences(
+    sql,
+    company,
+    found,
+    search.asOf !== undefined
+  );
+  // A restricted candidate can also displace an open one past a part's
+  // cap. Refill from the same snapshot only where that can happen.
+  const refill =
+    found.capped.length === 0
+      ? undefined
+      : byExact(sql, exacts, company, search, checked);
+  const exact: Finding["exact"] = found.exact.flatMap((hit) => {
+    if (!audiences.has(hit.row)) {
+      return refill ? [] : [hit];
+    }
+    const parts = foundIn(hit.text, exacts, hit.parts);
+    return parts.length === 0 ? [] : [{ ...hit, parts, restricted: true }];
+  });
+  if (refill) {
+    exact.push(...refill.exact);
+  }
+  // Even an entirely open first page can hide restricted term
+  // coverage below it. Only reuse the index totals for a complete list.
+  const common =
+    found.words.length < recallLimit &&
+    !found.words.some((hit) => audiences.has(hit.row))
+      ? found
+      : byWords(sql, terms, company, search, checked);
+
+  const strong = strongPassages(
+    found,
+    terms,
+    exacts,
+    exact,
+    common.words.slice(0, recallLimit),
+    checked,
+    audiences
+  );
+  const restrictedRows = new Set(
+    [...strong].filter((row) => audiences.has(row))
+  );
+  const extra = found.words.filter((hit) => restrictedRows.has(hit.row));
+  return {
+    ...(common.automatic && {
+      automatic: {
+        counts: common.automatic.counts,
+        readerCounts: found.automatic?.counts ?? [],
+      },
+    }),
+    ...(restrictedRows.size > 0 && { restrictedRows }),
+    words: [...common.words, ...extra],
+    stopWords: [],
+    terms: common.terms,
+    checkedTerms: common.checkedTerms,
+    exact: exact.filter(
+      (hit) => hit.restricted !== true || strong.has(hit.row)
+    ),
+    capped: refill?.capped ?? [],
+    meaning: found.meaning.filter(
+      ({ row }) => !audiences.has(row) || strong.has(row)
+    ),
+  };
+};
 
 /**
  * What the reader may read for the question, found by each way, before it
@@ -822,8 +1275,7 @@ export const find = (
     only,
     links,
     checked,
-    currentFor,
-    attachedDisputes,
+    companyGroups,
   }: FindRequest,
   way: WayRunner,
   withheld?: ReadonlySet<string>
@@ -834,7 +1286,7 @@ export const find = (
   const exacts = withPassages ? exactsOf(question) : [];
   const terms = termsOf(question);
   const search = {
-    automatic: mode === "automatic",
+    automatic: mode === "automatic" || companyGroups !== undefined,
     asOf: asOf?.getTime(),
     withheld:
       withheld === undefined || withheld.size === 0
@@ -842,16 +1294,18 @@ export const find = (
         : JSON.stringify([...withheld]),
   };
   const asks = withPassages && terms.telling.length + exacts.length > 0;
+  const company = companyOf(reader, companyGroups);
   // Memories are read as of the moment asked, or the store's read moment
   // (memories.ts `readMoment`), never the caller's clock: a memory written
   // in the same millisecond is seen. Their two clocks say what was
   // believed and true then, one moment for both (recall-memories.ts).
   // Read only when memories are: passages alone need no moment of theirs.
   const memorySearch = {
+    company,
     reader,
     at: withMemories ? (asOf?.getTime() ?? readMoment(sql)) : 0,
-    rankConfirmationsFor: currentFor?.person ?? undefined,
   };
+  const limit = company ? automaticCandidateLimit : recallLimit;
   const empty = {
     ...(search.automatic && { automatic: { counts: [] } }),
     words: [],
@@ -872,10 +1326,13 @@ export const find = (
       ? { ...empty, memoryWords: [] }
       : way("words", () => ({
           ...(withPassages
-            ? byWords(sql, terms, reader, search, checked)
+            ? byWords(sql, terms, reader, search, checked, limit)
             : empty),
           memoryWords: withMemories
-            ? memoriesByTheirWords(sql, { question, ...memorySearch })
+            ? memoriesByTheirWords(sql, {
+                question,
+                ...memorySearch,
+              })
             : [],
         }));
   const exact =
@@ -885,7 +1342,9 @@ export const find = (
   const meant =
     meaning === undefined || !asks || asOf !== undefined
       ? []
-      : way("meaning", () => byMeaning(sql, meaning, reader, search.withheld));
+      : way("meaning", () =>
+          byMeaning(sql, meaning, reader, search.withheld, limit, company)
+        );
   const found = withMemories
     ? findMemories(
         sql,
@@ -900,16 +1359,15 @@ export const find = (
         way
       )
     : { subjects: [], memories: { words: [], entities: [], rivals: [] } };
-  if (currentFor) {
-    found.memories = currentFactsFor(
-      sql,
-      found.memories,
-      currentFor,
-      memorySearch.at,
-      new Set(attachedDisputes)
-    );
+  const result = { ...words, ...exact, meaning: meant, ...found };
+  if (company === undefined) {
+    return result;
   }
-  return { ...words, ...exact, meaning: meant, ...found };
+  return {
+    ...found,
+    companyCoverage: true,
+    ...automaticPassages(sql, result, company, terms, exacts, search, checked),
+  };
 };
 
 /**

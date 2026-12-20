@@ -98,6 +98,11 @@ export type Exact = Written | Dated;
 /** Most exact parts of a question that count. */
 const maxExacts = 8;
 
+/** An identifier or a day counts as one reference. Its individual
+ * components cannot independently corroborate a restricted hit. */
+export const referenceWords = (parts: readonly Exact[]) =>
+  new Set(parts.flatMap((part) => (part.kind === "phrase" ? [] : part.words)));
+
 /** An exact part, or none when it holds no word. */
 const exactOf = (
   asked: string,
