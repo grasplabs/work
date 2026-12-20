@@ -14,7 +14,6 @@ import { mailSlot } from "./home-mail-stack.ts";
 import type { useMailStack } from "./home-mail-stack.ts";
 import { layout, surface } from "./home-mail-styles.ts";
 import { useRestsIn } from "./use-rests-in.ts";
-import { useSettledScroll } from "./use-settled-scroll.ts";
 
 // All of Home's mail in one tray: over it how it stands and Expand all, and
 // each mail a white card of its own (home-mail-card.tsx). One that was sent
@@ -52,40 +51,31 @@ const styles = stylex.create({
   },
 });
 
-/** What opens and folds the mail of `id` in `box`, or the line it left: what focus and scrolling land on. */
+/** What opens and folds the mail of `id` in `box`, or the line it left: what focus lands on. */
 export const mailToggle = (box: HTMLElement | null, id: string) =>
   box
     ?.querySelector(`[data-home-mail="${CSS.escape(id)}"]`)
     ?.querySelector<HTMLElement>(
-      "h3 button[aria-expanded], [data-home-receipt]"
+      'h3 button[aria-expanded], [data-home-receipt] [tabindex="-1"]'
     );
 
 /** The tray of all mail. `children`: a MailRow for each. */
 export const MailTray = ({
   card,
   stage,
-  held,
   onRest,
   children,
 }: {
   card: NonNullable<ReturnType<typeof useMailStack>["card"]>;
   /** Where its last mail is in its leave. */
   stage: DepartStage | undefined;
-  /** The mouse rests where a mail just left: nothing scrolls until it goes. */
-  held: boolean;
   /** Someone rests on it once all of it left: it stays while they do. */
   onRest: (rests: boolean) => void;
   children: ReactNode;
 }) => {
   const { t } = useLingui();
   const tray = useRef<HTMLElement>(null);
-  const { all, finished, grouped, landing, mark, progress, title, waiting } =
-    card;
-  useSettledScroll(held ? undefined : landing, tray, () =>
-    landing?.id === undefined
-      ? tray.current?.querySelector<HTMLElement>("h2")
-      : mailToggle(tray.current, landing.id)
-  );
+  const { all, finished, grouped, mark, progress, title, waiting } = card;
   const rests = useRestsIn(tray, finished);
   useEffect(() => {
     onRest(rests);

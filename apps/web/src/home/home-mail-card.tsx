@@ -15,7 +15,6 @@ import type { ReactNode, Ref } from "react";
 
 import { CollapsibleSection } from "./collapsible-section.tsx";
 import { CardHead } from "./home-card-head.tsx";
-import { roomStyle } from "./home-card-slot.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { Chevron, MailLines, Receipt, WhoLine } from "./home-mail-parts.tsx";
 import type { ReceiptProps } from "./home-mail-parts.tsx";
@@ -144,7 +143,6 @@ export const MailRow = ({
   word,
   disclosure,
   receipt,
-  room,
   ref,
   children,
 }: {
@@ -153,8 +151,6 @@ export const MailRow = ({
   word: string | undefined;
   disclosure: Disclosure | undefined;
   receipt: ReceiptProps | undefined;
-  /** How tall it was, while its receipt keeps that room. */
-  room: number | undefined;
   ref: Ref<HTMLLIElement>;
   children: ReactNode;
 }) => {
@@ -165,20 +161,18 @@ export const MailRow = ({
       data-home-mail={item.id}
       ref={ref}
       role={alone ? "presentation" : undefined}
-      {...stylex.props(receipt !== undefined && roomStyle(room))}
+      {...stylex.props(surface.block, surface.raised)}
     >
-      <div {...stylex.props(surface.block, surface.raised)}>
-        {receipt === undefined ? (
-          <MailHead disclosure={disclosure} item={item} word={word} />
-        ) : (
-          <Receipt {...receipt} heading={alone} />
-        )}
-        <CollapsibleSection
-          open={receipt === undefined && (alone || disclosure.open)}
-        >
-          {children}
-        </CollapsibleSection>
-      </div>
+      {receipt === undefined ? (
+        <MailHead disclosure={disclosure} item={item} word={word} />
+      ) : (
+        <Receipt {...receipt} heading={alone} />
+      )}
+      <CollapsibleSection
+        open={receipt === undefined && (alone || disclosure.open)}
+      >
+        {children}
+      </CollapsibleSection>
     </li>
   );
 };

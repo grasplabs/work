@@ -45,6 +45,7 @@ import {
   withAddresses,
 } from "./home-recipients.ts";
 import type { Copy, Line } from "./home-recipients.ts";
+import { useAsksBeforeGoing } from "./home-unsent.ts";
 import { useTakesFocus } from "./use-takes-focus.ts";
 import { watchLeaving } from "./watch-leaving.ts";
 
@@ -579,6 +580,8 @@ const PeopleRow = ({
   const [typed, setTyped] = useState("");
   /** An address put back in the field: where it stood, and how it read. */
   const [edited, setEdited] = useState<{ at: number; was: string }>();
+  // Not on the reply yet: leaving the field puts it there, a reload doesn't.
+  useAsksBeforeGoing(() => typed.trim() !== (edited?.was ?? ""));
   const field = useTakesFocus<HTMLInputElement>(edited ?? takesFocus);
   const people = all[line];
   const note = useLineNote(line, { people: all, knows });

@@ -268,9 +268,7 @@ test("a page scrolled under a held name lights the line it would land on, which 
   await send.click();
   await expect
     .poll(() => replies, { timeout: 20_000 })
-    .toMatchObject([
-      { recipients: { to: [sam], cc: [...others, lena], bcc: [] } },
-    ]);
+    .toStrictEqual([{ to: [sam], cc: [...others, lena], bcc: [] }]);
 });
 
 // Every row's card stands beside the list, and all mail is one row and one
@@ -407,10 +405,11 @@ test("a person goes through Home by its rows and by scrolling, all mail in one c
   ).toBeFocused();
 });
 
-// A second press in the same place, as a double click or an impatient one:
-// the card the first one took away is no longer there, and what is under
-// the mouse then is somebody else's.
-test("a person who presses Send twice in the same place sends one reply, and is asked before they reload on one they wrote", async ({
+// What a hurried person presses next. A card that left closes at once, so
+// for a moment what acts on a mail does nothing: it may have slid to where
+// another was aimed at. Undo and all else answer at once, always. Nothing
+// leaves here: each Send is taken back in time.
+test("a person in a hurry sends only the mail they pressed Send on, can always take it back, and sees where", async ({
   pageOf,
 }) => {
   const { hasty } = peopleIn("home");
@@ -426,54 +425,91 @@ test("a person who presses Send twice in the same place sends one reply, and is 
     others
   );
   const page = await pageOf(hasty);
-  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.setViewportSize({ width: 1280, height: 800 });
   const replies = repliesOf(page);
   await page.goto("/inbox");
   const mail = page.getByRole("article", { name: "3 emails for you" });
   const of = (about: string) =>
     mail.getByRole("listitem", { name: new RegExp(about, "u") });
-  const send = (about: string) =>
-    of(about).getByRole("button", { name: "Send", exact: true });
+  const button = (about: string, name: string) =>
+    of(about).getByRole("button", { name, exact: name !== "Undo" });
+  const reply = (about: string) =>
+    of(about).getByRole("textbox", { name: "Your reply" });
   const how = mail.getByRole("heading", { level: 2 });
-  await expect(send("Dock")).toBeVisible({ timeout: 20_000 });
-
-  // With all of them open and this reply two lines longer than the next, the
-  // next mail's Send would slide to where this one was.
+  await expect(button("Dock", "Send")).toBeVisible({ timeout: 20_000 });
   await mail.getByRole("button", { name: "Expand all" }).click();
-  await expect(send("Lease")).toBeVisible();
-  await of("Dock")
-    .getByRole("textbox", { name: "Your reply" })
-    .fill("The gate\nis open.\nHi Lena,\n\nTuesday works.");
-  // Its place once nothing moves any more.
-  await send("Dock").hover();
-  const [x, y] = await middleOf(send("Dock"));
-  await page.mouse.click(x, y);
-  await page.waitForTimeout(300);
-  await page.mouse.click(x, y);
-  // And once more, when nobody would call it a double click.
-  await page.waitForTimeout(1200);
-  await page.mouse.click(x, y);
-  await expect(how).toHaveText("1 sending · 2 remaining");
-  await expect(of("Dock").getByRole("button", { name: "Undo" })).toBeVisible();
-  const itemId = await of("Dock").getAttribute("data-home-mail");
-  await expect
-    .poll(() => replies, { timeout: 20_000 })
-    .toMatchObject([{ itemId }]);
-  await expect(send("Audit")).toBeVisible();
+  await expect(button("Lease", "Send")).toBeVisible();
 
-  // The last one put aside, the first that waits opens above it: the line
-  // it left, with Undo, stays in view.
-  await page.mouse.move(0, 0);
-  await send("Lease").hover();
-  await of("Lease").getByRole("button", { name: "Dismiss" }).first().click();
-  await page.mouse.move(0, 0);
+  // Twice in the same place, where the next mail's Send slides to: this
+  // reply is two lines longer than the next.
+  await reply("Dock").fill("The gate\nis open.\nHi Lena,\n\nTuesday works.");
+  await button("Dock", "Send").hover();
+  const place = await middleOf(button("Dock", "Send"));
+  await page.mouse.click(...place);
+  await page.waitForTimeout(300);
+  await page.mouse.click(...place);
+  await expect(how).toHaveText("1 sending · 2 remaining");
+
+  // Beside Undo, and on it right after.
+  const [x, y] = await middleOf(button("Dock", "Undo"));
+  await page.mouse.click(x - 60, y);
+  await page.mouse.click(x, y);
+  await expect(how).toHaveText("3 emails");
+  await expect(button("Dock", "Send")).toBeVisible();
+
+  // On to the next mail's head, and a press there once it stands still.
+  await page.waitForTimeout(1500);
+  await button("Dock", "Send").click();
+  await page.waitForTimeout(400);
+  const head = await middleOf(of("Audit").getByRole("heading"));
+  await page.mouse.move(...head);
+  await page.waitForTimeout(300);
+  await page.mouse.click(...head);
+  await expect(how).toHaveText("1 sending · 2 remaining");
+  await button("Dock", "Undo").click();
+  await expect(how).toHaveText("3 emails");
+
+  // Two on their way, both taken back one right after the other; and what
+  // only opens answers just after a mail left.
+  await page.waitForTimeout(1500);
+  await button("Dock", "Send").click();
+  await button("Lease", "+ Cc").click();
+  await button("Lease", "+ Bcc").click();
   await expect(
-    of("Lease").getByRole("button", { name: "Undo" })
-  ).toBeInViewport({ ratio: 1 });
-  expect(replies).toHaveLength(1);
+    of("Lease").getByRole("group", { name: "Cc", exact: true })
+  ).toBeVisible();
+  await expect(of("Lease").getByRole("group", { name: "Bcc" })).toBeVisible();
+  await page.waitForTimeout(1500);
+  await button("Lease", "Send").click();
+  await expect(how).toHaveText("2 sending · 1 remaining");
+  await button("Dock", "Undo").click();
+  await button("Lease", "Undo").click();
+  await expect(how).toHaveText("3 emails");
+
+  // A reply of some screens, the last that waits: its line, with Undo, is
+  // in view. An open mail above it stays open as the last one leaves.
+  await page.waitForTimeout(1500);
+  await reply("Lease").fill(
+    Array.from({ length: 120 }, (_, at) => `Line ${at}`).join("\n")
+  );
+  await button("Lease", "Send").click();
+  await expect(button("Lease", "Undo")).toBeInViewport({ ratio: 1 });
+  await expect(button("Dock", "Send")).toBeVisible();
+  await button("Lease", "Undo").click();
+  for (const about of ["Dock", "Audit"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, as a person does
+    await page.waitForTimeout(1500);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await button(about, "Dismiss").click();
+  }
+  await expect(how).toHaveText("2 dismissed · 1 remaining");
+  await page.waitForTimeout(1500);
+  await button("Lease", "Send").click();
+  await expect(button("Lease", "Undo")).toBeInViewport({ ratio: 1 });
+  await button("Lease", "Undo").click();
+  expect(replies).toStrictEqual([]);
 
   // What was written and not sent has the browser ask first.
-  await of("Audit").getByRole("textbox", { name: "Your reply" }).fill("Soon.");
   const asked = page.waitForEvent("dialog");
   const reloaded = page.reload();
   const dialog = await asked;

@@ -168,7 +168,10 @@ export const CardFoot = ({
   children?: ReactNode;
 }) => (
   <>
-    <div {...stylex.props(layout.foot, styles.wrap, ruled && layout.ruled)}>
+    <div
+      data-home-acts=""
+      {...stylex.props(layout.foot, styles.wrap, ruled && layout.ruled)}
+    >
       {children}
       <div {...stylex.props(layout.end)}>{act.tools}</div>
     </div>

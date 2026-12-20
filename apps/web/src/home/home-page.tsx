@@ -22,7 +22,7 @@ import { useMinute } from "../use-minute.ts";
 import { useNarrow } from "../use-narrow.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import type { CardOutcome, MailAction } from "./home-card.tsx";
-import { HomeCards } from "./home-cards.tsx";
+import { cardIn, HomeCards } from "./home-cards.tsx";
 import { HomeConnectMore } from "./home-connect-more.tsx";
 import { HomeCorner } from "./home-corner.tsx";
 import { useDeparted } from "./home-departed.ts";
@@ -40,11 +40,12 @@ import { repliesUnderWay } from "./home-mail-kept.ts";
 import { isMail, mailSlot, slotOf, useMailStack } from "./home-mail-stack.ts";
 import type { Landing } from "./home-mail-stack.ts";
 import { mailToggle } from "./home-mail-tray.tsx";
+import { atRest } from "./home-moves.ts";
 import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
 import { useSendGrace } from "./home-send-grace.ts";
 import type { SentReply } from "./home-send-grace.ts";
 import { homeStyles } from "./home-styles.ts";
-import { atRest, paneOf } from "./use-settled-scroll.ts";
+import { paneOf } from "./use-settled-scroll.ts";
 import { useStaysBeside } from "./use-stays-beside.ts";
 
 // Home: what waits on the person, for every person, in two columns. On
@@ -164,9 +165,7 @@ const isFailureSeen = async (
   await nextFrame();
   await nextFrame();
   await atRest(box);
-  const said = box?.querySelector<HTMLElement>(
-    `:is([data-home-mail="${CSS.escape(id)}"], [data-home-item="${CSS.escape(id)}"]:not([data-home-slot="${mailSlot}"])) [role="alert"]`
-  );
+  const said = cardIn(box, id)?.querySelector<HTMLElement>('[role="alert"]');
   if (!said || said.closest("[inert]") !== null) {
     return false;
   }
@@ -268,6 +267,7 @@ export const HomePage = ({
   const offerLast = useOfferLast(under);
   // Under the list, as on a phone, unfolding it would push the cards away.
   const [all, setAll] = useShowsAll(selected, beside && lit >= SHOWN_ROWS);
+  const [went, setWent] = useState<{ id: string }>();
   const advanceFocus = useRef<{ from: HTMLElement; slot: string } | null>(null);
   const { card } = mail;
   const setRests = useMailHold(card, onHold);
@@ -314,9 +314,13 @@ export const HomePage = ({
     }
   };
   /** Says a notice was set aside, with the way back where its card was. */
-  const tellDone = (item: HomeItem, back: boolean, done: boolean) => {
+  const tellDone = (
+    item: HomeItem,
+    back: boolean,
+    outcome: CardOutcome | undefined
+  ) => {
     const toastId = `home-done-${item.id}`;
-    if (done) {
+    if (outcome?.kind === "setAside" && outcome.state.status === "dismissed") {
       toast.success(t`Marked as done`, {
         id: toastId,
         description: item.title,
@@ -361,25 +365,21 @@ export const HomePage = ({
     const stays = () =>
       placeNow.current === was || placeNow.current === item.id;
     const follow = stays();
+    const leaves = outcome !== undefined && !wasLeft;
+    if (leaves && follow) {
+      setWent({ id: item.id });
+    }
     if (outcome !== undefined && follow && from && ownsFocus(from)) {
       advanceFocus.current = { from, slot: slotOf(item) };
     }
     if (isMail(item)) {
       // A mail's own receipt brings it back, where it was.
       // Once they went on to another mail, that one is what they are at.
-      if (
-        outcome !== undefined &&
-        !wasLeft &&
-        (follow || selected !== mailSlot)
-      ) {
+      if (leaves && (follow || selected !== mailSlot)) {
         mail.leave(item.id, follow);
       }
     } else {
-      tellDone(
-        item,
-        back,
-        outcome?.kind === "setAside" && outcome.state.status === "dismissed"
-      );
+      tellDone(item, back, outcome);
     }
     await onOutcome(item, outcome, words, { quiet });
     // Read again: the person may have gone on while Home was read.
@@ -391,6 +391,7 @@ export const HomePage = ({
         advanceFocus.current = { from, slot: slotOf(item) };
       }
       mail.back(item.id);
+      setWent({ id: item.id });
     }
   };
   // An act's answer can come long after its press: it acts on Home as it is then.
@@ -476,6 +477,7 @@ export const HomePage = ({
       await onLeft(place, of, outcome, words, action);
     },
     onRefused,
+    outcome: outcomes.get(item.id),
     ...(isMail(item)
       ? {
           reply: mail.replyOf(item),
@@ -598,6 +600,7 @@ export const HomePage = ({
                 onRest={setRests}
                 outcomes={outcomes}
                 stages={stages}
+                went={went}
               />
               {shutter === null ? null : (
                 <HomeDoneShutter

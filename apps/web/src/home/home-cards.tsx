@@ -8,20 +8,26 @@ import type { HomeItem } from "./home-items.ts";
 import { isMail } from "./home-mail-stack.ts";
 import type { useMailStack } from "./home-mail-stack.ts";
 import { MailTray } from "./home-mail-tray.tsx";
-import { useRoom, useSecondPress } from "./home-second-press.ts";
+import { useHeldAfterMoves } from "./home-moves.ts";
 import { homeStyles } from "./home-styles.ts";
+import { useSettledScroll } from "./use-settled-scroll.ts";
 
 // Home's cards beside its list, one under the other in the list's order: a
 // card for each row, and all mail in one. All of them are on the page, so
 // what was typed or opened in one stays as the person scrolls on, and so
-// does, once it left, its line with Undo and why core refused that. A
-// second press where the first one took a card away acts on no other
-// (home-second-press.ts).
+// does, once it left, its line with Undo and why core refused that. A card
+// acted on closes to that line at once, which is brought into view.
 
 /** Where a card is in its leave: it settles at once, as its row is struck. */
 const settledStage = (
   stage: DepartStage | undefined
 ): DepartStage | undefined => (stage === "striking" ? "done" : stage);
+
+/** The card of `id` in `box`, or its mail in the card of them all. */
+export const cardIn = (box: HTMLElement | null, id: string) =>
+  box?.querySelector<HTMLElement>(
+    `[data-home-mail="${CSS.escape(id)}"], [data-home-slot="${CSS.escape(id)}"]`
+  );
 
 type CardProps = ComponentProps<typeof HomeCard>;
 
@@ -30,6 +36,7 @@ export const HomeCards = ({
   cards,
   outcomes,
   stages,
+  went,
   mail: { card, toggle },
   cardOf,
   onHold,
@@ -40,20 +47,23 @@ export const HomeCards = ({
   cards: readonly HomeItem[];
   outcomes: ReadonlyMap<string, CardOutcome>;
   stages: ReadonlyMap<string, DepartStage>;
+  /** The card the person just had leave, or come back: a new object each time. */
+  went: { id: string } | undefined;
   mail: ReturnType<typeof useMailStack>;
   /** What every card is given. */
-  cardOf: (
-    item: HomeItem
-  ) => Omit<CardProps, "onHold" | "outcome" | "room" | "stage">;
+  cardOf: (item: HomeItem) => Omit<CardProps, "onHold" | "stage">;
   onHold: NonNullable<CardProps["onHold"]>;
   onRest: (rests: boolean) => void;
 }) => {
-  const room = useRoom(boxRef, (id) => !outcomes.has(id));
-  useSecondPress(boxRef);
-  const roomOf = (id: string) => (room?.id === id ? room.height : undefined);
-  const { after, opens } = card?.landing ?? {};
-  const held =
-    after !== undefined && outcomes.has(after) && roomOf(after) !== undefined;
+  useHeldAfterMoves(
+    boxRef,
+    cards.flatMap(({ id }) => (outcomes.has(id) ? [id] : [id, `${id} waits`]))
+  );
+  useSettledScroll(went, boxRef, () =>
+    cardIn(boxRef.current, went?.id ?? "")?.querySelector<HTMLElement>(
+      "[data-home-receipt], h3 button[aria-expanded]"
+    )
+  );
   return (
     <div ref={boxRef} {...stylex.props(homeStyles.stream)}>
       {cards.map((item) => {
@@ -64,8 +74,6 @@ export const HomeCards = ({
               {...cardOf(item)}
               key={item.id}
               onHold={onHold}
-              outcome={outcomes.get(item.id)}
-              room={roomOf(item.id)}
               stage={stage}
             />
           );
@@ -77,7 +85,6 @@ export const HomeCards = ({
         return (
           <MailTray
             card={card}
-            held={held}
             key="mail"
             onRest={onRest}
             stage={finished ? stage : undefined}
@@ -86,14 +93,10 @@ export const HomeCards = ({
               <HomeCard
                 {...cardOf(each)}
                 key={each.id}
-                outcome={outcomes.get(each.id)}
-                room={roomOf(each.id)}
                 {...(grouped
                   ? {
                       disclosure: {
-                        // Opened above the mouse, it would push another mail under it.
-                        open:
-                          card.isOpen(each.id) && !(held && each.id === opens),
+                        open: card.isOpen(each.id),
                         onChange: (open: boolean) => {
                           toggle(each.id, open);
                         },

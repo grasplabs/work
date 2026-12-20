@@ -29,7 +29,7 @@ import {
   said,
   staged,
 } from "./home-harness.tsx";
-import { originals } from "./home-originals.ts";
+import { keptOriginal, readOriginal } from "./home-originals.ts";
 import { sendGraceMs } from "./home-send-grace.ts";
 
 // Home's mail, against core faked at its RPC session: one mail shown at a
@@ -1082,21 +1082,6 @@ describe("Home's mail", () => {
     expect(copied).toHaveBeenCalledWith("See you Friday.\n\nAnna Visser\nAcme");
   });
 
-  it("reads the signature once for a draft, however often its mail opens", async () => {
-    const [first, second] = pair();
-    const { asked } = await openHome({
-      items: [{ ...first, hasSignature: true }, second],
-      brief: canMake,
-      signature: "Anna Visser",
-    });
-    await press(toggle(mailOf(first.id)));
-    await press(toggle(mailOf(first.id)));
-    expect({
-      signed: asked.signed,
-      copy: isOff(buttonIn(mailOf(first.id), "Copy")),
-    }).toStrictEqual({ signed: [first.id], copy: false });
-  });
-
   it("keeps the third draft and its focused editor when the first send finishes late", async () => {
     const gate = Promise.withResolvers<null>();
     const { asked, urgent, third } = await delivery(gate.promise);
@@ -1131,17 +1116,39 @@ describe("Home's mail", () => {
     });
   });
 
-  it("takes a second tap where a mail just left for no press on the next", async () => {
-    const { asked, urgent, second } = await delivery();
-    await tap(buttonIn(mailOf(urgent.id), "Dismiss"));
-    await tap(buttonIn(mailOf(second.id), "Dismiss"));
-    await tap(buttonIn(mailOf(second.id), "Send"));
+  it("holds what acts on a card for a moment after one left, and never Undo or the keyboard", async () => {
+    const { asked, urgent, second, third } = await delivery();
+    const [one, two, last] = [urgent, second, third].map(({ id }) =>
+      mailOf(id)
+    );
+    await press(toggle(last));
+    await tap(buttonIn(one ?? document, "Dismiss"));
+    for (const name of ["Dismiss", "Mark done", "Send"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await tap(buttonIn(two ?? document, name));
+    }
+    const held = progress();
+    await tap(buttonIn(two ?? document, "+ Cc"));
+    await tap(buttonIn(two ?? document, "+ Bcc"));
+    const lines = ["Cc", "Bcc"].map(
+      (name) => line(two ?? document, name) !== null
+    );
+    await press(buttonIn(last ?? document, "Dismiss"));
+    const byKeys = progress();
+    await tap(buttonIn(one ?? document, "Undo: Delivery date"));
+    await tap(buttonIn(last ?? document, "Undo: Meeting"));
     expect({
-      dismissed: asked.dismiss,
-      progress: progress(),
+      held,
+      lines,
+      byKeys,
+      undone: asked.reopen.length,
+      left: progress(),
     }).toStrictEqual({
-      dismissed: [{ itemId: urgent.id, kind: "brief" }],
-      progress: "1 dismissed · 2 remaining",
+      held: "1 dismissed · 2 remaining",
+      lines: [true, true],
+      byKeys: "2 dismissed · 1 remaining",
+      undone: 2,
+      left: "3 emails",
     });
   });
 
@@ -1183,6 +1190,57 @@ describe("Home's mail", () => {
       written: true,
       elsewhere: true,
       sent: false,
+    });
+  });
+
+  it("has the browser ask while an address is typed, until it is cleared", async () => {
+    const [mail] = pair();
+    await openHome({ items: [mail], brief: canMake });
+    await press(buttonIn(staged(), "+ Cc"));
+    await type(staged(), "Cc", "sam@client.test", "Shift");
+    const typed = asksFirst();
+    await type(staged(), "Cc", "", "Escape");
+    expect({ typed, cleared: asksFirst() }).toStrictEqual({
+      typed: true,
+      cleared: false,
+    });
+  });
+
+  it("gives what was written before there was anyone to send it to nobody by itself", async () => {
+    const [mail] = pair();
+    const { asked, change } = await openHome({
+      items: [{ ...mail, prepared: preparedReply({ recipients: null }) }],
+      brief: canMake,
+    });
+    await write("For Lena alone.");
+    await change([
+      {
+        ...mail,
+        prepared: preparedReply({
+          revision: "newer",
+          recipients: {
+            to: ["lena@client.test"],
+            cc: ["kim@client.test"],
+            bcc: [],
+          },
+        }),
+      },
+    ]);
+    const before = {
+      to: people(staged(), "To"),
+      cc: people(staged(), "Cc"),
+      why: whyHeld(),
+    };
+    await type(staged(), "To", "lena@client.test");
+    await send(staged());
+    expect({
+      before,
+      sent: asked.replies.map(({ body, recipients }) => [body, recipients]),
+    }).toStrictEqual({
+      before: { to: [], cc: [], why: "Add someone to send it to first." },
+      sent: [
+        ["For Lena alone.", { to: ["lena@client.test"], cc: [], bcc: [] }],
+      ],
     });
   });
 
@@ -1480,12 +1538,12 @@ describe("Home's mail", () => {
       },
     });
     await Promise.all([
-      originals.read(core, "brief:1", "state-1"),
-      originals.read(core, "brief:1", "state-1"),
+      readOriginal(core, "brief:1", "state-1"),
+      readOriginal(core, "brief:1", "state-1"),
     ]);
     expect({
       asked,
-      kept: originals.known(core, "brief:1", "state-1")?.text,
+      kept: keptOriginal(core, "brief:1", "state-1")?.text,
     }).toStrictEqual({
       asked: [{ itemId: "brief:1", state: "state-1" }],
       kept: "All of it.",

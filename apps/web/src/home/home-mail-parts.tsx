@@ -1,3 +1,4 @@
+import type { OriginalEmail } from "@grasp-os/shared/home-preferences";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Link } from "@grasp-os/ui/components/link";
@@ -23,10 +24,11 @@ import {
 import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatList } from "../format.ts";
+import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
@@ -37,7 +39,7 @@ import type { MailItem } from "./home-mail-stack.ts";
 import { layout, prose } from "./home-mail-styles.ts";
 import { mailTime, markOf, receiptWords } from "./home-mail-words.ts";
 import type { MailMark } from "./home-mail-words.ts";
-import { originals, useKeptRead } from "./home-originals.ts";
+import { keptOriginal, readOriginal } from "./home-originals.ts";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
 
 // What Home's cards are read from: who wrote a mail and what about, a
@@ -139,8 +141,11 @@ const styles = stylex.create({
     minWidth: 0,
     minHeight: size.controlLg,
     paddingBlock: space["1"],
+    scrollMarginBlockStart: space["5"],
   },
-  line: { borderRadius: radius.sm, scrollMarginBlock: space["5"] },
+  // Brought into view, the line of a mail shows the start of the next too.
+  among: { scrollMarginBlockEnd: "20rem" },
+  line: { borderRadius: radius.sm },
   // As wide as the logo it takes the place of, so its words stay in line.
   mark: {
     display: "inline-flex",
@@ -225,12 +230,50 @@ export const WhoLine = ({ item }: { item: MailItem }) => (
   </span>
 );
 
+/**
+ * The mail's own words, read once they are asked for, kept while Home is
+ * (home-originals.ts), and read again only when the conversation went on:
+ * undefined until they are there, null when they can't be read.
+ */
+const useOriginal = (
+  { id, subject: { state } }: MailItem,
+  reading: boolean
+): OriginalEmail | null | undefined => {
+  const core = useCore();
+  const [read, setRead] = useState<{
+    state: string;
+    mail: OriginalEmail | null;
+  }>();
+  const known = state === null ? undefined : keptOriginal(core, id, state);
+  const wanted =
+    reading && state !== null && known === undefined && read?.state !== state;
+  useEffect(() => {
+    let current = true;
+    const load = async () => {
+      if (!wanted) {
+        return;
+      }
+      const mail = await readOriginal(core, id, state);
+      if (current) {
+        setRead({ state, mail });
+      }
+    };
+    void load();
+    return () => {
+      current = false;
+    };
+  }, [core, id, state, wanted]);
+  if (state === null) {
+    return null;
+  }
+  return known ?? (read?.state === state ? read.mail : undefined);
+};
+
 /** The mail's own words, with the way to it in its mailbox under them. */
 const Original = ({ item, open }: { item: MailItem; open: boolean }) => {
   const { t } = useLingui();
-  const { state, entry } = item.subject;
-  const mail = useKeptRead(originals, item.id, state, open);
-  const { snippet, mailUrl } = entry;
+  const mail = useOriginal(item, open);
+  const { snippet, mailUrl } = item.subject.entry;
   // What couldn't be read whole still has its start here.
   const text = mail?.text ?? snippet;
   const google =
@@ -408,7 +451,15 @@ export const Receipt = ({
   );
   return (
     <>
-      <div {...stylex.props(styles.receipt, layout.edge, arrival.fade)}>
+      <div
+        data-home-receipt=""
+        {...stylex.props(
+          styles.receipt,
+          !heading && styles.among,
+          layout.edge,
+          arrival.fade
+        )}
+      >
         <span {...stylex.props(styles.mark)}>
           <OutcomeMark mark={markOf([outcome])} />
         </span>
@@ -417,9 +468,8 @@ export const Receipt = ({
             {line}
           </Heading>
         ) : (
-          // Focus lands here once its mail went and the next is above it.
+          // Focus lands here where the next mail is above it.
           <span
-            data-home-receipt=""
             tabIndex={-1}
             {...stylex.props(layout.grow, styles.line, focusRing)}
           >

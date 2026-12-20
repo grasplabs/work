@@ -2,6 +2,8 @@ import { nothing, useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useEffect, useEffectEvent } from "react";
 import type { RefObject } from "react";
 
+import { atRest, homeMoved } from "./home-moves.ts";
+
 /** The box that scrolls an element: Home's own pane, never the frame round it. */
 export const paneOf = (element: HTMLElement): HTMLElement | undefined => {
   for (let box = element.parentElement; box !== null; box = box.parentElement) {
@@ -37,21 +39,12 @@ const distance = (
   return below > 0 ? Math.min(below, above) : 0;
 };
 
-/** Once what opens and folds in `box` has come to rest. */
-export const atRest = async (box: HTMLElement | null): Promise<void> => {
-  const moving = (box?.getAnimations?.({ subtree: true }) ?? [])
-    // One that never ends, as a shimmer, is no part opening.
-    .filter((each) => each.effect?.getTiming().iterations !== Infinity)
-    .map(async ({ finished }) => await finished);
-  await Promise.allSettled(moving);
-};
-
 /**
  * Brings an element into view once, when what opens and folds in `within`
  * has come to rest: `cause` says when, a new object each time. Scrolled
  * sooner, or once for each part that moves, the page would chase a place
- * that is still going. A newer cause, the card going, or the
- * person scrolling by themselves calls it off.
+ * that is still going. A newer cause, or the card going, calls it off,
+ * and nothing scrolls while someone writes in `within`.
  */
 export const useSettledScroll = (
   cause: object | undefined,
@@ -63,8 +56,19 @@ export const useSettledScroll = (
   const show = useEffectEvent(() => {
     const element = target();
     const pane = element ? paneOf(element) : undefined;
-    if (element && pane) {
-      const top = distance(element, pane, block);
+    const top = element && pane ? distance(element, pane, block) : 0;
+    const writing =
+      within.current?.querySelector(":is(input, textarea):focus") ?? null;
+    if (pane && top !== 0 && writing === null) {
+      homeMoved();
+      // A row pressed leads to its card, where the person aims next. Home
+      // going on by itself takes them along until it stands still.
+      if (block === "nearest") {
+        pane.addEventListener("scrollend", homeMoved, {
+          once: true,
+          signal: AbortSignal.timeout(1000),
+        });
+      }
       pane.scrollBy({
         top,
         // More than a view away, it is there at once, never in a long glide.
@@ -77,19 +81,16 @@ export const useSettledScroll = (
     if (cause === undefined) {
       return nothing;
     }
-    const off = new AbortController();
-    const { signal } = off;
+    let current = true;
     const settle = async () => {
       await atRest(within.current);
-      if (!signal.aborted) {
+      if (current) {
         show();
       }
     };
     void settle();
-    const callOff = () => {
-      off.abort();
+    return () => {
+      current = false;
     };
-    window.addEventListener("wheel", callOff, { passive: true, signal });
-    return callOff;
   }, [cause, within]);
 };

@@ -267,7 +267,6 @@ export const HomeCard = ({
   muteFull = false,
   reply,
   disclosure,
-  room,
   onOutcome,
   onRefused,
   onSend,
@@ -286,8 +285,6 @@ export const HomeCard = ({
   reply?: MailReply | undefined;
   /** Given for a mail among others: whether it is open there. */
   disclosure?: Disclosure;
-  /** How tall it was, while the line it leaves keeps that room. */
-  room?: number | undefined;
   /** It left what waits (or came back, `undefined`), saying `said`. */
   onOutcome: (
     item: HomeItem,
@@ -525,7 +522,6 @@ export const HomeCard = ({
         item={item}
         receipt={receipt}
         ref={cardRef}
-        room={room}
         word={word}
       >
         {body}
@@ -533,7 +529,7 @@ export const HomeCard = ({
     );
   }
   return (
-    <CardSlot itemId={itemId} room={room} stage={stage}>
+    <CardSlot itemId={itemId} stage={stage}>
       <CardTray item={item} receipt={receipt} ref={cardRef}>
         {body}
       </CardTray>

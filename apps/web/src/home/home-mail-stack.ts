@@ -145,13 +145,16 @@ const isChanged = (
   const answers = answersOf(prepared);
   const ready = prepared?.recipients ?? null;
   return (
-    files.length > 0 ||
+    files.some(({ revision }) => revision === prepared?.revision) ||
     Object.entries(texts).some(
       ([choice, { text }]) => text !== answers[Number(choice)]?.body
     ) ||
     (people !== undefined && ready !== null && !sameRecipients(people, ready))
   );
 };
+
+/** Who a reply goes to where nobody was found to answer. */
+const nobody: HomeRecipients = { to: [], cc: [], bcc: [] };
 
 const untouched: MailWork = {
   choice: 0,
@@ -252,16 +255,11 @@ const joinedOf = (
 };
 
 /**
- * Where a press that takes itself away leads: a mail of the card, or its
- * heading after the last. The next one above the mail that left opens
- * there, and the line it left, with Undo, is what stays in view.
+ * Where focus goes from a press that takes itself away: to a mail of the
+ * card, its line once it left, or the card's heading after the last.
  */
 export interface Landing {
   id: string | undefined;
-  /** The mail that left: while the mouse rests on it, nothing moves. */
-  after?: string;
-  /** The mail above it that opens. */
-  opens?: string | undefined;
 }
 
 /**
@@ -373,11 +371,8 @@ const useFolds = (
       const places = mails.map((item) => item.id);
       const above =
         next !== undefined && places.indexOf(next) < places.indexOf(id);
-      setLanding({
-        id: above ? id : next,
-        after: id,
-        opens: above ? next : undefined,
-      });
+      // The line it left, with Undo, stays in view: focus goes up to no mail out of it.
+      setLanding({ id: above ? id : next });
       if (next !== undefined) {
         setAt(next);
       }
@@ -912,13 +907,15 @@ export const useMailStack = ({
         onWork: (change: Partial<MailWork>) => {
           touch(item.id);
           patch(item, (was) => {
-            // Words are written to who is there to read them: a newer draft
-            // adds nobody to them, as once the people themselves were changed.
-            const fixed =
-              was.people ?? (change.texts === undefined ? null : ready);
+            if (change.texts === undefined) {
+              return { seen: was.seen ?? ready ?? undefined, ...change };
+            }
+            // Words are written to who is there to read them, or to nobody
+            // yet: a newer draft adds nobody to them by itself.
+            const readers = ready ?? nobody;
             return {
-              seen: was.seen ?? ready ?? undefined,
-              ...(fixed === null ? {} : { people: fixed }),
+              seen: was.seen ?? readers,
+              people: was.people ?? readers,
               ...change,
             };
           });

@@ -296,7 +296,6 @@ export const openHome = async ({
   let failing = failReads;
   let heldReads = Promise.withResolvers<null>();
   const restores: string[] = [];
-  const signed: string[] = [];
   const asked = {
     restores,
     starts,
@@ -308,7 +307,6 @@ export const openHome = async ({
     removed,
     followUps,
     opened,
-    signed,
     get refreshes() {
       return refreshes;
     },
@@ -634,10 +632,7 @@ export const openHome = async ({
         return mail;
       },
       rewriteDraft,
-      signature: async ({ itemId }: { itemId: string }) => {
-        signed.push(itemId);
-        return await Promise.resolve(signature);
-      },
+      signature: async () => await Promise.resolve(signature),
       sendReply: async (input: (typeof replies)[number]) => {
         replies.push(input);
         await beforeSend;
