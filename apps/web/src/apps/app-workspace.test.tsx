@@ -4194,7 +4194,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("builds the plan once the person approves it over the preview: out of Plan mode, with the preview shown again, and the card says Approved", async () => {
+  it("builds the plan once the person approves it in the chat beside it: out of Plan mode, with the preview shown again, and the card says Approved", async () => {
     let send: ((update: ChatUpdate) => void) | undefined;
     const { sent, approvals } = await opened(
       fakeApps().apps,
@@ -4210,7 +4210,7 @@ describe(AppWorkspace, () => {
     await reviewed();
     const approve = reachable("Approve");
     if (approve === undefined) {
-      throw new TypeError("No Approve over the preview");
+      throw new TypeError("No Approve in the chat");
     }
     await press(approve);
     const closed = planView() === null;
@@ -4259,7 +4259,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("stays over the preview when the approval doesn't go through: what changed in the App, or why not, said there, until it does", async () => {
+  it("stays over the preview when the approval doesn't go through: why not said in the chat, what changed in the App on the plan, until it does", async () => {
     let send: ((update: ChatUpdate) => void) | undefined;
     const { approvals, refusals } = await opened(
       fakeApps().apps,
@@ -4273,13 +4273,11 @@ describe(AppWorkspace, () => {
     await settled();
     await planShown(send);
     await reviewed();
-    /** Approves over the preview, and what the plan says then. */
+    /** Approves in the chat, and what the plan over the preview says then. */
     const approved = async () => {
-      const approve = [...(planView()?.querySelectorAll("button") ?? [])].find(
-        (each) => nameOf(each) === "Approve"
-      );
+      const approve = reachable("Approve");
       if (approve === undefined) {
-        throw new TypeError("No Approve over the preview");
+        throw new TypeError("No Approve in the chat");
       }
       // Pressed before, it says how that went for a moment first.
       await vi.waitFor(
@@ -4297,7 +4295,7 @@ describe(AppWorkspace, () => {
         changed: view?.textContent.includes(
           "The app changed since this plan: a.tsx."
         ),
-        why: view?.textContent.includes(busyWords),
+        why: says(busyWords),
         button: view === null ? undefined : approve.dataset.status,
       };
     };

@@ -361,11 +361,8 @@ export interface ChatPlan {
   on: boolean;
   /** Where its latest plan stands, as core keeps it; null for none. */
   standing: ChatPlanStanding | null;
-  /**
-   * Approves the plan: out of Plan mode, the agent builds it. Why not goes
-   * to `report`, or to the chat's box without one.
-   */
-  approve: (report?: (reason: string) => void) => Promise<boolean>;
+  /** Approves the plan: out of Plan mode, the agent builds it. The chat's box says why not. */
+  approve: () => Promise<boolean>;
   /** Asks the agent to change the plan where it says `quote`, as `comment` says. */
   comment: (quote: string, comment: string) => Promise<boolean>;
 }
@@ -468,11 +465,11 @@ const chatPlanOf = ({
         appId,
         on,
         standing,
-        approve: async (report) => {
+        approve: async () => {
           if (chatId === undefined || standing === null) {
             return false;
           }
-          const approved = await approve(chatId, standing, approval, report);
+          const approved = await approve(chatId, standing, approval);
           if (approved) {
             closePlan(appId);
           }

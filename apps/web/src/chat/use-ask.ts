@@ -879,43 +879,28 @@ export const useAsk = (
   /**
    * Approves chat `id`'s plan (`ChatsApi.approvePlan`), which its agent then
    * builds, with the model and effort chosen now, in the person's words
-   * (`text`): whether core took it, however often it is pressed. Why not
-   * goes to `report`, if given, but for an App that changed since, which
-   * its plan says itself (`ChatPlanStanding.changed`).
+   * (`text`): whether core took it, however often it is pressed.
    */
   const approve = async (
     id: string,
     { callId, revision }: Pick<ChatPlanStanding, "callId" | "revision">,
-    said: string,
-    report?: (reason: string) => void
+    said: string
   ): Promise<boolean> => {
     if (model === undefined) {
       return false;
     }
-    let moved = false;
     const took = await run(
       async (session) => {
-        try {
-          await session.chats.approvePlan(id, {
-            plan: callId,
-            revision,
-            text: said,
-            model,
-            ...(asksEffort === undefined ? {} : { effort: asksEffort }),
-          });
-        } catch (error) {
-          moved = agentErrors.codeOf(error) === "agent.plan_draft_moved";
-          throw error;
-        }
+        await session.chats.approvePlan(id, {
+          plan: callId,
+          revision,
+          text: said,
+          model,
+          ...(asksEffort === undefined ? {} : { effort: asksEffort }),
+        });
         return true;
       },
-      report === undefined
-        ? undefined
-        : (reason) => {
-            if (!moved) {
-              report(reason);
-            }
-          },
+      undefined,
       { repeatable: true }
     );
     return took === true;
