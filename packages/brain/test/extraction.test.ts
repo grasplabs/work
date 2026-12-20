@@ -587,7 +587,8 @@ const revisionOf = async (scenario: string) => {
       ? { ...speaker, person: unique("other") }
       : speaker;
   };
-  const dated = scenario === "tie" ? january : march;
+  const later = scenario === "future" ? new Date("2099-01-01") : march;
+  const dated = scenario === "tie" ? january : later;
   const source = await report(
     team,
     "paused",
@@ -654,6 +655,50 @@ describe("extracting memories", () => {
         { contested: true },
       ],
     });
+  });
+
+  it("resolves the exact rival even when its assertion clock runs ahead", async () => {
+    const { reader, old, name, pack } = await revisionOf("future");
+    expect(pack.memories[1]?.supersededBy).toBe(pack.memories[0]?.memory);
+    await expect(shared().confirmMemory({ reader, memory: old })).resolves.toBe(
+      "done"
+    );
+    const confirmed = await recallAsReader(reader, name);
+    expect(confirmed.memories).toMatchObject([
+      { memory: old, confirmed: true, contested: true },
+      { contested: true },
+    ]);
+  });
+
+  it("keeps conflicting validity dates disputed without assertion dates", async () => {
+    const group = unique("company");
+    const name = unique("Polaris");
+    const reader = { person: unique("person"), groups: [group] };
+    const speaker = { kind: "internal" as const, person: unique("lead") };
+    const memories = await Promise.all(
+      ["active", "paused"].map(async (value, index) => {
+        const statement = `${name} is ${value}`;
+        const { source, version } = await added(statement, audience(group));
+        return {
+          about: "c",
+          statement,
+          speaker,
+          type: "fact" as const,
+          attribute: "status",
+          value,
+          validFrom: new Date(index),
+          basis: { kind: "source" as const, source, version, quote: statement },
+        };
+      })
+    );
+    await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: audience(group),
+      entities: [{ key: "c", kind: "customer", names: [name] }],
+      memories,
+    });
+    const pack = await recallAsReader(reader, name);
+    expect(pack.contested).toHaveLength(1);
   });
 
   it("preserves the date of a revision when its audience changes", async () => {

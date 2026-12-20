@@ -505,25 +505,34 @@ const memoryEmbedding = defineWork({
           codes
         );
       }
-      if (end.row < last && rows.length === embedBatch) {
+      if (
+        allowed.length === rows.length &&
+        end.row < last &&
+        rows.length === embedBatch
+      ) {
         context.keep({ after: end.row, last });
         context.again(rows.length);
       }
     });
+    // Keep the original range on retry. statementsFor skips the codes we
+    // just committed, and the queue backs off while access is unavailable.
+    if (allowed.length < rows.length) {
+      throw new WorkError("unreadable");
+    }
   },
 });
 
 const walkMemories = (storage: DurableObjectStorage, after: number) => {
   const { sql } = storage;
-  const { last } = sql
-    .exec<{ last: number | null }>(
-      "SELECT max(row) AS last FROM (SELECT row FROM memories WHERE row>? ORDER BY row LIMIT ?)",
+  const { last, count } = sql
+    .exec<{ last: number | null; count: number }>(
+      "SELECT max(row) AS last, count(*) AS count FROM (SELECT row FROM memories WHERE row>? ORDER BY row LIMIT ?)",
       after,
       walkPerTick
     )
     .one();
   if (last === null) {
-    return;
+    return true;
   }
   enqueueWork(storage, memoryEmbedding, {
     key: `memory.embed:${last}`,
@@ -531,6 +540,7 @@ const walkMemories = (storage: DurableObjectStorage, after: number) => {
     priority: "recent",
   });
   sql.exec("UPDATE embedding_state SET memory_cursor=?", last);
+  return count < walkPerTick;
 };
 
 interface State extends Record<string, SqlStorageValue> {
@@ -588,7 +598,7 @@ LIMIT ?3`;
 /** Whether an item the rebuild's walk put on the queue is still there, parked or not. */
 const rebuildPendingSql = `
 SELECT 1 FROM work_items
-WHERE kind = '${embedKind}' AND json_extract(payload, '$.rebuild') = 1
+WHERE kind = 'memory.embed' OR (kind = '${embedKind}' AND json_extract(payload, '$.rebuild') = 1)
 LIMIT 1`;
 
 /**
@@ -596,7 +606,7 @@ LIMIT 1`;
  * when it changed, then walks the next `walkPerTick` current versions,
  * putting each with chunks lacking its codes on the queue; once the walk
  * is over and none of what it put there is left, marks the rebuild done.
- * One transaction. Whether the walk is over.
+ * One transaction. Whether the previous model can be dropped.
  */
 const walkStep = (
   storage: DurableObjectStorage,
@@ -618,13 +628,16 @@ const walkStep = (
     if (model === null) {
       return false;
     }
-    walkMemories(storage, fresh ? 0 : state.memory_cursor);
+    const memoriesWalked = walkMemories(
+      storage,
+      fresh ? 0 : state.memory_cursor
+    );
     if (!fresh && state.walked === 1) {
-      if (
-        state.rebuilt === 1 ||
-        sql.exec(rebuildPendingSql).toArray().length > 0
-      ) {
+      if (state.rebuilt === 1) {
         return true;
+      }
+      if (!memoriesWalked || sql.exec(rebuildPendingSql).toArray().length > 0) {
+        return false;
       }
       sql.exec("UPDATE embedding_state SET rebuilt = 1");
       return true;
@@ -642,13 +655,13 @@ const walkStep = (
         enqueueEmbedding(storage, source, version, { rebuild: true });
       }
     }
-    const walked = versions.length < walkPerTick;
+    const walked = memoriesWalked && versions.length < walkPerTick;
     sql.exec(
       "UPDATE embedding_state SET walked_to = ?, walked = ?",
       versions.at(-1)?.row ?? (fresh ? 0 : state.walked_to),
       walked ? 1 : 0
     );
-    return walked;
+    return false;
   });
 
 /**
@@ -695,28 +708,19 @@ const dropStep = (storage: DurableObjectStorage, model: string): void => {
 export const embeddingDue = (storage: DurableObjectStorage): boolean => {
   const { sql } = storage;
   const state = stateOf(sql);
+  if (state === undefined || state.model === null) {
+    return false;
+  }
   if (
-    state?.model !== null &&
+    state.walked === 0 ||
     sql
-      .exec(
-        "SELECT 1 FROM memories WHERE row>? LIMIT 1",
-        state?.memory_cursor ?? 0
-      )
+      .exec("SELECT 1 FROM memories WHERE row>? LIMIT 1", state.memory_cursor)
       .toArray().length
   ) {
     return true;
   }
-  if (state === undefined || state.model === null) {
-    return false;
-  }
-  if (state.walked === 0) {
-    return true;
-  }
-  if (
-    state.rebuilt === 0 &&
-    sql.exec(rebuildPendingSql).toArray().length === 0
-  ) {
-    return true;
+  if (state.rebuilt === 0) {
+    return sql.exec(rebuildPendingSql).toArray().length === 0;
   }
   return (
     sql

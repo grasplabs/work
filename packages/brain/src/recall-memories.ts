@@ -1475,14 +1475,10 @@ export const memoriesByMeaning = (
   sql: SqlStorage,
   search: MemorySearch,
   meaning: NonNullable<RecallRequest["meaning"]>,
-  withheld?: ReadonlySet<string>,
-  checked?: readonly string[]
+  withheld?: ReadonlySet<string>
 ): Reached[] => {
   const name = vectorModelNameOf(meaning.model);
-  const excluded = [
-    ...(checked ?? []),
-    ...[...(withheld ?? [])].filter((key) => key.endsWith("/")),
-  ];
+  const excluded = [...(withheld ?? [])].filter((key) => key.endsWith("/"));
   const current = nearestMemories(
     sql,
     search.reader,
@@ -1578,15 +1574,7 @@ export const findMemories = (
       linking === "shared" ? undefined : linking,
       inProse
     );
-    return byEntities(
-      sql,
-      named,
-      [...words, ...meaning],
-      scope,
-      linking,
-      paths,
-      question
-    );
+    return byEntities(sql, named, words, scope, linking, paths, question);
   };
   const { entities, rivals, ...matched } =
     question.trim() === ""

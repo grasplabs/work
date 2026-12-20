@@ -150,19 +150,29 @@ const apartFromMeaning = (value: unknown): unknown => {
   if (!isRecord(value)) {
     return value;
   }
-  // A memory matched only by meaning brings its entire dispute along.
-  // Compare direct matches here. Same-question probes still compare the
-  // complete groups, their ranks and their pins before and after the write.
-  const direct = (item: unknown) =>
-    !isRecord(item) || (item.found !== "meaning" && item.found !== "contested");
-  const kept = new Set(
+  // Keep the entire dispute when a word or entity found a side. Only
+  // a group brought in solely by a semantic match varies with its twin.
+  const excluded = new Set(
     Array.isArray(value.memories)
       ? value.memories
-          .filter(direct)
           .filter(isRecord)
+          .filter((item) => item.found === "meaning")
           .map((item) => item.memory)
       : []
   );
+  const semanticGroup = (group: unknown): group is { memories: unknown[] } =>
+    isRecord(group) &&
+    Array.isArray(group.memories) &&
+    group.memories.some((id: unknown) => excluded.has(id));
+  if (Array.isArray(value.contested)) {
+    for (const group of value.contested.filter(semanticGroup)) {
+      for (const id of group.memories) {
+        excluded.add(id);
+      }
+    }
+  }
+  const direct = (item: unknown) =>
+    !isRecord(item) || (item.found !== "meaning" && !excluded.has(item.memory));
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key]) => key !== "fromOwn")
@@ -174,12 +184,7 @@ const apartFromMeaning = (value: unknown): unknown => {
           return [
             key,
             part
-              .filter(
-                (group) =>
-                  isRecord(group) &&
-                  Array.isArray(group.memories) &&
-                  group.memories.some((id: unknown) => kept.has(id))
-              )
+              .filter((group) => !semanticGroup(group))
               .map(textOf)
               .toSorted(),
           ];

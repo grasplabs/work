@@ -378,7 +378,7 @@ const directOrSupported = (hit: FoundMemory) =>
 // requests as high as 0.562 and five paraphrases at 0.587 or above
 // (brain-eval-turns.test.ts). Keep the plain passage floor for plain text.
 const closeByMeaning = (hit: { score?: number; contextual?: boolean }) =>
-  (hit.score ?? 0) >= (hit.contextual ? 0.57 : 0.5);
+  (hit.score ?? 0) >= (hit.contextual === true ? 0.57 : 0.5);
 
 /**
  * A weak automatic match can block every later connector call. For example,
@@ -465,9 +465,10 @@ const sharedForTurn = async (
     return shared;
   }
   // Rebuild terms, caps and contested groups from the company search.
-  // Reuse the already ranked public meaning hits without another vector scan.
+  // Reuse the question vector, never a team's placement or confirmations.
   const company = await store.find({
     question: request.question,
+    meaning: request.meaning,
     budget: request.budget,
     reader,
     // This is still a private turn. Break ties before the company's cut
@@ -488,14 +489,11 @@ const sharedForTurn = async (
   const direct = new Set(shared.subjects.map(({ entity }) => entity));
   const kept = {
     words: company.memories.words.filter(common),
-    meaning: memories.meaning.filter(common),
+    meaning: company.memories.meaning.filter(common),
     entities: company.memories.entities.filter(common),
-    rivals: [
-      ...company.memories.rivals.filter(common),
-      ...memories.rivals.filter((hit) => hit.contested && common(hit)),
-    ],
+    rivals: company.memories.rivals.filter(common),
   };
-  const counterparts = matched.filter(
+  const counterparts = [...memories.words, ...memories.entities].filter(
     (hit) =>
       hit.object === null && hit.attribute !== null && direct.has(hit.about)
   );
@@ -504,7 +502,6 @@ const sharedForTurn = async (
     ...company,
     subjects: shared.subjects,
     otherSubjects: shared.otherSubjects,
-    meaning: meaning.filter((hit) => !restricted(hit)),
     memories: kept,
   };
 };

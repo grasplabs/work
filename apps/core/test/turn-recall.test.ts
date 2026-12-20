@@ -40,6 +40,7 @@ import type { ChannelPlace } from "../src/channels/door.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatAudiences, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { embedderModel } from "../src/embedder.ts";
 import { brainMemoryRead } from "../src/history-access.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import {
@@ -78,7 +79,7 @@ import { heldCallsOf } from "./chat-follow.ts";
 import { heldMail, sendMailCode } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
-import { meantAs } from "./meaning-vectors.ts";
+import { meantAs, questionVectorIn } from "./meaning-vectors.ts";
 import {
   answeringProvider,
   fakeProvider,
@@ -462,6 +463,52 @@ const holdsRecalled = (events: unknown): boolean =>
   );
 
 describe("the recall before a chat's question", setUpTime, () => {
+  it("identifies a semantic match and dates its replacement in the model evidence", () => {
+    const supersededAt = new Date("2025-03-01T10:00:00Z");
+    const { memories } = forModel(
+      {
+        items: [],
+        contested: [],
+        notFound: [],
+        truncated: false,
+        memories: [
+          {
+            memory: "prior",
+            about: "customer",
+            attribute: "status",
+            object: null,
+            type: "fact",
+            statement: "Open",
+            quote: null,
+            context: null,
+            source: null,
+            writer: "crm",
+            speaker: { kind: "system" },
+            validFrom: null,
+            validUntil: null,
+            learnedAt: new Date(0),
+            contested: false,
+            confirmed: false,
+            found: "meaning",
+            store: "shared",
+            said: "system",
+            supersededBy: "current",
+            supersededAt,
+          },
+        ],
+      },
+      new Set()
+    );
+    expect(memories).toMatchObject([
+      {
+        memory: "prior",
+        match: "meaning",
+        supersededBy: "current",
+        supersededAt: "2025-03-01T10:00:00.000Z",
+      },
+    ]);
+  });
+
   it("reports how each passage was found, grouping stop words with word matches", () => {
     const matches = ["exact", "meaning", "words", "stop words"] as const;
     const { evidence } = forModel(
@@ -2984,6 +3031,42 @@ const rememberedAbout = async (
 const remembered = async (group: string, statement: string) =>
   await rememberedAbout(group, `Depot ${word()}`, [{ statement }]);
 
+// Give the statements a chosen angle to the actual question vector. A
+// quarter turn of each pair of coordinates gives an orthogonal unit vector.
+const embedStatements = async (
+  question: string,
+  scores: Map<string, number>
+) => {
+  const vector = await questionVectorIn(question);
+  const embeddingModel = await embedderModel();
+  const atScore = (score: number) =>
+    vector.map((value, i) => {
+      const other = i % 2 === 0 ? -(vector[i + 1] ?? 0) : (vector[i - 1] ?? 0);
+      return value * score + other * Math.sqrt(1 - score * score);
+    });
+  await shared().work({
+    at: new Date(),
+    ask: async () =>
+      await Promise.resolve({ kind: "answer", text: "", model: "test" }),
+    handOvers: {
+      handOver: async (sources) =>
+        await Promise.resolve(
+          sources.map(() => ({ kind: "nothing" as const }))
+        ),
+    },
+    contextTokens: null,
+    embedders: {
+      model: embeddingModel,
+      embed: async ({ texts }) =>
+        await Promise.resolve({
+          kind: "vectors",
+          model: embeddingModel,
+          results: texts.map((text) => atScore(scores.get(text) ?? -1)),
+        }),
+    },
+  });
+};
+
 // Memories before a question (GRA-1864): the pack as recall packs it,
 // passages and memories within one budget, each memory with what it rests
 // on and the contested facts among them. From the ways it can fail: a
@@ -2991,6 +3074,138 @@ const remembered = async (group: string, statement: string) =>
 // its words said not found; a contested fact is shown one-sided; the
 // audit log counts what wasn't handed over.
 describe("the recall before a question hands over memories", setUpTime, () => {
+  it("rebuilds semantic answers without a confirmation resting on a retired team rival", async () => {
+    const chat = await recallingChat(says("Done."));
+    const { group } = await teamOf(chat.personId);
+    const reader = { person: chat.personId, groups: ["company", group] };
+    const question = word();
+    const statement = word();
+    const incidental = word();
+    const fact = {
+      about: "c",
+      attribute: "status",
+      type: "fact" as const,
+      speaker: { kind: "system" as const },
+    };
+    const card = { key: "c", kind: "customer" as const, names: [word()] };
+    const store = shared();
+    const {
+      entities,
+      memories: [memory = ""],
+    } = await store.addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [card],
+      memories: [
+        {
+          ...fact,
+          value: "open",
+          statement,
+          basis: { kind: "writer", writer: "crm" },
+        },
+      ],
+    });
+    const {
+      memories: [rival = ""],
+    } = await store.addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group },
+      reader,
+      entities: [{ ...card, id: entities.c }],
+      memories: [
+        {
+          ...fact,
+          value: "closed",
+          statement: word(),
+          basis: { kind: "writer", writer: "ledger" },
+        },
+      ],
+    });
+    await expect(store.confirmMemory({ reader, memory })).resolves.toBe("done");
+    await store.retireWritten({
+      memory: rival,
+      writer: "ledger",
+      change: crypto.randomUUID(),
+    });
+    await remembered(group, incidental);
+    await embedStatements(
+      question,
+      new Map([
+        [statement, 1],
+        [incidental, 0.42],
+      ])
+    );
+    const query = { question, personal: true, budget: turnRecallBudget };
+    const explicit = await recallOwnedAs(env, chat.personId, query);
+    expect(explicit.pack.memories).toContainEqual(
+      expect.objectContaining({ memory, confirmed: true, found: "meaning" })
+    );
+    const { pack } = await recallOwnedAs(
+      env,
+      chat.personId,
+      query,
+      "automatic"
+    );
+    expect(forModel(pack, new Set()).memories).toMatchObject([
+      { memory, confirmed: false, contested: false, match: "meaning" },
+    ]);
+    await chat.ask(question);
+    await chatObjectOf(chat.stub, chat.chat.id).requireBrainDestination(
+      chat.personId
+    );
+  });
+
+  it.each([0.42, 1])(
+    "restricts a turn over a semantic neighbour only for strong evidence (score %s)",
+    async (score) => {
+      const chat = await recallingChat(says("Done."));
+      const { group } = await teamOf(chat.personId);
+      const reader = { person: chat.personId, groups: ["company", group] };
+      const name = word();
+      const question = `${name} ${word()}`;
+      const statement = word();
+      const customer = { key: "c", kind: "customer" as const, names: [word()] };
+      const system = {
+        type: "fact" as const,
+        speaker: { kind: "system" as const },
+        basis: { kind: "writer" as const, writer: "crm" },
+      };
+      const { entities } = await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "audience", group: "company" },
+        entities: [customer, { key: "p", kind: "person", names: [name] }],
+        memories: [
+          {
+            ...system,
+            about: "p",
+            attribute: "owns",
+            object: "c",
+            statement: word(),
+          },
+        ],
+      });
+      await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "audience", group },
+        reader,
+        entities: [{ ...customer, id: entities.c }],
+        memories: [{ ...system, about: "c", statement }],
+      });
+      await embedStatements(question, new Map([[statement, score]]));
+      await chat.ask(question);
+      const body = chat.provider.requests[0]?.body;
+      expect(recallIn(body)?.includes(statement)).toBe(score === 1);
+      const object = chatObjectOf(chat.stub, chat.chat.id);
+      const status = await object
+        .requireBrainDestination(chat.personId)
+        .then(() => "open")
+        .catch((error: unknown) => agentErrors.codeOf(error));
+      expect(status).toBe(
+        score === 1 ? "agent.brain_destination_denied" : "open"
+      );
+    }
+  );
+
   it("uses each question for its own excerpt and marks the literal-only private read", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const readers = owner(userId);

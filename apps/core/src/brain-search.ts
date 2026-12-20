@@ -247,7 +247,12 @@ export const searchAnswer = obj(
     memories: arr(
       obj({
         memory: str(),
-        match: opt(str()),
+        match: opt(
+          str({
+            description:
+              '"meaning" when the statement matched the question by meaning.',
+          })
+        ),
         supersededBy: opt(
           str({
             description: "The memory that replaced this earlier statement.",

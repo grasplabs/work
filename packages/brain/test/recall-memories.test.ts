@@ -122,6 +122,26 @@ describe("disputes across searches", () => {
   const correction = (linkedAbout: string, value = "Finance") =>
     memoryFinding({ ...foundReport("p1", "private", value), linkedAbout });
 
+  it("disputes the current shared value with a private correction while preserving its prior version", () => {
+    const supersededAt = new Date("2025-03-01");
+    const company = memoryFinding();
+    company.memories.meaning = [{ ...support, previous: sales.id, score: 1 }];
+    company.memories.rivals = [
+      { ...sales, supersededBy: support.id, supersededAt },
+    ];
+    const pack = packAcross("role", 1000, [company, correction("E_ref")]);
+    expect(pack.contested).toHaveLength(1);
+    expect(pack.contested[0]?.memories.toSorted()).toStrictEqual(["m2", "p1"]);
+    expect(pack.memories).toContainEqual(
+      expect.objectContaining({
+        memory: sales.id,
+        contested: false,
+        supersededBy: support.id,
+        supersededAt,
+      })
+    );
+  });
+
   it.each([
     {
       scenario: "both managers when only the team sees the dispute",

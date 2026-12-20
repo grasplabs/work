@@ -560,6 +560,12 @@ const dropUnusedReaderSet = (sql: SqlStorage, readerSet: number): void => {
         OR EXISTS (SELECT 1 FROM vector_models
           JOIN vector_blocks ON vector_blocks.model = vector_models.id
             AND vector_blocks.reader_set = ?1)
+        OR EXISTS (SELECT 1 FROM vector_models
+          JOIN memory_vector_codes ON memory_vector_codes.model = vector_models.id
+            AND memory_vector_codes.reader_set = ?1)
+        OR EXISTS (SELECT 1 FROM vector_models
+          JOIN memory_vector_blocks ON memory_vector_blocks.model = vector_models.id
+            AND memory_vector_blocks.reader_set = ?1)
         OR EXISTS (SELECT 1 FROM memories
           WHERE readers = (SELECT key FROM reader_sets WHERE id = ?1))
         OR EXISTS (SELECT 1 FROM memory_extractions

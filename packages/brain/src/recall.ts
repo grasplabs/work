@@ -784,7 +784,7 @@ export const find = (
             ? byMeaning(sql, meaning, reader, search.withheld)
             : [],
           memories: withMemories
-            ? memoriesByMeaning(sql, memorySearch, meaning, withheld, checked)
+            ? memoriesByMeaning(sql, memorySearch, meaning, withheld)
             : [],
         }));
   const found = withMemories

@@ -424,7 +424,7 @@ seen AS MATERIALIZED (
   SELECT m.row AS row, ${endedAtSql} AS ended_at, m.learned_at,
     (m.valid_from IS NULL OR m.valid_from <= ${validSql}) AND
     (m.valid_until IS NULL OR m.valid_until > ${validSql}) AS valid,
-    m.one_value AND m.source IS NOT NULL AND coalesce(m.said_at,m.valid_from) IS NOT NULL AS dated
+    m.one_value AND m.source IS NOT NULL AND m.said_at IS NOT NULL AS dated
   FROM ${currentOnly ? "latest" : "candidates"} c
   CROSS JOIN memories AS m ON m.row=c.row
   WHERE ${currentOnly ? "1" : `m.learned_at <= ?4 AND ${visibleSql("m")}`}
@@ -432,22 +432,22 @@ seen AS MATERIALIZED (
 -- Only verified source assertions may revise another source. Neither
 -- ingestion order nor the outside speaker tag identifies an author.
 dated AS MATERIALIZED (
- SELECT m.row,m.id,m.entity,m.value_key,coalesce(m.said_at,m.valid_from) AS asserted,
+ SELECT m.row,m.id,m.entity,m.value_key,m.said_at AS asserted,
   first_value(m.value_key) OVER (PARTITION BY m.entity,m.attribute,json_extract(m.speaker,'$.person')
-   ORDER BY coalesce(m.said_at,m.valid_from) DESC,m.value_key DESC) AS highest_value,
+   ORDER BY m.said_at DESC,m.value_key DESC) AS highest_value,
   first_value(m.id) OVER newest AS successor,
   first_value(m.row) OVER newest AS successor_row,
   first_value(m.value_key) OVER newest AS latest_value,
-  first_value(coalesce(m.said_at,m.valid_from)) OVER newest AS latest_at,
+  first_value(m.said_at) OVER newest AS latest_at,
   first_value(m.learned_at) OVER newest AS learned
  FROM seen a CROSS JOIN memories m ON m.row=a.row
  WHERE a.dated AND a.valid AND a.ended_at IS NULL
    AND json_extract(m.speaker,'$.kind')='internal'
  WINDOW newest AS (PARTITION BY m.entity,m.attribute,json_extract(m.speaker,'$.person')
-   ORDER BY coalesce(m.said_at,m.valid_from) DESC,m.value_key,m.id DESC)
+   ORDER BY m.said_at DESC,m.value_key,m.id DESC)
 ),
 resolutions AS (
- SELECT c.memory,o.memory AS rival,c.at FROM memory_confirmations c
+ SELECT c.memory,o.memory AS rival FROM memory_confirmations c
  JOIN memory_confirmed_over o ON o.confirmation=c.row
  JOIN memories target ON target.row=c.memory
  WHERE c.at<=?4 AND NOT EXISTS (
@@ -457,7 +457,7 @@ resolutions AS (
 revisions AS MATERIALIZED (
  SELECT d.*,row_number() OVER (PARTITION BY successor ORDER BY asserted DESC,id DESC) AS position FROM dated d WHERE d.asserted<d.latest_at AND d.value_key IS NOT d.latest_value
  AND d.highest_value=d.latest_value
- AND NOT EXISTS (SELECT 1 FROM resolutions WHERE memory=d.row AND rival=d.successor_row AND at>=d.latest_at)
+ AND NOT EXISTS (SELECT 1 FROM resolutions WHERE memory=d.row AND rival=d.successor_row)
 ),
 -- Keep the expensive window and confirmation checks lazy. A writer's
 -- own profile, for instance, contains no dated source assertions.
