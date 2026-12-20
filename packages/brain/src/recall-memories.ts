@@ -15,7 +15,7 @@ import type {
   Reader,
   RecallRequest,
 } from "./contract.ts";
-import { foldIdentifier, foldName } from "./entities.ts";
+import { foldIdentifier } from "./entities.ts";
 import {
   IdentityLimitError,
   identityBatches,
@@ -51,7 +51,13 @@ import { byBytes, byFreshness, foundOrder } from "./order.ts";
 import { companyOf, readableSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
 import { jsonSlices, sqliteStringMaxBytes } from "./sql-lists.ts";
-import { hasTellingWord, sequenceOf, termsOf, wordsOf } from "./words.ts";
+import {
+  foldName,
+  hasTellingWord,
+  sequenceOf,
+  termsOf,
+  wordsOf,
+} from "./words.ts";
 
 // Memories in recall (GRA-1742): what recall.ts `find` adds to the
 // passages. Two ways, a few statements each, all synchronous, so a recall

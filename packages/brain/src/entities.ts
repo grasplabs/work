@@ -30,7 +30,7 @@ import {
 import type { HeldMemory } from "./memories.ts";
 import { byBytes } from "./order.ts";
 import { readableSql } from "./reader-sets.ts";
-import { foldForSearch, sequenceOf } from "./words.ts";
+import { foldName, sequenceOf } from "./words.ts";
 
 // Entities (contract.ts "Memories and entities"): the things memories are
 // about, each with the store's own id and kind. Its names and identifiers
@@ -45,13 +45,6 @@ const kindSchema = z.enum(entityKinds);
 
 /** A name's type as stored. */
 const nameTypeSchema = z.enum(["name", "email", "ref"]);
-
-/** Runs of white space, as one. */
-const spaces = /\s+/gu;
-
-/** A name as a find compares it: folded as search folds words, its spaces as one. */
-export const foldName = (name: string): string =>
-  foldForSearch(name).replaceAll(spaces, " ").trim();
 
 /**
  * An identifier as it is compared: an email without case, a reference as

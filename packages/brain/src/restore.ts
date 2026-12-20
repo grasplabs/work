@@ -90,7 +90,7 @@ import { readerSetKeyOf, readerSetOf } from "./reader-sets.ts";
 import { planOf, restatementOf, valueKeyFor } from "./remember.ts";
 import { memoriesWrittenSinceSql, restoreFailedSql } from "./restoring.ts";
 import { indexSkill } from "./skill-index.ts";
-import { indexMemoryWords } from "./words.ts";
+import { indexMemoryWords } from "./word-index.ts";
 import { WorkError, defineWork, enqueueWork } from "./work.ts";
 import type { WorkContext } from "./work.ts";
 

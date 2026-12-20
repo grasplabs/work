@@ -12,7 +12,7 @@ import { ChatTranscript, frameBytes } from "../src/chat-transcript.ts";
 import { ChatWorkRecord } from "../src/chat-work.ts";
 import { maxQueuedChat } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
-import { brainPersonRead } from "../src/history-access.ts";
+import { encodeBrainPin, brainVersionRead } from "../src/history-access.ts";
 import { watchEnds } from "../src/socket-watchers.ts";
 import {
   askIn,
@@ -645,7 +645,7 @@ describe("a chat followed on its own object", () => {
           state.storage.sql.exec(
             "INSERT INTO run_sources (run_id, source_id) VALUES (?, ?)",
             `run-${run}`,
-            brainPersonRead(crypto.randomUUID())
+            encodeBrainPin({ kind: "person", userId: crypto.randomUUID() })
           );
         }
       });
@@ -758,7 +758,13 @@ describe("a chat followed on its own object, while it reads", () => {
           state.storage.sql.exec(
             "INSERT INTO run_sources (run_id, source_id) VALUES (?, ?)",
             `run-${run}`,
-            `brain-version:${JSON.stringify(["upload", crypto.randomUUID(), 1])}`
+            brainVersionRead(
+              {
+                source: { producer: "upload", id: crypto.randomUUID() },
+                version: 1,
+              },
+              "person"
+            )
           );
         }
       });
@@ -877,7 +883,13 @@ describe("a chat followed on its own object, while it reads", () => {
           state.storage.sql.exec(
             "INSERT INTO run_sources (run_id, source_id) VALUES (?, ?)",
             `run-${run}`,
-            `brain-version:${JSON.stringify(["upload", crypto.randomUUID(), 1])}`
+            brainVersionRead(
+              {
+                source: { producer: "upload", id: crypto.randomUUID() },
+                version: 1,
+              },
+              "person"
+            )
           );
         }
       });

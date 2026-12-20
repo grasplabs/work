@@ -2,7 +2,7 @@ import { placeChunks } from "./chunk-blocks.ts";
 import { chunksOf } from "./chunks.ts";
 import type { Chunk } from "./chunks.ts";
 import { hashOf } from "./files.ts";
-import { indexWords } from "./words.ts";
+import { indexWords } from "./word-index.ts";
 import type { WordMemo } from "./words.ts";
 
 export interface IndexedChunk extends Chunk {

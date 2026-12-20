@@ -5,7 +5,7 @@
 import { runInDurableObject } from "cloudflare:test";
 
 import migrations from "../src/db/migrations/migrations.js";
-import { indexWords } from "../src/words.ts";
+import { indexWords } from "../src/word-index.ts";
 
 /** The statements of the migration that made the blocks (0026), as the migrator splits them. */
 const statements = (

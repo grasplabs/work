@@ -44,14 +44,7 @@ import {
   searchAnswer,
   searchBrainFor,
 } from "./brain-search.ts";
-import {
-  brainCompanyMemoryRead,
-  brainCompanyVersionRead,
-  brainMemoryRead,
-  brainPersonRead,
-  brainRestingMemoryRead,
-  brainTeamVersionRead,
-} from "./history-access.ts";
+import { brainVersionRead, encodeBrainPin } from "./history-access.ts";
 
 // The company brain for a chat's code: `await tools.brainRecall({ question,
 // budget })`, `await tools.brainFindEntities({ name })`,
@@ -154,15 +147,11 @@ const handedOf = (
  * read (GRA-1762: code passes what it read on to Apps, workflows and
  * connections, where no pin of the chat's follows it). Everything the
  * answer rests on is pinned with the run before the code gets it, as
- * recall's are at that reach: in their own chat each version as
- * `brain-team-version` (checked as their teams), and each memory it rests
- * on with what that memory rests on (its source or writer, whose word it
- * is, its entities: GRA-1982), as `brain-memory` when it handed it over
- * and `brain-resting-memory` when it didn't (checked as the person, which
- * for the shared store it names is their teams and the company);
- * elsewhere as `brain-company-version` and `brain-company-memory`,
- * checked as the company, and cut while the chat has anyone Grasp can't
- * name (history-access.ts). So a run is withheld and its result replaced
+ * for versions recalled at that reach. In a personal chat, recheck
+ * versions as the person's teams and shared memories as the person.
+ * Distinguish cited memories from dependencies for outside attribution.
+ * Elsewhere check all pins as the company and withhold them while a
+ * guest is present (history-access.ts). A run's result is replaced
  * once an erasure took anything it rests on, a person's included: her
  * card's name, a fact in her word, though the documents they were drawn
  * from stay. Recorded as every call of its code is, refused or
@@ -189,19 +178,25 @@ const entitiesRead = async (
           const shown = new Set(given);
           await recordBrainReads(env, scope, [
             ...versions.map((version) =>
-              ownChat
-                ? brainTeamVersionRead(version)
-                : brainCompanyVersionRead(version)
+              brainVersionRead(version, ownChat ? "teams" : "company")
             ),
             // Pin both the memories shown and what they rest on so an
             // erasure of either reaches the chat (history-access.ts).
             ...memories.map((memory) => {
               if (!ownChat) {
-                return brainCompanyMemoryRead(memory);
+                return encodeBrainPin({
+                  kind: "memory",
+                  reach: "company",
+                  role: "cited",
+                  ref: memory,
+                });
               }
-              return shown.has(memory.memory)
-                ? brainMemoryRead(memory)
-                : brainRestingMemoryRead(memory);
+              return encodeBrainPin({
+                kind: "memory",
+                reach: "person",
+                role: shown.has(memory.memory) ? "cited" : "resting",
+                ref: memory,
+              });
             }),
           ]);
         },
@@ -263,9 +258,10 @@ export class BrainAgentApi extends RunApi {
             this.env,
             scope,
             items.map(({ source, version }) =>
-              ownChat
-                ? brainTeamVersionRead({ source, version })
-                : brainCompanyVersionRead({ source, version })
+              brainVersionRead(
+                { source, version },
+                ownChat ? "teams" : "company"
+              )
             )
           );
         },
@@ -297,11 +293,11 @@ export class BrainAgentApi extends RunApi {
           keep: async ({ versions, people }) => {
             await recordBrainReads(this.env, scope, [
               ...versions.map((version) =>
-                ownChat
-                  ? brainTeamVersionRead(version)
-                  : brainCompanyVersionRead(version)
+                brainVersionRead(version, ownChat ? "teams" : "company")
               ),
-              ...people.map((userId) => brainPersonRead(userId)),
+              ...people.map((userId) =>
+                encodeBrainPin({ kind: "person", userId })
+              ),
             ]);
           },
         },

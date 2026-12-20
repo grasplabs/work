@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import type { PinnedMemory } from "../src/brain.ts";
 import {
-  brainCompanyMemoryRead,
-  brainMemoryRead,
-  brainRestingMemoryRead,
-  brainVersionRead,
   outsideReadOf,
+  encodeBrainPin,
+  brainVersionRead,
 } from "../src/history-access.ts";
-import type { MemoryPin } from "../src/history-access.ts";
 
 // What a run's record of a Brain read names as read from outside
 // (`outsideReadOf`), which the recall before a question and `searchBrain`
@@ -26,9 +24,7 @@ const record = {
 } as const;
 
 /** A memory of the shared store drawn from `source`. */
-const pinOf = (
-  source: NonNullable<MemoryPin["basis"]>["source"]
-): MemoryPin => ({
+const pinOf = (source: PinnedMemory["basis"]["source"]): PinnedMemory => ({
   store: "shared",
   memory: crypto.randomUUID(),
   basis: {
@@ -48,12 +44,42 @@ describe("what a run's Brain read names as read from outside", () => {
     const told = { connectionId, told: "brain" };
 
     expect({
-      handedOver: outsideReadOf(brainMemoryRead(fromRecord)),
-      company: outsideReadOf(brainCompanyMemoryRead(fromRecord)),
-      resting: outsideReadOf(brainRestingMemoryRead(fromRecord)),
-      upload: outsideReadOf(brainMemoryRead(fromUpload)),
+      handedOver: outsideReadOf(
+        encodeBrainPin({
+          kind: "memory",
+          reach: "person",
+          role: "cited",
+          ref: fromRecord,
+        })
+      ),
+      company: outsideReadOf(
+        encodeBrainPin({
+          kind: "memory",
+          reach: "company",
+          role: "cited",
+          ref: fromRecord,
+        })
+      ),
+      resting: outsideReadOf(
+        encodeBrainPin({
+          kind: "memory",
+          reach: "person",
+          role: "resting",
+          ref: fromRecord,
+        })
+      ),
+      upload: outsideReadOf(
+        encodeBrainPin({
+          kind: "memory",
+          reach: "person",
+          role: "cited",
+          ref: fromUpload,
+        })
+      ),
       // The record itself, as a recalled version names it: the same.
-      version: outsideReadOf(brainVersionRead({ source: record, version: 1 })),
+      version: outsideReadOf(
+        brainVersionRead({ source: record, version: 1 }, "person")
+      ),
     }).toStrictEqual({
       handedOver: told,
       company: told,

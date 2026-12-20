@@ -585,7 +585,7 @@ const readJobSource = async (
     text: "The completed job is job-1.",
     readers: { kind: "everyone" },
   });
-  await read(brainVersionRead(version));
+  await read(brainVersionRead(version, "person"));
   return async () => {
     await changeSourceReaders(env, {
       source: version.source,
@@ -617,10 +617,13 @@ const stagedFromChat = async (fx: Fixture, runId: string) => {
     Date.now()
   );
   await read(
-    brainVersionRead({
-      source: { producer: "upload", id: crypto.randomUUID() },
-      version: 1,
-    })
+    brainVersionRead(
+      {
+        source: { producer: "upload", id: crypto.randomUUID() },
+        version: 1,
+      },
+      "person"
+    )
   );
   const committed = await call(fx, fx.bob, "jobs.markDone", args, {
     ...agent,

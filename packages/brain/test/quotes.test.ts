@@ -18,7 +18,8 @@ import { evidenceIn } from "../src/evidence.ts";
 import { fileKeyOf } from "../src/files.ts";
 import { pairOf, quoteIndexOf } from "../src/quotes.ts";
 import type { BrainStore } from "../src/store.ts";
-import { reindexWords, sequenceOf } from "../src/words.ts";
+import { reindexWords } from "../src/word-index.ts";
+import { sequenceOf } from "../src/words.ts";
 import { readableIds } from "./entity-helpers.ts";
 import { lookupContexts } from "./memory-contexts.ts";
 

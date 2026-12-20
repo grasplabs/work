@@ -20,7 +20,8 @@ import { readableSql, withheldSourcesSql } from "./reader-sets.ts";
 import { homeMetaFrom, meets, skillNeedsFrom } from "./skill-needs.ts";
 import { skillFrontmatterOf, skillsSelectedMax } from "./skills.ts";
 import { cosineOf, fineOf } from "./vectors.ts";
-import { indexSkillWords, termsOf } from "./words.ts";
+import { indexSkillWords } from "./word-index.ts";
+import { termsOf } from "./words.ts";
 
 const strings = z.array(z.string());
 const toolNames = z.object({ tools: strings });

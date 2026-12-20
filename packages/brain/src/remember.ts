@@ -15,7 +15,7 @@ import type {
   newMemoriesSchema,
   Speaker,
 } from "./contract.ts";
-import { foldIdentifier, foldName, keepNames, mayName } from "./entities.ts";
+import { foldIdentifier, keepNames, mayName } from "./entities.ts";
 import { requireWriterEpoch, subjectOf, writerSubjectOf } from "./erasure.ts";
 import type { EvidenceSpan } from "./evidence.ts";
 import { spanColumns, storedSpans } from "./evidence.ts";
@@ -52,7 +52,8 @@ import {
   readerSetOf,
 } from "./reader-sets.ts";
 import { isRestoring } from "./restoring.ts";
-import { foldForSearch, indexMemoryWords } from "./words.ts";
+import { indexMemoryWords } from "./word-index.ts";
+import { foldName, foldForSearch } from "./words.ts";
 import type { WordMemo } from "./words.ts";
 
 // Adding memories (contract.ts `addMemories`): checked whole first, then

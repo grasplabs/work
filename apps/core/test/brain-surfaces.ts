@@ -4583,6 +4583,29 @@ export const coreProbes = {
     )),
   ],
   // Pure: a skill is valid only as a pin, with a scope the Brain knows.
+  pinnedMemorySchema: async () => [
+    await answer(
+      "a shared memory and its placement",
+      async () =>
+        await Promise.resolve(
+          ["shared", "unknown"].map(
+            (storeName) =>
+              coreBrain.pinnedMemorySchema.safeParse({
+                store: storeName,
+                memory: crypto.randomUUID(),
+                basis: {
+                  about: crypto.randomUUID(),
+                  object: null,
+                  writer: "probe",
+                  learnedAt: 0,
+                  speaker: { kind: "system" },
+                  source: null,
+                },
+              }).success
+          )
+        )
+    ),
+  ],
   pinnedVersionRefSchema: async () => [
     await answer(
       "skill scopes",

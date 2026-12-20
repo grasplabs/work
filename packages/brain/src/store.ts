@@ -328,7 +328,7 @@ import {
   reindexWords,
   startWordsRebuild,
   wordsRebuilding,
-} from "./words.ts";
+} from "./word-index.ts";
 import {
   newWorkState,
   queueDueAt,

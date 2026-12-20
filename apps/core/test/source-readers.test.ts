@@ -21,7 +21,7 @@ import {
 } from "../src/brain.ts";
 import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { brainVersionRead, readableSources } from "../src/history-access.ts";
+import { readableSources, brainVersionRead } from "../src/history-access.ts";
 import worker from "../src/index.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
@@ -757,7 +757,7 @@ describe("readers copied from the source", () => {
         workspaceId: personalWorkspaceId(personId),
         chatId: chatIdSchema.parse(crypto.randomUUID()),
       };
-      const pin = brainVersionRead({ source, version: 1 });
+      const pin = brainVersionRead({ source, version: 1 }, "person");
       const cache = {};
       const read = async (connectionId = id) => {
         const { readable } = await readableSources(env, scope, [pin], cache);

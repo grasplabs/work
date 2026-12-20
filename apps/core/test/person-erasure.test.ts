@@ -606,10 +606,13 @@ const keptKey = async (
     )
       .bind(
         runId,
-        brainVersionRead({
-          source: { producer: "upload", id: crypto.randomUUID() },
-          version: 1,
-        }),
+        brainVersionRead(
+          {
+            source: { producer: "upload", id: crypto.randomUUID() },
+            version: 1,
+          },
+          "person"
+        ),
         workspaceId,
         chat.id,
         agentId,

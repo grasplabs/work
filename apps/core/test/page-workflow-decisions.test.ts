@@ -640,7 +640,7 @@ const startedFromChat = async (
   )
     .bind(
       runId,
-      brainVersionRead({ source, version: 1 }),
+      brainVersionRead({ source, version: 1 }, "person"),
       workspaceId,
       chat.id,
       agentId,
