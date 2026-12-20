@@ -215,6 +215,7 @@ export const startTurnRecallAs = (
     },
     prepareNext: async (query: string) => {
       const turn = await started;
+      await turn.first;
       const current = await memberGroupsOf(env, personId, reach);
       const next = await turn.prepareNext({
         reader: readerFor(current, reach),
@@ -255,10 +256,7 @@ export const recallOwnedAs = async (
   );
   return passFor(
     personId,
-    await clientFor(env, personId, request.reader).recallWithOwnership(
-      request,
-      company
-    )
+    await clientFor(env, personId, request.reader).recallOwned(request, company)
   );
 };
 

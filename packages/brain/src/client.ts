@@ -35,8 +35,7 @@ export interface BrainClientOptions {
   checked?: string[];
   /** Recheck revocable candidates in both stores. Without this check a resolved search stands alone. */
   stillAllowed?: (shared: string[], own: string[]) => Promise<boolean>;
-  onOutcomeError?: (error: unknown, at: number) => void | Promise<void>;
-  clock?: () => number;
+  onOutcomeError?: (error: unknown) => void | Promise<void>;
 }
 
 export interface RecallScope {
@@ -885,7 +884,7 @@ type OutcomePack = Pick<Pack, "truncated"> & {
 
 /** Count a settled search once, even if it needed several lookups. */
 const noteRecallOutcome = async (
-  { shared, onOutcomeError, clock = Date.now }: BrainClientOptions,
+  { shared, onOutcomeError }: BrainClientOptions,
   { mode }: RecallRequest,
   { items, memories, truncated }: OutcomePack
 ) => {
@@ -898,7 +897,7 @@ const noteRecallOutcome = async (
   } catch (error) {
     // Neither a failed diagnostic nor its reporter may discard a completed pack.
     try {
-      await onOutcomeError?.(error, clock());
+      await onOutcomeError?.(error);
     } catch {
       // Reporting is best effort.
     }
@@ -965,10 +964,11 @@ const startTurnRecall = (
             keepFirst && refresh ? await findAs(options, prior) : prior;
           const next = await findAs(options, {
             request: {
-              ...query,
+              ...request,
               reader: scope.reader,
-              budget: request.budget,
-              mode: "automatic",
+              question: query.question,
+              meaning: query.meaning,
+              withoutMeaning: query.withoutMeaning,
             },
             company: scope.company,
           });
@@ -996,7 +996,7 @@ export const createBrainClient = (options: BrainClientOptions) => {
     packedFrom(await findAs(options, { request, company }));
   return {
     /** Include private-read attribution and the dependencies to recheck on replay. */
-    recallWithOwnership: async (request: RecallRequest, company?: Reader) => {
+    recallOwned: async (request: RecallRequest, company?: Reader) => {
       const result = withOwnership(await search(request, company));
       await noteRecallOutcome(options, request, result.pack);
       return result;
@@ -1005,20 +1005,6 @@ export const createBrainClient = (options: BrainClientOptions) => {
       const { pack } = await search(request);
       await noteRecallOutcome(options, request, pack);
       return pack;
-    },
-    /** A personal search never asks the shared store for candidates. */
-    recallOwned: async (request: RecallRequest): Promise<ClientPack> => {
-      if (!options.own || request.reader.person === null) {
-        throw new Error("Personal recall requires a person and their store");
-      }
-      const pack = packAcross(request.question, request.budget.tokens, [
-        await options.own.find(request),
-      ]);
-      await noteRecallOutcome(options, request, pack);
-      return {
-        ...pack,
-        memories: pack.memories.map((memory) => ({ ...memory, store: "own" })),
-      };
     },
     /** Code gets shared passages alone, with no contribution from memory ranking. */
     recallPassages: async (request: RecallRequest) => {

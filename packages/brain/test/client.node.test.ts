@@ -84,7 +84,7 @@ describe("standalone Brain client", () => {
     });
     const search = { ...request, question: plan.query };
     const both = await client.recall(search);
-    const personal = await client.recallOwned(search);
+    const attributed = await client.recallOwned(search);
     const sdk = await client.recallPassages({ ...search, reader: company });
     expect(
       both.items.map(({ source, evidenceWeek }) => [source, evidenceWeek])
@@ -92,12 +92,29 @@ describe("standalone Brain client", () => {
       ["company", "2026-W48"],
       ["personal", "2026-W48"],
     ]);
-    expect(personal.items.map((item) => item.source)).toStrictEqual([
-      "personal",
-    ]);
+    expect(attributed.fromOwn).toBeTruthy();
+    expect(attributed.pack).toStrictEqual(both);
     expect(sdk.items.map((item) => item.source)).toStrictEqual(["sdk"]);
     expect(outcomes).toHaveLength(3);
   });
+
+  it.each([{ asOf: new Date("2025-01-01") }, { only: "passages" as const }])(
+    "keeps the original limits %o when resolving a question",
+    async (limits) => {
+      const shared = handle(({ question }) => found(question));
+      const find = vi.spyOn(shared, "find");
+      const turn = createBrainClient({ shared }).startTurnRecall({
+        ...request,
+        ...limits,
+      });
+      await turn.first;
+      const next = await turn.prepareNext({ reader });
+      await next.read({ question: "shipment" });
+      expect(find).toHaveBeenCalledWith(
+        expect.objectContaining({ question: "shipment", ...limits })
+      );
+    }
+  );
 
   it.each(["shared", "own", "linked"])(
     "drops the literal answer after the %s epoch changes",
@@ -222,12 +239,11 @@ describe("standalone Brain client", () => {
       outcomes.push(outcome);
       await Promise.reject(new Error("offline"));
     };
-    const errors: number[] = [];
+    const errors: unknown[] = [];
     const client = createBrainClient({
       shared,
-      clock: () => 7,
-      onOutcomeError: (_, at) => {
-        errors.push(at);
+      onOutcomeError: (error) => {
+        errors.push(error);
       },
     });
     const turn = client.startTurnRecall(
@@ -241,6 +257,6 @@ describe("standalone Brain client", () => {
     expect(outcomes).toStrictEqual([
       { mode: "automatic", empty: false, truncated: false },
     ]);
-    expect(errors).toStrictEqual([7]);
+    expect(errors).toStrictEqual([new Error("offline")]);
   });
 });
