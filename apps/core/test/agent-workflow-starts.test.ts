@@ -13,11 +13,7 @@ import { memberOf } from "../src/auth/identity.ts";
 import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import { addSource, readSourceVersionAs, workBrain } from "../src/brain.ts";
 import { confirmHeldStart, sweepHeldStartInputs } from "../src/held-starts.ts";
-import {
-  brainPersonRead,
-  brainTeamVersionRead,
-  brainVersionRead,
-} from "../src/history-access.ts";
+import { brainVersionRead, encodeBrainPin } from "../src/history-access.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { runsEvidence } from "../src/workflows/resource-reads.ts";
@@ -734,7 +730,7 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     });
     const chat = await chatOf(chats, person);
     const run = await chat.inRun([
-      brainTeamVersionRead({ source, version: 1 }),
+      brainVersionRead({ source, version: 1 }, "teams"),
     ]);
     expect({
       start: await outcome(run.start(workflow.id, { who: "Celeste" }, "greet")),
@@ -803,7 +799,9 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
         change: crypto.randomUUID(),
         readers: { kind: "everyone" },
       });
-      const workflows = await inRun([brainVersionRead({ source, version: 1 })]);
+      const workflows = await inRun([
+        brainVersionRead({ source, version: 1 }, "person"),
+      ]);
       const held = await workflows.start(workflow.id, { who }, who);
       const listed = await person.api.heldStarts.list();
       const shown = listed.find(({ id }) => id === held.held);
@@ -890,7 +888,7 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     await grantStart(builder, chats.agent.agentId, workflow.id);
     const { chatId, inRun } = await chatOf(chats, person);
     const named = await signedInApi(idp, "user");
-    const read = brainPersonRead(named.userId);
+    const read = encodeBrainPin({ kind: "person", userId: named.userId });
     // What the chat had read before its agent asked: who knows about a
     // topic, which names a member.
     await runInDurableObject(
@@ -949,7 +947,7 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
       (_object, state) => {
         state.storage.sql.exec(
           "INSERT INTO run_sources (run_id, source_id, withheld_at) VALUES ('run-1', ?, NULL)",
-          brainPersonRead(person.userId)
+          encodeBrainPin({ kind: "person", userId: person.userId })
         );
       }
     );

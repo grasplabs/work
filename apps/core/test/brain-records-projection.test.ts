@@ -25,9 +25,9 @@ import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainRecords, teamMembers } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
-  brainVersionRead,
   erasedSources,
   readableSources,
+  brainVersionRead,
 } from "../src/history-access.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { answering } from "./chat-env-faults.ts";
@@ -332,7 +332,7 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
       workspaceId: personalWorkspaceId(member.userId),
       chatId: chatIdSchema.parse(crypto.randomUUID()),
     };
-    const pin = brainVersionRead(ref);
+    const pin = brainVersionRead(ref, "person");
     const publicFact = await search(admin.userId, "quartzite");
     const denied = await search(
       admin.userId,
@@ -617,7 +617,7 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
           sources: [item.source, unknown],
           memories: [],
         });
-      const pin = brainVersionRead(item);
+      const pin = brainVersionRead(item, "person");
       const gone = { sources: [item.source], memories: [] };
       const during = await search(admin.userId, "chalcedony");
       expect({

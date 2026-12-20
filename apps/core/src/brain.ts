@@ -36,7 +36,7 @@ export { removalsMax } from "@grasp-os/brain/contract";
 export { memoryTypes } from "@grasp-os/brain/contract";
 /** The longest group name the Brain takes: a reader whose name is longer is nobody. */
 export { principalMaxLength } from "@grasp-os/brain/contract";
-/** Whose word a memory is, as the Brain names it: what a chat pins of it (history-access.ts). */
+/** Whose word a memory is, as the Brain names it. */
 export { speakerSchema } from "@grasp-os/brain/contract";
 export type {
   ContestedCursor,
@@ -118,6 +118,7 @@ export {
   erasedForGoodAs,
   erasedHomeSources,
   personalSourceAccess,
+  pinnedMemorySchema,
   pinnedVersionRefSchema,
   readableMemoriesAs,
   readableVersionsAs,

@@ -8,8 +8,8 @@ import { addSource } from "../src/brain.ts";
 import { withheldSummary } from "../src/chat-agent.ts";
 import {
   appRead,
-  brainMemoryRead,
   brainVersionRead,
+  encodeBrainPin,
 } from "../src/history-access.ts";
 import {
   activeTurnIn,
@@ -94,7 +94,8 @@ const readablePin = async (): Promise<string> =>
       change: crypto.randomUUID(),
       text: "The route plan.",
       readers: { kind: "everyone" },
-    })
+    }),
+    "person"
   );
 
 /**
@@ -536,25 +537,33 @@ describe("a check of what the chat read that fails", setUpTime, () => {
     {
       name: "the person's own store, for a version",
       pin: () =>
-        brainVersionRead({
-          source: { producer: "upload", id: crypto.randomUUID() },
-          version: 1,
-        }),
+        brainVersionRead(
+          {
+            source: { producer: "upload", id: crypto.randomUUID() },
+            version: 1,
+          },
+          "person"
+        ),
       away: { BRAIN_STORE: ownStoresFailing("readableVersions") },
     },
     {
       name: "the person's own store, for a memory",
       pin: () =>
-        brainMemoryRead({
-          store: "own",
-          memory: crypto.randomUUID(),
-          basis: {
-            source: null,
-            writer: "app:crm",
-            learnedAt: 0,
-            speaker: { kind: "system" },
-            about: crypto.randomUUID(),
-            object: null,
+        encodeBrainPin({
+          kind: "memory",
+          reach: "person",
+          role: "cited",
+          ref: {
+            store: "own",
+            memory: crypto.randomUUID(),
+            basis: {
+              source: null,
+              writer: "app:crm",
+              learnedAt: 0,
+              speaker: { kind: "system" },
+              about: crypto.randomUUID(),
+              object: null,
+            },
           },
         }),
       away: { BRAIN_STORE: ownStoresFailing("readableMemories") },

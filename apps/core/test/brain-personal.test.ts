@@ -32,9 +32,9 @@ import type {
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
-  brainMemoryRead,
-  brainVersionRead,
   readableSources,
+  brainVersionRead,
+  encodeBrainPin,
 } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { ageOwnErasure, breakOwnStore } from "./brain-own-store.ts";
@@ -377,15 +377,24 @@ describe("personal recall and replay", () => {
     if (!basis) {
       throw new Error("Missing team memory");
     }
-    const local = brainVersionRead({ source, version: 1 });
-    const live = brainVersionRead({
-      source: { producer: "record", id: crypto.randomUUID() },
-      version: 1,
-    });
-    const pin = brainMemoryRead({
-      store: "shared",
-      memory,
-      basis: { ...basis, source: null },
+    const local = brainVersionRead({ source, version: 1 }, "person");
+    const live = brainVersionRead(
+      {
+        source: { producer: "record", id: crypto.randomUUID() },
+        version: 1,
+      },
+      "person"
+    );
+    const { memory: pinnedId, ...evidence } = basis;
+    const pin = encodeBrainPin({
+      kind: "memory",
+      reach: "person",
+      role: "cited",
+      ref: {
+        store: "shared",
+        memory: pinnedId,
+        basis: { ...evidence, source: null },
+      },
     });
     const scope = {
       personId,
@@ -466,7 +475,7 @@ describe("personal recall and replay", () => {
       workspaceId: personalWorkspaceId(personId),
       chatId: chatIdSchema.parse(crypto.randomUUID()),
     };
-    const pin = brainVersionRead({ source, version: 1 });
+    const pin = brainVersionRead({ source, version: 1 }, "person");
     let checks = 0;
     let epochs = 0;
     let accounts = 0;

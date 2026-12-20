@@ -8,8 +8,8 @@ import {
   recallLimit,
   valueMaxLength,
 } from "../src/contract.ts";
-import { foldName } from "../src/entities.ts";
 import { maxIdentityRows, memoryProjection } from "../src/identity.ts";
+import { foldName } from "../src/words.ts";
 import {
   audience,
   fact,

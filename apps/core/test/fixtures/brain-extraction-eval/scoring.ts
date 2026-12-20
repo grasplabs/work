@@ -1,13 +1,9 @@
 import { attributeRuleOf, speakerSchema } from "@grasp-os/brain/contract";
 import type { Speaker } from "@grasp-os/brain/contract";
+import { foldName } from "@grasp-os/brain/words";
 import { z } from "zod";
 
-// By relative path: matching must fold names and values, and key a memory
-// filed under no attribute, exactly as the store does, and the package
-// exports only its contract and store. Pure functions, read by the
-// evaluation alone.
-// oxlint-disable-next-line no-restricted-imports -- the Brain's own folding, see above
-import { foldName } from "../../../../../packages/brain/src/entities.ts";
+// Key a memory filed under no attribute exactly as the store does.
 // oxlint-disable-next-line no-restricted-imports -- the Brain's own restatement key, see above
 import { restatementOf } from "../../../../../packages/brain/src/remember.ts";
 import { isVersionProbe, valuesOf } from "./set.ts";

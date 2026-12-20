@@ -569,8 +569,8 @@ const memoryPlacesSchema = z.array(
  * person must still belong to the relevant teams. The chat's own-store
  * reads have a different rule (personal confirmation). Only a personal
  * recall can have such a version, and only the owner's store can prove it.
- * A memory with `about` (one a linked correction stands on, history-access.ts
- * `brainStandingMemoryRead`) is asked about that entity, a read per entity,
+ * A memory with `about` (a standing pin in history-access.ts) is
+ * checked against that entity, a read per entity,
  * as its replay asks it: retired or not, while it is still about it.
  */
 export const coversBrainReads = async (
@@ -756,20 +756,19 @@ export const memoryPin = (
   basis: { ...basis, source: source === null ? null : sourceRefOf(source) },
 });
 
-const pinnedMemoriesSchema = z.array(
-  z.strictObject({
-    store: memoryStoreSchema,
-    memory: memoryIdSchema,
-    basis: z.strictObject({
-      source: sourceRefSchema.nullable(),
-      writer: z.string().min(1).nullable(),
-      learnedAt: z.int().nonnegative(),
-      speaker: speakerSchema,
-      about: entityIdSchema,
-      object: entityIdSchema.nullable(),
-    }),
-  })
-);
+export const pinnedMemorySchema = z.strictObject({
+  store: memoryStoreSchema,
+  memory: memoryIdSchema,
+  basis: z.strictObject({
+    source: sourceRefSchema.nullable(),
+    writer: z.string().min(1).nullable(),
+    learnedAt: z.int().nonnegative(),
+    speaker: speakerSchema,
+    about: entityIdSchema,
+    object: entityIdSchema.nullable(),
+  }),
+});
+const pinnedMemoriesSchema = z.array(pinnedMemorySchema);
 
 /**
  * Of `keys` and `memories`, those an erasure took for good in `store`

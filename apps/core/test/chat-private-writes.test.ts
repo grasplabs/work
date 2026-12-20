@@ -69,6 +69,7 @@ import {
   word,
   writesNote,
 } from "./notes-app.ts";
+import { withRecallClock } from "./recall-clock.ts";
 import { keptOnceHandedOver } from "./run-hand-overs.ts";
 import { leave } from "./runs.ts";
 import { callAuth, outcome, signedInApi, unique } from "./sign-in.ts";
@@ -256,7 +257,10 @@ const heldNote = async ({
       quote: statement,
     });
   }
-  await notes.ask(`When does depot ${depot} open? Note it.`);
+  // This fixture needs a private read before it can test confirmation.
+  await withRecallClock(
+    async () => await notes.ask(`When does depot ${depot} open? Note it.`)
+  );
   const [held] = await heldCallsOf(notes.person.api.chats, notes.chat.id);
   if (held === undefined) {
     throw new Error("Nothing was held");

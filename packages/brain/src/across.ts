@@ -9,7 +9,6 @@ import type {
   Pack,
   SourceList,
 } from "./contract.ts";
-import { foldName } from "./entities.ts";
 import { exactsOf, foundIn } from "./exact.ts";
 import {
   byBytes,
@@ -23,7 +22,13 @@ import {
 } from "./order.ts";
 import { fuse, packOf } from "./pack.ts";
 import type { Entry } from "./pack.ts";
-import { hasTellingWord, holdsTerm, termsOf, wordsOf } from "./words.ts";
+import {
+  foldName,
+  hasTellingWord,
+  holdsTerm,
+  termsOf,
+  wordsOf,
+} from "./words.ts";
 import type { WordMemo } from "./words.ts";
 
 // A recall's pack from what one store or several found (`Finding`, each a

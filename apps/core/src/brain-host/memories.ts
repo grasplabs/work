@@ -1,4 +1,9 @@
 import {
+  entityNamesOf,
+  isSharedEntityRef,
+  sharedMemoryOfRef,
+} from "@grasp-os/brain";
+import {
   changeReused,
   entityIdSchema,
   entityKinds,
@@ -17,7 +22,6 @@ import type {
   Brain,
   EntityId,
   EntityKind,
-  EntityNamesCursor,
   Identifier,
   MemoriesCursor,
   Memory,
@@ -319,99 +323,6 @@ export const ownWordAs = async (
   } while (after !== undefined && found.size < asked.size);
   const statements = ids.flatMap((id) => found.get(id) ?? []);
   return statements.length === ids.length ? statements : null;
-};
-
-/**
- * The names and identifiers of `entity` that `reader` may see in `store`,
- * each page read; with `forgotten`, in their own store, also those only a
- * memory they forgot gave (what a correction recorded of what it
- * corrected stays so: memory-listing.ts `standingFor`).
- */
-export const entityNamesOf = async (
-  store: Brain,
-  reader: Reader,
-  entity: EntityId,
-  { forgotten = false }: { forgotten?: boolean } = {}
-): Promise<{ names: string[]; identifiers: Identifier[] }> => {
-  const names: string[] = [];
-  const identifiers: Identifier[] = [];
-  let after: EntityNamesCursor | undefined;
-  do {
-    // oxlint-disable-next-line no-await-in-loop -- each page after the last
-    const page = await store.readEntityNames({
-      entity,
-      reader,
-      ...(after === undefined ? {} : { after }),
-      ...(forgotten ? { forgotten } : {}),
-    });
-    for (const { type, value } of page.names) {
-      if (type === "name") {
-        names.push(value);
-      } else {
-        identifiers.push({ type, value });
-      }
-    }
-    after = page.more ? page.next : undefined;
-  } while (after !== undefined);
-  return { names, identifiers };
-};
-
-/**
- * The exact identifier a person's own entity carries for the shared
- * entity it stands for (`correctAs`): one form, minted here alone, by
- * which their notes and corrections of that shared entity find the card
- * of theirs that stands for it (memory-changes.ts `ownAboutShared`).
- * Kept only in their own store, and never shown as one of the entity's
- * identifiers (`ownEntityAs` leaves it out).
- */
-export const sharedEntityRefPrefix = "grasp:shared-entity:";
-
-/** The identifier of the person's own entity for shared entity `id`. */
-export const sharedEntityRefOf = (id: EntityId): Identifier => ({
-  type: "ref",
-  value: `${sharedEntityRefPrefix}${id}`,
-});
-
-/** Whether `identifier` is one `sharedEntityRefOf` made: an entity's id after its prefix, as `sharedMemoryOfRef` reads one. */
-export const isSharedEntityRef = ({ type, value }: Identifier): boolean =>
-  type === "ref" &&
-  value.startsWith(sharedEntityRefPrefix) &&
-  entityIdSchema.safeParse(value.slice(sharedEntityRefPrefix.length)).success;
-
-/**
- * A correction names the exact shared memory and the entity the
- * reader saw it on. Keep that pair private, including after Forget,
- * so Undo can never attribute it to a different person.
- */
-export const sharedMemoryRefPrefix = "grasp:shared-memory:";
-
-/** The identifier a correction of shared memory `memory`, about shared entity `entity`, gives (above). */
-export const sharedMemoryRefOf = (
-  entity: EntityId,
-  memory: MemoryId
-): Identifier => ({
-  type: "ref",
-  value: `${sharedMemoryRefPrefix}${entity}:${memory}`,
-});
-
-/** The shared entity and memory `identifier` names, if `sharedMemoryRefOf` made it. */
-export const sharedMemoryOfRef = ({
-  type,
-  value,
-}: Identifier): { entity: EntityId; memory: MemoryId } | undefined => {
-  if (type !== "ref" || !value.startsWith(sharedMemoryRefPrefix)) {
-    return undefined;
-  }
-  const [entity, memory, ...rest] = value
-    .slice(sharedMemoryRefPrefix.length)
-    .split(":");
-  const ids = {
-    entity: entityIdSchema.safeParse(entity),
-    memory: memoryIdSchema.safeParse(memory),
-  };
-  return ids.entity.success && ids.memory.success && rest.length === 0
-    ? { entity: ids.entity.data, memory: ids.memory.data }
-    : undefined;
 };
 
 /** Whether `identifier` is one core gives a person's own card for what it stands for (`sharedEntityRefOf`, `sharedMemoryRefOf`). */

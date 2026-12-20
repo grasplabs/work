@@ -29,13 +29,9 @@ import {
 } from "./brain.ts";
 import type { PinnedMemory, RecalledPack, SourceRef } from "./brain.ts";
 import {
-  brainCompanyMemoryRead,
-  brainCompanyVersionRead,
-  brainMemoryRead,
   brainReadsFit,
-  brainRestingMemoryRead,
-  brainStandingMemoryRead,
   brainVersionRead,
+  encodeBrainPin,
 } from "./history-access.ts";
 import { markPrivateRead } from "./private-reads.ts";
 
@@ -257,16 +253,13 @@ export const handOver = async (
     standing: PinnedMemory[];
   }
 ) => {
+  const reach = reads.personal ? "person" : "company";
   const versions = [
-    ...new Set(
-      pack.items.map((item) =>
-        reads.personal ? brainVersionRead(item) : brainCompanyVersionRead(item)
-      )
-    ),
+    ...new Set(pack.items.map((item) => brainVersionRead(item, reach))),
   ];
   const memories = pack.memories.map((memory) => {
     const pin = recalledMemoryPin(memory);
-    return reads.personal ? brainMemoryRead(pin) : brainCompanyMemoryRead(pin);
+    return encodeBrainPin({ kind: "memory", reach, role: "cited", ref: pin });
   });
   const call = {
     method: turnRecallMethod,
@@ -283,8 +276,22 @@ export const handOver = async (
     [
       ...versions,
       ...memories,
-      ...resting.map(brainRestingMemoryRead),
-      ...standing.map(brainStandingMemoryRead),
+      ...resting.map((ref) =>
+        encodeBrainPin({
+          kind: "memory",
+          reach: "person",
+          role: "resting",
+          ref,
+        })
+      ),
+      ...standing.map((ref) =>
+        encodeBrainPin({
+          kind: "memory",
+          reach: "person",
+          role: "standing",
+          ref,
+        })
+      ),
     ],
     fromOwn
   );

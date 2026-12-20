@@ -21,17 +21,15 @@ import {
   rememberAs,
   startTurnRecallAs,
 } from "../src/brain.ts";
+import type { PinnedMemory } from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
-  brainMemoryRead,
   brainReadsFit,
-  brainRestingMemoryRead,
-  brainStandingMemoryRead,
   erasedSources,
   readableSources,
+  encodeBrainPin,
 } from "../src/history-access.ts";
-import type { MemoryPin } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   chatObjectOf,
@@ -280,7 +278,7 @@ const joinedByMistake = async (
 };
 
 /** The pin of `memory` of the shared store (drawn from an upload, if from any), as a recall handed it over with what it rests on. */
-const pinOf = (memory: Memory): MemoryPin => ({
+const pinOf = (memory: Memory): PinnedMemory => ({
   store: "shared",
   memory: memory.id,
   basis: {
@@ -555,7 +553,12 @@ describe("a link withdrawn once its evidence is erased", () => {
       if (!found) {
         throw new Error("Missing memory");
       }
-      return brainMemoryRead(pinOf(found));
+      return encodeBrainPin({
+        kind: "memory",
+        reach: "person",
+        role: "cited",
+        ref: pinOf(found),
+      });
     };
     const [linked, stable] = await Promise.all([
       pin(procurement),
@@ -678,16 +681,56 @@ describe("a link withdrawn once its evidence is erased", () => {
       // oxlint-disable-next-line no-await-in-loop -- a question at a time
       await ask("What does the plan say?");
     }
-    await pinRun(stub, chat.id, 0, brainMemoryRead(before.subject));
-    await pinRun(stub, chat.id, 1, brainRestingMemoryRead(before.object));
-    await pinRun(stub, chat.id, 2, brainMemoryRead(before.kept));
+    await pinRun(
+      stub,
+      chat.id,
+      0,
+      encodeBrainPin({
+        kind: "memory",
+        reach: "person",
+        role: "cited",
+        ref: before.subject,
+      })
+    );
+    await pinRun(
+      stub,
+      chat.id,
+      1,
+      encodeBrainPin({
+        kind: "memory",
+        reach: "person",
+        role: "resting",
+        ref: before.object,
+      })
+    );
+    await pinRun(
+      stub,
+      chat.id,
+      2,
+      encodeBrainPin({
+        kind: "memory",
+        reach: "person",
+        role: "cited",
+        ref: before.kept,
+      })
+    );
     await ask("And before?");
     const sentBefore = JSON.stringify(provider.requests.at(-1)?.body);
 
     const own = await split();
     // Another pin of the same memory, made after the move: on her card.
     const now = await pinned(reports.entities.s ?? "", relation);
-    await pinRun(stub, chat.id, 3, brainMemoryRead(now));
+    await pinRun(
+      stub,
+      chat.id,
+      3,
+      encodeBrainPin({
+        kind: "memory",
+        reach: "person",
+        role: "cited",
+        ref: now,
+      })
+    );
     await ask("And now?");
     const sent = JSON.stringify(provider.requests.at(-1)?.body);
 
@@ -711,7 +754,17 @@ describe("a link withdrawn once its evidence is erased", () => {
     });
     // Erasure is permanent. The earlier run used both placements,
     // the last used only Anna's. Reopening must keep that last result.
-    await pinRun(stub, chat.id, 1, brainMemoryRead(now));
+    await pinRun(
+      stub,
+      chat.id,
+      1,
+      encodeBrainPin({
+        kind: "memory",
+        reach: "person",
+        role: "cited",
+        ref: now,
+      })
+    );
     await erasePersonShared(env, { personId: crypto.randomUUID(), email });
     const { messages } = await openedChat(
       chatObjectOf(stub, chat.id),
@@ -1384,8 +1437,18 @@ describe("a chat's recall that linked a private note to a shared card", () => {
       if (!handedReport || !linked) {
         throw new Error("Missing report placement");
       }
-      const kept = brainMemoryRead(recalledMemoryPin(handedReport));
-      const closed = brainRestingMemoryRead(linked);
+      const kept = encodeBrainPin({
+        kind: "memory",
+        reach: "person",
+        role: "cited",
+        ref: recalledMemoryPin(handedReport),
+      });
+      const closed = encodeBrainPin({
+        kind: "memory",
+        reach: "person",
+        role: "resting",
+        ref: linked,
+      });
       const erased = async (...sources: string[]) => [
         ...(await erasedSources(env, member.userId, sources)),
       ];
@@ -1637,7 +1700,14 @@ describe("a chat's recall that linked a private note to a shared card", () => {
       // order. The extra pin protects the team's dispute grouping. A
       // team-only side already carries that placement on its citation.
       const needsPin = mode.startsWith("shared");
-      const pins = turn.resting.map(brainRestingMemoryRead);
+      const pins = turn.resting.map((ref) =>
+        encodeBrainPin({
+          kind: "memory",
+          reach: "person",
+          role: "resting",
+          ref,
+        })
+      );
       const access = sharedOnly
         ? {
             disputed: turn.pack.contested
@@ -2125,8 +2195,22 @@ describe("a destination of a chat that recalled a linked correction", () => {
         rivalPath: hit === "contested" ? [memories[0]] : undefined,
       });
       const pins = [
-        ...resting.map(brainRestingMemoryRead),
-        ...standing.map(brainStandingMemoryRead),
+        ...resting.map((ref) =>
+          encodeBrainPin({
+            kind: "memory",
+            reach: "person",
+            role: "resting",
+            ref,
+          })
+        ),
+        ...standing.map((ref) =>
+          encodeBrainPin({
+            kind: "memory",
+            reach: "person",
+            role: "standing",
+            ref,
+          })
+        ),
       ];
       const fitsBefore = await brainReadsFit(env, member.userId, pins, [sales]);
       const canary = `CONTACT-${crypto.randomUUID()}`;
@@ -2250,7 +2334,12 @@ describe("a destination of a chat that recalled a linked correction", () => {
     });
     const merged = await read();
     const pins = [before, merged].map((memory) =>
-      brainMemoryRead(pinOf(memory))
+      encodeBrainPin({
+        kind: "memory",
+        reach: "person",
+        role: "cited",
+        ref: pinOf(memory),
+      })
     );
     expect([before.object, merged.object]).toStrictEqual([
       relation.entities.recipient,
@@ -2308,7 +2397,12 @@ describe("a destination of a chat that recalled a linked correction", () => {
     if (!before) {
       throw new Error("Missing procurement fact");
     }
-    const original = brainMemoryRead(pinOf(before));
+    const original = encodeBrainPin({
+      kind: "memory",
+      reach: "person",
+      role: "cited",
+      ref: pinOf(before),
+    });
     // A later report joins Anna to Jan's older card. Her old pin is
     // still valid even though the representative is now Jan's id.
     const bridge = await company(
@@ -2328,7 +2422,14 @@ describe("a destination of a chat that recalled a linked correction", () => {
       throw new Error("Not on the card");
     }
     // As a recall that linked a correction of it pins it.
-    const standing = [brainStandingMemoryRead(pinOf(found))];
+    const standing = [
+      encodeBrainPin({
+        kind: "memory",
+        reach: "person",
+        role: "standing",
+        ref: pinOf(found),
+      }),
+    ];
     const retire = async (memory: string) => {
       await shared().retireMemory({
         memory,
@@ -2342,7 +2443,12 @@ describe("a destination of a chat that recalled a linked correction", () => {
     const retired = {
       standing: await brainReadsFit(env, member.userId, standing),
       handed: await brainReadsFit(env, member.userId, [
-        brainMemoryRead(pinOf(found)),
+        encodeBrainPin({
+          kind: "memory",
+          reach: "person",
+          role: "cited",
+          ref: pinOf(found),
+        }),
       ]),
     };
     // The bridge taken back: her fact parts from his card with her.

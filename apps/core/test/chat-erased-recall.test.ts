@@ -31,7 +31,7 @@ import {
   inJurisdiction,
   workspace,
 } from "../src/durable-objects.ts";
-import { brainTeamVersionRead } from "../src/history-access.ts";
+import { brainVersionRead } from "../src/history-access.ts";
 import { personOfWorkspace } from "../src/personal-workspace.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import {
@@ -2007,7 +2007,7 @@ describe("what a chat shows of what it read from the Brain", () => {
         set
           .object()
           .recordRunReads(userId, run, [
-            brainTeamVersionRead({ source, version: 1 }),
+            brainVersionRead({ source, version: 1 }, "teams"),
           ])
       ).resolves.toBe("open");
       await set.object().endTurnRun(userId, run, "completed");
@@ -3363,7 +3363,7 @@ describe("what a chat's code read of an erased member's card", () => {
         (_instance, state) => {
           state.storage.sql.exec(
             `CREATE TRIGGER test_refuse_pins BEFORE INSERT ON run_sources
-            WHEN NEW.source_id LIKE 'brain-%memory:%'
+            WHEN NEW.source_id LIKE 'brain-pin:{"kind":"memory",%'
             BEGIN SELECT RAISE(ABORT, 'refused by the test'); END`
           );
         }

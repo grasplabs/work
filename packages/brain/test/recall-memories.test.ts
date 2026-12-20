@@ -19,9 +19,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { packAcross } from "../src/across.ts";
-import { foldName } from "../src/entities.ts";
 import { hubRelationsMax, stepsMax } from "../src/recall-memories.ts";
-import { hasTellingWord } from "../src/words.ts";
+import { foldName, hasTellingWord } from "../src/words.ts";
 import {
   audience,
   fact,

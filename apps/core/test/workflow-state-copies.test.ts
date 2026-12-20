@@ -363,7 +363,7 @@ const keptFromChat = async (
       "INSERT INTO run_chat_sources (run_id, source_id, workspace_id, chat_id, agent_id, person_id) VALUES (?, ?, ?, ?, ?, ?)"
     ).bind(
       runId,
-      brainVersionRead({ source, version: 1 }),
+      brainVersionRead({ source, version: 1 }, "person"),
       workspaceId,
       chat.id,
       agentId,

@@ -1,0 +1,250 @@
+import { brainOf } from "@grasp-os/brain/contract";
+import { chatIdSchema } from "@grasp-os/shared/ids";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+import { chatAgentId } from "../src/agent-scope.ts";
+import { addSource } from "../src/brain.ts";
+import { inJurisdiction } from "../src/durable-objects.ts";
+import {
+  audienceCut,
+  brainVersionRead,
+  encodeBrainPin,
+  parseBrainPin,
+  readableSources,
+  requireBrainAccess,
+  skillReads,
+  webRead,
+} from "../src/history-access.ts";
+import type { Pin } from "../src/history-access.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { mockIdp } from "./idp.ts";
+import { signedInWithRole } from "./sign-in.ts";
+import { newTeam, leaveTeam } from "./teams.ts";
+
+// Replaying a pin under a wider reader, reusing a verdict for another
+// placement or accepting an unknown format can expose a withheld run.
+const idp = mockIdp();
+const scopeFor = (personId: string) => ({
+  personId,
+  agentId: chatAgentId,
+  workspaceId: personalWorkspaceId(personId),
+  chatId: chatIdSchema.parse(crypto.randomUUID()),
+});
+
+const upload = async (readers: Parameters<typeof addSource>[1]["readers"]) =>
+  await addSource(env, {
+    source: { producer: "upload", id: crypto.randomUUID() },
+    change: crypto.randomUUID(),
+    text: "Delivery schedule",
+    readers,
+  });
+
+describe("Brain history pins", () => {
+  it("checks each version at its original reach and applies the chat audience to company reads", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const teamId = await newTeam(userId);
+    const scope = scopeFor(userId);
+    const own = await upload({ kind: "owner", personId: userId });
+    const team = await upload({ kind: "team", teamId });
+    const company = await upload({ kind: "everyone" });
+    const personal = brainVersionRead(own, "person");
+    const teams = brainVersionRead(team, "teams");
+    const everyone = brainVersionRead(company, "company");
+    const member = encodeBrainPin({ kind: "person", userId });
+    const pins = [
+      personal,
+      teams,
+      everyone,
+      member,
+      brainVersionRead(own, "teams"),
+      brainVersionRead(team, "company"),
+    ];
+    const cache = {};
+    const before = await readableSources(env, scope, pins, cache);
+    expect(before.readable).toStrictEqual(
+      new Set([personal, teams, everyone, member])
+    );
+    await requireBrainAccess(env, userId, [teams], [teamId]);
+    await expect(
+      requireBrainAccess(env, userId, [teams], [])
+    ).rejects.toMatchObject({ code: "agent.brain_destination_denied" });
+    const shared = { ...scope, shared: true };
+    await expect(
+      audienceCut(env, shared, [personal, teams, member])
+    ).resolves.toBeUndefined();
+    await expect(
+      readableSources(env, shared, [everyone])
+    ).resolves.toStrictEqual({
+      audience: "unkept",
+      readable: new Set(),
+    });
+    await leaveTeam(teamId, userId);
+    const after = await readableSources(env, scope, pins, cache);
+    expect(after.readable).toStrictEqual(new Set([personal, everyone, member]));
+  });
+
+  it("rechecks standing on the original card even after retirement", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const scope = scopeFor(userId);
+    const store = brainOf(inJurisdiction(env, env.BRAIN_STORE));
+    const reader = { person: userId, groups: ["company"] };
+    const {
+      memories: [memory = "", other = ""],
+    } = await store.addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [{ key: "company", kind: "customer", names: ["Bilby"] }],
+      memories: [
+        {
+          about: "company",
+          type: "fact",
+          statement: "Bilby opened a new office",
+          speaker: { kind: "internal", person: userId },
+          basis: { kind: "writer", writer: userId },
+        },
+        {
+          about: "company",
+          type: "fact",
+          statement: "Bilby is a customer",
+          speaker: { kind: "internal", person: userId },
+          basis: { kind: "writer", writer: userId },
+        },
+      ],
+    });
+    const [hit] = await store.readableMemories({ reader, memories: [memory] });
+    if (!hit) {
+      throw new Error("Missing shared memory");
+    }
+    const { about, object, writer, learnedAt, speaker } = hit;
+    const ref = {
+      store: "shared" as const,
+      memory,
+      basis: { about, object, writer, learnedAt, speaker, source: null },
+    };
+    const pins: Pin[] = [
+      { kind: "memory", reach: "person", role: "cited", ref },
+      { kind: "memory", reach: "person", role: "resting", ref },
+      { kind: "memory", reach: "person", role: "standing", ref },
+      { kind: "memory", reach: "company", role: "cited", ref },
+    ];
+    const sources = pins.map(encodeBrainPin);
+    expect(sources.map(parseBrainPin)).toStrictEqual(pins);
+    const misplaced = encodeBrainPin({
+      kind: "memory",
+      reach: "person",
+      role: "standing",
+      ref: { ...ref, basis: { ...ref.basis, about: crypto.randomUUID() } },
+    });
+    const cache = {};
+    const before = await readableSources(
+      env,
+      scope,
+      [...sources, misplaced],
+      cache
+    );
+    expect(before.readable).toStrictEqual(new Set(sources));
+    const shared = await readableSources(
+      env,
+      { ...scope, shared: true },
+      sources
+    );
+    expect(shared.readable).toStrictEqual(new Set(sources.slice(0, 3)));
+    await store.retireMemory({
+      reader,
+      memory,
+      change: crypto.randomUUID(),
+      writer: userId,
+    });
+    const after = await readableSources(
+      env,
+      scope,
+      [...sources, misplaced],
+      cache
+    );
+    expect(after.readable).toStrictEqual(new Set([sources[2]]));
+    await store.retireMemory({
+      reader,
+      memory: other,
+      change: crypto.randomUUID(),
+      writer: userId,
+    });
+    const gone = await readableSources(env, scope, sources, cache);
+    expect(gone.readable).toStrictEqual(new Set());
+  });
+
+  it("pins selected skills at their audience and leaves shipped skills unpinned", () => {
+    const skill = { name: "daily-summary", version: 2 };
+    expect(skillReads({ ...skill, scope: "grasp" })).toStrictEqual([]);
+    const pins = [
+      ...skillReads({ ...skill, scope: "company" }),
+      ...skillReads({ ...skill, scope: "team", team: "sales" }),
+      ...skillReads({ ...skill, scope: "person" }),
+    ];
+    expect(pins.map(parseBrainPin)).toStrictEqual(
+      ["company", "teams", "person"].map((reach, i) => ({
+        kind: "version",
+        role: "cited",
+        reach,
+        ref: {
+          source: {
+            producer: "skill",
+            id: [
+              "company:daily-summary",
+              "team:sales:daily-summary",
+              "person:daily-summary",
+            ][i],
+          },
+          version: 2,
+        },
+      }))
+    );
+  });
+
+  it("withholds obsolete, damaged and noncanonical pins without losing unrelated reads", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const source = { producer: "upload" as const, id: crypto.randomUUID() };
+    await addSource(env, {
+      source,
+      change: crypto.randomUUID(),
+      readers: { kind: "everyone" },
+      text: "Team handbook",
+    });
+    const valid = brainVersionRead({ source, version: 1 }, "company");
+    const member = encodeBrainPin({ kind: "person", userId });
+    expect([valid, member].map(parseBrainPin)).toStrictEqual([
+      {
+        kind: "version",
+        reach: "company",
+        role: "cited",
+        ref: { source, version: 1 },
+      },
+      { kind: "person", userId },
+    ]);
+    const bad = [
+      "brain-pin:{",
+      "brain-pin:null",
+      "brain-unknown:1",
+      `brain-person:${userId}`,
+      `brain-version:${JSON.stringify(["upload", source.id, 1])}`,
+      `${valid} `,
+      valid.replace("cited", "standing"),
+      valid.replace("company", "all"),
+      valid.replace("{", '{"extra":true,'),
+    ];
+    expect(bad.filter((id) => parseBrainPin(id) !== undefined)).toStrictEqual(
+      []
+    );
+    const checked = await readableSources(env, scopeFor(userId), [
+      ...bad,
+      webRead,
+      valid,
+    ]);
+    expect(checked.readable).toStrictEqual(new Set([valid, webRead]));
+    await expect(
+      requireBrainAccess(env, userId, bad, [])
+    ).rejects.toMatchObject({
+      code: "agent.brain_destination_denied",
+    });
+  });
+});

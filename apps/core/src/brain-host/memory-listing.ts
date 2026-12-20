@@ -1,4 +1,10 @@
 import {
+  entityNamesOf,
+  isSharedEntityRef,
+  sharedEntityRefPrefix,
+  standingMemoriesOf,
+} from "@grasp-os/brain";
+import {
   contestedCursorSchema,
   entitiesCursorSchema,
   entityIdSchema,
@@ -18,7 +24,6 @@ import type {
   Memory,
   MemoryAttribute,
   PersonReader,
-  ReadableMemory,
   Reader,
   VersionChangeCursor,
   VersionChangePart,
@@ -27,12 +32,6 @@ import { memoryText } from "@grasp-os/runtime/brain";
 import { brainShelfSearchMinLength } from "@grasp-os/shared/brain-memories";
 import { z } from "zod";
 
-import {
-  entityNamesOf,
-  isSharedEntityRef,
-  sharedEntityRefPrefix,
-  sharedMemoryOfRef,
-} from "./memories.ts";
 import { personReaderOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
 import { memoryStoreSchema } from "./recall-contract.ts";
@@ -143,34 +142,6 @@ export interface StoredEntity {
   standsFor?: EntityId;
 }
 
-/**
- * An explicit note stands on its shared entity alone. A correction
- * also needs the exact shared memory, still readable on that entity.
- * Forgotten refs preserve that dependency through Undo. A chat pins
- * the same evidence when handing the correction to the model.
- */
-export const standingMemoriesOf = async (
-  env: BrainEnv,
-  reader: Reader,
-  shared: EntityId,
-  identifiers: readonly Identifier[]
-): Promise<ReadableMemory[] | undefined> => {
-  const targets = identifiers.flatMap((each) => sharedMemoryOfRef(each) ?? []);
-  const [target] = targets;
-  if (target === undefined) {
-    return [];
-  }
-  if (target.entity !== shared || targets.length !== 1) {
-    return undefined;
-  }
-  const kept = await brain(env).readableMemories({
-    reader,
-    about: shared,
-    memories: [target.memory],
-  });
-  return kept.length === 1 ? kept : undefined;
-};
-
 /** Whether the card is that shared entity's still (`standingMemoriesOf`). */
 export const standingFor = async (
   env: BrainEnv,
@@ -178,7 +149,8 @@ export const standingFor = async (
   shared: EntityId,
   identifiers: readonly Identifier[]
 ): Promise<boolean> =>
-  (await standingMemoriesOf(env, reader, shared, identifiers)) !== undefined;
+  (await standingMemoriesOf(brain(env), reader, shared, identifiers)) !==
+  undefined;
 
 /**
  * `entity` as the page names it, as `reader` may see it now. One of the

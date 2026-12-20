@@ -1,4 +1,11 @@
 import {
+  entityNamesOf,
+  isSharedEntityRef,
+  sharedEntityRefOf,
+  sharedMemoryRefOf,
+  sharedMemoryOfRef,
+} from "@grasp-os/brain";
+import {
   entityKinds,
   memoryTypes,
   valueMaxLength,
@@ -22,14 +29,9 @@ import { z } from "zod";
 
 import {
   attributeNames,
-  entityNamesOf,
   erasedAs,
-  isSharedEntityRef,
   keptMemory,
   rememberAs,
-  sharedEntityRefOf,
-  sharedMemoryRefOf,
-  sharedMemoryOfRef,
 } from "./memories.ts";
 import type { Remembered, RememberedMemory } from "./memories.ts";
 import { entityRefSchema, storeNamed } from "./memory-listing.ts";

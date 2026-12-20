@@ -51,10 +51,9 @@ import { models } from "./models.ts";
 //
 // The recall is a run of the chat, as a dedicated tool's call is
 // (agent-tools.ts): opened, its reads pinned with it (each version it
-// hands over, `brainVersionRead`, and each memory,
-// `brainMemoryRead`; for a recall as the company, `brainCompanyVersionRead`
-// and `brainCompanyMemoryRead`), recorded in the audit log as the agent's
-// call (`brain.recall`, how many versions and memories it hands over, and
+// hands over and each memory, at the reach of the read), recorded in
+// the audit log as the agent's call (`brain.recall`, how many versions
+// and memories it hands over, and
 // its run: never what they say) before anything is handed over, closed;
 // one revoked meanwhile is recorded as failed after. So the chat shows it
 // as a step ("Searched the brain for …"), and once the person (or, for a

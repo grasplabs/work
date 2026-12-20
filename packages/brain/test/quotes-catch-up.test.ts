@@ -14,7 +14,7 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 import type { BrainBucket } from "../src/bucket.ts";
 import { catchUpDue, catchUpLimits, catchUpStep } from "../src/catch-up.ts";
 import type { CatchUpLimits } from "../src/catch-up.ts";
-import { reindexWords } from "../src/words.ts";
+import { reindexWords } from "../src/word-index.ts";
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import {
   generator,

@@ -53,7 +53,7 @@ import {
   teams,
 } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { brainMemoryRead } from "../src/history-access.ts";
+import { encodeBrainPin } from "../src/history-access.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import {
   analysisPurpose,
@@ -3344,8 +3344,8 @@ describe("what the recall before a question may reach", setUpTime, () => {
       unchecked: false,
       withheld: true,
       marked: [{ withheld: 1 }],
-      // Counted under the kind its prefix names, though it doesn't parse.
-      audited: [{ workspace: chat.id, runs: 1, sources: 1, passages: 1 }],
+      // Old pin formats are withheld as unknown reads.
+      audited: [{ workspace: chat.id, runs: 1, sources: 1, unknown: 1 }],
     });
   });
 });
@@ -6590,16 +6590,21 @@ describe("personal familiarity in recall", setUpTime, () => {
         runId,
       },
       memories.map((memory) =>
-        brainMemoryRead({
-          store: "shared",
-          memory,
-          basis: {
-            source: null,
-            writer: "app:crm",
-            learnedAt: 0,
-            speaker: { kind: "system" },
-            about: crypto.randomUUID(),
-            object: null,
+        encodeBrainPin({
+          kind: "memory",
+          reach: "person",
+          role: "cited",
+          ref: {
+            store: "shared",
+            memory,
+            basis: {
+              source: null,
+              writer: "app:crm",
+              learnedAt: 0,
+              speaker: { kind: "system" },
+              about: crypto.randomUUID(),
+              object: null,
+            },
           },
         })
       )

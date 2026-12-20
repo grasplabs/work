@@ -1,12 +1,12 @@
 {
   "name": "@grasp-os/brain",
   "private": true,
-  "description": "The Brain, rebuilt: the company's memory as a Durable Object store inside core's Worker, reached only through its contract",
+  "description": "Grasp's company memory, with shared and personal stores and a standalone recall client",
   "license": "AGPL-3.0-only",
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/recall-plan.ts",
+    ".": "./src/index.ts",
     "./across": "./src/across.ts",
     "./contract": "./src/contract.ts",
     "./exact": "./src/exact.ts",

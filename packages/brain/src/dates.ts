@@ -353,18 +353,3 @@ export const daysIn = (text: string): Day[] => {
 
 /** A day's month and day as one number, as `chunk_days` holds it: 314 is 14 March. */
 export const monthDayOf = ({ month, day }: Day): number => month * 100 + day;
-
-/**
- * Writes the days the chunk at `row` mentions to `chunk_days`, in the
- * caller's transaction (words.ts `indexWords`).
- */
-export const indexDays = (sql: SqlStorage, row: number, text: string): void => {
-  for (const day of daysIn(text)) {
-    sql.exec(
-      "INSERT INTO chunk_days (chunk, month_day, year) VALUES (?, ?, ?)",
-      row,
-      monthDayOf(day),
-      day.year
-    );
-  }
-};
