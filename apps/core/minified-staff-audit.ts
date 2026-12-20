@@ -10,7 +10,7 @@
  */
 import type { Identity } from "@grasp-os/shared/rpc";
 
-import { BrainSourcesRpc } from "./src/brain-sources-rpc.ts";
+import { BrainSourcesRpc } from "./src/brain/sources-rpc.ts";
 import { currentCall } from "./src/call-context.ts";
 import { staffViewOf } from "./src/staff-audit.ts";
 import type { StaffView } from "./src/staff-audit.ts";

@@ -1,9 +1,9 @@
 /**
- * The modules of core that import its Brain module (src/brain.ts),
+ * Core callers of the Brain, through src/brain/index.ts,
  * each with the surface of the Brain's permission harness that probes
  * what it hands on (`brainSurfaces`, brain-surfaces.ts). The lint
- * config (the root vite.config.ts) lets these alone import
- * src/brain.ts, so no module reaches the Brain without its probes,
+ * config (the root vite.config.ts) lets these callers reach
+ * the Brain, so no module reaches the Brain without its probes,
  * and the harness fails when one names a surface it doesn't have. Plain
  * data, without imports: the lint config reads it outside workerd.
  *
@@ -20,56 +20,55 @@ export const brainModules = {
   // whoever may change the agent: its own surface, each export probed.
   "apps/core/src/agent-app-access.ts": "agentApps",
   // The skills' rules (GRA-1826): its own surface, each export probed.
-  "apps/core/src/brain-skills.ts": "skills",
+  "apps/core/src/brain/skill-selection.ts": "skills",
   // Runs core's workBrain and expireEvents on the clock, and hands nothing
   // of them on.
   "apps/core/src/clock.ts": "core",
   // Keeps the tool calls connect audited as events with core's
   // recordEvents, which answers nothing.
-  "apps/core/src/brain-events.ts": "core",
+  "apps/core/src/brain/call-events.ts": "core",
   // An admin's opportunities: the routines seen in activity, as core's
   // observedRoutinesOf answers them (its probe holds what it returns),
   // with their systems by catalog name, and nothing more of the Brain.
   "apps/core/src/opportunities.ts": "core",
   // Answers the staff with core's brainStaffReport, actOnBrainForStaff and
   // brainErasureForStaff, through their schemas.
-  "apps/core/src/brain-report.ts": "core",
+  "apps/core/src/brain/report-routes.ts": "core",
   // The Brain's Sources page, for people: its own surface, each method
   // probed as the signed-in person.
-  "apps/core/src/brain-sources-rpc.ts": "sources",
+  "apps/core/src/brain/sources-rpc.ts": "sources",
   // Answers an admin's request with core's export and restore functions,
   // and a person's for their own export, whose probes hold what they
   // return, as they return it.
-  "apps/core/src/brain-exports.ts": "core",
+  "apps/core/src/brain/export-routes.ts": "core",
   // Erases the sources of runs past their retention and a deleted chat's
   // turns (its group) with core's eraseSource, and a disconnected
   // connection's captures (its group) with core's eraseOwnGroup, whose
   // count of them it answers (`eraseCaptures`) for their erasure's audit
   // event (capture-erasures.ts), and nothing else; names a chat's and its
   // turns' sources, and a connection's captures' group.
-  "apps/core/src/brain-origins.ts": "core",
+  "apps/core/src/brain/origins.ts": "core",
   // Adds and erases passages from D1 with core's addSource and eraseSource.
   // Reports only whether the clock has another batch to process.
-  "apps/core/src/brain-record-projection.ts": "core",
+  "apps/core/src/brain/record-projection.ts": "core",
   // Core's producers for the Brain's hand-overs and their relay: puts keys
   // on the queue with core's queueHandOvers, and reads the sources it
   // hands over from core's own records; answers nothing of the Brain.
-  "apps/core/src/brain-sources.ts": "core",
+  "apps/core/src/brain/source-producers.ts": "core",
   // Erases what an erased person alone may read with core's erasePerson,
-  // and answers nothing of it: `brainErasureStateOf` says only where core's
-  // own record of that erasure stands, nothing the Brain answered.
+  // and answers nothing of it.
   "apps/core/src/person-erasure.ts": "core",
   // Uploads straight into the Brain, reached only through the Sources
-  // page's methods (brain-sources-rpc.ts), whose probes call each of them;
+  // page's methods (brain/sources-rpc.ts), whose probes call each of them;
   // and who uploaded what, from core's own records, read only by recall's
   // `whoKnowsFor`, whose probe holds what it hands on.
-  "apps/core/src/brain-uploads.ts": "sources",
+  "apps/core/src/brain/uploads.ts": "sources",
   // Forgets one of a person's own captures with core's eraseSource, once
   // core's ownCaptureKeyState says their own store holds it and core's
   // record of the forget is written, and lets its item be kept again,
   // recording a forget core's database lost again only by what
   // brainErasureForStaff says of that very key: reached only through the
-  // Sources page's methods (brain-sources-rpc.ts), whose probes call each
+  // Sources page's methods (brain/sources-rpc.ts), whose probes call each
   // of them, the clock and a person's erasure; it answers nothing of the
   // Brain.
   "apps/core/src/capture-forgetting.ts": "sources",
@@ -77,7 +76,7 @@ export const brainModules = {
   // core's addSource, changes its readers with changeSourceReaders and
   // erases it with eraseSource and eraseOwnGroup, on the clock and the
   // disconnect drain, and hands nothing of the Brain on.
-  "apps/core/src/brain-sync.ts": "core",
+  "apps/core/src/brain/sync.ts": "core",
   // A person's Home brief: reads what their chosen connections' syncs
   // kept with core's ownSyncedReaderAs, whose probe holds what it
   // returns, and hands it on only to the model call made for them and the
@@ -109,7 +108,7 @@ export const brainModules = {
   "apps/core/src/skill-proposals.ts": "core",
   // Code's recall: an App's action, a workflow's step and a chat's code;
   // and who knows about a topic, for a chat's code.
-  "apps/core/src/brain-recall.ts": "recall",
+  "apps/core/src/brain/code-recall.ts": "recall",
   // Checks with core's readableVersionsAs that a run may still read what
   // it recalled, and hands on only a refusal.
   "apps/core/src/workflows/resource-reads.ts": "core",
@@ -135,34 +134,34 @@ export const brainModules = {
   // the model what core's recallOwnedAs gave the chat's own person, read
   // as the turn reads, as data, and nothing more; probed in
   // turn-recall.test.ts and agent-brain.test.ts.
-  "apps/core/src/brain-search.ts": "core",
+  "apps/core/src/brain/search.ts": "core",
   // Checks what a chat once handed over with core's readableVersionsAs and
   // readableMemoriesAs, and hands on only which of those it may still
   // send, never what they say.
   "apps/core/src/history-access.ts": "core",
   // Remembers, forgets and corrects for a person, and reads entities for
   // them: its own surface, each export probed as the person.
-  "apps/core/src/brain-memories.ts": "memories",
+  "apps/core/src/brain/memory-actions.ts": "memories",
   // Checks the chats behind a repeated request for the Memories page alone.
   "apps/core/src/workspace.ts": "memoriesRpc",
   // The chat's undo and the Brain's Memories page, for people: its own
   // surface, each method probed as the signed-in person.
-  "apps/core/src/brain-memories-rpc.ts": "memoriesRpc",
+  "apps/core/src/brain/memories-rpc.ts": "memoriesRpc",
   // The chat's tool that saves what a person says: reads core's
   // memoryChoices, and hands on nothing it returns beyond what
-  // brain-memories.ts's probes hold.
+  // brain/memory-actions.ts's probes hold.
   "apps/core/src/agent-remember.ts": "core",
   // Erases what an App's code remembered, with core's eraseWriter, as its
   // store is deleted or its data reset (GRA-1883), and hands on only the
   // count it answers, in that erasure's audit event.
-  "apps/core/src/app-memory-erasure.ts": "core",
+  "apps/core/src/brain/app-erasure.ts": "core",
   // Reads only the App writer's erasure stamp, never exposed to its code.
   "apps/core/src/app-functions.ts": "core",
   // An App's code remembering and forgetting (GRA-1883): its own
   // surface, each export probed through real Apps that remember.
-  "apps/core/src/brain-app-writes.ts": "appWrites",
+  "apps/core/src/brain/app-write-gate.ts": "appWrites",
   // Core's subclass of the store: its alarm's host, from core's
   // alarmHostOf, given to the store inside its own object; it adds no
   // method, so the store's probes are its own.
-  "apps/core/src/brain-store.ts": "store",
+  "apps/core/src/brain/store.ts": "store",
 } as const satisfies Readonly<Record<string, string>>;

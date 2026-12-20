@@ -118,8 +118,8 @@ import {
 } from "./audit-outbox.ts";
 import { providerIds, signInConfig } from "./auth/config.ts";
 import { identify, memberOf as memberOfUser } from "./auth/identity.ts";
-import { eraseCaptures } from "./brain-origins.ts";
-import { fenceDisconnect } from "./brain-sync.ts";
+import { eraseCaptures } from "./brain/origins.ts";
+import { fenceDisconnect } from "./brain/sync.ts";
 import { listAppRequests, requestApp } from "./catalog-requests.ts";
 import {
   readConnectionAudiences,
@@ -1208,7 +1208,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     // database before this answers, also when it was already stopped, so
     // no forget or choice about one of its captures, and no sync, writes
     // anything from then on, whenever connect's record of it is drained
-    // (brain-sync.ts `fenceDisconnect`). Last, so a close that fails
+    // (brain/sync.ts `fenceDisconnect`). Last, so a close that fails
     // holds back none of the work above; it fails the disconnect, and
     // disconnecting again closes it.
     if (owner?.id === connectionId && mayHoldCapturesOf(owner, person.userId)) {

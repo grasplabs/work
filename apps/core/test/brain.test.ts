@@ -25,7 +25,7 @@ import { fakeProvider } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
-// The company brain's workspace (`brain.read`, brain-rpc.ts), assembled
+// The company brain's workspace (`brain.read`, brain/rpc.ts), assembled
 // from what core holds: the onboarding (the kickoff, who works where)
 // and the connections. Each is put in here as the product puts it in:
 // staff bring in the kickoff, the admin gives the roster. The model
@@ -42,7 +42,7 @@ import { connectDb } from "./test-env.ts";
 
 const idp = mockIdp();
 
-/** A pool of conversations' id (brain-conversations.ts): a hash, never a conversation's. */
+/** A pool of conversations' id (brain/conversations.ts): a hash, never a conversation's. */
 const poolId: unknown = expect.stringMatching(
   /^src\.conversations\.[0-9a-f]{32}$/u
 );
@@ -703,7 +703,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
         },
       ],
       // A member reads no shared document: the record as it was added,
-      // naming the pool of its interview (brain-conversations.ts).
+      // naming the pool of its interview (brain/conversations.ts).
       member: [
         {
           id: record.id,
@@ -1046,7 +1046,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
     const legal = answered.teams.find(({ name }) => name === "Legal");
     // A team the kickoff named has an id: an admin can add what is known
     // of it. (A stakeholder from an interview is an admin's alone to read:
-    // brain-conversations.ts.)
+    // brain/conversations.ts.)
     const source = `src-${unique()}`;
     const stakeholder = await admin.api.brain.addRecords([
       {

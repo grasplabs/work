@@ -28,7 +28,7 @@ import { generatedSamples } from "./app-picture-samples.ts";
 import type { SamplesAsked } from "./app-picture-samples.ts";
 import type { Release } from "./app-releases.ts";
 import { appKind } from "./apps.ts";
-import { loneNotesPerDrain } from "./brain-hand-overs.ts";
+import { loneNotesPerDrain } from "./brain/handover-notes.ts";
 import { withStages } from "./build-stages.ts";
 import type { StageFields } from "./build-stages.ts";
 import { withinBuildWait } from "./builds.ts";

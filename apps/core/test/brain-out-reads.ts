@@ -47,13 +47,13 @@ import {
   recallPassagesAs,
   recalledTokens,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import type {
   ContestedCursor,
   RecalledPack,
   SourceRef,
   StorePlace,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   memoriesAs as memoriesRpcAs,

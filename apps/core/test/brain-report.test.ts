@@ -29,7 +29,7 @@ import {
   recallOwnedAs,
   recallPassagesAs,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import { brainRecords } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { embedderModel } from "../src/embedder.ts";
@@ -56,7 +56,7 @@ import {
 } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
-// Grasp's staff's view of this client's Brain (src/brain-report.ts),
+// Grasp's staff's view of this client's Brain (src/brain/report-routes.ts),
 // asked as the admin asks: through the router, signed for its purpose,
 // naming the staff member. The ways it can fail, tried first:
 //

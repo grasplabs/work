@@ -11,8 +11,8 @@ import {
   readableVersionsAs,
   recallAs,
   workBrain,
-} from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";
 import { mockIdp } from "./idp.ts";

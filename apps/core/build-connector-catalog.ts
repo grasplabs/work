@@ -317,7 +317,7 @@ ${byKey(mailTools)
 /**
  * Each native connector's declared syncs of the Brain's items, by its
  * provider: their types (\`<connector>/<event>\`). Core reads those it
- * takes (brain-sync.ts \`takesBrainSync\`).
+ * takes (brain/sync.ts \`takesBrainSync\`).
  */
 export const nativeBrainSyncs: Readonly<Record<string, readonly string[]>> = {
 ${listSource(brainSyncs)}

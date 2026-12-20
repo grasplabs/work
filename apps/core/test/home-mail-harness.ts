@@ -7,7 +7,7 @@ import { env } from "cloudflare:workers";
 import PostalMime from "postal-mime";
 import { z } from "zod";
 
-import { addSource } from "../src/brain.ts";
+import { addSource } from "../src/brain/index.ts";
 import {
   askedAnd,
   consentCode,

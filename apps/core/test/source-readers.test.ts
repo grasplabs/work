@@ -18,8 +18,8 @@ import {
   readSourceVersionAs,
   recallAs,
   workBrain,
-} from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { readableSources, brainVersionRead } from "../src/history-access.ts";
 import worker from "../src/index.ts";

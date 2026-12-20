@@ -7,8 +7,13 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { addSource, eraseSource, recallAs, workBrain } from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+import {
+  addSource,
+  eraseSource,
+  recallAs,
+  workBrain,
+} from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";
 import { mockIdp } from "./idp.ts";
 import { noProducers } from "./no-producers.ts";

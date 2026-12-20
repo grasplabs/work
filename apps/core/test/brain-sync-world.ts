@@ -4,9 +4,9 @@ import { env } from "cloudflare:workers";
 import { vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { runSync } from "../src/brain-sync.ts";
-import type { Budget } from "../src/brain-sync.ts";
-import { recallAs, speakerSchema } from "../src/brain.ts";
+import { recallAs, speakerSchema } from "../src/brain/index.ts";
+import { runSync } from "../src/brain/sync.ts";
+import type { Budget } from "../src/brain/sync.ts";
 import { allEvents } from "./audit-events.ts";
 import { ownStoreOf, sharedStore } from "./brain-leaks-harness.ts";
 import { askedAnd, consentCode } from "./connect-providers.ts";
@@ -20,7 +20,7 @@ import type { signedInApi } from "./sign-in.ts";
 import { routed, unique } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
-// The Brain's sync runs (src/brain-sync.ts, GRA-1758), through the real
+// The Brain's sync runs (src/brain/sync.ts, GRA-1758), through the real
 // connect and its connectors: a person's own Google Drive by the Google
 // Workspace connector's declared sync, Google Drive mocked at its host
 // (test/drive-sync-fake.ts), and the Microsoft 365 connector with Graph mocked at its host. The ways it can fail come first

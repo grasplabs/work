@@ -17,9 +17,9 @@ import { skillFrontmatterOf } from "./skills.ts";
 //     tools: [users.sendMail] # a connection's action: its tool's name
 //
 // A skill whose needs the caller lacks is never listed, selected or read
-// for them (brain-skills.ts): it is as if it weren't there. A need is
+// for them (brain/skill-selection.ts): it is as if it weren't there. A need is
 // never a grant: nothing about a skill is checked when a call is made.
-// Checked when a skill is written (brain.ts), so a malformed
+// Checked when a skill is written (brain/index.ts), so a malformed
 // declaration is refused there, never read as "needs nothing".
 
 /**
@@ -134,7 +134,7 @@ export const meets = (held: HeldCapabilities, needs: SkillNeeds): boolean => {
 //
 // Like a need, it grants nothing: each tool is still the caller's own to
 // call, checked when it is called. Checked when a skill is written
-// (brain.ts), so a malformed one is refused there; read here, a
+// (brain/index.ts), so a malformed one is refused there; read here, a
 // malformed one is null, and Home leaves that skill out.
 
 const homeMetaSchema = z
@@ -162,7 +162,7 @@ export interface HomeSkillMeta {
   readTools: readonly string[];
   writeTools: readonly string[];
   alwaysInclude: boolean;
-  /** For Home alone (brain-skills.ts leaves it out everywhere else). */
+  /** For Home alone (brain/skill-selection.ts leaves it out everywhere else). */
   only: boolean;
   /** Excluded from Home while remaining available to chats. */
   exclude: boolean;

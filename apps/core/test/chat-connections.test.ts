@@ -12,7 +12,7 @@ import {
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { addSource } from "../src/brain.ts";
+import { addSource } from "../src/brain/index.ts";
 import { ChatsRpc } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { retryDisconnects } from "../src/members.ts";

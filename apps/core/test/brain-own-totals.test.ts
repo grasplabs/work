@@ -2,7 +2,11 @@ import type { WorkOverview } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { alarmHostOf, brainStaffReport, erasePerson } from "../src/brain.ts";
+import {
+  alarmHostOf,
+  brainStaffReport,
+  erasePerson,
+} from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 
 // Staff's totals of people's own stores tell nobody apart. A file of its

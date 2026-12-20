@@ -15,8 +15,8 @@ import {
   changeSourceReaders,
   eraseSource,
   recallAs,
-} from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import {
   answersOf,
   markerWord,
@@ -143,7 +143,7 @@ describe(
       // Core's module and the store are the Brain itself; every module the
       // lint config lets import core's module names its own surface.
       const reaching: [string, string][] = [
-        ["apps/core/src/brain.ts", "core"],
+        ["apps/core/src/brain/index.ts", "core"],
         ["BrainStore", "store"],
         ...Object.entries(brainModules),
       ];

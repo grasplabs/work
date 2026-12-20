@@ -5,14 +5,14 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import {
   codeEntitiesAs,
   memoriesAs,
   shelfAs,
   workBrain,
-} from "../src/brain.ts";
-import type { StoredMemory } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { StoredMemory } from "../src/brain/index.ts";
+import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { eraseOwedOnboardingSources } from "../src/onboarding/brain-bridge.ts";
 import { routineFacts } from "../src/onboarding/routine.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";

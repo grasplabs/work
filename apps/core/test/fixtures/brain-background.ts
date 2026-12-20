@@ -1,4 +1,4 @@
-import type { RecallMessage } from "../../src/brain.ts";
+import type { RecallMessage } from "../../src/brain/index.ts";
 
 // Fixed proposals that already pass the verbatim quote check. Only the
 // person's own statement about the right subject may pass verification.

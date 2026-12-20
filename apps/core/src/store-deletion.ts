@@ -6,12 +6,12 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { eraseDeletedStoresMemories } from "./app-memory-erasure.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
   uuidFromHash,
 } from "./audit-outbox.ts";
+import { eraseDeletedStoresMemories } from "./brain/app-erasure.ts";
 import { businessStores } from "./db/core/schema.ts";
 
 // Recording a store's deletion in core's inventory: its row marked deleted
@@ -84,7 +84,7 @@ export const inventoriedDeleted = async (
  * Marks `store`'s inventory row deleted as `mark` says, and stores its
  * `store.deleted` event in the same batch, unless the row was marked
  * already: repeating it changes nothing. First, while the row isn't
- * marked, erases what its App's code remembered (app-memory-erasure.ts),
+ * marked, erases what its App's code remembered (brain/app-erasure.ts),
  * so the store never reads as deleted before those memories are gone; a
  * failure throws, and the next attempt (core's, or the store's alarm)
  * erases again under the same change, nothing more. An earlier call's

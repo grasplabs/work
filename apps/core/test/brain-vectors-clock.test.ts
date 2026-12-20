@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { brainWorkOverview, workBrain } from "../src/brain.ts";
+import { brainWorkOverview, workBrain } from "../src/brain/index.ts";
 import { noProducers } from "./no-producers.ts";
 
 // The repack of vector codes as core's clock ticks the Brain's store

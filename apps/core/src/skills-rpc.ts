@@ -15,7 +15,7 @@ import type {
 
 import { chatAgentId, chatAuthority } from "./agent-scope.ts";
 import { heldIn } from "./agent-skills.ts";
-import { chatSkillsFor, connectorSkillsFor } from "./brain-skills.ts";
+import { chatSkillsFor, connectorSkillsFor } from "./brain/skill-selection.ts";
 import { isKeyPart } from "./chat-source-keys.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";

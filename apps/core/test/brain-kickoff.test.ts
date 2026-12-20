@@ -2,15 +2,15 @@ import { brainOf } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import type { SourceRef } from "../src/brain.ts";
+import type { SourceRef } from "../src/brain/index.ts";
 import {
   listSourcesAs,
   listVersionsAs,
   readSourceVersionAs,
   recallAs,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   eraseOwedKickoffs,

@@ -11,8 +11,8 @@ import {
   eraseSource,
   recallAs,
   removeSource,
-} from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import {
   embeddedOf,
   erasureUnfinished,

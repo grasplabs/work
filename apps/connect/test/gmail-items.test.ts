@@ -493,7 +493,7 @@ const restarted = { code: "restart", retryAfterSeconds: undefined };
 
 /**
  * Drops `id` from `items` as the Brain drops an item said gone: with the
- * parts it holds of it (`partOf`, core's brain-sync.ts `unnamedParts`).
+ * parts it holds of it (`partOf`, core's brain/sync.ts `unnamedParts`).
  */
 const dropped = <Item extends object>(
   items: Map<string, Item>,

@@ -10,8 +10,13 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/auth.ts";
-import { addSource, eraseSource, recallAs, rememberAs } from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+import {
+  addSource,
+  eraseSource,
+  recallAs,
+  rememberAs,
+} from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";

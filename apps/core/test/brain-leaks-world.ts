@@ -18,10 +18,7 @@ import { chatAgentId } from "../src/agent-scope.ts";
 import { appFor } from "../src/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { handOverProducers } from "../src/brain-hand-overs.ts";
-import { recordSource } from "../src/brain-origins.ts";
-import { selectSkillsFor } from "../src/brain-skills.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+import { handOverProducers } from "../src/brain/handover-notes.ts";
 import {
   addInstructionFile,
   addSource,
@@ -33,8 +30,11 @@ import {
   rememberAs,
   versionRefSchema,
   workBrain,
-} from "../src/brain.ts";
-import type { InstructionFile, SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { InstructionFile, SourceRef } from "../src/brain/index.ts";
+import { recordSource } from "../src/brain/origins.ts";
+import { selectSkillsFor } from "../src/brain/skill-selection.ts";
+import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { noChoice } from "../src/capture-generations.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
@@ -113,9 +113,9 @@ const agentFor = (personId: string) =>
 
 /**
  * Every producer core hands sources to the Brain through, from core's own
- * lists: each kind a source's key may have (brain.ts `producerKinds`,
+ * lists: each kind a source's key may have (brain/source-keys.ts `producerKinds`,
  * as `versionRefSchema` takes it) and each producer whose hand-overs core
- * relays (brain-hand-overs.ts), an upload once for each choice of its
+ * relays (brain/handover-notes.ts), an upload once for each choice of its
  * readers. A new one is planted in the world the reader passes read, or
  * the file fails naming it.
  */
@@ -755,7 +755,7 @@ const plantWorld = async () => {
   // Copied by native sync from places an admin picked on shared
   // connections (GRA-1719), each for its place's own group, which a
   // reader holds beside the connection's audience only while the place
-  // is picked (brain.ts `withConnections`): one for a team the
+  // is picked (brain/readers.ts `withConnections`): one for a team the
   // outsider isn't in; one whose place was un-picked, though everyone
   // may read the connection; one whose connection has no audience.
   // Their places, as the sync run keeps them, are never due in a run.
@@ -910,7 +910,7 @@ const plantWorld = async () => {
   });
   // A file native sync copied from the holder's own drive (GRA-1758),
   // only theirs to read at the source: in their own store, in their
-  // connection's group (brain-sync.ts). Its twin: copied while the
+  // connection's group (brain/sync.ts). Its twin: copied while the
   // source shared it with the outsider too, then erased when it went
   // away there, as the sync takes out everything that did.
   const syncConnection = `connection-${syncMarker}`;
@@ -1153,7 +1153,7 @@ const plantWorld = async () => {
     .then(() => "added")
     .catch(() => "refused");
 
-  // Through the upload producer too (brain-uploads.ts): the holder's
+  // Through the upload producer too (brain/uploads.ts): the holder's
   // file for only them, and one for a team the outsider isn't in,
   // each with its marker in its file's name as well as its text, as a
   // name is its readers' alone too (an admin's shared uploads).
@@ -1213,7 +1213,7 @@ const plantWorld = async () => {
     },
   ]);
 
-  // Through each producer core hands over (brain-hand-overs.ts), as it
+  // Through each producer core hands over (brain/handover-notes.ts), as it
   // does: a workflow run of the holder's that ended, and a turn of the
   // holder's own chat (GRA-1805), its question and answer both marked
   // (the question alone is kept). Each is the holder's alone.

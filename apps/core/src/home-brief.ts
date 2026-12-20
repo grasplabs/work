@@ -33,9 +33,13 @@ import { z } from "zod";
 
 import { signInConfig } from "./auth/config.ts";
 import { activeMember } from "./auth/membership-sql.ts";
-import type { HomeSkillCard } from "./brain-skills.ts";
-import { ownSyncedReaderAs } from "./brain.ts";
-import type { AboutAfter, AboutSource, OwnSyncedReader } from "./brain.ts";
+import { ownSyncedReaderAs } from "./brain/index.ts";
+import type {
+  AboutAfter,
+  AboutSource,
+  OwnSyncedReader,
+} from "./brain/index.ts";
+import type { HomeSkillCard } from "./brain/skill-selection.ts";
 import { companyMidnightsBetween } from "./company-day.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { homeItemState, personErasures, users } from "./db/core/schema.ts";
@@ -394,7 +398,7 @@ const bodyAsListed = async (
 };
 
 /**
- * A source's key without its generation (brain-sync.ts `keyOf`: the
+ * A source's key without its generation (brain/sync.ts `keyOf`: the
  * connection, the generation, the item's hash): the same item under a key
  * an erasure moved it to is the same item.
  */

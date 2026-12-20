@@ -13,7 +13,7 @@ import {
   rememberAs,
   startBrainExport,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";

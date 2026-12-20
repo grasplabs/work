@@ -9,8 +9,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { recallAs, recallPassagesAs, workBrain } from "../src/brain.ts";
+import { recallAs, recallPassagesAs, workBrain } from "../src/brain/index.ts";
+import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { companyMayHaveOpinions } from "../src/onboarding/company-opinions.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { Onboarding } from "../src/onboarding/store.ts";
@@ -373,7 +373,7 @@ const recalledCount = async (userId: string, word: string): Promise<number> => {
 };
 
 /**
- * Code's recall as brain-recall.ts asks it, for `person`: an App's and a
+ * Code's recall as brain/code-recall.ts asks it, for `person`: an App's and a
  * workflow's as the company, a chat's code as its person's teams, never
  * as the person; read before that module's own narrowing.
  */

@@ -9,12 +9,12 @@ import {
   erasePerson,
   startBrainExport,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import type {
   InstructionFile,
   SourceReaders,
   SourceRef,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import {
   answersOf,
   erasureUnfinished,

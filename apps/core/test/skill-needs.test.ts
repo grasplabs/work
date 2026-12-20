@@ -1,13 +1,13 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { readListedSkillsAs } from "../src/brain/index.ts";
 import {
   homeSkillsFor,
   readHomeSkillFor,
   readSkillFor,
   skillsFor,
-} from "../src/brain-skills.ts";
-import { readListedSkillsAs } from "../src/brain.ts";
+} from "../src/brain/skill-selection.ts";
 import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
 import releaseSkills from "../src/release-skills.ts";
 import {

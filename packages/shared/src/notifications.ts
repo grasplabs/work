@@ -20,7 +20,7 @@ export const notificationErrors = defineErrorFamily({
 
 /**
  * An admin asked the person one of the brain's open questions, as the
- * role that can answer it (core's brain-gaps.ts): listed while the
+ * role that can answer it (core's brain/gaps.ts): listed while the
  * question is open, and gone once anyone answers or closes it.
  */
 export interface GapAskedNotification {

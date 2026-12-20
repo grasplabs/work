@@ -34,14 +34,14 @@ import {
 import { directoryProviderId } from "./auth/config.ts";
 import { signInCodeOf } from "./auth/guest-codes.ts";
 import { isStaffUser } from "./auth/identity.ts";
-import { eraseGapAnswerer } from "./brain-gaps.ts";
-import { endHandOversOf } from "./brain-sources.ts";
+import { eraseGapAnswerer } from "./brain/gaps.ts";
 import {
   erasePerson as eraseFromBrain,
   erasePersonShared,
   isBrainRestoring,
   stillDeletingTooLong,
-} from "./brain.ts";
+} from "./brain/index.ts";
+import { endHandOversOf } from "./brain/source-producers.ts";
 import { finishOwedForgetsOf } from "./capture-forgetting.ts";
 import { channelThreadsOf } from "./channel-threads.ts";
 import { personalWorkspaceId } from "./chats-rpc.ts";
@@ -111,6 +111,7 @@ import { dropHeldStarts } from "./held-starts.ts";
 import { identityChanged } from "./identity-changes.ts";
 import { eraseOnboardingAccount } from "./onboarding/brain-bridge.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
+import { brainErasureAreas } from "./person-erasure-inventory.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
 import { channelWorkspaceId } from "./personal-workspace.ts";
 import { forgetTokens, keptAccountKeysOf } from "./source-readers.ts";
@@ -370,7 +371,7 @@ const requesterOf = async (
  * and the clock runs it again.
  */
 const brain: ErasureStep = {
-  area: "brain",
+  area: brainErasureAreas.core,
   erase: async (env, userId) => {
     const db = drizzle(env.DB);
     const [erasure] = await db
@@ -404,7 +405,7 @@ const brain: ErasureStep = {
 
 /**
  * What the Brain derived about them where others may read it, and what is
- * in their own word there (brain.ts `erasePersonShared`), for Nick's
+ * in their own word there (brain/index.ts `erasePersonShared`), for Nick's
  * decision of 16 November (GRA-1747): erasing a member removes what the
  * Brain derived about them and keeps the company's documents, even where
  * their text names them. The entity that is them is the one holding the
@@ -416,7 +417,7 @@ const brain: ErasureStep = {
  * each of the company's teams, in the same ledger entry.
  */
 const brainShared: ErasureStep = {
-  area: "brain_shared",
+  area: brainErasureAreas.shared,
   erase: async (env, userId) => {
     const db = drizzle(env.DB);
     const [person] = await db
@@ -778,7 +779,7 @@ const connect: ErasureStep = {
     // once none is left, and none is kept after their erasure began.
     await deleteKeptOfOwner(env, userId);
     const db = drizzle(env.DB);
-    // What sync read through their connections from (brain-sync.ts): whose
+    // What sync read through their connections from (brain/sync.ts): whose
     // they were and the account's address; and with them, in the same
     // batch, the last page applied at each of their places, the places
     // their own accounts list (a mailbox's folders), the rows of what
@@ -904,7 +905,7 @@ const apps: ErasureStep = {
 };
 
 /**
- * What the Brain keeps that only they may read (brain.ts
+ * What the Brain keeps that only they may read (brain/index.ts
  * `erasePerson`): whatever was added for them alone, their own
  * instruction file included, every version; then core's record of
  * their uploads for themselves alone. Its place among the areas doesn't matter, and nothing
@@ -918,7 +919,7 @@ const apps: ErasureStep = {
  * for the clock, and asking the Brain again is safe.
  */
 const brainSources: ErasureStep = {
-  area: "brain_sources",
+  area: brainErasureAreas.sources,
   erase: async (env, userId) => {
     const outcome = await eraseFromBrain(env, {
       personId: userId,
@@ -930,7 +931,7 @@ const brainSources: ErasureStep = {
       // turns), end as erased: none keeps their id after this.
       await endHandOversOf(env, userId);
       // Only once the Brain erased them: their uploads for themselves alone
-      // (brain-uploads.ts) name nothing the Brain still holds, and nobody
+      // (brain/uploads.ts) name nothing the Brain still holds, and nobody
       // else may delete them, so their rows go with the area's completion.
       // What they uploaded for a team or everyone is the company's, and
       // keeps naming them by ID.
@@ -1003,52 +1004,6 @@ const inStepOrder = (areas: readonly ErasureArea[]): ErasureArea[] => {
       (order.get(one.area) ?? steps.length) -
       (order.get(other.area) ?? steps.length)
   );
-};
-
-/**
- * Where the erasure of `userId` from the Brain stands, as core records it,
- * across its Brain areas: `brain` (what core holds of them for the
- * Brain: skill shares, gap answers), `brain_sources` (the new
- * Brain: pending until its call returned, which is only once their own
- * store was erased whole, files included) and `brain_shared` (what the new
- * Brain derived about them where others may read it). In the areas' own
- * states (`ErasureAreaState`): `skipped` if any was recorded skipped (no
- * step does today; the schema allows it), else `pending` while any is,
- * else `complete`; null when no erasure of them was asked for. With it,
- * when any area last changed: once `complete`, when the last of them
- * completed. The areas alone, for Grasp's staff asking whether a person
- * was erased (brain-report.ts): one statement, whoever is named, so a
- * person never erased reads as one who never existed.
- */
-export const brainErasureStateOf = async (
-  env: Env,
-  userId: string
-): Promise<{ state: ErasureAreaState; at: Date } | null> => {
-  const areas = await drizzle(env.DB)
-    .select({
-      state: personErasureAreas.state,
-      at: personErasureAreas.updatedAt,
-    })
-    .from(personErasureAreas)
-    .where(
-      and(
-        eq(personErasureAreas.userId, userId),
-        inArray(personErasureAreas.area, [
-          brain.area,
-          brainSources.area,
-          brainShared.area,
-        ])
-      )
-    );
-  const states = new Set(areas.map(({ state }) => state));
-  if (states.size === 0) {
-    return null;
-  }
-  const at = new Date(Math.max(...areas.map((area) => area.at.getTime())));
-  if (states.has("skipped")) {
-    return { state: "skipped", at };
-  }
-  return { state: states.has("pending") ? "pending" : "complete", at };
 };
 
 /** Where `userId`'s erasure stands, or null if none was asked for. */
@@ -1135,7 +1090,7 @@ const runErasure = async (env: Env, userId: string): Promise<void> => {
     } catch (error) {
       unfinished.add(area);
       // The Brain restores an export: its part waits for it, as it should
-      // (brain.ts `erasePersonShared`), and the clock asks again.
+      // (brain/index.ts `erasePersonShared`), and the clock asks again.
       if (isBrainRestoring(error)) {
         log.info("member.erasure_waiting", { area, until: "brain_restored" });
         continue;

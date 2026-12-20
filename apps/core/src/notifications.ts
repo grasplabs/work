@@ -51,7 +51,7 @@ import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 
 // What core tells a person in the product: that an admin asked them one
-// of the brain's open questions (`gap_asked`, written by brain-gaps.ts in the batch that
+// of the brain's open questions (`gap_asked`, written by brain/gaps.ts in the batch that
 // records the ask), or that a schedule trigger they own stopped
 // (`trigger_stopped`, written by workflows/schedule-triggers.ts in the
 // batch that stops it), or that someone else made another version of a
@@ -215,7 +215,7 @@ export type StopToldAs = (typeof stopTypes)[number];
  * The statement that tells `personId` connect stopped hearing a source,
  * as `as` says, once (by its ID), only while they are a member of the
  * organization, an admin for a company connection's sync, and never of a
- * sync whose connection a disconnect closed meanwhile (brain-sync.ts
+ * sync whose connection a disconnect closed meanwhile (brain/sync.ts
  * `closeSyncOfDisconnect`, which took those written before it).
  */
 export const eventsStopNoticed = (

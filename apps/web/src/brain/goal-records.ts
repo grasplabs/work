@@ -2,7 +2,7 @@ import type { Goal } from "@grasp-os/shared/brain";
 import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
 
 // The brain's records an admin's change to the board's goals adds
-// (`brain.addRecords`, core's brain-records.ts): a goal as first set, a
+// (`brain.addRecords`, core's brain/records.ts): a goal as first set, a
 // later wording of one, and each workflow linked to one or taken off.
 // What an admin sets in Grasp has a source of its own, one a day: sent
 // with every change, and kept once (the same record again is left as it

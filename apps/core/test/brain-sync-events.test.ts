@@ -8,7 +8,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { runSync } from "../src/brain-sync.ts";
+import { runSync } from "../src/brain/sync.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import { inStoreOf } from "./brain-out-reads.ts";
 import { appliedOf } from "./brain-sync-libraries-world.ts";

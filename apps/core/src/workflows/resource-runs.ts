@@ -52,7 +52,7 @@ import {
 } from "../audit-outbox.ts";
 import type { Acting } from "../auth/identity.ts";
 import { activeMember, memberMayAct } from "../auth/membership-sql.ts";
-import { holdsWorkflowSql } from "../brain-run-access.ts";
+import { holdsWorkflowSql } from "../brain/run-access.ts";
 import { tellOfferedRunEnd } from "../channels/offered-runs.ts";
 import {
   workflowResourceRunControls,

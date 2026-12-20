@@ -4,8 +4,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { deleteBrainUpload } from "../src/brain-uploads.ts";
-import { recallAs } from "../src/brain.ts";
+import { recallAs } from "../src/brain/index.ts";
+import { deleteBrainUpload } from "../src/brain/uploads.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { extractionsAtOnce } from "../src/files/extract.ts";
 import { removeDocument, shareDocument } from "../src/onboarding/documents.ts";

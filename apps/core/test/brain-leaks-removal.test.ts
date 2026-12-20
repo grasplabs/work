@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { removeLostRunSources } from "../src/brain-run-sources.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { workBrain } from "../src/brain.ts";
-import type { SourceRef } from "../src/brain.ts";
+import { workBrain } from "../src/brain/index.ts";
+import type { SourceRef } from "../src/brain/index.ts";
+import { removeLostRunSources } from "../src/brain/run-sources.ts";
+import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import {
   shareWorkflowResource,
   unshareWorkflowResource,

@@ -14,14 +14,18 @@ import { tellKept } from "./access-revocations.ts";
 import { markBrainOutsideRead } from "./app-provenance.ts";
 import { auditedBatch } from "./audit-outbox.ts";
 import { isGuestNow } from "./auth/guest-codes.ts";
-import { appUsersReadBy, appWriteFor } from "./brain-app-writes.ts";
-import { entitiesCallFor, recallFor, skillsCallFor } from "./brain-recall.ts";
+import { appUsersReadBy, appWriteFor } from "./brain/app-write-gate.ts";
+import {
+  entitiesCallFor,
+  recallFor,
+  skillsCallFor,
+} from "./brain/code-recall.ts";
 import type {
   EntitiesCaller,
   RecallCaller,
   SkillsCaller,
   SourceVersionRef,
-} from "./brain-recall.ts";
+} from "./brain/code-recall.ts";
 import { reachWidened } from "./data-policy.ts";
 import { brainDefaultReads } from "./db/core/schema.ts";
 import type { BoundResource } from "./function-host.ts";
@@ -46,7 +50,7 @@ import { connectionOfSource } from "./source-connections.ts";
 // acts for (threat models on GRA-1731, GRA-1830 and GRA-1837). An App's
 // code remembers and forgets in its own word, for its users, and its
 // entity reads read that too for a person on its page who uses it now
-// (brain-app-writes.ts, threat model on GRA-1883).
+// (brain/app-write-gate.ts, threat model on GRA-1883).
 
 /**
  * Notes with the invocation (`sources`) each connection whose data the

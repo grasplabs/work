@@ -25,7 +25,7 @@ import { z } from "zod";
 
 import { auditLog } from "./audit-log.ts";
 import type { AuditLogEnv } from "./audit-log.ts";
-import { handOverNotes } from "./brain-hand-overs.ts";
+import { handOverNotes } from "./brain/handover-notes.ts";
 import { auditOutbox, auditOutboxRejected } from "./db/core/schema.ts";
 import { isRemovedAppRefusal } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
@@ -46,7 +46,7 @@ import { insertWhere } from "./db/insert-where.ts";
 // (connect can't reach core).
 //
 // Core's own events, and a Durable Object's, also note what core hands
-// over to the new Brain (brain-hand-overs.ts) before they leave the
+// over to the new Brain (brain/handover-notes.ts) before they leave the
 // outbox: an event a drain can't note is held, alone, for the next drain.
 
 /** Most batches one clock drain of an outbox appends: 5,000 events. */
@@ -621,7 +621,7 @@ export const drainLogged = async (
 
 /**
  * Drains a Durable Object's outbox (`objectOutbox`) as far as it goes,
- * trying at most `loneNotes` notes alone (brain-hand-overs.ts
+ * trying at most `loneNotes` notes alone (brain/handover-notes.ts
  * `handOverNotes`), logging a drain that fails: how many events are left
  * in it, so the object can try again later (its alarm) while any are.
  * Its D1 queries are its notes alone (the outbox is the object's own):

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { PinnedMemory } from "../src/brain.ts";
+import type { PinnedMemory } from "../src/brain/index.ts";
 import {
   outsideReadOf,
   encodeBrainPin,

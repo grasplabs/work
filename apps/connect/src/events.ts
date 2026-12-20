@@ -3333,7 +3333,7 @@ const heldOf = async (
  * shared connection it names that reports that sync (a native connection
  * to its connector, for its provider, as `brainMayRead` has it), with the
  * connection's version of them, read in one transaction so the two agree:
- * connect's fact, which core's copy follows (core's brain-sync.ts
+ * connect's fact, which core's copy follows (core's brain/sync.ts
  * `hideUnpickedPlaces`), a sync with none picked too. A completed
  * membership listing restricts these picks without editing them.
  */

@@ -1,7 +1,7 @@
 import { errorFields, log } from "@grasp-os/shared/log";
 
-import { forgetFor } from "./brain-memories.ts";
-import type { MemoryCaller } from "./brain-memories.ts";
+import { forgetFor } from "./brain/memory-actions.ts";
+import type { MemoryCaller } from "./brain/memory-actions.ts";
 
 // A memory the agent saved of what a person said in their direct message
 // on a chat app, whose notice they will never see (GRA-1920). Nothing they

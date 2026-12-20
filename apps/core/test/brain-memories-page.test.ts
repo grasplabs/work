@@ -19,14 +19,14 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/auth.ts";
-import { correctFor } from "../src/brain-memories.ts";
 import {
   addSource,
   correctAs,
   recallOwnedAs,
   recalledTokens,
   rememberAs,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import { correctFor } from "../src/brain/memory-actions.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";

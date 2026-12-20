@@ -22,13 +22,13 @@ import {
   readableMemoriesAs,
   recallAs,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import type {
   InstructionFile,
   Said,
   SourceReaders,
   SourceRef,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
 import {

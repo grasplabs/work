@@ -2,7 +2,7 @@ import type { DraftCheckpoint } from "@grasp-os/shared/drafts";
 import type { SubjectKind } from "@grasp-os/shared/subject";
 
 import { wakeFor } from "./alarms.ts";
-import { loneNotesPerDrain } from "./brain-hand-overs.ts";
+import { loneNotesPerDrain } from "./brain/handover-notes.ts";
 import { DraftFollowers } from "./draft-followers.ts";
 import { DraftStore } from "./draft-store.ts";
 import type {

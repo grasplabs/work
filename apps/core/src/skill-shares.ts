@@ -48,8 +48,8 @@ import {
   sharedChangeVersion,
   sharedSkillVersion,
   writeSharedSkill,
-} from "./brain.ts";
-import type { SkillAudience, SkillCardAt } from "./brain.ts";
+} from "./brain/index.ts";
+import type { SkillAudience, SkillCardAt } from "./brain/index.ts";
 import {
   personErasures,
   skillDecisions,
@@ -67,7 +67,7 @@ import { shippedSkills } from "./shipped-skills.ts";
 // wrong, and what stops it:
 //
 // - Someone else's own skill read, listed or used: a person's own skills
-//   are in their own store (brain.ts), and every call here names the
+//   are in their own store (brain/index.ts), and every call here names the
 //   person from their session (`Identity`), never from what they send.
 // - Instructions planted company-wide or in a team (a shared skill steers
 //   its audience's agents): a shared skill is written only as an admin's

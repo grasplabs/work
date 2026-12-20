@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { memberOf } from "../src/auth/identity.ts";
-import { addSource, rememberAs } from "../src/brain.ts";
+import { addSource, rememberAs } from "../src/brain/index.ts";
 import { startAction, undoAction } from "../src/channels/cards.tsx";
 import { inertOn } from "../src/channels/inert.ts";
 import { say } from "../src/channels/words.ts";

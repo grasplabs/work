@@ -2,8 +2,8 @@ import type { HeldCapabilities } from "@grasp-os/brain/skill-needs";
 import type { Authority } from "@grasp-os/shared/permissions";
 import { skillErrors } from "@grasp-os/shared/skills";
 
-import { homeSkillsFor, readHomeSkillFor } from "./brain-skills.ts";
-import type { HeldNow, HomeSkillCard } from "./brain-skills.ts";
+import { homeSkillsFor, readHomeSkillFor } from "./brain/skill-selection.ts";
+import type { HeldNow, HomeSkillCard } from "./brain/skill-selection.ts";
 import { homeSuitePlanOf } from "./home-skills.ts";
 import type { HomeSkill, HomeSkills } from "./home-skills.ts";
 
@@ -46,7 +46,7 @@ const readWhole = async (
 
 /**
  * The Home suite of the person `by` acts for (home-skills.ts): every skill
- * they may use, as the Brain gives it to them alone (brain-skills.ts
+ * they may use, as the Brain gives it to them alone (brain/skill-selection.ts
  * `homeSkillsFor`: their own over their teams', over the company's, over
  * Grasp's, and only those whose needs `held` meets, asked once at most).
  * The hub and the policies are read whole; the spokes only listed, by

@@ -14,7 +14,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { union } from "drizzle-orm/sqlite-core";
 
 import { memberReads, teamsOf } from "./auth/identity.ts";
-import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
+import { storedTeamsOf, unreadableTeam } from "./brain/grant-teams.ts";
 import {
   audienceOf,
   audiencesRead,
@@ -51,7 +51,7 @@ type ProvenanceEnv = Pick<Env, "DB" | "SIGN_IN" | "CONNECT">;
 // What an App may have read: every connection it was ever granted, and
 // every team a grant to read
 // the Brain ever named (only its members may read what it recalled of
-// one: brain-recall.ts); and, through grants on
+// one: brain/code-recall.ts); and, through grants on
 // independent workflows, what those workflows may have read, and what
 // another App holding a grant on one sent it, whatever the depth
 // (`reachedThroughCalls`, `workflow:<id>` in the graph), each grant an
@@ -973,7 +973,7 @@ export const sourcesOfApps = sourcesOfNodes<AppId>;
  * every grant ever given, both ways each carries data): the sources it
  * may have read (`sourcesOf`), and the other Apps whose data it may hold
  * through grants on workflows. What an App's Brain write is held to
- * (brain-app-writes.ts), and its users' role read with it
+ * (brain/app-write-gate.ts), and its users' role read with it
  * (`requireAppRole`'s `sources`). One the walk can't place, or a walk
  * past its caps, is among `sources.unresolved`.
  */
@@ -1296,7 +1296,7 @@ const readsConnection = (
  * The sources in `sources` that `reader` can't read, as
  * `connection:<id>` and `brain:<team id>`, and those unresolved; none when
  * they may read all. A team's content in the Brain is its members' alone,
- * admins' too (brain.ts reads as a person's teams); a shared
+ * admins' too (brain/index.ts reads as a person's teams); a shared
  * connection is its audience's alone.
  */
 export const unreadableBy = (sources: AppSources, reader: Reader): string[] => [

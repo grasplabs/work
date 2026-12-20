@@ -215,7 +215,7 @@ const retirementsOf = async (userId: string) => {
 
 /**
  * One retirement of a memory whose notice its person never saw, as the
- * audit log keeps it: its attempt, then how it went (brain-audited.ts).
+ * audit log keeps it: its attempt, then how it went (brain/audited.ts).
  */
 const retiredOnce = [
   { outcome: "attempted", cause: "no_asker" },

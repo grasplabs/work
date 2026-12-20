@@ -6,7 +6,7 @@ import type { ConnectionOwner } from "@grasp-os/shared/connect";
  * a time (`ConnectApi.connectionOwners`); unknown ones are left out. A
  * module of its own, importing nothing of core's, so the Brain's reads
  * can ask who may read a workflow's data (app-provenance.ts) without
- * importing the Brain back (brain-run-access.ts).
+ * importing the Brain back (brain/run-access.ts).
  */
 export const connectionOwnersOf = async (
   env: Pick<Env, "CONNECT">,

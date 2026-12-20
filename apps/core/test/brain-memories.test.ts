@@ -7,14 +7,14 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { forgetFor, rememberFor } from "../src/brain-memories.ts";
-import type { MemoryCaller } from "../src/brain-memories.ts";
 import {
   erasePerson,
   forgetAs,
   memoryChoices,
   rememberAs,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import { forgetFor, rememberFor } from "../src/brain/memory-actions.ts";
+import type { MemoryCaller } from "../src/brain/memory-actions.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { loseBrainReply } from "./brain-lost-reply.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
@@ -104,7 +104,7 @@ const kindOf = (attribute: string) => {
   return kind;
 };
 
-/** The person themselves, as a caller of brain-memories.ts. */
+/** The person themselves, as a caller of brain/memory-actions.ts. */
 const themselves = (personId: string): MemoryCaller => ({
   person: personId,
   actor: { type: "person", userId: personId },

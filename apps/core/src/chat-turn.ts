@@ -28,9 +28,9 @@ import { isTurnSkill } from "./agent.ts";
 import type { QuestionSubject, TurnContext, TurnSkill } from "./agent.ts";
 import { accountNameOf, memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
-import type { HeldNow } from "./brain-skills.ts";
-import { skillsFor, skillsReachOf } from "./brain-skills.ts";
-import { profileAs } from "./brain.ts";
+import { profileAs } from "./brain/index.ts";
+import type { HeldNow } from "./brain/skill-selection.ts";
+import { skillsFor, skillsReachOf } from "./brain/skill-selection.ts";
 import { channelText } from "./channels/stephen-rules.ts";
 import { sameSubject } from "./chat-binding.ts";
 import type { TurnRequest, TurnStop } from "./chat-harness.ts";
@@ -460,7 +460,7 @@ export const turnScopeOf = (
  * `about`. A Brain that can't give
  * them leaves the turn without them, as it does without skills
  * (`turnSkills`) and without the person's own file when their store
- * fails (brain.ts): missing guidance is no question of access. A
+ * fails (brain/index.ts): missing guidance is no question of access. A
  * refusal (who it acts for, where) still refuses the turn. One that went
  * without them is recorded, as the skills' call records it.
  */

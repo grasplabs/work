@@ -34,7 +34,7 @@ import {
   brainWorkOverview,
   readSourceVersionAs,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import { modelUsage } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { spendMonth } from "../src/model-spend.ts";

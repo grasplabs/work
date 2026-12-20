@@ -41,9 +41,7 @@ import {
   recallFor,
   skillsCallFor,
   whoKnowsFor,
-} from "../src/brain-recall.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { uploadToBrain } from "../src/brain-uploads.ts";
+} from "../src/brain/code-recall.ts";
 import {
   addSource,
   eraseSource,
@@ -52,8 +50,10 @@ import {
   recalledTokens,
   rememberAs,
   workBrain,
-} from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
+import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
+import { uploadToBrain } from "../src/brain/uploads.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { permissionsOpenTo } from "../src/permissions-open.ts";
@@ -97,7 +97,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // naming teams; the threat models are on the issues): an App's action (`ctx.brain.recall`), a workflow's step
 // (`ctx.brain.<alias>.recall`) and a chat's code (`tools.brainRecall`)
 // send the same request and get the same pack, from core's
-// brain-recall.ts. How it can fail, and what each test holds it to:
+// brain/code-recall.ts. How it can fail, and what each test holds it to:
 // 1. Code without the grant to read the Brain recalls: a declaration or
 //    a workflow's step with no active grant gets nothing, and a revoked
 //    grant stops the next recall. A chat's agent needs none (GRA-2203).

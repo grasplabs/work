@@ -14,19 +14,19 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { organizationId } from "../src/auth/auth.ts";
-import { uploadSource } from "../src/brain-origins.ts";
-import {
-  completeOwedRemovals,
-  deleteBrainUpload,
-  uploadVersionToBrain,
-} from "../src/brain-uploads.ts";
 import {
   addSource,
   eraseSource,
   recallAs,
   removeSource,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import { uploadSource } from "../src/brain/origins.ts";
+import {
+  completeOwedRemovals,
+  deleteBrainUpload,
+  uploadVersionToBrain,
+} from "../src/brain/uploads.ts";
 import {
   auditOutboxRejected,
   brainUploads,
@@ -362,16 +362,16 @@ const interleaved = (matches: RegExp, before: () => Promise<void>): Env => {
   return { ...env, DB: database };
 };
 
-/** The statement that marks an upload removed (brain-uploads.ts `removeUpload`). */
+/** The statement that marks an upload removed (brain/uploads.ts `removeUpload`). */
 const marking = /^update "brain_uploads" set [^(]*"removed_at" = /iu;
 
-/** The batch that completes a removal (brain-uploads.ts `completeRemoval`). */
+/** The batch that completes a removal (brain/uploads.ts `completeRemoval`). */
 const completing = /^update "brain_uploads" set "removal_owed"/iu;
 
-/** The batch that forgets an erased upload's row (brain-uploads.ts `forgetErased`). */
+/** The batch that forgets an erased upload's row (brain/uploads.ts `forgetErased`). */
 const forgetting = /^delete from "brain_uploads"/iu;
 
-/** The batch that records an upload's new version (brain-uploads.ts `addVersion`). */
+/** The batch that records an upload's new version (brain/uploads.ts `addVersion`). */
 const recordingVersion = /^update "brain_uploads" set [^(]*"version" = /iu;
 
 /** Each event of the upload `uploadId` by action and who, with a removal's time and a delete's detail. */

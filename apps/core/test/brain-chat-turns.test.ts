@@ -22,17 +22,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import { organizationId } from "../src/auth/auth.ts";
-import { handOverNotes, loneNotesPerDrain } from "../src/brain-hand-overs.ts";
 import {
-  chatSource,
-  chatTurnSource,
-  uploadSource,
-} from "../src/brain-origins.ts";
-import {
-  endHandOversOf,
-  producersOf,
-  relayHandOvers,
-} from "../src/brain-sources.ts";
+  handOverNotes,
+  loneNotesPerDrain,
+} from "../src/brain/handover-notes.ts";
 import {
   addSource,
   eraseSource,
@@ -40,8 +33,18 @@ import {
   recallAs,
   sourceKeyOf,
   workBrain,
-} from "../src/brain.ts";
-import type { Producers, SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { Producers, SourceRef } from "../src/brain/index.ts";
+import {
+  chatSource,
+  chatTurnSource,
+  uploadSource,
+} from "../src/brain/origins.ts";
+import {
+  endHandOversOf,
+  producersOf,
+  relayHandOvers,
+} from "../src/brain/source-producers.ts";
 import { chatTurnOf } from "../src/chat-source-keys.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainHandOvers, teamMembers, teams } from "../src/db/core/schema.ts";

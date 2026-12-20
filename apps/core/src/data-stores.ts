@@ -29,9 +29,9 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { requireAppRole, requireNotArchived } from "./app-access.ts";
-import { eraseResetMemories } from "./app-memory-erasure.ts";
 import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
 import type { Acting } from "./auth/identity.ts";
+import { eraseResetMemories } from "./brain/app-erasure.ts";
 import {
   appDefaultStores,
   appReleaseStores,
@@ -369,7 +369,7 @@ export const appStoreFor = async (
  * audited in the store's own transaction), applying `apply` to the empty
  * store in the same one: its store, if it has one that lives, or null.
  * Its caller decides who may. What the App's code remembered goes with
- * its data (app-memory-erasure.ts), whether or not it has a store (an App
+ * its data (brain/app-erasure.ts), whether or not it has a store (an App
  * without tables never gets one, yet may remember): erased first, under
  * one change for this request, so a reset that fails afterwards leaves
  * data without memories, never memories without data.

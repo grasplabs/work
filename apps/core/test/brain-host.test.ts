@@ -11,8 +11,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { organizationId } from "../src/auth/auth.ts";
-import { addSource, recallAs } from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+import { addSource, recallAs } from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInWithRole, uniqueWord } from "./sign-in.ts";

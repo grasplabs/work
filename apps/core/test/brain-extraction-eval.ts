@@ -23,7 +23,7 @@ import {
   brainExportStatus,
   startBrainExport,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { proposalOf } from "./fixtures/brain-extraction-eval/plan.ts";
 import type {

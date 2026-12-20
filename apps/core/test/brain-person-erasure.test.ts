@@ -18,8 +18,8 @@ import {
   shelfAs,
   startBrainExport,
   workBrain,
-} from "../src/brain.ts";
-import type { ShelfEntity } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { ShelfEntity } from "../src/brain/index.ts";
 import {
   personErasureAreas,
   teamMembers,

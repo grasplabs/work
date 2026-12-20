@@ -28,7 +28,7 @@ import { unended } from "./runs.ts";
 // call, a decision opened for people, its output), the host checks the
 // run may still read them all (resource-reads.ts): each permission still
 // the run's, and each version still one the whole company may read, as
-// its recalls read them (brain-recall.ts). A run that
+// its recalls read them (brain/code-recall.ts). A run that
 // lost read of something it recalled is refused from then on: its
 // journaled steps still hold that text, so no later recall can lift the
 // refusal. Recovery is a new run.
@@ -414,7 +414,7 @@ export const outsideTakenSql = (runs: SQL): SQL =>
  * that it kept a read through a connection in its person's own store
  * (`markCaptured`, GRA-1828). What it returned may then copy what can
  * later be erased or narrowed, so the Brain keeps only how it ended
- * (brain-sources.ts, GRA-1996). So too when it, or a run whose kept
+ * (brain/source-producers.ts, GRA-1996). So too when it, or a run whose kept
  * state it started from, took in what came from outside the company
  * (`outsideTakenSql`). A run is admitted marked when a run whose kept
  * state it starts from took such in (resource-runs.ts `runAdmitted`), so

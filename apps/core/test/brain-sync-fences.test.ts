@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { runSync } from "../src/brain-sync.ts";
+import { runSync } from "../src/brain/sync.ts";
 import {
   pick,
   pickedLibrary,

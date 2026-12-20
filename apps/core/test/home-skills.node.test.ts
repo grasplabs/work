@@ -7,7 +7,7 @@ import { instructionsMaxLength } from "@grasp-os/shared/instruction-files";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { HomeSkillCard, SkillCard } from "../src/brain-skills.ts";
+import type { HomeSkillCard, SkillCard } from "../src/brain/skill-selection.ts";
 import {
   buildHomeDraftPrompt,
   buildHomeTriagePrompt,

@@ -10,8 +10,8 @@ import {
   readableConnectionsOf,
   recallAs,
   workBrain,
-} from "../src/brain.ts";
-import type { SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { SourceRef } from "../src/brain/index.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { ConnectionsRpc } from "../src/connections.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";

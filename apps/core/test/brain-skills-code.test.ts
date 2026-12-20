@@ -15,8 +15,11 @@ import { addMember } from "../src/app-members.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor } from "../src/apps.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
-import { installShippedSkills, selectSkillsFor } from "../src/brain-skills.ts";
-import { addOwnSkill } from "../src/brain.ts";
+import { addOwnSkill } from "../src/brain/index.ts";
+import {
+  installShippedSkills,
+  selectSkillsFor,
+} from "../src/brain/skill-selection.ts";
 import {
   answerDecision,
   confirmDecision,

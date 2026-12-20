@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
-import { addSource, eraseSource } from "../src/brain.ts";
+import { addSource, eraseSource } from "../src/brain/index.ts";
 import {
   cancelAction,
   confirmAction,

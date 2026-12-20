@@ -2,7 +2,7 @@ import type { WorkOverview } from "@grasp-os/brain/contract";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 
-import { brainWorkOverview } from "../src/brain.ts";
+import { brainWorkOverview } from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { warmQuestionEmbedder } from "../src/embedder.ts";
 import {

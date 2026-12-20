@@ -9,16 +9,16 @@
  *
  * One registry, `brainSurfaces` at the end of this file, names each way
  * in: a module (or the store's class) and its probes, one per member:
- * `coreProbes` one per export of core's `brain.ts`,
+ * `coreProbes` one per export of core's `brain/index.ts`,
  * `instructionProbes` one per export of core's `instruction-files.ts` (the
- * rules over the instruction files brain.ts names), `recallProbes`
- * one per export of core's `brain-recall.ts` (code's recall), `storeProbes` one
+ * rules over the instruction files brain/index.ts names), `recallProbes`
+ * one per export of core's `brain/code-recall.ts` (code's recall), `storeProbes` one
  * per public method of the Brain's store (its contract, and anything else
  * a holder of its namespace could call), `sourcesProbes` one per method of
  * the Brain's Sources page's RPC (`session.brainSources`, as the signed-in
  * person). A member without a probe fails
  * the type check and the harness; a module of core that imports
- * brain.ts fails lint unless brain-modules.ts names its surface
+ * brain/index.ts fails lint unless brain-modules.ts names its surface
  * here. A new member is one more probe in its list; a new module is its
  * list, its entry in the registry and its line in brain-modules.ts.
  * A probe:
@@ -88,22 +88,25 @@ import { addMember, removeMember } from "../src/app-members.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import type { Member } from "../src/auth/identity.ts";
-import * as appWrites from "../src/brain-app-writes.ts";
-import { BrainMemoriesRpc } from "../src/brain-memories-rpc.ts";
-import * as brainMemories from "../src/brain-memories.ts";
-import * as codeRecall from "../src/brain-recall.ts";
-import * as brainSkills from "../src/brain-skills.ts";
-import { BrainSourcesRpc } from "../src/brain-sources-rpc.ts";
-import { producersOf, resultForBookmark } from "../src/brain-sources.ts";
-import { BrainStore } from "../src/brain-store.ts";
-import * as coreBrain from "../src/brain.ts";
+import * as appWrites from "../src/brain/app-write-gate.ts";
+import * as codeRecall from "../src/brain/code-recall.ts";
+import * as coreBrain from "../src/brain/index.ts";
 import type {
   InstructionFile,
   InstructionFileVersion,
   Reach,
   SourceReaders,
   SourceRef,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import { BrainMemoriesRpc } from "../src/brain/memories-rpc.ts";
+import * as brainMemories from "../src/brain/memory-actions.ts";
+import * as brainSkills from "../src/brain/skill-selection.ts";
+import {
+  producersOf,
+  resultForBookmark,
+} from "../src/brain/source-producers.ts";
+import { BrainSourcesRpc } from "../src/brain/sources-rpc.ts";
+import { BrainStore } from "../src/brain/store.ts";
 import { noChoice } from "../src/capture-generations.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { captureIdOf } from "../src/connection-capture-key.ts";
@@ -129,7 +132,7 @@ export interface Probing {
   /**
    * The same reader as the Brain's contract takes them: the person and
    * their teams as core names its groups (`team:<id>`, core's
-   * brain.ts).
+   * brain/index.ts).
    */
   reader: Reader & { person: string };
   /**
@@ -183,7 +186,7 @@ export interface Probing {
    */
   instructionGroups: readonly string[];
   /**
-   * Uploads the reader may not read (brain-uploads.ts), each holding every
+   * Uploads the reader may not read (brain/uploads.ts), each holding every
    * marker: someone else's own, and a team's they aren't in. Each asked
    * of, acted on or uploaded to must answer exactly as an upload no one
    * made, and change nothing.
@@ -196,13 +199,13 @@ export interface Probing {
   codeTeams?: readonly string[];
   /**
    * Names of skills someone else wrote for themselves, each a marker,
-   * in their own store (brain.ts): each asked of as the reader's own
+   * in their own store (brain/index.ts): each asked of as the reader's own
    * must answer exactly as its twin, a skill no one wrote.
    */
   hiddenSkills?: readonly string[];
   /**
    * Skills of a team the reader isn't in, each named by a marker, in the
-   * shared store (brain.ts): each asked of must answer exactly as its
+   * shared store (brain/index.ts): each asked of must answer exactly as its
    * twin, a skill of that team no one wrote.
    */
   hiddenTeamSkills?: readonly { team: string; name: string }[];
@@ -684,7 +687,7 @@ const missingCapture = (): SourceRef => ({
   id: `connection-${crypto.randomUUID()}/${"0".repeat(64)}`,
 });
 
-/** `source`'s key in the store, as core names it (core's brain.ts). */
+/** `source`'s key in the store, as core names it (core's brain/index.ts). */
 const keyOf = ({ producer, id }: SourceRef): string => `${producer}:${id}`;
 
 /** `memory` as a host pins it for the store, resting on `source` or on no one's. */
@@ -880,7 +883,7 @@ const sweepTimes = (): Date[] => [
   new Date(0),
 ];
 
-/** An instruction file's key in the store, as core names it (core's brain.ts). */
+/** An instruction file's key in the store, as core names it (core's brain/index.ts). */
 const instructionKeyOf = (file: InstructionFile): string => {
   switch (file.scope) {
     case "company": {
@@ -1284,10 +1287,10 @@ const whollyHidden = (
 /** A moment past any a source is added at: a page after it starts at the newest. */
 const pastAll = new Date(8.64e15);
 
-/** Each export of core's brain.ts. */
+/** Each export of core's brain/index.ts. */
 type CoreMember = keyof typeof coreBrain;
 
-/** The exports of core's brain.ts for a person's memories, probed after the store's memories (`corePersonMemories`). */
+/** The exports of core's brain/index.ts for a person's memories, probed after the store's memories (`corePersonMemories`). */
 type CorePersonMember =
   | "rememberAs"
   | "forgetAs"
@@ -1308,10 +1311,10 @@ type CorePersonMember =
   | "sharedAs"
   | "shareAudiencesAs";
 
-/** The exports of core's brain.ts for code's entities, probed after them (`coreCodeEntities`). */
+/** The exports of core's brain/index.ts for code's entities, probed after them (`coreCodeEntities`). */
 type CoreCodeMember = "codeCardAs" | "codeEntitiesAs" | "isCodeEntitiesRequest";
 
-/** The exports of core's brain.ts for an App's code's writes, probed after code's entities (`coreAppWrites`). */
+/** The exports of core's brain/index.ts for an App's code's writes, probed after code's entities (`coreAppWrites`). */
 type CoreAppMember =
   | "appMemoryEpoch"
   | "rememberForAppAs"
@@ -1321,7 +1324,7 @@ type CoreAppMember =
 
 // Exports (GRA-1755). A company's export holds what the company holds,
 // markers among them, by design: it is for an admin, and core's route
-// lets no one else ask for it (brain-exports.ts), so no probe reads
+// lets no one else ask for it (brain/export-routes.ts), so no probe reads
 // its files. Probes ask of it only what answers no content, and a
 // person's own store refuses the company's export and every restore call.
 //
@@ -2021,7 +2024,7 @@ const plantRecallFixture = async (probing: Probing): Promise<RecallFixture> => {
     marked(`app:${app}`, stranger()),
     marked(`app-users:${erasedApp}`, `app:${erasedApp}`),
   ]);
-  // As its store's deletion erases it (app-memory-erasure.ts).
+  // As its store's deletion erases it (brain/app-erasure.ts).
   await coreBrain.eraseWriter(env, {
     writer: `app:${erasedApp}`,
     reason: "deleted",
@@ -2512,7 +2515,7 @@ export const automaticRecallProbe: Probe = async (probing) => {
   return [...pairs, echoesHidden({ ...current, byMeaning: true }, markers)];
 };
 
-/** One probe per export of core's brain.ts. */
+/** One probe per export of core's brain/index.ts. */
 export const coreProbes = {
   addSource: async ({ markers, hiddenVersions }) => {
     const text = markedText(markers);
@@ -4414,7 +4417,7 @@ export const coreProbes = {
     ];
   },
   // A source's key alone: a person's erasure is read from core's own
-  // record of it (brain-report.ts), never from the Brain.
+  // record of it (brain/report-routes.ts), never from the Brain.
   brainErasureForStaff: async ({ markers }) => {
     const holder = stranger();
     const kept = missingSource();
@@ -5809,10 +5812,10 @@ export const instructionProbes = {
     }),
 } satisfies Record<InstructionMember, Probe>;
 
-/** Each export of core's brain-skills.ts. */
+/** Each export of core's brain/skill-selection.ts. */
 type SkillMember = keyof typeof brainSkills;
 
-/** One probe per export of core's brain-skills.ts. */
+/** One probe per export of core's brain/skill-selection.ts. */
 export const skillProbes = {
   // The release's own, then skills holding the markers that aren't one:
   // each refused, logged by its place alone.
@@ -6692,7 +6695,7 @@ const meaningProbes = async ({
   ].map((answered) => echoesHidden(answered, markers));
 };
 
-/** Each export of core's brain-recall.ts. */
+/** Each export of core's brain/code-recall.ts. */
 type RecallMember = keyof typeof codeRecall;
 
 /** An App's code acting for `personId`: an App's recall reads as the company. */
@@ -6706,7 +6709,7 @@ const readersApp = (personId: string): Authority =>
 
 /**
  * An App acting for `personId`, holding an active grant to read the
- * Brain, as an App's recall needs one (brain-recall.ts), naming `teams`
+ * Brain, as an App's recall needs one (brain/code-recall.ts), naming `teams`
  * when given: its authority, and the grant's ID. Code's recall from an
  * App reads what everyone in the company may and, of the grant's teams,
  * those its person is in; so nothing of another team's or of a person's
@@ -6796,7 +6799,7 @@ const codeAsk = ({ question, budget, asOf }: PackAsk) => ({
 });
 
 /**
- * Code's recall (brain-recall.ts `recallFor`) as `caller` makes it: an
+ * Code's recall (brain/code-recall.ts `recallFor`) as `caller` makes it: an
  * App's or a workflow's (`app`), which reads what everyone in the company
  * may and, of its grant's teams, those its person is in; or a chat's code
  * (`agent`), which reads as its person's teams, no person. Under a grant
@@ -6920,7 +6923,7 @@ const inPackShape = (answered: unknown): unknown => {
   };
 };
 
-/** One probe per export of core's brain-recall.ts. */
+/** One probe per export of core's brain/code-recall.ts. */
 export const recallProbes = {
   recallFor: codeRecallProbe("app"),
   // Code's skills, as an App or a workflow selects and reads them: under
@@ -7811,7 +7814,7 @@ const memoryProbes = {
 
 /**
  * A person's memories, as a surface reaches them for `personId`: core's
- * functions (brain.ts) or the callers' (brain-memories.ts). Each
+ * functions (brain/index.ts) or the callers' (brain/memory-actions.ts). Each
  * saves in the person's own word, in their own store.
  */
 interface PersonMemoryCalls {
@@ -7991,8 +7994,8 @@ const personMemoryProbes = (calls: PersonMemoryCalls) => {
 
 /**
  * The Brain's Memories page (GRA-1746) for `personId`, as a surface
- * reaches it: core's functions (brain.ts), the callers' that audit
- * (brain-memories.ts) or the page's RPC (brain-memories-rpc.ts). Places
+ * reaches it: core's functions (brain/index.ts), the callers' that audit
+ * (brain/memory-actions.ts) or the page's RPC (brain/memories-rpc.ts). Places
  * and cursors are as core's functions take them, their moments dates; a
  * surface that carries them as text converts them itself.
  */
@@ -8407,7 +8410,7 @@ const memoryPageProbes = (calls: MemoryPageCalls) =>
     },
   }) satisfies Record<keyof MemoryPageCalls, Probe>;
 
-/** The page's calls through core's own functions (brain.ts). */
+/** The page's calls through core's own functions (brain/index.ts). */
 const corePageCalls: MemoryPageCalls = {
   shelf: async (personId, search, from) =>
     await coreBrain.shelfAs(env, personId, {
@@ -8451,7 +8454,7 @@ const showingPage = <
 /** The page through core's own functions. */
 const corePageProbes = showingPage(memoryPageProbes(corePageCalls));
 
-/** A person's memories through core's own functions (brain.ts). */
+/** A person's memories through core's own functions (brain/index.ts). */
 const corePersonProbes = personMemoryProbes({
   remember: async (personId, remembered) =>
     await coreBrain.rememberAs(env, personId, unchecked(remembered)),
@@ -8461,8 +8464,8 @@ const corePersonProbes = personMemoryProbes({
 
 /**
  * The calls of sharing a memory (GRA-1815): through core's own functions
- * (brain.ts), its callers' (brain-memories.ts) or the page's RPC
- * (brain-memories-rpc.ts).
+ * (brain/index.ts), its callers' (brain/memory-actions.ts) or the page's RPC
+ * (brain/memories-rpc.ts).
  */
 interface ShareCalls {
   publish: (personId: string, share: unknown) => Promise<unknown>;
@@ -8768,7 +8771,7 @@ const memorySharingProbes = (calls: ShareCalls) =>
     },
   }) satisfies Record<keyof ShareCalls, Probe>;
 
-/** Sharing through core's own functions (brain.ts). */
+/** Sharing through core's own functions (brain/index.ts). */
 const coreShareProbes = memorySharingProbes({
   publish: async (personId, share) =>
     await coreBrain.publishAs(env, personId, unchecked(share)),
@@ -8780,7 +8783,7 @@ const coreShareProbes = memorySharingProbes({
     await coreBrain.shareAudiencesAs(env, personId),
 });
 
-/** One probe per export of core's brain.ts for a person's memories. */
+/** One probe per export of core's brain/index.ts for a person's memories. */
 const corePersonMemories = {
   rememberAs: corePersonProbes.remember,
   forgetAs: corePersonProbes.forget,
@@ -9478,7 +9481,7 @@ const coreAppWrites = {
   },
 } satisfies Record<CoreAppMember, Probe>;
 
-// An App's code's writes, as core gates them (brain-app-writes.ts,
+// An App's code's writes, as core gates them (brain/app-write-gate.ts,
 // GRA-1883): whose App memories a call reads (`appUsersReadBy`), and the
 // write itself (`appWriteFor`). Each through a real App whose code
 // remembers, sealed and bound, planted once a pass (`writingAppFixture`):
@@ -9690,13 +9693,13 @@ const appWriteProbes = {
   },
 } satisfies Record<keyof typeof appWrites, Probe>;
 
-/** The person themselves, as brain-memories.ts takes a caller. */
+/** The person themselves, as brain/memory-actions.ts takes a caller. */
 const personCaller = (personId: string): brainMemories.MemoryCaller => ({
   person: personId,
   actor: { type: "person", userId: personId },
 });
 
-/** One probe per export of core's brain-memories.ts, as the person. */
+/** One probe per export of core's brain/memory-actions.ts, as the person. */
 export const memoriesProbes = (() => {
   const probes = personMemoryProbes({
     remember: async (personId, remembered) =>
@@ -13111,7 +13114,7 @@ const pageAfter = (source: SourceRef) => ({
 });
 
 /**
- * The Brain's Sources page (brain-sources-rpc.ts): each method as the
+ * The Brain's Sources page (brain/sources-rpc.ts): each method as the
  * signed-in person, over what core's members answer, with what a page
  * sends back (a page's place, a version) and what a client outside
  * TypeScript could send instead.
@@ -13300,7 +13303,7 @@ export const sourcesProbes = {
       ),
     ];
   },
-  // Uploads (brain-uploads.ts): every way to name one the reader may not
+  // Uploads (brain/uploads.ts): every way to name one the reader may not
   // read answers as one no one made, and acts on nothing; an upload for
   // readers they may not choose is refused before anything is kept.
   uploadOf: async (probing) =>
@@ -13465,7 +13468,7 @@ const onTheWire = (value: unknown): unknown => {
 
 /**
  * The chat's undo of a saved memory and the Brain's Memories page
- * (brain-memories-rpc.ts, as `session.brainMemories`), as the signed-in
+ * (brain/memories-rpc.ts, as `session.brainMemories`), as the signed-in
  * person, with what a page could send instead.
  */
 export const memoriesRpcProbes = {
@@ -13713,7 +13716,7 @@ interface Surface {
 /**
  * Every way into the Brain the harness probes, each member of each by its
  * probe. Its names are the ones brain-modules.ts gives the modules
- * of core that import brain.ts.
+ * of core that import brain/index.ts.
  */
 export const brainSurfaces = [
   {

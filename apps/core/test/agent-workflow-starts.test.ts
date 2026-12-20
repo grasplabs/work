@@ -10,8 +10,12 @@ import type { AgentScope } from "../src/agent-scope.ts";
 import { WorkflowsApi } from "../src/agent-workflows.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { addSource, readSourceVersionAs, workBrain } from "../src/brain.ts";
+import {
+  addSource,
+  readSourceVersionAs,
+  workBrain,
+} from "../src/brain/index.ts";
+import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { confirmHeldStart, sweepHeldStartInputs } from "../src/held-starts.ts";
 import { brainVersionRead, encodeBrainPin } from "../src/history-access.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";

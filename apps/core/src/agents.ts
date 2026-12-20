@@ -152,7 +152,7 @@ export const agentNamesOf = async (
  * The instruction file of `agent`, as the Brain places it: one of a
  * person's own with that person (`ownerId`), so it is kept in their own
  * store, readable by them alone; one of the company's, or an ID nobody
- * made, under the company (core's brain.ts).
+ * made, under the company (core's brain/index.ts).
  */
 export const agentInstructionFile = ({
   id,

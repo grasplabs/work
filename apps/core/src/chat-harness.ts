@@ -90,7 +90,7 @@ import type {
   TurnOutcome,
 } from "./agent.ts";
 import { memberOf } from "./auth/identity.ts";
-import { readThinkingBrain } from "./brain-rpc.ts";
+import { readThinkingBrain } from "./brain/rpc.ts";
 import {
   chatAgent,
   guardedStream,

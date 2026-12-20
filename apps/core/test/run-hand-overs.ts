@@ -3,11 +3,11 @@ import { env } from "cloudflare:workers";
 import { expect, vi } from "vite-plus/test";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { readSourceVersionAs, workBrain } from "../src/brain.ts";
+import { readSourceVersionAs, workBrain } from "../src/brain/index.ts";
+import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { clock } from "../src/clock-start.ts";
 
-// What the Brain keeps of a workflow run that ended (brain-sources.ts
+// What the Brain keeps of a workflow run that ended (brain/source-producers.ts
 // `runOfId`), for the tests that read it back.
 
 /** Hands over what changed, as core's clock does: drain, relay, a tick. */

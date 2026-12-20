@@ -23,8 +23,12 @@ import {
   brainStaffReport,
   recallAs,
   rememberAs,
-} from "../src/brain.ts";
-import type { RecalledPack, SourceReaders, SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type {
+  RecalledPack,
+  SourceReaders,
+  SourceRef,
+} from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { questionVectorMs } from "../src/embedder.ts";
 import { soleReadersOf } from "./brain-sole-readers.ts";
@@ -108,7 +112,7 @@ describe("recall by meaning, through core", () => {
   let personId = "";
   /** The team of the person alone their sources are for. */
   let readers: SourceReaders = { kind: "none" };
-  /** The person's sources, by the Brain's key for each (core's brain.ts). */
+  /** The person's sources, by the Brain's key for each (core's brain/index.ts). */
   const sources = new Map<string, SourceRef>();
   /**
    * Sources the person may not read, holding the words `withWords` finds

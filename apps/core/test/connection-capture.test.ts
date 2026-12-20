@@ -15,7 +15,6 @@ import {
   drainAuditOutboxes,
   drainConnectOutboxSoon,
 } from "../src/audit-drains.ts";
-import { captureGroupOf } from "../src/brain-origins.ts";
 import {
   addSource,
   eraseOwnGroup,
@@ -29,7 +28,8 @@ import {
   readSourceVersionAs,
   recallAs,
   startOwnBrainExport,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import { captureGroupOf } from "../src/brain/origins.ts";
 import {
   allowCapture,
   completeOwedForgets,

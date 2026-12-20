@@ -292,7 +292,7 @@ const isStephenRequests = (body: unknown): boolean => {
 
 /**
  * Replies to Grasp arranging the Brain's teams into regions
- * (src/brain-team-groups.ts), in the order a test queued them, apart from
+ * (src/brain/team-groups.ts), in the order a test queued them, apart from
  * every provider's script. The onboarding's alarm asks it after any test
  * saves a staff list, and again a minute and five later when it fails,
  * so it would take a reply another call was scripted for, or a later

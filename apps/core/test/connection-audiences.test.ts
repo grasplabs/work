@@ -10,8 +10,8 @@ import {
   listSourcesAs,
   readSourceVersionAs,
   recallAs,
-} from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import { teams } from "../src/db/core/schema.ts";
 import { chooseAudience } from "./brain-audiences.ts";

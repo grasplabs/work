@@ -166,7 +166,7 @@ export const connections = sqliteTable(
     /**
      * For a shared connection whose places an admin picks: one up with
      * change to the picks or the memberships that restrict them, so core
-     * applies only a newer set (brain-sync.ts `hideUnpickedPlaces`).
+     * applies only a newer set (brain/sync.ts `hideUnpickedPlaces`).
      * Null before the first change.
      */
     syncPicksVersion: integer("sync_picks_version"),

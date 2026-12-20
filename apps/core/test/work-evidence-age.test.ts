@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { addSource } from "../src/brain.ts";
+import { addSource } from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { embedderModel } from "../src/embedder.ts";
 import { settleOnboardingBrain } from "../src/onboarding/brain-bridge.ts";
@@ -62,7 +62,7 @@ import { outcome, signedInApi } from "./sign-in.ts";
 // onboarding as it draws the work and gives it to the Brain, its Knowledge
 // tab, and what a chat's model is told of its hours in a real turn
 // (`show_thinking`), and of the team's claims, drawings and routines it is
-// handed from the Brain (brain-search.ts `forModel`), by the recall
+// handed from the Brain (brain/search.ts `forModel`), by the recall
 // before a question and by its own search. The model provider is faked behind connect. Connect
 // checks a model call's grant against its own clock, which a faked `Date`
 // in the tests' isolate never reaches: so the interviews are made old
@@ -322,7 +322,7 @@ const weighs = (work: string): Answer[] => [
  */
 const thinQuestion = "What happens with incoming support requests?";
 
-/** The Brain's results as these tests read them (brain-search.ts `forModel`). */
+/** The Brain's results as these tests read them (brain/search.ts `forModel`). */
 const packSchema = z.object({
   oldNote: z.string().optional(),
   evidence: z.array(

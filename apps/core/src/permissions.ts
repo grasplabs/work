@@ -56,7 +56,7 @@ import {
 import { activeMember, organizationId } from "./auth/auth.ts";
 import { memberRole } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
-import { storedTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
+import { storedTeamsOf, unreadableTeam } from "./brain/grant-teams.ts";
 import { personalWorkspaceSql } from "./chat-ref.ts";
 import { reachWidened } from "./data-policy.ts";
 import {
@@ -624,7 +624,7 @@ const requireObjectFits = (
 ): void => {
   // The Brain is the one platform offer an independent workflow may hold
   // too: Apps and runs share its permission. An agent reads it with none
-  // (brain-recall.ts `requireBrainReader`, GRA-2203).
+  // (brain/code-recall.ts `requireBrainReader`, GRA-2203).
   const brainReader = actions.includes("brain") && subject.type === "workflow";
   if (object.type === "platform" && subject.type !== "app" && !brainReader) {
     refuseRequest("subject: Only an App uses what the platform offers.");

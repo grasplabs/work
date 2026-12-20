@@ -43,7 +43,7 @@ import { drizzle } from "drizzle-orm/d1";
 import type { z } from "zod";
 
 import { activeMember as activeMemberCondition } from "./auth/auth.ts";
-import { syncPersonalHomeDelta } from "./brain-sync.ts";
+import { syncPersonalHomeDelta } from "./brain/sync.ts";
 import { offeredConnections, personOf } from "./connections.ts";
 import { homeItemState } from "./db/core/schema.ts";
 import { holds } from "./db/d1.ts";

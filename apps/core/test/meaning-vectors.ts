@@ -2,7 +2,7 @@ import { vectorModelNameOf } from "@grasp-os/brain/contract";
 import type { Brain, VectorsToPut } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 
-import type { SourceRef } from "../src/brain.ts";
+import type { SourceRef } from "../src/brain/index.ts";
 import { embedderModel, questionVectorOf } from "../src/embedder.ts";
 
 /** A store that keeps vectors: the shared one or a person's own, as a stub or through the contract. */

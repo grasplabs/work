@@ -92,7 +92,7 @@ import { triggerListeners } from "./workflows/connector-triggers.ts";
 // vendor said, which connect never records. Each admin is told only while
 // they are an admin who may act, and reads it only while they are one
 // (notifications.ts `visibleTo`). A disconnect takes the notices of its
-// connection with it, and none is written after it (brain-sync.ts
+// connection with it, and none is written after it (brain/sync.ts
 // `closeSyncOfDisconnect`).
 
 /** Connect's actions that say it stopped hearing a source, and why. */

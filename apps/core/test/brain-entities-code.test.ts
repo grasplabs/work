@@ -21,14 +21,14 @@ import { appFor } from "../src/apps.ts";
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { teamsOf } from "../src/auth/identity.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import {
   erasePersonShared,
   eraseSource,
   readSourceVersionAs,
   workBrain,
-} from "../src/brain.ts";
-import type { SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { SourceRef } from "../src/brain/index.ts";
+import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import {
   answerDecision,
   confirmDecision,

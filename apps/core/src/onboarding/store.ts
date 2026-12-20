@@ -156,7 +156,7 @@ import { z } from "zod";
 
 import { drainObjectOutbox } from "../audit-outbox.ts";
 import { signInConfig } from "../auth/config.ts";
-import { handOverProducers } from "../brain-hand-overs.ts";
+import { handOverProducers } from "../brain/handover-notes.ts";
 import { companyNameIn } from "../company-name.ts";
 import { organizations, personErasures } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
@@ -1741,7 +1741,7 @@ export class Onboarding extends CoreObject {
 
   /**
    * How the Brain's teams in no region are arranged into regions
-   * (core's brain-team-groups.ts, `arrangeTeams`), throwing when it
+   * (core's brain/team-groups.ts, `arrangeTeams`), throwing when it
    * can't be done: given by the Worker (onboarding/object.ts); without
    * one, nothing is arranged.
    */
@@ -6819,7 +6819,7 @@ export class Onboarding extends CoreObject {
   /**
    * Forgets shared documents' readings for good, as removing them does
    * (documents.ts): each reading, so neither Stephen's context nor the
-   * brain's sources and tools (brain-rpc.ts) show them again; every
+   * brain's sources and tools (brain/rpc.ts) show them again; every
    * drawing made since the first of them was shared, which may have had
    * it for context, to be drawn again without it; and every drawing the
    * Brain and its page were given since, each of which is given again once
@@ -6829,7 +6829,7 @@ export class Onboarding extends CoreObject {
    * `#withBrain`, so no intake lands between; answered 0 at once, without
    * waiting for one, when none of `ids` is a shared document's. With
    * `sharedBy`, only the documents that person shared: their file's
-   * upload deleted (brain-uploads.ts). Returns how many readings it
+   * upload deleted (brain/uploads.ts). Returns how many readings it
    * forgot.
    */
   async forgetDocuments(
@@ -10672,7 +10672,7 @@ export class Onboarding extends CoreObject {
   /**
    * Notes, in the caller's transaction, that the new Brain is to take the
    * team claim `source`: an audit event naming it, which the outbox's
-   * drain notes as a hand-over (brain-hand-overs.ts), in the same
+   * drain notes as a hand-over (brain/handover-notes.ts), in the same
    * transaction as the row that says it stands. What it holds is read when
    * the hand-over runs (`claimToHand`), never here.
    */
@@ -10684,7 +10684,7 @@ export class Onboarding extends CoreObject {
    * Notes `producer`'s source `id` for core's hand-over to the new Brain,
    * in the transaction of the change that moved it: an event in the
    * onboarding's log, and its audit event in the outbox, whose drain
-   * notes the hand-over (brain-hand-overs.ts). Names the source by its id
+   * notes the hand-over (brain/handover-notes.ts). Names the source by its id
    * alone; what it holds is read when the hand-over runs.
    */
   #noteHandOver(

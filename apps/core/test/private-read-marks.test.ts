@@ -20,14 +20,14 @@ import {
   requiredDocuments,
   responseTimes,
 } from "../../../scripts/seed/documents.ts";
-import { chatTurnSource } from "../src/brain-origins.ts";
 import {
   addSource,
   recallAs,
   recallOwnedAs,
   rememberAs,
-} from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
+import { chatTurnSource } from "../src/brain/origins.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
 import { recalledByMeaning } from "./brain-leaks-harness.ts";
@@ -38,7 +38,7 @@ import { putVector, questionVectorIn } from "./meaning-vectors.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 
 // How often a chat's first turn is marked as having used what only its
-// person may read (GRA-1944, brain.ts `recallOwnedAs`), on a fixed
+// person may read (GRA-1944, brain/index.ts `recallOwnedAs`), on a fixed
 // company and a person with ordinary content of their own: the demo's
 // company documents, everyone's; three uploads, six earlier chat turns
 // and three memories of the person's own; and varied questions, each

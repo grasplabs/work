@@ -12,7 +12,7 @@ import {
   installShippedSkills,
   readSkillFor,
   skillsFor,
-} from "../src/brain-skills.ts";
+} from "../src/brain/skill-selection.ts";
 import { blueprintsDigestText } from "../src/builtin-digest.ts";
 import {
   builtins,
@@ -40,7 +40,7 @@ import { holdsNothing } from "./stored-skills.ts";
 // twice or refuse each other; and a partial install is recorded as done,
 // stranding what failed. That the first request starts it, every file's
 // setup checks (builtins-first.ts). What an install writes is watched
-// through Grasp's skills in the Brain (src/brain-skills.ts).
+// through Grasp's skills in the Brain (src/brain/skill-selection.ts).
 //
 // The tests of a file share their storage, the singleton's included, so
 // each test that needs an install forgets the last one first.

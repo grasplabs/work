@@ -7,7 +7,7 @@ import { mockIdp } from "./idp.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 
 // The conversations an admin adds to the brain, as a member reads them
-// (core's brain-conversations.ts), from its threat model: a member
+// (core's brain/conversations.ts), from its threat model: a member
 // counting who talked in a team, about a tool or a piece of work by its
 // sources, or by what names them; a conversation's id, title, day, who or
 // how reaching them, or a stakeholder it gave; a link that leads nowhere;

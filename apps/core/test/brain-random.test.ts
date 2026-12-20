@@ -14,8 +14,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { organizationId } from "../src/auth/auth.ts";
-import { addSource, readSourceVersionAs, recallAs } from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+import {
+  addSource,
+  readSourceVersionAs,
+  recallAs,
+} from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { seededRandom } from "./brain-scoring.ts";
@@ -38,7 +42,7 @@ import { testBinding } from "./test-env.ts";
 // the person it changed asks at once.
 //
 // What one person alone may read is in their own store and the rest in
-// the shared one (core's brain.ts), so each scenario's content is
+// the shared one (core's brain/index.ts), so each scenario's content is
 // split over the two, and a person's recall packs both: it must still be
 // exactly the answer one store holding everything gives. A source keeps
 // its kind of readers, as producers do: a person's own stays theirs, and

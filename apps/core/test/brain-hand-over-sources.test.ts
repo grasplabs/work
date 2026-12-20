@@ -21,8 +21,10 @@ import {
   drainMaxBatches,
   outboxedEvent,
 } from "../src/audit-outbox.ts";
-import { handOverNotes, loneNotesPerDrain } from "../src/brain-hand-overs.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
+import {
+  handOverNotes,
+  loneNotesPerDrain,
+} from "../src/brain/handover-notes.ts";
 import {
   erasePerson,
   eraseSource,
@@ -30,8 +32,13 @@ import {
   readSourceVersionAs,
   recallAs,
   workBrain,
-} from "../src/brain.ts";
-import type { HandOverOutcome, Producers, SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type {
+  HandOverOutcome,
+  Producers,
+  SourceRef,
+} from "../src/brain/index.ts";
+import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import {
   brainHandOvers,
   personErasures,
@@ -87,7 +94,7 @@ import {
 //   (An answer without readers
 //   can't come from a run: the person it acted for is a required,
 //   unchangeable reference. Core checks every answer's readers all the
-//   same, brain.ts `handOver`.)
+//   same, brain/handovers.ts `handOver`.)
 
 /** A word nothing else holds. */
 const word = (): string => `w${crypto.randomUUID().replaceAll("-", "")}`;
@@ -768,7 +775,7 @@ describe("how a hand-over fails closed", () => {
       return version?.text;
     };
     // Handed over as its status alone, and served to no one while the
-    // workflow's sources can't be read (brain-run-access.ts): connect
+    // workflow's sources can't be read (brain/run-access.ts): connect
     // knows no such connection.
     await expect(endingsFor(runId ?? "")).resolves.toStrictEqual([
       "brain.source.handed_over",

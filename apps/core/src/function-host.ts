@@ -1849,7 +1849,7 @@ const isNamedCall = (
 /**
  * Whether `declaration` allows Brain operation `method` with `args`: one
  * it declares, with one request. What the request holds is the recall's
- * own to check (brain-recall.ts), so an App's, a workflow's and a chat's
+ * own to check (brain/code-recall.ts), so an App's, a workflow's and a chat's
  * get the same answer to the same request.
  */
 const allowsBrain = (
@@ -2003,7 +2003,7 @@ const isAdapterRefusal = (
   adapterRefusals.some((refusal) => refusal === code);
 
 /**
- * Why an App's code may not write to the Brain (brain-app-writes.ts), and
+ * Why an App's code may not write to the Brain (brain/app-write-gate.ts), and
  * the details each passes on: who called, the table, or what it reaches.
  */
 const brainWriteRefusals = {
@@ -2062,7 +2062,7 @@ const providerFailure = (error: unknown, requestId: string): Error => {
     );
   }
   // A memory the Brain refused for what its code asked (a credential in an
-  // identifier, or in a name an entity is found by: brain-app-writes.ts),
+  // identifier, or in a name an entity is found by: brain/app-writes.ts),
   // saying why: the only detail
   // passed on, each issue naming a field, never its value. Any other
   // request it refuses comes as `permission.invalid_args`

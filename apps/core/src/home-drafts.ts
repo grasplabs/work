@@ -21,8 +21,8 @@ import { nameOfDomain } from "@grasp-os/shared/organization";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
-import { ownSyncedReaderAs } from "./brain.ts";
-import type { OwnSyncedReader } from "./brain.ts";
+import { ownSyncedReaderAs } from "./brain/index.ts";
+import type { OwnSyncedReader } from "./brain/index.ts";
 import { workspace } from "./durable-objects.ts";
 import type { HomeCard } from "./home-brief-cache.ts";
 import {

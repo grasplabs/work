@@ -3,7 +3,7 @@ import { z } from "zod";
 import { identifierMaxLength } from "./identifier.ts";
 
 // How a client's Brain is doing, as Grasp's admin reads it from the
-// client's core (core's brain-report.ts), for Grasp's staff alone: its
+// client's core (core's brain/report-routes.ts), for Grasp's staff alone: its
 // work queue, its store's size against its limit, its embedding's
 // progress, its erasure ledger, the steps of its tick that failed, and
 // how its recall does by each way (counts), and what its model calls
@@ -175,7 +175,7 @@ const stepFailureSchema = z
 /**
  * The tick's own steps, each with its last failure since the store
  * started, in the tick's order: every one the store's overview names
- * (core's brain.ts holds the two to the same keys, so one the store
+ * (core's brain/index.ts holds the two to the same keys, so one the store
  * adds and the report doesn't carry fails to compile).
  */
 const stepsFailedSchema = z.object({
@@ -194,7 +194,7 @@ export type BrainStep = (typeof brainSteps)[number];
 
 /**
  * The ways recall searches by, in the order staff read them: every one
- * the store's overview names (core's brain.ts holds the two to the
+ * the store's overview names (core's brain/index.ts holds the two to the
  * same keys, as the steps).
  */
 export const brainSearchWays = [
@@ -439,7 +439,7 @@ export const brainReportSchema = z.object({
   /** What the Brain's model calls spent this month, by purpose. */
   modelSpend: brainModelSpendSchema,
   /**
-   * Brain sync (core's brain-sync.ts): how many sources' daily full
+   * Brain sync (core's brain/sync.ts): how many sources' daily full
    * relist is past its day, where a reader list can be staler than the
    * day the sync promises; and each synced connection, sync by sync
    * (`brainSyncConnectionSchema`). And whether connect answered how the

@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { addSource } from "../src/brain.ts";
+import { addSource } from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   audienceCut,

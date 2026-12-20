@@ -49,7 +49,7 @@ import { drainObjectOutbox } from "./audit-outbox.ts";
 import { memberRole } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
 import { doublingMs } from "./backoff.ts";
-import { eraseChat } from "./brain-origins.ts";
+import { eraseChat } from "./brain/origins.ts";
 import { heldWriteRefusal } from "./channels/stephen-rules.ts";
 import type { HeldWriteRefusal } from "./channels/stephen-rules.ts";
 import { typedOf } from "./chat-addresses.ts";

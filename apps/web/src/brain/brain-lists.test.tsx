@@ -105,7 +105,7 @@ const withWaitingTeam = (): Workspace => {
 };
 
 /**
- * The test company as a member reads it (apps/core/src/brain-rpc.ts): the teams as the admin
+ * The test company as a member reads it (apps/core/src/brain/rpc.ts): the teams as the admin
  * confirmed them, with no lead and no one invited; the groups naming only the reader's team; and
  * not the drawn workflow of email triage, which isn't shared with them.
  */
@@ -446,7 +446,7 @@ describe("the Brain's lists", () => {
 
   it("dates a question a member reads by when it was noticed, where its source is a pool begun weeks before", async () => {
     // Core gives a member a question from a pool of conversations dated by
-    // its own conversation's week (apps/core/src/brain-conversations.ts).
+    // its own conversation's week (apps/core/src/brain/conversations.ts).
     const ws = asMember();
     await listOn(
       "/brain/sections/gaps",

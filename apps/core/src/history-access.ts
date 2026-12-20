@@ -15,7 +15,6 @@ import { appBrainReadsFit } from "./app-provenance.ts";
 import { appFor } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
-import { recordAccess } from "./brain-record-access.ts";
 import {
   coversBrainReads,
   erasedForGoodAs,
@@ -26,13 +25,14 @@ import {
   readableVersionsAs,
   skillVersionRefOf,
   pinnedMemorySchema,
-} from "./brain.ts";
+} from "./brain/index.ts";
 import type {
   HistoryRead,
   HistoryVerdicts,
   PinnedVersionRef,
   SkillAt,
-} from "./brain.ts";
+} from "./brain/index.ts";
+import { recordAccess } from "./brain/record-access.ts";
 import { audienceOf } from "./chat-audiences.ts";
 import type { OutsideRead } from "./code-mode.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";

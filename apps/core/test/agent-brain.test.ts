@@ -6,8 +6,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { brainResults, withheldResult } from "../src/agent.ts";
-import { turnRecallMethod } from "../src/brain-search.ts";
-import { addSource, forgetAs, rememberAs } from "../src/brain.ts";
+import { addSource, forgetAs, rememberAs } from "../src/brain/index.ts";
+import { turnRecallMethod } from "../src/brain/search.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
   chatObjectOf,
@@ -37,7 +37,7 @@ import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 
 const idp = mockIdp();
 
-/** A pool of conversations' id (brain-conversations.ts): a hash, never a conversation's. */
+/** A pool of conversations' id (brain/conversations.ts): a hash, never a conversation's. */
 const poolId: unknown = expect.stringMatching(
   /^src\.conversations\.[0-9a-f]{32}$/u
 );
@@ -164,7 +164,7 @@ describe("a chat's brain", setUpTime, () => {
         question: "How many invoices come in a month?",
         owner: "Head of finance",
         // Its source as the member reads it: the pool of its kind
-        // (brain-conversations.ts), never the conversation's own id.
+        // (brain/conversations.ts), never the conversation's own id.
         sourceId: poolId,
         about: [],
       },

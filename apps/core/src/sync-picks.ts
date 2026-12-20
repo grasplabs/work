@@ -14,7 +14,7 @@ import {
 import { z } from "zod";
 
 import { appendAuditEvent } from "./audit-outbox.ts";
-import { hideUnpickedPlaces } from "./brain-sync.ts";
+import { hideUnpickedPlaces } from "./brain/sync.ts";
 import {
   connectionAudienceOf,
   requireAcknowledged,
@@ -129,7 +129,7 @@ export const readSyncPlaces = async (
  * connection and the places, refuses (`sync.picks_changed`) when the
  * picks held are no longer `from`, and records the change in the audit
  * log. Then, before it answers, every place no longer picked is hidden in
- * the Brain at once (brain-sync.ts `hideUnpickedPlaces`), so the admin's
+ * the Brain at once (brain/sync.ts `hideUnpickedPlaces`), so the admin's
  * save is never answered while an un-picked place can still be read; by
  * the version of the picks connect answers, so an older save's hide that
  * lands after a newer one's drops nothing the newer one picks.

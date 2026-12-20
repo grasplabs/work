@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { AgentScope } from "../src/agent-scope.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { agentSetupApi } from "../src/agent-setup.ts";
-import { rememberAs } from "../src/brain.ts";
+import { rememberAs } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { newTeam } from "./admin-teams.ts";

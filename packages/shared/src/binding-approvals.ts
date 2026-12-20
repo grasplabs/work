@@ -88,7 +88,7 @@ export const bindingTargetSchema = z.discriminatedUnion("kind", [
     ),
   // The Brain, read only: an App's actions and a workflow's runs recall
   // what everyone in the company may read, besides the teams the
-  // permission names for an App (core's resource-brain.ts, brain-recall.ts).
+  // permission names for an App (core's resource-brain.ts, brain/code-recall.ts).
   z.strictObject({
     kind: z.literal("brain"),
     permissionId: identifierSchema,

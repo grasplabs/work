@@ -244,7 +244,7 @@ export interface TeamCount {
  * nothing about their interview. Only interviews finished before today, as
  * `progressOf` tells the admin (`leadTalked`), which moves once a day; the
  * first to finish when a team had two. The brain shows each as that team's
- * stakeholder interview (brain-rpc.ts), never what was said in it.
+ * stakeholder interview (brain/rpc.ts), never what was said in it.
  */
 export const leadsTalked = (
   roster: Roster,

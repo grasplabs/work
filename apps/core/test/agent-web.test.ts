@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { addSource, rememberAs } from "../src/brain.ts";
+import { addSource, rememberAs } from "../src/brain/index.ts";
 import { chatMessageOf } from "../src/chat-messages.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";

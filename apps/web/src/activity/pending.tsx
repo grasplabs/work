@@ -223,7 +223,7 @@ export const objectOf = (
   }
   if (object.type === "platform") {
     // Consent in plain words: what it reads, whose access bounds it, and
-    // who it may then be shared with (core's brain-recall.ts). The teams
+    // who it may then be shared with (core's brain/code-recall.ts). The teams
     // by name, or by ID for one that no longer exists.
     const named = object.teams ?? [];
     if (named.length === 0) {

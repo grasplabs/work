@@ -10,9 +10,9 @@ import { z } from "zod";
 import { chatAuthority } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
-import { captureGroupOf } from "./brain-origins.ts";
-import { addSource } from "./brain.ts";
-import type { SourceReaders, SourceRef } from "./brain.ts";
+import { addSource } from "./brain/index.ts";
+import type { SourceReaders, SourceRef } from "./brain/index.ts";
+import { captureGroupOf } from "./brain/origins.ts";
 import { captureIdAt, consentOf } from "./capture-generations.ts";
 import type { Consent } from "./capture-generations.ts";
 import { captureIdOf, sharedReadHashOf } from "./connection-capture-key.ts";
@@ -95,7 +95,7 @@ import { markCaptured } from "./workflows/run-evidence.ts";
 //
 // Disconnecting (GRA-1827; the threat model and the decisions are on the
 // issue): every capture through a connection is added in its group
-// (brain-origins.ts `captureGroupOf`), in its owner's own store, the
+// (brain/origins.ts `captureGroupOf`), in its owner's own store, the
 // only store that ever holds one. A disconnect is never held up by the
 // Brain: connect stops the connection first, then core erases the group,
 // in one call that closes it (connections.ts `eraseCapturesSoon`). The
@@ -588,7 +588,7 @@ export const captureRunRead = async (
     actor: () => ({ type: "system" }),
     // Marked before the Brain is written, so a run whose read may be kept
     // hands over only how it ended, never a copy of it in what it returned
-    // that disconnecting wouldn't erase (brain-sources.ts). Unmarked, the
+    // that disconnecting wouldn't erase (brain/source-producers.ts). Unmarked, the
     // read is kept nowhere: the item fails.
     beforeKeep: async () => {
       await markCaptured(env, run.runId);

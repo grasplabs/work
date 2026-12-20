@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { erasePerson, ownEntityIdAs, rememberAs } from "../src/brain.ts";
-import type { Remembered } from "../src/brain.ts";
+import { erasePerson, ownEntityIdAs, rememberAs } from "../src/brain/index.ts";
+import type { Remembered } from "../src/brain/index.ts";
 import { mockIdp } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { entraPerson, signedIn, whoami, withSignIn } from "./sign-in.ts";

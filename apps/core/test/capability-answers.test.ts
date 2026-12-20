@@ -9,7 +9,7 @@ import { agentApis } from "../src/agent-apis.ts";
 import { definitionAnswer } from "../src/agent-builds.ts";
 import { callableBy } from "../src/agent-capabilities.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { addOwnSkill } from "../src/brain.ts";
+import { addOwnSkill } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { publishCatalogContract } from "../src/workflow-catalog.ts";

@@ -21,7 +21,7 @@ import {
 } from "./sign-in.ts";
 
 // The company's own groups of teams, the brain's regions (core's
-// brain-team-groups.ts), which Grasp arranges by itself (GRA-1993). What
+// brain/team-groups.ts), which Grasp arranges by itself (GRA-1993). What
 // can go wrong, tried here: a change kept without its audit event, or an
 // earlier set lost to it; a placed team moved; more regions than the
 // map's four lobes; the model given more than the teams' names, or

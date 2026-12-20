@@ -11,7 +11,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { searchBrainBudget } from "../src/brain-search.ts";
+import { searchBrainBudget } from "../src/brain/search.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { percentile, seededRandom } from "./brain-scoring.ts";
 import { killStore } from "./brain-store-copy.ts";

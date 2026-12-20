@@ -315,7 +315,7 @@ export const drainDueHomeBriefs = async (
     // oxlint-disable-next-line no-await-in-loop -- one person at a time within tick bound
     const outcome = await autoRefreshHomeBrief(env, userId, now, modelId);
     // The mark this tick read alone: sync moves `marked_at` on with every
-    // mark (brain-sync.ts `marksHomeDue`), so a row marked since stays due
+    // mark (brain/sync.ts `marksHomeDue`), so a row marked since stays due
     // as it was.
     const observed = and(
       eq(homeBriefDue.userId, userId),

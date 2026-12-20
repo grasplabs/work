@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 
 import { organizationId } from "../src/auth/auth.ts";
-import type { SourceReaders } from "../src/brain.ts";
+import type { SourceReaders } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 
 /** Each person's team of their own, by their id. */

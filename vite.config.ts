@@ -101,32 +101,76 @@ const unboundedTargetPaths = [
 
 /**
  * The Brain's store and its files: reached only through its contract
- * (`@grasp-os/brain/contract`). Core's src/brain-store.ts alone
+ * (`@grasp-os/brain/contract`). Core's src/brain/store.ts alone
  * imports the store, to subclass it for its alarm. Its work queue (`/work`) is the store's
  * own too: its handlers run inside the store.
  */
 const brainStoreImports = {
   group: ["@grasp-os/brain/store", "@grasp-os/brain/work", "**/brain/src/**"],
   message:
-    "Reach the Brain through @grasp-os/brain/contract (core's src/brain.ts), never its store.",
+    "Reach the Brain through @grasp-os/brain/contract (core's src/brain/index.ts), never its store.",
 };
 
-// Callers, including the modules the permission harness probes, use
-// brain.ts. Only the host itself can import its implementation.
-const brainHostImports = {
-  group: ["**/brain-host/**"],
-  message: "Reach the Brain through core's src/brain.ts.",
+// Only the public module and its private implementation can import the
+// adapters. Auth loads only the team deletion hook for event retention.
+const brainHostModules = [
+  "access",
+  "app-writes",
+  "code-entities",
+  "erasure",
+  "events",
+  "exports",
+  "handovers",
+  "instructions",
+  "memories",
+  "memory-changes",
+  "memory-listing",
+  "model",
+  "readers",
+  "recall",
+  "recall-contract",
+  "report",
+  "sharing",
+  "skill-keys",
+  "skill-writes",
+  "skills",
+  "source-keys",
+  "source-listing",
+  "sources",
+  "validation",
+  "work",
+];
+const brainPath = "^(?:[^@].*/)?brain/";
+const brainHostImports = (prefix: string, caller?: "auth" | "workTests") => {
+  const pattern = (name: string) => ({
+    regex: `${prefix}(?:${name})(?:\\.[jt]s)?$`,
+    message: "Reach the Brain through core's src/brain/index.ts.",
+  });
+  return [
+    pattern(brainHostModules.join("|")),
+    caller === "auth"
+      ? {
+          ...pattern("event-retention"),
+          allowImportNames: ["teamEventsDeleted"],
+        }
+      : pattern("event-retention"),
+    // The own-store alarm test records two health reports out of order.
+    caller === "workTests"
+      ? { ...pattern("stores"), allowImportNames: ["keepOwnStoreHealth"] }
+      : pattern("stores"),
+  ];
 };
-const brainInternals = [brainStoreImports, brainHostImports];
+const brainPrivateImports = brainHostImports(brainPath);
+const brainInternals = [brainStoreImports, ...brainPrivateImports];
 
 const brainContractImports = {
   group: ["@grasp-os/brain", "@grasp-os/brain/contract"],
   message:
-    "In core, only the Brain host and its public module use the contract. Call src/brain.ts instead.",
+    "In core, only the Brain host and its public module use the contract. Call src/brain/index.ts instead.",
 };
 
 /**
- * Core's module for the Brain (src/brain.ts): only the modules the
+ * Core's module for the Brain (src/brain/index.ts): only the modules the
  * Brain's permission harness lists (apps/core/test/brain-modules.ts)
  * import it, each with the surface that probes it
  * (test/brain-surfaces.ts), so no module reaches the Brain without
@@ -134,9 +178,20 @@ const brainContractImports = {
  */
 const brainModuleImports = {
   // Match paths to the module, not the shared and runtime /brain exports.
-  regex: "^(?:[^@].*/)?brain(?:\\.[jt]s)?$",
+  regex: "^(?:[^@].*/)?brain(?:/index)?(?:\\.[jt]s)?$",
   message:
-    "Only the modules the Brain's permission harness probes import src/brain.ts: add this one to apps/core/test/brain-modules.ts, with its surface in brainSurfaces (test/brain-surfaces.ts).",
+    "Only the modules the Brain's permission harness probes import src/brain/index.ts: add this one to apps/core/test/brain-modules.ts, with its surface in brainSurfaces (test/brain-surfaces.ts).",
+};
+
+const brainCallerImports = [
+  ...brainPrivateImports,
+  ...brainHostImports("^\\./"),
+  brainContractImports,
+];
+
+const brainIndexImport = {
+  group: ["./index", "./index.ts", "./index.js"],
+  message: brainModuleImports.message,
 };
 
 // apps/web and apps/admin draw with Damsko alone (AGENTS.md, Design):
@@ -299,7 +354,7 @@ export default defineConfig({
       {
         files: ["packages/brain/**"],
         rules: {
-          "no-restricted-imports": ["error", { patterns: [brainHostImports] }],
+          "no-restricted-imports": ["error", { patterns: brainPrivateImports }],
         },
       },
       {
@@ -319,7 +374,7 @@ export default defineConfig({
             "error",
             {
               patterns: [
-                brainHostImports,
+                ...brainHostImports(brainPath, "workTests"),
                 {
                   ...brainStoreImports,
                   group: ["@grasp-os/brain/store", "**/brain/src/**"],
@@ -464,7 +519,7 @@ export default defineConfig({
         rules: {
           "no-restricted-imports": [
             "error",
-            { patterns: [brainHostImports, adminSourceImports] },
+            { patterns: [...brainPrivateImports, adminSourceImports] },
           ],
         },
       },
@@ -487,6 +542,25 @@ export default defineConfig({
         },
       },
       {
+        // Going through index.ts for team deletion would bring auth back
+        // into the public module through its own membership checks.
+        files: ["apps/core/src/auth/auth.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: unboundedTargetPaths,
+              patterns: [
+                brainStoreImports,
+                ...brainHostImports(brainPath, "auth"),
+                brainContractImports,
+                brainModuleImports,
+              ],
+            },
+          ],
+        },
+      },
+      {
         // The frontend's, the same, and the old design's imports refused:
         // it draws with Damsko alone.
         files: ["apps/web/src/**"],
@@ -501,7 +575,7 @@ export default defineConfig({
                 // Web has its own brain/brain.ts.
                 {
                   ...brainModuleImports,
-                  regex: "(?:^|/)core/.*/brain(?:\\.[jt]s)?$",
+                  regex: "(?:^|/)core/.*/brain(?:/index)?(?:\\.[jt]s)?$",
                 },
                 oldDesignImports,
               ],
@@ -548,7 +622,7 @@ export default defineConfig({
         // probe lists every binding.
         files: ["apps/core/src/**"],
         excludeFiles: [
-          "apps/core/src/brain-host/stores.ts",
+          "apps/core/src/brain/stores.ts",
           "apps/core/src/provision-probe.ts",
         ],
         rules: {
@@ -558,35 +632,42 @@ export default defineConfig({
             {
               property: "BRAIN_STORE",
               message:
-                "Reach the Brain through src/brain.ts, never its store binding.",
+                "Reach the Brain through src/brain/index.ts, never its store binding.",
             },
             {
               // The same namespace, as the Worker's own exports give it.
               property: "BrainStore",
-              message: "Reach the Brain through src/brain.ts, never its store.",
+              message:
+                "Reach the Brain through src/brain/index.ts, never its store.",
             },
           ],
         },
       },
       {
-        // Core's subclass of the Brain's store (its alarm's host): the one
-        // import of the store, and a module the harness probes.
-        files: ["apps/core/src/brain-store.ts"],
+        // Only callers listed by the harness may import the public module.
+        files: ["apps/core/src/brain/**"],
         rules: {
           "no-restricted-imports": [
             "error",
             {
               paths: unboundedTargetPaths,
-              patterns: [brainHostImports, brainContractImports],
+              patterns: [
+                brainStoreImports,
+                ...brainCallerImports,
+                brainModuleImports,
+                brainIndexImport,
+              ],
             },
           ],
         },
       },
       {
-        // The public module and its implementation share the contract.
-        // Host modules import one another directly, never the public module.
-        files: ["apps/core/src/brain.ts", "apps/core/src/brain-host/**"],
-        excludeFiles: ["apps/core/src/brain-host/stores.ts"],
+        // The public module and its private implementation.
+        files: [
+          "apps/core/src/brain/index.ts",
+          "apps/core/src/brain/event-retention.ts",
+          ...brainHostModules.map((name) => `apps/core/src/brain/${name}.ts`),
+        ],
         rules: {
           "no-restricted-imports": [
             "error",
@@ -596,22 +677,65 @@ export default defineConfig({
                 {
                   name: "@grasp-os/brain/contract",
                   importNames: ["brainOf", "personalBrainOf"],
-                  message: "Only brain-host/stores.ts opens Brain stores.",
+                  message: "Only brain/stores.ts opens Brain stores.",
                 },
               ],
-              patterns: [brainStoreImports, brainModuleImports],
+              patterns: [
+                brainStoreImports,
+                brainModuleImports,
+                brainIndexImport,
+              ],
             },
           ],
         },
       },
       {
-        files: ["apps/core/src/brain-host/stores.ts"],
+        files: ["apps/core/src/brain/stores.ts"],
         rules: {
           "no-restricted-imports": [
             "error",
             {
               paths: unboundedTargetPaths,
-              patterns: [brainStoreImports, brainModuleImports],
+              patterns: [
+                brainStoreImports,
+                brainModuleImports,
+                brainIndexImport,
+              ],
+            },
+          ],
+        },
+      },
+      {
+        // A listed caller in the Brain folder must also go through index.ts.
+        files: Object.keys(brainModules).filter((path) =>
+          path.startsWith("apps/core/src/brain/")
+        ),
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: unboundedTargetPaths,
+              patterns: [brainStoreImports, ...brainCallerImports],
+            },
+          ],
+        },
+      },
+      {
+        // Only the alarm host subclasses the store. Its other imports
+        // follow the same restrictions as the other probed callers.
+        files: ["apps/core/src/brain/store.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: unboundedTargetPaths,
+              patterns: [
+                {
+                  ...brainStoreImports,
+                  group: ["@grasp-os/brain/work", "**/brain/src/**"],
+                },
+                ...brainCallerImports,
+              ],
             },
           ],
         },
@@ -663,7 +787,7 @@ export default defineConfig({
         rules: {
           "no-restricted-imports": [
             "error",
-            { patterns: [brainHostImports, oldDesignImports] },
+            { patterns: [...brainPrivateImports, oldDesignImports] },
           ],
           "grasp/no-unbounded-rpc-target": "off",
         },

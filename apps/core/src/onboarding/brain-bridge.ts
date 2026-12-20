@@ -1,9 +1,14 @@
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { log } from "@grasp-os/shared/log";
 
-import { erasureBegun } from "../brain-hand-overs.ts";
-import { addSource, eraseSource } from "../brain.ts";
-import type { Filed, Handed, SourceReaders, SourceRef } from "../brain.ts";
+import { erasureBegun } from "../brain/handover-notes.ts";
+import { addSource, eraseSource } from "../brain/index.ts";
+import type {
+  Filed,
+  Handed,
+  SourceReaders,
+  SourceRef,
+} from "../brain/index.ts";
 import { eraseOpportunitiesOn } from "../opportunities.ts";
 import { opinionSource } from "./company-opinions.ts";
 import { drawingText, routineFacts } from "./routine.ts";
@@ -30,7 +35,7 @@ import { claimSource } from "./team-claims.ts";
 //   whether code may copy claims), only while everyone it rests on still
 //   counts and its team's work may show: from the first person who told
 //   it (GRA-1987; counted by the store, never in the Brain). Noted by an audit event
-//   for the hand-over (brain-hand-overs.ts), which reads it here
+//   for the hand-over (brain/handovers.ts), which reads it here
 //   (`claimOf`) when it runs: a team's, never a person's.
 // - A drawing of a team's piece of work (`drawing:<id>`, GRA-1748): only
 //   the parts its people are checked to have told, never who told what

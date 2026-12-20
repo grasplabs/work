@@ -13,7 +13,7 @@ import { speechPath } from "@grasp-os/shared/voice";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { recallAs } from "../src/brain.ts";
+import { recallAs } from "../src/brain/index.ts";
 import { newTeam } from "./admin-teams.ts";
 import { mockIdp } from "./idp.ts";
 import { interviewOf, openedFor } from "./interview-link.ts";

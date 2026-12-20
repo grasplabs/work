@@ -156,11 +156,11 @@ export const sessionAreas = (
       return new AppsRpc(env, check, sessionId);
     }),
     brain: once(ended, async () => {
-      const { BrainRpc } = await import("./brain-rpc.ts");
+      const { BrainRpc } = await import("./brain/rpc.ts");
       return new BrainRpc(env, check);
     }),
     brainSources: once(ended, async () => {
-      const { BrainSourcesRpc } = await import("./brain-sources-rpc.ts");
+      const { BrainSourcesRpc } = await import("./brain/sources-rpc.ts");
       return new BrainSourcesRpc(env, check);
     }),
     skills: once(ended, async () => {
@@ -168,7 +168,7 @@ export const sessionAreas = (
       return new SkillsRpc(env, check);
     }),
     brainMemories: once(ended, async () => {
-      const { BrainMemoriesRpc } = await import("./brain-memories-rpc.ts");
+      const { BrainMemoriesRpc } = await import("./brain/memories-rpc.ts");
       return new BrainMemoriesRpc(env, check);
     }),
     opportunities: once(ended, async () => {
