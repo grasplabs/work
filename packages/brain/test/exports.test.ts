@@ -2631,6 +2631,57 @@ describe("exports and restores", () => {
   // change keys and the write stamp in an export, and back. The threat
   // model is on GRA-1840; each test names the threats it holds.
   describe("memories in a company's export", () => {
+    it("rebuilds semantic memory codes after restoring the statements alone", async () => {
+      await putBack(shared(), emptyShared);
+      const group = unique();
+      const model = { name: "test", build: "123" };
+      const query = {
+        question: "verlofbeleid",
+        reader: readerOf(unique(), [group]),
+        budget: { tokens: 1000 },
+        meaning: { model, vector: [1, 0], floor: 0.9 },
+      };
+      const embed = async () => {
+        await shared().work({
+          ask: quietAsk,
+          at: new Date(),
+          handOvers: noHandOvers,
+          contextTokens: null,
+          embedders: {
+            model,
+            embed: async ({ texts }) =>
+              await Promise.resolve({
+                kind: "vectors",
+                model,
+                results: texts.map(() => [1, 0]),
+              }),
+          },
+        });
+      };
+      const {
+        memories: [memory],
+      } = await shared().addMemories({
+        change: unique(),
+        access: team(group),
+        entities: [customer()],
+        memories: [writtenBy(unique(), "Vacation policy")],
+      });
+      await embed();
+      const before = await shared().recall(query);
+      expect(before.memories).toMatchObject([{ memory, found: "meaning" }]);
+      const { id } = await shared().startExport("test");
+      await settled(shared(), id);
+      await putBack(shared(), emptyShared);
+      await shared().startRestore(id, "test");
+      await expect(restoreSettled(id)).resolves.toMatchObject({
+        state: "done",
+      });
+      const restored = await shared().find(query);
+      expect(restored.memories.meaning).toStrictEqual([]);
+      await embed();
+      await expect(shared().recall(query)).resolves.toStrictEqual(before);
+    });
+
     // GRA-1807: what a chat showed of a memory is replaced only for what
     // the ledger erased, which outlives a lost storage; never because the
     // storage lacks it until the restore puts it back.

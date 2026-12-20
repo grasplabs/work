@@ -529,11 +529,190 @@ const documentFact = (doc: number, quote: string) => ({
   quote,
 });
 
+// Only authenticated source metadata may revise a decision. A forwarded
+// name, a later upload and a hidden team report convey no such authority.
+const recallAsReader = async (reader: Reader, question: string) =>
+  await shared().recall({ reader, question, budget: { tokens: 2500 } });
+const revisionOf = async (scenario: string) => {
+  const company = unique("company");
+  const team = unique("team");
+  const name = unique("Polaris");
+  const reader = { person: unique("person"), groups: [company, team] };
+  const speaker = { kind: "internal" as const, person: unique("lead") };
+  const january = new Date("2025-01-01T10:00:00Z");
+  const march = new Date("2025-03-01T10:00:00Z");
+  const report = async (
+    group: string,
+    value: string,
+    date: Date | null,
+    by: Extract["speaker"]
+  ) => {
+    const token = unique("message");
+    const quote = `${name} is ${value}`;
+    answers.set(
+      token,
+      answering({
+        entities: [
+          {
+            key: "c",
+            kind: "customer",
+            names: [name],
+            emails: [`lead@${name}.example`],
+          },
+        ],
+        memories: [customerFact(quote, quote, "status", value)],
+      })
+    );
+    const version = await added(
+      `${token} lead@${name}.example ${quote}.`,
+      audience(group),
+      {
+        extract: fromOutside({ speaker: by, saidAt: date }),
+      }
+    );
+    await tick();
+    return version.source;
+  };
+  await report(company, "active", january, speaker);
+  const recall = async (groups: string[]) =>
+    await recallAsReader({ ...reader, groups }, name);
+  const original = await recall([company]);
+  const old = original.memories[0]?.memory ?? "";
+
+  const nextSpeaker = () => {
+    if (scenario === "outside") {
+      return { kind: "outside" as const };
+    }
+    return scenario === "colleague"
+      ? { ...speaker, person: unique("other") }
+      : speaker;
+  };
+  const later = scenario === "future" ? new Date("2099-01-01") : march;
+  const dated = scenario === "tie" ? january : later;
+  const source = await report(
+    team,
+    "paused",
+    scenario === "undated" ? null : dated,
+    nextSpeaker()
+  );
+  await expect(recall([company])).resolves.toStrictEqual(original);
+  if (scenario === "copied") {
+    const changed = unique("new-team");
+    await shared().changeReaders({
+      source,
+      change: crypto.randomUUID(),
+      access: audience(changed),
+      extract: fromOutside({ speaker, saidAt: march }),
+    });
+    await tick();
+    await expect(recall(reader.groups)).resolves.toStrictEqual(original);
+    reader.groups.push(changed);
+  }
+  const pack = await recall(reader.groups);
+  return { pack, reader, old, march, name };
+};
+
 describe("extracting memories", () => {
   beforeAll(async () => {
     await added("Warm.", audience(unique("g")));
     await tick();
   }, startMs);
+
+  it.each(["colleague", "outside", "undated", "tie"])(
+    "keeps a cross-source disagreement with %s evidence",
+    async (scenario) => {
+      const { pack } = await revisionOf(scenario);
+      expect(pack.contested).toHaveLength(1);
+      expect(pack.memories.map((hit) => hit.contested)).toStrictEqual([
+        true,
+        true,
+      ]);
+    }
+  );
+
+  it("dates a revision by the same speaker and respects a later explicit confirmation", async () => {
+    const { pack, reader, old, march, name } = await revisionOf("revision");
+    expect(pack.contested).toStrictEqual([]);
+    expect(pack.memories).toMatchObject([
+      { statement: `${name} is paused`, contested: false },
+      {
+        memory: old,
+        contested: false,
+        supersededBy: pack.memories[0]?.memory,
+        supersededAt: march,
+      },
+    ]);
+    const entity = pack.memories[0]?.about ?? "";
+    const current = await memoriesAbout(entity, reader);
+    expect(current.map((hit) => hit.value)).toStrictEqual(["paused"]);
+    await expect(shared().confirmMemory({ reader, memory: old })).resolves.toBe(
+      "done"
+    );
+    const confirmed = await recallAsReader(reader, name);
+    expect(confirmed).toMatchObject({
+      memories: [
+        { memory: old, confirmed: true, contested: true },
+        { contested: true },
+      ],
+    });
+  });
+
+  it("resolves the exact rival even when its assertion clock runs ahead", async () => {
+    const { reader, old, name, pack } = await revisionOf("future");
+    expect(pack.memories[1]?.supersededBy).toBe(pack.memories[0]?.memory);
+    await expect(shared().confirmMemory({ reader, memory: old })).resolves.toBe(
+      "done"
+    );
+    const confirmed = await recallAsReader(reader, name);
+    expect(confirmed.memories).toMatchObject([
+      { memory: old, confirmed: true, contested: true },
+      { contested: true },
+    ]);
+  });
+
+  it("keeps conflicting validity dates disputed without assertion dates", async () => {
+    const group = unique("company");
+    const name = unique("Polaris");
+    const reader = { person: unique("person"), groups: [group] };
+    const speaker = { kind: "internal" as const, person: unique("lead") };
+    const memories = await Promise.all(
+      ["active", "paused"].map(async (value, index) => {
+        const statement = `${name} is ${value}`;
+        const { source, version } = await added(statement, audience(group));
+        return {
+          about: "c",
+          statement,
+          speaker,
+          type: "fact" as const,
+          attribute: "status",
+          value,
+          validFrom: new Date(index),
+          basis: { kind: "source" as const, source, version, quote: statement },
+        };
+      })
+    );
+    await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: audience(group),
+      entities: [{ key: "c", kind: "customer", names: [name] }],
+      memories,
+    });
+    const pack = await recallAsReader(reader, name);
+    expect(pack.contested).toHaveLength(1);
+  });
+
+  it("preserves the date of a revision when its audience changes", async () => {
+    const { pack, old, march } = await revisionOf("copied");
+    expect(pack.contested).toStrictEqual([]);
+    expect(pack.memories).toMatchObject([
+      { contested: false },
+      {
+        memory: old,
+        supersededBy: pack.memories[0]?.memory,
+        supersededAt: march,
+      },
+    ]);
+  });
 
   // Changing an audience may expose only the evidence in this file. The
   // original ids and learned times still belong to the original audience.

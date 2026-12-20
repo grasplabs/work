@@ -356,7 +356,7 @@ const nothingFound = {
   capped: [],
   meaning: [],
   subjects: [],
-  memories: { words: [], entities: [], rivals: [] },
+  memories: { words: [], entities: [], meaning: [], rivals: [] },
 };
 
 /** When `store`'s alarm is set for, if it is. */
@@ -1624,6 +1624,23 @@ const byMeaningOf = (model: { name: string; build: string }, who = person) => ({
  * person its test names.
  */
 const leavingWork: Record<string, (who: string) => Promise<void>> = {
+  addMemories: async (who) => {
+    await sawModel("m@1", who);
+    await own(who).addMemories({
+      change: crypto.randomUUID(),
+      access: theirs(who),
+      entities: [{ key: "c", kind: "customer", names: ["Acme"] }],
+      memories: [
+        {
+          about: "c",
+          type: "fact",
+          statement: "Needs embedding",
+          speaker: { kind: "internal", person: who },
+          basis: { kind: "writer", writer: who },
+        },
+      ],
+    });
+  },
   addSource: async (who) => {
     await add(own(who), "A source to embed", theirs(who));
   },
@@ -1749,9 +1766,6 @@ const leavingWork: Record<string, (who: string) => Promise<void>> = {
  * store's alone).
  */
 const leavingNone = [
-  // Memories and entities are written and read whole in their call, and
-  // erased with what they rest on: none of their methods leaves work.
-  "addMemories",
   // One statement on the current version's saved mark, which only a
   // listing reads: the work queue never looks at it.
   "bookmark",
@@ -1894,6 +1908,51 @@ describe("whether something was erased, asked of a person's own store", () => {
 describe("a person's own store's alarm", () => {
   beforeEach(() => {
     person = `person-${crypto.randomUUID()}`;
+  });
+
+  it("drops the semantic memory index on whole-store erasure", async () => {
+    const model = { name: "test", build: "123" };
+    await own().addMemories({
+      change: "own",
+      access: { kind: "owner", person },
+      entities: [{ key: "c", kind: "customer", names: ["Example"] }],
+      memories: [
+        {
+          about: "c",
+          type: "fact",
+          statement: "Own vacation days",
+          speaker: { kind: "internal", person },
+          basis: { kind: "writer", writer: person },
+        },
+      ],
+    });
+    await own().work({
+      at: new Date(),
+      ask: quietAsk,
+      embedders: {
+        model,
+        embed: async ({ texts }) =>
+          await Promise.resolve({
+            kind: "vectors",
+            model,
+            results: texts.map(() => [1, 0]),
+          }),
+      },
+      handOvers: noHandOvers,
+      contextTokens: null,
+    });
+    const query = {
+      question: "verlofbeleid",
+      reader: me(),
+      budget: { tokens: 1000 },
+      meaning: { model, vector: [1, 0], floor: 0.9 },
+    };
+    const before = await own().find(query);
+    expect(before.memories.meaning).toHaveLength(1);
+    await eraseWhole();
+    const after = await own().find(query);
+    expect(after.memories.meaning).toStrictEqual([]);
+    await expect(tablesOf(own())).resolves.toStrictEqual([]);
   });
 
   it("knows of every public method whether it can leave work", () => {

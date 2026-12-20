@@ -134,8 +134,7 @@ const recallRequestAs = async (
   const [member, meaning] = await Promise.all([
     membership ??
       memberGroupsOf(env, personId, sources === "sdk" ? "sdk" : reach),
-    // Only current passages can be found by meaning.
-    asOf === undefined && only !== "memories" ? meaningOf(env, question) : {},
+    asOf === undefined ? meaningOf(env, question) : {},
   ]);
   const reader = readerFor(member, reach, teams);
   const company =
@@ -174,9 +173,7 @@ type SharedFinding = Finding & {
  * to a shared one, the shared memories its corrections corrected, which
  * it stands on (`unstandingOf`): pinned with what links it (`linkPins`).
  */
-type OwnFinding = Finding & {
-  standing: ReadonlyMap<EntityId, readonly ErasedMemory[]>;
-};
+type OwnFinding = Finding & CheckedLinks;
 
 /**
  * Which of the sources (`producer:id`) a recall's stores found its caller
@@ -247,7 +244,7 @@ const findingsLeft = (
   // withholding leaves as they were.
   return own === undefined || found[1] === undefined
     ? [shared]
-    : [shared, { ...own, standing: found[1].standing }];
+    : [shared, { ...found[1], ...own }];
 };
 
 /** `items` of a pack, each citing its source as its producer named it. */
@@ -272,18 +269,17 @@ const recalledItems = (items: Pack["items"]): RecalledItem[] =>
 const storesOf = (findings: readonly Finding[]): Map<string, MemoryStore> =>
   new Map(
     findings.flatMap(({ memories }, at) =>
-      [...memories.words, ...memories.entities, ...memories.rivals].map(
-        ({ id }) => [id, at === 0 ? "shared" : "own"] as const
-      )
+      Object.values(memories)
+        .flat()
+        .map(({ id }) => [id, at === 0 ? "shared" : "own"] as const)
     )
   );
 
 /**
  * What a pack hands over, as one comparable value: each item's citation,
  * text and how it was found, the memories by id, the contested facts, the
- * words it says were not found and whether it was cut short. A memory's
- * way of being found is left out: the model is never told it (turn-recall.ts
- * `forModel`).
+ * words it says were not found and whether it was cut short. Include
+ * semantic matches and revision dates as the model sees them.
  */
 const handedOver = ({
   items,
@@ -300,7 +296,12 @@ const handedOver = ({
       text,
       found,
     ]),
-    memories.map(({ memory }) => memory),
+    memories.map(({ memory, found, supersededBy, supersededAt }) => [
+      memory,
+      found === "meaning",
+      supersededBy,
+      supersededAt,
+    ]),
     contested.map(({ about, attribute, memories: sides }) => [
       about,
       attribute,
@@ -372,11 +373,8 @@ const includeCounterparts = (
   }
 };
 
-const matchedMemories = ({ memories }: Finding) => [
-  ...memories.words,
-  ...memories.entities,
-  ...memories.rivals,
-];
+const matchedMemories = ({ memories }: Finding) =>
+  Object.values(memories).flat();
 
 // A name can link the correction in one question while its words
 // independently match the other. Withhold the personal fact in both,
@@ -418,13 +416,14 @@ const withoutCorrections = (
     return found;
   }
   const keep = (hit: FoundMemory) => !excluded.has(factKeyOf(hit));
-  const { words, entities, rivals } = own.memories;
+  const { words, meaning, entities, rivals } = own.memories;
   return [
     shared,
     {
       ...own,
       memories: {
         words: words.filter(keep),
+        meaning: meaning.filter(keep),
         entities: entities.filter(keep),
         rivals: rivals.filter(keep),
       },
@@ -478,8 +477,8 @@ const unstandingOf = async (
 /**
  * `finding`, of the reader's own store, with no subject linked to a shared
  * one it stands for no more (`unstandingOf`): none of its memories found
- * along the entities a question names or as a rival, which that link may
- * have reached, nor linked to the shared subject (`linkedAbout`). Those
+ * along the entities a question names, by meaning or as a rival, which
+ * that link may have reached, nor linked to the shared subject. Those
  * its own words find are still found, as theirs, named by no shared
  * entity. With what each that stands rests on (`OwnFinding`).
  */
@@ -488,7 +487,7 @@ const withheldLinks = (
   { withheld, standing }: CheckedLinks
 ): OwnFinding => {
   if (withheld.size === 0) {
-    return { ...finding, standing };
+    return { ...finding, standing, withheld };
   }
   const stands = ({ about, object }: Pick<FoundMemory, "about" | "object">) =>
     !withheld.has(about) && (object === null || !withheld.has(object));
@@ -504,11 +503,13 @@ const withheldLinks = (
   return {
     ...finding,
     standing,
+    withheld,
     subjects: finding.subjects.map((subject) =>
       withheld.has(subject.entity) ? { ...subject, linked: null } : subject
     ),
     memories: {
       words: finding.memories.words.map(unlinked),
+      meaning: finding.memories.meaning.filter(kept),
       entities: finding.memories.entities.filter(kept),
       rivals: finding.memories.rivals.filter(kept),
     },
@@ -574,6 +575,12 @@ const findingsOf = async (
     // pairing separate so a later repack cannot expose just the correction.
     const linked = {
       ...shared,
+      ...(extra.restrictedConfirmations && {
+        restrictedConfirmations: new Set([
+          ...(shared.restrictedConfirmations ?? []),
+          ...extra.restrictedConfirmations,
+        ]),
+      }),
       ...(extra.restricted && {
         lateRivals: extra.restricted,
       }),
@@ -687,7 +694,11 @@ const hasEvidence = (pack: Pack) =>
   pack.items.length > 0 || pack.memories.length > 0;
 
 const hasRestrictedMatch = (shared: SharedFinding) =>
-  [...shared.memories.words, ...shared.memories.entities].some(
+  [
+    ...shared.memories.words,
+    ...shared.memories.meaning,
+    ...shared.memories.entities,
+  ].some(
     (hit) =>
       shared.restrictedMemories?.has(hit.id) === true &&
       shared.lateRivals?.has(hit.id) !== true
@@ -701,22 +712,38 @@ const hasRestrictedMatch = (shared: SharedFinding) =>
 
 const openFindings = (found: Findings): Findings => {
   const [shared, own] = found;
-  const { restrictedRows, restrictedMemories, lateRivals, ...base } = shared;
-  if (!restrictedRows && !restrictedMemories && !lateRivals) {
+  const {
+    restrictedRows,
+    restrictedMemories,
+    restrictedConfirmations,
+    lateRivals,
+    ...base
+  } = shared;
+  if (
+    !restrictedRows &&
+    !restrictedMemories &&
+    !restrictedConfirmations &&
+    !lateRivals
+  ) {
     return found;
   }
   const open = (hit: { row: number }) => restrictedRows?.has(hit.row) !== true;
   const omittedFacts = new Map<string, string>();
-  const keepMemory = (hit: FoundMemory) => {
-    if (
-      restrictedMemories?.has(hit.id) !== true &&
-      lateRivals?.has(hit.id) !== true
-    ) {
-      return true;
-    }
-    omittedFacts.set(hit.id, factKeyOf(hit));
-    return false;
-  };
+  const openMemories = (hits: FoundMemory[]) =>
+    hits.flatMap((hit) => {
+      if (
+        restrictedMemories?.has(hit.id) !== true &&
+        lateRivals?.has(hit.id) !== true
+      ) {
+        return restrictedConfirmations?.has(hit.id) === true
+          ? [{ ...hit, confirmed: null, confirmedByReader: false }]
+          : [hit];
+      }
+      if (hit.supersededBy === undefined) {
+        omittedFacts.set(hit.id, factKeyOf(hit));
+      }
+      return [];
+    });
   const kept = {
     ...base,
     words: shared.words.filter(open),
@@ -724,13 +751,30 @@ const openFindings = (found: Findings): Findings => {
     exact: shared.exact.filter(open),
     stopWords: shared.stopWords.filter(open),
     memories: {
-      words: shared.memories.words.filter(keepMemory),
-      entities: shared.memories.entities.filter(keepMemory),
-      rivals: shared.memories.rivals.filter(keepMemory),
+      words: openMemories(shared.memories.words),
+      meaning: openMemories(shared.memories.meaning),
+      entities: openMemories(shared.memories.entities),
+      rivals: openMemories(shared.memories.rivals),
     },
     omittedFacts,
   };
   return own ? [kept, own] : [kept];
+};
+
+// A rewrite can omit the name that exposed a withdrawn link. Apply
+// either pass's failed standing checks to both before grouping rivals.
+const withoutLostLinks = (pass: Findings, other?: Findings): Findings => {
+  const [shared, own] = pass;
+  const lost = other?.[1]?.withheld;
+  return own && lost && lost.size > 0
+    ? [
+        shared,
+        withheldLinks(own, {
+          standing: own.standing,
+          withheld: new Set([...own.withheld, ...lost]),
+        }),
+      ]
+    : pass;
 };
 
 /** `found` packed for `request` without `withheld`. */
@@ -748,9 +792,11 @@ const packedFrom = (
 ): Packed => {
   const available = open ? openFindings(found) : found;
   const previous = first && (open ? openFindings(first.found) : first.found);
-  const excluded = correctionsWithoutRivals(available, previous);
-  const current = withoutCorrections(available, excluded);
-  const prior = previous && withoutCorrections(previous, excluded);
+  const latest = withoutLostLinks(available, previous);
+  const earlier = previous && withoutLostLinks(previous, available);
+  const excluded = correctionsWithoutRivals(latest, earlier);
+  const current = withoutCorrections(latest, excluded);
+  const prior = earlier && withoutCorrections(earlier, excluded);
   const findings = findingsLeft(request, current, withheld, prior);
   const original = first &&
     prior && {
@@ -767,7 +813,11 @@ const packedFrom = (
   if (
     !open &&
     [found[0], first?.found[0]].some(
-      (hit) => hit?.restrictedRows ?? hit?.restrictedMemories ?? hit?.lateRivals
+      (hit) =>
+        hit?.restrictedRows ??
+        hit?.restrictedMemories ??
+        hit?.restrictedConfirmations ??
+        hit?.lateRivals
     ) &&
     !citesRestricted(packed, findings[0]) &&
     !(original && citesRestricted(packed, original.findings[0]))
@@ -915,9 +965,9 @@ const linkPins = (
       include(memory);
     }
   }
-  const relations = [...own.memories.entities, ...own.memories.rivals].flatMap(
-    ({ id, via }) => (via && ownIds.has(id) ? via : [])
-  );
+  const relations = Object.values(own.memories)
+    .flat()
+    .flatMap(({ id, via }) => (via && ownIds.has(id) ? via : []));
   for (const relation of relations) {
     include(relation);
   }

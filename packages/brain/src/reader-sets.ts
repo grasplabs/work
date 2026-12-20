@@ -161,31 +161,11 @@ export const accessOfKey = (key: string): Access | undefined => {
 
 /** Reader sets granted by any of the groups bound as JSON. */
 export const groupSetsSql = (binding: number) => `
-  SELECT reader_set_members.reader_set FROM json_each(?${binding}) AS asked
+  SELECT reader_set_members.reader_set FROM json_each(coalesce(?${binding} -> 'groups', ?${binding})) AS asked
   CROSS JOIN reader_set_members
     ON reader_set_members.kind = 'group'
     AND reader_set_members.principal = asked.value
 `;
-
-/**
- * The sets of readers a reader is in, as a common table `readable` for a
- * statement whose `?2` is the reader's person and `?3` their groups
- * (JSON). Principals are matched with their kind, so a person never
- * matches a group of the same name, and a set with no principals matches
- * no one. No person (`?2` null) matches no person's set: SQL's `=` is
- * never true of null. Each set once.
- *
- * One lookup of the members' index per principal, whatever SQLite's
- * statistics say: the groups come first (`CROSS JOIN` keeps SQLite to
- * that order), and a `UNION` rather than an `OR`, which SQLite's planner
- * may answer, once it has statistics, by reading every member.
- */
-export const readableSql = `readable AS (
-  SELECT reader_set FROM reader_set_members
-  WHERE kind = 'person' AND principal = ?2
-  UNION
-${groupSetsSql(3)}
-)`;
 
 /**
  * Withheld individual keys and groups, expanded inside SQLite before each
@@ -193,15 +173,47 @@ ${groupSetsSql(3)}
  * range ends at the next character after slash, "0". Use the source index
  * so hiding one group never requires scanning the other groups.
  */
-export const withheldSourcesSql = (binding: number) => `
-  SELECT value FROM json_each(?${binding})
+export const withheldSourcesSql = (
+  binding: number,
+  path: "$" | "$.withheld" = "$"
+) => `
+  SELECT value FROM json_each(?${binding}, '${path}')
   UNION ALL
   SELECT current_versions.source AS value
-  FROM json_each(?${binding}) AS hidden
+  FROM json_each(?${binding}, '${path}') AS hidden
   CROSS JOIN current_versions
   WHERE substr(hidden.value, -1) = '/'
     AND current_versions.source > hidden.value
     AND current_versions.source < (substr(hidden.value, 1, length(hidden.value) - 1) || '0')`;
+
+/**
+ * The sets of readers a reader is in, as a common table `readable` for a
+ * statement whose `?2` is the reader's person and `?3` their groups
+ * (a JSON array, or the groups field of a memory search scope that
+ * also carries withheld sources). Match principals with their kind, so a
+ * person never matches a group of the same name. An empty set matches
+ * no one. No person (`?2` null) matches no person's set: SQL's `=` is
+ * never true of null. Each set once.
+ *
+ * One lookup of the members' index per principal, whatever SQLite's
+ * statistics say: the groups come first (`CROSS JOIN` keeps SQLite to
+ * that order), and a `UNION` rather than an `OR`, which SQLite's planner
+ * may answer, once it has statistics, by reading every member.
+ *
+ * Apply upstream exclusions once to the version pointers used as memory
+ * evidence. Repeating the exclusion inside each nested visibility test
+ * exceeds workerd's SQLite expression depth limit.
+ */
+export const readableSql = `withheld_sources AS MATERIALIZED (${withheldSourcesSql(3, "$.withheld")}),
+standing_versions AS NOT MATERIALIZED (
+  SELECT source, version_row FROM current_versions WHERE source NOT IN withheld_sources
+),
+readable AS (
+  SELECT reader_set FROM reader_set_members
+  WHERE kind = 'person' AND principal = ?2
+  UNION
+${groupSetsSql(3)}
+)`;
 
 /**
  * Most values one statement may bind in SQLite in Durable Objects:

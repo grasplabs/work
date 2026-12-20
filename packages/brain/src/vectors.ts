@@ -98,7 +98,7 @@ const wordsOf = (dimensions: number): number =>
   Math.ceil(dimensions / wordBits);
 
 /** `vector`'s 1-bit code: bit `i` set where it is above `centre[i]`. */
-const bitsOf = (
+export const bitsOf = (
   vector: readonly number[],
   centre: Float64Array
 ): Uint32Array<ArrayBuffer> => {
@@ -169,7 +169,7 @@ const sameCentre = (a: Float64Array, b: Float64Array): boolean =>
   a.length === b.length && a.every((value, index) => value === b[index]);
 
 /** The model named `name`, if it has codes. */
-const storedModel = (
+export const storedModel = (
   sql: SqlStorage,
   name: string
 ): StoredModel | undefined => {
@@ -189,7 +189,7 @@ const storedModel = (
  * `model` as the store keeps it, added the first time: refused when its
  * name is known with another centre, so its codes stay comparable.
  */
-const modelOf = (sql: SqlStorage, model: VectorModel): StoredModel => {
+export const modelOf = (sql: SqlStorage, model: VectorModel): StoredModel => {
   const centre = Float64Array.from(model.centre);
   const known = storedModel(sql, model.name);
   if (known !== undefined) {
@@ -677,9 +677,29 @@ export const dropVectorsStep = (
     model.id,
     blockSize
   );
+  const memoryBlocks =
+    "SELECT id FROM memory_vector_blocks WHERE model=? ORDER BY id LIMIT ?";
+  sql.exec(
+    `DELETE FROM memory_vector_codes WHERE block IN (${memoryBlocks})`,
+    model.id,
+    blocks
+  );
+  sql.exec(
+    `DELETE FROM memory_vector_blocks WHERE id IN (${memoryBlocks})`,
+    model.id,
+    blocks
+  );
+  sql.exec(
+    `DELETE FROM memory_vector_codes WHERE rowid IN (
+    SELECT rowid FROM memory_vector_codes WHERE model=? AND block IS NULL LIMIT ?)`,
+    model.id,
+    blockSize
+  );
   const left = sql
     .exec(
-      `SELECT 1 FROM vector_blocks WHERE model = ?1
+      `SELECT 1 FROM memory_vector_codes WHERE model=?1
+      UNION ALL SELECT 1 FROM memory_vector_blocks WHERE model=?1
+      UNION ALL SELECT 1 FROM vector_blocks WHERE model = ?1
       UNION ALL SELECT 1 FROM vector_codes WHERE model = ?1 LIMIT 1`,
       model.id
     )
@@ -692,7 +712,9 @@ export const forgetModel = (sql: SqlStorage, id: number): void => {
   sql.exec(
     `DELETE FROM vector_models WHERE id = ?1
       AND NOT EXISTS (SELECT 1 FROM vector_blocks WHERE model = ?1)
-      AND NOT EXISTS (SELECT 1 FROM vector_codes WHERE model = ?1)`,
+      AND NOT EXISTS (SELECT 1 FROM vector_codes WHERE model = ?1)
+      AND NOT EXISTS (SELECT 1 FROM memory_vector_blocks WHERE model = ?1)
+      AND NOT EXISTS (SELECT 1 FROM memory_vector_codes WHERE model = ?1)`,
     id
   );
 };
@@ -720,7 +742,7 @@ interface Nearest {
   count: number;
 }
 
-const nearestOf = (size: number): Nearest => ({
+export const nearestOf = (size: number): Nearest => ({
   distances: new Int32Array(size),
   chunks: new Float64Array(size),
   count: 0,
@@ -743,7 +765,11 @@ const swap = ({ distances, chunks }: Nearest, a: number, b: number): void => {
 };
 
 /** Keeps the chunk at `distance` if it is among the nearest so far. */
-const offer = (nearest: Nearest, distance: number, chunk: number): void => {
+export const offer = (
+  nearest: Nearest,
+  distance: number,
+  chunk: number
+): void => {
   const { distances, chunks } = nearest;
   const size = distances.length;
   if (nearest.count < size) {
@@ -788,7 +814,7 @@ const offer = (nearest: Nearest, distance: number, chunk: number): void => {
 };
 
 /** Hamming distance to a code at word offset `at` in a block or tail. */
-const distanceOf = (
+export const distanceOf = (
   query: Uint32Array,
   bits: Uint32Array,
   at: number

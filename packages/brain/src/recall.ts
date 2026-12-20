@@ -23,7 +23,11 @@ import { charactersPerStop, maxLengthPenalty } from "./order.ts";
 import { readAtOf } from "./read-at.ts";
 import { companyOf, readableSql, withheldSourcesSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
-import { findMemories, memoriesByTheirWords } from "./recall-memories.ts";
+import {
+  findMemories,
+  memoriesByMeaning,
+  memoriesByTheirWords,
+} from "./recall-memories.ts";
 import type { Reached } from "./recall-memories.ts";
 import { nearChunks } from "./vectors.ts";
 import {
@@ -1242,10 +1246,10 @@ export const find = (
   way: WayRunner,
   withheld?: ReadonlySet<string>
 ): Finding => {
-  const reader = forIdentityRead(askedReader);
+  const reader = forIdentityRead(askedReader, withheld);
   const withMemories = only !== "passages";
   const withPassages = only !== "memories";
-  const exacts = withPassages ? exactsOf(question) : [];
+  const exacts = exactsOf(question);
   const terms = termsOf(question);
   const search = {
     automatic: mode === "automatic" || companyGroups !== undefined,
@@ -1255,8 +1259,9 @@ export const find = (
         ? undefined
         : JSON.stringify([...withheld]),
   };
-  const asks = withPassages && terms.telling.length + exacts.length > 0;
-  const company = companyOf(reader, companyGroups);
+  const asks = terms.telling.length + exacts.length > 0;
+  const common = companyOf(reader, companyGroups);
+  const company = common && forIdentityRead(common, withheld);
   // Memories are read as of the moment asked, or the store's read moment
   // (memories.ts `readMoment`), never the caller's clock: a memory written
   // in the same millisecond is seen. Their two clocks say what was
@@ -1298,15 +1303,20 @@ export const find = (
             : [],
         }));
   const exact =
-    exacts.length === 0
+    !withPassages || exacts.length === 0
       ? { exact: [], capped: [] }
       : way("exact", () => byExact(sql, exacts, reader, search, checked));
   const meant =
     meaning === undefined || !asks || asOf !== undefined
-      ? []
-      : way("meaning", () =>
-          byMeaning(sql, meaning, reader, search.withheld, limit, company)
-        );
+      ? { passages: [], memories: [] }
+      : way("meaning", () => ({
+          passages: withPassages
+            ? byMeaning(sql, meaning, reader, search.withheld, limit, company)
+            : [],
+          memories: withMemories
+            ? memoriesByMeaning(sql, memorySearch, meaning)
+            : [],
+        }));
   const found = withMemories
     ? findMemories(
         sql,
@@ -1315,14 +1325,18 @@ export const find = (
           ...memorySearch,
           links,
           words: memoryWords,
+          meaning: meant.memories,
           inProse: proseUsage(sql, reader, search, checked),
           companyProse: company && proseUsage(sql, company, search, checked),
           withPassages,
         },
         way
       )
-    : { subjects: [], memories: { words: [], entities: [], rivals: [] } };
-  const result = { ...words, ...exact, meaning: meant, ...found };
+    : {
+        subjects: [],
+        memories: { words: [], meaning: [], entities: [], rivals: [] },
+      };
+  const result = { ...words, ...exact, meaning: meant.passages, ...found };
   if (company === undefined) {
     return result;
   }

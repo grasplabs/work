@@ -3192,7 +3192,7 @@ export const coreProbes = {
     ];
   },
   // The tokens of a pack: of the markers' pack and of their twins',
-  // passage by passage with how each was found, and of its memories. Each
+  // passage by passage and memory by memory, with how each was found. Each
   // pack depends on its question's meaning, so what meaning found takes
   // tokens of its own; the rest takes the twins' pack's.
   recalledTokens: async (probing) => {
@@ -3213,7 +3213,14 @@ export const coreProbes = {
             memories: [],
           }),
         })),
-        memories: coreBrain.recalledTokens({ ...pack, items: [] }),
+        memories: pack.memories.map((memory) => ({
+          found: memory.found,
+          tokens: coreBrain.recalledTokens({
+            ...pack,
+            items: [],
+            memories: [memory],
+          }),
+        })),
       };
     };
     return [

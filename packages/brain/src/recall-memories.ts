@@ -3,6 +3,7 @@ import {
   entityKinds,
   memoryAttributeSchema,
   recallLimit,
+  vectorModelNameOf,
 } from "./contract.ts";
 import type {
   Counterparts,
@@ -17,6 +18,7 @@ import { foldIdentifier, foldName } from "./entities.ts";
 import {
   IdentityLimitError,
   identityBatches,
+  memoryScope,
   identityMapping,
   resolveIdentity,
 } from "./identity.ts";
@@ -42,6 +44,7 @@ import type {
   MemorySearch,
   MemoryStatement,
 } from "./memories.ts";
+import { memoryScores, nearestMemories } from "./memory-vectors.ts";
 import { byBytes, byFreshness, foundOrder } from "./order.ts";
 import { companyOf, readableSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
@@ -542,7 +545,7 @@ const run = <T extends Record<string, SqlStorageValue>>(
     at,
     first,
     reader.person,
-    JSON.stringify(reader.groups),
+    memoryScope(reader),
     at,
     limit,
     company ? JSON.stringify(company.groups) : null,
@@ -575,7 +578,7 @@ const isHub = (
         WHERE ${currentRelationSql} AND ?20 IS ?20`,
       JSON.stringify(anchors),
       reader.person,
-      JSON.stringify(reader.groups),
+      memoryScope(reader),
       at,
       ...Array.from<null>({ length: 16 }).fill(null)
     )) {
@@ -647,7 +650,7 @@ const byName = (
     namedSql,
     JSON.stringify(asked.forms),
     reader.person,
-    JSON.stringify(reader.groups),
+    memoryScope(reader),
     at,
     JSON.stringify(asked.identifiers)
   )) {
@@ -682,7 +685,7 @@ const namedSubjects = (
       linkedSql,
       slice,
       reader.person,
-      JSON.stringify(reader.groups),
+      memoryScope(reader),
       at,
       links?.prefix ?? ""
     )) {
@@ -959,7 +962,7 @@ const answersOf = (
             ORDER BY m.learned_at DESC, m.row DESC`,
             JSON.stringify(anchors),
             reader.person,
-            JSON.stringify(reader.groups),
+            memoryScope(reader),
             at,
             attribute,
             ...Array.from<null>({ length: 15 }).fill(null)
@@ -1468,7 +1471,7 @@ const sidesSql = memoriesSql({
     CROSS JOIN entities AS subject ON subject.id = asked.value ->> 0
     CROSS JOIN memories AS m ON m.entity = subject.row
       AND m.attribute = asked.value ->> 1 AND m.one_value = 1`,
-  filter: "judged.is_current = 1",
+  filter: "(judged.is_current = 1 OR judged.superseded_by IS NOT NULL)",
   order: "confirmation IS NULL, m.learned_at DESC, m.id DESC",
 });
 
@@ -1485,8 +1488,12 @@ const rivalsOf = (
   const facts = new Map<string, [string, string]>();
   const paths = new Map<string, Set<ErasedMemory>>();
   const ids = new Set(found.map(({ id }) => id));
+  const previous = new Set(found.map((hit) => hit.previous));
   for (const memory of found) {
-    if (memory.contested && memory.attribute !== null) {
+    if (
+      (memory.contested || memory.previous !== undefined) &&
+      memory.attribute !== null
+    ) {
       const key = `${memory.about}:${memory.attribute}`;
       if (memory.via) {
         const via = paths.get(key) ?? new Set();
@@ -1509,7 +1516,10 @@ const rivalsOf = (
     search.at,
     -1
   )
-    .filter(({ id }) => !ids.has(id))
+    .filter(
+      ({ id, superseded_by }) =>
+        !ids.has(id) && (superseded_by === null || previous.has(id))
+    )
     .map((row) => {
       const rival = foundOf(row, search, {});
       const via = paths.get(`${rival.about}:${rival.attribute}`);
@@ -1518,6 +1528,85 @@ const rivalsOf = (
       }
       return rival;
     });
+};
+
+const factKey = (hit: Reached) =>
+  `${hit.linkedAbout ?? hit.about}:${hit.attribute}`;
+
+// A company report can appear on a different card through a team-only
+// identity link. Hand over its company placement when independently
+// found there, keeping the reader's card for disputes and replay pins.
+// Never split a dispute that depends on a restricted side.
+const placeCompanyReports = (
+  sql: SqlStorage,
+  company: Reader,
+  at: number,
+  all: Reached[]
+) => {
+  if (!all.length) {
+    return {};
+  }
+  const rows = sql.exec<{ id: string; row: number }>(
+    `WITH ${readableSql}
+    SELECT m.id, m.row FROM json_each(?1) asked CROSS JOIN memories m ON m.id=asked.value
+    WHERE ${visibleSql("m")}`,
+    JSON.stringify([...new Set(all.map((hit) => hit.id))]),
+    company.person,
+    memoryScope(company)
+  );
+  const open = new Map(rows.toArray().map(({ id, row }) => [id, row]));
+  const blocked = new Set(
+    all
+      .filter(
+        (hit) =>
+          hit.supersededBy === undefined && hit.contested && !open.has(hit.id)
+      )
+      .map(factKey)
+  );
+  const placements = new Map(
+    restingMemoriesOf(sql, [...open.keys()], company, at).map((hit) => [
+      hit.memory,
+      hit,
+    ])
+  );
+  // A confirmation can depend on a team report, even a retired one.
+  // Keep only confirmations that also stand for the company.
+  const confirmed = new Set(
+    all.filter((hit) => hit.confirmed !== null).map((hit) => hit.id)
+  );
+  const candidates = [...open]
+    .filter(([id]) => confirmed.has(id))
+    .map(([, row]) => row);
+  const restrictedConfirmations = new Set(confirmed);
+  for (const row of identityBatches(candidates, (batch) =>
+    chosenMemories(sql, batch, company, at)
+  )) {
+    if (row.confirmation !== null) {
+      restrictedConfirmations.delete(row.id);
+    }
+  }
+  const restricted = new Set<string>();
+  for (const hit of all) {
+    const place = placements.get(hit.id);
+    if (!place || blocked.has(factKey(hit))) {
+      restricted.add(hit.id);
+      continue;
+    }
+    if (hit.previous !== undefined && !open.has(hit.previous)) {
+      delete hit.previous;
+    }
+    if (hit.about !== place.about) {
+      if (hit.attribute !== null) {
+        hit.linkedAbout = hit.about;
+      }
+      hit.about = place.about;
+    }
+    hit.object = place.object;
+  }
+  return {
+    ...(restricted.size > 0 && { restrictedMemories: restricted }),
+    ...(restrictedConfirmations.size > 0 && { restrictedConfirmations }),
+  };
 };
 
 /** A name can come from either end of a relation. Check that the
@@ -1555,7 +1644,7 @@ export const counterpartsOf = (
       AND ${visibleSql("m")}`,
         JSON.stringify(batch),
         reader.person,
-        JSON.stringify(reader.groups),
+        memoryScope(reader),
         at
       )
       .toArray();
@@ -1578,13 +1667,14 @@ export const counterpartsOf = (
     at
   ).map((row) => foundOf(row, search, {}));
   rivals.push(...rivalsOf(sql, rivals, search));
-  const restricted = new Set(
-    ranked.filter((hit) => hit.restricted === 1).map((hit) => hit.id)
-  );
+  const { restrictedMemories, restrictedConfirmations } = search.company
+    ? placeCompanyReports(sql, search.company, at, rivals)
+    : {};
   return {
     subjects: subjectsOf(sql, named, reader, at),
     rivals,
-    ...(restricted.size > 0 && { restricted }),
+    ...(restrictedMemories && { restricted: restrictedMemories }),
+    ...(restrictedConfirmations && { restrictedConfirmations }),
   };
 };
 
@@ -1622,6 +1712,67 @@ const contextOf = (
 /** A memory a way found, before its context is read. */
 export type Reached = FoundMemory;
 
+export const memoriesByMeaning = (
+  sql: SqlStorage,
+  search: MemorySearch,
+  meaning: NonNullable<RecallRequest["meaning"]>
+): Reached[] => {
+  const name = vectorModelNameOf(meaning.model);
+  const current = nearestMemories(
+    sql,
+    search.reader,
+    name,
+    meaning.vector,
+    search.company !== undefined,
+    (page) =>
+      chosenMemories(
+        sql,
+        page,
+        search.reader,
+        search.at,
+        undefined,
+        search.company
+      )
+  );
+  if (!current.length) {
+    return [];
+  }
+  const scores = memoryScores(
+    sql,
+    name,
+    meaning.vector,
+    current.map((row) => row.row)
+  );
+  const ranked = current
+    .flatMap((row) => {
+      const score = scores.get(row.row);
+      const floor =
+        row.restricted === 1 ? Math.max(0.5, meaning.floor) : meaning.floor;
+      return score !== undefined && score >= floor
+        ? [{ ...foundOf(row, search, {}), score }]
+        : [];
+    })
+    .toSorted(
+      (a, b) =>
+        b.score - a.score ||
+        byFreshness(
+          { ...a, confirmed: !!a.confirmed, learnedAt: a.learnedAt.getTime() },
+          { ...b, confirmed: !!b.confirmed, learnedAt: b.learnedAt.getTime() }
+        )
+    );
+  const winners = ranked.slice(0, recallLimit);
+  if (!search.company) {
+    return winners;
+  }
+  const open = new Set(
+    current.filter((row) => row.restricted !== 1).map((row) => row.id)
+  );
+  const reserve = ranked
+    .filter((hit) => open.has(hit.id))
+    .slice(0, recallLimit);
+  return [...new Set([...winners, ...reserve])];
+};
+
 /**
  * The words way over memories: the current memories the reader may read
  * as of `at` that hold the question's telling words (memories.ts
@@ -1637,61 +1788,6 @@ export const memoriesByTheirWords = (
     context: null,
   }));
 
-const factKey = (hit: Reached) =>
-  `${hit.linkedAbout ?? hit.about}:${hit.attribute}`;
-
-// A company report can appear on a different card through a team-only
-// identity link. Hand over its company placement when independently
-// found there, keeping the reader's card for disputes and replay pins.
-// Never split a dispute that depends on a restricted side.
-const placeCompanyReports = (
-  sql: SqlStorage,
-  company: Reader,
-  at: number,
-  words: Reached[],
-  entities: Reached[],
-  rivals: Reached[]
-) => {
-  const all = [...words, ...entities, ...rivals];
-  if (!all.length) {
-    return null;
-  }
-  const rows = sql.exec<{ id: string }>(
-    `WITH ${readableSql}
-    SELECT m.id FROM json_each(?1) asked CROSS JOIN memories m ON m.id=asked.value
-    WHERE ${visibleSql("m")}`,
-    JSON.stringify([...new Set(all.map((hit) => hit.id))]),
-    company.person,
-    JSON.stringify(company.groups)
-  );
-  const open = new Set(rows.toArray().map((row) => row.id));
-  const blocked = new Set(
-    all.filter((hit) => hit.contested && !open.has(hit.id)).map(factKey)
-  );
-  const placements = new Map(
-    restingMemoriesOf(sql, [...open], company, at).map((hit) => [
-      hit.memory,
-      hit,
-    ])
-  );
-  const restricted = new Set<string>();
-  for (const hit of all) {
-    const place = placements.get(hit.id);
-    if (!place || blocked.has(factKey(hit))) {
-      restricted.add(hit.id);
-      continue;
-    }
-    if (hit.about !== place.about) {
-      if (hit.attribute !== null) {
-        hit.linkedAbout = hit.about;
-      }
-      hit.about = place.about;
-    }
-    hit.object = place.object;
-  }
-  return restricted.size ? restricted : null;
-};
-
 /**
  * The memories the reader may read for `question` as of `at`
  * (milliseconds): those its words found (`words`, from
@@ -1705,6 +1801,7 @@ export const findMemories = (
   {
     question,
     words,
+    meaning,
     links,
     withPassages,
     inProse,
@@ -1713,6 +1810,7 @@ export const findMemories = (
   }: MemorySearch & {
     question: string;
     words: Reached[];
+    meaning: Reached[];
     links: RecallRequest["links"];
     withPassages: boolean;
     inProse: (word: string) => boolean;
@@ -1721,7 +1819,11 @@ export const findMemories = (
   way: WayRunner
 ): Pick<
   Finding,
-  "subjects" | "otherSubjects" | "memories" | "restrictedMemories"
+  | "subjects"
+  | "otherSubjects"
+  | "memories"
+  | "restrictedMemories"
+  | "restrictedConfirmations"
 > => {
   const paths = linkedPaths();
   const { reader, at } = scope;
@@ -1761,14 +1863,16 @@ export const findMemories = (
     question.trim() === ""
       ? { subjects: [], entities: [], rivals: [] }
       : way("entities", search);
-  const ranked = [...words, ...entities];
+  const ranked = [...words, ...meaning, ...entities];
   rivals.push(...rivalsOf(sql, [...ranked, ...rivals], scope));
-  for (const rival of rivals) {
-    paths.record(rival);
+  // A semantic hit can outlive the ranked graph hit for the same
+  // statement. Keep its path for the host's standing and replay checks.
+  for (const hit of [...meaning, ...rivals]) {
+    paths.record(hit);
   }
-  const restrictedMemories =
+  const restrictions =
     scope.company &&
-    placeCompanyReports(sql, scope.company, at, words, entities, rivals);
+    placeCompanyReports(sql, scope.company, at, [...ranked, ...rivals]);
   const withContext = (hit: Reached) =>
     withPassages ? { ...hit, context: contextOf(sql, hit) } : hit;
   // Only an actual dispute in the ranked results needs its other sides'
@@ -1776,9 +1880,10 @@ export const findMemories = (
   const disputes = new Set(ranked.filter((hit) => hit.contested).map(factKey));
   return {
     ...matched,
-    ...(restrictedMemories && { restrictedMemories }),
+    ...restrictions,
     memories: {
       words: words.map(withContext),
+      meaning: meaning.map(withContext),
       entities: entities.map(withContext),
       rivals: rivals.map((hit) =>
         disputes.has(factKey(hit)) ? withContext(hit) : hit

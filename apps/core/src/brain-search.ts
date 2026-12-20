@@ -183,6 +183,13 @@ export const forModel = (pack: RecalledPack, old: ReadonlySet<string>) => ({
   ),
   memories: pack.memories.map((memory) => ({
     memory: memory.memory,
+    ...(memory.found === "meaning" ? { match: memory.found } : {}),
+    ...(memory.supersededBy === undefined
+      ? {}
+      : {
+          supersededBy: memory.supersededBy,
+          supersededAt: memory.supersededAt?.toISOString(),
+        }),
     type: memory.type,
     statement: memory.statement,
     quote: memory.quote,
@@ -240,6 +247,22 @@ export const searchAnswer = obj(
     memories: arr(
       obj({
         memory: str(),
+        match: opt(
+          str({
+            description:
+              '"meaning" when the statement matched the question by meaning.',
+          })
+        ),
+        supersededBy: opt(
+          str({
+            description: "The memory that replaced this earlier statement.",
+          })
+        ),
+        supersededAt: opt(
+          str({
+            description: "When the speaker changed this statement (ISO 8601).",
+          })
+        ),
         type: oneOf(memoryTypes),
         statement: str(),
         quote: nullable(str()),

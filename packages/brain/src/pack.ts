@@ -40,6 +40,7 @@ export type Entry =
       key: string;
       memory: FoundMemory;
       found: MemoryFoundBy;
+      previous?: { key: string; memory: FoundMemory };
       rivals: readonly { key: string; memory: FoundMemory }[];
       support?: {
         key: string;
@@ -316,6 +317,9 @@ const memoryItemOf = (
   validUntil: memory.validUntil,
   learnedAt: memory.learnedAt,
   contested: memory.contested,
+  ...(memory.supersededBy === undefined
+    ? {}
+    : { supersededBy: memory.supersededBy, supersededAt: memory.supersededAt }),
   confirmed: memory.confirmed !== null,
   found,
 });
@@ -538,6 +542,9 @@ export const packOf = (
         found: "contested" as const,
       })),
     ]);
+    if (entry.previous && !skipped.has(entry.key)) {
+      holdGroup([{ ...entry.previous, found: entry.found }]);
+    }
   };
   for (const entry of fused) {
     if (entry.kind === "memory") {

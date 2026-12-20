@@ -178,7 +178,7 @@ describe("recall's counts, as staff see them", () => {
     });
   });
 
-  it("refuses unknown search modes and embeddings on memories-only searches", async () => {
+  it("refuses unknown search modes and accepts vectors for memories alone", async () => {
     await expect(
       recall("pallets", { only: unchecked("other") })
     ).rejects.toThrow("The Brain refused it");
@@ -187,10 +187,10 @@ describe("recall's counts, as staff see them", () => {
         only: "memories",
         meaning: { model, vector, floor: shippedModel.meaningFloor },
       })
-    ).rejects.toThrow("A memories-only search");
+    ).resolves.toMatchObject({ items: [] });
     await expect(
       recall("pallets", { only: "memories", withoutMeaning: "failed" })
-    ).rejects.toThrow("A memories-only search");
+    ).resolves.toMatchObject({ items: [] });
   });
 
   it("counts the recalls the host made without meaning by why, and refuses a reason with a vector or one it doesn't know", async () => {

@@ -19,6 +19,7 @@ import {
   markerWord,
   surfaces,
   meaningSurfaces,
+  findingsIn,
   findingsOf,
   ownStoreOf,
   answersOf,
@@ -85,6 +86,90 @@ const meaningSourcesIn = (answers: Iterable<readonly Answer[]>): string[] =>
         ({ groups }) => groups?.id ?? ""
       )
     );
+
+const differences = (hidden: unknown, nothing: unknown) =>
+  findingsIn(
+    [
+      {
+        call: "marker",
+        about: "hidden",
+        byMeaning: true,
+        got: { value: hidden },
+      },
+      {
+        call: "twin",
+        about: "nothing",
+        byMeaning: true,
+        got: { value: nothing },
+      },
+    ],
+    {}
+  );
+
+const dispute = (match: string, value: string) => ({
+  memories: [
+    { memory: "a", found: match },
+    { memory: "b", found: "meaning", value },
+  ],
+  contested: [{ memories: ["a", "b"] }],
+});
+
+describe("leak comparisons between different questions", () => {
+  it.each(["items", "memories"])(
+    "compares direct token counts in %s beside a semantic memory",
+    (key) => {
+      const tokens = (count: number) => ({
+        items: [{ found: "words", tokens: key === "items" ? count : 1 }],
+        memories: [
+          { found: "meaning", tokens: 5 },
+          { found: "entities", tokens: key === "memories" ? count : 1 },
+        ],
+      });
+      expect(differences(tokens(2), tokens(1))).toHaveLength(1);
+    }
+  );
+
+  it.each(["tokens", "search"])(
+    "compares flat %s rivals with the match that introduced them",
+    (surface) => {
+      const pack = (semantic: number, direct: number) => ({
+        memories: [
+          { found: "meaning", contested: true },
+          {
+            found: "contested",
+            ...(surface === "tokens"
+              ? { tokens: semantic }
+              : { id: String(semantic) }),
+          },
+          { found: "words", contested: true },
+          {
+            found: "contested",
+            ...(surface === "tokens"
+              ? { tokens: direct }
+              : { id: String(direct) }),
+          },
+        ],
+      });
+      expect(differences(pack(1, 3), pack(2, 3))).toStrictEqual([]);
+      expect(differences(pack(1, 3), pack(1, 4))).toHaveLength(1);
+    }
+  );
+
+  it.each(["words", "entities"])(
+    "compares direct disputes found by %s including the semantic side",
+    (found) => {
+      expect(
+        differences(dispute(found, "open"), dispute(found, "closed"))
+      ).toHaveLength(1);
+      expect(
+        differences(
+          dispute("contested", "open"),
+          dispute("contested", "closed")
+        )
+      ).toStrictEqual([]);
+    }
+  );
+});
 
 describe(
   "the new Brain leaks nothing to a reader without access",

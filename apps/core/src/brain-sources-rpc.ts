@@ -271,7 +271,9 @@ export class BrainSourcesRpc extends CoreRpcTarget implements BrainSourcesApi {
       );
       return {
         items,
-        memories: memories.map((memory) => shownOf(memory)),
+        memories: memories
+          .filter((memory) => memory.supersededBy === undefined)
+          .map(shownOf),
         notFound,
         truncated,
       };
