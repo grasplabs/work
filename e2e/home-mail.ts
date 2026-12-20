@@ -163,7 +163,7 @@ export const mailFor = async (
       cites: [{ key: `sync:${connectionId}/${index + 1}/mail`, connectionId }],
       dismissLabel: null,
       card: "needs_reply",
-      priority: index + 1,
+      priority: Math.min(index + 1, 5),
       consultSkills: [],
       skills: "",
       needsCalendar: false,

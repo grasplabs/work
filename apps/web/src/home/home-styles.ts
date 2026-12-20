@@ -6,10 +6,12 @@ import * as stylex from "@stylexjs/stylex";
 // Home's own buttons at its corner, beside the chat's.
 
 // The cards stand beside the list only when both have their room, else
-// below it. The list is at a width its rows fill, so the card gets the
-// rest: room for a sender and a recipient on one line. Literal, as a
-// container query takes no var().
-const beside = "@container (width >= 56rem)";
+// below it: so they do with the chat docked beside Home in a window of
+// 1440. The list is at a width its rows fill, less where Home is narrow, so
+// the card gets the rest: room for a sender and a recipient on one line.
+// Literal, as a container query takes no var().
+const beside = "@container (width >= 43rem)";
+const roomy = "@container (width >= 56rem)";
 
 export const homeStyles = stylex.create({
   // Fill the card below its banners.
@@ -65,17 +67,13 @@ export const homeStyles = stylex.create({
     display: "grid",
     gridTemplateColumns: {
       default: "minmax(0, 1fr)",
-      [beside]: "minmax(0, 25rem) minmax(0, 1fr)",
+      [beside]: "clamp(17.5rem, 36cqi, 25rem) minmax(0, 1fr)",
     },
     alignItems: "start",
     maxWidth: { default: size.containerDefault, [beside]: "71rem" },
     marginInline: "auto",
-    paddingInline: {
-      default: 0,
-      "@container (width >= 42rem)": space["6"],
-      [beside]: space["8"],
-    },
-    columnGap: space["12"],
+    paddingInline: { default: 0, [roomy]: space["8"] },
+    columnGap: { default: space["6"], [roomy]: space["12"] },
     rowGap: space["8"],
   },
   // The greeting and the list, and the card of more apps under them: they
@@ -93,6 +91,13 @@ export const homeStyles = stylex.create({
   },
   /** Where it stays, as tall as it is now (use-stays-beside.ts). */
   stays: (top: number) => ({ top: `${top}px` }),
+  // The card of more apps while the cards stand under the list: after them.
+  // It takes focus as `left` does.
+  after: {
+    containerType: "inline-size",
+    minWidth: 0,
+    outline: "none",
+  },
   intro: { display: "flex", flexDirection: "column", gap: space["4"] },
   name: { color: colors.mutedForeground },
   // Each sentence breaks into even lines, so no short tail hangs under a

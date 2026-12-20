@@ -19,6 +19,7 @@ import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { notLoadedText } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
+import { useNarrow } from "../use-narrow.ts";
 import { useTabShown } from "../use-tab-shown.ts";
 import type { CardOutcome, MailAction } from "./home-card.tsx";
 import { HomeCards } from "./home-cards.tsx";
@@ -151,6 +152,16 @@ const nextFocus = (
     `[data-home-slot="${CSS.escape(slot)}"] [tabindex="-1"]`
   );
 
+/**
+ * Whether the card of more apps comes after the cards: once they stand
+ * under the list, so it doesn't push them out of sight. A phone's page
+ * keeps it between the two.
+ */
+const useOfferLast = (under: boolean) => {
+  const phone = useNarrow();
+  return under && !phone;
+};
+
 /** Whether the list shows all its rows: once the lit row is among those folded, it does. */
 const useShowsAll = (lit: string | undefined, folded: boolean) => {
   const [all, setAll] = useState(false);
@@ -201,6 +212,7 @@ export const HomePage = ({
   const leftCol = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const column = useRef<HTMLDivElement>(null);
+  const after = useRef<HTMLDivElement>(null);
   const cardsBox = useRef<HTMLDivElement>(null);
   const [filtered, setFiltered] = useState(false);
   const [dialog, setDialog] = useState({ open: false, round: 0 });
@@ -228,7 +240,8 @@ export const HomePage = ({
   const rows = mail.rowsOf(allRows);
   const { selected, lead } = useLookedAt(cardsBox, cards, chosen);
   const lit = rows.findIndex(({ item }) => slotOf(item) === selected);
-  const { beside, top } = useStaysBeside(leftCol);
+  const { beside, under, top } = useStaysBeside(leftCol);
+  const offerLast = useOfferLast(under);
   // Under the list, as on a phone, unfolding it would push the cards away.
   const [all, setAll] = useShowsAll(selected, beside && lit >= SHOWN_ROWS);
   const advanceFocus = useRef<{ from: HTMLElement; slot: string } | null>(null);
@@ -527,11 +540,13 @@ export const HomePage = ({
                   leftCol.current?.focus({ preventScroll: true });
                 }}
               />
-              <HomeConnectMore
-                key={identity.userId}
-                identity={identity}
-                column={leftCol}
-              />
+              {offerLast ? null : (
+                <HomeConnectMore
+                  key={identity.userId}
+                  identity={identity}
+                  column={leftCol}
+                />
+              )}
             </div>
             <div ref={column} {...stylex.props(homeStyles.cards)}>
               {notLoaded.length === 0 ? null : (
@@ -560,6 +575,19 @@ export const HomePage = ({
                 />
               )}
             </div>
+            {offerLast ? (
+              <div
+                ref={after}
+                tabIndex={-1}
+                {...stylex.props(homeStyles.after)}
+              >
+                <HomeConnectMore
+                  key={identity.userId}
+                  identity={identity}
+                  column={after}
+                />
+              </div>
+            ) : null}
           </div>
         </div>
       </div>
