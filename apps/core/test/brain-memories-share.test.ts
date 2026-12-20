@@ -362,6 +362,31 @@ describe("sharing a memory of a person's own", () => {
     expect(outcomes).toHaveLength(1);
   });
 
+  it.each(["customer", "team"] as const)(
+    "shares a %s with a shared mailbox",
+    async (kind) => {
+      const anna = await signedInApi(idp, "user");
+      const sales = await teamOf(anna.userId, await filler());
+      const name = nameOf("Sales");
+      const { entity, shown } = await ownMemory(anna.api, anna.userId, {
+        about: {
+          kind,
+          names: [name],
+          identifiers: [{ type: "email", value: "sales@acme.test" }],
+        },
+        type: "fact",
+        statement: "Sales handles renewals",
+        quote: "Sales handles renewals",
+      });
+      const details = await anna.api.brainMemories.memories(entity, null);
+      expect(details.entity?.personalIdentifier).toBeUndefined();
+      const copy = await anna.api.brainMemories.publish(
+        shareOf(shown, name, { team: sales })
+      );
+      expect(copy?.entity).toBeTypeOf("string");
+    }
+  );
+
   it("shares only what the person was shown, of their own, a fact or a decision, alike for what isn't theirs", async () => {
     const [anna, ben] = await Promise.all([
       signedInApi(idp, "user"),
@@ -415,6 +440,21 @@ describe("sharing a memory of a person's own", () => {
       null
     );
     expect(details.entity?.personalIdentifier).toBeTruthy();
+    const contact = await ownMemory(anna.api, anna.userId, {
+      about: {
+        kind: "customer",
+        names: ["Sam Jones"],
+        identifiers: [{ type: "ref", value: "grasp:person:sam" }],
+      },
+      type: "fact",
+      statement: "Sam Jones manages billing",
+      quote: "Sam Jones manages billing",
+    });
+    const contactDetails = await anna.api.brainMemories.memories(
+      contact.entity,
+      null
+    );
+    expect(contactDetails.entity?.personalIdentifier).toBeTruthy();
     const nameless = await ownMemory(anna.api, anna.userId, {
       about: { kind: "customer" },
       type: "fact",
@@ -453,6 +493,7 @@ describe("sharing a memory of a person's own", () => {
         shareOf(colleague.shown, "Ben Jansen", team)
       ),
       anna.api.brainMemories.publish(shareOf(employee.shown, "Sam Lee", team)),
+      anna.api.brainMemories.publish(shareOf(contact.shown, "Sam Jones", team)),
       anna.api.brainMemories.publish(shareOf(nameless.shown, "", team)),
       // Hers, asked by Ben, and one nobody saved.
       ben.api.brainMemories.publish(share),

@@ -29,7 +29,7 @@ import type {
   VersionChangePart,
 } from "@grasp-os/brain/contract";
 import { memoryText } from "@grasp-os/runtime/brain";
-import { isPersonalIdentifier } from "@grasp-os/shared/brain-code";
+import { isGraspKind, isPersonalIdentifier } from "@grasp-os/shared/brain-code";
 import { brainShelfSearchMinLength } from "@grasp-os/shared/brain-memories";
 import { z } from "zod";
 
@@ -144,14 +144,28 @@ export interface StoredEntity {
   standsFor?: EntityId;
 }
 
-/** Check all visible identifiers, including those on later pages. */
-export const hasPersonalIdentifier = async (
+/** Read every page of identifiers for both the share action and its button.
+ * Declared kinds can have shared mailboxes. A person reference is always private. */
+export const entityForSharing = async (
   store: Brain,
   reader: PersonReader,
   entity: EntityId
-): Promise<boolean> => {
-  const { identifiers } = await entityNamesOf(store, reader, entity);
-  return identifiers.some(isPersonalIdentifier);
+): Promise<(Entity & { personalIdentifier?: true }) | null> => {
+  const [read, { identifiers }] = await Promise.all([
+    store.readEntity({ entity, reader }),
+    entityNamesOf(store, reader, entity),
+  ]);
+  if (read === null) {
+    return null;
+  }
+  const declared = isGraspKind(read.kind);
+  return identifiers.some(
+    (identifier) =>
+      (identifier.type === "ref" || !declared) &&
+      isPersonalIdentifier(identifier)
+  )
+    ? { ...read, personalIdentifier: true }
+    : read;
 };
 
 /** Whether the card is that shared entity's still (`standingMemoriesOf`). */
@@ -445,24 +459,20 @@ export const memoriesAs = async (
   // The person on their own Brain page: both stores (`"person"` reach).
   const reader = await personReaderOf(env, personId);
   const store = storeNamed(env, reader, entity.store);
-  const [page, read, personal] = await Promise.all([
+  const [page, read] = await Promise.all([
     store.readMemories({
       entity: entity.id,
       reader,
       history: true,
       ...(after === undefined ? {} : { after }),
     }),
-    store.readEntity({ entity: entity.id, reader }),
-    entity.store === "own" && hasPersonalIdentifier(store, reader, entity.id),
+    entity.store === "own"
+      ? entityForSharing(store, reader, entity.id)
+      : store.readEntity({ entity: entity.id, reader }),
   ]);
   return {
     entity:
-      read === null
-        ? null
-        : {
-            ...(await liveNamed(env, reader, entity.store, read)),
-            ...(personal && { personalIdentifier: true }),
-          },
+      read === null ? null : await liveNamed(env, reader, entity.store, read),
     memories: await storedMemories(store, entity.store, reader, page.memories),
     next: page.more && page.next !== undefined ? page.next : null,
   };

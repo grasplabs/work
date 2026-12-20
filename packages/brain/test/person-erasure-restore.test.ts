@@ -723,15 +723,13 @@ const herLeft = async (w: LateWorld): Promise<string[]> => {
   ];
 };
 
-/**
- * Restores export `id` until its write pass reaches the part holding her
- * address, which never reads then; its item then gone, the tick settles it
- * as failed. The parts before are written.
- */
-const failedAtHerAddress = async (
+/** Stop the restore as it first reaches a marked part in the given pass. */
+const holdRestoreAt = async (
   id: string,
-  local: string
-): Promise<string | undefined> => {
+  marker: string,
+  pass: "check" | "write"
+): Promise<void> => {
+  const held = new Set<string>();
   const bucket = env.BRAIN_OBJECTS;
   const partReads = new Map<string, number>();
   Reflect.set(env, "BRAIN_OBJECTS", {
@@ -747,8 +745,8 @@ const failedAtHerAddress = async (
         const text = await object.text();
         const seen = (partReads.get(key) ?? 0) + 1;
         partReads.set(key, seen);
-        // Its check reads it once; the write pass's read never gets through.
-        if (text.includes(local) && seen >= 2) {
+        if (text.includes(marker) && (pass === "check" || seen >= 2)) {
+          held.add(key);
           throw new Error("held by the test");
         }
         return await bucket.get(key);
@@ -758,21 +756,34 @@ const failedAtHerAddress = async (
   });
   try {
     await shared().startRestore(id, "test");
-    for (let ticks = 0; ticks < 8; ticks += 1) {
+    for (let ticks = 0; ticks < 8 && held.size === 0; ticks += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one tick after another
       await tick(shared());
     }
-    await runInDurableObject(shared(), (_instance, state) => {
-      state.storage.sql.exec(
-        "DELETE FROM work_items WHERE kind = 'brain.restore'"
-      );
-    });
-    await tick(shared());
-    const status = await shared().restoreStatus(id);
-    return status?.state;
+    expect(held.size).toBe(1);
   } finally {
     Reflect.set(env, "BRAIN_OBJECTS", bucket);
   }
+};
+
+/**
+ * Restores export `id` until its write pass reaches the part holding her
+ * address, which never reads then; its item then gone, the tick settles it
+ * as failed. The parts before are written.
+ */
+const failedAtHerAddress = async (
+  id: string,
+  local: string
+): Promise<string | undefined> => {
+  await holdRestoreAt(id, local, "write");
+  await runInDurableObject(shared(), (_instance, state) => {
+    state.storage.sql.exec(
+      "DELETE FROM work_items WHERE kind = 'brain.restore'"
+    );
+  });
+  await tick(shared());
+  const status = await shared().restoreStatus(id);
+  return status?.state;
 };
 
 /**
@@ -814,6 +825,73 @@ describe("a person's erasure and restores", () => {
   });
 
   describe("a person's erasure and a restore of a company export", () => {
+    it.each(["independent reference", "second contact", "no identifier"])(
+      "waits for the later part with %s when replaying an erasure during checking",
+      async (later) => {
+        const group = unique("staff");
+        const reader = { person: null, groups: [group] };
+        const alice = email("alice");
+        const bob = email("bob");
+        const independent = later === "independent reference";
+        const reference: Identifier = { type: "ref", value: "hr:emp-1" };
+        const identifiers =
+          later === "no identifier" ? [] : [independent ? reference : bob];
+        const add = async (entity: NewEntity, memories: NewMemory[]) =>
+          await shared().addMemories({
+            change: crypto.randomUUID(),
+            access: { kind: "audience", group },
+            entities: [entity],
+            memories,
+          });
+        const employee = { key: "a", kind: "employee" };
+        const first = await add(
+          { ...employee, names: ["Alice Smith"], identifiers: [alice] },
+          [fromApp("a", "Handles orders")]
+        );
+        const entity = first.entities.a ?? "";
+        // Fill the first 500-row memory part before the next identifier.
+        for (let batch = 0; batch < 6; batch += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- preserve export order
+          await add(
+            { key: "p", kind: "project", names: ["Orders"] },
+            Array.from({ length: 90 }, (_, n) =>
+              fromApp("p", `Order ${batch} ${n}`)
+            )
+          );
+        }
+        await add({ ...employee, id: entity, identifiers }, [
+          fromApp("a", "Handles returns"),
+        ]);
+        const id = await exportNow();
+        await restore(shared(), empty);
+        await holdRestoreAt(id, "Handles returns", "check");
+        const checking = await copyOf(shared());
+        expect(
+          checking.tables.find(({ name }) => name === "restores")?.rows
+        ).toMatchObject([{ checked: 1, state: "running" }]);
+
+        // A live erasure is refused during restore. Roll back to this point
+        // with the erasure in the ledger, so replay lands between checks.
+        await restore(shared(), empty);
+        await erase("alice", [alice]);
+        if (later === "second contact") {
+          await erase("bob", [bob]);
+        }
+        await restore(shared(), checking);
+        await expect(restoreEnded(id)).resolves.toBe("done");
+        const { memories } = await shared().readMemories({ entity, reader });
+        const { names } = await shared().readEntityNames({ entity, reader });
+        expect(
+          memories.map(({ statement }) => statement).toSorted()
+        ).toStrictEqual(
+          independent ? ["Handles orders", "Handles returns"] : []
+        );
+        expect(names.map(({ value }) => value).toSorted()).toStrictEqual(
+          independent ? ["Alice Smith", "hr:emp-1"] : []
+        );
+      }
+    );
+
     it("leaves two people out of a restore of an export from before their erasures, which ran on the store emptied by its loss", async () => {
       const w = await world();
       const id = await exportNow();

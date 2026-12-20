@@ -122,16 +122,6 @@ const customerOf = (name: string, address?: string): NewEntity => ({
   identifiers: address === undefined ? [] : [{ type: "email", value: address }],
 });
 
-// A shared contact may join two customers. Each has an independent
-// identity, so losing that address must split them without losing facts.
-const customerWithContact = (name: string, address: string): NewEntity => ({
-  ...customerOf(name),
-  identifiers: [
-    { type: "email", value: address },
-    { type: "ref", value: unique("crm:") },
-  ],
-});
-
 /** A person `names` gives, with `email` if given. */
 const person = (name: string, email?: string, id?: string): NewEntity => ({
   key: "p",
@@ -916,12 +906,12 @@ describe("a link whose evidence is erased", () => {
     const { access, reader, email } = people();
     await add(
       access,
-      [customerWithContact("Acme", email)],
+      [customerOf("Acme", email)],
       [byWriter("Orders monthly")]
     );
     await add(
       access,
-      [customerWithContact("Globex", email)],
+      [customerOf("Globex", email)],
       [byWriter("Orders weekly")]
     );
     const joined = await foundBy("Acme", reader);
@@ -3777,13 +3767,13 @@ describe("a link whose evidence is erased", () => {
       const email = `${unique("info")}@example.test`;
       const first = await add(
         access,
-        [customerWithContact(acme, email)],
+        [customerOf(acme, email)],
         [byWriter(`${acme} is at ${email}`)]
       );
       // The address is a person's own, which an import gave Globex too.
       await add(
         access,
-        [customerWithContact(globex, email)],
+        [customerOf(globex, email)],
         [byWriter(`${globex} is at ${email}`)]
       );
       await add(

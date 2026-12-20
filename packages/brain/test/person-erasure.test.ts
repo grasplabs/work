@@ -465,6 +465,71 @@ describe("a person's erasure in the shared store", () => {
     empty = await copyOf(shared());
   });
 
+  it("takes a name-only employee in another group with the identified employee", async () => {
+    const first = unique("staff");
+    const second = unique("sales");
+    const address: Identifier = { type: "email", value: "alice@example.org" };
+    const employee = { key: "a", kind: "employee", names: ["Alice Smith"] };
+    const identified = await remember(
+      first,
+      [{ ...employee, identifiers: [address] }],
+      [fromApp("a", "Alice leads sales")]
+    );
+    const alias = await remember(
+      second,
+      [employee],
+      [fromApp("a", "Alice moved to Utrecht")]
+    );
+    const read = async () =>
+      await Promise.all([
+        statementsOf(identified.entities.a ?? "", {
+          person: null,
+          groups: [first],
+        }),
+        statementsOf(alias.entities.a ?? "", {
+          person: null,
+          groups: [second],
+        }),
+      ]);
+    await expect(read()).resolves.toStrictEqual([
+      ["Alice leads sales"],
+      ["Alice moved to Utrecht"],
+    ]);
+    await erase(unique("alice"), [address]);
+    await expect(read()).resolves.toStrictEqual([[], []]);
+  });
+
+  it("takes an undeclared card once both contacts are erased and leaves it out of source replays", async () => {
+    const group = unique("staff");
+    const reader = { person: null, groups: [group] };
+    const alice = email(word());
+    const bob = email(word());
+    const statement = "The two contacts handle orders";
+    const doc = await document(group, statement);
+    const add = async () =>
+      await remember(
+        group,
+        [
+          {
+            key: "pair",
+            kind: "contacts",
+            names: [word()],
+            identifiers: [alice, bob],
+          },
+        ],
+        [said("pair", statement, unique("writer"), on(doc, statement))]
+      );
+    const { entities } = await add();
+    const card = entities.pair ?? "";
+    await erase(unique("alice"), [alice]);
+    await expect(statementsOf(card, reader)).resolves.toStrictEqual([
+      statement,
+    ]);
+    await erase(unique("bob"), [bob]);
+    await expect(statementsOf(card, reader)).resolves.toStrictEqual([]);
+    await expect(add()).resolves.toMatchObject({ memories: [] });
+  });
+
   it("hides at once what the store derived about them and their word, keeps the documents, everyone else's memories and their confirmations, and deletes what it hid at the next tick", async () => {
     const at = await annaAndBob();
     const { reader, entities } = at;
@@ -553,7 +618,7 @@ describe("a person's erasure in the shared store", () => {
       speaker: { kind: "internal", person: bob },
       basis: { kind: "writer", writer: "app:crm" },
     });
-    // A team and a project with their own references and her contact address, and a
+    // A team and a project whose only contact address was hers, and a
     // desk that holds hers beside its own.
     const { entities } = await remember(
       group,
@@ -562,19 +627,13 @@ describe("a person's erasure in the shared store", () => {
           key: "team",
           kind: "team",
           names: [`Finance team ${marker}`],
-          identifiers: [
-            email(local),
-            { type: "ref", value: `directory:team-${marker}` },
-          ],
+          identifiers: [email(local)],
         },
         {
           key: "proj",
           kind: "project",
           names: [`Project Phoenix ${marker}`],
-          identifiers: [
-            email(local),
-            { type: "ref", value: `directory:project-${marker}` },
-          ],
+          identifiers: [email(local)],
         },
       ],
       [
@@ -689,11 +748,8 @@ describe("a person's erasure in the shared store", () => {
         `Desk moves to Utrecht ${marker}`,
       ],
       names: {
-        team: [`Finance team ${marker}`, `directory:team-${marker}`].toSorted(),
-        proj: [
-          `Project Phoenix ${marker}`,
-          `directory:project-${marker}`,
-        ].toSorted(),
+        team: [`Finance team ${marker}`],
+        proj: [`Project Phoenix ${marker}`],
         desk: [`${desk}@acme.test`, `Finance desk ${marker}`].toSorted(),
       },
       hers: [],
@@ -1600,10 +1656,7 @@ describe("a person's erasure in the shared store", () => {
           key: "d",
           kind: "team",
           names: [desk],
-          identifiers: [
-            email(at.local),
-            { type: "ref", value: "directory:desk" },
-          ],
+          identifiers: [email(at.local)],
         },
       ],
       [fromApp("d", `${desk} handles invoices ${at.marker}`)]
@@ -1659,7 +1712,7 @@ describe("a person's erasure in the shared store", () => {
     }).toStrictEqual({
       state: "done",
       seen: [],
-      desk: [[desk, "directory:desk"].toSorted()],
+      desk: [[desk]],
       byAddress: 0,
     });
   });

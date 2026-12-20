@@ -1011,6 +1011,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   /** The parts erasure.ts works with: the store's part of the bucket. */
   get #erasures(): ErasureStore {
     return {
+      vocabulary: this.vocabulary,
       storage: this.ctx.storage,
       bucket: this.#bucket,
       groups: this.#kind.kind === "person",

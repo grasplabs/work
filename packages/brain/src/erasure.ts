@@ -15,6 +15,7 @@ import type {
   ErasuresOverview,
   Identifier,
   PersonEvents,
+  Vocabulary,
 } from "./contract.ts";
 import { foldIdentifier } from "./entities.ts";
 import { eraseEventsIn, tagSlices } from "./events.ts";
@@ -148,6 +149,7 @@ import {
 
 /** The parts of the store an erasure works with. */
 export interface ErasureStore {
+  readonly vocabulary: Vocabulary;
   readonly storage: DurableObjectStorage;
   readonly bucket: BrainBucket;
   /**
@@ -618,6 +620,7 @@ type PersonBody = z.infer<typeof personBodySchema>;
  */
 const applyPersonEntry = (
   sql: SqlStorage,
+  vocabulary: Vocabulary,
   key: string,
   entry: LedgerEntry,
   confirmed: boolean,
@@ -635,7 +638,12 @@ const applyPersonEntry = (
     confirmed ? 1 : 0
   );
   invalidateAccess(sql);
-  applyPerson(sql, { key, subject: entry.subject, confirmed }, found);
+  applyPerson(
+    sql,
+    { key, subject: entry.subject, confirmed },
+    found,
+    vocabulary
+  );
   if (events !== undefined) {
     // Kept only until its entry is written (`confirm`), which a replay's
     // entry already is.
@@ -1621,6 +1629,7 @@ export const erasePersonShared = async (
     const key = ledgerKeyOf(entry);
     applyPersonEntry(
       sql,
+      store.vocabulary,
       key,
       entry,
       false,
@@ -1817,6 +1826,7 @@ const readEntry = async (
  * Not measured on Cloudflare.
  */
 export const replayStep = async ({
+  vocabulary,
   storage,
   bucket,
   groups,
@@ -1867,7 +1877,15 @@ export const replayStep = async ({
         keepGroup(sql, entry.subject);
       }
       if (person !== undefined) {
-        applyPersonEntry(sql, key, entry, true, person.found, person.events);
+        applyPersonEntry(
+          sql,
+          vocabulary,
+          key,
+          entry,
+          true,
+          person.found,
+          person.events
+        );
         return [];
       }
       return apply(sql, key, entry, true, writer).stopped;

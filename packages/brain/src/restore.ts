@@ -16,7 +16,7 @@ import {
   sourceIdSchema,
   storeBytesMax,
 } from "./contract.ts";
-import type { Access, RestoreStatus } from "./contract.ts";
+import type { Access, RestoreStatus, Vocabulary } from "./contract.ts";
 import { enqueueEmbedding } from "./embedding.ts";
 import { keepNames } from "./entities.ts";
 import {
@@ -781,7 +781,8 @@ const keepWritten = (
   line: MemoryLine,
   row: number,
   rows: ReadonlyMap<string, number>,
-  naming: Naming
+  naming: Naming,
+  vocabulary: Vocabulary
 ): void => {
   // What it replaces, of what this store holds, as its add checked it,
   // with when an undo ended that: each restored before it, as lines come
@@ -800,7 +801,8 @@ const keepWritten = (
   const kept = strippedOf(
     sql,
     line.entities.map((entity) => ({ ...entity, key: entity.id })),
-    naming.identifiers
+    naming.identifiers,
+    vocabulary
   ).entities;
   for (const { id, names, identifiers } of kept) {
     const entity = rows.get(id);
@@ -818,7 +820,8 @@ const restoreMemory = async (
   storage: DurableObjectStorage,
   db: DrizzleSqliteDODatabase,
   line: MemoryLine,
-  span: EvidenceSpan | null | undefined
+  span: EvidenceSpan | null | undefined,
+  vocabulary: Vocabulary
 ): Promise<void> => {
   const subject = line.source === null ? null : await subjectOf(line.source);
   const writerSubject =
@@ -884,7 +887,7 @@ const restoreMemory = async (
         ...spanColumns(span)
       )
       .one();
-    keepWritten(sql, line, row, rows, naming);
+    keepWritten(sql, line, row, rows, naming, vocabulary);
   });
 };
 
@@ -1045,10 +1048,11 @@ const restoreMemoriesLine = async (
   storage: DurableObjectStorage,
   db: DrizzleSqliteDODatabase,
   line: MemoriesLine,
-  spans: ReadonlyMap<PartLine, EvidenceSpan | null>
+  spans: ReadonlyMap<PartLine, EvidenceSpan | null>,
+  vocabulary: Vocabulary
 ): Promise<void> => {
   if (line.kind === "memory") {
-    await restoreMemory(storage, db, line, spans.get(line));
+    await restoreMemory(storage, db, line, spans.get(line), vocabulary);
   } else if (line.kind === "confirmation") {
     await restoreConfirmation(storage, line);
   } else if (line.kind === "extraction") {
@@ -1137,6 +1141,7 @@ const checkPart = async (
   id: string,
   index: number,
   part: Manifest["parts"][number],
+  vocabulary: Vocabulary,
   builtInSkillPrefix?: string
 ): Promise<void> => {
   const [lines, holdings] = await Promise.all([
@@ -1165,9 +1170,13 @@ const checkPart = async (
       const subjects = namings[at] ?? [];
       for (const [place, entity] of entities.entries()) {
         for (const subject of subjects[place] ?? []) {
+          const staged = restoreIdentifier(vocabulary, entity.kind, subject);
+          if (staged === undefined) {
+            continue;
+          }
           sql.exec(
             "INSERT OR IGNORE INTO restore_cards (subject, entity) VALUES (?, ?)",
-            restoreIdentifier(entity.kind, subject),
+            staged,
             entity.id
           );
         }
@@ -1227,7 +1236,7 @@ const adoptChecked = (storage: DurableObjectStorage, id: string): void => {
  */
 const restorePart = async (
   id: string,
-  { storage, bucket, again, builtInSkillPrefix }: WorkContext,
+  { storage, bucket, again, builtInSkillPrefix, vocabulary }: WorkContext,
   db: DrizzleSqliteDODatabase
 ): Promise<void> => {
   const { sql } = storage;
@@ -1261,7 +1270,15 @@ const restorePart = async (
     return;
   }
   if (checking) {
-    await checkPart(storage, bucket, id, index, part, builtInSkillPrefix);
+    await checkPart(
+      storage,
+      bucket,
+      id,
+      index,
+      part,
+      vocabulary,
+      builtInSkillPrefix
+    );
     again(1);
     return;
   }
@@ -1295,7 +1312,7 @@ const restorePart = async (
       }
     } else {
       // oxlint-disable-next-line no-await-in-loop -- a line at a time, each its own transaction, in order
-      await restoreMemoriesLine(storage, db, line, spans);
+      await restoreMemoriesLine(storage, db, line, spans, vocabulary);
     }
   }
   const last = index + 1 >= parts.length;

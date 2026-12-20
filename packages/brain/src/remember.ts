@@ -1012,10 +1012,14 @@ export const writeAdd = (
     const adding: Adding = {
       ...asked,
       ...(drawn
-        ? leavingOutCards(sql, asked, naming.identifiers)
+        ? leavingOutCards(sql, asked, naming.identifiers, vocabulary)
         : {
-            entities: strippedOf(sql, asked.entities, naming.identifiers)
-              .entities,
+            entities: strippedOf(
+              sql,
+              asked.entities,
+              naming.identifiers,
+              vocabulary
+            ).entities,
           }),
     };
     const planned = planOf(adding, vocabulary);

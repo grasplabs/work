@@ -1525,8 +1525,8 @@ const resolveEvidence = (
     aliases: () =>
       new Map([...ids].map(([row, id]) => [id, ids.get(canonical(row))])),
     liveKeysOf: (members: ReadonlySet<number>) =>
-      evidence.flatMap(({ row, type, folded }) =>
-        members.has(row) ? [JSON.stringify([type, folded])] : []
+      evidence.flatMap(({ row, type, folded, kind }) =>
+        members.has(row) ? [JSON.stringify([type, folded, kind])] : []
       ),
     mapping,
     evidenceRows,

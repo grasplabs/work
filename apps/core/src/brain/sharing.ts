@@ -6,7 +6,6 @@ import {
 } from "@grasp-os/brain/contract";
 import type {
   Access,
-  Entity,
   EntityId,
   EntityKind,
   Memory,
@@ -28,7 +27,7 @@ import {
   landedMemory,
   placedMemory,
 } from "./memories.ts";
-import { hasPersonalIdentifier, storedMemories } from "./memory-listing.ts";
+import { entityForSharing, storedMemories } from "./memory-listing.ts";
 import type { StoredMemory } from "./memory-listing.ts";
 import { companyGroup, personReaderOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
@@ -118,13 +117,11 @@ const toShare = async (
 ): Promise<{ read: Memory; kind: EntityKind; name: string } | null> => {
   const own = ownBrain(env, reader.person);
   let read: Memory | undefined;
-  let entity: Entity | null;
-  let personal: boolean;
+  let entity: Awaited<ReturnType<typeof entityForSharing>>;
   try {
-    [read, entity, personal] = await Promise.all([
+    [read, entity] = await Promise.all([
       keptMemory(own, reader, ref.entity, ref.memory, { history: false }),
-      own.readEntity({ entity: ref.entity, reader }),
-      hasPersonalIdentifier(own, reader, ref.entity),
+      entityForSharing(own, reader, ref.entity),
     ]);
   } catch (error) {
     throw erasedAs(error);
@@ -138,7 +135,7 @@ const toShare = async (
     read === undefined ||
     entity === null ||
     name === null ||
-    personal ||
+    entity.personalIdentifier ||
     !isShareable(read, entity.kind)
   ) {
     return null;
