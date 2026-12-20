@@ -89,17 +89,18 @@ const added = async (
     access,
   });
 
-/** Puts `vector` for the first chunk of `version`, as the queue would. */
+/** Puts `vector` for a chunk of `version`, as the queue would. */
 const putFor = async (
   { source, version }: { source: string; version: number },
-  vector: number[]
+  vector: number[],
+  position = 0
 ): Promise<void> => {
   await store().putVectors({
     model: {
       name: vectorModelNameOf(model),
       centre: Array.from({ length: dimensions }, () => 0),
     },
-    vectors: [{ chunk: { source, version, position: 0 }, vector }],
+    vectors: [{ chunk: { source, version, position }, vector }],
   });
 };
 
@@ -600,6 +601,26 @@ describe("recall by meaning", () => {
       { ...both, found: "words" },
       { ...short, found: "words" },
       { ...meant, found: "meaning" },
+    ]);
+  });
+
+  it("marks only meaning hits with an inherited breadcrumb as contextual", async () => {
+    const guide = await added(
+      "# Rotterdam\n\nDepot guide.\n\n## Hours\n\nOpen weekdays."
+    );
+    const vector = along(1);
+    await putFor(guide, vector);
+    await putFor(guide, vector, 1);
+
+    const { meaning } = await store().find({
+      question: "When can I visit?",
+      reader,
+      budget: whole,
+      meaning: { model, vector, floor },
+    });
+    expect(meaning.toSorted((a, b) => a.position - b.position)).toMatchObject([
+      { position: 0, contextual: false },
+      { position: 1, contextual: true },
     ]);
   });
 
