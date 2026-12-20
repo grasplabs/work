@@ -77,11 +77,34 @@ const unchecked = (value: unknown): never =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   value as never;
 
+const unexpectedHostCall = (): never => {
+  throw new Error("An empty acknowledgement needs no host calls");
+};
+
 const noneWithout = { timed_out: 0, failed: 0, refused: 0, unusable: 0 };
 
 describe("recall's counts, as staff see them", () => {
   beforeEach(async () => {
     await reset();
+  });
+
+  it("counts completed searches and automatic lookups, including empty results from either API", async () => {
+    await addWithVector("Harbor cranes unload pallets.");
+    await recall("pallets");
+    await recall("absent", { mode: "automatic" });
+    const request = { reader, budget: { tokens: recallBudgetMax } };
+    await store().find({ ...request, question: "pallets", mode: "automatic" });
+    await store().find({ ...request, question: "unmatched" });
+    const { recall: result } = await store().workOverview();
+    const { since, ...totals } = result;
+    expect(since).toBeInstanceOf(Date);
+    expect(totals).toStrictEqual({
+      ways: { words: way(4), exact: way(0), entities: way(4), meaning: way(0) },
+      withoutMeaning: noneWithout,
+      modes: { automatic: 2, search: 2 },
+      empty: 2,
+      trimmed: 0,
+    });
   });
 
   it("counts each recall by the ways its question had something for, as of a moment never by meaning", async () => {
@@ -230,7 +253,26 @@ describe("recall's counts, as staff see them", () => {
   it("starts from nothing again, with a later start, once the store restarted", async () => {
     await addWithVector("The pallets wait in hall three.");
     await recall("pallets", { withoutMeaning: "failed" });
-    const { recall: before } = await store().workOverview();
+    await store().addSource({
+      source: "counts:acknowledgement",
+      change: "first",
+      access: own,
+      text: "Thanks for the update.",
+      extract: {
+        speaker: { kind: "outside" },
+        saidAt: null,
+        timeZone: "UTC",
+        priority: "conversation",
+      },
+    });
+    await store().work({
+      at: new Date(),
+      contextTokens: null,
+      ask: unexpectedHostCall,
+      embedders: { model: null, embed: unexpectedHostCall },
+      handOvers: { handOver: unexpectedHostCall },
+    });
+    const { recall: before, extraction } = await store().workOverview();
     // So the next instance starts a moment later.
     await scheduler.wait(5);
 
@@ -243,12 +285,29 @@ describe("recall's counts, as staff see them", () => {
     const after = await store().workOverview();
 
     expect({
+      skipped: extraction.skippedEmpty,
       before: before.ways.words.recalls,
       later: after.recall.since.getTime() > before.since.getTime(),
+      modes: after.recall.modes,
+      empty: after.recall.empty,
+      trimmed: after.recall.trimmed,
+      extraction: after.extraction,
       after: countsOf(after),
     }).toStrictEqual({
+      skipped: 1,
       before: 1,
       later: true,
+      modes: { automatic: 0, search: 0 },
+      empty: 0,
+      trimmed: 0,
+      extraction: {
+        since: after.recall.since,
+        full: 0,
+        diffed: 0,
+        copied: 0,
+        skippedEmpty: 0,
+        batched: 0,
+      },
       after: {
         ways: {
           words: way(0),

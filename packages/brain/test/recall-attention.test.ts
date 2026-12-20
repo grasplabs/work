@@ -296,10 +296,18 @@ describe("automatic passage recall", () => {
     await add("weak", "Lighthouse.");
     const asked = request('"Harbor crane" "Sunset dock" lighthouse');
     const automatic = await shared().recall(asked);
-    expect(automatic.items).toHaveLength(8);
-    expect(automatic.truncated).toBeTruthy();
+    expect([automatic.items.length, automatic.truncated]).toStrictEqual([
+      8,
+      true,
+    ]);
     const explicit = await shared().recall({ ...asked, mode: undefined });
     expect(explicit.items.at(-1)?.source).toBe("weak");
+    const { recall } = await shared().workOverview();
+    expect(recall).toMatchObject({
+      modes: { automatic: 1, search: 1 },
+      trimmed: 1,
+      empty: 0,
+    });
     await add("dated", "Lighthouse on 4 May 2025.");
     const dated = await shared().recall(
       request('"Harbor crane" "Sunset dock" lighthouse 2025-05-04')

@@ -219,7 +219,7 @@ export type BrainWithoutMeaningReason =
   (typeof brainWithoutMeaningReasons)[number];
 
 /** How many recalls searched by a way, and how many it failed. */
-const wayCountSchema = z.object({ recalls: count, failed: count });
+const wayCountSchema = z.strictObject({ recalls: count, failed: count });
 
 /** How many erasures are in the ledger, and how many not yet. */
 const erasureCountSchema = z.object({ written: count, unwritten: count });
@@ -391,15 +391,28 @@ export const brainReportSchema = z.object({
    * keyed by way and reason, never by a person or a store, so the figures
    * of several stores add field by field.
    */
-  recall: z.object({
+  recall: z.strictObject({
     since: isoTime,
-    ways: z.object({
+    modes: z.strictObject({ automatic: count, search: count }),
+    empty: count,
+    /** Automatic packs cut short inside the shared store. */
+    trimmed: count,
+    ways: z.strictObject({
       words: wayCountSchema,
       exact: wayCountSchema,
       entities: wayCountSchema,
       meaning: wayCountSchema,
     }),
     withoutMeaning: z.record(z.enum(brainWithoutMeaningReasons), count),
+  }),
+  /** Shared store reader calls, copies and skips since it started. */
+  extraction: z.strictObject({
+    since: isoTime,
+    full: count,
+    diffed: count,
+    copied: count,
+    skippedEmpty: count,
+    batched: count,
   }),
   /**
    * People's own stores (what one person alone may read), as each last

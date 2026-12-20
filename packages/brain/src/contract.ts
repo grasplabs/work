@@ -598,9 +598,27 @@ export interface WayCounts {
  */
 export interface RecallOverview {
   since: Date;
+  /** Completed store calls, including finds the host packs across stores. */
+  modes: { automatic: number; search: number };
+  /** No passages or memories returned by this store. */
+  empty: number;
+  /** Automatic packs cut short in this store by ranking or budget. */
+  trimmed: number;
   ways: Record<SearchWay, WayCounts>;
   /** Recalls the host made without the question's vector, by why. */
   withoutMeaning: Record<WithoutMeaningReason, number>;
+}
+
+/** Extraction since this instance started. Reads include retries and
+ * fallbacks, never checks. A batch counts once for the whole call. */
+export interface ExtractionOverview {
+  since: Date;
+  full: number;
+  /** Incremental reads and deletion-only edits that needed no reader. */
+  diffed: number;
+  copied: number;
+  skippedEmpty: number;
+  batched: number;
 }
 
 /** A version of a source, as an add records it. */
@@ -1248,7 +1266,6 @@ export interface ParkedWork {
   /** The queue's own id for it, never used twice: what a requeue names. */
   id: number;
   kind: string;
-  key: string;
   attempts: number;
   error: WorkErrorCode;
   /** The error's fixed wording (`workErrors`). */
@@ -1280,7 +1297,6 @@ export interface WorkPause {
  */
 export interface OverdueWork {
   kind: string;
-  key: string;
 }
 
 /** The work queue, as staff see it: what waits, what runs, what is parked. */
@@ -1373,6 +1389,7 @@ export interface WorkOverview {
   erasures: ErasuresOverview;
   /** Recall by each way, since the store started. */
   recall: RecallOverview;
+  extraction: ExtractionOverview;
 }
 
 /**

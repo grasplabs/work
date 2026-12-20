@@ -416,7 +416,18 @@ describe("how an organization's Brain is doing", () => {
     calm.core.brain = report;
     acme.core.brain = {
       ...report,
+      extraction: {
+        since: report.recall.since,
+        full: 23,
+        diffed: 9,
+        copied: 7,
+        skippedEmpty: 12,
+        batched: 3,
+      },
       recall: {
+        modes: { automatic: 31, search: 9 },
+        empty: 4,
+        trimmed: 5,
         since: "2026-11-12T08:00:00.000Z",
         ways: {
           words: { recalls: 40, failed: 0 },
@@ -433,6 +444,19 @@ describe("how an organization's Brain is doing", () => {
     const failing = recallPartOf(acmeHtml);
     const fine = recallPartOf(calmHtml);
     const text = textOf(failing);
+    for (const figure of [
+      "Automatic recalls 31",
+      "Explicit searches 9",
+      "Empty results 4",
+      "Trimmed automatic recalls 5",
+      "Full reads 23",
+      "Incremental extractions 9",
+      "Copies 7",
+      "Empty sources skipped 12",
+      "Batch reads 3",
+    ]) {
+      expect(text).toContain(figure);
+    }
 
     expect({
       since: text.includes(

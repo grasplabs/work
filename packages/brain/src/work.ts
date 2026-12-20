@@ -218,6 +218,8 @@ const kindMaxLength = 48;
  * said).
  */
 export interface AskRequest {
+  /** Once per call sent to the host, after queue and access checks. */
+  onSend?: () => void;
   system: string;
   input: string;
   step?: string;
@@ -237,6 +239,7 @@ const stepPattern = /^[a-z][a-z0-9_]{0,31}$/u;
 
 /** What a handler may use while it runs an item. */
 export interface WorkContext {
+  extractionCounts: WorkOverview["extraction"];
   /** The store's storage, to read what the item is about and write what it made. */
   storage: DurableObjectStorage;
   /**
@@ -327,6 +330,7 @@ export interface ItemHandOvers {
  * bucket and its side of hand-overs.
  */
 export interface WorkHost {
+  extractionCounts: WorkOverview["extraction"];
   ask: AskModel;
   embedders: Embedders;
   bucket: BrainBucket;
@@ -1323,7 +1327,14 @@ const askWithin = async (
   host: WorkHost,
   watched: readonly string[] | undefined,
   kind: string,
-  { system, input, step, role = "careful", reauthorize: validate }: AskRequest,
+  {
+    system,
+    input,
+    step,
+    role = "careful",
+    reauthorize: validate,
+    onSend,
+  }: AskRequest,
   attempt: Attempt
 ): Promise<Answered> => {
   const { now, signal, deadline } = attempt;
@@ -1352,6 +1363,7 @@ const askWithin = async (
   const left = deadline - Date.now();
   let reply: unknown;
   try {
+    onSend?.();
     reply = await host.ask({
       purpose,
       role,
@@ -1620,6 +1632,7 @@ const runItem = async (
         signal,
         bucket: host.bucket,
         contextTokens: host.contextTokens,
+        extractionCounts: host.extractionCounts,
         handOvers,
         owner: host.owner,
         withheldSources: host.withheldSources,
@@ -1705,7 +1718,6 @@ const runItem = async (
   const zombie = zombieOf(item);
   state.zombies.set(zombie, {
     kind: item.kind,
-    key: item.key,
     connection: item.connection,
     page,
   });
@@ -1833,6 +1845,7 @@ export const workOverview = (
   | "words"
   | "erasures"
   | "recall"
+  | "extraction"
 > => {
   const db = drizzle(storage);
   const waiting = db
@@ -1855,13 +1868,12 @@ export const workOverview = (
     .exec<{
       id: number;
       kind: string;
-      key: string;
       attempts: number;
       parks: number;
       last_error: string | null;
       parked_at: number;
     }>(
-      `SELECT id, kind, key, attempts, parks, last_error, parked_at FROM work_items
+      `SELECT id, kind, attempts, parks, last_error, parked_at FROM work_items
        WHERE parked_at IS NOT NULL ORDER BY parked_at DESC, id DESC LIMIT ?`,
       parkedListed
     )
@@ -1894,7 +1906,6 @@ export const workOverview = (
       return {
         id: row.id,
         kind: row.kind,
-        key: row.key,
         attempts: row.attempts,
         error,
         message: workErrors[error],
@@ -1905,10 +1916,7 @@ export const workOverview = (
     }),
     parkedCount: parkedCount?.count ?? 0,
     paused,
-    overdue: [...state.zombies.values()].map(({ kind, key }) => ({
-      kind,
-      key,
-    })),
+    overdue: [...state.zombies.values()].map(({ kind }) => ({ kind })),
   };
 };
 

@@ -1636,6 +1636,9 @@ const readBatch = async (
   try {
     const { text, model } = await context.ask({
       system: batchInstructions,
+      onSend: () => {
+        context.extractionCounts.batched += 1;
+      },
       input,
       reauthorize: async () => {
         await authorize(
@@ -1714,6 +1717,9 @@ const readOne = async ({
   const answer = await context.ask({
     system,
     input: text,
+    onSend: () => {
+      context.extractionCounts[payload.edit ? "diffed" : "full"] += 1;
+    },
     reauthorize: async () => {
       await authorize(context, [payload]);
     },
@@ -1898,6 +1904,10 @@ const startPiece = async (
     return { cut };
   }
   if (!piece) {
+    if (empty) {
+      // Deletion-only edits reuse surviving evidence without a reader.
+      context.extractionCounts[payload.edit ? "diffed" : "skippedEmpty"] += 1;
+    }
     return { cut, adding: { entities: [], memories: [], extractors: [] } };
   }
   return {

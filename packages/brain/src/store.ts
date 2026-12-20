@@ -271,6 +271,7 @@ import {
 } from "./people.ts";
 import {
   countingInto,
+  countOutcome,
   countWithoutMeaning,
   newRecallCounts,
   recallOverviewOf,
@@ -613,6 +614,14 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    * in memory, gone with it, as `#stepsFailed` (recall-counts.ts).
    */
   readonly #recallCounts = newRecallCounts();
+  readonly #extractionCounts: WorkOverview["extraction"] = {
+    since: this.#recallCounts.since,
+    full: 0,
+    diffed: 0,
+    copied: 0,
+    skippedEmpty: 0,
+    batched: 0,
+  };
 
   /**
    * Where this instance is with its erasure ledger: read through, a replay
@@ -987,6 +996,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       bucket: this.#bucket,
       groups: this.#kind.kind === "person",
       revocable: this.#sourceAccess()?.prefixes ?? [],
+      extractionCounts: this.#extractionCounts,
     };
   }
 
@@ -1230,12 +1240,13 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const readable = await this.#readable();
     this.#countWithoutMeaning(asked);
     if (!readable) {
+      countOutcome(this.#recallCounts, asked.mode, true);
       return packAcross(asked.question, asked.budget.tokens, [
         nothingFound(asked),
       ]);
     }
     await this.#wakeForModel(asked);
-    return await this.#search((withheld) =>
+    const result = await this.#search((withheld) =>
       this.#linked(() =>
         recall(
           this.ctx.storage.sql,
@@ -1245,6 +1256,13 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         )
       )
     );
+    countOutcome(
+      this.#recallCounts,
+      asked.mode,
+      result.items.length === 0 && result.memories.length === 0,
+      result.truncated
+    );
+    return result;
   }
 
   /**
@@ -1260,10 +1278,11 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
     const readable = await this.#readable();
     this.#countWithoutMeaning(asked);
     if (!readable) {
+      countOutcome(this.#recallCounts, asked.mode, true);
       return nothingFound(asked);
     }
     await this.#wakeForModel(asked);
-    return await this.#search((withheld) =>
+    const result = await this.#search((withheld) =>
       this.#linked(() =>
         find(
           this.ctx.storage.sql,
@@ -1273,6 +1292,18 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         )
       )
     );
+    // The host applies the cutoff after merging stores. Never re-pack here
+    // or attribute a result from a person's own store to the shared one.
+    countOutcome(
+      this.#recallCounts,
+      asked.mode,
+      result.words.length === 0 &&
+        result.stopWords.length === 0 &&
+        result.exact.length === 0 &&
+        result.meaning.length === 0 &&
+        Object.values(result.memories).every((list) => list.length === 0)
+    );
+    return result;
   }
 
   async counterparts(request: CounterpartsRequest): Promise<Counterparts> {
@@ -2114,6 +2145,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       {
         ask,
         embedders,
+        extractionCounts: this.#extractionCounts,
         bucket: this.#bucket,
         contextTokens,
         withheldSources: this.#sourceAccess()?.withheld,
@@ -2602,6 +2634,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
       words: wordsRebuilding(this.ctx.storage.sql) ? "rebuilding" : "current",
       erasures: erasuresOverview(this.ctx.storage.sql),
       recall: recallOverviewOf(this.#recallCounts),
+      extraction: structuredClone(this.#extractionCounts),
     };
   }
 
@@ -2667,6 +2700,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
         byReason: { deleted: 0, retention: 0, person_erased: 0, withdrawn: 0 },
       },
       recall: recallOverviewOf(this.#recallCounts),
+      extraction: structuredClone(this.#extractionCounts),
     };
   }
 

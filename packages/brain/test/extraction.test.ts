@@ -1435,6 +1435,7 @@ describe("extracting memories", () => {
         memories: quotes.map((quote) => documentFact(0, quote)),
       })
     );
+    const { extraction } = await shared().workOverview();
     const header = "Another delivery arrived. ".repeat(20);
     const { source } = await added(
       [header, ...quotes].join("\n\n"),
@@ -1452,6 +1453,12 @@ describe("extracting memories", () => {
     );
     await tick();
     expect(calls.slice(before)).toStrictEqual([]);
+    const overview = await shared().workOverview();
+    expect(overview.extraction).toStrictEqual({
+      ...extraction,
+      full: extraction.full + 1,
+      diffed: extraction.diffed + 1,
+    });
     const current = await readAs(reader, name);
     expect(new Set(current.map(({ quote }) => quote))).toStrictEqual(
       new Set([quotes[0], quotes[2]])
@@ -1555,6 +1562,7 @@ describe("extracting memories", () => {
   });
 
   it("copies both single-document reads of an undated upload when widening", async () => {
+    const { extraction } = await shared().workOverview();
     const name = unique("Delta");
     const access = audience(unique("team"));
     const extract = fromOutside({ saidAt: null, priority: "upload" });
@@ -1589,6 +1597,13 @@ describe("extracting memories", () => {
       { person: unique("p"), groups: [group] },
       name
     );
+    const overview = await shared().workOverview();
+    expect(overview.extraction).toStrictEqual({
+      ...extraction,
+      full: extraction.full + 1,
+      diffed: extraction.diffed + 1,
+      copied: extraction.copied + 1,
+    });
     expect(new Set(current.map(({ quote }) => quote))).toStrictEqual(
       new Set([first, next])
     );
@@ -1672,6 +1687,7 @@ describe("extracting memories", () => {
   it("batches undated documents separately from dated texts for the same readers", async () => {
     const readers = audience(unique("sales"));
     const token = unique("Acme");
+    const { extraction } = await shared().workOverview();
     const first = `${token} renews tomorrow.`;
     const second = `${token} ships Friday.`;
     const datedText = `${token} signed yesterday.`;
@@ -1695,6 +1711,12 @@ describe("extracting memories", () => {
     const batch = reads.find(({ input }) => input.includes(first));
     expect(batch?.input).toContain(second);
     expect(batch?.system).toContain("no known writing date");
+    const overview = await shared().workOverview();
+    expect(overview.extraction).toStrictEqual({
+      ...extraction,
+      full: extraction.full + 1,
+      batched: extraction.batched + 1,
+    });
   });
 
   // A shared read must neither cross an audience nor let another document
@@ -1780,6 +1802,7 @@ describe("extracting memories", () => {
   });
 
   it("marks empty content extracted and still reads three telling words and RSVP notes", async () => {
+    const { extraction } = await shared().workOverview();
     const group = unique("mail");
     const texts = [
       "Thanks for the update.",
@@ -1801,6 +1824,12 @@ describe("extracting memories", () => {
     );
     const before = calls.length;
     await tick();
+    const overview = await shared().workOverview();
+    expect(overview.extraction).toStrictEqual({
+      ...extraction,
+      full: extraction.full + 2,
+      skippedEmpty: extraction.skippedEmpty + 4,
+    });
     const marked = await runInDurableObject(shared(), (_store, state) =>
       versions.map(({ source, version }) =>
         isExtracted(state.storage, source, version)
@@ -1869,6 +1898,7 @@ describe("extracting memories", () => {
   it.each(["wrong document", "refused", "busy"])(
     "recovers every member of a batch when the answer is %s",
     async (failure) => {
+      const { extraction } = await shared().workOverview();
       const group = unique("g");
       const token = unique("mail");
       const texts = [`${token} ships tomorrow.`, `${token} renews Monday.`];
@@ -1935,7 +1965,15 @@ describe("extracting memories", () => {
           isExtracted(state.storage, source, version)
         )
       );
-      expect(marked).toStrictEqual([true, true]);
+      const overview = await shared().workOverview();
+      expect({ marked, counts: overview.extraction }).toStrictEqual({
+        marked: [true, true],
+        counts: {
+          ...extraction,
+          full: extraction.full + (paused ? 0 : 2),
+          batched: extraction.batched + (paused ? 2 : 1),
+        },
+      });
     }
   );
 
@@ -4256,8 +4294,16 @@ describe("extracting memories", () => {
       // oxlint-disable-next-line no-await-in-loop -- past each failure's wait
       await tick(20);
     }
-    const overview = await shared().workOverview();
-    const parked = overview.parked.filter(({ key }) => key === source).length;
+    const parked = await runInDurableObject(
+      shared(),
+      (_instance, state) =>
+        state.storage.sql
+          .exec(
+            "SELECT 1 FROM work_items WHERE key = ? AND parked_at IS NOT NULL",
+            source
+          )
+          .toArray().length
+    );
     // A new change adds the same version again and asks for memories.
     await shared().addSource({
       source,

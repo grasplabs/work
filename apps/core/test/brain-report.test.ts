@@ -30,6 +30,7 @@ import { inJurisdiction } from "../src/durable-objects.ts";
 import { embedderModel } from "../src/embedder.ts";
 import { models } from "../src/models.ts";
 import { copyOfStore, killStore, restoreStore } from "./brain-store-copy.ts";
+import { parkedWithKeys } from "./brain-worked.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProviderFor, testModel } from "./model-provider.ts";
@@ -114,8 +115,8 @@ const parked = async (marked: string): Promise<{ key: string; id: number }> => {
     });
   });
   await tick(workAttemptsMax);
-  const overview = await brainWorkOverview(env);
-  const item = overview.parked.find((each) => each.key === key);
+  const items = await parkedWithKeys(await brainWorkOverview(env));
+  const item = items.find((each) => each.key === key);
   if (item === undefined) {
     throw new Error("The item wasn't parked");
   }
@@ -383,6 +384,7 @@ describe("the Brain's report", () => {
       reads;
     const item = report?.queue.parked.find((each) => each.item === id);
     const subject = await sha256Hex(`upload:${erased.id}`);
+    expect(JSON.stringify(await brainWorkOverview(env))).not.toContain(marked);
 
     expect({
       status,
@@ -485,6 +487,7 @@ describe("recall, as staff see it", () => {
       text: `${marked} invoice INV-2026-17 waits in the warehouse.`,
       readers: { kind: "owner", personId: userId },
     });
+    const baseline = await brainWorkOverview(env);
     const before = await reported(recallCountsOf);
     if (before === null) {
       throw new Error("The report held no recall counts.");
@@ -511,6 +514,19 @@ describe("recall, as staff see it", () => {
     });
     const { text, report } = await readReport();
     const after = recallCountsOf(report);
+    expect(report?.recall).toMatchObject({
+      modes: {
+        automatic: baseline.recall.modes.automatic,
+        search: baseline.recall.modes.search + 3,
+      },
+      // All three searches exclude the owner-only upload.
+      empty: baseline.recall.empty + 3,
+      trimmed: baseline.recall.trimmed,
+    });
+    expect(report?.extraction).toStrictEqual({
+      ...baseline.extraction,
+      since: baseline.extraction.since.toISOString(),
+    });
 
     expect({
       after,
@@ -681,9 +697,9 @@ describe("the Brain's actions", () => {
         ({ kind }) => kind === flakyWork.kind
       ),
       ran: ran.has(key),
-      gone: [...queued.parked, ...queued.overdue].some(
-        (each) => each.key === key
-      ),
+      gone:
+        queued.parked.some((each) => each.id === id) ||
+        queued.overdue.some((each) => each.kind === flakyWork.kind),
       again,
       events: brainEvents(events),
       againEvents: brainEvents(againEvents),
