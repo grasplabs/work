@@ -4222,8 +4222,8 @@ describe(AppWorkspace, () => {
     if (submit === null) {
       throw new Error("No Send");
     }
-    // Closed while it is on its way, with other words picked: refused, it
-    // opens again on its own words.
+    // Closed while it is on its way, other words picked and Back pressed:
+    // refused, it opens again on its own words.
     const answer = Promise.withResolvers<null>();
     held.send = answer.promise;
     refusals.send = agentErrors.create("agent.busy");
@@ -4235,6 +4235,7 @@ describe(AppWorkspace, () => {
       await Promise.resolve();
     });
     await pick(planView()?.querySelector("h1"));
+    await press(button("Back"));
     const onItsWay = commentForm() !== null;
     answer.resolve(null);
     await settled();

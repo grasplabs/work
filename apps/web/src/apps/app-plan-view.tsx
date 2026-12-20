@@ -253,15 +253,17 @@ export const AppPlanView = ({
     kept !== undefined && kept.callId === latest?.callId ? kept : undefined;
   const column = useRef<HTMLElement>(null);
   const [picked, setPicked] = useState<Picked>();
-  // While a comment is on its way, no other words are picked: one refused
-  // opens again on its own.
-  const commenting = useRef(false);
+  // Whether core takes the comment on its way: until it answers, no other
+  // words are picked and Back waits, as one refused opens again on its own.
+  const taking = useRef<Promise<boolean>>(undefined);
   // A pick of words, with the pointer or the keys, opens a comment on them.
   useEffect(() => {
     const element = column.current;
     const pick = (): void => {
       const now =
-        element === null || commenting.current ? undefined : pickedIn(element);
+        element === null || taking.current !== undefined
+          ? undefined
+          : pickedIn(element);
       if (now !== undefined) {
         setPicked(now);
       }
@@ -291,7 +293,10 @@ export const AppPlanView = ({
     };
   }, [picked]);
   // Without room beside the plan, as on a phone, its chat made way for it.
-  const goBack = (): void => {
+  const goBack = async (): Promise<void> => {
+    if ((await taking.current) === false) {
+      return;
+    }
     onBack();
     if (!chat.roomBeside) {
       chat.openAbout({ kind: "app", id: appId });
@@ -306,7 +311,14 @@ export const AppPlanView = ({
       {...stylex.props(styles.view)}
     >
       <header {...stylex.props(styles.bar)}>
-        <Button onClick={goBack} size="sm" style={styles.back} variant="ghost">
+        <Button
+          onClick={() => {
+            void goBack();
+          }}
+          size="sm"
+          style={styles.back}
+          variant="ghost"
+        >
           <Icon icon={ArrowLeftIcon} />
           <Trans>Back</Trans>
         </Button>
@@ -355,9 +367,9 @@ export const AppPlanView = ({
                 setPicked(undefined);
               }}
               onSend={async (on, comment) => {
-                commenting.current = true;
-                const took = await plan.comment(on.quote, comment);
-                commenting.current = false;
+                taking.current = plan.comment(on.quote, comment);
+                const took = await taking.current;
+                taking.current = undefined;
                 if (took) {
                   window.getSelection()?.removeAllRanges();
                 }
