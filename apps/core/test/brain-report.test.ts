@@ -15,6 +15,8 @@ import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -24,21 +26,34 @@ import {
   brainWorkOverview,
   eraseSource,
   recallAs,
+  recallOwnedAs,
   recallPassagesAs,
-  startTurnRecallAs,
   workBrain,
 } from "../src/brain.ts";
+import { brainRecords } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { embedderModel } from "../src/embedder.ts";
 import { models } from "../src/models.ts";
+import { chatOf, returnedOf, says, toolResults } from "./agent-chat.ts";
 import { copyOfStore, killStore, restoreStore } from "./brain-store-copy.ts";
 import { parkedWithKeys } from "./brain-worked.ts";
+import { answering, withEnv } from "./chat-env-faults.ts";
 import { failingAuditLog } from "./failing-audit-log.ts";
 import { mockIdp } from "./idp.ts";
-import { fakeProviderFor, testModel } from "./model-provider.ts";
+import {
+  fakeProviderFor,
+  recallDecision,
+  testModel,
+} from "./model-provider.ts";
 import { recordedUsage } from "./model-usage.ts";
 import { noProducers } from "./no-producers.ts";
-import { auditedDuring, routed, signedInWithRole } from "./sign-in.ts";
+import {
+  auditedDuring,
+  routed,
+  signedInApi,
+  signedInWithRole,
+  unique,
+} from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
 // Grasp's staff's view of this client's Brain (src/brain-report.ts),
@@ -480,19 +495,142 @@ const recallCountsOf = (report: BrainReport | null) =>
       };
 
 describe("recall, as staff see it", () => {
+  it("counts the resolved pack once when only the follow-up subject finds evidence", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId, says("Understood."), says("Friday."));
+    const text = "The vineyard inspection starts on Friday.";
+    await addSource(env, {
+      source: { producer: "upload", id: crypto.randomUUID() },
+      change: crypto.randomUUID(),
+      text,
+      readers: { kind: "everyone" },
+    });
+    chat.provider.analysisReplies.push(
+      recallDecision("skip"),
+      recallDecision("search", "vineyard inspection")
+    );
+    await chat.ask("Let's discuss the vineyard.");
+    const { recall: before } = await brainWorkOverview(env);
+    await chat.ask("When does it begin?");
+    const [result] = await toolResults(chat.stub, chat.chat.id, {
+      recalls: true,
+    });
+    expect(returnedOf(result?.text)).toMatchObject({
+      evidence: [{ text }],
+      truncated: false,
+    });
+    await expect(reported((report) => report?.recall)).resolves.toMatchObject({
+      modes: { automatic: before.modes.automatic + 1 },
+      empty: before.empty,
+      trimmed: before.trimmed,
+    });
+  });
+
+  it.each(["succeeds", "fails"])(
+    "counts the empty pack after withdrawal when the resolved search %s",
+    async (outcome) => {
+      const { api, userId } = await signedInApi(idp, "admin");
+      const sourceId = unique();
+      const id = unique();
+      await api.brain.addRecords([
+        {
+          type: "source",
+          kind: "document",
+          id: sourceId,
+          title: "Dispatch",
+          date: "2026-10-10",
+        },
+        {
+          type: "statement",
+          kind: "rule",
+          id,
+          sourceId,
+          text: "Check garnet daily.",
+        },
+      ]);
+      const chat = await chatOf(userId, says("Understood."), says("Unknown."));
+      const resolved = "warehouse inventory";
+      chat.provider.analysisReplies.push(
+        recallDecision("search"),
+        recallDecision("search", resolved)
+      );
+      const { recall: initial } = await brainWorkOverview(env);
+      await chat.ask("Let's discuss the warehouse.");
+      const { recall: before } = await brainWorkOverview(env);
+      expect(before).toMatchObject({
+        modes: { automatic: initial.modes.automatic + 1 },
+        empty: initial.empty + 1,
+        trimmed: initial.trimmed,
+      });
+      let withdrawn = false;
+      await withEnv(
+        chat,
+        {
+          BRAIN_STORE: answering(
+            env.BRAIN_STORE,
+            "find",
+            async (own, req, ...rest) => {
+              if (
+                !withdrawn &&
+                typeof req === "object" &&
+                req !== null &&
+                "question" in req &&
+                req.question === resolved
+              ) {
+                // The literal pass already holds the record. Its erasure is now
+                // pending, so the final standing check must remove it.
+                await drizzle(env.DB)
+                  .update(brainRecords)
+                  .set({ projection: "erase" })
+                  .where(eq(brainRecords.id, id));
+                withdrawn = true;
+                if (outcome === "fails") {
+                  throw new Error("Resolved search unavailable");
+                }
+              }
+              return await own(req, ...rest);
+            }
+          ),
+        },
+        async () => await chat.ask("How often do we check garnet?")
+      );
+      expect(withdrawn).toBeTruthy();
+      const [, result] = await toolResults(chat.stub, chat.chat.id, {
+        recalls: true,
+      });
+      expect(returnedOf(result?.text)).toMatchObject({
+        evidence: [],
+        memories: [],
+        truncated: false,
+      });
+      await expect(reported((report) => report?.recall)).resolves.toMatchObject(
+        {
+          modes: { automatic: before.modes.automatic + 1 },
+          empty: before.empty + 1,
+          trimmed: before.trimmed,
+        }
+      );
+    }
+  );
+
   it("counts each automatic pack once across company fallback and budget cuts", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const question = "orchard harvest";
-    const turn = async (tokens: number) => {
-      const { pack } = await startTurnRecallAs(env, userId, {
-        question,
-        budget: { tokens },
-        personal: true,
-      }).first;
+    const recall = async (tokens: number) => {
+      const { pack } = await recallOwnedAs(
+        env,
+        userId,
+        {
+          question,
+          budget: { tokens },
+          personal: true,
+        },
+        "automatic"
+      );
       return pack;
     };
     const { recall: before } = await brainWorkOverview(env);
-    await expect(turn(4000)).resolves.toMatchObject({
+    await expect(recall(4000)).resolves.toMatchObject({
       items: [],
       memories: [],
       truncated: false,
@@ -511,7 +649,7 @@ describe("recall, as staff see it", () => {
       text: "The orchard harvest starts on Friday.",
       readers: { kind: "everyone" },
     });
-    await expect(turn(1)).resolves.toMatchObject({
+    await expect(recall(1)).resolves.toMatchObject({
       items: [],
       memories: [],
       truncated: true,
