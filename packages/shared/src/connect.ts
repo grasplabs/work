@@ -1278,6 +1278,7 @@ export const canSignInAgain = (
  * connected (a disconnected one is listed for its person's erasure).
  */
 export interface PersonalAccount {
+  connectionId: string;
   provider: string;
   tenant: string;
   accountId: string;

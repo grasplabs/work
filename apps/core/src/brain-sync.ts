@@ -73,6 +73,7 @@ import type { SourceReaders, SourceRef } from "./brain.ts";
 import {
   accounts,
   brainSyncDisconnects,
+  personalAccounts,
   brainSyncItems,
   brainSyncPicks,
   brainSyncSequences,
@@ -2569,6 +2570,9 @@ export const closeSyncOfDisconnect = async (
   }
   const db = drizzle(env.DB);
   await db.batch([
+    db
+      .delete(personalAccounts)
+      .where(eq(personalAccounts.connectionId, connectionId)),
     // Over the stand-in a disconnect wrote as it answered (`fenceDisconnect`)
     // alone: a repeat of a disconnect already closed changes nothing.
     db
@@ -2628,17 +2632,23 @@ export const fenceDisconnect = async (
   env: Pick<Env, "DB">,
   connectionId: string
 ): Promise<void> => {
-  await drizzle(env.DB)
-    .insert(brainSyncDisconnects)
-    .values({
-      connectionId,
-      request: "",
-      actor: null,
-      requestedAt: new Date(),
-      erasing: false,
-      erased: 0,
-    })
-    .onConflictDoNothing();
+  const db = drizzle(env.DB);
+  await db.batch([
+    db
+      .delete(personalAccounts)
+      .where(eq(personalAccounts.connectionId, connectionId)),
+    db
+      .insert(brainSyncDisconnects)
+      .values({
+        connectionId,
+        request: "",
+        actor: null,
+        requestedAt: new Date(),
+        erasing: false,
+        erased: 0,
+      })
+      .onConflictDoNothing(),
+  ]);
 };
 
 /** The event that ends a disconnect's erasure: by who disconnected, when they did. */

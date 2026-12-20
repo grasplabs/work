@@ -40,6 +40,7 @@ import {
 import {
   claimStatement,
   clockAt,
+  connectMicrosoft,
   connectSharedGoogle,
   docFile,
   driveHolds,
@@ -989,21 +990,12 @@ describe("a shared connection’s picked Google drives", () => {
     // A Microsoft group of the reader's, as their own connection's latest
     // read of their groups names it (source-readers.ts `heldPrincipalsOf`).
     const providerGroup = crypto.randomUUID();
-    const connectedAt = Date.now();
+    const { connectionId: personal } = await connectMicrosoft(reader);
     await connectDb()
       .prepare(
-        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, tenant, account_id, reader_groups, reader_groups_at, created_at, updated_at) VALUES (?, 'microsoft', 'personal', ?, 'active', 'native', 'microsoft-365', ?, ?, ?, ?, ?, ?)"
+        "UPDATE connections SET reader_groups = ?, reader_groups_at = ? WHERE id = ?"
       )
-      .bind(
-        crypto.randomUUID(),
-        reader.userId,
-        acmeTenant,
-        String(reader.person.oid),
-        JSON.stringify([providerGroup]),
-        connectedAt,
-        connectedAt,
-        connectedAt
-      )
+      .bind(JSON.stringify([providerGroup]), Date.now(), personal)
       .run();
     const word = markerOf();
     // Two connections everyone may read, kept in the reverse of their

@@ -67,6 +67,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // keeps of them, go with their accounts. An outsider's stay, the
   // company's record of who its documents were shared with, naming nobody
   // readable.
+  "core.personal_accounts": { erased: "identity" },
   "core.source_reader_tokens": { erased: "identity" },
   // The groups copied reader lists name (source-readers.ts, GRA-1761): a
   // provider's group IDs, which name no person.
@@ -848,6 +849,7 @@ export const reviewedPersonColumns: Readonly<
   "core.access_revocations": ["user_ids"],
   "auditLog.active_weeks": ["user_id"],
   "core.accounts": ["user_id", "verified_email", "verified_email_at"],
+  "core.personal_accounts": ["user_id"],
   "core.source_reader_tokens": ["person"],
   "core.sign_in_addresses": ["user_id"],
   "core.action_invocations": ["person_id"],

@@ -10204,6 +10204,16 @@ export const storeProbes = {
     );
     return asked;
   },
+  accessEpoch: async ({ reader, personId }) => [
+    await answer(
+      "the shared store's history epoch",
+      async () => await store().accessEpoch(reader)
+    ),
+    await answer(
+      "the reader's own history epoch",
+      async () => await personalStore(personId).accessEpoch(reader)
+    ),
+  ],
   readableVersions: async ({ reader, hiddenVersions, markers }) => {
     const check = async (
       name: string,

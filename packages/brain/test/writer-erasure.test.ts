@@ -274,11 +274,13 @@ describe("a writer's erasure", () => {
     // Cut off: the call's own batch of deletes fails, as a store stopping
     // mid-deletion would leave it.
     await holdDeletes(true);
+    const epoch = await shared().accessEpoch(reader);
     const erased = await shared().eraseWriter({
       writer,
       reason: "deleted",
       change: "reset-1",
     });
+    await expect(shared().accessEpoch(reader)).resolves.not.toBe(epoch);
     /** What the reader reads now, and what the store still holds. */
     const seen = async () => {
       const read = await everything(

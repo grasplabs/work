@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { lazy } from "@grasp-os/shared/lazy";
 
+import { invalidateAccess } from "./access-epoch.ts";
 import { markJudged } from "./catch-up.ts";
 import type { NewMemory } from "./contract.ts";
 import { changedQuotes } from "./extraction-diff.ts";
@@ -248,6 +249,7 @@ export const copyMemories = (
     );
   }
   if (first !== undefined && last !== undefined) {
+    invalidateAccess(sql);
     markJudged(sql, first, last);
   }
 };
