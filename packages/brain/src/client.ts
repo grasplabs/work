@@ -997,7 +997,7 @@ const startTurnRecall = (
   };
 };
 
-interface SearchWindow {
+export interface SearchWindow {
   /** Milliseconds since the epoch, including the host's work after the search. */
   deadline: number;
   /** Leave this much time for fallback and handover after a second pass. */
@@ -1007,21 +1007,23 @@ interface SearchWindow {
 type SearchPlan = Extract<RecallPlan, { action: "search" }>;
 type Deferred = Extract<RecallPlan, { action: "defer" }>;
 
-export type ConversationalRecallRequest = RecallConversation & {
-  decisionOnly?: never;
-  budget: RecallRequest["budget"];
-  embed?: (
-    query: string
-  ) => Promise<Pick<RecallRequest, "meaning" | "withoutMeaning">>;
-  /** Search the original words when a decision fails. By default, read nothing. */
-  fallbackOnDefer?: boolean;
-  /** Set false to count the result yourself after a successful handover. */
-  recordOutcome?: boolean;
-  /** Open a run only for a search, before resolving membership or embedding. */
-  beforeSearch?: (query: string) => Promise<SearchWindow | undefined>;
-  onDefer?: (reason: Deferred["reason"]) => void;
-  onFallback?: () => void;
-} & (
+export type ConversationalRecallRequest = RecallConversation &
+  Pick<RecallRequest, "budget" | "asOf" | "only"> & {
+    embed?: (
+      query: string
+    ) => Promise<Pick<RecallRequest, "meaning" | "withoutMeaning">>;
+    /** Search the original words when a decision fails. By default, read nothing. */
+    fallbackOnDefer?: boolean;
+    /** Set false to count the result yourself after a successful handover. */
+    recordOutcome?: boolean;
+    /** Open a run only for a search, before resolving membership or embedding. */
+    beforeSearch?: (
+      query: string,
+      resolved?: string
+    ) => Promise<SearchWindow | undefined>;
+    onDefer?: (reason: Deferred["reason"]) => void;
+    onFallback?: () => void;
+  } & (
     | { reader: Reader; scope?: never }
     | {
         reader?: never;
@@ -1033,8 +1035,6 @@ export type ConversationalRecallRequest = RecallConversation & {
 export type ConversationalRecallResult =
   | Exclude<RecallPlan, SearchPlan>
   | (SearchPlan & RecallPass & { noteOutcome: () => Promise<void> });
-
-type DecisionOnly = RecallConversation & { decisionOnly: true };
 
 const before = async <T>(
   deadline: number | undefined,
@@ -1058,14 +1058,17 @@ const searchConversation = async (
   plan: SearchPlan
 ) => {
   const { query, resolved } = plan;
-  const { budget, embed } = request;
+  const { budget, embed, only, asOf } = request;
   const scope = async (): Promise<RecallScope> =>
     request.scope ? await request.scope() : { reader: request.reader };
   const queryFor = async (question: string) => {
+    if (asOf !== undefined) {
+      return { question, asOf };
+    }
     const { meaning, withoutMeaning } = (await embed?.(question)) ?? {};
     return { question, meaning, withoutMeaning };
   };
-  const window = await request.beforeSearch?.(query);
+  const window = await request.beforeSearch?.(query, resolved);
   const deadline = window?.deadline;
   const { turn, first } = await before(deadline, async () => {
     const [{ reader, company }, literal] = await Promise.all([
@@ -1074,7 +1077,7 @@ const searchConversation = async (
     ]);
     const search = startTurnRecall(
       storesFor(reader),
-      { ...literal, reader, budget },
+      { ...literal, reader, budget, only },
       company
     );
     return { turn: search, first: await search.first };
@@ -1090,17 +1093,16 @@ const searchConversation = async (
     return { ...plan, ...pass, noteOutcome };
   };
   const cutoff = window ? window.deadline - window.reserveMs : undefined;
-  if (
-    resolved === undefined ||
-    (cutoff !== undefined && cutoff - Date.now() < 1)
-  ) {
+  const remaining = cutoff === undefined ? undefined : cutoff - Date.now();
+  if (resolved === undefined || (remaining !== undefined && remaining < 1)) {
     return await finish(first);
   }
   // Unknown membership cannot authorize a fallback, even on timeout.
-  const next = await before(
-    cutoff,
-    async () => await turn.prepareNext(await scope())
-  );
+  const prepare = async () => await turn.prepareNext(await scope());
+  const next =
+    remaining === undefined
+      ? await prepare()
+      : await withinTime(prepare, remaining);
   let second: RecallPass;
   try {
     second = await before(
@@ -1128,8 +1130,7 @@ export const createBrainClient = (options: BrainClientOptions | StoresFor) => {
   ) => packedFrom(await findAs(stores, { request, company }));
 
   /**
-   * Resolve a conversation before reading either store. Use decisionOnly
-   * to evaluate a model without granting access to evidence.
+   * Resolve a conversation before reading either store.
    *
    * @example
    * const result = await brain.recall({ question, history, model, reader, budget });
@@ -1137,13 +1138,13 @@ export const createBrainClient = (options: BrainClientOptions | StoresFor) => {
    *   return result.pack;
    * }
    */
-  function recall<T extends ConversationalRecallRequest | DecisionOnly>(
-    request: T
-  ): Promise<T extends DecisionOnly ? RecallPlan : ConversationalRecallResult>;
+  function recall(
+    request: ConversationalRecallRequest
+  ): Promise<ConversationalRecallResult>;
   function recall(request: RecallRequest): Promise<ClientPack>;
   async function recall(
-    request: RecallRequest | ConversationalRecallRequest | DecisionOnly
-  ): Promise<ClientPack | RecallPlan | ConversationalRecallResult> {
+    request: RecallRequest | ConversationalRecallRequest
+  ): Promise<ClientPack | ConversationalRecallResult> {
     if (!("model" in request)) {
       const stores = storesFor(request.reader);
       const { pack } = await search(stores, request);
@@ -1151,7 +1152,7 @@ export const createBrainClient = (options: BrainClientOptions | StoresFor) => {
       return pack;
     }
     const plan = await planRecall(request);
-    if (request.decisionOnly === true || plan.action === "skip") {
+    if (plan.action === "skip") {
       return plan;
     }
     if (plan.action === "defer") {
@@ -1189,9 +1190,6 @@ export const createBrainClient = (options: BrainClientOptions | StoresFor) => {
       const { items, notFound, truncated } = pack;
       return { items, notFound, truncated };
     },
-    /** The caller refreshes the reader before prepareNext and records only the final handover with noteOutcome. */
-    startTurnRecall: (request: RecallRequest, company?: Reader) =>
-      startTurnRecall(storesFor(request.reader), request, company),
   };
 };
 

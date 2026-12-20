@@ -1299,7 +1299,6 @@ type CorePersonMember =
   | "ownEntityIdAs"
   | "ownWordAs"
   | "profileAs"
-  | "startTurnRecallAs"
   | "shelfAs"
   | "memoriesAs"
   | "contestedAs"
@@ -8910,29 +8909,6 @@ const corePersonMemories = {
         "as someone who isn't a member",
         async () => await coreBrain.profileAs(env, stranger())
       ),
-    ];
-  },
-  startTurnRecallAs: async ({ personId, markers }) => {
-    await othersOwnEntity(markers);
-    const budget = { tokens: recallBudgetMax };
-    const read = async (person: string, name: string) => {
-      const turn = coreBrain.startTurnRecallAs(env, person, {
-        question: "Who?",
-        budget,
-        personal: true,
-      });
-      return [
-        await answer(`${name}, first search`, async () => await turn.first),
-        await answer(`${name}, resolved follow-up`, async () => {
-          const next = await turn.prepareNext("When?");
-          return await next.read();
-        }),
-      ];
-    };
-    return [
-      ...(await read(personId, "the reader's own")),
-      ...(await read(stranger(), "as someone who isn't a member")),
-      ...(await read(markers.join(""), "as a person named by the markers")),
     ];
   },
   // The reader's own entity (GRA-1836): theirs alone, whatever someone

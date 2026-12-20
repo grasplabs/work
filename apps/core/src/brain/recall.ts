@@ -227,58 +227,6 @@ export const recallConversationAs = async (
   };
 };
 
-/** Resolve membership again before the client may reuse the literal search. */
-export const startTurnRecallAs = (
-  env: RecallEnv,
-  personId: string,
-  {
-    question,
-    budget,
-    personal,
-  }: Pick<Recall, "question" | "budget" | "personal">
-) => {
-  const start = async () => {
-    const { request, company } = await recallRequestAs(
-      env,
-      personId,
-      { question, budget, personal, company: !personal },
-      "automatic"
-    );
-    return clientFor(env, personId).startTurnRecall(request, company);
-  };
-  const started = start();
-  const first = async () => {
-    const turn = await started;
-    return passFor(personId, await turn.first);
-  };
-  return {
-    first: first(),
-    prepareNext: async (query: string) => {
-      const turn = await started;
-      await turn.first;
-      const next = await turn.prepareNext(
-        await turnScope(env, personId, personal)
-      );
-      return {
-        fallback: async () => {
-          const pass = await next.fallback();
-          return pass && passFor(personId, pass);
-        },
-        read: async () => {
-          const resolved = checked(questionSchema, query);
-          return passFor(
-            personId,
-            await next.read({
-              question: resolved,
-              ...(await meaningOf(env, resolved)),
-            })
-          );
-        },
-      };
-    },
-  };
-};
-
 /** Chat needs both the pack and its private-read and replay dependencies. */
 export const recallOwnedAs = async (
   env: RecallEnv,

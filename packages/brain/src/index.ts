@@ -8,6 +8,7 @@ export type {
   ConversationalRecallResult,
   RecallPass,
   RecallScope,
+  SearchWindow,
 } from "./client.ts";
 export {
   entityNamesOf,

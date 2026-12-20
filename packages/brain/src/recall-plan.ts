@@ -128,12 +128,9 @@ const keepsReferences = (query: string, resolved: string): boolean => {
 // on its own can retrieve unrelated private information.
 const decide = async (
   { question, history = [], model }: RecallConversation,
+  query: string,
   signal: AbortSignal
 ): Promise<RecallPlan> => {
-  const query = asQuestion(question);
-  if (!query) {
-    return { action: "skip" };
-  }
   const literal = { action: "search", query } as const;
   // A suffix outside the analysis window might change the request.
   const latest = unseenShown(query);
@@ -191,14 +188,18 @@ const decide = async (
 export const planRecall = async (
   request: RecallConversation
 ): Promise<RecallPlan> => {
+  const query = asQuestion(request.question);
+  if (!query) {
+    return { action: "skip" };
+  }
   const { decisionDeadline } = request;
   const analysis = new AbortController();
   try {
     if (decisionDeadline === undefined) {
-      return await decide(request, analysis.signal);
+      return await decide(request, query, analysis.signal);
     }
     const plan = await withinTime(
-      async () => await decide(request, analysis.signal),
+      async () => await decide(request, query, analysis.signal),
       Math.max(0, decisionDeadline - Date.now()),
       analysis.signal
     );

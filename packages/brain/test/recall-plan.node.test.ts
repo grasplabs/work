@@ -1,16 +1,32 @@
 import { createBrainClient } from "@grasp-os/brain";
-import type { RecallConversation, RecallModel } from "@grasp-os/brain";
-import { describe, expect, it } from "vite-plus/test";
+import type { RecallModel } from "@grasp-os/brain";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-const client = createBrainClient(() => {
-  throw new Error("A decision cannot read evidence");
-});
-const decide = async (
-  request: Pick<RecallConversation, "question" | "history">,
-  model: RecallModel
-) => await client.recall({ ...request, model, decisionOnly: true });
+import { decide } from "./recall-decision.ts";
 
 describe("planning recall with a host's model", () => {
+  it.each(["", "  \t\n "])(
+    "skips blank input %j even after the decision deadline",
+    async (question) => {
+      const unexpected = vi.fn<() => never>(() => {
+        throw new Error("Blank input cannot start a decision or search");
+      });
+      const client = createBrainClient(unexpected);
+      await expect(
+        client.recall({
+          question,
+          decisionDeadline: 0,
+          model: unexpected,
+          beforeSearch: unexpected,
+          scope: unexpected,
+          fallbackOnDefer: true,
+          budget: { tokens: 1000 },
+        })
+      ).resolves.toStrictEqual({ action: "skip" });
+      expect(unexpected).not.toHaveBeenCalled();
+    }
+  );
+
   it("passes the same words with different history and respects both model decisions", async () => {
     const question = "How long?";
     const previous = "What did we agree with the supplier?";

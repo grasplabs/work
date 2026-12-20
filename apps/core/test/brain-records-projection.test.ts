@@ -16,7 +16,6 @@ import {
   recallAs,
   readSourceVersionAs,
   sourceKeyOf,
-  startTurnRecallAs,
 } from "../src/brain/index.ts";
 import type { SourceRef } from "../src/brain/index.ts";
 import { recordSource, uploadSource } from "../src/brain/origins.ts";
@@ -32,6 +31,7 @@ import {
 } from "../src/history-access.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { answering } from "./chat-env-faults.ts";
+import { conversationSearch } from "./conversation-search.ts";
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
 import { teamsMade } from "./members-teams.ts";
@@ -167,11 +167,8 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
         await admin.api.brain.addRecords([documentSource, rule]);
         await upload(literal, literalText);
         await upload(resolved, resolvedText);
-        const turn = startTurnRecallAs(searchEnv, admin.userId, {
-          question: `${literalText} ${mineral}`,
-          ...scope,
-        });
-        const first = await turn.first;
+        const input = { question: `${literalText} ${mineral}`, ...scope };
+        const first = await conversationSearch(env, admin.userId, input);
         // The small pack reports the term as found only through the index.
         expect(first.pack.items.map(({ source }) => source)).toStrictEqual(
           tokens === uploadOnlyTokens
@@ -179,16 +176,18 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
             : [literal, await recordSource(rule.id)]
         );
         expect(first.pack.notFound).toStrictEqual([]);
-        const next = await turn.prepareNext(question);
-        const { pack } = await next.read();
+        const { pack } = await conversationSearch(searchEnv, admin.userId, {
+          ...input,
+          resolved: question,
+        });
         expect(pack.items[0]?.source).toStrictEqual(resolved);
         expect(pack.notFound).toStrictEqual(
           change === "withdrawal" ? [mineral] : []
         );
-        const fresh = await startTurnRecallAs(env, admin.userId, {
+        const fresh = await conversationSearch(env, admin.userId, {
           question,
           ...scope,
-        }).first;
+        });
         expect(pack).toStrictEqual(fresh.pack);
       } finally {
         await Promise.all([

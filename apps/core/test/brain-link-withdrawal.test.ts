@@ -19,7 +19,6 @@ import {
   recalledMemoryPin,
   recallOwnedAs,
   rememberAs,
-  startTurnRecallAs,
 } from "../src/brain/index.ts";
 import type { PinnedMemory } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
@@ -42,10 +41,11 @@ import type { WorkspaceStub } from "./agent-chat.ts";
 import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { openedChat } from "./chat-follow.ts";
+import { conversationSearch } from "./conversation-search.ts";
 import { mockIdp } from "./idp.ts";
 import { embedStatements } from "./meaning-vectors.ts";
 import { answeringProvider, recallDecision } from "./model-provider.ts";
-import { signedInApi } from "./sign-in.ts";
+import { signedInApi, uniqueWord } from "./sign-in.ts";
 
 // A link the Brain withdraws once the evidence it rested on is erased
 // (brain identity.ts), as core's surfaces show it: one document wrongly
@@ -178,7 +178,9 @@ const joinedByMistake = async (
   const outsider = await signedInApi(idp, "user");
   const sales = await teamOf(member.userId);
   const others = await teamOf(outsider.userId);
-  const tag = crypto.randomUUID().slice(0, 8);
+  // A numeric suffix would require the rewrite to repeat it, ruling out
+  // a follow-up that finds the correction without naming Jan.
+  const tag = uniqueWord();
   const jan = `Jan de Vries ${tag}`;
   const anna = `Anna Smit ${tag}`;
   const email = `jan-${tag}@example.test`;
@@ -1363,12 +1365,11 @@ describe("a chat's recall that linked a private note to a shared card", () => {
             statement: note,
           }));
       const question = `${name} procurement`;
-      const search = startTurnRecallAs(env, member.userId, {
+      const first = await conversationSearch(env, member.userId, {
         question,
         personal: true,
         budget: { tokens: 1800 },
       });
-      const first = await search.first;
       const { provider, ask } = await chatOf(
         member.userId,
         says("Noted."),
@@ -1673,14 +1674,12 @@ describe("a chat's recall that linked a private note to a shared card", () => {
       expect(
         found.otherSubjects?.witnesses.has(contact.entities.p ?? "") ?? false
       ).toBe(unranked);
-      const search = startTurnRecallAs(env, member.userId, {
+      const turn = await conversationSearch(env, member.userId, {
+        resolved: follow,
         question,
         personal: true,
         budget: { tokens: 1800 },
       });
-      const first = await search.first;
-      const next = follow === null ? null : await search.prepareNext(follow);
-      const turn = next ? await next.read() : first;
       const { provider, ask, stub, chat } = await chatOf(
         member.userId,
         says("Hello."),
@@ -1980,8 +1979,9 @@ describe("a destination of a chat that recalled a linked correction", () => {
       about: { store: "shared", id: known.entity },
       statement: note,
     });
-    const search = () =>
-      startTurnRecallAs(env, member.userId, {
+    const search = async (resolved?: string) =>
+      await conversationSearch(env, member.userId, {
+        resolved,
         question: jan,
         personal: true,
         budget: { tokens: 1800 },
@@ -1992,8 +1992,7 @@ describe("a destination of a chat that recalled a linked correction", () => {
       "procurement",
       new Map([[right, 1]])
     );
-    const initial = search();
-    const before = await initial.first;
+    const before = await search();
     expect(before.pack.memories.map(({ statement }) => statement)).toContain(
       right
     );
@@ -2016,10 +2015,7 @@ describe("a destination of a chat that recalled a linked correction", () => {
     }).toStrictEqual({ independent: true, original: true, correction: false });
 
     // The model sees only the memory id. Check the attribution in the pack too.
-    const current = search();
-    await current.first;
-    const next = await current.prepareNext("procurement");
-    const after = await next.read();
+    const after = await search("procurement");
     expect(
       after.pack.memories
         .filter(({ store }) => store === "own")

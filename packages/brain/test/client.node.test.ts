@@ -1,5 +1,6 @@
 import { createBrainClient } from "@grasp-os/brain";
 import type {
+  BrainClient,
   BrainStoreHandle,
   RecallScope,
   ConversationalRecallRequest,
@@ -60,6 +61,31 @@ const handle = (
     await Promise.resolve();
   },
 });
+
+const searched = async (
+  client: BrainClient,
+  input: ConversationalRecallRequest
+) => {
+  const result = await client.recall(input);
+  if (result.action !== "search") {
+    throw new Error("Expected a search");
+  }
+  return result;
+};
+
+const literal = {
+  question: request.question,
+  budget: request.budget,
+  scope: async () => await Promise.resolve({ reader, company }),
+  model: async () => await Promise.resolve({ action: "search", query: null }),
+};
+const failedResolution = new Error("Resolved embedding unavailable");
+const failSecond = async (query: string) => {
+  if (query === "shipment") {
+    throw failedResolution;
+  }
+  return await Promise.resolve({});
+};
 
 describe("standalone Brain client", () => {
   it("plans a question and packs shared, personal and passage-only searches in Node", async () => {
@@ -236,13 +262,14 @@ describe("standalone Brain client", () => {
     async (limits) => {
       const shared = handle(({ question }) => found(question));
       const find = vi.spyOn(shared, "find");
-      const turn = createBrainClient({ shared }).startTurnRecall({
-        ...request,
+      await searched(createBrainClient({ shared }), {
+        ...followUp,
+        reader,
         ...limits,
       });
-      await turn.first;
-      const next = await turn.prepareNext({ reader });
-      await next.read({ question: "shipment" });
+      expect(find).toHaveBeenCalledWith(
+        expect.objectContaining({ question: request.question, ...limits })
+      );
       expect(find).toHaveBeenCalledWith(
         expect.objectContaining({ question: "shipment", ...limits })
       );
@@ -287,12 +314,13 @@ describe("standalone Brain client", () => {
         shared: store("shared"),
         own: store("own"),
       });
-      const turn = client.startTurnRecall(request, company);
-      const first = await turn.first;
+      const first = await searched(client, literal);
       expect(first.fromOwn).toBeTruthy();
-      const next = await turn.prepareNext({ reader, company });
-      await expect(next.fallback()).resolves.toBeNull();
-      const resolved = await next.read({ question: "shipment" });
+      const input = { ...followUp, scope: literal.scope };
+      await expect(client.recall({ ...input, embed: failSecond })).rejects.toBe(
+        failedResolution
+      );
+      const resolved = await searched(client, input);
       expect(resolved.pack.items.map((item) => item.source)).toStrictEqual([
         "resolved-own",
         "resolved-shared",
@@ -302,24 +330,42 @@ describe("standalone Brain client", () => {
 
   it("combines stable searches, but never falls back across a membership loss", async () => {
     const shared = handle(({ question }) => found(question));
-    const turn = createBrainClient({ shared }).startTurnRecall(
-      request,
-      company
-    );
-    const first = await turn.first;
-    const stable = await turn.prepareNext({ reader, company });
-    await expect(stable.fallback()).resolves.toStrictEqual(first);
-    const combined = await stable.read({ question: "shipment" });
+    const client = createBrainClient({ shared });
+    const first = await searched(client, literal);
+    const stable = { ...followUp, scope: literal.scope };
+    const onFallback = vi.fn<() => void>();
+    const fallback = await searched(client, {
+      ...stable,
+      embed: failSecond,
+      onFallback,
+    });
+    expect(onFallback).toHaveBeenCalledOnce();
+    const evidence = ({ pack, fromOwn, resting, standing }: typeof first) => ({
+      pack,
+      fromOwn,
+      resting,
+      standing,
+    });
+    expect(evidence(fallback)).toStrictEqual(evidence(first));
+    const combined = await searched(client, stable);
     expect(combined.pack.items.map((item) => item.source)).toStrictEqual([
       "shipment",
       "delivery",
     ]);
-    const reduced = await turn.prepareNext({
-      reader: { ...reader, groups: ["company"] },
-      company,
+    const reduced = () => ({
+      ...followUp,
+      scope: vi
+        .fn<() => Promise<RecallScope>>()
+        .mockResolvedValueOnce({ reader, company })
+        .mockResolvedValueOnce({
+          reader: { ...reader, groups: ["company"] },
+          company,
+        }),
     });
-    await expect(reduced.fallback()).resolves.toBeNull();
-    const fresh = await reduced.read({ question: "shipment" });
+    await expect(
+      client.recall({ ...reduced(), embed: failSecond })
+    ).rejects.toBe(failedResolution);
+    const fresh = await searched(client, reduced());
     expect(fresh.pack.items.map((item) => item.source)).toStrictEqual([
       "shipment",
     ]);
@@ -343,17 +389,18 @@ describe("standalone Brain client", () => {
       snapshot: { epoch: "stable", revocable: true, revocableKeys: ["run"] },
     }));
     const checked: string[][][] = [];
-    const turn = createBrainClient({
+    const client = createBrainClient({
       shared,
       own,
       stillAllowed: async (records, personal) => {
         checked.push([records, personal]);
         return await Promise.resolve(false);
       },
-    }).startTurnRecall(request, company);
-    await turn.first;
-    const next = await turn.prepareNext({ reader, company });
-    const result = await next.read({ question: "shipment" });
+    });
+    const result = await searched(client, {
+      ...followUp,
+      scope: literal.scope,
+    });
     expect(order).toStrictEqual(["delivery", "delivery", "shipment"]);
     expect(checked).toStrictEqual([[["record"], ["run"]]]);
     expect(result.pack.items.map((item) => item.source)).toStrictEqual([
@@ -379,13 +426,13 @@ describe("standalone Brain client", () => {
         errors.push(error);
       },
     });
-    const turn = client.startTurnRecall(
-      { ...request, budget: { tokens: 10 } },
-      company
-    );
-    const { pack } = await turn.first;
-    await turn.noteOutcome(pack);
-    await turn.noteOutcome(pack);
+    const { pack, noteOutcome } = await searched(client, {
+      ...literal,
+      budget: { tokens: 10 },
+      recordOutcome: false,
+    });
+    await noteOutcome();
+    await noteOutcome();
     expect(pack.items.map((item) => item.source)).toStrictEqual(["company"]);
     expect(outcomes).toStrictEqual([
       { mode: "automatic", empty: false, truncated: false },
