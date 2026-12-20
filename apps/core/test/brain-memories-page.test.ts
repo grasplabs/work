@@ -1378,6 +1378,57 @@ describe("the Brain's memories, as a person reads them", () => {
     }
   );
 
+  it("keeps a company passage without giving a private correction the space of its missing team rival", async () => {
+    const anna = await signedInApi(idp, "user");
+    const sales = await teamOf(anna.userId);
+    const { cited } = await sourceOf(sales, "Renewing");
+    const added = await remember(sales, { kind: "customer", names: ["Acme"] }, [
+      statusFrom(cited, "Renewing"),
+    ]);
+    const saved = await anna.api.brainMemories.correct({
+      wrong: {
+        store: "shared",
+        entity: added.entities.c ?? "",
+        memory: added.memories[0] ?? "",
+      },
+      right: "Churned",
+      change: crypto.randomUUID(),
+    });
+    const source = { producer: "upload", id: crypto.randomUUID() } as const;
+    await addSource(env, {
+      source,
+      change: crypto.randomUUID(),
+      text: "Acme opens on Monday.",
+      readers: { kind: "everyone" },
+    });
+    const recall = async (tokens: number) =>
+      await recallOwnedAs(
+        env,
+        anna.userId,
+        { question: "Acme", personal: true, budget: { tokens } },
+        "automatic"
+      );
+    const { pack } = await recall(1800);
+    expect(pack.contested).toStrictEqual([
+      {
+        about: added.entities.c,
+        attribute: "status",
+        memories: [saved?.memory, added.memories[0]],
+      },
+    ]);
+    // The passage and just the private statement would fit.
+    const tokens = recalledTokens({
+      ...pack,
+      memories: pack.memories.filter(({ store }) => store === "own"),
+    });
+    await expect(recall(tokens)).resolves.toMatchObject({
+      fromOwn: false,
+      resting: [],
+      standing: [],
+      pack: { items: [{ source }], memories: [], contested: [] },
+    });
+  });
+
   it.each(["search", "automatic"] as const)(
     "keeps both sides of a corrected status behind newer relations and facts in %s",
     async (mode) => {

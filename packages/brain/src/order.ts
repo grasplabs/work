@@ -90,6 +90,42 @@ export interface WordsOrder extends MemoryOrder {
 export const byWordsFound = (a: WordsOrder, b: WordsOrder): number =>
   b.words - a.words || b.exact - a.exact || byFreshness(a, b);
 
+/** At equal coverage prefer a focused passage. One matching stop word
+ * offsets roughly one sentence or two of extra text. */
+export const charactersPerStop = 560;
+
+export const phrasingOf = (stops: number, length: number): number =>
+  stops * charactersPerStop - length;
+
+/** Keep the total swing below the log10(11/2) gap between a
+ * common term and one ten times rarer, even with many stop words. */
+export const maxLengthPenalty = 0.7;
+export const lengthPenalty = (phrasing: number): number =>
+  maxLengthPenalty * Math.min(1, Math.max(0, -phrasing / charactersPerStop));
+
+/** Inverse document frequency among the readable hits of this question.
+ * The largest posting count is a shared scale, independent of how the
+ * hits were split between stores. A stem carries half a literal match. */
+export const termWeights = (counts: readonly number[]) => {
+  // Checked-only matches have no count. Give them the weight of one hit.
+  const scale = Math.max(1, ...counts);
+  const weights = counts.map((count) =>
+    Math.log10(1 + scale / Math.max(1, count))
+  );
+  return ({
+    terms,
+    verbatim,
+  }: {
+    terms: number[];
+    verbatim: number[];
+  }): number =>
+    terms.reduce(
+      (sum, term) =>
+        sum + (weights[term] ?? 0) * (verbatim.includes(term) ? 1 : 0.5),
+      0
+    );
+};
+
 /** `memory` as order.ts `byFreshness` orders it. */
 export const foundOrder = ({
   confirmed,

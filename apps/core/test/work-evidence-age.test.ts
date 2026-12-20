@@ -2184,7 +2184,7 @@ describe(
                 BRAIN_STORE: objectAnswering(
                   env.BRAIN_STORE,
                   "find",
-                  async (own, req) => {
+                  async (own, req, ...rest) => {
                     if (
                       !pause.reached &&
                       typeof req === "object" &&
@@ -2198,7 +2198,7 @@ describe(
                         await scheduler.wait(1);
                       }
                     }
-                    return await own(req);
+                    return await own(req, ...rest);
                   }
                 ),
               },

@@ -30,7 +30,8 @@ import { stopWordLists } from "./stop-words.ts";
 // forms, words that another language's stemmer reduces to the same stem.
 // Some help (French "factures" and Spanish "facturas"), some don't
 // (English "rate" and "rat", "arts" and "art"); they rank below a word
-// found as written (recall.ts).
+// found as written. Automatic recall gives each stem-only match half
+// the weight of the same term found verbatim (order.ts).
 //
 // A word is stemmed twice: as written, its stem then folded, and folded,
 // so the French and Spanish stemmers see the accents their rules turn on

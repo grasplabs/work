@@ -506,12 +506,13 @@ export const listPrefixesMax = 16;
  * and may withhold before it packs (across.ts `findingsWithout`). A store
  * says a telling term found by one of theirs apart (`checkedTerms`), with
  * one of them that holds it, so a term only a withheld source past the
- * lists holds is never counted as found; what it finds and how it ranks
- * stay the same.
+ * lists holds is never counted as found. Checked sources never contribute
+ * to automatic term frequencies.
  */
 export const recallRequestSchema = z
   .strictObject({
     question: recallQuestionSchema,
+    mode: z.literal("automatic").optional(),
     reader: readerSchema,
     budget: recallBudgetSchema,
     only: z.enum(["memories", "passages"]).optional(),
@@ -560,10 +561,14 @@ export const recallRequestSchema = z
   );
 export type RecallRequest = z.infer<typeof recallRequestSchema>;
 
-// Only a private search narrowed to groups needs a separate tie-break.
-// The reader alone decides access and which confirmations qualify.
+// A search narrowed to groups may still need the original reader's
+// confirmation preference and current facts. Only the narrower reader
+// grants access to results.
 export const findRequestSchema = recallRequestSchema.safeExtend({
-  rankConfirmationsFor: principalSchema.optional(),
+  currentFor: readerSchema.optional(),
+  // Public reports the host is attaching together as a complete dispute
+  // when the original reader alone can link their cards.
+  attachedDisputes: z.array(memoryIdSchema).optional(),
 });
 export type FindRequest = z.infer<typeof findRequestSchema>;
 
@@ -661,7 +666,7 @@ export interface PackItem extends SourceVersionRef {
  * as `tokensOf` counts it;
  * the parts of the question no passage the reader may read holds
  * (`notFound`: its words, folded, and its IDs and quoted phrases as
- * written), and whether the budget left out or shortened any passage
+ * written), and whether fusion or the budget cut short what was
  * found (`truncated`).
  */
 export interface Pack {
@@ -721,19 +726,21 @@ export interface Finding {
     linked: EntityId | null;
     evidence: ErasedMemory;
   }[];
-  /**
-   * The passages holding the question's telling words, best first, at
-   * most `recallLimit`. Count terms in the body and including the breadcrumb
-   * in any form. Stop words and exact forms count only in the body.
-   */
+  /** Automatic recall counts distinct readable chunks per term before any
+   * limit, excluding checked sources. */
+  automatic?: { counts: number[] };
+  /** Automatic recall keeps up to four lists worth of candidates for
+   * reranking with the combined frequencies of both stores. */
   words: (OrderedPassage & {
+    /** Telling terms in the body alone, before counting the breadcrumb. */
     bodyWords: number;
     words: number;
     stops: number;
     exact: number;
+    matches?: { terms: number[]; verbatim: number[] };
   })[];
   /**
-   * When the telling words found fewer than `recallLimit`: the passages
+   * Explicit search only, when telling words found fewer than `recallLimit`: passages
    * only its stop words find, best first, as many as were missing, with
    * how many of them each holds.
    */
@@ -743,14 +750,7 @@ export interface Finding {
    * holds, of a source none of the request's `checked` prefixes names.
    */
   terms: number[];
-  /**
-   * The other telling terms that a passage the reader may read holds,
-   * each with the source of one that does (the newest such passage the
-   * store holds, the likeliest to stand still): of a source a `checked`
-   * prefix names. One source a term, whatever holds it: a term counts as
-   * found while that source stands, or a passage listed that stands
-   * holds it.
-   */
+  /** One witness per term held only by checked sources. */
   checkedTerms: { term: number; source: SourceId }[];
   /**
    * The candidates for the question's exact parts: each passage among the
@@ -3286,7 +3286,8 @@ export interface FoundMemory extends Memory {
  * A memory in a pack: its stable id and what it is about, its statement,
  * its source (or writer) to cite, whose word it is, its dates; its quote
  * and the passage around it (`context`) when the budget allowed (null
- * otherwise, or when it has none), whether it is contested, and how it
+ * otherwise, when absent or covered at the same citation in automatic recall),
+ * whether it is contested, and how it
  * was found.
  */
 export interface PackMemory extends Revision {
@@ -4096,8 +4097,9 @@ export const storeKindOf = (name: string | undefined): StoreKind => {
  * `BrainStore`, in the jurisdiction the host keeps its objects in: what
  * more than one person may read.
  */
-export const brainOf = (store: DurableObjectNamespace<BrainStore>): Brain =>
-  store.getByName(storeName);
+export const brainOf = <T extends Brain>(store: {
+  getByName: (name: string) => T;
+}): T => store.getByName(storeName);
 
 /**
  * `person`'s own store, in `store` as `brainOf`'s: what only they may

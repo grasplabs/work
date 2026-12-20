@@ -55,6 +55,9 @@ export type Entry =
  * kept: the evaluation showed no reason to move it.
  */
 const fusionK = 60;
+// A lower cap lost supporting text in multilingual follow-ups and on
+// embedding timeout. Lower ranks can still contribute cited excerpts.
+const wholePassages = 8;
 
 /**
  * `lists`, each best first, as one list by reciprocal rank fusion: an
@@ -67,10 +70,14 @@ const fusionK = 60;
  * compare), so vectors are one more list, given last: a chunk found by
  * meaning alone says so. Passages and memories are fused alike.
  */
-export const fuse = (lists: readonly (readonly Entry[])[]): Entry[] => {
+export const fuse = (
+  lists: readonly (readonly Entry[])[],
+  automatic = false,
+  dates: ReadonlySet<number> = new Set()
+): { ranked: Entry[]; trimmed: boolean } => {
   const scored = new Map<
     string,
-    { entry: Entry; score: number; best: number; list: number }
+    { entry: Entry; score: number; signals: number; best: number; list: number }
   >();
   for (const [list, ranked] of lists.entries()) {
     for (const [index, entry] of ranked.entries()) {
@@ -80,10 +87,12 @@ export const fuse = (lists: readonly (readonly Entry[])[]): Entry[] => {
         scored.set(entry.key, {
           entry,
           score: 1 / (fusionK + rank),
+          signals: 1,
           best: rank,
           list,
         });
       } else {
+        known.signals += 1;
         known.score += 1 / (fusionK + rank);
         if (rank < known.best) {
           known.best = rank;
@@ -92,9 +101,41 @@ export const fuse = (lists: readonly (readonly Entry[])[]): Entry[] => {
       }
     }
   }
-  return [...scored.values()]
-    .toSorted((a, b) => b.score - a.score || a.best - b.best || a.list - b.list)
+  const sorted = [...scored.values()].toSorted(
+    (a, b) => b.score - a.score || a.best - b.best || a.list - b.list
+  );
+  const [first] = sorted;
+  // A follow-up may need the next passage of the corroborated source,
+  // even when that passage only shares one word with the question.
+  const cited =
+    first && first.signals > 1 && first.entry.kind === "passage"
+      ? first.entry.passage
+      : undefined;
+  const supportsLeader = ({ source, version }: Found) =>
+    cited?.source === source && cited.version === version;
+  const leader = Math.min(first?.score ?? 0, 2 / (fusionK + 1));
+  // Against two firsts a lone signal must rank in the widening window.
+  // With less corroboration allow one more passage excerpt. Memory
+  // statements have no widening window and use only the relative floor.
+  const floor = automatic
+    ? (leader * (fusionK + 1)) / (2 * (fusionK + wholePassages))
+    : 0;
+  const passageFloor = automatic
+    ? Math.max(floor, 1 / (fusionK + wholePassages + 1))
+    : 0;
+  const ranked = sorted
+    .filter(
+      ({ score, signals, entry }) =>
+        score >= (entry.kind === "memory" ? floor : passageFloor) ||
+        signals >= 2 ||
+        (entry.kind === "memory"
+          ? entry.memory.contested || entry.found === "entities"
+          : entry.passage.found === "exact" ||
+            dates.has(entry.passage.row) ||
+            supportsLeader(entry.passage))
+    )
     .map(({ entry }) => entry);
+  return { ranked, trimmed: ranked.length < sorted.length };
 };
 
 /** Most characters of a quote: about a sentence or two. */
@@ -286,7 +327,12 @@ const memoryItemOf = (
 /** What the pack holds of an entry so far. */
 type Held =
   | { kind: "passage"; found: Found; item: PackItem | null }
-  | { kind: "memory"; found: FoundMemory; item: PackMemory };
+  | {
+      kind: "memory";
+      found: FoundMemory;
+      item: PackMemory;
+      dedupedQuote: boolean;
+    };
 
 /** Two neighbouring chunks can select the same boundary sentence. Pay
  * for that quote once, but keep both places for the whole-passage pass. */
@@ -333,21 +379,99 @@ const contestedOf = (packed: readonly Held[]): PackContested[] => {
   return [...facts.values()].filter(({ memories }) => memories.length > 1);
 };
 
+/** Only a packed span at this exact citation can replace a copy.
+ * A matching excerpt need not include the rest of the context. */
+const packedSpan = (
+  held: readonly Held[],
+  { source, context }: FoundMemory,
+  text: string
+): boolean =>
+  source !== null &&
+  context !== null &&
+  held.some(
+    (hold) =>
+      hold.kind === "passage" &&
+      hold.item?.source === source.source &&
+      hold.item.version === source.version &&
+      hold.item.position === context.position &&
+      hold.item.text.includes(text)
+  );
+
+type HeldMemory = Extract<Held, { kind: "memory" }>;
+
+const addQuote = (
+  held: readonly Held[] | undefined,
+  hold: HeldMemory,
+  fits: (more: number) => boolean
+): void => {
+  const { found, item } = hold;
+  const { quote } = found;
+  if (quote === null) {
+    return;
+  }
+  if (held && packedSpan(held, found, quote)) {
+    hold.dedupedQuote = true;
+    return;
+  }
+  if (fits(packMemoryTokens({ ...item, quote }) - packMemoryTokens(item))) {
+    item.quote = quote;
+  }
+};
+
+// A later passage may now cover an earlier quote. Return its cost
+// before fitting context, without changing who got first claim on it.
+const refundCoveredQuotes = (held: readonly Held[]): number => {
+  let refund = 0;
+  for (const hold of held) {
+    if (
+      hold.kind === "memory" &&
+      hold.item.quote !== null &&
+      packedSpan(held, hold.found, hold.item.quote)
+    ) {
+      const before = packMemoryTokens(hold.item);
+      hold.item.quote = null;
+      hold.dedupedQuote = true;
+      refund += before - packMemoryTokens(hold.item);
+    }
+  }
+  return refund;
+};
+
+const addContext = (
+  held: readonly Held[] | undefined,
+  { found, item, dedupedQuote }: HeldMemory,
+  fits: (more: number) => boolean
+): void => {
+  const { context } = found;
+  if (
+    context === null ||
+    (item.quote === null && !dedupedQuote) ||
+    (held && packedSpan(held, found, context.text))
+  ) {
+    return;
+  }
+  if (fits(packMemoryTokens({ ...item, context }) - packMemoryTokens(item))) {
+    item.context = context;
+  }
+};
+
 /**
  * `fused`, best first, fitted to `budget` tokens (contract.ts
  * `packItemTokens`, `packMemoryTokens`), in three passes, each best first,
  * leaving out what no longer fits and going on with the next: first each
  * passage's quote and each memory's statement (a contested memory's other
  * sides right after it, all of them or none: `contested` lists only facts
- * whose every side is packed); then each passage widened to its whole chunk and
- * each memory's quote; then each memory's passage around its quote. Cut
+ * whose every side is packed); then whole chunks (the leading passages
+ * only in automatic mode) and each memory's quote; then each memory's
+ * surrounding passage unless it was already packed. Cut
  * short when the budget left anything out.
  */
 export const packOf = (
   fused: readonly Entry[],
   asked: Asked,
   budget: number,
-  notFound: string[]
+  notFound: string[],
+  automatic = false
 ): Pack => {
   let left = budget;
   let truncated = false;
@@ -389,7 +513,7 @@ export const packOf = (
     }
     left -= cost;
     for (const { memory, item } of items) {
-      held.push({ kind: "memory", found: memory, item });
+      held.push({ kind: "memory", found: memory, item, dedupedQuote: false });
     }
   };
   const holdMemory = (entry: Extract<Entry, { kind: "memory" }>) => {
@@ -458,8 +582,14 @@ export const packOf = (
     truncated = true;
     return false;
   };
+  const deduplicateAgainst = automatic ? held : undefined;
+  let passages = 0;
   for (const hold of held) {
     if (hold.kind === "passage") {
+      passages += 1;
+      if (automatic && passages > wholePassages) {
+        continue;
+      }
       const whole = itemOf(hold.found, hold.found.text, true);
       if (
         hold.item?.whole !== true &&
@@ -470,23 +600,16 @@ export const packOf = (
       ) {
         hold.item = whole;
       }
-    } else if (hold.found.quote !== null) {
-      const quoted = { ...hold.item, quote: hold.found.quote };
-      if (fits(packMemoryTokens(quoted) - packMemoryTokens(hold.item))) {
-        hold.item = quoted;
-      }
+    } else {
+      addQuote(deduplicateAgainst, hold, fits);
     }
   }
+  if (automatic) {
+    left += refundCoveredQuotes(held);
+  }
   for (const hold of held) {
-    if (
-      hold.kind === "memory" &&
-      hold.found.context !== null &&
-      hold.item.quote !== null
-    ) {
-      const around = { ...hold.item, context: hold.found.context };
-      if (fits(packMemoryTokens(around) - packMemoryTokens(hold.item))) {
-        hold.item = around;
-      }
+    if (hold.kind === "memory") {
+      addContext(deduplicateAgainst, hold, fits);
     }
   }
   const items = held.flatMap((hold) =>

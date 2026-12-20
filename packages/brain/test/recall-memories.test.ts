@@ -1360,6 +1360,67 @@ describe("recall through memories", () => {
     });
   });
 
+  it("deduplicates a leading memory only after widening its cited passage", async () => {
+    const group = unique("team");
+    const reader = readerOf(unique("ann"), group);
+    const name = word();
+    const alias = word();
+    const statement = `${name} delivers on Fridays.`;
+    const text = `${name} accepts orders. ${statement}`;
+    const version = await shared().addSource({
+      source: unique("minutes"),
+      change: crypto.randomUUID(),
+      text,
+      access: audience(group),
+    });
+    await remember(
+      audience(group),
+      [{ key: "c", kind: "customer", names: [name, alias] }],
+      [
+        fact("c", statement, {
+          basis: { kind: "source", ...version, quote: statement },
+        }),
+      ]
+    );
+    const asked = {
+      question: name,
+      reader,
+      mode: "automatic" as const,
+      budget: { tokens: 3000 },
+    };
+    // Words and entity name rank the memory ahead of its source. The
+    // opening excerpt alone does not include the sentence it quotes.
+    const pack = await shared().recall(asked);
+    expect(pack.items).toMatchObject([
+      { ...version, position: 0, text, whole: true },
+    ]);
+    expect(pack.memories).toMatchObject([
+      { statement, source: version, quote: null, context: null },
+    ]);
+    expect(pack.truncated).toBeFalsy();
+
+    // A separate passage search may be withdrawn. Repack the independently
+    // readable alias result with its original quote and surrounding text.
+    const literal = {
+      ...asked,
+      checked: [version.source],
+      only: "passages" as const,
+    };
+    const passages = [await shared().find(literal)];
+    const byAlias = [await shared().find({ ...asked, question: alias })];
+    const repack = (gone: boolean) =>
+      packAcross(alias, 3000, byAlias, {
+        question: name,
+        findings: findingsWithout(literal, passages, () => gone),
+      });
+    expect(repack(false).memories).toMatchObject([
+      { quote: null, context: null },
+    ]);
+    expect(repack(true).memories).toMatchObject([
+      { quote: statement, context: { text, position: 0 } },
+    ]);
+  });
+
   it("returns ranked sources for a repeated status without carrying extra copies as possible rivals", async () => {
     const group = unique("team");
     const name = word();
