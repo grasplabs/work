@@ -368,6 +368,9 @@ const includeCounterparts = (
   }
 };
 
+const directOrSupported = (hit: FoundMemory) =>
+  hit.step === 0 || hit.bridge !== undefined;
+
 const closeByMeaning = (hit: { score: number }) => hit.score >= 0.5;
 
 /**
@@ -393,7 +396,7 @@ const sharedForTurn = async (
     words.every(strong) &&
     meaning.every(closeByMeaning) &&
     memories.words.every(strong) &&
-    memories.entities.every((hit) => hit.step === 0)
+    memories.entities.every(directOrSupported)
   ) {
     return shared;
   }
@@ -444,7 +447,7 @@ const sharedForTurn = async (
     ) ||
     words.some((hit) => strong(hit) && restricted(hit)) ||
     meaning.some((hit) => closeByMeaning(hit) && restricted(hit)) ||
-    memories.entities.some((hit) => hit.step === 0 && !common(hit)) ||
+    memories.entities.some((hit) => directOrSupported(hit) && !common(hit)) ||
     memories.words.some((hit) => strong(hit) && !common(hit))
   ) {
     return shared;

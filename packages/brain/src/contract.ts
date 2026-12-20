@@ -784,7 +784,8 @@ export interface Finding {
   /**
    * The memories found: by their statement's words, best first, at most
    * `recallLimit`; along the relations of the entities the question
-   * names, nearest first, at most `recallLimit`; and the other current
+   * names, requested paths and attributes first, then nearest, at
+   * most `recallLimit`; and the other current
    * sides of each contested one found, including possible counterparts
    * of linked one-value facts. Only ranked hits can start a group.
    */
@@ -3267,6 +3268,10 @@ export interface FoundMemory extends Memory {
   /** Relations traversed from a linked personal subject, for replay even
    * when the token budget leaves the relations themselves out. */
   via?: ErasedMemory[];
+  /** A directed answer must travel with this relation in the same store. */
+  bridge?: MemoryId;
+  /** Direct answers, then supported paths, then proximity. */
+  priority?: number;
   words: number;
   exact: number;
   step: number;

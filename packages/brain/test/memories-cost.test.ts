@@ -9,7 +9,7 @@ import {
   valueMaxLength,
 } from "../src/contract.ts";
 import { foldName } from "../src/entities.ts";
-import { memoryProjection } from "../src/identity.ts";
+import { maxIdentityRows, memoryProjection } from "../src/identity.ts";
 import {
   audience,
   fact,
@@ -315,6 +315,41 @@ const teamReports = async (
 };
 
 describe("what reading memories costs", () => {
+  it("seeks a rare lowercase name through the reader's passage index", async () => {
+    const { stub, rowsReadBy } = await countedStore();
+    const access = audience("company");
+    const reader = readerOf("ann", "company");
+    await remember(
+      access,
+      [{ key: "a", kind: "project", names: ["Drift"] }],
+      [fact("a", "Glacier")]
+    );
+    const addSource = async (source: string, text: string) =>
+      await stub.addSource({ source, change: source, text, access });
+    await addSource("drawing:one", "The boats drift offshore.");
+    const measure = async () =>
+      await rowsReadBy(async () => {
+        const result = await stub.find({
+          question: "drift",
+          only: "memories",
+          reader,
+          budget: { tokens: 1800 },
+        });
+        expect(
+          result.memories.entities.map(({ statement }) => statement)
+        ).toStrictEqual(["Glacier"]);
+      });
+    const before = await measure();
+    await addSource(
+      "drawing:many",
+      Array.from(
+        { length: 1000 },
+        (_, index) => `# Port ${index}\n\nHarbour instructions.`
+      ).join("\n\n")
+    );
+    await expect(measure()).resolves.toBeLessThanOrEqual(before + seekMargin);
+  });
+
   it("reuses identified relation ends per source audience or writer", async () => {
     const { stub } = await countedStore();
     const group = "team:sales";
@@ -1460,6 +1495,49 @@ describe("what reading memories costs", () => {
     }
   );
 
+  it("keeps reachable facts when a neighbour's owner exceeds the identity budget", async () => {
+    const { stub } = await countedStore();
+    const group = "company";
+    const reader = readerOf("member", group);
+    const { memories } = await add(
+      stub,
+      group,
+      [
+        { key: "a", kind: "routine", names: ["Acme"] },
+        { key: "w", kind: "workflow", names: ["Billing Workflow"] },
+        { key: "p", kind: "person", names: ["Bob"] },
+      ],
+      [
+        fact("w", "Handles billing", { attribute: "owner", object: "p" }),
+        fact("a", "Invoicing", { attribute: "uses", object: "w" }),
+        ...Array.from({ length: recallLimit }, (_, index) =>
+          fact("a", `Detail ${index}`)
+        ),
+      ]
+    );
+    // Grow only the far endpoint beyond the limit. The ordinary walk
+    // has enough direct facts to stop before reaching that endpoint.
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec(
+        `INSERT INTO entity_names(entity,memory,type,value,folded)
+        SELECT m.object,m.row,'name','alias '||j.value,'alias '||j.value
+        FROM memories m CROSS JOIN json_each(?) j WHERE m.id=?`,
+        JSON.stringify(
+          Array.from({ length: maxIdentityRows + 1 }, (_, i) => i)
+        ),
+        memories[0] ?? ""
+      );
+    });
+    const result = await finding(
+      stub,
+      reader,
+      "Who owns the workflow used by Acme?"
+    );
+    expect(result.memories.entities.map((hit) => hit.statement)).toContain(
+      "Invoicing"
+    );
+  });
+
   // A hub the walk reaches: its relations pointing at it (`in`) or from it
   // (`out`, one writer's, each a value of one attribute), a step on (where
   // its relations are counted) and, out, two steps on (where they are
@@ -1511,6 +1589,8 @@ describe("what reading memories costs", () => {
       );
       const hub = { id: entities.h ?? "", kind: hubKind } as const;
       const ask = async () => await finding(stub, reader, name);
+      const directed = async () =>
+        await finding(stub, reader, `Who is the manager of ${name}?`);
       await hubRelations(stub, group, reader, hub, 100, direction);
       const alias = await add(
         stub,
@@ -1537,11 +1617,14 @@ describe("what reading memories costs", () => {
       };
       const small = await rowsReadBy(counterpart);
       const found = await ask();
+      expect(found.memories.entities.length).toBeLessThanOrEqual(recallLimit);
       expect(
         found.memories.entities.map(({ statement }) => statement)
       ).toContain("Another office fact");
       const few = await rowsReadBy(ask);
+      const fewDirected = await rowsReadBy(directed);
       await hubRelations(stub, group, reader, hub, 4900, direction);
+      expect(flat(fewDirected, await rowsReadBy(directed))).toBeTruthy();
       const many = await rowsReadBy(ask);
 
       const large = await rowsReadBy(counterpart);
