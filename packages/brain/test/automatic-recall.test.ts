@@ -46,6 +46,361 @@ describe("automatic shared recall", () => {
     await reset();
   });
 
+  it.each(["company", "team"])(
+    "projects a %s identity link separately for each audience",
+    async (group) => {
+      const people = ["Linden", "Redwood"].map((key) => ({
+        key,
+        names: [key],
+        kind: "person" as const,
+        identifiers: [{ type: "email" as const, value: `${key}@example.test` }],
+      }));
+      const first = await remember(audience("company"), people, [
+        fact("Linden", "Orders"),
+        fact("Redwood", "Shipping"),
+      ]);
+      await remember(
+        audience(group),
+        [
+          {
+            key: "both",
+            kind: "person",
+            identifiers: people.flatMap((p) => p.identifiers),
+          },
+        ],
+        [fact("both", "Directory")],
+        reader
+      );
+      const request = { question: "Redwood", reader, budget, companyGroups };
+      const found = await shared().find(request);
+      const open = await shared().find({
+        ...request,
+        reader: readerOf("reader", "company"),
+      });
+      const publicFacts = (hits: typeof found.memories.entities) =>
+        hits
+          .filter((hit) => first.memories.includes(hit.id))
+          .toSorted((a, b) => a.statement.localeCompare(b.statement))
+          .map((hit) => [hit.statement, hit.about]);
+      expect(publicFacts(found.memories.entities)).toStrictEqual(
+        publicFacts(open.memories.entities)
+      );
+      expect(publicFacts(found.memories.entities)).toHaveLength(
+        group === "team" ? 1 : 2
+      );
+    }
+  );
+
+  it("keeps a company answer when an older team card shares its name", async () => {
+    const site = [
+      { key: "site", kind: "customer" as const, names: ["Harbor Supplies"] },
+    ];
+    await remember(audience("team"), site, [fact("site", "Earlier")]);
+    const later = await remember(audience("company"), site, [
+      fact("site", "Open"),
+    ]);
+    const pack = await automaticPack({
+      question: "Harbor Supplies",
+      reader,
+      budget,
+      companyGroups,
+    });
+    expect(pack.memories).toContainEqual(
+      expect.objectContaining({ statement: "Open", about: later.entities.site })
+    );
+  });
+
+  it("keeps the context of both sides of a company dispute on a team-linked card", async () => {
+    const email = { type: "email" as const, value: "linden@example.test" };
+    const ref = { type: "ref" as const, value: "crm:redwood" };
+    await remember(
+      audience("company"),
+      [{ key: "p", kind: "person", identifiers: [email] }],
+      [fact("p", "Directory")]
+    );
+    const one = await add("one", "Earlier report: cobalt manager.", "company");
+    const two = await add("two", "Later report: director.", "company");
+    const person = { key: "p", kind: "person" as const, identifiers: [ref] };
+    await remember(
+      audience("company"),
+      [person],
+      [
+        fact("p", "Cobalt manager", {
+          attribute: "role",
+          value: "manager",
+          basis: { kind: "source", ...one, quote: "cobalt manager" },
+        }),
+      ]
+    );
+    await remember(
+      audience("company"),
+      [person],
+      [
+        fact("p", "Director", {
+          attribute: "role",
+          value: "director",
+          basis: { kind: "source", ...two, quote: "director" },
+        }),
+      ]
+    );
+    await remember(
+      audience("team"),
+      [{ ...person, identifiers: [email, ref] }],
+      [fact("p", "Directory link")],
+      reader
+    );
+    const found = await shared().find({
+      reader,
+      budget,
+      companyGroups,
+      question: "cobalt",
+    });
+    expect(found.memories.words[0]?.context?.text).toContain("Earlier report");
+    expect(found.memories.rivals[0]?.context?.text).toContain("Later report");
+    expect(found.memories.rivals[0]?.about).toBe(
+      found.memories.words[0]?.about
+    );
+  });
+
+  it.each(["lowercase", "capitalized"])(
+    "uses company prose to judge a name despite %s team prose",
+    async (direction) => {
+      await remember(
+        audience("company"),
+        [{ key: "p", kind: "person", names: ["Will", "Drift"] }],
+        [fact("p", "Dispatch")]
+      );
+      if (direction === "capitalized") {
+        await add("one", "Boats drift slowly.", "company");
+        await add("two", "Clouds drift away.", "company");
+      }
+      await Promise.all(
+        ["a", "b", "c"].map(
+          async (source) =>
+            await add(
+              source,
+              direction === "lowercase"
+                ? "Boats drift slowly and will return."
+                : "Ask Drift tomorrow."
+            )
+        )
+      );
+      const request = {
+        reader,
+        budget,
+        companyGroups,
+        only: "memories" as const,
+      };
+      const found = await shared().find({
+        ...request,
+        question: "review drift",
+      });
+      expect(found.memories.entities.map((hit) => hit.statement)).toStrictEqual(
+        direction === "lowercase" ? ["Dispatch"] : []
+      );
+      const will = await shared().find({
+        ...request,
+        question: "Who is Will?",
+      });
+      expect(will.memories.entities[0]?.statement).toBe("Dispatch");
+    }
+  );
+
+  it("ranks the requested team attribute and its bridge before newer notes", async () => {
+    const site = { key: "site", kind: "customer" as const, names: ["Harbor"] };
+    const first = await remember(
+      audience("team"),
+      [site, { key: "owner", kind: "person", names: ["Ada"] }],
+      [
+        fact("site", "Assigned", {
+          attribute: "account_owner",
+          object: "owner",
+        }),
+        fact("owner", "Director", { attribute: "role", value: "Director" }),
+      ]
+    );
+    await remember(
+      audience("team"),
+      [{ ...site, id: first.entities.site ?? "" }],
+      Array.from({ length: recallLimit + 5 }, (_, i) =>
+        fact("site", `Note ${i}`)
+      ),
+      reader
+    );
+    const pack = await automaticPack({
+      question: "What is the role of the account owner for Harbor?",
+      reader,
+      budget,
+      companyGroups,
+    });
+    expect(pack.memories.map((hit) => hit.statement)).toStrictEqual(
+      expect.arrayContaining(["Assigned", "Director"])
+    );
+  });
+
+  it("keeps the company projection of a neighbour reached through an open relation", async () => {
+    const people = ["Linden", "Redwood"].map((key) => ({
+      key,
+      kind: "person" as const,
+      names: [key],
+      identifiers: [{ type: "email" as const, value: `${key}@example.test` }],
+    }));
+    const first = await remember(
+      audience("company"),
+      [...people, { key: "site", kind: "customer", names: ["Harbor"] }],
+      [
+        fact("Linden", "Other"),
+        fact("site", "Assigned", {
+          attribute: "account_owner",
+          object: "Redwood",
+        }),
+        fact("Redwood", "Dispatch"),
+      ]
+    );
+    await remember(
+      audience("team"),
+      [
+        {
+          key: "both",
+          kind: "person",
+          identifiers: people.flatMap((p) => p.identifiers),
+        },
+      ],
+      [fact("both", "Directory")],
+      reader
+    );
+    const pack = await automaticPack({
+      question: "Harbor",
+      reader,
+      budget,
+      companyGroups,
+    });
+    expect(
+      pack.memories.map((hit) => [hit.statement, hit.about])
+    ).toStrictEqual([
+      ["Assigned", first.entities.site],
+      ["Dispatch", first.entities.Redwood],
+    ]);
+  });
+
+  it("keeps the same open meaning shortlist with a wider reader search", async () => {
+    const model = { name: "test", build: "1" };
+    const size = recallLimit + 5;
+    const archive = await add(
+      "archive",
+      Array.from({ length: size }, (_, i) =>
+        `Inventory ${i} `.padEnd(650, "x")
+      ).join("\n\n"),
+      "company"
+    );
+    const team = await add("team", "Dispatch");
+    await shared().putVectors({
+      model: { name: vectorModelNameOf(model), centre: [0, 0] },
+      vectors: [
+        ...Array.from({ length: size }, (_, position) => ({
+          chunk: { ...archive, position },
+          vector: [0.8, 0.6],
+        })),
+        { chunk: { ...team, position: 0 }, vector: [1, 0] },
+      ],
+    });
+    const request = {
+      reader,
+      budget,
+      question: "catalogue",
+      meaning: { model, vector: [1, 0], floor: 0.35 },
+    };
+    const company = await shared().find({
+      ...request,
+      reader: readerOf("reader", "company"),
+    });
+    const automatic = await shared().find({ ...request, companyGroups });
+    expect(company.meaning).toHaveLength(recallLimit);
+    expect(
+      automatic.meaning.filter((hit) => hit.source === "archive")
+    ).toStrictEqual(company.meaning);
+  });
+
+  it.each(["Harbor", "cobalt quartz"])(
+    "retains a company memory for %s after a full page of team reports is withheld",
+    async (question) => {
+      const first = await remember(
+        audience("company"),
+        [{ key: "site", kind: "customer", names: ["Harbor"] }],
+        [fact("site", "Cobalt quartz delivery")]
+      );
+      const notes = Array.from(
+        { length: recallLimit + 5 },
+        (_, i) => `Cobalt quartz note ${i}.`
+      );
+      const source = await add("checked:reports", notes.join(" "));
+      await remember(
+        audience("team"),
+        [{ key: "site", kind: "customer", id: first.entities.site ?? "" }],
+        notes.map((quote) =>
+          fact("site", quote, { basis: { kind: "source", ...source, quote } })
+        ),
+        reader
+      );
+      const request = {
+        question,
+        reader,
+        budget,
+        companyGroups,
+        only: "memories" as const,
+        checked: ["checked:"],
+      };
+      const found = await shared().find(request);
+      const left = findingsWithout(request, [found], () => true);
+      expect(
+        packAcross(question, budget.tokens, left).memories.map(
+          (hit) => hit.statement
+        )
+      ).toStrictEqual(["Cobalt quartz delivery"]);
+    }
+  );
+
+  it("keeps an independent strong vector match on an otherwise ambiguous day", async () => {
+    const model = { name: "test", build: "1" };
+    const version = await add("calendar", "Warehouse audit on 14 March 2027.");
+    await shared().putVectors({
+      model: { name: vectorModelNameOf(model), centre: [0, 0] },
+      vectors: [{ chunk: { ...version, position: 0 }, vector: [1, 0] }],
+    });
+    const pack = await automaticPack({
+      question: "Inspect supplies on 14 March 2027",
+      reader,
+      budget,
+      companyGroups,
+      meaning: { model, vector: [1, 0], floor: 0.35 },
+    });
+    expect(pack.items.map((hit) => hit.source)).toStrictEqual(["calendar"]);
+  });
+
+  it("ignores a pending source when narrowing a day lookup", async () => {
+    await add("dispatch", "Quartz delivery on 2027-03-14.");
+    await Promise.all(
+      [15, 16, 17, 18].map(
+        async (day) => await add(`other${day}`, `Workshop on 2027-03-${day}.`)
+      )
+    );
+    await add("checked:calendar", "Happening on 2027-03-14.");
+    const request = {
+      question: "What is happening on 14 March 2027?",
+      reader,
+      budget,
+      companyGroups,
+      checked: ["checked:"],
+    };
+    const found = await shared().find(request);
+    const left = findingsWithout(request, [found], () => true);
+    expect(
+      packAcross(request.question, budget.tokens, left).items.map(
+        (hit) => hit.source
+      )
+    ).toStrictEqual(["dispatch"]);
+  });
+
   it("keeps evidence per chunk and counts checked terms only while their source stands", async () => {
     const question = "Which depot handles cobalt quartz marble and garnet?";
     const request = { question, reader, budget, checked: ["drawing:"] };
@@ -749,14 +1104,13 @@ describe("automatic shared recall", () => {
       expect(displaced.memories.entities.map(({ id }) => id)).not.toContain(
         memory
       );
-      expect(automatic.memories.entities).toHaveLength(recallLimit);
-      expect(automatic.memories.entities).toStrictEqual(
+      expect(automatic.memories.entities.slice(0, recallLimit)).toStrictEqual(
         explicit.memories.entities
       );
     }
   );
 
-  it("follows only open relations and stops at a reader's hub", async () => {
+  it("follows only open relations and keeps company relations at a reader's hub", async () => {
     const first = await remember(
       audience("company"),
       [
@@ -812,7 +1166,10 @@ describe("automatic shared recall", () => {
       ),
       reader
     );
-    await expect(answers()).resolves.toStrictEqual([]);
+    await expect(answers()).resolves.toStrictEqual([
+      "Manages orders",
+      "Delivery tomorrow",
+    ]);
     const open = await shared().find({
       ...request,
       reader: readerOf("reader", "company"),

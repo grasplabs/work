@@ -647,10 +647,21 @@ interface Packed {
   original?: Original | undefined;
 }
 
-// A restricted passage can affect trimming or displace support even
+// Restricted evidence can affect trimming or displace support even
 // when it misses the budget. Repack both snapshots from their own open
-// candidates if no such passage is actually handed over.
+// candidates if no independent restricted hit is handed over.
 const citesRestricted = (pack: Pack, shared: SharedFinding) => {
+  // A late rival only completes a correction. It cannot admit itself.
+  if (
+    pack.memories.some(
+      (hit) =>
+        shared.restrictedMemories?.has(hit.memory) === true &&
+        (hit.found !== "contested" ||
+          shared.lateRivals?.has(hit.memory) !== true)
+    )
+  ) {
+    return true;
+  }
   const rows = shared.restrictedRows;
   if (!rows) {
     return false;
@@ -672,28 +683,51 @@ const citesRestricted = (pack: Pack, shared: SharedFinding) => {
   );
 };
 
+const hasEvidence = (pack: Pack) =>
+  pack.items.length > 0 || pack.memories.length > 0;
+
+const hasRestrictedMatch = (shared: SharedFinding) =>
+  [...shared.memories.words, ...shared.memories.entities].some(
+    (hit) =>
+      shared.restrictedMemories?.has(hit.id) === true &&
+      shared.lateRivals?.has(hit.id) !== true
+  ) ||
+  [
+    ...shared.words,
+    ...shared.meaning,
+    ...shared.exact,
+    ...shared.stopWords,
+  ].some((hit) => shared.restrictedRows?.has(hit.row) === true);
+
 const openFindings = (found: Findings): Findings => {
   const [shared, own] = found;
-  const { restrictedRows, lateRivals, ...base } = shared;
-  if (!restrictedRows && !lateRivals) {
+  const { restrictedRows, restrictedMemories, lateRivals, ...base } = shared;
+  if (!restrictedRows && !restrictedMemories && !lateRivals) {
     return found;
   }
   const open = (hit: { row: number }) => restrictedRows?.has(hit.row) !== true;
   const omittedFacts = new Map<string, string>();
-  const rivals = shared.memories.rivals.filter((hit) => {
-    if (lateRivals?.has(hit.id) !== true) {
+  const keepMemory = (hit: FoundMemory) => {
+    if (
+      restrictedMemories?.has(hit.id) !== true &&
+      lateRivals?.has(hit.id) !== true
+    ) {
       return true;
     }
     omittedFacts.set(hit.id, factKeyOf(hit));
     return false;
-  });
+  };
   const kept = {
     ...base,
     words: shared.words.filter(open),
     meaning: shared.meaning.filter(open),
     exact: shared.exact.filter(open),
     stopWords: shared.stopWords.filter(open),
-    memories: { ...shared.memories, rivals },
+    memories: {
+      words: shared.memories.words.filter(keepMemory),
+      entities: shared.memories.entities.filter(keepMemory),
+      rivals: shared.memories.rivals.filter(keepMemory),
+    },
     omittedFacts,
   };
   return own ? [kept, own] : [kept];
@@ -733,16 +767,29 @@ const packedFrom = (
   if (
     !open &&
     [found[0], first?.found[0]].some(
-      (hit) => hit?.restrictedRows ?? hit?.lateRivals
+      (hit) => hit?.restrictedRows ?? hit?.restrictedMemories ?? hit?.lateRivals
     ) &&
     !citesRestricted(packed, findings[0]) &&
     !(original && citesRestricted(packed, original.findings[0]))
   ) {
-    return packedFrom(
+    const fallback = packedFrom(
       personId,
       { request, found, checks, withheld, first, company },
       true
     );
+    // Prefer company evidence that fits. If neither pack fits anything,
+    // a still-present team match (including a private correction's other
+    // side) owns the cut. Withheld evidence must never count toward it.
+    if (
+      !packed.truncated ||
+      hasEvidence(packed) ||
+      hasEvidence(fallback.packed) ||
+      ![findings[0], original?.findings[0]].some(
+        (hit) => hit !== undefined && hasRestrictedMatch(hit)
+      )
+    ) {
+      return fallback;
+    }
   }
   return {
     pack: recalledOf(packed, findings, personId, original),

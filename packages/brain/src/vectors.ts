@@ -1,3 +1,4 @@
+import { recallLimit } from "./contract.ts";
 import type {
   Finding,
   FoundChunk,
@@ -1055,7 +1056,7 @@ const closestOf = (
     if (inReader) {
       personal += 1;
     }
-    return (inCommon && shared <= limit) || (inReader && personal <= limit);
+    return inCommon ? shared <= recallLimit : inReader && personal <= limit;
   });
 };
 

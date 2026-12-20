@@ -33,6 +33,7 @@ import {
   termsOf,
   wordsOf,
   isTelling,
+  holdsTerm,
   matchesAny,
 } from "./words.ts";
 import type { Terms, Word, WordMemo } from "./words.ts";
@@ -848,39 +849,6 @@ const restrictedAudiences = (
   );
 };
 
-const undouble = (word: string) =>
-  word.replaceAll(/(?<letter>.)\k<letter>/gu, "$<letter>");
-
-// A direct stem is evidence in either direction. For two reduced forms,
-// look for shared spelling too. A stem can change the last letter or
-// double a letter in the root. A short common prefix alone is ambiguous.
-const supports = (term: Word, word: Word) =>
-  term.word === word.word ||
-  term.stems.includes(word.word) ||
-  word.stems.includes(term.word) ||
-  term.stems.some((stem) => {
-    if (!word.stems.includes(stem)) {
-      return false;
-    }
-    const shared = (root: string) =>
-      term.word.includes(root) && word.word.includes(root);
-    if ([term.word, word.word, stem].some(shared)) {
-      return true;
-    }
-    if (stem.length < 4) {
-      return false;
-    }
-    const root = undouble(stem);
-    return (
-      shared(stem.slice(0, 3)) ||
-      [word.word, term.word].every((form) =>
-        undouble(form)
-          .slice(-root.length - 2)
-          .includes(root)
-      )
-    );
-  });
-
 // A short value can follow a label directly. In prose, compare the
 // words immediately around the subject, not stop words anywhere in it.
 const directAnswer = (
@@ -889,16 +857,15 @@ const directAnswer = (
   distinct: readonly Word[],
   stops: ReadonlySet<string>
 ) => {
-  // A short bare stem of the question can be a different word. With
-  // just one subject, require more than that to admit a team passage.
+  // A stem of the question alone need not be the same subject.
   const forms = new Set(
     distinct
       .filter(
         (word) =>
-          supports(subject, word) &&
-          (word.word.length >= 4 || !subject.stems.includes(word.word))
+          word.word === subject.word ||
+          (word.stems.length > 0 && holdsTerm([word], subject))
       )
-      .map(({ word }) => word)
+      .map((word) => word.word)
   );
   const matches = (word: string) => forms.has(word);
   const words = sequenceOf(text);
@@ -931,14 +898,9 @@ const relatedPassages = (
 ) => {
   const asked = matchesAny(terms.telling);
   const context = (hit: FoundPassage) =>
-    wordsOf(hit.text, memo)
-      .filter(
-        (word) => word.word.length >= 5 && isTelling(word.word) && !asked(word)
-      )
-      .map(({ word, stems }) => ({
-        word,
-        stems: stems.filter((stem) => stem.length >= 5 && isTelling(stem)),
-      }));
+    wordsOf(hit.text, memo).filter(
+      (word) => isTelling(word.word) && !asked(word)
+    );
   const evidence = anchors.map((hit) => ({
     audience: audiences.get(hit.row),
     matches: matchesAny(context(hit)),
@@ -955,68 +917,6 @@ const relatedPassages = (
       strong.add(hit.row);
     }
   }
-};
-
-const asksForDay = (
-  terms: Terms,
-  exacts: readonly Exact[],
-  dates: Set<string>,
-  subjects: Word[],
-  exact: Finding["exact"],
-  count: number,
-  counts: number[],
-  memo: WordMemo
-) => {
-  // If the day distinguishes entries among many dates, it can be
-  // the primary lookup key. Prefer a named subject on that day over
-  // every other entry, even one whose vector mostly matches the date.
-  const day =
-    exacts.length === 1 && exacts[0]?.kind === "date" ? exacts[0] : undefined;
-
-  return (
-    day !== undefined &&
-    (subjects.length === 0 ||
-      (day.days.every((item) => item.year !== 0) &&
-        terms.stops.length > 0 &&
-        subjects.length <= dates.size &&
-        terms.telling.some(
-          ({ word }, index) =>
-            dates.has(word) && (counts[index] ?? 0) > count * 2
-        ) &&
-        !exact.some(
-          (hit) =>
-            hit.parts.includes(0) &&
-            subjects.some((term) =>
-              wordsOf(hit.text, memo).some((word) => supports(term, word))
-            )
-        )))
-  );
-};
-
-// A subject introducing a paragraph or repeated throughout a passage
-// carries more evidence than the same word buried in prose.
-const distinctiveMatch = (
-  text: string,
-  word: string,
-  count: number,
-  shared: number,
-  stops: number
-) => {
-  if (count === 0) {
-    return false;
-  }
-  const sections = text.split(/\n\s*\n/u);
-  const starts = sections.slice(1).some((part) => sequenceOf(part)[0] === word);
-  const occurrences = sequenceOf(text).filter((token) => token === word).length;
-  return (
-    (starts && (shared > 0 || word.length >= 8)) ||
-    (occurrences >= 3 && shared > 0 && count <= 3) ||
-    (shared >= 2 && shared === stops && count <= 3) ||
-    (count === 1 &&
-      placedOf(text).some(
-        (token) => token.word === word && text[token.start - 1] === "-"
-      ))
-  );
 };
 
 const strongPassages = (
@@ -1037,10 +937,33 @@ const strongPassages = (
   const memo: WordMemo = new Map();
   // A date or identifier supplies one signal, never separate subjects
   // for its individual components.
-  const dates = referenceWords(exacts);
-  const subjects = terms.telling.filter(({ word }) => !dates.has(word));
-  const matched = (words: readonly Word[]) =>
-    subjects.filter((term) => words.some((word) => supports(term, word)));
+  const references = referenceWords(exacts);
+  const subjects = terms.telling.filter(({ word }) => !references.has(word));
+  const matched = (words: readonly Word[]) => {
+    const matches = subjects.filter((term) => holdsTerm(words, term));
+    // When both texts still have unmatched subjects, require a visible
+    // root for a match between two different inflections.
+    if (
+      matches.length === subjects.length ||
+      words.filter((word) => isTelling(word.word)).every(matchesAny(matches))
+    ) {
+      return matches;
+    }
+    return matches.filter((term) =>
+      words.some(
+        (word) =>
+          term.word === word.word ||
+          term.stems.includes(word.word) ||
+          word.stems.includes(term.word) ||
+          term.stems.some(
+            (stem) =>
+              word.stems.includes(stem) &&
+              word.word.includes(stem) &&
+              term.word.includes(stem)
+          )
+      )
+    );
+  };
   const lead = common.find(stable);
   const leading = lead ? matched(wordsOf(lead.text, memo)) : [];
   const stops = new Set(terms.stops.map((stop) => stop.slice(1, -1)));
@@ -1059,7 +982,7 @@ const strongPassages = (
     candidates.set(hit.row, hit);
   }
   for (const hit of found.meaning) {
-    if (!dated.has(hit.row) && hit.score >= (hit.contextual ? 0.57 : 0.5)) {
+    if (hit.score >= (hit.contextual ? 0.57 : 0.5)) {
       strong.add(hit.row);
     }
     candidates.set(hit.row, hit);
@@ -1067,48 +990,87 @@ const strongPassages = (
   for (const hit of found.words) {
     candidates.set(hit.row, hit);
   }
-  const dayLookup = asksForDay(
-    terms,
-    exacts,
-    dates,
-    subjects,
-    exact,
-    dated.size,
-    found.automatic?.counts ?? [],
-    memo
-  );
+  const counts = found.automatic?.counts ?? [];
+  const asksForDay = () => {
+    const day =
+      exacts.length === 1 && exacts[0]?.kind === "date" ? exacts[0] : undefined;
+    const onDay = exact.filter((hit) => stable(hit) && hit.parts.includes(0));
+    // A complete date can be a lookup key when it distinguishes
+    // entries and no stable entry on that date names a better subject.
+    return (
+      day !== undefined &&
+      (subjects.length === 0 ||
+        (day.days.every((item) => item.year !== 0) &&
+          stops.size > 0 &&
+          terms.telling.some(
+            ({ word }, index) =>
+              references.has(word) && (counts[index] ?? 0) > onDay.length
+          ) &&
+          !onDay.some((hit) => matched(wordsOf(hit.text, memo)).length > 0)))
+    );
+  };
+  const dayLookup = asksForDay();
+  const semantic = found.meaning.find(stable);
+  const distinctive = (
+    hit: FoundPassage,
+    tokens: string[],
+    word: string,
+    count: number,
+    phrasing: boolean
+  ) => {
+    // A heading repeated in the body is not independent evidence.
+    const repeated = hit.text.split("\n").some((line) => {
+      const parts = sequenceOf(line);
+      return parts.indexOf(word) !== parts.lastIndexOf(word);
+    });
+    const emphasized = hit.text
+      .split(/\n\s*\n/u)
+      .slice(1)
+      .some((part) => sequenceOf(part)[0] === word);
+    const overlap = [...stops].some((stop) => tokens.includes(stop));
+    // Distinguish an entry heading or a recurring subject from an
+    // isolated mention. Repetition alone says nothing about intent.
+    return (
+      emphasized ||
+      (overlap && repeated) ||
+      (phrasing &&
+        stops.size >= 2 &&
+        (count === 1 ||
+          tokens.some(
+            (token, i) => token === word && stops.has(tokens[i - 1] ?? "")
+          )))
+    );
+  };
   const corroborated = (
     hit: FoundPassage,
-    words: Word[],
     single?: Terms["telling"][number]
   ) => {
     if (
-      !found.automatic ||
-      exacts.length > 0 ||
+      !stable(hit) ||
+      exacts.length ||
       subjects.length < 2 ||
       (single && leading.includes(single))
     ) {
       return false;
     }
     const tokens = sequenceOf(hit.text);
-    const shared = [...stops].filter((word) => tokens.includes(word)).length;
-    // A lower-scoring vector alone is insufficient. Corroborate only
-    // the reader's best plain hit with the complete query phrasing and
-    // a literal term, or several distinct words of that phrasing.
-    const [semantic] = found.meaning;
+    const literal = single !== undefined && tokens.includes(single.word);
+    const phrasing =
+      stops.size > 0 && [...stops].every((word) => tokens.includes(word));
     if (
       semantic?.row === hit.row &&
       !semantic.contextual &&
-      shared === stops.size &&
-      (shared >= 3 || (shared > 0 && single && tokens.includes(single.word)))
+      phrasing &&
+      (literal || stops.size >= 2)
     ) {
       return true;
     }
-    if (!single || !words.some((word) => word.word === single.word)) {
+    // A lone literal needs independent evidence in the passage itself.
+    if (!single || !literal) {
       return false;
     }
-    const count = found.automatic.counts[subjects.indexOf(single)] ?? 0;
-    return distinctiveMatch(hit.text, single.word, count, shared, stops.size);
+    const count = counts[terms.telling.indexOf(single)] ?? 0;
+    return distinctive(hit, tokens, single.word, count, phrasing);
   };
   const evidence = (hit: FoundPassage) => {
     if (strong.has(hit.row)) {
@@ -1117,7 +1079,7 @@ const strongPassages = (
     const words = wordsOf(hit.text, memo);
     const matches = matched(words);
     const [single] = matches;
-    if (matches.length < 2 && corroborated(hit, words, single)) {
+    if (matches.length < 2 && corroborated(hit, single)) {
       return "standalone";
     }
     if (!single) {
@@ -1354,6 +1316,7 @@ export const find = (
           links,
           words: memoryWords,
           inProse: proseUsage(sql, reader, search, checked),
+          companyProse: company && proseUsage(sql, company, search, checked),
           withPassages,
         },
         way

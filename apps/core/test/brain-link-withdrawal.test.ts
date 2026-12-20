@@ -1573,10 +1573,10 @@ describe("a chat's recall that linked a private note to a shared card", () => {
       await ask(question);
       const sent = () => JSON.stringify(provider.requests.at(-1)?.body);
       const before = sent();
-      // When the name ranks first, the citation already carries the team
-      // placement. A team-only rival also keeps the dispute out of the
-      // company fallback altogether. Only a company citation needs a pin.
-      const needsPin = ["shared", "shared name first"].includes(mode);
+      // Every public side keeps its company placement in either search
+      // order. The extra pin protects the team's dispute grouping. A
+      // team-only side already carries that placement on its citation.
+      const needsPin = mode.startsWith("shared");
       const pins = turn.resting.map(brainRestingMemoryRead);
       const access = sharedOnly
         ? {

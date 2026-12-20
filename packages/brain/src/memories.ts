@@ -1700,7 +1700,9 @@ export const memoriesByWords = (
   const exacts = search.company ? exactsOf(question) : [];
   const references = referenceWords(exacts);
   const subjects = telling.filter(({ word }) => !references.has(word));
-  const winners: (WordsOrder & { memory: MemoryFound })[] = [];
+  type Winner = WordsOrder & { memory: MemoryFound };
+  const winners: Winner[] = [];
+  const reserve: Winner[] = [];
   const matches = new Map<number, WordMatch>();
   // An alias walk can prove later hits to be restatements too. Keep
   // that bounded cache only for many-value batches. For one-value
@@ -1765,7 +1767,7 @@ export const memoriesByWords = (
           }
         }
         const memory = rankedMemoryOf(row, search);
-        winners.push({
+        const winner = {
           words,
           exact,
           id: row.id,
@@ -1773,11 +1775,17 @@ export const memoriesByWords = (
           confirmed: row.confirmation !== null,
           confirmedByReader: memory.confirmedByReader,
           memory: { ...memory, words, exact },
-        });
+        };
+        winners.push(winner);
+        if (search.company && row.restricted !== 1) {
+          reserve.push(winner);
+        }
       }
     }
     winners.sort(byWordsFound);
     winners.splice(recallLimit);
+    reserve.sort(byWordsFound);
+    reserve.splice(recallLimit);
     matches.clear();
   };
   for (const match of sql.exec<WordMatch>(
@@ -1787,7 +1795,8 @@ export const memoriesByWords = (
     JSON.stringify(reader.groups),
     at
   )) {
-    const last = winners[recallLimit - 1];
+    // A later public match can still fill a place after withholding.
+    const last = (search.company ? reserve : winners)[recallLimit - 1];
     if (
       last &&
       byWordsFound(
@@ -1818,5 +1827,5 @@ export const memoriesByWords = (
   if (matches.size) {
     rank();
   }
-  return winners.map(({ memory }) => memory);
+  return [...new Set([...winners, ...reserve])].map(({ memory }) => memory);
 };

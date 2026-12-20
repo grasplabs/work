@@ -727,6 +727,8 @@ export interface Finding {
   companyCoverage?: true;
   /** Rows independently admitted outside company scope. */
   restrictedRows?: Set<number>;
+  /** Shared reports that require the wider audience, including their disputes. */
+  restrictedMemories?: Set<MemoryId>;
   /** Names outside the shared rankings, with just their witness ids.
    * Only a hit in the personal rankings needs the full record. */
   otherSubjects?: { at: Date; witnesses: Map<EntityId, MemoryId> };
@@ -795,6 +797,8 @@ export interface Finding {
    * most `recallLimit`; and the other current
    * sides of each contested one found, including possible counterparts
    * of linked one-value facts. Only ranked hits can start a group.
+   * Automatic lists also retain the top company reports for repacking
+   * after withholding. The same limit applies after merging.
    */
   memories: {
     words: FoundMemory[];

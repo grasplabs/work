@@ -3357,6 +3357,30 @@ const remembered = async (group: string, statement: string) =>
 // its words said not found; a contested fact is shown one-sided; the
 // audit log counts what wasn't handed over.
 describe("the recall before a question hands over memories", setUpTime, () => {
+  it("fills an empty budget-truncated team pack from the company memories", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { group } = await teamOf(userId);
+    const question = word();
+    await rememberedAbout("company", question, [{ statement: "Open" }]);
+    await rememberedAbout(
+      group,
+      question,
+      Array.from({ length: recallLimit + 5 }, (_, i) => ({
+        statement: `Report ${i} ${"details ".repeat(100)}`,
+      }))
+    );
+    const result = await recallOwnedAs(
+      env,
+      userId,
+      { question, personal: true, budget: { tokens: 100 } },
+      "automatic"
+    );
+    expect(result.pack.memories.map((hit) => hit.statement)).toStrictEqual([
+      "Open",
+    ]);
+    expect(result.pack.truncated).toBeFalsy();
+  });
+
   it("uses each question for its own excerpt and marks the literal-only private read", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const readers = owner(userId);
@@ -4592,7 +4616,17 @@ const unrankedNamesake = async (teamStatus?: string) => {
   // A weak team hit triggers a company search, where the alias is unknown.
   const topic = word();
   await remembered(group, `Notes on ${topic}`);
-  return { person, alias, topic, right, status, source, readers, correction };
+  return {
+    person,
+    alias,
+    topic,
+    right,
+    status,
+    source,
+    readers,
+    correction,
+    group,
+  };
 };
 
 // Memories a recall handed over, read again on every later request
@@ -4837,6 +4871,23 @@ describe("memories a recall handed over, read again", setUpTime, () => {
         memories: handed.memories.map(({ memory }) => memory),
       },
     ]);
+  });
+
+  it("keeps a late rival when the pack cites an independent team memory", async () => {
+    const restricted = word();
+    const { person, alias, group, right } = await unrankedNamesake(restricted);
+    const subject = word();
+    const statement = word();
+    await rememberedAbout(group, subject, [{ statement }]);
+    const pass = await startTurnRecallAs(env, person.userId, {
+      question: `${alias} ${subject}`,
+      personal: true,
+      budget: turnRecallBudget,
+    }).first;
+    expect(pass.pack.memories.map((hit) => hit.statement)).toStrictEqual(
+      expect.arrayContaining([statement, restricted, right])
+    );
+    expect(pass.pack.contested).toHaveLength(1);
   });
 
   it("withholds the whole linked dispute when the last team passage is withheld", async () => {

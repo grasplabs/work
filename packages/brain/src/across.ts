@@ -76,6 +76,7 @@ export const foundNothing = ({
   automatic: _automatic,
   companyCoverage: _coverage,
   restrictedRows: _restricted,
+  restrictedMemories: _restrictedMemories,
   ...passages
 }: Finding): boolean =>
   Object.values(passages).every((list) => list.length === 0) &&
