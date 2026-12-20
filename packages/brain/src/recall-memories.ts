@@ -1575,8 +1575,10 @@ export const findMemories = (
       : way("entities", search);
   const ranked = [...words, ...meaning, ...entities];
   rivals.push(...rivalsOf(sql, [...ranked, ...rivals], scope));
-  for (const rival of rivals) {
-    paths.record(rival);
+  // A semantic hit can outlive the ranked graph hit for the same
+  // statement. Keep its path for the host's standing and replay checks.
+  for (const hit of [...meaning, ...rivals]) {
+    paths.record(hit);
   }
   const withContext = (hit: Reached) =>
     withPassages ? { ...hit, context: contextOf(sql, hit) } : hit;

@@ -40,7 +40,6 @@ import type { ChannelPlace } from "../src/channels/door.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatAudiences, teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { embedderModel } from "../src/embedder.ts";
 import { brainMemoryRead } from "../src/history-access.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
 import {
@@ -80,7 +79,7 @@ import { heldCallsOf } from "./chat-follow.ts";
 import { heldMail, sendMailCode } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
 import { appConnection } from "./mail-connection.ts";
-import { meantAs, questionVectorIn } from "./meaning-vectors.ts";
+import { embedStatements, meantAs } from "./meaning-vectors.ts";
 import {
   answeringProvider,
   fakeProvider,
@@ -3032,42 +3031,6 @@ const rememberedAbout = async (
 const remembered = async (group: string, statement: string) =>
   await rememberedAbout(group, `Depot ${word()}`, [{ statement }]);
 
-// Give the statements a chosen angle to the actual question vector. A
-// quarter turn of each pair of coordinates gives an orthogonal unit vector.
-const embedStatements = async (
-  question: string,
-  scores: Map<string, number>
-) => {
-  const vector = await questionVectorIn(question);
-  const embeddingModel = await embedderModel();
-  const atScore = (score: number) =>
-    vector.map((value, i) => {
-      const other = i % 2 === 0 ? -(vector[i + 1] ?? 0) : (vector[i - 1] ?? 0);
-      return value * score + other * Math.sqrt(1 - score * score);
-    });
-  await shared().work({
-    at: new Date(),
-    ask: async () =>
-      await Promise.resolve({ kind: "answer", text: "", model: "test" }),
-    handOvers: {
-      handOver: async (sources) =>
-        await Promise.resolve(
-          sources.map(() => ({ kind: "nothing" as const }))
-        ),
-    },
-    contextTokens: null,
-    embedders: {
-      model: embeddingModel,
-      embed: async ({ texts }) =>
-        await Promise.resolve({
-          kind: "vectors",
-          model: embeddingModel,
-          results: texts.map((text) => atScore(scores.get(text) ?? -1)),
-        }),
-    },
-  });
-};
-
 describe("automatic recall of statements by meaning", setUpTime, () => {
   // A tick can also embed earlier tests' waiting passages. Keep the
   // scripted scores local to the question whose vector they use.
@@ -3227,6 +3190,7 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
     });
     await remembered(group, incidental);
     await embedStatements(
+      shared(),
       question,
       new Map([
         [statement, 1],
@@ -3289,7 +3253,7 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
         entities: [{ ...customer, id: entities.c }],
         memories: [{ ...system, about: "c", statement }],
       });
-      await embedStatements(question, new Map([[statement, score]]));
+      await embedStatements(shared(), question, new Map([[statement, score]]));
       await chat.ask(question);
       const body = chat.provider.requests[0]?.body;
       expect(recallIn(body)?.includes(statement)).toBe(score === 1);

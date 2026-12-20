@@ -527,11 +527,12 @@ describe("recall by meaning, through core", () => {
       meaning: after.meaning - counts.meaning,
       without: after.without - counts.without,
     }).toStrictEqual({
-      asked: ['"on the"'],
+      // "depot" is a telling word even in a memories-only search.
+      asked: ["Will depot", '"on the"'],
       memories: [[statement, "entities", "own"]],
       passages: [],
       exact: [english],
-      meaning: 1,
+      meaning: 2,
       without: 0,
     });
   });

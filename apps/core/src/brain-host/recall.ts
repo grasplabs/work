@@ -564,8 +564,8 @@ const unstandingOf = async (
 /**
  * `finding`, of the reader's own store, with no subject linked to a shared
  * one it stands for no more (`unstandingOf`): none of its memories found
- * along the entities a question names or as a rival, which that link may
- * have reached, nor linked to the shared subject (`linkedAbout`). Those
+ * along the entities a question names, by meaning or as a rival, which
+ * that link may have reached, nor linked to the shared subject. Those
  * its own words find are still found, as theirs, named by no shared
  * entity. With what each that stands rests on (`OwnFinding`).
  */
@@ -595,7 +595,7 @@ const withheldLinks = (
     ),
     memories: {
       words: finding.memories.words.map(unlinked),
-      meaning: finding.memories.meaning.map(unlinked),
+      meaning: finding.memories.meaning.filter(kept),
       entities: finding.memories.entities.filter(kept),
       rivals: finding.memories.rivals.filter(kept),
     },

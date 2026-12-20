@@ -1,3 +1,4 @@
+import { brainOf } from "@grasp-os/brain/contract";
 import { nameKey } from "@grasp-os/shared/thinking";
 import { isoWeekOf } from "@grasp-os/shared/work-knowledge";
 import { runInDurableObject } from "cloudflare:test";
@@ -8,6 +9,7 @@ import { z } from "zod";
 import { addSource } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { intakeIds } from "../src/onboarding/brain-intake.ts";
+import { drawingText, routineFacts } from "../src/onboarding/routine.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
   chatObjectOf,
@@ -29,7 +31,7 @@ import {
   eachAloneInTheStore,
   interviewOf,
 } from "./interview-link.ts";
-import { meantAs } from "./meaning-vectors.ts";
+import { embedStatements, meantAs } from "./meaning-vectors.ts";
 import { answeringProvider, recallDecision } from "./model-provider.ts";
 import type { Answer, ProviderReply } from "./model-provider.ts";
 import {
@@ -2048,9 +2050,8 @@ describe(
       });
     });
 
-    // The first pass finds the drawing's passage by meaning, never its
-    // memories (its routine); a second pass, for words of the analysis's
-    // own, finds them too.
+    // Control whether the literal pass finds the routine by meaning.
+    // The resolved question can also find it by its words.
     const resolved = "How are new tickets opened in Xenocobalt?";
 
     it.each([
@@ -2058,6 +2059,12 @@ describe(
         analysis: "the literal question",
         reply: recallDecision("search", null),
         routine: [],
+      },
+      {
+        analysis: "a routine found by meaning",
+        reply: recallDecision("search", null),
+        semantic: true,
+        routine: [false],
       },
       {
         analysis: "the same words",
@@ -2080,6 +2087,7 @@ describe(
     ] satisfies {
       analysis: string;
       duringSearch?: boolean;
+      semantic?: boolean;
       reply: ProviderReply;
       routine: boolean[];
     }[])(
@@ -2098,7 +2106,22 @@ describe(
         );
         await intake(ids, [zendeskClaim], backs);
         await handOverNow();
-        // Embedded: found by meaning.
+        const noted = await store.standingDrawings();
+        const drawing = noted.find(({ team }) => team === ids.team);
+        if (!drawing) {
+          throw new Error("Missing the team's drawing");
+        }
+        const scores = new Map([[drawingText(drawing), 1]]);
+        if ("semantic" in scenario) {
+          for (const { statement } of routineFacts(drawing)) {
+            scores.set(statement, 1);
+          }
+        }
+        await embedStatements(
+          brainOf(inJurisdiction(env, env.BRAIN_STORE)),
+          thinQuestion,
+          scores
+        );
         await brainWorkedNow();
         const member = await signedInApi(idp, "user");
         const chats = await personalChatsOf(member.userId);

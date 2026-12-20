@@ -7,7 +7,7 @@ import type {
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
@@ -38,9 +38,11 @@ import {
   toolStep,
 } from "./agent-chat.ts";
 import type { WorkspaceStub } from "./agent-chat.ts";
+import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { openedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
+import { embedStatements } from "./meaning-vectors.ts";
 import { answeringProvider, recallDecision } from "./model-provider.ts";
 import { signedInApi } from "./sign-in.ts";
 
@@ -1151,6 +1153,15 @@ describe("a card of theirs saved again, or retried", () => {
 });
 
 describe("a chat's recall that linked a private note to a shared card", () => {
+  // A company role embedded during a split can match the next person's
+  // question by meaning, even when their names have no words in common.
+  beforeEach(async () => {
+    const before = await copyOfStore();
+    return async () => {
+      await restoreStore(before);
+    };
+  });
+
   it.each([
     ["note", "Kris Mulder"],
     ["correction", "Kim Visser"],
@@ -1996,6 +2007,9 @@ describe("a destination of a chat that recalled a linked correction", () => {
         entities,
         memories: lines,
       });
+      // Give the same result a second route into recall. A semantic
+      // match must not revive the path once its link loses standing.
+      await embedStatements(own, jan, new Map([[short, 1]]));
       // Check the rival independently, before the packed hit can
       // contribute the same link to the combined replay pins.
       const disputePath = async () => {
