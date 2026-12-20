@@ -35,6 +35,7 @@ import {
 import { checkInstructions, proposeInstructions } from "../src/extraction.ts";
 import type { BrainStore } from "../src/store.ts";
 import { workParksMax } from "../src/work.ts";
+import { lookupContexts } from "./memory-contexts.ts";
 
 type Store = DurableObjectStub<BrainStore>;
 
@@ -2631,6 +2632,77 @@ describe("exports and restores", () => {
   // change keys and the write stamp in an export, and back. The threat
   // model is on GRA-1840; each test names the threats it holds.
   describe("memories in a company's export", () => {
+    it("rebuilds evidence from format 6 after titled passages change boundaries", async () => {
+      await putBack(shared(), emptyShared);
+      const group = unique();
+      const access = team(group);
+      const reader = readerOf(unique(), [group]);
+      const title = "Brief";
+      const passage = "# Terms\n\nAcme words";
+      const text = `${title}\n\n${passage}`;
+      const earlier = unique();
+      const recent = unique();
+      for (const source of [earlier, recent]) {
+        // oxlint-disable-next-line no-await-in-loop -- one version at a time
+        await shared().addSource({
+          source,
+          access,
+          title,
+          text,
+          change: unique(),
+        });
+      }
+      await shared().addMemories({
+        access,
+        change: unique(),
+        entities: [customer()],
+        memories: [
+          drawn(earlier, "Acme prefers mail"),
+          drawn(recent, "Acme prefers calls"),
+        ],
+      });
+      // As on an upgrade, an earlier memory has no local coordinates.
+      const copy = await copyOf(shared());
+      const older = copy
+        .find(({ name }) => name === "memories")
+        ?.rows.find((row) => row.source === earlier);
+      if (!older) {
+        throw new Error("Missing earlier memory");
+      }
+      older.chunk_position = null;
+      older.quote_start = null;
+      older.quote_end = null;
+      await putBack(shared(), copy);
+      expect.soft(exportFormat).toBe(6);
+      await exportedAndRestored();
+      const rows = await inStore((sql) =>
+        sql
+          .exec("SELECT chunk_position,quote_start,quote_end FROM memories")
+          .toArray()
+      );
+      expect.soft(rows).toStrictEqual(
+        [earlier, recent].map(() => ({
+          chunk_position: 1,
+          quote_start: passage.indexOf("words"),
+          quote_end: passage.length,
+        }))
+      );
+      const finding = await shared().find({
+        reader,
+        question: "Acme",
+        budget: { tokens: 2000 },
+      });
+      const { contexts, queries } = await lookupContexts(
+        shared(),
+        finding.memories.entities,
+        reader
+      );
+      expect(queries).toHaveLength(1);
+      expect(contexts).toStrictEqual(
+        [earlier, recent].map(() => ({ position: 1, text: passage }))
+      );
+    });
+
     it("rebuilds semantic memory codes after restoring the statements alone", async () => {
       await putBack(shared(), emptyShared);
       const group = unique();

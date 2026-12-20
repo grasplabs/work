@@ -955,6 +955,12 @@ export const extractors = sqliteTable(
   ]
 );
 
+const validEvidenceSpan =
+  sql.raw(`(chunk_position IS NULL AND quote_start IS NULL AND quote_end IS NULL)
+    OR (chunk_position IS NOT NULL AND chunk_position >= 0
+      AND quote_start IS NOT NULL AND quote_start >= 0
+      AND quote_end IS NOT NULL AND quote_end > quote_start)`);
+
 /**
  * A memory (contract.ts `Memory`). Its lineage is the source it rests on
  * (`source:` and the source's key) or its writer (`writer:` and their
@@ -981,6 +987,10 @@ export const memories = sqliteTable(
     type: text().notNull(),
     statement: text().notNull(),
     quote: text(),
+    /** Half-open UTF-16 offsets in the cited chunk body, when it holds the whole quote. */
+    chunkPosition: integer("chunk_position"),
+    quoteStart: integer("quote_start"),
+    quoteEnd: integer("quote_end"),
     // The version it rests on, by its source's key and its number, and
     // its readers, by their set's key (`reader_sets.key`): never by a
     // row id, which SQLite may give to another version or group once
@@ -1024,6 +1034,7 @@ export const memories = sqliteTable(
     extractor: integer().references(() => extractors.row),
   },
   (table) => [
+    check("memories_span", validEvidenceSpan),
     index("memories_entity_idx").on(
       table.entity,
       table.attribute,
@@ -1298,9 +1309,16 @@ export const memoryIns = sqliteTable(
     memory: integer()
       .primaryKey()
       .references(() => memories.row, { onDelete: "cascade" }),
+    /** The same quote located on the current version, for the next extraction. */
+    chunkPosition: integer("chunk_position"),
+    quoteStart: integer("quote_start"),
+    quoteEnd: integer("quote_end"),
     source: text().notNull(),
   },
-  (table) => [index("memory_ins_source_idx").on(table.source)]
+  (table) => [
+    check("memory_ins_span", validEvidenceSpan),
+    index("memory_ins_source_idx").on(table.source),
+  ]
 );
 
 /**

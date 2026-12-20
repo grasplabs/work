@@ -28,8 +28,11 @@ describe("document edits", () => {
     expect(text).toContain(paragraphs.slice(14, 19).join("\r\n"));
     expect(text).toContain(paragraphs.slice(29, 32).join("\r\n"));
     expect(text.split(line(16))).toHaveLength(2);
-    expect(quotesEdit(whole, edit, added)).toBeTruthy();
-    expect(quotesEdit(whole, edit, line(16))).toBeFalsy();
+    expect(
+      [added, line(16), "Sales grew by 20"].map((quote) =>
+        quotesEdit(whole, edit, quote)
+      )
+    ).toStrictEqual([true, false, false]);
   });
 
   it("uses the full reader when segmentation or the comparison matrix exceeds its budget", () => {
@@ -39,6 +42,17 @@ describe("document edits", () => {
     ).toBeUndefined();
     expect(editOf(sentences, `${sentences}Changed.`)?.changed).toHaveLength(1);
     expect(editOf("x".repeat(diffCharsMax + 1), "Updated.")).toBeUndefined();
+  });
+
+  it("keeps a comparison after a mid-line sentence boundary", () => {
+    const whole = "Keep churn low! > 5% is bad.";
+    const change = { start: whole.indexOf(">"), end: whole.length };
+    const edit = { spans: [change], changed: [change] };
+    expect(
+      ["> 5% is bad.", "5% is bad."].map((quote) =>
+        quotesEdit(whole, edit, quote)
+      )
+    ).toStrictEqual([true, false]);
   });
 
   it("matches folded words in each displayed passage and only over changed words", () => {

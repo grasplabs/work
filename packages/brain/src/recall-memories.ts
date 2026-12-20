@@ -1854,35 +1854,38 @@ export const counterpartsOf = (
   return found;
 };
 
-/**
- * The passage around a memory's quote: the first chunk of its version
- * holding the quote whole, or none (no version, no quote, or a quote
- * across two chunks). The reader may read the version: they may read
- * the memory (memories.ts `visibleSql`).
- */
-const contextOf = (
-  sql: SqlStorage,
-  { source, quote }: Pick<FoundMemory, "source" | "quote">
-): FoundMemory["context"] => {
-  if (source === null || quote === null) {
-    return null;
-  }
-  return (
-    sql
-      .exec<{ position: number; text: string }>(
-        `SELECT chunks.position AS position, chunks.text AS text
-        FROM source_versions
-        JOIN chunks ON chunks.version_row = source_versions.row
-        WHERE source_versions.source = ? AND source_versions.version = ?
-          AND instr(chunks.text, ?) > 0
-        ORDER BY chunks.position LIMIT 1`,
-        source.source,
-        source.version,
-        quote
-      )
-      .toArray()
-      .at(0) ?? null
+/** Resolve every way's hits together, using the immutable citation, never
+ * the current version's text. Recheck access (including withheld sources)
+ * before seeking a chunk. Older and cross-chunk quotes keep their quote
+ * alone. The chunk index is unique on (version_row, position). */
+const contextsOf = (sql: SqlStorage, reader: Reader, hits: Reached[]) => {
+  const ids = new Set(
+    hits
+      .filter((hit) => hit.source !== null && hit.quote !== null)
+      .map((hit) => hit.id)
   );
+  const contexts = new Map<string, FoundMemory["context"]>();
+  if (!ids.size) {
+    return contexts;
+  }
+  for (const { id, position, text } of sql.exec<{
+    id: string;
+    position: number;
+    text: string;
+  }>(
+    `WITH ${readableSql}
+    SELECT m.id,c.position,c.text FROM json_each(?1) asked
+    CROSS JOIN memories m ON m.id=asked.value
+    CROSS JOIN source_versions v ON v.source=m.source AND v.version=m.version
+    CROSS JOIN chunks c ON c.version_row=v.row AND c.position=m.chunk_position
+    WHERE m.chunk_position IS NOT NULL AND ${visibleSql("m")}`,
+    JSON.stringify([...ids]),
+    reader.person,
+    memoryScope(reader)
+  )) {
+    contexts.set(id, { position, text });
+  }
+  return contexts;
 };
 
 /** A memory a way found, before its context is read. */
@@ -2049,11 +2052,17 @@ export const findMemories = (
   const restrictions =
     scope.company &&
     placeCompanyReports(sql, scope.company, at, [...ranked, ...rivals]);
-  const withContext = (hit: Reached) =>
-    withPassages ? { ...hit, context: contextOf(sql, hit) } : hit;
   // Only an actual dispute in the ranked results needs its other sides'
   // surrounding chunks. Possible cross-store matches keep their quotes.
   const disputes = new Set(ranked.filter((hit) => hit.contested).map(factKey));
+  const contexts = withPassages
+    ? contextsOf(sql, reader, [
+        ...ranked,
+        ...rivals.filter((hit) => disputes.has(factKey(hit))),
+      ])
+    : undefined;
+  const withContext = (hit: Reached) =>
+    contexts ? { ...hit, context: contexts.get(hit.id) ?? null } : hit;
   return {
     ...matched,
     ...restrictions,

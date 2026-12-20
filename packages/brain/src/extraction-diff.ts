@@ -1,6 +1,13 @@
 import { lazy } from "@grasp-os/shared/lazy";
 
-import { foldForSearch, sequenceOf } from "./words.ts";
+import type { QuoteToken } from "./words.ts";
+import {
+  foldForSearch,
+  quoteInputs,
+  quoteSlice,
+  quoteWordsOf,
+  sequenceOf,
+} from "./words.ts";
 
 // A correction or attribution may refer to a claim only by pronoun.
 // Match folded words, including inflections of common retractions.
@@ -222,11 +229,11 @@ export const editOf = (
 const editMatcher = (whole: string, { spans, changed }: Edit) => {
   let next = 0;
   const passages = spans.map(({ start, end }) => {
-    const words: string[] = [];
+    const words: QuoteToken[] = [];
     const ranges: Span[] = [];
     let at = start;
     const append = (until: number) => {
-      for (const word of sequenceOf(whole.slice(at, until))) {
+      for (const word of quoteSlice(whole, at, until)) {
         words.push(word);
       }
       at = until;
@@ -247,26 +254,30 @@ const editMatcher = (whole: string, { spans, changed }: Edit) => {
     append(end);
     return { words, ranges };
   });
-  return (quote: string): boolean => {
-    const run = sequenceOf(quote);
-    if (!run.length) {
-      return false;
-    }
-    return passages.some(({ words, ranges }) => {
-      let at = 0;
-      for (const { start, end } of ranges) {
-        at = Math.max(at, start - run.length + 1);
-        while (at < end && at + run.length <= words.length) {
-          const offset = at;
-          if (run.every((word, j) => words[offset + j] === word)) {
-            return true;
-          }
-          at += 1;
-        }
+  return (quote: string): boolean =>
+    quoteInputs(quote).some((input) => {
+      const run = quoteWordsOf(quote, input);
+      if (!run.length) {
+        return false;
       }
-      return false;
+      return passages.some(({ words, ranges }) => {
+        let at = 0;
+        for (const { start, end } of ranges) {
+          at = Math.max(at, start - run.length + 1);
+          while (at < end && at + run.length <= words.length) {
+            const offset = at;
+            if (
+              (input === "quote" || words[offset]?.blockquote === true) &&
+              run.every((word, j) => words[offset + j]?.word === word)
+            ) {
+              return true;
+            }
+            at += 1;
+          }
+        }
+        return false;
+      });
     });
-  };
 };
 
 export const changedQuotes = (whole: string, changed: Span[]) =>

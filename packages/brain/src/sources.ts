@@ -556,6 +556,7 @@ const record = (
     source: added.source,
     version,
     text: added.text,
+    chunks: adding.chunks,
     replaced:
       replaced === undefined
         ? undefined

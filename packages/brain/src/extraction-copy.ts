@@ -106,7 +106,7 @@ const survivingSql = `FROM memories m
       AND m.retired_at IS NULL AND ${unerasedSql("m")}
       AND NOT EXISTS (SELECT 1 FROM memory_outs WHERE memory=m.row)`;
 
-// A memory records the quote without its position. If the same words
+// A chunk can overlap its neighbours or split a quote. If the same words
 // occur both in an edit and elsewhere, only a full read can tell which
 // subject they describe. Never match across a gap left by an edit.
 export const ambiguousQuote = (
@@ -207,14 +207,14 @@ export const copyMemories = (
       .exec<{ row: number }>(
         `INSERT INTO memories(id,entity,attribute,object,value,value_key,
         one_value,type,statement,quote,source,version,subject,lineage,lineage_order,
-        speaker,said_at,valid_from,valid_until,learned_at,readers,extractor)
+        speaker,said_at,valid_from,valid_until,learned_at,readers,extractor,chunk_position,quote_start,quote_end)
       SELECT ?1,?2,attribute,?3,value,
         CASE WHEN ?3 IS NULL THEN value_key
           WHEN attribute IS NULL THEN substr(value_key,1,65)||(SELECT id FROM entities WHERE row=?3)
           ELSE (SELECT id FROM entities WHERE row=?3) END,
-        one_value,type,statement,quote,source,?4,subject,lineage,?4,
-        speaker,said_at,valid_from,valid_until,?5,?6,extractor
-      FROM memories WHERE row=?7 RETURNING row`,
+        one_value,type,statement,quote,m.source,?4,subject,lineage,?4,
+        speaker,said_at,valid_from,valid_until,?5,?6,extractor,held.chunk_position,held.quote_start,held.quote_end
+      FROM memories m LEFT JOIN memory_ins held ON held.memory=m.row WHERE m.row=?7 RETURNING row`,
         crypto.randomUUID(),
         entity,
         object,

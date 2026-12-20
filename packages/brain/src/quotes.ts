@@ -2,13 +2,16 @@ import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
 import { isWholeKey } from "./contract.ts";
 import { isThread } from "./erasure.ts";
-import { sequenceOf } from "./words.ts";
+import { evidenceIn, spanColumns, storedSpans } from "./evidence.ts";
+import type { EvidenceSpan } from "./evidence.ts";
+import { failureOf, runStart } from "./word-run.ts";
+import { quoteInputs, quoteTokens, quoteWordsOf } from "./words.ts";
 
 // A memory's quote against its source's current version (GRA-1915; the
 // threat model is on the issue). A memory resting on a version before
 // its source's current one is out when the current version's text holds
-// no run of words equal to its quote, as search folds words
-// (`sequenceOf`); a quote of no words is held by no text, as extraction
+// no run of words equal to its quote, with signs and units intact
+// (`quoteWordsOf`); a quote of no words is held by no text, as extraction
 // reads it. The text is read as extraction reads it, each character
 // nobody sees shown as an escape (`unseenShown`, extraction.ts `textOf`):
 // a quote copies an escape as the model read it, and is held while the
@@ -63,19 +66,6 @@ import { sequenceOf } from "./words.ts";
 // whether a source is judged. Counted in quotes-cost.test.ts; measured in
 // workerd at `judgeVersion`.
 
-/**
- * A direction mark, as written or as `unseenShown` shows it: left to
- * right, right to left, Arabic letter (see above).
- */
-const directionMark = /[\u{200E}\u{200F}\u{61C}]|\\u\{(?:200E|200F|61C)\}/giu;
-
-/**
- * `text`'s words as a quote is matched by them: folded (`sequenceOf`),
- * each direction mark a space between words.
- */
-const quoteWordsOf = (text: string): string[] =>
-  sequenceOf(text.replaceAll(directionMark, " "));
-
 /** A text's words, as quotes are checked against them. */
 export interface QuoteIndex {
   /**
@@ -88,73 +78,33 @@ export interface QuoteIndex {
   pairs: () => string[];
   /**
    * The words compared so far, by every `holds`: at most twice the text's
-   * words and the quote's for each quote checked (Knuth–Morris–Pratt), so
+   * words and the quote's for each reading checked (Knuth–Morris–Pratt), so
    * no text and quote make it more than linear.
    */
   steps: () => number;
 }
 
 /**
- * Knuth–Morris–Pratt's failure table of `run`: for each place, how long a
- * start of `run` also ends there. Counts its comparisons in `count`.
- */
-const failureOf = (run: Int32Array, count: { steps: number }): Int32Array => {
-  const failure = new Int32Array(run.length);
-  let matched = 0;
-  for (let at = 1; at < run.length; at += 1) {
-    while (matched > 0 && run[at] !== run[matched]) {
-      count.steps += 1;
-      matched = failure[matched - 1] ?? 0;
-    }
-    count.steps += 1;
-    if (run[at] === run[matched]) {
-      matched += 1;
-    }
-    failure[at] = matched;
-  }
-  return failure;
-};
-
-/**
- * Whether `words[from, to)` holds `run`, by Knuth–Morris–Pratt with its
- * failure table: at most twice `to - from` comparisons.
- */
-const holdsBetween = (
-  words: Int32Array,
-  { from, to }: { from: number; to: number },
-  run: Int32Array,
-  failure: Int32Array,
-  count: { steps: number }
-): boolean => {
-  let matched = 0;
-  for (let at = from; at < to; at += 1) {
-    while (matched > 0 && words[at] !== run[matched]) {
-      count.steps += 1;
-      matched = failure[matched - 1] ?? 0;
-    }
-    count.steps += 1;
-    if (words[at] === run[matched]) {
-      matched += 1;
-      if (matched === run.length) {
-        return true;
-      }
-    }
-  }
-  return false;
-};
-
-/**
  * `text`, shown as extraction reads it (above), its folded words indexed
  * once: each word as a number, and where each is written. A quote is looked for only in the stretches of the text
  * its rarest word can start a match in (each place of that word, less its
  * place in the quote), joined where they overlap, and each stretch scanned
- * by Knuth–Morris–Pratt: so a quote costs at most a pass over the text
+ * by Knuth–Morris–Pratt: so each reading costs at most a pass over the text
  * and one over itself, and a rare word far less.
  */
 export const quoteIndexOf = (text: string): QuoteIndex => {
   const ids = new Map<string, number>();
   const vocabulary: string[] = [];
-  const folded = quoteWordsOf(unseenShown(text));
+  const marked = new Set<number>();
+  const folded = Array.from(
+    quoteTokens(unseenShown(text), "source"),
+    ({ word, blockquote }, at) => {
+      if (blockquote) {
+        marked.add(at);
+      }
+      return word;
+    }
+  );
   const words = new Int32Array(folded.length);
   const places: number[][] = [];
   for (const [at, word] of folded.entries()) {
@@ -170,7 +120,8 @@ export const quoteIndexOf = (text: string): QuoteIndex => {
   }
   const count = { steps: 0 };
   const verdicts = new Map<string, boolean>();
-  const judge = (run: Int32Array): boolean => {
+  const judge = (run: Int32Array, requireMarker: boolean): boolean => {
+    const accepts = requireMarker ? (at: number) => marked.has(at) : undefined;
     let rarest = -1;
     for (const [index, id] of run.entries()) {
       if (
@@ -193,38 +144,48 @@ export const quoteIndexOf = (text: string): QuoteIndex => {
       }
       if (
         stretch !== undefined &&
-        holdsBetween(words, stretch, run, failure, count)
+        runStart(words, stretch, run, failure, count, accepts) !== -1
       ) {
         return true;
       }
       stretch = { from, to: from + run.length };
     }
     return (
-      stretch !== undefined && holdsBetween(words, stretch, run, failure, count)
+      stretch !== undefined &&
+      runStart(words, stretch, run, failure, count, accepts) !== -1
     );
   };
   return {
-    holds: (quote) => {
-      const run = quoteWordsOf(quote);
-      const key = run.join(" ");
-      const known = verdicts.get(key);
-      if (known !== undefined) {
-        return known;
-      }
-      const asIds = run.map((word) => ids.get(word));
-      const held =
-        run.length > 0 &&
-        asIds.every((id) => id !== undefined) &&
-        judge(Int32Array.from(asIds));
-      verdicts.set(key, held);
-      return held;
-    },
+    holds: (quote) =>
+      quoteInputs(quote).some((input) => {
+        const run = quoteWordsOf(quote, input);
+        const key = input + run.join(" ");
+        const known = verdicts.get(key);
+        if (known !== undefined) {
+          return known;
+        }
+        const asIds = run.map((word) => ids.get(word));
+        const held =
+          run.length > 0 &&
+          asIds.every((id) => id !== undefined) &&
+          judge(Int32Array.from(asIds), input === "source");
+        verdicts.set(key, held);
+        return held;
+      }),
     pairs: () => {
       const found = new Set(vocabulary);
       for (let at = 1; at < words.length; at += 1) {
         found.add(
           `${vocabulary[words[at - 1] ?? 0]} ${vocabulary[words[at] ?? 0]}`
         );
+      }
+      // An out quote with a copied marker is stored under its comparison spelling.
+      for (const at of marked) {
+        const first = `>${vocabulary[words[at] ?? 0]}`;
+        found.add(first);
+        if (at + 1 < words.length) {
+          found.add(`${first} ${vocabulary[words[at + 1] ?? 0]}`);
+        }
       }
       return [...found];
     },
@@ -250,12 +211,20 @@ export const neverJudged = (sql: SqlStorage, source: string): boolean =>
   isWholeKey(source) || isThread(sql, source) === true;
 
 /** Puts the memory `row` of `source` in: its quote is held. */
-export const putIn = (sql: SqlStorage, row: number, source: string): void => {
+export const putIn = (
+  sql: SqlStorage,
+  row: number,
+  source: string,
+  span: EvidenceSpan | null
+): void => {
   sql.exec("DELETE FROM memory_outs WHERE memory = ?", row);
   sql.exec(
-    "INSERT OR IGNORE INTO memory_ins (memory, source) VALUES (?, ?)",
+    `INSERT INTO memory_ins (memory,source,chunk_position,quote_start,quote_end) VALUES (?,?,?,?,?)
+     ON CONFLICT(memory) DO UPDATE SET chunk_position=excluded.chunk_position,quote_start=excluded.quote_start,quote_end=excluded.quote_end
+     WHERE chunk_position IS NOT excluded.chunk_position OR quote_start IS NOT excluded.quote_start OR quote_end IS NOT excluded.quote_end`,
     row,
-    source
+    source,
+    ...spanColumns(span)
   );
 };
 
@@ -276,8 +245,10 @@ export const putOut = (
 };
 
 /** Whether `quote` is held by the text `index` is of. */
-export const isHeld = (index: QuoteIndex, quote: string | null): boolean =>
-  quote !== null && index.holds(quote);
+export const isHeld = (
+  index: QuoteIndex,
+  quote: string | null
+): quote is string => quote !== null && index.holds(quote);
 
 /** The version a source's current pointer named before an add moves it. */
 export interface Replaced {
@@ -366,11 +337,13 @@ export const judgeVersion = (
     source,
     version,
     text,
+    chunks,
     replaced,
   }: {
     source: string;
     version: number;
     text: string;
+    chunks: readonly { text: string }[];
     replaced: Replaced | undefined;
   }
 ): void => {
@@ -379,6 +352,9 @@ export const judgeVersion = (
   if (neverJudged(sql, source)) {
     return;
   }
+  const spanOf = evidenceIn(() =>
+    chunks.map(({ text: body }, position) => ({ text: body, position }))
+  );
   let indexed: QuoteIndex | undefined;
   const index = (): QuoteIndex => {
     indexed ??= quoteIndexOf(text);
@@ -395,8 +371,8 @@ export const judgeVersion = (
       last = { quote, held: isHeld(index(), quote) };
     }
     const { held } = last;
-    if (held && was !== "in") {
-      putIn(sql, row, source);
+    if (held && quote !== null) {
+      putIn(sql, row, source, spanOf(quote));
     } else if (!held && was !== "out") {
       putOut(sql, row, source, quote);
     }
@@ -527,10 +503,15 @@ export const judgeLate = (
   if (needed.length > 0) {
     throw new CurrentTextsNeededError(needed);
   }
-  for (const { row, source, quote } of late) {
-    const text = texts.get(source);
-    if (quote !== null && text?.held.get(quote) === true) {
-      putIn(sql, row, source);
+  const spans = storedSpans(sql, late, ({ source, current, quote }) =>
+    quote !== null && texts.get(source)?.held.get(quote) === true
+      ? { source, version: current.version, quote }
+      : undefined
+  );
+  for (const memory of late) {
+    const { row, source, quote } = memory;
+    if (spans.has(memory)) {
+      putIn(sql, row, source, spans.get(memory) ?? null);
     } else {
       putOut(sql, row, source, quote);
     }

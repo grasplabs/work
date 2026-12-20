@@ -1,4 +1,5 @@
 import { lazy } from "@grasp-os/shared/lazy";
+import { shownEscape } from "@grasp-os/shared/unseen-shown";
 import { z } from "zod";
 
 import { indexDays } from "./dates.ts";
@@ -429,6 +430,91 @@ export interface PlacedWord {
   start: number;
   end: number;
 }
+
+/** Direction marks may be escaped or literal depending on the surrounding
+ * script. Keep the same offsets in both cases by masking them in place. */
+const directionMark = /[\u{200E}\u{200F}\u{61C}]|\\u\{(?:200E|200F|61C)\}/giu;
+
+// Evidence is stricter than search. Keep a number with its operator, sign,
+// currency and unit, so even a quote beginning or ending there cannot
+// silently drop one. Keep punctuation inside identifiers, but allow prose
+// punctuation and quotation marks around a run of words to vary.
+// A list marker is separate. Only a sign touching the currency or
+// number belongs to it. Never take the currency of the next amount.
+const amount = String.raw`(?:[+\p{Dash}]?\p{Sc}[ \t]*|\p{Sc}[ \t]*[+\p{Dash}]|[+\p{Dash}])?[.,]?(?=\p{N})`;
+// Only negations bind to words. Other operators need an amount so markup,
+// email addresses and key=value pairs still read as ordinary words.
+const comparison = String.raw`(?<![!<>=≠≤≥+*/\p{Dash}])(?:!==?|≠|(?<![\p{L}\p{N}])<>(?=[ \t])|(?:={1,3}|[<>]=?|<>|[≤≥])(?=[ \t]*${amount}))[ \t]*`;
+const identifier = String.raw`${wordPattern.source}(?:[.@_/#\p{Dash}]${wordPattern.source}|(?<=\p{N}),\p{N}+)*`;
+const suffix = String.raw`(?:[ \t]*[%‰]|(?<=\p{N})[ \t]*\p{Sc}(?![ \t]*[+\p{Dash}]?[.,]?\p{N})|\+\+|#)?`;
+const quoteToken = new RegExp(
+  `${shownEscape}|(?:${comparison})?(?:${amount})?${identifier}${suffix}`,
+  "gu"
+);
+
+// Mask in place so offsets still address the original UTF-16 text.
+// Match Unicode dashes as written, including supplementary code points.
+const quotePunctuation = /[＋％＄＜＞＝！＃．，]/gu;
+// At the start of a line, read "> 3 people" as quoted text. A currency
+// after the marker ("> £50") still makes it a comparison. A quote may
+// start mid-line, so only a source has a known line start at offset zero.
+const blockquote = /^(?:[ \t]*>)+[ \t]+(?=\p{N})/gmu;
+
+type QuoteInput = "source" | "quote";
+const leadingBlockquote = new RegExp(blockquote.source, "u");
+
+// Try a comparison first. The second reading requires a marked source word.
+export const quoteInputs = (quote: string): QuoteInput[] =>
+  leadingBlockquote.test(quote) ? ["quote", "source"] : ["quote"];
+
+export interface QuoteToken extends PlacedWord {
+  blockquote: boolean;
+}
+
+export const quoteTokens = function* quoteTokens(
+  text: string,
+  input: QuoteInput = "quote"
+): Generator<QuoteToken> {
+  let marked: Set<number> | undefined;
+  const masked = text
+    .replaceAll(directionMark, (mark) => " ".repeat(mark.length))
+    .replaceAll(blockquote, (mark, offset: number) => {
+      if (offset === 0 && input === "quote") {
+        // Keep only the last sign as a possible comparison, even in ">> 3".
+        return mark.replaceAll(/>(?=[ \t]*>)/gu, " ");
+      }
+      marked ??= new Set<number>();
+      marked.add(offset + mark.length);
+      return " ".repeat(mark.length);
+    })
+    .replaceAll(quotePunctuation, (mark) => mark.normalize("NFKC"));
+  for (const match of masked.matchAll(quoteToken)) {
+    const word = foldForSearch(match[0])
+      .replaceAll(/\p{Dash}/gu, "-")
+      .replaceAll(/\s+/gu, "");
+    if (letterOrDigit.test(word)) {
+      yield {
+        word,
+        start: match.index,
+        end: match.index + match[0].length,
+        blockquote: marked?.has(match.index) ?? false,
+      };
+    }
+  }
+};
+
+export const quoteSlice = (whole: string, start: number, end: number) =>
+  quoteTokens(
+    whole.slice(start, end),
+    start === 0 || whole[start - 1] === "\n" || whole[start - 1] === "\r"
+      ? "source"
+      : "quote"
+  );
+
+export const quoteWordsOf = (
+  text: string,
+  input: QuoteInput = "quote"
+): string[] => Array.from(quoteTokens(text, input), ({ word }) => word);
 
 /**
  * `text`'s words in order, folded, each with where it is written in

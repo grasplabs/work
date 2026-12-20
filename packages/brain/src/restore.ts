@@ -27,6 +27,8 @@ import {
   subjectOf,
   writerSubjectOf,
 } from "./erasure.ts";
+import { spanColumns, storedSpans } from "./evidence.ts";
+import type { EvidenceSpan } from "./evidence.ts";
 import {
   changeLineSchema,
   removalLineSchema,
@@ -798,7 +800,8 @@ const keepWritten = (
 const restoreMemory = async (
   storage: DurableObjectStorage,
   db: DrizzleSqliteDODatabase,
-  line: MemoryLine
+  line: MemoryLine,
+  span: EvidenceSpan | null | undefined
 ): Promise<void> => {
   const subject = line.source === null ? null : await subjectOf(line.source);
   const writerSubject =
@@ -835,8 +838,8 @@ const restoreMemory = async (
           one_value, type, statement, quote, source, version, subject, writer,
           writer_subject, lineage, lineage_order, speaker, said_at, valid_from,
           valid_until, learned_at, retired_at, retired_change, readers,
-          extractor)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          extractor, chunk_position, quote_start, quote_end)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         RETURNING row`,
         line.id,
         about,
@@ -865,7 +868,8 @@ const restoreMemory = async (
         readerSetKeyOf(line.access),
         line.extractor === undefined || line.extractor === null
           ? null
-          : extractorRowOf(sql, line.extractor)
+          : extractorRowOf(sql, line.extractor),
+        ...spanColumns(span)
       )
       .one();
     keepWritten(sql, line, row, rows, naming);
@@ -1028,10 +1032,11 @@ const restoreRemoval = async (
 const restoreMemoriesLine = async (
   storage: DurableObjectStorage,
   db: DrizzleSqliteDODatabase,
-  line: MemoriesLine
+  line: MemoriesLine,
+  spans: ReadonlyMap<PartLine, EvidenceSpan | null>
 ): Promise<void> => {
   if (line.kind === "memory") {
-    await restoreMemory(storage, db, line);
+    await restoreMemory(storage, db, line, spans.get(line));
   } else if (line.kind === "confirmation") {
     await restoreConfirmation(storage, line);
   } else if (line.kind === "extraction") {
@@ -1260,6 +1265,17 @@ const restorePart = async (
     settleNow(storage, id, "failed");
     return;
   }
+  // Version parts precede memory parts. Only the local chunks know where
+  // a citation lands after the text is cut again.
+  const spans = storedSpans(sql, lines, (line) =>
+    !isVersionLine(line) &&
+    line.kind === "memory" &&
+    line.source !== null &&
+    line.version !== null &&
+    line.quote !== null
+      ? { source: line.source, version: line.version, quote: line.quote }
+      : undefined
+  );
   let restored = 0;
   for (const line of lines) {
     if (isVersionLine(line)) {
@@ -1269,7 +1285,7 @@ const restorePart = async (
       }
     } else {
       // oxlint-disable-next-line no-await-in-loop -- a line at a time, each its own transaction, in order
-      await restoreMemoriesLine(storage, db, line);
+      await restoreMemoriesLine(storage, db, line, spans);
     }
   }
   const last = index + 1 >= parts.length;

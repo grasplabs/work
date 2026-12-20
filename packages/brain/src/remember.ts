@@ -17,6 +17,8 @@ import type {
 } from "./contract.ts";
 import { foldIdentifier, foldName, keepNames, mayName } from "./entities.ts";
 import { requireWriterEpoch, subjectOf, writerSubjectOf } from "./erasure.ts";
+import type { EvidenceSpan } from "./evidence.ts";
+import { spanColumns, storedSpans } from "./evidence.ts";
 import { extractorRowOf } from "./extractors.ts";
 import type { Extractor } from "./extractors.ts";
 import { fileKeyOf, hashOf } from "./files.ts";
@@ -350,6 +352,7 @@ interface Into {
   replaced: ReadonlyMap<number, readonly number[]>;
   learnedAt: number;
   memo: WordMemo;
+  spans: Map<NewMemory, EvidenceSpan | null>;
 }
 
 /** Spacing, as a statement is compared: any run of it is one space. */
@@ -700,8 +703,8 @@ const writeMemory = (
       `INSERT INTO memories (id, entity, attribute, object, value, value_key,
         one_value, type, statement, quote, source, version, subject, writer,
         writer_subject, lineage, lineage_order, speaker, valid_from,
-        valid_until, learned_at, readers, said_at, extractor)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        valid_until, learned_at, readers, said_at, extractor,chunk_position,quote_start,quote_end)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       RETURNING row`,
       id,
       aboutRow,
@@ -726,7 +729,8 @@ const writeMemory = (
       into.learnedAt,
       into.readers,
       into.saidAt,
-      extractor === undefined ? null : extractorRowOf(sql, extractor)
+      extractor === undefined ? null : extractorRowOf(sql, extractor),
+      ...spanColumns(into.spans.get(memory))
     )
     .one();
   keepReplaces(into, row, index);
@@ -1039,6 +1043,9 @@ export const writeAdd = (
       replaced,
       learnedAt: stampWrite(sql),
       memo: new Map(),
+      spans: storedSpans(sql, adding.memories, ({ basis }) =>
+        basis.kind === "source" ? basis : undefined
+      ),
     };
     // Each memory by its place in the add as asked: its restatement, and
     // what a refusal names.
