@@ -16,7 +16,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { chunksOf } from "../src/chunks.ts";
 import { evidenceIn } from "../src/evidence.ts";
 import { fileKeyOf } from "../src/files.ts";
-import { quoteIndexOf } from "../src/quotes.ts";
+import { pairOf, quoteIndexOf } from "../src/quotes.ts";
 import type { BrainStore } from "../src/store.ts";
 import { reindexWords, sequenceOf } from "../src/words.ts";
 import { readableIds } from "./entity-helpers.ts";
@@ -941,11 +941,17 @@ describe("matching a quote against a text", () => {
     for (const [text, quote] of [
       ["Churn must stay > 5% this year", "> 5% this year"],
       ["score > 3", "> 3"],
+      ["> 3 engineers joined", "> 3 engineers joined"],
+      [">> 3 engineers joined", ">> 3 engineers joined"],
+      ["Thanks!\n> 50 seats at $10", "> 50 seats at $10"],
+      ["3 engineers joined.\n> 3 engineers joined", "> 3 engineers joined"],
       ["> 3 engineers joined", "3 engineers joined"],
       ["Thanks!\n> 50 seats at $10", "50 seats at $10"],
       ["Thanks!\n> 50 seats at $10", "Thanks!\n> 50 seats at $10"],
     ] as const) {
-      expect.soft(quoteIndexOf(text).holds(quote), text).toBe(true);
+      const index = quoteIndexOf(text);
+      expect.soft(index.holds(quote), text).toBe(true);
+      expect.soft(index.pairs(), text).toContain(pairOf(quote));
       expect.soft(span(text, quote), text).toMatchObject({
         quoteStart: text.indexOf(quote),
         quoteEnd: text.length,
@@ -954,10 +960,21 @@ describe("matching a quote against a text", () => {
     for (const [text, quote] of [
       ["Churn was 5% this year", "> 5% this year"],
       ["Threshold: 10", "> 10"],
+      ["Threshold: 10", ">> 10"],
+      ["Churn must stay > 5% this year", "5% this year"],
     ] as const) {
       expect.soft(quoteIndexOf(text).holds(quote), text).toBe(false);
       expect.soft(span(text, quote), text).toBeNull();
     }
+  });
+
+  it("only treats a spaced marker as optional at a quoted line", () => {
+    const index = quoteIndexOf("> 3");
+    expect([
+      index.holds("> 3"),
+      index.holds(">3"),
+      index.pairs().includes(">3"),
+    ]).toStrictEqual([true, false, true]);
   });
 
   it("distinguishes comparisons and signs without treating bullets or prose as amounts", () => {

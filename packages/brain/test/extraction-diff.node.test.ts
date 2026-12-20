@@ -44,6 +44,17 @@ describe("document edits", () => {
     expect(editOf("x".repeat(diffCharsMax + 1), "Updated.")).toBeUndefined();
   });
 
+  it("keeps a comparison after a mid-line sentence boundary", () => {
+    const whole = "Keep churn low! > 5% is bad.";
+    const change = { start: whole.indexOf(">"), end: whole.length };
+    const edit = { spans: [change], changed: [change] };
+    expect(
+      ["> 5% is bad.", "5% is bad."].map((quote) =>
+        quotesEdit(whole, edit, quote)
+      )
+    ).toStrictEqual([true, false]);
+  });
+
   it("matches folded words in each displayed passage and only over changed words", () => {
     const whole = "Acme ships. End. Hidden. Start. ACME\n   ships.";
     const start = whole.indexOf("ACME");

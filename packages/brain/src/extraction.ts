@@ -71,7 +71,14 @@ import type { DrawnAdding } from "./remember.ts";
 import { isRestoring } from "./restoring.ts";
 import { dayOf, endOfDay, resolveWhen, whenSchema } from "./when.ts";
 import type { Resolved, When } from "./when.ts";
-import { hasTellingWords, quoteWordsOf, sequenceOf } from "./words.ts";
+import type { QuoteToken } from "./words.ts";
+import {
+  hasTellingWords,
+  quoteInputs,
+  quoteSlice,
+  quoteWordsOf,
+  sequenceOf,
+} from "./words.ts";
 import {
   defineWork,
   enqueueWork,
@@ -402,14 +409,18 @@ const jsonOf = (answer: string): unknown => {
 
 /** Whether `words` hold `run` as consecutive words. */
 const holdsRun = (
-  words: readonly string[],
-  run: readonly string[]
+  words: readonly QuoteToken[],
+  run: readonly string[],
+  requireMarker: boolean
 ): boolean => {
   if (run.length === 0 || run.length > words.length) {
     return false;
   }
   for (let start = 0; start + run.length <= words.length; start += 1) {
-    if (run.every((word, offset) => words[start + offset] === word)) {
+    if (
+      (!requireMarker || words[start]?.blockquote === true) &&
+      run.every((word, offset) => words[start + offset]?.word === word)
+    ) {
       return true;
     }
   }
@@ -418,7 +429,7 @@ const holdsRun = (
 
 /** The text the model saw, as the checks in code read it: its words, and the emails it writes. */
 interface Seen {
-  passages: string[][];
+  passages: QuoteToken[][];
   emails: ReadonlySet<string>;
 }
 
@@ -438,10 +449,13 @@ const emailsOf = (text: string): Set<string> =>
   );
 
 /** Whether `quote` is in the text, word for word as the Brain folds words. */
-const isQuoted = (seen: Seen, quote: string): boolean => {
-  const run = quoteWordsOf(quote);
-  return seen.passages.some((words) => holdsRun(words, run));
-};
+const isQuoted = (seen: Seen, quote: string): boolean =>
+  quoteInputs(quote).some((input) => {
+    const run = quoteWordsOf(quote, input);
+    return seen.passages.some((words) =>
+      holdsRun(words, run, input === "source")
+    );
+  });
 
 /** Whether the text writes `email` as one of its own, compared without case. */
 const isWrittenEmail = (seen: Seen, email: string): boolean =>
@@ -1744,10 +1758,8 @@ const proposalOf = async (
   const { edit } = payload;
   const seen: Seen = {
     passages: edit
-      ? edit.spans.map(({ start, end }) =>
-          quoteWordsOf(whole.slice(start, end), "source")
-        )
-      : [quoteWordsOf(piece.text, "source")],
+      ? edit.spans.map(({ start, end }) => [...quoteSlice(whole, start, end)])
+      : [[...quoteSlice(whole, payload.from, piece.end)]],
     emails: emailsOf(piece.text),
   };
   const candidates = candidatesOf(seen, drawingOf(payload), proposal);

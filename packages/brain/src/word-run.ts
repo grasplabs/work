@@ -33,7 +33,8 @@ export const runStart = (
   { from, to }: { from: number; to: number },
   run: WordRun,
   failure: Int32Array,
-  count: { steps: number }
+  count: { steps: number },
+  accepts?: (start: number) => boolean
 ): number => {
   let matched = 0;
   for (let at = from; at < to; at += 1) {
@@ -45,7 +46,11 @@ export const runStart = (
     if (words[at] === run[matched]) {
       matched += 1;
       if (matched === run.length) {
-        return at + 1 - matched;
+        const start = at + 1 - matched;
+        if (!accepts || accepts(start)) {
+          return start;
+        }
+        matched = failure[matched - 1] ?? 0;
       }
     }
   }

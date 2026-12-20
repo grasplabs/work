@@ -1,8 +1,8 @@
 import { shownEscape, unseenShown } from "@grasp-os/shared/unseen-shown";
 
 import { failureOf, runStart } from "./word-run.ts";
-import { quoteTokens } from "./words.ts";
-import type { PlacedWord } from "./words.ts";
+import { quoteInputs, quoteTokens } from "./words.ts";
+import type { QuoteToken } from "./words.ts";
 
 /** Half-open UTF-16 offsets in chunks.text, excluding its search context. */
 export interface EvidenceSpan {
@@ -47,7 +47,7 @@ interface IndexedPassage {
   position: number;
   length: number;
   shown: string;
-  tokens: PlacedWord[];
+  tokens: QuoteToken[];
   words: string[];
 }
 
@@ -55,7 +55,7 @@ const locateQuote = (
   { shown, position, length, tokens }: IndexedPassage,
   at: number,
   quote: string,
-  quoted: PlacedWord[]
+  quoted: QuoteToken[]
 ): EvidenceSpan | null => {
   const first = tokens[at];
   const last = tokens[at + quoted.length - 1];
@@ -106,6 +106,42 @@ export const evidenceIn = (
   const byWord = new Map<string, IndexedPassage[]>();
   let indexed = false;
   const spans = new Map<string, EvidenceSpan | null>();
+  const find = (
+    quote: string,
+    quoted: QuoteToken[],
+    requireMarker: boolean
+  ): EvidenceSpan | null => {
+    const run = quoted.map(({ word }) => word);
+    let candidates: IndexedPassage[] | undefined;
+    for (const word of run) {
+      const places = byWord.get(word);
+      if (!places) {
+        return null;
+      }
+      if (!candidates || places.length < candidates.length) {
+        candidates = places;
+      }
+    }
+    const failure = failureOf(run, work);
+    for (const passage of candidates ?? []) {
+      const at = runStart(
+        passage.words,
+        { from: 0, to: passage.words.length },
+        run,
+        failure,
+        work,
+        requireMarker
+          ? (start) => passage.tokens[start]?.blockquote === true
+          : undefined
+      );
+      if (at !== -1) {
+        // Mapping a match back to the body scans the shown escapes.
+        work.steps += passage.shown.length;
+        return locateQuote(passage, at, quote, quoted);
+      }
+    }
+    return null;
+  };
   const resolve = (quote: string): EvidenceSpan | null => {
     if (!indexed) {
       for (const { text, position } of chunks()) {
@@ -129,32 +165,13 @@ export const evidenceIn = (
     if (known !== undefined) {
       return known;
     }
-    const quoted = [...quoteTokens(quote)];
-    const run = quoted.map(({ word }) => word);
-    let candidates: IndexedPassage[] | undefined;
-    for (const word of run) {
-      const places = byWord.get(word);
-      if (!places) {
-        spans.set(quote, null);
-        return null;
-      }
-      if (!candidates || places.length < candidates.length) {
-        candidates = places;
-      }
-    }
-    const failure = failureOf(run, work);
-    for (const passage of candidates ?? []) {
-      const at = runStart(
-        passage.words,
-        { from: 0, to: passage.words.length },
-        run,
-        failure,
-        work
+    for (const input of quoteInputs(quote)) {
+      const span = find(
+        quote,
+        [...quoteTokens(quote, input)],
+        input === "source"
       );
-      if (at !== -1) {
-        // Mapping a match back to the body scans the shown escapes.
-        work.steps += passage.shown.length;
-        const span = locateQuote(passage, at, quote, quoted);
+      if (span) {
         spans.set(quote, span);
         return span;
       }

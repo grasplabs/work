@@ -441,7 +441,7 @@ const directionMark = /[\u{200E}\u{200F}\u{61C}]|\\u\{(?:200E|200F|61C)\}/giu;
 const amount = String.raw`(?:[+\p{Dash}]?\p{Sc}[ \t]*|\p{Sc}[ \t]*[+\p{Dash}]|[+\p{Dash}])?[.,]?(?=\p{N})`;
 // Only negations bind to words. Other operators need an amount so markup,
 // email addresses and key=value pairs still read as ordinary words.
-const comparison = String.raw`(?<![!<>=≠≤≥+*/\p{Dash}])(?:!==?|<>|≠|(?:={1,3}|[<>]=?|[≤≥])(?=[ \t]*${amount}))[ \t]*`;
+const comparison = String.raw`(?<![!<>=≠≤≥+*/\p{Dash}])(?:!==?|≠|(?<![\p{L}\p{N}])<>(?=[ \t])|(?:={1,3}|[<>]=?|<>|[≤≥])(?=[ \t]*${amount}))[ \t]*`;
 const identifier = String.raw`${wordPattern.source}(?:[.@_/#\p{Dash}]${wordPattern.source}|(?<=\p{N}),\p{N}+)*`;
 const suffix = String.raw`(?:[ \t]*[%‰]|(?<=\p{N})[ \t]*\p{Sc}(?![ \t]*[+\p{Dash}]?[.,]?\p{N})|\+\+|#)?`;
 const quoteToken = new RegExp(
@@ -458,26 +458,55 @@ const quotePunctuation = /[＋％＄＜＞＝！＃．，]/gu;
 const blockquote = /^(?:[ \t]*>)+[ \t]+(?=\p{N})/gmu;
 
 type QuoteInput = "source" | "quote";
+const leadingBlockquote = new RegExp(blockquote.source, "u");
+
+// Try a comparison first. The second reading requires a marked source word.
+export const quoteInputs = (quote: string): QuoteInput[] =>
+  leadingBlockquote.test(quote) ? ["quote", "source"] : ["quote"];
+
+export interface QuoteToken extends PlacedWord {
+  blockquote: boolean;
+}
 
 export const quoteTokens = function* quoteTokens(
   text: string,
   input: QuoteInput = "quote"
-): Generator<PlacedWord> {
+): Generator<QuoteToken> {
+  let marked: Set<number> | undefined;
   const masked = text
     .replaceAll(directionMark, (mark) => " ".repeat(mark.length))
-    .replaceAll(blockquote, (mark, offset) =>
-      offset === 0 && input === "quote" ? mark : " ".repeat(mark.length)
-    )
+    .replaceAll(blockquote, (mark, offset: number) => {
+      if (offset === 0 && input === "quote") {
+        // Keep only the last sign as a possible comparison, even in ">> 3".
+        return mark.replaceAll(/>(?=[ \t]*>)/gu, " ");
+      }
+      marked ??= new Set<number>();
+      marked.add(offset + mark.length);
+      return " ".repeat(mark.length);
+    })
     .replaceAll(quotePunctuation, (mark) => mark.normalize("NFKC"));
   for (const match of masked.matchAll(quoteToken)) {
     const word = foldForSearch(match[0])
       .replaceAll(/\p{Dash}/gu, "-")
       .replaceAll(/\s+/gu, "");
     if (letterOrDigit.test(word)) {
-      yield { word, start: match.index, end: match.index + match[0].length };
+      yield {
+        word,
+        start: match.index,
+        end: match.index + match[0].length,
+        blockquote: marked?.has(match.index) ?? false,
+      };
     }
   }
 };
+
+export const quoteSlice = (whole: string, start: number, end: number) =>
+  quoteTokens(
+    whole.slice(start, end),
+    start === 0 || whole[start - 1] === "\n" || whole[start - 1] === "\r"
+      ? "source"
+      : "quote"
+  );
 
 export const quoteWordsOf = (
   text: string,

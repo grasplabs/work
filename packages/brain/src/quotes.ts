@@ -5,7 +5,7 @@ import { isThread } from "./erasure.ts";
 import { evidenceIn, spanColumns, storedSpans } from "./evidence.ts";
 import type { EvidenceSpan } from "./evidence.ts";
 import { failureOf, runStart } from "./word-run.ts";
-import { quoteWordsOf } from "./words.ts";
+import { quoteInputs, quoteTokens, quoteWordsOf } from "./words.ts";
 
 // A memory's quote against its source's current version (GRA-1915; the
 // threat model is on the issue). A memory resting on a version before
@@ -78,7 +78,7 @@ export interface QuoteIndex {
   pairs: () => string[];
   /**
    * The words compared so far, by every `holds`: at most twice the text's
-   * words and the quote's for each quote checked (Knuth–Morris–Pratt), so
+   * words and the quote's for each reading checked (Knuth–Morris–Pratt), so
    * no text and quote make it more than linear.
    */
   steps: () => number;
@@ -89,13 +89,22 @@ export interface QuoteIndex {
  * once: each word as a number, and where each is written. A quote is looked for only in the stretches of the text
  * its rarest word can start a match in (each place of that word, less its
  * place in the quote), joined where they overlap, and each stretch scanned
- * by Knuth–Morris–Pratt: so a quote costs at most a pass over the text
+ * by Knuth–Morris–Pratt: so each reading costs at most a pass over the text
  * and one over itself, and a rare word far less.
  */
 export const quoteIndexOf = (text: string): QuoteIndex => {
   const ids = new Map<string, number>();
   const vocabulary: string[] = [];
-  const folded = quoteWordsOf(unseenShown(text), "source");
+  const marked = new Set<number>();
+  const folded = Array.from(
+    quoteTokens(unseenShown(text), "source"),
+    ({ word, blockquote }, at) => {
+      if (blockquote) {
+        marked.add(at);
+      }
+      return word;
+    }
+  );
   const words = new Int32Array(folded.length);
   const places: number[][] = [];
   for (const [at, word] of folded.entries()) {
@@ -111,7 +120,8 @@ export const quoteIndexOf = (text: string): QuoteIndex => {
   }
   const count = { steps: 0 };
   const verdicts = new Map<string, boolean>();
-  const judge = (run: Int32Array): boolean => {
+  const judge = (run: Int32Array, requireMarker: boolean): boolean => {
+    const accepts = requireMarker ? (at: number) => marked.has(at) : undefined;
     let rarest = -1;
     for (const [index, id] of run.entries()) {
       if (
@@ -134,7 +144,7 @@ export const quoteIndexOf = (text: string): QuoteIndex => {
       }
       if (
         stretch !== undefined &&
-        runStart(words, stretch, run, failure, count) !== -1
+        runStart(words, stretch, run, failure, count, accepts) !== -1
       ) {
         return true;
       }
@@ -142,31 +152,40 @@ export const quoteIndexOf = (text: string): QuoteIndex => {
     }
     return (
       stretch !== undefined &&
-      runStart(words, stretch, run, failure, count) !== -1
+      runStart(words, stretch, run, failure, count, accepts) !== -1
     );
   };
   return {
-    holds: (quote) => {
-      const run = quoteWordsOf(quote);
-      const key = run.join(" ");
-      const known = verdicts.get(key);
-      if (known !== undefined) {
-        return known;
-      }
-      const asIds = run.map((word) => ids.get(word));
-      const held =
-        run.length > 0 &&
-        asIds.every((id) => id !== undefined) &&
-        judge(Int32Array.from(asIds));
-      verdicts.set(key, held);
-      return held;
-    },
+    holds: (quote) =>
+      quoteInputs(quote).some((input) => {
+        const run = quoteWordsOf(quote, input);
+        const key = input + run.join(" ");
+        const known = verdicts.get(key);
+        if (known !== undefined) {
+          return known;
+        }
+        const asIds = run.map((word) => ids.get(word));
+        const held =
+          run.length > 0 &&
+          asIds.every((id) => id !== undefined) &&
+          judge(Int32Array.from(asIds), input === "source");
+        verdicts.set(key, held);
+        return held;
+      }),
     pairs: () => {
       const found = new Set(vocabulary);
       for (let at = 1; at < words.length; at += 1) {
         found.add(
           `${vocabulary[words[at - 1] ?? 0]} ${vocabulary[words[at] ?? 0]}`
         );
+      }
+      // An out quote with a copied marker is stored under its comparison spelling.
+      for (const at of marked) {
+        const first = `>${vocabulary[words[at] ?? 0]}`;
+        found.add(first);
+        if (at + 1 < words.length) {
+          found.add(`${first} ${vocabulary[words[at + 1] ?? 0]}`);
+        }
       }
       return [...found];
     },
