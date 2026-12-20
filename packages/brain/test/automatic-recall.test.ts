@@ -326,13 +326,65 @@ describe("automatic shared recall", () => {
     };
     const named = await shared().find({ ...request, question: "review DRIFT" });
     expect(named.subjects[0]?.entity).toBe(team.entities.customer);
-    const found = await shared().find({ ...request, companyGroups });
+    const automatic = { ...request, companyGroups };
+    const found = await shared().find(automatic);
     expect(found.subjects).toMatchObject([
       {
         entity: company.entities.customer,
         evidence: { about: company.entities.customer },
       },
     ]);
+
+    // A personal correction still needs its counterpart when newer
+    // reports consume every ranked slot on this card.
+    await remember(
+      audience("company"),
+      [
+        {
+          key: "customer",
+          kind: "customer",
+          id: company.entities.customer ?? "",
+        },
+      ],
+      Array.from({ length: recallLimit }, (_, index) =>
+        fact("customer", `Note ${index}`)
+      ),
+      readerOf("reader", "company")
+    );
+    const crowded = await shared().find(automatic);
+    expect(crowded.memories.rivals.map((hit) => hit.statement)).toContain(
+      "Open"
+    );
+
+    // Enough newer namesakes defer this witness to the personal pass.
+    const cards = Array.from({ length: recallLimit + 1 }, (_, i) => ({
+      key: `other${i}`,
+      kind: "customer" as const,
+      names: ["Drift"],
+      identifiers: [
+        { type: "email" as const, value: `other${i}@example.test` },
+      ],
+    }));
+    await remember(
+      audience("company"),
+      cards,
+      cards.map(({ key }) => fact(key, "Unrelated"))
+    );
+    const { otherSubjects } = await shared().find(automatic);
+    const id = company.entities.customer ?? "";
+    const memory = otherSubjects?.witnesses.get(id);
+    if (!otherSubjects || memory === undefined) {
+      throw new Error("Missing deferred company witness");
+    }
+    const extra = await shared().counterparts({
+      reader,
+      companyGroups,
+      at: otherSubjects.at,
+      companyOnly: [...otherSubjects.companyOnly],
+      subjects: [[id, memory]],
+    });
+    expect(extra.subjects).toStrictEqual(found.subjects);
+    expect(extra.rivals.map((hit) => hit.statement)).toStrictEqual(["Open"]);
   });
 
   it("ranks the requested team attribute and its bridge before newer notes", async () => {

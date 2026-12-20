@@ -752,7 +752,12 @@ export interface Finding {
   restrictedConfirmations?: Set<MemoryId>;
   /** Names outside the shared rankings, with just their witness ids.
    * Only a hit in the personal rankings needs the full record. */
-  otherSubjects?: { at: Date; witnesses: Map<EntityId, MemoryId> };
+  otherSubjects?: {
+    at: Date;
+    witnesses: Map<EntityId, MemoryId>;
+    /** Names witnessed only under the company's identity links. */
+    companyOnly: Set<EntityId>;
+  };
   /** Readable subjects with evidence to recheck on replay. */
   subjects: {
     entity: EntityId;
@@ -3392,6 +3397,10 @@ export const packMemoryTokens = ({
 
 /** Named subjects only the other store ranked, at the original read moment. */
 export const counterpartsRequestSchema = z.strictObject({
+  companyOnly: z
+    .array(entityIdSchema)
+    .max(4 * recallLimit)
+    .optional(),
   companyGroups: readerSchema.shape.groups.optional(),
   reader: readerSchema,
   at: z.date(),

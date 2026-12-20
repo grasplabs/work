@@ -1202,6 +1202,18 @@ const collectStep = (
   const remaining = ranked.filter((hit) => !placed.has(hit.id));
   const selected = chosenRows(remaining, room, links);
   const primary = new Set(selected.slice(0, room));
+  if (search.company && step === 0 && links.size > 0) {
+    // A linked company card can have a different reader id. Reserve its
+    // scalar counterparts by physical report, after reader supersession.
+    const eligible = new Set(remaining.map((hit) => hit.row));
+    selected.push(
+      ...chosenRows(
+        proposal.filter((hit) => eligible.has(hit.row)),
+        0,
+        links
+      )
+    );
+  }
   if (search.company) {
     // Keep reader priorities and current versions, but only boost a
     // confirmation that also stood in the company walk.
@@ -1482,6 +1494,7 @@ const byEntities = (
       links.set(entity, linked);
     }
     matched.subjects = subjectsOf(sql, direct, reader, at);
+    const companyOnly = new Set<string>();
     if (publicOnly.length) {
       const open = directSubjects(publicOnly, words, proposal, linkingRequest);
       paths.start(open.direct);
@@ -1490,11 +1503,12 @@ const byEntities = (
       }
       matched.subjects.push(...subjectsOf(sql, open.direct, walk.reader, at));
       for (const [id, memory] of open.witnesses) {
+        companyOnly.add(id);
         witnesses.set(id, memory);
       }
     }
     if (witnesses.size > 0) {
-      matched.otherSubjects = { at: new Date(at), witnesses };
+      matched.otherSubjects = { at: new Date(at), witnesses, companyOnly };
     }
   };
   const readStep = (step: number) => {
@@ -1741,12 +1755,15 @@ const placeCompanyReports = (
 /** A name can come from either end of a relation. Check that the
  * original witness still names this entity and the reader can read it
  * before fetching any evidence or facts, in the same snapshot. */
-export const counterpartsOf = (
+const counterpartsFor = (
   sql: SqlStorage,
-  { reader, subjects, at: moment, companyGroups }: CounterpartsRequest
+  subjects: CounterpartsRequest["subjects"],
+  search: MemorySearch
 ): Counterparts => {
-  const at = moment.getTime();
-  const search = { reader, at, company: companyOf(reader, companyGroups) };
+  if (!subjects.length) {
+    return { subjects: [], rivals: [] };
+  }
+  const { reader, at } = search;
   const named = identityBatches(subjects, (batch) => {
     const anchors = sql
       .exec<{ row: number }>(
@@ -1805,6 +1822,36 @@ export const counterpartsOf = (
     ...(restrictedMemories && { restricted: restrictedMemories }),
     ...(restrictedConfirmations && { restrictedConfirmations }),
   };
+};
+
+// A personal match can bring an unranked name back into the answer.
+// Recheck its witness and its scalar facts under the original audience,
+// even if a team-only link would now place them on a different card.
+export const counterpartsOf = (
+  sql: SqlStorage,
+  {
+    reader,
+    subjects,
+    at: moment,
+    companyGroups,
+    companyOnly,
+  }: CounterpartsRequest
+): Counterparts => {
+  const at = moment.getTime();
+  const company = companyOf(reader, companyGroups);
+  const search = { reader, at, company };
+  if (!company || companyOnly === undefined || companyOnly.length === 0) {
+    return counterpartsFor(sql, subjects, search);
+  }
+  const publicIds = new Set(companyOnly);
+  const { direct = [], open = [] } = Object.groupBy(subjects, ([id]) =>
+    publicIds.has(id) ? "open" : "direct"
+  );
+  const found = counterpartsFor(sql, direct, search);
+  const extra = counterpartsFor(sql, open, { reader: company, at });
+  found.subjects.push(...extra.subjects);
+  found.rivals.push(...extra.rivals);
+  return found;
 };
 
 /**

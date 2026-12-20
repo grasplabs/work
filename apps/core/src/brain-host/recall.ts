@@ -583,7 +583,12 @@ const findingsOf = async (
     const extra = await store.counterparts({
       reader: request.reader,
       at: otherSubjects.at,
-      ...(company && { companyGroups: company.groups }),
+      ...(company && {
+        companyGroups: company.groups,
+        companyOnly: [...subjects.keys()].filter((id) =>
+          otherSubjects.companyOnly.has(id)
+        ),
+      }),
       subjects: [...subjects],
     });
     shared.subjects.push(...extra.subjects);
