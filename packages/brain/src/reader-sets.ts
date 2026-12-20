@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import type { Access } from "./contract.ts";
+import type { Access, Reader } from "./contract.ts";
 import { readerSetMembers, readerSets } from "./db/schema.ts";
 
 /** One principal of a set of readers: a person or a group. */
@@ -159,6 +159,14 @@ export const accessOfKey = (key: string): Access | undefined => {
     : undefined;
 };
 
+/** Reader sets granted by any of the groups bound as JSON. */
+export const groupSetsSql = (binding: number) => `
+  SELECT reader_set_members.reader_set FROM json_each(coalesce(?${binding} -> 'groups', ?${binding})) AS asked
+  CROSS JOIN reader_set_members
+    ON reader_set_members.kind = 'group'
+    AND reader_set_members.principal = asked.value
+`;
+
 /**
  * Withheld individual keys and groups, expanded inside SQLite before each
  * search limit. A trailing slash denotes the group. In binary order its
@@ -204,10 +212,7 @@ readable AS (
   SELECT reader_set FROM reader_set_members
   WHERE kind = 'person' AND principal = ?2
   UNION
-  SELECT reader_set_members.reader_set FROM json_each(coalesce(?3 -> 'groups', ?3)) AS asked
-  CROSS JOIN reader_set_members
-    ON reader_set_members.kind = 'group'
-    AND reader_set_members.principal = asked.value
+${groupSetsSql(3)}
 )`;
 
 /**
@@ -259,4 +264,16 @@ export const readerSetOf = (
       .run();
   }
   return id;
+};
+
+/** A narrower scope can never add a group or a personal grant. */
+export const companyOf = (
+  reader: Reader,
+  groups?: readonly string[]
+): Reader | undefined => {
+  if (groups === undefined) {
+    return undefined;
+  }
+  const held = new Set(reader.groups);
+  return { person: null, groups: groups.filter((group) => held.has(group)) };
 };

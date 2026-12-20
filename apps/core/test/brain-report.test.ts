@@ -613,7 +613,7 @@ describe("recall, as staff see it", () => {
     }
   );
 
-  it("counts each automatic pack once across company fallback and budget cuts", async () => {
+  it("counts a single shared lookup and one outcome per automatic pack", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const question = "orchard harvest";
     const recall = async (tokens: number) => {
@@ -636,8 +636,8 @@ describe("recall, as staff see it", () => {
       truncated: false,
     });
     const first = await reported((report) => report?.recall);
-    // The vector triggered both the initial lookup and the company lookup.
-    expect(first?.ways.meaning.recalls).toBe(before.ways.meaning.recalls + 2);
+    // The same vector search supplies both reader and company candidates.
+    expect(first?.ways.meaning.recalls).toBe(before.ways.meaning.recalls + 1);
     expect(first).toMatchObject({
       modes: { automatic: before.modes.automatic + 1 },
       empty: before.empty + 1,

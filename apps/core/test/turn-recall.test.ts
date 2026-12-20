@@ -31,6 +31,7 @@ import { organizationId } from "../src/auth/auth.ts";
 import { captureGroupOf } from "../src/brain-origins.ts";
 import { forModel, turnRecallMethod } from "../src/brain-search.ts";
 import {
+  addAs,
   addSource,
   correctAs,
   eraseSource,
@@ -45,7 +46,12 @@ import {
 import type { RecalledItem, SourceReaders, SourceRef } from "../src/brain.ts";
 import type { ChannelPlace } from "../src/channels/door.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
-import { chatAudiences, teamMembers, teams } from "../src/db/core/schema.ts";
+import {
+  chatAudiences,
+  connectionAudiences,
+  teamMembers,
+  teams,
+} from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainMemoryRead } from "../src/history-access.ts";
 import { channelWorkspaceId } from "../src/personal-workspace.ts";
@@ -148,8 +154,10 @@ const owner = (personId: string): SourceReaders => ({
  * test's person reads it, so its text holds only words no other test asks
  * for.
  */
-const forEveryone = async (text: string): Promise<SourceRef> => {
-  const source = newSource();
+const forEveryone = async (
+  text: string,
+  source = newSource()
+): Promise<SourceRef> => {
   await brainOf(inJurisdiction(env, env.BRAIN_STORE)).addSource({
     source: `upload:${source.id}`,
     change: crypto.randomUUID(),
@@ -157,6 +165,20 @@ const forEveryone = async (text: string): Promise<SourceRef> => {
     access: { kind: "audience", group: "company" },
   });
   return source;
+};
+
+// These public uploads may be embedded by a later test. Register
+// cleanup as each upload succeeds, even if the next step fails.
+const temporaryCompanyUpload = async (text: string, source?: SourceRef) => {
+  const upload = await forEveryone(text, source);
+  onTestFinished(async () => {
+    await eraseSource(env, {
+      source: upload,
+      readers: { kind: "everyone" },
+      reason: "deleted",
+    });
+  });
+  return upload;
 };
 
 /** What happens to a recalled source: nothing. */
@@ -241,8 +263,11 @@ const readersChanged = async (
 };
 
 /** Adds `text` to the Brain as a new source `readers` may read. */
-const added = async (text: string, readers: SourceReaders) => {
-  const source = newSource();
+const added = async (
+  text: string,
+  readers: SourceReaders,
+  source = newSource()
+) => {
   await addSource(env, {
     source,
     change: crypto.randomUUID(),
@@ -322,6 +347,43 @@ const analysed = (
   ...recallDecision("search", query),
   ...more,
 });
+
+// Let the real shared store finish the first search, then change the
+// audience before Core can refresh membership for the next one.
+const askAcrossChange = async (
+  chat: Awaited<ReturnType<typeof recallingChat>>,
+  literal: string,
+  resolved: string,
+  failSecond: boolean,
+  change: () => Promise<void>
+) => {
+  let changed = false;
+  await withEnv(
+    chat,
+    {
+      BRAIN_STORE: answering(env.BRAIN_STORE, "find", async (read, request) => {
+        const query =
+          typeof request === "object" &&
+          request !== null &&
+          "question" in request
+            ? request.question
+            : undefined;
+        if (failSecond && query === resolved) {
+          throw new Error("Search unavailable");
+        }
+        const result = await read(request);
+        if (!changed && query === literal) {
+          await change();
+          changed = true;
+        }
+        return result;
+      }),
+    },
+    async () => await chat.ask(literal)
+  );
+  expect(changed).toBeTruthy();
+  return recallIn(chat.provider.requests.at(-1)?.body);
+};
 
 /** The audit events of the chats' agent (`chatAgentId`). */
 const chatAgentEvents = async (): Promise<AuditEvent[]> => {
@@ -737,6 +799,148 @@ describe("the recall before a chat's question", setUpTime, () => {
     }
   );
 
+  it("filters team evidence independently for the literal and resolved questions in one turn", async () => {
+    const chat = await recallingChat(says("Noted."), says("Done."));
+    const { readers } = await teamOf(chat.personId);
+    const [order, depot, route, driver] = [word(), word(), word(), word()];
+    const literal = `${order} ${depot}`;
+    const resolved = `${route} ${driver}`;
+    const delivery = `Send ${order} to ${depot} tomorrow.`;
+    const assignment = `${driver} covers ${route} tonight.`;
+    const invoice = `Billing disputed ${order}.`;
+    const repair = `Roadworks delayed ${route}.`;
+    const reminder = `Call ${depot} later.`;
+    await added(delivery, readers);
+    await added(assignment, readers);
+    await added(invoice, readers);
+    await added(repair, readers);
+    await added(reminder, owner(chat.personId));
+
+    chat.provider.analysisReplies.push(
+      recallDecision("skip"),
+      analysed(resolved)
+    );
+    await chat.ask(`Who drives ${route} tonight?`);
+    await chat.ask(literal);
+
+    const evidence = recallIn(chat.provider.requests.at(-1)?.body) ?? "";
+    const passages = [delivery, assignment, reminder, invoice, repair];
+    expect(passages.filter((text) => evidence.includes(text))).toStrictEqual([
+      delivery,
+      assignment,
+      reminder,
+    ]);
+
+    // Both partial matches remain available when the person asks to search.
+    const explicit = async (question: string) => {
+      const pack = await recallAs(env, chat.personId, {
+        question,
+        personal: true,
+        budget: turnRecallBudget,
+      });
+      return pack.items.map(({ text }) => text);
+    };
+    await expect(explicit(literal)).resolves.toContain(invoice);
+    await expect(explicit(resolved)).resolves.toContain(repair);
+  });
+
+  it("keeps a company answer open when one team passage shares one word with each search", async () => {
+    const order = word();
+    const route = word();
+    const literal = `${order} ${word()}`;
+    const resolved = `${route} ${word()}`;
+    const chat = await recallingChat(says("Noted."), says("Done."));
+    const { readers } = await teamOf(chat.personId);
+    const delivery = `Delivery ${literal} is ready.`;
+    const schedule = `Schedule ${resolved} starts tomorrow.`;
+    const partial = `Billing disputed ${order} on ${route}.`;
+    await temporaryCompanyUpload(delivery);
+    await temporaryCompanyUpload(schedule);
+    await added(partial, readers);
+    chat.provider.analysisReplies.push(
+      recallDecision("skip"),
+      analysed(resolved)
+    );
+    await chat.ask("What was dispatched?");
+    await chat.ask(literal);
+
+    const recall = recallIn(chat.provider.requests.at(-1)?.body) ?? "";
+    expect(recall).toContain(schedule);
+    expect(recall).toContain(delivery);
+    expect(recall.indexOf(schedule)).toBeLessThan(recall.indexOf(delivery));
+    expect(recall).not.toContain(partial);
+    await chatObjectOf(chat.stub, chat.chat.id).requireBrainDestination(
+      chat.personId
+    );
+  });
+
+  // A connection can stay readable while losing its company classification.
+  // Reusing a weak hit would carry team evidence into an otherwise open turn.
+  it.each(["succeeds", "fails"])(
+    "drops the literal result when a connection narrows to the person's team and the resolved search %s",
+    async (outcome) => {
+      const order = word();
+      const literal = `${order} ${word()}`;
+      const resolved = word();
+      const chat = await recallingChat(
+        says("Noted."),
+        says("Done."),
+        toolStep("searchBrain", { question: literal }),
+        says("Found it.")
+      );
+      const { teamId } = await teamOf(chat.personId);
+      const { id } = await appConnection([], searches, {
+        audience: "everyone",
+      });
+      const invoice = `Billing disputed ${order}.`;
+      await added(
+        invoice,
+        { kind: "connection", connectionId: id },
+        {
+          producer: "connected",
+          id: `${id}/${crypto.randomUUID()}`,
+        }
+      );
+      const delivery = `Delivery ${resolved} leaves tomorrow.`;
+      await temporaryCompanyUpload(delivery);
+      chat.provider.analysisReplies.push(
+        recallDecision("skip"),
+        analysed(resolved),
+        recallDecision("skip")
+      );
+      await chat.ask("What was dispatched?");
+      const evidence = await askAcrossChange(
+        chat,
+        literal,
+        resolved,
+        outcome === "fails",
+        async () => {
+          await drizzle(env.DB)
+            .update(connectionAudiences)
+            .set({ teamId })
+            .where(eq(connectionAudiences.connectionId, id));
+        }
+      );
+      expect(evidence).not.toContain(invoice);
+      expect(evidence).toContain(
+        outcome === "fails" ? "The recall failed." : delivery
+      );
+      const object = chatObjectOf(chat.stub, chat.chat.id);
+      await object.requireBrainDestination(chat.personId);
+
+      // The person still belongs to the team. An explicit search can use it.
+      await chat.ask("Search the saved invoices.");
+      const [search] = await toolResults(chat.stub, chat.chat.id);
+      expect(search).toMatchObject({ tool: "searchBrain", isError: false });
+      expect(search?.text).toContain(invoice);
+      await expect(
+        object
+          .requireBrainDestination(chat.personId)
+          .catch((error: unknown) => agentErrors.codeOf(error))
+      ).resolves.toBe("agent.brain_destination_denied");
+    }
+  );
+
   it.each(["empty first search", "team match", "failed second search"])(
     "uses only current team access after a literal search (%s)",
     async (scenario) => {
@@ -745,7 +949,7 @@ describe("the recall before a chat's question", setUpTime, () => {
       const topic = word();
       const publicFact = `The ${topic} order has shipped.`;
       const teamFact = `The ${topic} order needs a refund.`;
-      const source = await added(publicFact, { kind: "everyone" });
+      await temporaryCompanyUpload(publicFact);
       await added(teamFact, readers);
       const literal = word();
       const previous = `Former team delivery for ${literal}.`;
@@ -757,46 +961,22 @@ describe("the recall before a chat's question", setUpTime, () => {
         analysed(topic)
       );
       await chat.ask("What happened to the order?");
-      let left = false;
-      await withEnv(
+      const result = await askAcrossChange(
         chat,
-        {
-          BRAIN_STORE: answering(
-            env.BRAIN_STORE,
-            "find",
-            async (own, req, ...rest) => {
-              const query =
-                typeof req === "object" && req !== null && "question" in req
-                  ? req.question
-                  : undefined;
-              if (scenario === "failed second search" && query === topic) {
-                throw new Error("Search unavailable");
-              }
-              const result = await own(req, ...rest);
-              if (!left && query === literal) {
-                left = true;
-                await drizzle(env.DB)
-                  .delete(teamMembers)
-                  .where(eq(teamMembers.teamId, teamId));
-              }
-              return result;
-            }
-          ),
-        },
-        async () => await chat.ask(literal)
+        literal,
+        topic,
+        scenario === "failed second search",
+        async () => {
+          await drizzle(env.DB)
+            .delete(teamMembers)
+            .where(eq(teamMembers.teamId, teamId));
+        }
       );
-      expect(left).toBeTruthy();
-      const result = recallIn(chat.provider.requests.at(-1)?.body);
       expect(result).toContain(
         scenario === "failed second search" ? "The recall failed." : publicFact
       );
       expect(result).not.toContain(teamFact);
       expect(result).not.toContain(previous);
-      await eraseSource(env, {
-        source,
-        readers: { kind: "everyone" },
-        reason: "deleted",
-      });
     }
   );
 
@@ -1203,8 +1383,8 @@ describe("the recall before a chat's question", setUpTime, () => {
     const alpha = word();
     const beta = word();
     const question = `${alpha} ${beta}`;
-    // Public counts tie, so the shorter beta hits win. Extra team hits
-    // make beta common enough for alpha to win until we rebuild.
+    // Public counts tie. Incidental team matches must never change the
+    // order of company passages, even beside a strong team answer.
     const publicSources = await Promise.all(
       Array.from({ length: recallLimit }, () => [
         forEveryone(`${alpha} ${word()}.`),
@@ -1234,7 +1414,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     const next = await search.prepareNext(followUp);
     const combined = await next.read();
     expect(combined.pack.items[0]?.source).toStrictEqual(source);
-    expect(combined.pack.items[1]?.text).toContain(alpha);
+    expect(combined.pack.items[1]?.text).toContain(beta);
     const company = startTurnRecallAs(env, userId, {
       question,
       personal: false,
@@ -1244,7 +1424,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     const publicNext = await company.prepareNext(followUp);
     const expected = await publicNext.read();
     expect(expected.pack.items[0]?.text).toContain(beta);
-    const rebuilt = await combined.without(new Set([key]));
+    const rebuilt = combined.without(new Set([key]));
     expect(rebuilt.pack).toStrictEqual(expected.pack);
   });
 
@@ -3317,7 +3497,7 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
   });
 
   it.each(["company", "team", "team history"] as const)(
-    "company fallback keeps history only for a public revision (%s)",
+    "automatic recall keeps history only for a public revision (%s)",
     async (audience) => {
       const { userId, group, query, report } = await statusReports();
       const previous = await report(
@@ -3347,6 +3527,22 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
         query,
         "automatic"
       );
+      const found = await shared().find({
+        question: current,
+        budget: query.budget,
+        reader: { person: userId, groups: ["company", group] },
+        companyGroups: ["company"],
+      });
+      const history = found.memories.rivals.find(
+        (hit) => hit.statement === previous
+      );
+      expect({
+        supersededBy: history?.supersededBy,
+        restricted: found.restrictedMemories?.has(history?.id ?? "") ?? false,
+      }).toStrictEqual({
+        supersededBy: revision?.memory,
+        restricted: audience !== "company",
+      });
       expect(fromOwn).toBeFalsy();
       expect(pack.memories.map(({ statement }) => statement)).toStrictEqual(
         { company: [current, previous], team: [], "team history": [current] }[
@@ -3356,52 +3552,211 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
     }
   );
 
-  it("company fallback keeps both sides of a public dispute and the revised side's history", async () => {
-    const { userId, group, query, report } = await statusReports();
-    const previous = await report("company", "Trial", new Date("2025-01-01"));
-    const current = await report("company", "Active", new Date("2025-03-01"));
-    const rival = await report(
-      "company",
-      "Churned",
-      new Date("2025-02-01"),
-      crypto.randomUUID()
-    );
-    const { pack, fromOwn } = await recallOwnedAs(
-      env,
-      userId,
-      query,
-      "automatic"
-    );
-    expect(fromOwn).toBeFalsy();
-    const revision = pack.memories.find((hit) => hit.statement === current);
-    expect(pack.memories).toContainEqual(
-      expect.objectContaining({
-        statement: previous,
-        supersededBy: revision?.memory,
-      })
-    );
-    expect(
-      new Set(
-        pack.memories.filter((hit) => hit.contested).map((hit) => hit.statement)
-      )
-    ).toStrictEqual(new Set([current, rival]));
-    // Without an attached dispute the company ranking must supply both sides.
-    const found = await shared().find({
-      question: query.question,
-      budget: query.budget,
-      reader: { person: null, groups: ["company"] },
-      currentFor: { person: userId, groups: ["company", group] },
+  it.each([2, 3])(
+    "automatic recall keeps all %i sides of a public dispute and the revised side's history",
+    async (count) => {
+      const { userId, group, query, report } = await statusReports();
+      const previous = await report("company", "Trial", new Date("2025-01-01"));
+      const current = await report("company", "Active", new Date("2025-03-01"));
+      const rival = await report(
+        "company",
+        "Churned",
+        new Date("2025-02-01"),
+        crypto.randomUUID()
+      );
+      const sides = [current, rival];
+      if (count === 3) {
+        sides.push(
+          await report(
+            "company",
+            "Paused",
+            new Date("2025-02-02"),
+            crypto.randomUUID()
+          )
+        );
+      }
+      const { pack, fromOwn } = await recallOwnedAs(
+        env,
+        userId,
+        query,
+        "automatic"
+      );
+      expect(fromOwn).toBeFalsy();
+      const revision = pack.memories.find((hit) => hit.statement === current);
+      expect(pack.memories).toContainEqual(
+        expect.objectContaining({
+          statement: previous,
+          supersededBy: revision?.memory,
+        })
+      );
+      expect(
+        new Set(
+          pack.memories
+            .filter((hit) => hit.contested)
+            .map((hit) => hit.statement)
+        )
+      ).toStrictEqual(new Set(sides));
+      // The same snapshot must supply every current side and its history.
+      const found = await shared().find({
+        question: query.question,
+        budget: query.budget,
+        reader: { person: userId, groups: ["company", group] },
+        companyGroups: ["company"],
+      });
+      expect(
+        new Set(
+          Object.values(found.memories)
+            .flat()
+            .map((hit) => hit.statement)
+        )
+      ).toStrictEqual(new Set([previous, ...sides]));
+    }
+  );
+
+  it("pairs a personal correction with a company name used as ordinary team prose", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { readers, group } = await teamOf(userId);
+    const reader = { person: userId, groups: ["company", group] };
+    const directory = async (
+      audience: string,
+      names: string[],
+      emails: string[],
+      statement: string
+    ) =>
+      await shared().addMemories({
+        change: crypto.randomUUID(),
+        access: { kind: "audience", group: audience },
+        reader,
+        entities: [
+          {
+            key: "customer",
+            kind: "customer",
+            names,
+            identifiers: emails.map((value) => ({ type: "email", value })),
+          },
+        ],
+        memories: [
+          {
+            about: "customer",
+            type: "fact",
+            statement,
+            speaker: { kind: "system" },
+            basis: { kind: "writer", writer: "directory" },
+            ...(audience === "company" && {
+              attribute: "status",
+              value: "open",
+            }),
+          },
+        ],
+      });
+    const internal = "anchor@example.test";
+    const publicAddress = "drift@example.test";
+    const team = await directory(group, ["Anchor"], [internal], "Internal");
+    await addAs(env, userId, {
+      change: crypto.randomUUID(),
+      about: { store: "shared", id: team.entities.customer },
+      statement: "Prefers calls",
     });
-    expect(
-      new Set(
-        Object.values(found.memories)
-          .flat()
-          .map((hit) => hit.statement)
-      )
-    ).toStrictEqual(new Set([previous, current, rival]));
+    const {
+      memories: [memory],
+    } = await directory("company", ["Drift"], [publicAddress], "Open");
+    const query = {
+      question: "review drift",
+      personal: true,
+      budget: turnRecallBudget,
+    };
+    const original = await recallOwnedAs(env, userId, query);
+    const fact = original.pack.memories.find((hit) => hit.memory === memory);
+    if (!fact) {
+      throw new Error("Missing the company status");
+    }
+    await correctAs(env, userId, {
+      wrong: { store: "shared", entity: fact.about, memory: fact.memory },
+      right: "Closed",
+      change: crypto.randomUUID(),
+    });
+    await directory(group, [], [internal, publicAddress], "Directory");
+    await added("Boats drift slowly.", readers);
+    await added("Clouds drift away.", readers);
+    const { pack } = await recallOwnedAs(env, userId, query, "automatic");
+    expect(pack.items).toStrictEqual([]);
+    expect(pack.memories.map((hit) => hit.statement).toSorted()).toStrictEqual([
+      "Closed",
+      "Open",
+    ]);
+    expect(pack.contested).toMatchObject([
+      { attribute: "status", memories: pack.memories.map((hit) => hit.memory) },
+    ]);
   });
 
-  it("company fallback pairs a personal correction with the public revision of a team fact", async () => {
+  it("hands over only the company role when team prose hides the name of its customer", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { readers, group } = await teamOf(userId);
+    const fact = {
+      type: "fact" as const,
+      speaker: { kind: "system" as const },
+      basis: { kind: "writer" as const, writer: "directory" },
+    };
+    const accountOwner = { key: "owner", kind: "person" as const };
+    const { entities } = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [
+        { key: "site", kind: "customer", names: ["Drift"] },
+        { ...accountOwner, names: ["Ada"] },
+      ],
+      memories: [
+        {
+          ...fact,
+          about: "site",
+          statement: "Assigned",
+          attribute: "account_owner",
+          object: "owner",
+        },
+        {
+          ...fact,
+          about: "owner",
+          statement: "Director",
+          attribute: "role",
+          value: "Director",
+        },
+      ],
+    });
+    await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group },
+      reader: { person: userId, groups: ["company", group] },
+      entities: [{ ...accountOwner, id: entities.owner ?? "" }],
+      memories: [
+        {
+          ...fact,
+          about: "owner",
+          statement: "Secret Ops Lead",
+          attribute: "responsibility",
+          value: "Secret Ops Lead",
+          basis: { kind: "writer", writer: "team" },
+        },
+      ],
+    });
+    await added("Boats drift slowly.", readers);
+    await added("Clouds drift away.", readers);
+    const { pack } = await recallOwnedAs(
+      env,
+      userId,
+      {
+        question: "review drift account owner role",
+        personal: true,
+        budget: turnRecallBudget,
+      },
+      "automatic"
+    );
+    expect(pack.memories.map((hit) => hit.statement).toSorted()).toStrictEqual([
+      "Assigned",
+      "Director",
+    ]);
+  });
+
+  it("automatic recall pairs a personal correction with the public revision of a team fact", async () => {
     const { userId, group, name, incidental, query, report } =
       await statusReports();
     await report(group, "Trial", new Date("2025-01-01"));
@@ -3595,18 +3950,47 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
 // its words said not found; a contested fact is shown one-sided; the
 // audit log counts what wasn't handed over.
 describe("the recall before a question hands over memories", setUpTime, () => {
+  it("fills an empty budget-truncated team pack from the company memories", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { group } = await teamOf(userId);
+    const question = word();
+    await rememberedAbout("company", question, [{ statement: "Open" }]);
+    await rememberedAbout(
+      group,
+      question,
+      Array.from({ length: recallLimit + 5 }, (_, i) => ({
+        statement: `Report ${i} ${"details ".repeat(100)}`,
+      }))
+    );
+    const result = await recallOwnedAs(
+      env,
+      userId,
+      { question, personal: true, budget: { tokens: 100 } },
+      "automatic"
+    );
+    expect(result.pack.memories.map((hit) => hit.statement)).toStrictEqual([
+      "Open",
+    ]);
+    expect(result.pack.truncated).toBeFalsy();
+  });
+
   it("uses each question for its own excerpt and marks the literal-only private read", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const readers = owner(userId);
-    const subject = word();
-    const shift = word();
+    // Fix both the query words and the citation costs at this budget.
+    const subject = "zqschedule";
+    const shift = "zqrotation";
     const schedule = `${subject} schedule starts Monday.`;
     const literal = `The ${shift} change is pending.`;
     await added(
       `Opening. ${"Padding ".repeat(110).trimEnd()}. ${literal}`,
-      readers
+      readers,
+      { producer: "upload", id: "literal-rotation" }
     );
-    await forEveryone(schedule);
+    await temporaryCompanyUpload(schedule, {
+      producer: "upload",
+      id: "resolved-schedule",
+    });
     const budget = { tokens: 100 };
     const search = startTurnRecallAs(env, userId, {
       question: `And ${shift}?`,
@@ -3622,6 +4006,43 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     ]);
     expect(recalledTokens(pack)).toBeLessThanOrEqual(budget.tokens);
     expect(fromOwn).toBeTruthy();
+  });
+
+  it("counts a resolved term from a packed literal hit after its company witness is withheld", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { readers } = await teamOf(userId);
+    const literal = `${word()} ${word()}`;
+    const retained = word();
+    const missing = word();
+    const resolved = `${retained} ${missing}`;
+    const source = await temporaryCompanyUpload(resolved);
+    const key = `upload:${source.id}`;
+    // Only the literal search can admit this team passage. The second
+    // team passage has no independent support in either search.
+    const detail = `Delivery ${literal} via ${retained}.`;
+    await added(detail, readers);
+    await added(`Invoice ${missing} disputed.`, readers);
+    const search = startTurnRecallAs(env, userId, {
+      question: literal,
+      personal: true,
+      budget: turnRecallBudget,
+      withhold: {
+        prefixes: ["upload:"],
+        of: async () => await Promise.resolve(new Set<string>()),
+      },
+    });
+    await search.first;
+    const next = await search.prepareNext(resolved);
+    const combined = await next.read();
+    expect(combined.kept).toContain(key);
+    expect(combined.pack.items.map(({ text }) => text)).toStrictEqual([
+      resolved,
+      detail,
+    ]);
+    expect(combined.pack.notFound).toStrictEqual([]);
+    const { pack } = combined.without(new Set([key]));
+    expect(pack.items.map(({ text }) => text)).toStrictEqual([detail]);
+    expect(pack.notFound).toStrictEqual([missing]);
   });
 
   it.each([true, false])(
@@ -3670,7 +4091,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       const combined = await next.read();
       expect(combined.pack.contested).toHaveLength(1);
       expect(combined.pack.memories).toHaveLength(2);
-      const { pack } = await combined.without(new Set([key]));
+      const { pack } = combined.without(new Set([key]));
       expect(pack.memories).toStrictEqual([]);
       expect(pack.contested).toStrictEqual([]);
     }
@@ -4788,7 +5209,17 @@ const unrankedNamesake = async (teamStatus?: string) => {
   // A weak team hit triggers a company search, where the alias is unknown.
   const topic = word();
   await remembered(group, `Notes on ${topic}`);
-  return { person, alias, topic, right, status, source, readers, correction };
+  return {
+    person,
+    alias,
+    topic,
+    right,
+    status,
+    source,
+    readers,
+    correction,
+    group,
+  };
 };
 
 // Memories a recall handed over, read again on every later request
@@ -5035,6 +5466,23 @@ describe("memories a recall handed over, read again", setUpTime, () => {
     ]);
   });
 
+  it("keeps a late rival when the pack cites an independent team memory", async () => {
+    const restricted = word();
+    const { person, alias, group, right } = await unrankedNamesake(restricted);
+    const subject = word();
+    const statement = word();
+    await rememberedAbout(group, subject, [{ statement }]);
+    const pass = await startTurnRecallAs(env, person.userId, {
+      question: `${alias} ${subject}`,
+      personal: true,
+      budget: turnRecallBudget,
+    }).first;
+    expect(pass.pack.memories.map((hit) => hit.statement)).toStrictEqual(
+      expect.arrayContaining([statement, restricted, right])
+    );
+    expect(pass.pack.contested).toHaveLength(1);
+  });
+
   it("withholds the whole linked dispute when the last team passage is withheld", async () => {
     const restricted = word();
     const { person, alias, readers, right } =
@@ -5061,7 +5509,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
       fromOwn: true,
       standing: [{ store: "shared" }],
     });
-    await expect(pass.without(new Set([key]))).resolves.toMatchObject({
+    expect(pass.without(new Set([key]))).toMatchObject({
       pack: { memories: [], contested: [] },
       fromOwn: true,
       resting: pass.resting,
@@ -5072,7 +5520,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
     const next = await search.prepareNext(right);
     const combined = await next.read();
     expect(combined.pack.contested).toHaveLength(1);
-    await expect(combined.without(new Set([key]))).resolves.toMatchObject({
+    expect(combined.without(new Set([key]))).toMatchObject({
       pack: { memories: [], contested: [] },
       fromOwn: true,
       resting: combined.resting,
@@ -5882,7 +6330,7 @@ describe("personal familiarity in recall", setUpTime, () => {
     });
   });
 
-  it("keeps the private confirmation at the cutoff when a weak team hit triggers company search", async () => {
+  it("keeps the private confirmation at the cutoff when checking company evidence", async () => {
     const [ada, bea] = await Promise.all([
       signedInWithRole(idp, "user"),
       signedInWithRole(idp, "user"),
@@ -5933,11 +6381,13 @@ describe("personal familiarity in recall", setUpTime, () => {
       words: await automatic(ada.userId, topic),
       entities: await automatic(ada.userId, name),
       group: await automatic(ada.userId, topic, false),
+      groupEntities: await automatic(ada.userId, name, false),
       other: await automatic(bea.userId, topic),
     }).toStrictEqual({
       words: preferred,
       entities: preferred,
       group: publicOrder,
+      groupEntities: publicOrder,
       other: publicOrder,
     });
     // With no access to the rivals, none of the confirmations counts.

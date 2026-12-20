@@ -448,6 +448,45 @@ describe("embedding through the queue", () => {
     });
   });
 
+  it("reserves company statements through both semantic cuts and admits only close team hits", async () => {
+    // All signs tie. The first 256 codes belong to the team, so a single
+    // Hamming shortlist would never rescore even one company report.
+    for (const prefix of ["one", "two", "three"]) {
+      // oxlint-disable-next-line no-await-in-loop -- preserve packed row order
+      await writeReports(
+        "bob",
+        Array.from({ length: 90 }, (_, i) => `Team ${prefix} ${i}`)
+      );
+    }
+    const reports = Array.from({ length: 10 }, (_, i) => `Polaris ${i}`);
+    await writeReports("anna", reports);
+    await tick(semanticHost());
+    await tick(semanticHost());
+    const search = async (vector: number[], groups: string[]) =>
+      await store().find({
+        ...searchReports("verlofbeleid", vector),
+        meaning: { model: int8, vector, floor: 0.35 },
+        only: "memories",
+        reader: { person: "anna", groups },
+        companyGroups: skillReader.groups,
+      });
+    const both = [...skillReader.groups, groupOf("bob")];
+    const weak = await search([0.45, 1], both);
+    expect(
+      weak.memories.meaning.map((hit) => hit.statement).toSorted()
+    ).toStrictEqual(reports);
+    expect(weak.restrictedMemories).toBeUndefined();
+    const close = await search([1, 0.45], both);
+    expect(close.restrictedMemories?.size).toBe(10);
+    const open = await search([1, 0.45], skillReader.groups);
+    expect(open.memories.meaning).toHaveLength(10);
+    expect(
+      close.memories.meaning.filter(
+        (hit) => close.restrictedMemories?.has(hit.id) !== true
+      )
+    ).toStrictEqual(open.memories.meaning);
+  });
+
   it("finds a live tail after a full shortlist of expired reports", async () => {
     const ended = new Date("2020-05-01");
     for (const prefix of ["old", "older", "oldest"]) {

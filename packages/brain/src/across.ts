@@ -74,13 +74,17 @@ export const foundNothing = ({
   memories,
   otherSubjects: _unranked,
   automatic: _automatic,
+  companyCoverage: _coverage,
+  restrictedRows: _restricted,
+  restrictedMemories: _restrictedMemories,
+  restrictedConfirmations: _restrictedConfirmations,
   ...passages
 }: Finding): boolean =>
   Object.values(passages).every((list) => list.length === 0) &&
   Object.values(memories).every((list) => list.length === 0);
 
 /** A passage of the store `store` (its index in `findings`). */
-type Of<T extends FoundPassage> = T & { store: number };
+type Of<T extends FoundPassage> = T & { store: number; restricted: boolean };
 
 /** After a way's counts: newer, shorter, by source and place, then store. */
 const byPassage = (a: Of<OrderedPassage>, b: Of<OrderedPassage>): number =>
@@ -98,6 +102,7 @@ const allOf = <T extends FoundPassage>(
   findings.flatMap((finding, store) =>
     pick(finding).map((passage) => ({
       ...passage,
+      restricted: finding.restrictedRows?.has(passage.row) === true,
       row: passage.row * findings.length + store,
       store,
     }))
@@ -127,17 +132,25 @@ const byWords = (
   findings: readonly Finding[]
 ): { found: Entry[]; terms: Set<number> } => {
   const counts: number[] = [];
+  const wider: number[] = [];
   for (const { automatic } of findings) {
     if (!automatic) {
       continue;
+    }
+    for (const [term, count] of (
+      automatic.readerCounts ?? automatic.counts
+    ).entries()) {
+      wider[term] = (wider[term] ?? 0) + count;
     }
     for (const [term, count] of automatic.counts.entries()) {
       counts[term] = (counts[term] ?? 0) + count;
     }
   }
-  const rarity = termWeights(counts);
+  const open = termWeights(counts);
+  const reader = termWeights(wider);
   const telling = allOf(findings, ({ words }) => words)
     .map((hit) => {
+      const rarity = hit.restricted ? reader : open;
       const phrasing = hit.matches ? phrasingOf(hit.stops, hit.length) : 0;
       return {
         ...hit,
@@ -203,17 +216,27 @@ const byExact = (
           Number(b.nearParts.includes(part)) -
             Number(a.nearParts.includes(part)) || byPassage(a, b)
       );
-    if (ranked.length > exactCandidatesMax) {
-      capped.add(part);
-    }
-    for (const { row } of ranked.slice(0, exactCandidatesMax)) {
+    // Automatic recall already verified the restricted candidates in
+    // the shared store. They compete for rank, but cannot spend the
+    // company and personal stores' allowance for verifying coverage.
+    let open = 0;
+    for (const { row, restricted } of ranked) {
+      if (!restricted) {
+        open += 1;
+        if (open > exactCandidatesMax) {
+          capped.add(part);
+          continue;
+        }
+      }
       among.set(row, [...(among.get(row) ?? []), part]);
     }
   }
   const held = candidates.map((candidate) => ({
     candidate,
     parts: new Set(
-      foundIn(candidate.text, exacts, among.get(candidate.row) ?? [])
+      candidate.restricted
+        ? candidate.parts
+        : foundIn(candidate.text, exacts, among.get(candidate.row) ?? [])
     ),
   }));
   const rankOf = ({ row }: FoundPassage): number =>
@@ -240,7 +263,11 @@ const byExact = (
           : []
       )
     ),
-    parts: new Set(held.flatMap(({ parts }) => [...parts])),
+    parts: new Set(
+      held.flatMap(({ candidate, parts }) =>
+        candidate.restricted ? [] : [...parts]
+      )
+    ),
     capped,
   };
 };
@@ -304,16 +331,8 @@ const joinDisputes = (
 ) => {
   const facts = new Map<string, SharedFact>();
   const placements = new Map<string, Set<SharedFact>>();
-  for (const memory of all) {
-    if (
-      memory.attribute === null ||
-      (memory.store !== 0 && memory.linkedAbout === undefined)
-    ) {
-      continue;
-    }
+  const place = (memory: MemoryOf, about: string) => {
     const id = linkKey(memory);
-    // Keep each search's placement until we know which cards it connects.
-    const about = memory.linkedAbout ?? memory.about;
     const key = factKey(memory, about);
     let fact = facts.get(key);
     if (!fact) {
@@ -335,6 +354,24 @@ const joinDisputes = (
     const cards = placements.get(id) ?? new Set<SharedFact>();
     cards.add(fact);
     placements.set(id, cards);
+  };
+  for (const memory of all) {
+    if (
+      memory.attribute === null ||
+      (memory.store !== 0 && memory.linkedAbout === undefined)
+    ) {
+      continue;
+    }
+    place(memory, memory.linkedAbout ?? memory.about);
+    // A company name may be the only witness for a personal correction.
+    // Connect that placement to the reader's through this report alone.
+    if (
+      memory.store === 0 &&
+      memory.linkedAbout !== undefined &&
+      corrections.has(factKey(memory))
+    ) {
+      place(memory, memory.about);
+    }
   }
   const placementKeys = (fact: SharedFact) => [
     ...fact.ids,
@@ -434,7 +471,7 @@ const factsOf = (
       }
     }
   }
-  if (sides.length > 0 && (contestedIds.size > 0 || corrections.size > 0)) {
+  if (corrections.size > 0 || (sides.length > 0 && contestedIds.size > 0)) {
     joinDisputes(all, links, corrections);
   }
   for (const memory of all) {
@@ -685,7 +722,9 @@ export const packAcross = (
   });
   // A passage admitted only by the literal question may also answer
   // a term the resolved search didn't find.
-  if (original) {
+  // In automatic recall the index reports company coverage alone.
+  // Count a restricted passage only to the extent actually handed over.
+  if (original || findings.some((finding) => finding.companyCoverage)) {
     for (const { text } of pack.items) {
       held.push({ text, words: wordsOf(text, memo) });
     }
@@ -794,9 +833,9 @@ export const findingsWithout = (
   const memo: WordMemo = new Map();
   const holds = (passages: readonly FoundPassage[], term: Word): boolean =>
     passages.some(({ text }) => holdsTerm(wordsOf(text, memo), term));
+  const kept = <T extends FoundPassage>(passages: readonly T[]): T[] =>
+    passages.filter((passage) => !passageGoes(passage));
   return findings.map((finding, store) => {
-    const kept = <T extends FoundPassage>(passages: readonly T[]): T[] =>
-      passages.filter((passage) => !passageGoes(passage));
     const memoryKept = (memory: FoundMemory): boolean =>
       !out.has(memoryKeyOf({ ...memory, store }));
     const rivals = finding.memories.rivals.filter(memoryKept);
@@ -820,9 +859,13 @@ export const findingsWithout = (
         }
         return false;
       });
-    const remaining = kept(passagesOf(finding));
+    // A mixed list cannot stand in for the missing company witness.
+    // packAcross counts any actual replacement in the pack.
+    const remaining = finding.companyCoverage ? [] : kept(passagesOf(finding));
     const goneParts = new Set(
-      finding.exact.filter(passageGoes).flatMap(({ parts }) => parts)
+      finding.exact
+        .filter((hit) => hit.restricted !== true && passageGoes(hit))
+        .flatMap(({ parts }) => parts)
     );
     return {
       ...finding,

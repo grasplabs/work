@@ -17,7 +17,11 @@ import {
 import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { brainSurfaces, textOf } from "./brain-surfaces.ts";
+import {
+  automaticRecallProbe,
+  brainSurfaces,
+  textOf,
+} from "./brain-surfaces.ts";
 import type { Answer, Probe, Probing } from "./brain-surfaces.ts";
 import { ownStoreSettled } from "./brain-worked.ts";
 import { noProducers } from "./no-producers.ts";
@@ -96,6 +100,10 @@ export const surfaces: [string, Probe][] = brainSurfaces.flatMap(
     ])
 );
 
+// Automatic and explicit recall share one export but exercise different
+// admission and coverage rules. Run both against the same hidden markers.
+surfaces.push(["core automatic recall", automaticRecallProbe]);
+
 /**
  * Core's recall with whether the reader's own store changed what it
  * handed over (`recallOwnedAs`): the surface a test holds to its answers
@@ -120,7 +128,7 @@ export const ownedRecall = surfaces.filter(
  */
 export const meaningSurfaces = new Set([
   "core recallAs",
-  "core sharedForTurn",
+  "core automatic recall",
   "core recallOwnedAs",
   "core recallPassagesAs",
   "core recalledTokens",
@@ -336,7 +344,7 @@ export const findingsIn = (
  */
 export const readingSurfaces = new Set([
   "core recallAs",
-  "core sharedForTurn",
+  "core automatic recall",
   "core recallOwnedAs",
   "core readSourceVersionAs",
   "core readInstructionFilesAs",
@@ -403,7 +411,7 @@ export const reading = surfaces.filter(([name]) => readingSurfaces.has(name));
 /** The surfaces that recall, where no instruction file may ever show. */
 export const recallSurfaces = new Set([
   "core recallAs",
-  "core sharedForTurn",
+  "core automatic recall",
   "core recallOwnedAs",
   "core recallPassagesAs",
   "store recall",

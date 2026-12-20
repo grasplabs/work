@@ -130,6 +130,9 @@ export const principalMaxLength = 256;
  */
 export const recallLimit = 10;
 
+/** Shared subjects sent as ranked links to the personal store. */
+export const rankedSubjectsMax = 3 * recallLimit;
+
 /**
  * Most chunks the exact way checks in code for each exact part: of those
  * the reader may read that hold all its words, the likeliest to hold it in
@@ -524,7 +527,7 @@ export const recallRequestSchema = z
         z.literal("shared"),
         z.strictObject({
           prefix: wellFormedString().min(1).max(identifierMaxLength),
-          ranked: z.array(entityIdSchema).max(3 * recallLimit),
+          ranked: z.array(entityIdSchema).max(rankedSubjectsMax),
           others: z.array(entityIdSchema),
         }),
       ])
@@ -569,17 +572,13 @@ export const recallOutcomeSchema = z.strictObject({
 });
 export type RecallOutcome = z.infer<typeof recallOutcomeSchema>;
 
-// A search narrowed to groups may still need the original reader's
-// confirmation preference and current facts. Only the narrower reader
-// grants access to results.
+/** Automatic shared recall passes the groups common to everyone. They
+ * narrow incidental matches, never extend the reader's access. */
 export const findRequestSchema = recallRequestSchema.safeExtend({
+  companyGroups: readerSchema.shape.groups.optional(),
   // Repeat the memory walk with verified shared ids. Keep its original
   // passage context, but never rank passages a second time.
   linkedMemories: z.literal(true).optional(),
-  currentFor: readerSchema.optional(),
-  // Public reports the host is attaching together as a complete dispute
-  // when the original reader alone can link their cards.
-  attachedDisputes: z.array(memoryIdSchema).optional(),
 });
 export type FindRequest = z.infer<typeof findRequestSchema>;
 
@@ -746,9 +745,22 @@ export interface OrderedPassage extends FoundPassage {
  * may read, as for `recall`.
  */
 export interface Finding {
+  /** Coverage outside the pack counts company passages alone. */
+  companyCoverage?: true;
+  /** Rows independently admitted outside company scope. */
+  restrictedRows?: Set<number>;
+  /** Shared reports that require the wider audience, including their disputes. */
+  restrictedMemories?: Set<MemoryId>;
+  /** Reader confirmations that cannot accompany the company answer. */
+  restrictedConfirmations?: Set<MemoryId>;
   /** Names outside the shared rankings, with just their witness ids.
    * Only a hit in the personal rankings needs the full record. */
-  otherSubjects?: { at: Date; witnesses: Map<EntityId, MemoryId> };
+  otherSubjects?: {
+    at: Date;
+    witnesses: Map<EntityId, MemoryId>;
+    /** Names witnessed only under the company's identity links. */
+    companyOnly: Set<EntityId>;
+  };
   /** Readable subjects with evidence to recheck on replay. */
   subjects: {
     entity: EntityId;
@@ -757,7 +769,7 @@ export interface Finding {
   }[];
   /** Automatic recall counts distinct readable chunks per term before any
    * limit, excluding checked sources. */
-  automatic?: { counts: number[] };
+  automatic?: { counts: number[]; readerCounts?: number[] };
   /** Automatic recall keeps up to four lists worth of candidates for
    * reranking with the combined frequencies of both stores. */
   words: (OrderedPassage & {
@@ -786,7 +798,12 @@ export interface Finding {
    * first `exactCandidatesMax` of a part (`parts`, by index), and those of
    * them whose word index holds it as a phrase (`nearParts`).
    */
-  exact: (OrderedPassage & { parts: number[]; nearParts: number[] })[];
+  exact: (OrderedPassage & {
+    parts: number[];
+    nearParts: number[];
+    /** Automatic recall counts this part only when the pack shows it. */
+    restricted?: boolean;
+  })[];
   /**
    * The exact parts, by index, more than `exactCandidatesMax` passages may
    * hold, each with the source of the first candidate past them (`past`):
@@ -809,6 +826,8 @@ export interface Finding {
    * most `recallLimit`; and the other current
    * sides of each contested one found, including possible counterparts
    * of linked one-value facts. Only ranked hits can start a group.
+   * Automatic lists also retain the top company reports for repacking
+   * after withholding. The same limit applies after merging.
    */
   memories: {
     words: FoundMemory[];
@@ -3381,6 +3400,11 @@ export const packMemoryTokens = ({
 
 /** Named subjects only the other store ranked, at the original read moment. */
 export const counterpartsRequestSchema = z.strictObject({
+  companyOnly: z
+    .array(entityIdSchema)
+    .max(4 * recallLimit)
+    .optional(),
+  companyGroups: readerSchema.shape.groups.optional(),
   reader: readerSchema,
   at: z.date(),
   subjects: z
@@ -3390,6 +3414,8 @@ export const counterpartsRequestSchema = z.strictObject({
 });
 export type CounterpartsRequest = z.infer<typeof counterpartsRequestSchema>;
 export interface Counterparts {
+  restricted?: Set<string>;
+  restrictedConfirmations?: Set<MemoryId>;
   subjects: Finding["subjects"];
   rivals: FoundMemory[];
 }

@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { addSource } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
+import { embedderModel } from "../src/embedder.ts";
 import { intakeIds } from "../src/onboarding/brain-intake.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import {
@@ -29,7 +30,7 @@ import {
   eachAloneInTheStore,
   interviewOf,
 } from "./interview-link.ts";
-import { meantAs } from "./meaning-vectors.ts";
+import { meantAs, questionVectorIn } from "./meaning-vectors.ts";
 import { answeringProvider, recallDecision } from "./model-provider.ts";
 import type { Answer, ProviderReply } from "./model-provider.ts";
 import {
@@ -2104,8 +2105,32 @@ describe(
           async () => await store.drawNext()
         );
         await intake(ids, [zendeskClaim], backs);
-        await handOverNow();
-        await brainWorkedNow();
+        // A passage and its routine must each independently match. Give
+        // both the literal question's vector through the bulk embedder.
+        const brain = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
+        const vector = await questionVectorIn(thinQuestion);
+        const model = await embedderModel();
+        const embedder = objectAnswering(
+          env.EMBEDDER,
+          "embedBulk",
+          async (_own, batch) =>
+            await Promise.resolve(
+              z
+                .array(z.string())
+                .parse(batch)
+                .map((text) => ({
+                  kind: "embedded",
+                  model,
+                  vector: text.includes("Xenocobalt")
+                    ? vector
+                    : vector.map((value) => -value),
+                }))
+            )
+        );
+        await withEnv({ stub: brain }, { EMBEDDER: embedder }, async () => {
+          await handOverNow();
+          await brainWorkedNow();
+        });
         const noted = await store.standingDrawings();
         const drawing = noted.find(({ team }) => team === ids.team);
         if (!drawing) {
@@ -2114,7 +2139,6 @@ describe(
         const member = await signedInApi(idp, "user");
         const chats = await personalChatsOf(member.userId);
         const device = await openLink(ids.rik);
-        const brain = inJurisdiction(env, env.BRAIN_STORE).getByName("brain");
         const restore = crypto.randomUUID();
         const restored = async () => {
           await runInDurableObject(brain, (_instance, state) => {

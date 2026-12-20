@@ -1364,9 +1364,6 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
   async find(request: FindRequest): Promise<Finding> {
     const asked = checked(findRequestSchema, request);
     this.#mayRead(asked.reader);
-    if (asked.currentFor) {
-      this.#mayRead(asked.currentFor);
-    }
     const readable = await this.#readable();
     this.#countWithoutMeaning(asked);
     if (!readable) {

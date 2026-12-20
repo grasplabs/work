@@ -2,6 +2,7 @@ import {
   attributeAliases,
   entityKinds,
   memoryAttributeSchema,
+  rankedSubjectsMax,
   recallLimit,
   vectorModelNameOf,
 } from "./contract.ts";
@@ -28,6 +29,7 @@ import {
   executeMemories,
   candidatesOuter,
   chosenMemories,
+  companyConfirmations,
   memoriesByWords,
   memoriesSql,
   memoryOf,
@@ -46,7 +48,7 @@ import type {
 } from "./memories.ts";
 import { memoryScores, nearestMemories } from "./memory-vectors.ts";
 import { byBytes, byFreshness, foundOrder } from "./order.ts";
-import { readableSql } from "./reader-sets.ts";
+import { companyOf, readableSql } from "./reader-sets.ts";
 import type { WayRunner } from "./recall-counts.ts";
 import { jsonSlices, sqliteStringMaxBytes } from "./sql-lists.ts";
 import { hasTellingWord, sequenceOf, termsOf, wordsOf } from "./words.ts";
@@ -430,9 +432,8 @@ const stepSql = memoriesSql({
 // memories' indexes: `memories_entity_object_idx` for an entity's facts
 // and for the relations between two given entities, so a hub's own
 // relations, out or in, are never read whole.
-const stepRows = (
-  table: string
-) => `SELECT m.row FROM here CROSS JOIN ${table} AS m
+const stepRows = (table: string, automatic: boolean) => {
+  const rows = `SELECT m.row FROM here CROSS JOIN ${table} AS m
       ON m.entity = here.entity
     WHERE here.whole = 1
     UNION SELECT m.row FROM here CROSS JOIN ${table} AS m
@@ -449,6 +450,12 @@ const stepRows = (
     CROSS JOIN ${table} AS m
       ON m.entity = reached.entity AND m.object = here.entity
     WHERE here.whole = 0`;
+  // SQLite limits a compound SELECT to five arms in workerd.
+  return automatic
+    ? `SELECT value AS row FROM json_each(?1,'$.reports')
+    UNION SELECT row FROM (${rows})`
+    : rows;
+};
 
 /**
  * `?1` one step of the walk (JSON: `here`, each `[row, whole]`; `before`,
@@ -463,7 +470,7 @@ const stepRows = (
  * further is not. Those on an entity of an earlier step read whole are
  * left out: that step gave them already.
  */
-const stepReadSql: MemoryStatement = {
+const stepReadSql = (automatic: boolean): MemoryStatement => ({
   scope: {
     eligible: eligibleReport,
     wholePairs: true,
@@ -472,14 +479,15 @@ const stepReadSql: MemoryStatement = {
   JOIN identity_map i ON i.card=asked.value ->> 0
 ), reached AS MATERIALIZED (
   SELECT i.anchor AS entity FROM json_each(?1,'$.reached') asked JOIN identity_map i ON i.card=asked.value
-) ${stepRows("main.memories")}`,
+) ${stepRows("main.memories", automatic)}`,
   },
   relations: false,
   // The graph walk already knows every anchor in this step. Resolve
   // those and the opposite ends of their relations without running the
   // whole ranking query a second time to rediscover the same anchors.
-  anchors:
-    "SELECT value AS entity,NULL AS object FROM json_each(?1,'$.reached') WHERE ?20 IS ?20 UNION ALL SELECT value ->> 0,NULL FROM json_each(?1,'$.here')",
+  anchors: `SELECT value AS entity,NULL AS object FROM json_each(?1,'$.reached') WHERE ?20 IS ?20
+    UNION ALL SELECT value ->> 0,NULL FROM json_each(?1,'$.here')
+    ${automatic ? "UNION ALL SELECT m.entity,m.object FROM json_each(?1,'$.reports') r CROSS JOIN memories m ON m.row=r.value" : ""}`,
   preferred: false,
   statement: memoriesSql({
     prelude: `here AS MATERIALIZED (
@@ -492,7 +500,7 @@ before AS MATERIALIZED (
 reached AS MATERIALIZED (
   SELECT value AS entity FROM json_each(?1, '$.reached')
 )`,
-    base: stepRows("memories"),
+    base: stepRows("memories", automatic),
     filter: `judged.is_current = 1
     AND m.entity NOT IN (SELECT entity FROM before)
     AND (m.object IS NULL OR m.object NOT IN (SELECT entity FROM before))`,
@@ -500,10 +508,11 @@ reached AS MATERIALIZED (
     columns:
       ", m.object AS object_row, about.kind AS subject_kind, object.kind AS object_kind",
     outer: candidatesOuter(
-      ", entity_row, about, object, object_row, subject_kind, object_kind, attribute, CASE WHEN one_value AND object IS NULL THEN attribute END AS scalar"
+      ", entity_row, about, object, object_row, subject_kind, object_kind, attribute, CASE WHEN one_value AND object IS NULL THEN attribute END AS scalar",
+      automatic
     ),
   }).statement,
-};
+});
 
 /** How a memory is ordered and placed: what `FoundMemory` adds to `Memory`. */
 const foundOf = (
@@ -528,7 +537,8 @@ const run = <T extends Record<string, SqlStorageValue>>(
   first: SqlStorageValue,
   reader: Reader,
   at: number,
-  limit: number
+  limit: number,
+  company?: Reader
 ): T[] =>
   executeMemories<T>(
     sql,
@@ -540,7 +550,8 @@ const run = <T extends Record<string, SqlStorageValue>>(
     memoryScope(reader),
     at,
     limit,
-    ...Array.from<null>({ length: 15 }).fill(null)
+    company ? JSON.stringify(company.groups) : null,
+    ...Array.from<null>({ length: 14 }).fill(null)
   ).toArray();
 
 // Keep each physical index cursor open until we can stop. No sort or
@@ -656,6 +667,52 @@ const byName = (
   return subjects;
 };
 
+const resolveSubjects = (
+  sql: SqlStorage,
+  subjects: NamedSubject[],
+  reader: Reader,
+  at: number
+): NamedSubject[] => {
+  // Only a subject's own batch decides its card. Merge witnesses and
+  // rank once across all batches, including links to the same card.
+  const cards = identityBatches(subjects, (batch) => {
+    const identity = resolveIdentity(
+      sql,
+      reader,
+      at,
+      batch.map(({ entity }) => entity)
+    );
+    return batch.map((item) => ({
+      ...item,
+      entity: identity.canonical(item.entity),
+      id: identity.id(item.entity) ?? item.id,
+    }));
+  });
+  const resolved = new Map<number, NamedSubject>();
+  for (const item of cards) {
+    const { entity } = item;
+    const held = resolved.get(entity);
+    if (held && held.linked !== null && item.linked !== null) {
+      resolved.set(entity, {
+        ...held,
+        linked: least(held.linked, item.linked),
+        memory: least(held.memory, item.memory),
+      });
+    } else if (
+      !held ||
+      (held.linked === null &&
+        (item.linked !== null || byBytes(item.memory, held.memory) < 0))
+    ) {
+      resolved.set(entity, item);
+    }
+  }
+  return [...resolved.values()].toSorted(
+    (a, b) =>
+      Number(a.linked === null) - Number(b.linked === null) ||
+      byBytes(a.id, b.id)
+  );
+};
+
 /**
  * Resolve names before ranking, one row an entity: named by the question
  * or linked to a shared subject. A linked one keeps its least link and,
@@ -694,44 +751,7 @@ const namedSubjects = (
       );
     }
   }
-  // Only a subject's own batch decides its card. Merge witnesses and
-  // rank once across all batches, including links to the same card.
-  const cards = identityBatches([...subjects.values()], (batch) => {
-    const identity = resolveIdentity(
-      sql,
-      reader,
-      at,
-      batch.map(({ entity }) => entity)
-    );
-    return batch.map((item) => ({
-      ...item,
-      entity: identity.canonical(item.entity),
-      id: identity.id(item.entity) ?? item.id,
-    }));
-  });
-  const resolved = new Map<number, NamedSubject>();
-  for (const item of cards) {
-    const { entity } = item;
-    const held = resolved.get(entity);
-    if (held && held.linked !== null && item.linked !== null) {
-      resolved.set(entity, {
-        ...held,
-        linked: least(held.linked, item.linked),
-        memory: least(held.memory, item.memory),
-      });
-    } else if (
-      !held ||
-      (held.linked === null &&
-        (item.linked !== null || byBytes(item.memory, held.memory) < 0))
-    ) {
-      resolved.set(entity, item);
-    }
-  }
-  return [...resolved.values()].toSorted(
-    (a, b) =>
-      Number(a.linked === null) - Number(b.linked === null) ||
-      byBytes(a.id, b.id)
-  );
+  return resolveSubjects(sql, [...subjects.values()], reader, at);
 };
 
 /** A personal search also needs the evidence for its bounded set of links. */
@@ -772,13 +792,18 @@ type StepCandidate = CandidateRow & {
 
 const rankedStep = (
   sql: SqlStorage,
-  step: { here: number[][]; before: number[]; reached: number[] },
+  step: {
+    here: number[][];
+    before: number[];
+    reached: number[];
+    reports?: number[];
+  },
   search: MemorySearch
 ): StepCandidate[] =>
   run<StepCandidate>(
     sql,
     {
-      ...stepReadSql,
+      ...stepReadSql(search.company !== undefined),
       relations: step.here.some(([, whole]) => whole === 1),
       whole: step.here.flatMap(([row, whole]) =>
         whole === 1 && row !== undefined ? [row] : []
@@ -787,7 +812,8 @@ const rankedStep = (
     JSON.stringify(step),
     search.reader,
     search.at,
-    -1
+    -1,
+    search.company
   )
     .map((candidate) => ({ ...orderOf(candidate, search), candidate }))
     .toSorted(byFreshness)
@@ -901,6 +927,19 @@ const linkedPaths = () => {
 const targetsMax = 6;
 const answersMax = 4;
 
+// A company name can propose only company rows. Corrections and disputes
+// still depend on everything the reader sees, even across a team link.
+const currentReports = (
+  sql: SqlStorage,
+  rows: number[],
+  { reader, at }: MemorySearch,
+  companyOnly?: Reader,
+  superseded?: Set<number>
+) =>
+  chosenMemories(sql, rows, reader, at, superseded, companyOnly).filter(
+    (row) => row.restricted !== 1
+  );
+
 // Each seek starts at an anchor of a visible neighbour. Read only the
 // requested attributes, never all facts on that neighbour. The reverse
 // index has no attribute prefix, so skip hubs before seeking incoming
@@ -908,14 +947,14 @@ const answersMax = 4;
 // reports again, including restatements across aliases.
 const answersOf = (
   sql: SqlStorage,
-  targets: number[],
+  targets: { row: number; id: string }[],
   attributes: Set<string>,
-  search: MemorySearch,
-  hubs: ReturnType<typeof hubChecks>
+  { search, hubs, companyOnly }: PathScope
 ) => {
-  const { reader, at } = search;
-  const answers: Reached[] = [];
-  for (const target of targets) {
+  const { at } = search;
+  const reader = companyOnly ?? search.reader;
+  const answers: { answer: Reached; target: string }[] = [];
+  for (const { row: target, id } of targets) {
     try {
       const mapping = identityMapping(
         sql,
@@ -962,7 +1001,7 @@ const answersOf = (
             page.push(row);
             if (page.length === recallLimit) {
               current.push(
-                ...chosenMemories(sql, page, reader, at, superseded)
+                ...currentReports(sql, page, search, companyOnly, superseded)
               );
               page.length = 0;
               if (current.length - start >= recallLimit) {
@@ -970,10 +1009,15 @@ const answersOf = (
               }
             }
           }
-          current.push(...chosenMemories(sql, page, reader, at, superseded));
+          current.push(
+            ...currentReports(sql, page, search, companyOnly, superseded)
+          );
         }
       }
-      answers.push(...current.map((row) => foundOf(row, search, { step: 1 })));
+      // The reader's canonical card can differ from the bridge endpoint.
+      for (const row of current) {
+        answers.push({ answer: foundOf(row, search, { step: 1 }), target: id });
+      }
     } catch (error) {
       if (!(error instanceof IdentityLimitError)) {
         throw error;
@@ -983,7 +1027,9 @@ const answersOf = (
       hubs.unavailable.add(target);
     }
   }
-  return answers.toSorted((a, b) => byFreshness(foundOrder(a), foundOrder(b)));
+  return answers.toSorted((a, b) =>
+    byFreshness(foundOrder(a.answer), foundOrder(b.answer))
+  );
 };
 
 const kindAliases: Record<(typeof entityKinds)[number], string> = {
@@ -1010,10 +1056,11 @@ const kindTerms = entityKinds.map((kind) => ({
 const neighboursOf = (
   ranked: StepCandidate[],
   reached: ReadonlySet<number>,
-  terms: ReadonlySet<string>
+  terms: ReadonlySet<string>,
+  limit: number
 ) => {
   const bridges = new Map<string, StepCandidate>();
-  const targets: number[] = [];
+  const targets: { row: number; id: string }[] = [];
   const requestedKind = (edge: StepCandidate) =>
     terms.has(
       reached.has(edge.entity_row)
@@ -1032,8 +1079,8 @@ const neighboursOf = (
     const id = outgoing ? edge.object : edge.about;
     if (!reached.has(target) && !bridges.has(id)) {
       bridges.set(id, edge);
-      targets.push(target);
-      if (targets.length === targetsMax) {
+      targets.push({ row: target, id });
+      if (targets.length === limit) {
         break;
       }
     }
@@ -1041,14 +1088,21 @@ const neighboursOf = (
   return { bridges, targets };
 };
 
+interface PathScope {
+  companyOnly?: Reader | undefined;
+  search: MemorySearch;
+  hubs: ReturnType<typeof hubChecks>;
+  reached: ReadonlySet<number>;
+  edges: StepCandidate[];
+  words: Reached[];
+}
+
 const directedPaths = (
   sql: SqlStorage,
-  search: MemorySearch,
   ranked: StepCandidate[],
-  reached: Set<number>,
   question: string,
   words: Reached[],
-  hubs: ReturnType<typeof hubChecks>
+  scopes: PathScope[]
 ) => {
   const attributes = requestedAttributes(new Set(sequenceOf(question)));
   const byWords = words.length > 0 && termsOf(question).telling.length >= 2;
@@ -1066,22 +1120,43 @@ const directedPaths = (
       .filter(({ forms }) => forms.some((form) => terms.has(form)))
       .map(({ kind }) => kind)
   );
-  const { bridges, targets } = neighboursOf(
-    ranked.toSorted((a, b) => b.priority - a.priority),
-    reached,
-    kinds
-  );
-  if (!targets.length) {
-    return [];
-  }
+  // An edge proposed only by a company name must keep both endpoints
+  // in company coordinates. A team alias can change either endpoint.
+  const selected = new Map(ranked.map((hit) => [hit.row, hit]));
+  const priority = (hit: StepCandidate) => selected.get(hit.row)?.priority ?? 0;
+  let room = targetsMax;
+  const matches = scopes.flatMap((scope) => {
+    const { edges: relations, reached, words: eligible } = scope;
+    if (!room) {
+      return [];
+    }
+    const { bridges, targets } = neighboursOf(
+      relations.toSorted((a, b) => priority(b) - priority(a)),
+      reached,
+      kinds,
+      room
+    );
+    room -= targets.length;
+    const found = attributes.size
+      ? answersOf(sql, targets, attributes, scope)
+      : [];
+    // A words hit is already ranked independently. Only a reader
+    // name may additionally promote it through a reader-visible edge.
+    if (byWords) {
+      for (const answer of eligible) {
+        const target = bridges.has(answer.about) ? answer.about : answer.object;
+        if (target !== null) {
+          found.push({ answer, target });
+        }
+      }
+    }
+    return found.map(({ answer, target }) => {
+      const edge = bridges.get(target);
+      return { answer, bridge: edge && selected.get(edge.row) };
+    });
+  });
   const direct = new Set(ranked.map(({ id }) => id));
-  const matches = attributes.size
-    ? answersOf(sql, targets, attributes, search, hubs)
-    : [];
-  const paths = [...matches, ...(byWords ? words : [])].flatMap((answer) => {
-    const bridge =
-      bridges.get(answer.about) ??
-      (answer.object === null ? undefined : bridges.get(answer.object));
+  const paths = matches.flatMap(({ answer, bridge }) => {
     if (!bridge || direct.has(answer.id)) {
       return [];
     }
@@ -1126,6 +1201,8 @@ const collectStep = (
     step,
     ranked,
     answers,
+    openRoom,
+    proposal,
     links,
     reached,
     paths,
@@ -1133,6 +1210,8 @@ const collectStep = (
     step: number;
     ranked: StepCandidate[];
     answers: Reached[];
+    openRoom: number;
+    proposal: StepCandidate[];
     links: ReadonlyMap<number, string | null>;
     reached: ReadonlySet<number>;
     paths: ReturnType<typeof linkedPaths>;
@@ -1141,22 +1220,56 @@ const collectStep = (
   rivals: Reached[]
 ) => {
   const { reader, at } = search;
-  const room = recallLimit - entities.length - answers.length;
+  const room = Math.max(0, recallLimit - entities.length - answers.length);
   const placed = new Set(entities.map(({ id }) => id));
   const priorities = new Map(
     ranked.filter((hit) => hit.priority).map((hit) => [hit.id, hit.priority])
   );
+  const remaining = ranked.filter((hit) => !placed.has(hit.id));
+  const selected = chosenRows(remaining, room, links);
+  const primary = new Set(selected.slice(0, room));
+  if (search.company && step === 0 && links.size > 0) {
+    // A linked company card can have a different reader id. Reserve its
+    // scalar counterparts by physical report, after reader supersession.
+    const eligible = new Set(remaining.map((hit) => hit.row));
+    selected.push(
+      ...chosenRows(
+        proposal.filter((hit) => eligible.has(hit.row)),
+        0,
+        links
+      )
+    );
+  }
+  if (search.company) {
+    // Keep reader priorities and current versions, but only boost a
+    // confirmation that also stood in the company walk.
+    const confirmed = new Set(
+      proposal.filter((hit) => hit.confirmed_by !== null).map((hit) => hit.row)
+    );
+    const reserve = remaining
+      .filter((hit) => hit.restricted !== 1)
+      .map((hit) => ({
+        row: hit.row,
+        priority: hit.priority,
+        ...orderOf(
+          hit.confirmed_by === null || confirmed.has(hit.row)
+            ? hit
+            : { ...hit, confirmed_by: null },
+          search
+        ),
+      }))
+      .toSorted((a, b) => b.priority - a.priority || byFreshness(a, b));
+    for (const candidate of reserve.slice(0, openRoom)) {
+      primary.add(candidate.row);
+    }
+  }
   const rows = chosenMemories(
     sql,
-    chosenRows(
-      ranked.filter((hit) => !placed.has(hit.id)),
-      room,
-      links
-    ),
+    [...new Set([...selected, ...primary])],
     reader,
     at
   );
-  for (const [index, row] of rows.entries()) {
+  for (const row of rows) {
     const memory = foundOf(row, search, { step });
     const priority = priorities.get(memory.id);
     if (priority !== undefined) {
@@ -1183,13 +1296,119 @@ const collectStep = (
     if (typeof subject === "string" && row.one_value === 1) {
       memory.linkedAbout = subject;
     }
-    const list = index < room ? entities : rivals;
+    const list = primary.has(row.row) ? entities : rivals;
     list.push(memory);
   }
   for (const answer of answers) {
     paths.record(answer);
     entities.push(answer);
   }
+};
+
+const nextStep = (
+  sql: SqlStorage,
+  { reader, at }: MemorySearch,
+  {
+    ranked,
+    common,
+    whole,
+    reached,
+    checks,
+    paths,
+  }: {
+    ranked: StepCandidate[];
+    common: ReturnType<typeof hubChecks> | undefined;
+    whole: number[];
+    reached: Set<number>;
+    checks: ReturnType<typeof hubChecks>;
+    paths: ReturnType<typeof linkedPaths>;
+  }
+) => {
+  // A directed answer above carries its bridge. Incidental expansion
+  // needs an open path, including every side of a disputed relation.
+  const open =
+    common &&
+    new Set(ranked.filter((hit) => hit.restricted !== 1).map((hit) => hit.id));
+
+  const next = new Set<number>();
+  for (const row of run<MemoryRow & { entity_end: number; object_end: number }>(
+    sql,
+    stepSql,
+    JSON.stringify(whole),
+    reader,
+    at,
+    -1
+  )) {
+    if (open && !open.has(row.id)) {
+      continue;
+    }
+    const { entity_end: from, object_end: to } = row;
+
+    for (const end of [from, to]) {
+      if (
+        !reached.has(end) &&
+        !checks.unavailable.has(end) &&
+        common?.unavailable.has(end) !== true
+      ) {
+        paths.follow(row, end === to);
+        next.add(end);
+      }
+    }
+  }
+  return next;
+};
+
+// The company walk supplies report rows, never reader card IDs. Only
+// a direct reader name can additionally admit a restricted report.
+const readerStep = (
+  sql: SqlStorage,
+  search: MemorySearch,
+  checks: ReturnType<typeof hubChecks>,
+  directCards: ReadonlySet<number>,
+  proposal: StepCandidate[],
+  step: number
+) => {
+  const direct = step === 0 ? [...directCards] : [];
+  const readerHubs = checks.hubsOf(direct);
+  const candidates = rankedStep(
+    sql,
+    {
+      here: direct.map((entity) => [entity, Number(!readerHubs.has(entity))]),
+      reached: direct,
+      before: [],
+      reports: proposal.map((hit) => hit.row),
+    },
+    search
+  );
+  const open = new Set(proposal.map((hit) => hit.row));
+  const ranked = candidates.filter((hit) =>
+    hit.restricted === 1
+      ? step === 0 &&
+        (directCards.has(hit.entity_row) ||
+          (hit.object_row !== null && directCards.has(hit.object_row)))
+      : open.has(hit.row)
+  );
+  return { candidates, ranked };
+};
+
+const traversalSubjects = (
+  sql: SqlStorage,
+  { reader, at }: MemorySearch,
+  directCards: Set<number>,
+  publicSubjects: NamedSubject[] = []
+) => {
+  // A team alias may change the origin of a ranked report. Use that
+  // projection only for traversal, never to seed the personal store.
+  const publicOnly = publicSubjects.filter(
+    ({ entity }) => !directCards.has(entity)
+  );
+  const origins = new Set(directCards);
+  if (publicOnly.length) {
+    for (const { entity } of resolveSubjects(sql, publicOnly, reader, at)) {
+      origins.add(entity);
+    }
+  }
+  return { origins, publicOnly };
 };
 
 /** Keep possible sides outside the ranked list. Only a ranked hit in
@@ -1201,67 +1420,171 @@ const byEntities = (
   search: MemorySearch,
   linking: RecallRequest["links"],
   paths: ReturnType<typeof linkedPaths>,
-  question: string
+  question: string,
+  publicSubjects?: NamedSubject[]
 ): Pick<Finding["memories"], "entities" | "rivals"> &
   Pick<Finding, "subjects" | "otherSubjects"> => {
   const { reader, at } = search;
   const matched: Pick<Finding, "subjects" | "otherSubjects"> = { subjects: [] };
   const entities: Reached[] = [];
   const rivals: Reached[] = [];
-  if (named.length === 0) {
+  if (named.length === 0 && (publicSubjects?.length ?? 0) === 0) {
     return { ...matched, entities, rivals };
   }
-  // After reserving complete directed paths, fill the remaining slots
-  // nearest first. A step's candidates are judged by one
-  // statement, ordered and cut here (order.ts `byFreshness`), and the
-  // chosen read whole by a second (memories.ts `chosenMemories`), in the
-  // same synchronous step: no await between them, so both read one
-  // snapshot, and the second judges them again all the same.
+  // Reserve directed paths before the nearest-first cut. Ranking and
+  // reading the selected reports share one synchronous snapshot.
   const links = new Map<number, string | null>();
   const reached = new Set<number>();
   const checks = hubChecks(sql, search);
+  // Only a company path can expand incidentally. Propose its physical
+  // reports in company coordinates, then judge them alongside the
+  // reader's direct hits, including corrections and competing versions.
+  const walk = search.company ? { reader: search.company, at } : search;
+  const common = search.company && hubChecks(sql, walk);
   const before: number[] = [];
-  let frontier = named.map(({ entity }) => entity);
+  let frontier = (publicSubjects ?? named).map(({ entity }) => entity);
+  const directCards = new Set(named.map(({ entity }) => entity));
+  const { origins, publicOnly } = traversalSubjects(
+    sql,
+    search,
+    directCards,
+    publicSubjects
+  );
+  const pathScopes = (
+    ranked: StepCandidate[],
+    proposal: StepCandidate[]
+  ): PathScope[] => {
+    const direct: PathScope = {
+      search,
+      hubs: checks,
+      reached: directCards,
+      edges: ranked,
+      words,
+    };
+    if (!common) {
+      return [direct];
+    }
+    const indirect = new Set<number>();
+    direct.edges = ranked.filter((hit) => {
+      if (
+        directCards.has(hit.entity_row) ||
+        (hit.object_row !== null && directCards.has(hit.object_row))
+      ) {
+        return true;
+      }
+      indirect.add(hit.row);
+      return false;
+    });
+    return [
+      direct,
+      {
+        search,
+        companyOnly: search.company,
+        hubs: common,
+        reached,
+        words: [],
+        edges: proposal.filter((hit) => indirect.has(hit.row)),
+      },
+    ];
+  };
+
+  const linkSubjects = (
+    candidates: StepCandidate[],
+    ranked: StepCandidate[],
+    proposal: StepCandidate[],
+    linkingRequest: NonNullable<RecallRequest["links"]>
+  ) => {
+    const { direct, witnesses } = directSubjects(
+      named,
+      words,
+      candidates,
+      linkingRequest
+    );
+    const eligible = new Set(ranked.map((hit) => hit.row));
+    const omitted = candidates.filter(
+      (hit) =>
+        hit.restricted !== 1 &&
+        !eligible.has(hit.row) &&
+        hit.scalar !== null &&
+        direct.some((subject) => subject.entity === hit.entity_row)
+    );
+    for (const row of chosenMemories(
+      sql,
+      omitted.map((hit) => hit.row),
+      reader,
+      at
+    )) {
+      rivals.push(foundOf(row, search, {}));
+    }
+    paths.start(direct);
+    for (const { entity, linked } of direct) {
+      links.set(entity, linked);
+    }
+    matched.subjects = subjectsOf(sql, direct, reader, at);
+    const companyOnly = new Set<string>();
+    if (publicOnly.length) {
+      const open = directSubjects(publicOnly, words, proposal, linkingRequest);
+      // Both audiences share one ranked link budget. The personal pass
+      // can still bring back any overflow by its company witness.
+      for (const { id, memory } of open.direct.splice(
+        rankedSubjectsMax - direct.length
+      )) {
+        open.witnesses.set(id, memory);
+      }
+      paths.start(open.direct);
+      for (const { entity, linked } of open.direct) {
+        links.set(entity, linked);
+      }
+      matched.subjects.push(...subjectsOf(sql, open.direct, walk.reader, at));
+      for (const [id, memory] of open.witnesses) {
+        companyOnly.add(id);
+        witnesses.set(id, memory);
+      }
+    }
+    if (witnesses.size > 0) {
+      matched.otherSubjects = { at: new Date(at), witnesses, companyOnly };
+    }
+  };
+  const readStep = (step: number) => {
+    const last = step === stepsMax;
+    const hubs = last ? new Set<number>() : (common ?? checks).hubsOf(frontier);
+    const whole = last ? [] : frontier.filter((entity) => !hubs.has(entity));
+    const wholeSet = new Set(whole);
+    const proposal = rankedStep(
+      sql,
+      {
+        here: frontier.map((entity) => [entity, Number(wholeSet.has(entity))]),
+        before,
+        reached: [...reached],
+      },
+      walk
+    );
+    const { candidates, ranked } = common
+      ? readerStep(sql, search, checks, directCards, proposal, step)
+      : { candidates: proposal, ranked: proposal };
+    return { whole, ranked, candidates, proposal };
+  };
+  let openRoom: number = recallLimit;
   for (let step = 0; ; step += 1) {
     for (const entity of frontier) {
       reached.add(entity);
     }
-    // The last step is never stepped through: whether one of its entities
-    // is a hub doesn't matter there, so it isn't counted.
-    const last = step === stepsMax;
-    const hubs = last ? new Set<number>() : checks.hubsOf(frontier);
-    const whole = last ? [] : frontier.filter((entity) => !hubs.has(entity));
-    const wholeSet = new Set(whole);
-    const ranked = rankedStep(
-      sql,
-      {
-        here: frontier.map((entity) => [entity, wholeSet.has(entity) ? 1 : 0]),
-        before,
-        reached: [...reached],
-      },
-      search
-    );
+    const { whole, candidates, ranked, proposal } = readStep(step);
     const answers =
       step === 0
-        ? directedPaths(sql, search, ranked, reached, question, words, checks)
+        ? directedPaths(
+            sql,
+            ranked,
+            question,
+            words,
+            pathScopes(ranked, proposal)
+          )
         : [];
 
     if (step === 0 && linking !== undefined) {
-      const { direct, witnesses } = directSubjects(
-        named,
-        words,
-        ranked,
-        linking
-      );
-      paths.start(direct);
-      for (const { entity, linked } of direct) {
-        links.set(entity, linked);
-      }
-      matched.subjects = subjectsOf(sql, direct, reader, at);
-      if (witnesses.size > 0) {
-        matched.otherSubjects = { at: new Date(at), witnesses };
-      }
+      linkSubjects(candidates, ranked, proposal, linking);
     }
+    const previous = entities.length;
     collectStep(
       sql,
       search,
@@ -1270,28 +1593,35 @@ const byEntities = (
         ranked: ranked.toSorted((a, b) => b.priority - a.priority),
         answers,
         links,
-        reached,
+        proposal,
+        reached: step === 0 ? origins : reached,
         paths,
+        openRoom,
       },
       entities,
       rivals
     );
-    if (entities.length >= recallLimit || whole.length === 0) {
+    const available = new Set(
+      ranked.filter((hit) => hit.restricted !== 1).map((hit) => hit.id)
+    );
+    openRoom -= entities
+      .slice(previous)
+      .filter((hit) => available.has(hit.id)).length;
+    if (
+      (entities.length >= recallLimit && (!common || openRoom <= 0)) ||
+      whole.length === 0
+    ) {
       return { ...matched, entities, rivals };
     }
     before.push(...whole);
-    const next = new Set<number>();
-    for (const row of run<
-      MemoryRow & { entity_end: number; object_end: number }
-    >(sql, stepSql, JSON.stringify(whole), reader, at, -1)) {
-      const { entity_end: from, object_end: to } = row;
-      for (const end of [from, to]) {
-        if (!reached.has(end) && !checks.unavailable.has(end)) {
-          paths.follow(row, end === to);
-          next.add(end);
-        }
-      }
-    }
+    const next = nextStep(sql, walk, {
+      ranked,
+      common,
+      whole,
+      reached,
+      checks,
+      paths,
+    });
     if (next.size === 0) {
       return { ...matched, entities, rivals };
     }
@@ -1377,15 +1707,99 @@ const rivalsOf = (
     });
 };
 
+const factKey = (hit: Reached) =>
+  `${hit.linkedAbout ?? hit.about}:${hit.attribute}`;
+
+// A company report can appear on a different card through a team-only
+// identity link. Hand over its company placement when independently
+// found there, keeping the reader's card for disputes and replay pins.
+// Never split a dispute that depends on a restricted side.
+const placeCompanyReports = (
+  sql: SqlStorage,
+  company: Reader,
+  at: number,
+  all: Reached[]
+) => {
+  if (!all.length) {
+    return {};
+  }
+  const rows = sql.exec<{ id: string; row: number }>(
+    `WITH ${readableSql}
+    SELECT m.id, m.row FROM json_each(?1) asked CROSS JOIN memories m ON m.id=asked.value
+    WHERE ${visibleSql("m")}`,
+    JSON.stringify([...new Set(all.map((hit) => hit.id))]),
+    company.person,
+    memoryScope(company)
+  );
+  const open = new Map(rows.toArray().map(({ id, row }) => [id, row]));
+  const blocked = new Set(
+    all
+      .filter(
+        (hit) =>
+          hit.supersededBy === undefined && hit.contested && !open.has(hit.id)
+      )
+      .map(factKey)
+  );
+  const placements = new Map(
+    restingMemoriesOf(sql, [...open.keys()], company, at).map((hit) => [
+      hit.memory,
+      hit,
+    ])
+  );
+  // A confirmation can depend on a team report, even a retired one.
+  // Keep only confirmations that also stand for the company.
+  const confirmed = new Set(
+    all.filter((hit) => hit.confirmed !== null).map((hit) => hit.id)
+  );
+  const candidates = [...open]
+    .filter(([id]) => confirmed.has(id))
+    .map(([, row]) => row);
+  const restrictedConfirmations = new Set(confirmed);
+  for (const id of companyConfirmations(sql, candidates, company, at)) {
+    restrictedConfirmations.delete(id);
+  }
+  const restricted = new Set<string>();
+  for (const hit of all) {
+    const place = placements.get(hit.id);
+    if (
+      !place ||
+      blocked.has(factKey(hit)) ||
+      (hit.supersededBy !== undefined && !open.has(hit.supersededBy))
+    ) {
+      restricted.add(hit.id);
+      continue;
+    }
+    if (hit.previous !== undefined && !open.has(hit.previous)) {
+      delete hit.previous;
+    }
+    if (hit.about !== place.about) {
+      if (hit.attribute !== null) {
+        hit.linkedAbout = hit.about;
+      }
+      hit.about = place.about;
+    }
+    hit.object = place.object;
+  }
+  return {
+    ...(restricted.size > 0 && { restrictedMemories: restricted }),
+    ...(restrictedConfirmations.size > 0 && { restrictedConfirmations }),
+  };
+};
+
 /** A name can come from either end of a relation. Check that the
  * original witness still names this entity and the reader can read it
  * before fetching any evidence or facts, in the same snapshot. */
-export const counterpartsOf = (
+const counterpartsFor = (
   sql: SqlStorage,
-  { reader, subjects, at: moment }: CounterpartsRequest
+  subjects: CounterpartsRequest["subjects"],
+  search: MemorySearch,
+  companyOnly?: Reader
 ): Counterparts => {
-  const at = moment.getTime();
-  const search = { reader, at };
+  if (!subjects.length) {
+    return { subjects: [], rivals: [] };
+  }
+  const { at } = search;
+  const reader = companyOnly ?? search.reader;
   const named = identityBatches(subjects, (batch) => {
     const anchors = sql
       .exec<{ row: number }>(
@@ -1426,16 +1840,64 @@ export const counterpartsOf = (
       before: [],
       reached: [],
     },
-    search
+    companyOnly ? { reader, at } : search
   );
-  const rivals = chosenMemories(
+  const rivals = currentReports(
     sql,
     chosenRows(ranked, 0, direct),
-    reader,
-    at
+    search,
+    companyOnly
   ).map((row) => foundOf(row, search, {}));
   rivals.push(...rivalsOf(sql, rivals, search));
-  return { subjects: subjectsOf(sql, named, reader, at), rivals };
+  const { restrictedMemories, restrictedConfirmations } = search.company
+    ? placeCompanyReports(sql, search.company, at, rivals)
+    : {};
+  return {
+    subjects: subjectsOf(sql, named, reader, at),
+    rivals:
+      companyOnly && restrictedMemories
+        ? rivals.filter((hit) => !restrictedMemories.has(hit.id))
+        : rivals,
+    ...(!companyOnly &&
+      restrictedMemories && { restricted: restrictedMemories }),
+    ...(restrictedConfirmations && { restrictedConfirmations }),
+  };
+};
+
+// A personal match can bring an unranked name back into the answer.
+// Recheck its witness and its scalar facts under the original audience,
+// even if a team-only link would now place them on a different card.
+export const counterpartsOf = (
+  sql: SqlStorage,
+  {
+    reader,
+    subjects,
+    at: moment,
+    companyGroups,
+    companyOnly,
+  }: CounterpartsRequest
+): Counterparts => {
+  const at = moment.getTime();
+  const company = companyOf(reader, companyGroups);
+  const search = { reader, at, company };
+  if (!company || companyOnly === undefined || companyOnly.length === 0) {
+    return counterpartsFor(sql, subjects, search);
+  }
+  const publicIds = new Set(companyOnly);
+  const { direct = [], open = [] } = Object.groupBy(subjects, ([id]) =>
+    publicIds.has(id) ? "open" : "direct"
+  );
+  const found = counterpartsFor(sql, direct, search);
+  const extra = counterpartsFor(sql, open, search, company);
+  if (extra.restrictedConfirmations) {
+    found.restrictedConfirmations = new Set([
+      ...(found.restrictedConfirmations ?? []),
+      ...extra.restrictedConfirmations,
+    ]);
+  }
+  found.subjects.push(...extra.subjects);
+  found.rivals.push(...extra.rivals);
+  return found;
 };
 
 /** Resolve every way's hits together, using the immutable citation, never
@@ -1486,7 +1948,16 @@ export const memoriesByMeaning = (
     search.reader,
     name,
     meaning.vector,
-    (page) => chosenMemories(sql, page, search.reader, search.at)
+    search.company !== undefined,
+    (page) =>
+      chosenMemories(
+        sql,
+        page,
+        search.reader,
+        search.at,
+        undefined,
+        search.company
+      )
   );
   if (!current.length) {
     return [];
@@ -1497,10 +1968,12 @@ export const memoriesByMeaning = (
     meaning.vector,
     current.map((row) => row.row)
   );
-  return current
+  const ranked = current
     .flatMap((row) => {
       const score = scores.get(row.row);
-      return score !== undefined && score >= meaning.floor
+      const floor =
+        row.restricted === 1 ? Math.max(0.5, meaning.floor) : meaning.floor;
+      return score !== undefined && score >= floor
         ? [{ ...foundOf(row, search, {}), score }]
         : [];
     })
@@ -1511,8 +1984,18 @@ export const memoriesByMeaning = (
           { ...a, confirmed: !!a.confirmed, learnedAt: a.learnedAt.getTime() },
           { ...b, confirmed: !!b.confirmed, learnedAt: b.learnedAt.getTime() }
         )
-    )
+    );
+  const winners = ranked.slice(0, recallLimit);
+  if (!search.company) {
+    return winners;
+  }
+  const open = new Set(
+    current.filter((row) => row.restricted !== 1).map((row) => row.id)
+  );
+  const reserve = ranked
+    .filter((hit) => open.has(hit.id))
     .slice(0, recallLimit);
+  return [...new Set([...winners, ...reserve])];
 };
 
 /**
@@ -1529,99 +2012,6 @@ export const memoriesByTheirWords = (
     step: 0,
     context: null,
   }));
-
-const factKey = (hit: Reached) => `${hit.about}:${hit.attribute}`;
-
-// A correction can miss the question entirely, or the wider reader's
-// ranking may have cut the fact. Rejudge each single-value fact by id
-// in the original reader's identity projection, in this same snapshot.
-// Keep the narrower placement and drop a disputed group as a whole.
-export const currentFactsFor = (
-  sql: SqlStorage,
-  memories: Finding["memories"],
-  reader: Reader,
-  at: number,
-  attached: ReadonlySet<string>
-): Finding["memories"] => {
-  const hits = new Map(
-    Object.values(memories)
-      .flat()
-      .filter(
-        ({ attribute, supersededBy }) =>
-          attribute !== null && supersededBy === undefined
-      )
-      .map((hit) => [hit.id, hit])
-  );
-  if (hits.size === 0) {
-    return memories;
-  }
-  const singles = sql
-    .exec<{ row: number; id: string }>(
-      "SELECT row, id FROM memories WHERE id IN (SELECT value FROM json_each(?)) AND one_value = 1",
-      JSON.stringify([...hits.keys()])
-    )
-    .toArray();
-  const wider = reader;
-  const current = identityBatches(singles, (batch) =>
-    chosenMemories(
-      sql,
-      batch.map(({ row }) => row),
-      wider,
-      at
-    )
-  );
-  // The host can supply a dispute across public cards. For a dispute
-  // displaced from its ranking, the company hits must supply every side.
-  const search = { reader: wider, at };
-  const disputed = current
-    .filter((row) => row.contested === 1)
-    .map((row) => foundOf(row, search, {}));
-  const joined = disputed.filter(({ id }) => attached.has(id));
-  const displaced = disputed.filter(
-    ({ id }) => !attached.has(id) && hits.get(id)?.contested === true
-  );
-  const incomplete = new Set(
-    [
-      ...rivalsOf(sql, joined, search).filter(
-        ({ id, supersededBy }) =>
-          supersededBy === undefined && !attached.has(id)
-      ),
-      ...rivalsOf(sql, displaced, search).filter(
-        ({ id, supersededBy }) => supersededBy === undefined && !hits.has(id)
-      ),
-    ].map(factKey)
-  );
-  const complete = new Set(
-    [...joined, ...displaced]
-      .filter((hit) => !incomplete.has(factKey(hit)))
-      .map(({ id }) => id)
-  );
-  const eligible = new Set(
-    current
-      .filter((row) => row.contested === 0 || complete.has(row.id))
-      .map(({ id }) => id)
-  );
-  const excluded = new Set<string>();
-  for (const { id } of singles) {
-    const hit = hits.get(id);
-    if (hit && !eligible.has(id)) {
-      excluded.add(factKey(hit));
-    }
-  }
-  // A historical side can accompany the company answer only when the
-  // original reader sees the same revision, including its predecessor.
-  const previous = new Map(current.map((row) => [row.id, row.previous]));
-  const kept = (hit: FoundMemory) =>
-    !excluded.has(factKey(hit)) &&
-    (hit.supersededBy === undefined ||
-      previous.get(hit.supersededBy) === hit.id);
-  return {
-    words: memories.words.filter(kept),
-    meaning: memories.meaning.filter(kept),
-    entities: memories.entities.filter(kept),
-    rivals: memories.rivals.filter(kept),
-  };
-};
 
 /**
  * The memories the reader may read for `question` as of `at`
@@ -1640,6 +2030,7 @@ export const findMemories = (
     links,
     withPassages,
     inProse,
+    companyProse,
     ...scope
   }: MemorySearch & {
     question: string;
@@ -1648,9 +2039,17 @@ export const findMemories = (
     links: RecallRequest["links"];
     withPassages: boolean;
     inProse: (word: string) => boolean;
+    companyProse?: ((word: string) => boolean) | undefined;
   },
   way: WayRunner
-): Pick<Finding, "subjects" | "otherSubjects" | "memories"> => {
+): Pick<
+  Finding,
+  | "subjects"
+  | "otherSubjects"
+  | "memories"
+  | "restrictedMemories"
+  | "restrictedConfirmations"
+> => {
   const paths = linkedPaths();
   const { reader, at } = scope;
   const search = () => {
@@ -1663,7 +2062,27 @@ export const findMemories = (
       linking === "shared" ? undefined : linking,
       inProse
     );
-    return byEntities(sql, named, words, scope, linking, paths, question);
+    const publicSubjects =
+      scope.company && companyProse
+        ? namedSubjects(
+            sql,
+            question,
+            scope.company,
+            at,
+            undefined,
+            companyProse
+          )
+        : undefined;
+    return byEntities(
+      sql,
+      named,
+      words,
+      scope,
+      linking,
+      paths,
+      question,
+      publicSubjects
+    );
   };
   const { entities, rivals, ...matched } =
     question.trim() === ""
@@ -1676,6 +2095,9 @@ export const findMemories = (
   for (const hit of [...meaning, ...rivals]) {
     paths.record(hit);
   }
+  const restrictions =
+    scope.company &&
+    placeCompanyReports(sql, scope.company, at, [...ranked, ...rivals]);
   // Only an actual dispute in the ranked results needs its other sides'
   // surrounding chunks. Possible cross-store matches keep their quotes.
   const disputes = new Set(ranked.filter((hit) => hit.contested).map(factKey));
@@ -1689,6 +2111,7 @@ export const findMemories = (
     contexts ? { ...hit, context: contexts.get(hit.id) ?? null } : hit;
   return {
     ...matched,
+    ...restrictions,
     memories: {
       words: words.map(withContext),
       meaning: meaning.map(withContext),

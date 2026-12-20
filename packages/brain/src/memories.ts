@@ -25,6 +25,7 @@ import type {
   RetiredMemory,
   SourceVersionRef,
 } from "./contract.ts";
+import { exactsOf, foundIn, referenceWords } from "./exact.ts";
 import type { ProjectionScope } from "./identity.ts";
 import {
   identityOfMemories,
@@ -43,8 +44,8 @@ import {
 import { removeMemoryVectors } from "./memory-vectors.ts";
 import { byWordsFound } from "./order.ts";
 import type { MemoryOrder, WordsOrder } from "./order.ts";
-import { readableSql } from "./reader-sets.ts";
-import { termsOf } from "./words.ts";
+import { groupSetsSql, readableSql } from "./reader-sets.ts";
+import { termsOf, wordsOf, holdsTerm } from "./words.ts";
 
 export {
   readableKeysSql,
@@ -1556,14 +1557,29 @@ export const retireMemory = (
   };
 };
 
+// Project aliases, current versions, confirmations and all rivals for
+// the reader first. A weak hit cannot introduce a restricted dispute.
+const restrictedSql = `,
+restricted AS MATERIALIZED (
+  WITH readable AS (${groupSetsSql(6)})
+  SELECT m.row,m.entity,m.attribute FROM judged
+  CROSS JOIN memories m ON m.row=judged.row
+  WHERE judged.is_current AND NOT ${visibleSql("m")}
+)`;
+
+const restrictedCandidate = `    (rows.row IN (SELECT row FROM restricted) OR
+      (rows.contested AND (rows.entity_row,rows.attribute) IN
+        (SELECT entity,attribute FROM restricted WHERE attribute IS NOT NULL))) AS restricted`;
+
 /**
  * What a statement returns of each candidate it judged instead of the
  * memory itself, so the store orders and cuts them (`cutMemories`):
  * `rows` as `memoriesSql`'s `outer` gives them, and what the way scores
  * them by besides.
  */
-export const candidatesOuter = (score = ""): string => `
-SELECT row, id, json_extract(confirmation, '$.by') AS confirmed_by, learned_at${score}
+export const candidatesOuter = (score = "", automatic = false): string => `
+${automatic ? restrictedSql : ""}
+SELECT row, id, json_extract(confirmation, '$.by') AS confirmed_by, learned_at${score}${automatic ? `, ${restrictedCandidate}` : ""}
 FROM rows`;
 
 /** A candidate as `candidatesOuter` returns it. */
@@ -1574,20 +1590,14 @@ export interface CandidateRow extends Record<string, SqlStorageValue> {
   learned_at: number;
 }
 
-/** Only the access reader reaches SQL. The host can narrow a private
- * search to groups and still rank their results for the same person. */
 export interface MemorySearch {
   reader: Reader;
   at: number;
-  rankConfirmationsFor?: string | undefined;
+  company?: Reader | undefined;
 }
 
-// Use only the confirmation judged by confirmationSql, both at the cut
-// and in the full results.
-const confirmedByReader = (
-  by: string | null,
-  { reader, rankConfirmationsFor }: MemorySearch
-): boolean => by !== null && by === (reader.person ?? rankConfirmationsFor);
+const confirmedByReader = (by: string | null, { reader }: MemorySearch) =>
+  by !== null && by === reader.person;
 
 export const orderOf = (
   { id, confirmed_by: by, learned_at: learnedAt }: CandidateRow,
@@ -1621,6 +1631,10 @@ const chosenQuery = {
   order: "m.row",
 };
 const chosenSql = memoriesSql(chosenQuery);
+const automaticChosenSql = memoriesSql({
+  ...chosenQuery,
+  outer: `${restrictedSql} SELECT rows.*, ${restrictedCandidate} FROM rows`,
+});
 
 /**
  * The memories of `chosen` (rows, in their order) the reader may read and
@@ -1635,7 +1649,8 @@ export const chosenMemories = (
   chosen: readonly number[],
   reader: Reader,
   at: number,
-  superseded?: Set<number>
+  superseded?: Set<number>,
+  company?: Reader
 ): MemoryRow[] => {
   if (chosen.length === 0) {
     return [];
@@ -1644,7 +1659,7 @@ export const chosenMemories = (
     memoryRows(
       sql,
       {
-        ...chosenSql,
+        ...(company ? automaticChosenSql : chosenSql),
         scope: {
           wholePairs: false,
           eligible: eligibleReport,
@@ -1654,11 +1669,27 @@ export const chosenMemories = (
       JSON.stringify(chosen),
       reader,
       at,
-      -1
+      -1,
+      company ? JSON.stringify(company.groups) : null
     ).map((row) => [row.row, row])
   );
   return chosen.flatMap((row) => read.get(row) ?? []);
 };
+
+/** A reader's confirmation may depend on a retired team rival. */
+export const companyConfirmations = (
+  sql: SqlStorage,
+  candidates: number[],
+  company: Reader,
+  at: number
+) =>
+  new Set(
+    identityBatches(candidates, (batch) =>
+      chosenMemories(sql, batch, company, at)
+    )
+      .filter((row) => row.confirmation !== null)
+      .map((row) => row.id)
+  );
 
 /**
  * `?1` the question's telling terms (JSON, words.ts `Term`): each readable
@@ -1688,17 +1719,24 @@ FROM matched CROSS JOIN memories m ON m.row=matched.row
 WHERE ${eligibleReport} AND (m.valid_until IS NULL OR m.valid_until>?4)
 ORDER BY words DESC, exact DESC, possible DESC, m.learned_at DESC, m.id DESC`;
 
-const wordsSql = memoriesSql({
-  ...chosenQuery,
-  currentOnly: true,
-  relations: "changed",
-  // The same judgement covers every rival, including matches further
-  // down the stream. Return their discarded ids without their contents.
-  outer: `SELECT c.row AS candidate, rows.* FROM candidates c
+const wordsSql = (automatic: boolean) =>
+  memoriesSql({
+    ...chosenQuery,
+    currentOnly: true,
+    relations: "changed",
+    // The same judgement covers every rival, including matches further
+    // down the stream. Return their discarded ids without their contents.
+    outer: `${automatic ? restrictedSql : ""}
+  SELECT c.row AS candidate, rows.*${
+    automatic
+      ? `,
+${restrictedCandidate}`
+      : ""
+  } FROM candidates c
     LEFT JOIN rows ON rows.row=c.row
     WHERE rows.row IS NOT NULL OR (c.row NOT IN (SELECT row FROM base)
       AND c.row NOT IN (SELECT row FROM judged WHERE is_current=1))`,
-});
+  });
 
 interface WordMatch extends Record<string, SqlStorageValue> {
   row: number;
@@ -1743,7 +1781,12 @@ export const memoriesByWords = (
   if (telling.length === 0) {
     return [];
   }
-  const winners: (WordsOrder & { memory: MemoryFound })[] = [];
+  const exacts = search.company ? exactsOf(question) : [];
+  const references = referenceWords(exacts);
+  const subjects = telling.filter(({ word }) => !references.has(word));
+  type Winner = WordsOrder & { memory: MemoryFound };
+  const winners: Winner[] = [];
+  const reserve: Winner[] = [];
   const matches = new Map<number, WordMatch>();
   // An alias walk can prove later hits to be restatements too. Keep
   // that bounded cache only for many-value batches. For one-value
@@ -1754,12 +1797,13 @@ export const memoriesByWords = (
   const discarded = new Set<number>();
   let batchSize: number = recallLimit;
   const rank = () => {
+    const confirmed = new Map<number, Winner>();
     for (const row of memoryCursorAt<
       MemoryRow | { row: null; candidate: number }
     >(
       sql,
       {
-        ...wordsSql,
+        ...wordsSql(search.company !== undefined),
         scope: {
           wholePairs: false,
           eligible: eligibleReport,
@@ -1772,7 +1816,8 @@ export const memoriesByWords = (
       JSON.stringify([...matches.keys()]),
       reader,
       at,
-      -1
+      -1,
+      search.company ? JSON.stringify(search.company.groups) : null
     )) {
       if (row.row === null) {
         if (discarded.size < maxIdentityRows) {
@@ -1783,8 +1828,31 @@ export const memoriesByWords = (
       const match = matches.get(row.row);
       if (match) {
         const { words, exact } = match;
+        if (row.restricted === 1) {
+          const tokens =
+            references.size > 0 ? wordsOf(row.statement) : undefined;
+          const matched = tokens
+            ? subjects.filter((term) => holdsTerm(tokens, term)).length
+            : words;
+          if (
+            matched < 2 &&
+            !(matched === 1 && telling.length === 1) &&
+            !foundIn(
+              row.statement,
+              exacts,
+              exacts.map((_, index) => index)
+            ).some(
+              (index) =>
+                exacts[index]?.kind !== "date" ||
+                matched > 0 ||
+                subjects.length === 0
+            )
+          ) {
+            continue;
+          }
+        }
         const memory = rankedMemoryOf(row, search);
-        winners.push({
+        const winner = {
           words,
           exact,
           id: row.id,
@@ -1792,11 +1860,38 @@ export const memoriesByWords = (
           confirmed: row.confirmation !== null,
           confirmedByReader: memory.confirmedByReader,
           memory: { ...memory, words, exact },
-        });
+        };
+        winners.push(winner);
+        if (search.company && row.restricted !== 1) {
+          if (winner.confirmed) {
+            confirmed.set(row.row, winner);
+          } else {
+            reserve.push(winner);
+          }
+        }
+      }
+    }
+    if (search.company) {
+      const valid = companyConfirmations(
+        sql,
+        [...confirmed.keys()],
+        search.company,
+        at
+      );
+      for (const winner of confirmed.values()) {
+        // Only the reserve loses the boost. Hand over the reader's
+        // original memory so a mixed answer retains its confirmation.
+        reserve.push(
+          valid.has(winner.id)
+            ? winner
+            : { ...winner, confirmed: false, confirmedByReader: false }
+        );
       }
     }
     winners.sort(byWordsFound);
     winners.splice(recallLimit);
+    reserve.sort(byWordsFound);
+    reserve.splice(recallLimit);
     matches.clear();
   };
   for (const match of sql.exec<WordMatch>(
@@ -1806,7 +1901,8 @@ export const memoriesByWords = (
     memoryScope(reader),
     at
   )) {
-    const last = winners[recallLimit - 1];
+    // A later public match can still fill a place after withholding.
+    const last = (search.company ? reserve : winners)[recallLimit - 1];
     if (
       last &&
       byWordsFound(
@@ -1837,5 +1933,5 @@ export const memoriesByWords = (
   if (matches.size) {
     rank();
   }
-  return winners.map(({ memory }) => memory);
+  return [...new Set([...winners, ...reserve].map(({ memory }) => memory))];
 };

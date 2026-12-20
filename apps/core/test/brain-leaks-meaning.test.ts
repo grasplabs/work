@@ -238,8 +238,10 @@ describe(
       });
       const wider = await store.find(request);
       expect(wider.meaning).toStrictEqual([]);
-      const search = [request, company] as const;
-      const turn = await store.find(...search);
+      const turn = await store.find({
+        ...request,
+        companyGroups: company.groups,
+      });
       expect(turn.meaning.map(({ source }) => source)).toStrictEqual([
         "upload:public",
       ]);
@@ -625,11 +627,11 @@ describe(
 
       // What a member's recall answers through, each by meaning.
       const everyMember = [
+        "core automatic recall",
         "core recallAs",
         "core recallOwnedAs",
         "core recallPassagesAs",
         "core recalledTokens",
-        "core sharedForTurn",
         "sources search",
       ];
       expect({

@@ -178,11 +178,14 @@ export const putMemoryCodes = (
 // Judge in fixed windows (320 KiB of ids, distances and sort positions).
 // A rejected report never consumes a place or forces a second index scan.
 const scanWindow = 16_384;
-export const nearestMemories = <T extends { row: number }>(
+export const nearestMemories = <
+  T extends { row: number; restricted?: SqlStorageValue },
+>(
   sql: SqlStorage,
   reader: Reader,
   name: string,
   vector: readonly number[],
+  automatic: boolean,
   eligible: (rows: number[]) => T[]
 ): T[] => {
   const model = storedModel(sql, name);
@@ -192,16 +195,37 @@ export const nearestMemories = <T extends { row: number }>(
   }
   const bindings = [model.id, reader.person, JSON.stringify(reader.groups)];
   const query = bitsOf(vector, model.centre);
-  const nearest = nearestOf(rescoreCandidates);
-  const current = new Map<number, T>();
+  // Keep the reader's nearest reports and a company reserve. A public
+  // reader set alone is insufficient: a narrowed source or a restricted
+  // rival can still rule a report out of the reserve.
+  const shortlist = () => {
+    const nearest = nearestOf(rescoreCandidates);
+    const current = new Map<number, T>();
+    const competitive = (id: number, distance: number) =>
+      nearest.count < rescoreCandidates ||
+      distance < (nearest.distances[0] ?? 0) ||
+      (distance === nearest.distances[0] && id < (nearest.chunks[0] ?? 0));
+    const keep = (hit: T, distance: number) => {
+      if (!competitive(hit.row, distance)) {
+        return;
+      }
+      if (nearest.count === rescoreCandidates) {
+        current.delete(nearest.chunks[0] ?? 0);
+      }
+      offer(nearest, distance, hit.row);
+      current.set(hit.row, hit);
+    };
+    return { competitive, keep, current };
+  };
+  const ranked = shortlist();
+  const common = automatic ? shortlist() : undefined;
   const ids = new Float64Array(scanWindow);
   const distances = new Uint32Array(scanWindow);
   const order = new Uint32Array(scanWindow);
   let count = 0;
-  const competitive = (id: number, distance: number) =>
-    nearest.count < rescoreCandidates ||
-    distance < (nearest.distances[0] ?? 0) ||
-    (distance === nearest.distances[0] && id < (nearest.chunks[0] ?? 0));
+  const possible = (id: number, distance: number) =>
+    ranked.competitive(id, distance) ||
+    common?.competitive(id, distance) === true;
   const judge = () => {
     const sorted = order
       .subarray(0, count)
@@ -215,7 +239,7 @@ export const nearestMemories = <T extends { row: number }>(
       for (const slot of sorted.subarray(start, start + rescoreCandidates)) {
         const id = ids[slot] ?? 0;
         const distance = distances[slot] ?? 0;
-        if (!competitive(id, distance)) {
+        if (!possible(id, distance)) {
           break;
         }
         page.set(id, distance);
@@ -225,12 +249,11 @@ export const nearestMemories = <T extends { row: number }>(
       }
       for (const hit of eligible([...page.keys()])) {
         const distance = page.get(hit.row);
-        if (distance !== undefined && competitive(hit.row, distance)) {
-          if (nearest.count === rescoreCandidates) {
-            current.delete(nearest.chunks[0] ?? 0);
+        if (distance !== undefined) {
+          ranked.keep(hit, distance);
+          if (hit.restricted !== 1) {
+            common?.keep(hit, distance);
           }
-          offer(nearest, distance, hit.row);
-          current.set(hit.row, hit);
         }
       }
     }
@@ -238,7 +261,7 @@ export const nearestMemories = <T extends { row: number }>(
   };
   const consider = (memory: number, bits: Uint32Array, offset: number) => {
     const distance = distanceOf(query, bits, offset);
-    if (competitive(memory, distance)) {
+    if (possible(memory, distance)) {
       ids[count] = memory;
       distances[count] = distance;
       order[count] = count;
@@ -270,7 +293,10 @@ export const nearestMemories = <T extends { row: number }>(
   if (count) {
     judge();
   }
-  return [...current.values()];
+  for (const [id, hit] of common?.current ?? []) {
+    ranked.current.set(id, hit);
+  }
+  return [...ranked.current.values()];
 };
 
 export const memoryScores = (
