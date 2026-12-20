@@ -3871,6 +3871,67 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     }
   );
 
+  it("keeps a displaced public dispute only while it includes every status the team can read", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { group } = await teamOf(userId);
+    const reader = { person: userId, groups: ["company", group] };
+    const topic = word();
+    const question = `${topic} ${word()}`;
+    const name = `Depot ${word()}`;
+    const card = { key: "c", kind: "customer" as const, names: [name] };
+    const status = (value: string, writer: string, statement: string) => ({
+      about: card.key,
+      attribute: "status" as const,
+      value,
+      type: "fact" as const,
+      statement,
+      speaker: { kind: "system" as const },
+      basis: { kind: "writer" as const, writer },
+    });
+    const { entities, memories } = await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group: "company" },
+      entities: [card],
+      memories: [
+        status("draft", "crm", `${topic} delivery plan is in draft.`),
+        status("review", "ledger", `${topic} delivery plan is in review.`),
+      ],
+    });
+    const team = await rememberedAbout(
+      group,
+      word(),
+      Array.from({ length: recallLimit }, () => ({
+        statement: `${topic} route ${word()}`,
+      }))
+    );
+    const handed = async () => {
+      const wider = await shared().find({
+        reader,
+        question,
+        mode: "automatic",
+        budget: turnRecallBudget,
+      });
+      expect(wider.memories.words.map(({ id }) => id).toSorted()).toStrictEqual(
+        team.toSorted()
+      );
+      const { pack } = await startTurnRecallAs(env, userId, {
+        question,
+        personal: true,
+        budget: turnRecallBudget,
+      }).first;
+      return pack.memories.map(({ memory }) => memory).toSorted();
+    };
+    await expect(handed()).resolves.toStrictEqual(memories.toSorted());
+    await shared().addMemories({
+      change: crypto.randomUUID(),
+      access: { kind: "audience", group },
+      reader,
+      entities: [{ ...card, id: entities.c ?? "" }],
+      memories: [status("blocked", "dispatch", "Delivery is blocked.")],
+    });
+    await expect(handed()).resolves.toStrictEqual([]);
+  });
+
   it("withholds both sides of an incidental dispute when the company knows a different card id", async () => {
     const question = "Check my mail";
     const chat = await recallingChat(

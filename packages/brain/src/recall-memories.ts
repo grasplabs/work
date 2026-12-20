@@ -1514,28 +1514,30 @@ export const currentFactsFor = (
       at
     )
   );
-  // The host can supply both sides of a dispute across public cards.
-  // Check that it has every side in this snapshot before relying on it.
+  // The host can supply a dispute across public cards. For a dispute
+  // displaced from its ranking, the company hits must supply every side.
   const search = { reader: wider, at };
-  const joined = current
-    .filter((row) => row.contested === 1 && attached.has(row.id))
+  const disputed = current
+    .filter((row) => row.contested === 1)
     .map((row) => foundOf(row, search, {}));
+  const joined = disputed.filter(({ id }) => attached.has(id));
+  const displaced = disputed.filter(
+    ({ id }) => !attached.has(id) && hits.get(id)?.contested === true
+  );
   const incomplete = new Set(
-    rivalsOf(sql, joined, search)
-      .filter(({ id }) => !attached.has(id))
-      .map(factKey)
+    [
+      ...rivalsOf(sql, joined, search).filter(({ id }) => !attached.has(id)),
+      ...rivalsOf(sql, displaced, search).filter(({ id }) => !hits.has(id)),
+    ].map(factKey)
   );
   const complete = new Set(
-    joined.filter((hit) => !incomplete.has(factKey(hit))).map(({ id }) => id)
+    [...joined, ...displaced]
+      .filter((hit) => !incomplete.has(factKey(hit)))
+      .map(({ id }) => id)
   );
   const eligible = new Set(
     current
-      .filter(
-        (row) =>
-          row.contested === 0 ||
-          hits.get(row.id)?.contested === true ||
-          complete.has(row.id)
-      )
+      .filter((row) => row.contested === 0 || complete.has(row.id))
       .map(({ id }) => id)
   );
   const excluded = new Set<string>();
