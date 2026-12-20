@@ -19,7 +19,6 @@ import type {
   WorkflowResourceRun,
 } from "@grasp-os/shared/workflow-resources";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
-import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -56,7 +55,6 @@ import {
 } from "../src/brain.ts";
 import type { SourceReaders, SourceRef } from "../src/brain.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
-import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { permissionsOpenTo } from "../src/permissions-open.ts";
 import {
@@ -263,32 +261,15 @@ const forEveryone = async (
 /**
  * A team's claim from the onboarding's interviews, as core hands one over
  * (onboarding/brain-bridge.ts): for every member reading as themselves, until
- * the test ends. Standing in the onboarding, as one it gave the Brain
- * does, of no known week: a chat's search hands one over only while it
- * stands there (brain-search.ts `toldStanding`).
+ * the test ends.
  */
 const claimed = async (text: string): Promise<SourceRef> => {
   const source = await added(text, { kind: "members" }, "claim");
-  await runInDurableObject(onboardingStore(env), (_instance, state) => {
-    state.storage.sql.exec(
-      "INSERT INTO brain_claims (source, record, team, kind, text) VALUES (?, ?, ?, 'tool', ?)",
-      source.id,
-      crypto.randomUUID(),
-      crypto.randomUUID(),
-      text
-    );
-  });
   onTestFinished(async () => {
     await eraseSourceNoLongerEveryones(env, {
       source,
       readers: { kind: "members" },
       reason: "deleted",
-    });
-    await runInDurableObject(onboardingStore(env), (_instance, state) => {
-      state.storage.sql.exec(
-        "DELETE FROM brain_claims WHERE source = ?",
-        source.id
-      );
     });
   });
   return source;

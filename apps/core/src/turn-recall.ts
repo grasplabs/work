@@ -18,7 +18,6 @@ import {
   handOver,
   ownReadsAs,
   readsOf,
-  toldStanding,
   turnRecallMethod,
 } from "./brain-search.ts";
 import type { Reads } from "./brain-search.ts";
@@ -33,7 +32,6 @@ import type {
   RecallMessage,
   RecallPlan,
   TurnPass,
-  Withhold,
 } from "./brain.ts";
 import { questionText, withheldSummary } from "./chat-agent.ts";
 import { describeRun, sourceHash } from "./code-mode.ts";
@@ -246,34 +244,13 @@ const planFor = async (
   return { action: "defer", reason: "late" };
 };
 
-/** A pass's pack, whether the person's own store made it differ, and its pins. */
-type Owned = Pick<TurnPass, "pack" | "fromOwn" | "resting" | "standing">;
-
-// A combined pack includes checks from both searches. If a source was
-// withdrawn while the second ran, repack the remaining evidence once.
-const standingNow = async (
-  withhold: Withhold,
-  deadline: number,
-  pass: TurnPass
-): Promise<Owned> => {
-  if (pass.kept.length === 0) {
-    return pass;
-  }
-  const fallen = await withinTime(
-    async () => await withhold.of([...new Set(pass.kept)]),
-    timeLeftOf(deadline)
-  );
-  return fallen.size === 0 ? pass : pass.without(fallen);
-};
-
 // Give the resolved subject priority under one budget. The literal
 // search can supply other evidence or stand alone if the second fails.
 const recalled = async (
   search: ReturnType<typeof startTurnRecallAs>,
-  withhold: Withhold,
   deadline: number,
   resolved: string | null
-): Promise<Owned> => {
+): Promise<TurnPass> => {
   void Promise.allSettled([search.first]);
   const first = await withinTime(
     async () => await search.first,
@@ -296,13 +273,14 @@ const recalled = async (
       timeLeftOf(deadline - handoverReserveMs)
     );
   } catch (error) {
-    if (!next.keepFirst) {
+    const fallback = await withinTime(next.fallback, timeLeftOf(deadline));
+    if (!fallback) {
       throw error;
     }
     log.warn("chat.recall_second_pass_failed", {});
-    return await standingNow(withhold, deadline, first);
+    return fallback;
   }
-  return await standingNow(withhold, deadline, second);
+  return second;
 };
 
 /**
@@ -391,14 +369,12 @@ export const recallForTurn = async (
   try {
     // Authority and evidence are all read after the decision.
     timeLeftOf(deadline);
-    const told = toldStanding(env, Date.now());
     const search = startTurnRecallAs(env, turn.scope.personId, {
       question: query,
       budget: turnRecallBudget,
       personal: reads.personal,
-      withhold: told.withhold,
     });
-    const searched = await recalled(search, told.withhold, deadline, resolved);
+    const searched = await recalled(search, deadline, resolved);
     // Hand over only the search's evidence. Every personal result still
     // marks the chat, even if the same fact also appears in the prompt.
     const { pack } = searched;
@@ -407,7 +383,7 @@ export const recallForTurn = async (
       timeLeftOf(deadline)
     );
     await recordToolCall(env, scope, call);
-    result = JSON.stringify(forModel(pack, told.old(pack)));
+    result = JSON.stringify(forModel(pack));
     await search.noteOutcome(pack);
     status = "completed";
   } catch (error) {

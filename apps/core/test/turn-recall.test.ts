@@ -558,40 +558,37 @@ const holdsRecalled = (events: unknown): boolean =>
 describe("the recall before a chat's question", setUpTime, () => {
   it("identifies a semantic match and dates its replacement in the model evidence", () => {
     const supersededAt = new Date("2025-03-01T10:00:00Z");
-    const { memories } = forModel(
-      {
-        items: [],
-        contested: [],
-        notFound: [],
-        truncated: false,
-        memories: [
-          {
-            memory: "prior",
-            about: "customer",
-            attribute: "status",
-            object: null,
-            type: "fact",
-            statement: "Open",
-            quote: null,
-            context: null,
-            source: null,
-            writer: "crm",
-            speaker: { kind: "system" },
-            validFrom: null,
-            validUntil: null,
-            learnedAt: new Date(0),
-            contested: false,
-            confirmed: false,
-            found: "meaning",
-            store: "shared",
-            said: "system",
-            supersededBy: "current",
-            supersededAt,
-          },
-        ],
-      },
-      new Set()
-    );
+    const { memories } = forModel({
+      items: [],
+      contested: [],
+      notFound: [],
+      truncated: false,
+      memories: [
+        {
+          memory: "prior",
+          about: "customer",
+          attribute: "status",
+          object: null,
+          type: "fact",
+          statement: "Open",
+          quote: null,
+          context: null,
+          source: null,
+          writer: "crm",
+          speaker: { kind: "system" },
+          validFrom: null,
+          validUntil: null,
+          learnedAt: new Date(0),
+          contested: false,
+          confirmed: false,
+          found: "meaning",
+          store: "shared",
+          said: "system",
+          supersededBy: "current",
+          supersededAt,
+        },
+      ],
+    });
     expect(memories).toMatchObject([
       {
         memory: "prior",
@@ -604,24 +601,21 @@ describe("the recall before a chat's question", setUpTime, () => {
 
   it("reports how each passage was found, grouping stop words with word matches", () => {
     const matches = ["exact", "meaning", "words", "stop words"] as const;
-    const { evidence } = forModel(
-      {
-        items: matches.map((found, position): RecalledItem => ({
-          source: { producer: "upload", id: "handbook" },
-          version: 1,
-          text: "Delivery.",
-          whole: true,
-          addedAt: 0,
-          position,
-          found,
-        })),
-        memories: [],
-        contested: [],
-        notFound: [],
-        truncated: false,
-      },
-      new Set()
-    );
+    const { evidence } = forModel({
+      items: matches.map((found, position): RecalledItem => ({
+        source: { producer: "upload", id: "handbook" },
+        version: 1,
+        text: "Delivery.",
+        whole: true,
+        addedAt: 0,
+        position,
+        found,
+      })),
+      memories: [],
+      contested: [],
+      notFound: [],
+      truncated: false,
+    });
     expect(evidence.map(({ match }) => match)).toStrictEqual([
       "exact",
       "meaning",
@@ -1377,7 +1371,7 @@ describe("the recall before a chat's question", setUpTime, () => {
     }
   );
 
-  it("rebuilds the literal search when its last team citation falls after a follow-up", async () => {
+  it("keeps literal team evidence separate from company ranking after a follow-up", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const { readers } = await teamOf(userId);
     const alpha = word();
@@ -1400,15 +1394,10 @@ describe("the recall before a chat's question", setUpTime, () => {
     const followUp = word();
     const source = await added(question, readers);
     cleanUpSources(publicSources, [source, ...teamSources], readers);
-    const key = `upload:${source.id}`;
     const search = startTurnRecallAs(env, userId, {
       question,
       personal: true,
       budget: turnRecallBudget,
-      withhold: {
-        prefixes: [key],
-        of: async () => await Promise.resolve(new Set<string>()),
-      },
     });
     await search.first;
     const next = await search.prepareNext(followUp);
@@ -1424,8 +1413,9 @@ describe("the recall before a chat's question", setUpTime, () => {
     const publicNext = await company.prepareNext(followUp);
     const expected = await publicNext.read();
     expect(expected.pack.items[0]?.text).toContain(beta);
-    const rebuilt = combined.without(new Set([key]));
-    expect(rebuilt.pack).toStrictEqual(expected.pack);
+    expect(expected.pack.items).not.toContainEqual(
+      expect.objectContaining({ source })
+    );
   });
 
   it("searches only the offered subject and leaves private acknowledgements unread", async () => {
@@ -3882,7 +3872,7 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
       query,
       "automatic"
     );
-    expect(forModel(pack, new Set()).memories).toMatchObject([
+    expect(forModel(pack).memories).toMatchObject([
       { memory, confirmed: false, contested: false, match: "meaning" },
     ]);
     await chat.ask(question);
@@ -4008,15 +3998,14 @@ describe("the recall before a question hands over memories", setUpTime, () => {
     expect(fromOwn).toBeTruthy();
   });
 
-  it("counts a resolved term from a packed literal hit after its company witness is withheld", async () => {
+  it("counts a resolved term from a packed literal hit", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const { readers } = await teamOf(userId);
     const literal = `${word()} ${word()}`;
     const retained = word();
     const missing = word();
     const resolved = `${retained} ${missing}`;
-    const source = await temporaryCompanyUpload(resolved);
-    const key = `upload:${source.id}`;
+    await temporaryCompanyUpload(resolved);
     // Only the literal search can admit this team passage. The second
     // team passage has no independent support in either search.
     const detail = `Delivery ${literal} via ${retained}.`;
@@ -4026,27 +4015,19 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       question: literal,
       personal: true,
       budget: turnRecallBudget,
-      withhold: {
-        prefixes: ["upload:"],
-        of: async () => await Promise.resolve(new Set<string>()),
-      },
     });
     await search.first;
     const next = await search.prepareNext(resolved);
     const combined = await next.read();
-    expect(combined.kept).toContain(key);
     expect(combined.pack.items.map(({ text }) => text)).toStrictEqual([
       resolved,
       detail,
     ]);
     expect(combined.pack.notFound).toStrictEqual([]);
-    const { pack } = combined.without(new Set([key]));
-    expect(pack.items.map(({ text }) => text)).toStrictEqual([detail]);
-    expect(pack.notFound).toStrictEqual([missing]);
   });
 
   it.each([true, false])(
-    "withdraws both sides when only one pass found the shared source (literal first by name: %s)",
+    "pairs both sides when only one pass found the shared source (literal first by name: %s)",
     async (byName) => {
       const { userId } = await signedInWithRole(idp, "user");
       const name = word();
@@ -4081,19 +4062,12 @@ describe("the recall before a question hands over memories", setUpTime, () => {
         question: byName ? name : right,
         personal: true,
         budget: turnRecallBudget,
-        withhold: {
-          prefixes: ["upload:"],
-          of: async () => await Promise.resolve(new Set<string>()),
-        },
       });
       await search.first;
       const next = await search.prepareNext(byName ? right : name);
       const combined = await next.read();
       expect(combined.pack.contested).toHaveLength(1);
       expect(combined.pack.memories).toHaveLength(2);
-      const { pack } = combined.without(new Set([key]));
-      expect(pack.memories).toStrictEqual([]);
-      expect(pack.contested).toStrictEqual([]);
     }
   );
 
@@ -4206,7 +4180,11 @@ describe("the recall before a question hands over memories", setUpTime, () => {
         says("Sam covers Utrecht this Friday."),
         says("Ada.")
       );
-      await chat.ask("Who covers Utrecht this Friday?");
+      // This checks ranking across two scripted turns. Slow analysis and
+      // search deadlines have separate tests with an advancing clock.
+      await withRecallClock(
+        async () => await chat.ask("Who covers Utrecht this Friday?")
+      );
       const place = question.includes("Amersfoort") ? "Amersfoort" : "Utrecht";
       const schedule = `${place} shift schedule: Ada.`;
       await added(
@@ -4216,7 +4194,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       await added(schedule, owner(chat.personId));
       await added("Utrecht staff directory: Sam.", owner(chat.personId));
       chat.provider.analysisReplies.push(analysed(`${place} shift schedule`));
-      await chat.ask(question);
+      await withRecallClock(async () => await chat.ask(question));
       expect(chat.provider.analyses).toHaveLength(2);
       const recall = recallIn(chat.provider.requests.at(-1)?.body) ?? "";
       expect(recall).toContain(schedule);
@@ -5483,22 +5461,17 @@ describe("memories a recall handed over, read again", setUpTime, () => {
     expect(pass.pack.contested).toHaveLength(1);
   });
 
-  it("withholds the whole linked dispute when the last team passage is withheld", async () => {
+  it("pins the whole linked dispute across both passes", async () => {
     const restricted = word();
     const { person, alias, readers, right } =
       await unrankedNamesake(restricted);
     const question = `${alias} ${word()}`;
     const source = await added(question, readers);
     cleanUpSources([], [source], readers);
-    const key = `upload:${source.id}`;
     const search = startTurnRecallAs(env, person.userId, {
       question,
       personal: true,
       budget: turnRecallBudget,
-      withhold: {
-        prefixes: [key],
-        of: async () => await Promise.resolve(new Set<string>()),
-      },
     });
     const pass = await search.first;
     expect(pass.pack.memories.map(({ statement }) => statement)).toStrictEqual(
@@ -5509,23 +5482,11 @@ describe("memories a recall handed over, read again", setUpTime, () => {
       fromOwn: true,
       standing: [{ store: "shared" }],
     });
-    expect(pass.without(new Set([key]))).toMatchObject({
-      pack: { memories: [], contested: [] },
-      fromOwn: true,
-      resting: pass.resting,
-      standing: pass.standing,
-    });
-
     // A follow-up also finds the correction by its own words.
     const next = await search.prepareNext(right);
     const combined = await next.read();
     expect(combined.pack.contested).toHaveLength(1);
-    expect(combined.without(new Set([key]))).toMatchObject({
-      pack: { memories: [], contested: [] },
-      fromOwn: true,
-      resting: combined.resting,
-      standing: combined.standing,
-    });
+    expect(combined.standing).toStrictEqual(pass.standing);
   });
 
   it("keeps an independent passage and contested fact when the other name loses its witness between reads", async () => {
@@ -6082,6 +6043,56 @@ const resolvedPack = async (
 };
 
 describe("two searches ranked together", setUpTime, () => {
+  it.each(["read", "fallback"] as const)(
+    "drops private evidence removed before %s while shared access stays unchanged",
+    async (method) => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const question = word();
+      const followUp = word();
+      const source = await added(question, owner(userId));
+      const current = await temporaryCompanyUpload(followUp);
+      const search = startTurnRecallAs(env, userId, {
+        question,
+        personal: true,
+        budget: turnRecallBudget,
+      });
+      const first = await search.first;
+      expect(first.pack.items.map((item) => item.source)).toContainEqual(
+        source
+      );
+      const next = await search.prepareNext(followUp);
+      const own = personalBrainOf(inJurisdiction(env, env.BRAIN_STORE), userId);
+      await own.removeSources({ sources: [`upload:${source.id}`] });
+      const result = await next[method]();
+      expect(result?.pack.items.map((item) => item.source) ?? []).toStrictEqual(
+        method === "read" ? [current] : []
+      );
+    }
+  );
+
+  it("drops a withdrawn first pass both on a follow-up and on fallback", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const question = word();
+    const followUp = word();
+    const source = await temporaryCompanyUpload(question);
+    const current = await temporaryCompanyUpload(followUp);
+    const search = startTurnRecallAs(env, userId, {
+      question,
+      personal: true,
+      budget: turnRecallBudget,
+    });
+    const first = await search.first;
+    expect(first.pack.items.map((item) => item.source)).toContainEqual(source);
+    const next = await search.prepareNext(followUp);
+    await expect(next.fallback()).resolves.toBeTruthy();
+    await shared().removeSources({ sources: [`upload:${source.id}`] });
+    await expect(next.fallback()).resolves.toBeFalsy();
+    const second = await next.read();
+    expect(second.pack.items.map((item) => item.source)).toStrictEqual([
+      current,
+    ]);
+  });
+
   it("hands over each passage and memory once under one budget", async () => {
     const person = await signedInWithRole(idp, "user");
     const { readers, group } = await teamOf(person.userId);

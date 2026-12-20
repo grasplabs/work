@@ -57,6 +57,7 @@ export type Handed =
       change: string;
       text: string;
       whenTooLarge: string;
+      evidenceWeek?: string | null;
       readers: SourceReaders;
       /** The group it is added in (`addSource`): none for most. */
       group?: SourceRef;
@@ -371,6 +372,7 @@ const handOverPage = async (
         const { version } = await addSource(env, {
           source,
           change: handed.change,
+          evidenceWeek: handed.evidenceWeek,
           text,
           readers,
           ...(handed.group === undefined ? {} : { group: handed.group }),

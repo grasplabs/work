@@ -129,6 +129,7 @@ export const claimOf = async (env: Env, id: string): Promise<Handed> => {
         kind: "source",
         change: id,
         text: held.text,
+        evidenceWeek: held.heard,
         whenTooLarge: "A claim of the team's too large to keep.",
         readers: { kind: "members" },
       };
@@ -195,6 +196,7 @@ export const drawingOf = async (env: Env, id: string): Promise<Handed> => {
         kind: "source",
         change: id,
         text: drawingText(held),
+        evidenceWeek: held.heard ?? null,
         whenTooLarge: "A drawing of the team's work too large to keep.",
         readers: { kind: "members" },
         ...routineFiled(held),

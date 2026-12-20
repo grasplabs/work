@@ -6,6 +6,7 @@ import {
   changeKeySchema,
   entityIdSchema,
   entityKinds,
+  evidenceWeekSchema,
   exportPartNameOf,
   exportPartOf,
   identifierSchema,
@@ -251,6 +252,7 @@ export const partHoldingsOf = async (
 export const exportLineSchema = z.strictObject({
   source: z.string(),
   version: z.int().positive(),
+  evidenceWeek: evidenceWeekSchema.nullable(),
   /** When it was added, in milliseconds. */
   addedAt: z.int().nonnegative(),
   /**
@@ -417,9 +419,9 @@ export type MemoriesLine =
 
 /**
  * The format of the exports this release writes, and the only one it
- * restores. Format 6 preserves assertion dates. Vectors are rebuilt on restore.
+ * restores. Format 7 preserves evidence weeks. Vectors are rebuilt on restore.
  */
-export const exportFormat = 6;
+export const exportFormat = 7;
 
 /** An export's manifest, as written last. */
 export const manifestSchema = z.strictObject({
@@ -589,6 +591,7 @@ interface Selected extends Record<string, SqlStorageValue> {
   source: string;
   version: number;
   file: string;
+  evidence_week: string | null;
   added_at: number;
   read_at: number | null;
   readers: string;
@@ -627,6 +630,7 @@ const selectSqlOf = (scope: ExportScope["kind"]): string => `
 WITH ${unreadableSql[scope]}
 SELECT source_versions.row AS row, source_versions.source AS source,
   source_versions.version AS version, source_versions.file AS file,
+  source_versions.evidence_week AS evidence_week,
   source_versions.added_at AS added_at,
   (SELECT max(read_at) FROM source_changes
     WHERE source_changes.version_row = source_versions.row) AS read_at,
@@ -1697,6 +1701,7 @@ const linesOf = async (
         source: version.source,
         version: version.version,
         addedAt: version.added_at,
+        evidenceWeek: version.evidence_week,
         ...(version.read_at === null ? {} : { readAt: version.read_at }),
         access,
         current: version.current === 1,

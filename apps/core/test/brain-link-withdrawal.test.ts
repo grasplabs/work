@@ -1465,20 +1465,16 @@ describe("a chat's recall that linked a private note to a shared card", () => {
         const about = { names: [name], identifiers: [email] };
         if (mode.startsWith("shared")) {
           const basis = await upload("Sales");
-          return {
-            contact: await company(about, "Sales", basis, "Sales"),
-            source: basis.source,
-          };
+          return await company(about, "Sales", basis, "Sales");
         }
-        const contact = await company(
+        return await company(
           about,
           "Directory contact",
           { kind: "writer", writer: "directory" },
           mode === "direct" ? "Purchasing" : undefined
         );
-        return { contact, source: null };
       };
-      const { contact, source } = await directoryEntry();
+      const contact = await directoryEntry();
       const topic = `ceramics${tag}`;
       const statement = `Purchasing ${topic}`;
       const basis = await upload(statement);
@@ -1618,19 +1614,10 @@ describe("a chat's recall that linked a private note to a shared card", () => {
         question,
         personal: true,
         budget: { tokens: 1800 },
-        withhold: {
-          prefixes: ["upload:"],
-          of: async () => await Promise.resolve(new Set<string>()),
-        },
       });
       const first = await search.first;
       const next = follow === null ? null : await search.prepareNext(follow);
       const turn = next ? await next.read() : first;
-      const { pack } = turn.without(new Set([source ?? basis.source]));
-      const remaining = pack.memories.filter(
-        (memory) => memory.attribute === "role"
-      );
-      expect(remaining).toStrictEqual([]);
       const { provider, ask, stub, chat } = await chatOf(
         member.userId,
         says("Hello."),

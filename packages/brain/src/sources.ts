@@ -167,6 +167,7 @@ const versionFields = {
   row: sourceVersions.row,
   version: sourceVersions.version,
   file: sourceVersions.file,
+  evidenceWeek: sourceVersions.evidenceWeek,
   readers: readerSets.key,
 };
 
@@ -279,8 +280,25 @@ const newerThan = (
 const madeBefore = (
   db: DrizzleSqliteDODatabase,
   storage: DurableObjectStorage,
-  { added, hash, readers }: Adding
+  { added, hash, readers, readerChange }: Adding
 ): AddedVersion | undefined => {
+  // Handovers for a source run serially and read its current backing.
+  // Refresh only that metadata, even on a retry of the same text.
+  const refreshEvidence = (held: {
+    row: number;
+    evidenceWeek: string | null;
+  }) => {
+    if (
+      readerChange === undefined &&
+      added.evidenceWeek !== undefined &&
+      added.evidenceWeek !== held.evidenceWeek
+    ) {
+      db.update(sourceVersions)
+        .set({ evidenceWeek: added.evidenceWeek })
+        .where(eq(sourceVersions.row, held.row))
+        .run();
+    }
+  };
   const byChange = db
     .select({
       ...versionFields,
@@ -314,6 +332,7 @@ const madeBefore = (
     ) {
       throw new Error(staleVersion);
     }
+    refreshEvidence(byChange);
     return { source: added.source, version: byChange.version };
   }
   const current = db
@@ -359,6 +378,7 @@ const madeBefore = (
       )
       .run();
   }
+  refreshEvidence(current);
   recordChange(db, added, current.row);
   // A new change asking for memories of a version an earlier add kept
   // without: drawn now, unless drawn already or under way.
@@ -484,12 +504,33 @@ const record = (
   const version = (last?.version ?? 0) + 1;
   const readerSet = readerSetOf(db, added.access);
   const addedAt = new Date();
+  // The supporting week can change without moving the version while a
+  // reader change fetches the text. Inherit it here, in the same write.
+  const replaced = db
+    .select({
+      versionRow: currentVersions.versionRow,
+      judgedRow: currentVersions.judgedRow,
+      file: sourceVersions.file,
+      evidenceWeek: sourceVersions.evidenceWeek,
+      version: sourceVersions.version,
+    })
+    .from(currentVersions)
+    .innerJoin(
+      sourceVersions,
+      eq(sourceVersions.row, currentVersions.versionRow)
+    )
+    .where(eq(currentVersions.source, added.source))
+    .get();
   const { row } = db
     .insert(sourceVersions)
     .values({
       source: added.source,
       version,
       file: hash,
+      evidenceWeek:
+        adding.readerChange === undefined
+          ? (added.evidenceWeek ?? null)
+          : (replaced?.evidenceWeek ?? null),
       readerSet,
       addedAt,
     })
@@ -514,20 +555,6 @@ const record = (
   }
   // The version before stops being found by meaning as it stops being
   // current: its chunks' vector codes go with the pointer.
-  const replaced = db
-    .select({
-      versionRow: currentVersions.versionRow,
-      judgedRow: currentVersions.judgedRow,
-      file: sourceVersions.file,
-      version: sourceVersions.version,
-    })
-    .from(currentVersions)
-    .innerJoin(
-      sourceVersions,
-      eq(sourceVersions.row, currentVersions.versionRow)
-    )
-    .where(eq(currentVersions.source, added.source))
-    .get();
   if (replaced !== undefined) {
     // Current readers govern older versions too. Replacing evidence
     // can also change the placement of a pinned memory.
@@ -726,7 +753,7 @@ const textOf = async (
  */
 const versionSql = `
 WITH ${readableSql}
-SELECT file, added_at FROM source_versions
+SELECT file, evidence_week, added_at FROM source_versions
 WHERE source = ?1 AND version = ?4
   AND row NOT IN (SELECT version_row FROM erasing_versions)
   AND reader_set IN (SELECT reader_set FROM readable)
@@ -741,7 +768,7 @@ WHERE source = ?1 AND version = ?4
 // receive a newer version's facts, even if the reader may read both.
 const syncedVersionSql = `
 WITH ${readableSql}
-SELECT file, added_at, about FROM source_versions
+SELECT file, evidence_week, added_at, about FROM source_versions
 JOIN current_versions ON current_versions.version_row = source_versions.row
 WHERE current_versions.source = ?1 AND version = ?4
   AND about_kind IN (?5, ?6) AND about IS NOT NULL
@@ -792,7 +819,12 @@ export const readVersion = async (
 ): Promise<SourceVersion | null> => {
   const stillReadable = () =>
     storage.sql
-      .exec<{ file: string; added_at: number; about?: string }>(
+      .exec<{
+        file: string;
+        evidence_week: string | null;
+        added_at: number;
+        about?: string;
+      }>(
         withAbout ? syncedVersionSql : versionSql,
         source,
         reader.person,
@@ -819,6 +851,9 @@ export const readVersion = async (
     version,
     text,
     addedAt: new Date(checked.added_at),
+    ...(checked.evidence_week === null
+      ? {}
+      : { evidenceWeek: checked.evidence_week }),
     ...(checked.about === undefined
       ? {}
       : { about: syncAboutSchema.parse(JSON.parse(checked.about)) }),
@@ -881,7 +916,7 @@ export const readableVersions = (
 const currentSql = `
 WITH ${readableSql}
 SELECT asked.value AS source, source_versions.version AS version,
-  source_versions.file AS file, source_versions.added_at AS added_at
+  source_versions.file AS file, source_versions.added_at AS added_at, source_versions.evidence_week
 FROM json_each(?1) AS asked
 JOIN current_versions ON current_versions.source = asked.value
 JOIN source_versions ON source_versions.row = current_versions.version_row
@@ -893,7 +928,13 @@ const currentRows = (
   { sources, reader }: CurrentRequest
 ) =>
   storage.sql
-    .exec<{ source: string; version: number; file: string; added_at: number }>(
+    .exec<{
+      source: string;
+      version: number;
+      file: string;
+      evidence_week: string | null;
+      added_at: number;
+    }>(
       currentSql,
       JSON.stringify(sources),
       reader.person,
@@ -920,28 +961,32 @@ export const readCurrent = async (
   store: Omit<SourcesStore, "revocable" | "extractionCounts">,
   request: CurrentRequest
 ): Promise<SourceVersion[]> => {
-  const found = currentRows(store, request);
-  const read = await Promise.all(
-    found.map(async ({ source, version, file, added_at: addedAt }) => {
-      const text = await textOf(store.bucket, file);
-      return text === null
-        ? []
-        : [{ source, version, text, addedAt: new Date(addedAt) }];
-    })
-  );
-  // Asked again once every file is read: only versions still current and
-  // readable now are answered, so an erasure or a new version that landed
-  // meanwhile is never read past.
-  const now = new Set(
-    currentRows(store, request).map(({ source, version }) =>
-      JSON.stringify([source, version])
+  const files = await Promise.all(
+    currentRows(store, request).map(
+      async ({ source, version, file }) =>
+        [source, { version, text: await textOf(store.bucket, file) }] as const
     )
   );
-  return read
-    .flat()
-    .filter(({ source, version }) =>
-      now.has(JSON.stringify([source, version]))
-    );
+  const read = new Map(files);
+  // Recheck access after reading files and use the latest evidence week,
+  // which can change independently of the cited version.
+  return currentRows(store, request).flatMap(
+    ({ source, version, added_at: addedAt, evidence_week: evidenceWeek }) => {
+      const held = read.get(source);
+      if (held?.version !== version || held.text === null) {
+        return [];
+      }
+      return [
+        {
+          source,
+          version,
+          text: held.text,
+          addedAt: new Date(addedAt),
+          ...(evidenceWeek === null ? {} : { evidenceWeek }),
+        },
+      ];
+    }
+  );
 };
 
 /** What a change of readers answers when the text it would keep is gone. */
@@ -959,6 +1004,7 @@ const versionToKeep = (
 ):
   | {
       made: boolean;
+      evidenceWeek: string | null;
       row: number;
       version: number;
       file: string;
@@ -1060,6 +1106,7 @@ export const changeReaders = async (
           source,
           change,
           text,
+          evidenceWeek: kept.evidenceWeek,
           access: given,
           ...(isThread(store.storage.sql, source) === true
             ? { thread: true }

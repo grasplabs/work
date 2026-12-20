@@ -1174,17 +1174,23 @@ export const nearChunks = (
         row: number;
         text: string;
         contextual: number;
+        evidence_week: string | null;
         read_at: number | null;
       }>(
-        `SELECT row, text, context <> '' AS contextual, ${readAtOf("chunks.version_row")} AS read_at
+        `SELECT row, text, (SELECT evidence_week FROM source_versions WHERE row = chunks.version_row) AS evidence_week, context <> '' AS contextual, ${readAtOf("chunks.version_row")} AS read_at
         FROM chunks WHERE row IN (SELECT value FROM json_each(?))`,
         JSON.stringify(closest.map(({ chunk }) => chunk))
       )
       .toArray()
-      .map(({ row, text, contextual, read_at: readAt }) => [
-        row,
-        { text, contextual, readAt },
-      ])
+      .map(
+        ({
+          row,
+          text,
+          contextual,
+          evidence_week: evidenceWeek,
+          read_at: readAt,
+        }) => [row, { text, contextual, evidenceWeek, readAt }]
+      )
   );
   return closest.flatMap(
     ({ chunk, addedAt, found: { source, version, position, score } }) => {
@@ -1201,6 +1207,9 @@ export const nearChunks = (
               contextual: held.contextual === 1,
               score,
               addedAt,
+              ...(held.evidenceWeek === null
+                ? {}
+                : { evidenceWeek: held.evidenceWeek }),
               ...(held.readAt === null ? {} : { readAt: held.readAt }),
             },
           ];

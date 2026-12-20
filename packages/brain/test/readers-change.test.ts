@@ -183,6 +183,36 @@ describe("giving a source other readers", () => {
     });
   });
 
+  it("inherits a refreshed evidence week while reading the text for new readers", async () => {
+    const group = unique();
+    const source = `test:${unique()}`;
+    const initial = {
+      source,
+      change: unique(),
+      text: "Draft offer",
+      access: { kind: "readers" as const, groups: [group, unique()] },
+    };
+    await store().addSource({ ...initial, evidenceWeek: "2026-W02" });
+    const hold = await holdFirstRead();
+    try {
+      const changing = store().changeReaders({
+        source,
+        change: unique(),
+        access: { kind: "readers", groups: [group] },
+      });
+      await hold.reading;
+      await store().addSource({ ...initial, evidenceWeek: "2026-W12" });
+      hold.release();
+      await changing;
+      await expect(
+        store().readCurrent({ sources: [source], reader: inGroup(group) })
+      ).resolves.toMatchObject([{ version: 2, evidenceWeek: "2026-W12" }]);
+    } finally {
+      hold.release();
+      await hold.restore();
+    }
+  });
+
   it("never undoes an add that lands while it reads the text", async () => {
     const [one, two] = [`group:${unique()}`, `group:${unique()}`];
     const both: Access = { kind: "readers", groups: [one, two] };

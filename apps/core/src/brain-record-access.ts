@@ -6,7 +6,7 @@ import { brainRecords } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
 // The shared store checks before ranking, listing or reading a version,
-// including history pins. Chat checks again before handing over a pass.
+// including history pins and both passes of a chat search.
 // Return only the missing keys across D1, even for a whole search index.
 export const recordPrefix = "record:";
 

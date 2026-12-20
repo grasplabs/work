@@ -156,7 +156,7 @@ const canPropose = async (env: Env, person: string, sources: string[]) => {
   );
 };
 
-const withheldSources = async (
+export const withheldSources = async (
   env: ReaderEnv,
   person: string,
   keys: Iterable<string>,

@@ -1,6 +1,5 @@
 import {
   canUseMeaning,
-  findingsWithout,
   foundNothing,
   packAcross,
 } from "@grasp-os/brain/across";
@@ -19,8 +18,9 @@ import type {
 import { shippedModel } from "@grasp-os/embed/model-files";
 import { log } from "@grasp-os/shared/log";
 
+import { recordAccess, recordPrefix } from "../brain-record-access.ts";
 import { questionVectorOf } from "../embedder.ts";
-import { memoryPin, recalledMemoryPin } from "./access.ts";
+import { memoryPin, recalledMemoryPin, withheldSources } from "./access.ts";
 import type { PinnedMemory } from "./access.ts";
 import { entityNamesOf, sharedEntityRefPrefix } from "./memories.ts";
 import { standingMemoriesOf } from "./memory-listing.ts";
@@ -175,92 +175,12 @@ type SharedFinding = Finding & {
  */
 type OwnFinding = Finding & CheckedLinks;
 
-/**
- * Which of the sources (`producer:id`) a recall's stores found its caller
- * withholds (brain-search.ts `toldStanding`): of those under `prefixes`
- * alone, which the stores are told it checks (the request's `checked`),
- * so they say what they found of them beyond their lists apart. `of` is
- * asked once a search, after the stores answered and before anything is
- * packed of what they found (across.ts `findingsWithout`), so nothing
- * withheld takes room, cuts the pack short or counts as found; and, for
- * the recall before a question, once more of a pass's sources before it
- * is handed over (`TurnPass`).
- */
-export interface Withhold {
-  prefixes: readonly string[];
-  of: (sources: readonly string[]) => Promise<ReadonlySet<string>>;
-}
-
-/**
- * Every source `found` names under `prefixes`: its passages', its
- * memories', and the ones the stores name beyond their lists, for a
- * term (`checkedTerms`) or a capped part (`capped`).
- */
-const checkedIn = (found: Findings, prefixes: readonly string[]): string[] =>
-  [
-    ...new Set(
-      found.flatMap((finding) => [
-        ...[
-          ...finding.words,
-          ...finding.stopWords,
-          ...finding.exact,
-          ...finding.meaning,
-          ...finding.checkedTerms,
-        ].map(({ source }) => source),
-        ...finding.capped.flatMap(({ past }) => (past === null ? [] : [past])),
-        ...Object.values(finding.memories).flatMap((list) =>
-          list.flatMap(({ source }) => (source === null ? [] : [source.source]))
-        ),
-      ])
-    ),
-  ].filter((source) => prefixes.some((prefix) => source.startsWith(prefix)));
-
-/** `found` without `withheld`: `found` itself when that is nothing. */
-const findingsLeft = (
-  request: RecallRequest,
-  found: Findings,
-  withheld: ReadonlySet<string>,
-  other?: Findings
-): Findings => {
-  if (withheld.size === 0) {
-    return found;
-  }
-  const { question, checked: prefixes } = request;
-  if (prefixes === undefined) {
-    throw new Error(
-      "A recall withholds sources the stores weren't told it checks"
-    );
-  }
-  const [shared, own] = findingsWithout(
-    { question, checked: prefixes },
-    found,
-    (source) => withheld.has(source),
-    other
-  );
-  if (shared === undefined) {
-    throw new Error("A recall found nothing in the shared store");
-  }
-  // What the own store's links stand on is of the subjects, which
-  // withholding leaves as they were.
-  return own === undefined || found[1] === undefined
-    ? [shared]
-    : [shared, { ...found[1], ...own }];
-};
-
 /** `items` of a pack, each citing its source as its producer named it. */
 const recalledItems = (items: Pack["items"]): RecalledItem[] =>
-  items.map(
-    ({ source, version, position, text, whole, found, addedAt, readAt }) => ({
-      source: sourceRefOf(source),
-      version,
-      position,
-      text,
-      whole,
-      found,
-      addedAt,
-      ...(readAt === undefined ? {} : { readAt }),
-    })
-  );
+  items.map(({ source, ...item }) => ({
+    source: sourceRefOf(source),
+    ...item,
+  }));
 
 /**
  * The store each memory `findings` found is in (`findingsOf`: the shared
@@ -543,14 +463,28 @@ const findingsOf = async (
     const { withoutMeaning: _missing, ...search } = request;
     const linked = await own.find({
       ...search,
+      ...(request.mode === "automatic" && { withSnapshot: true as const }),
       linkedMemories: true,
       links: { prefix: sharedEntityRefPrefix, ranked, others },
     });
-    const local = {
-      ...standalone,
+    const { snapshot, ...passages } = standalone;
+    const local: Finding = {
+      ...passages,
       subjects: linked.subjects,
       memories: linked.memories,
     };
+    if (snapshot && snapshot.epoch === linked.snapshot?.epoch) {
+      local.snapshot = {
+        epoch: snapshot.epoch,
+        revocable: snapshot.revocable || linked.snapshot.revocable,
+        revocableKeys: [
+          ...new Set([
+            ...snapshot.revocableKeys,
+            ...linked.snapshot.revocableKeys,
+          ]),
+        ],
+      };
+    }
     const links = await unstandingOf(env, own, request.reader, local);
     return { local, links };
   };
@@ -654,24 +588,22 @@ const recalledOf = (
 
 interface Original {
   question: string;
-  paired: Findings;
   findings: Findings;
 }
 
 /** What a recall packed, and what it was packed from (`packedAs`). */
-interface Packed {
+interface SearchResult {
   company?: Reader | undefined;
-  pack: RecalledPack;
   request: RecallRequest;
   // A follow-up can supply a missing rival. Only paired findings count
-  // toward ownership, even before withholding sources.
+  // toward ownership.
   found: Findings;
-  paired: Findings;
-  checks: readonly string[];
-  withheld: ReadonlySet<string>;
+}
+
+interface Packed extends SearchResult {
+  pack: RecalledPack;
   findings: Findings;
   packed: Pack;
-  first?: Packed | undefined;
   original?: Original | undefined;
 }
 
@@ -798,17 +730,15 @@ const withoutLostLinks = (pass: Findings, other?: Findings): Findings => {
     : pass;
 };
 
-/** `found` packed for `request` without `withheld`. */
+/** `found` packed for `request`. */
 const packedFrom = (
   personId: string,
   {
     request,
     found,
-    checks,
-    withheld,
     first,
     company,
-  }: Omit<Packed, "packed" | "pack" | "paired" | "findings" | "original">,
+  }: SearchResult & { first?: SearchResult | undefined },
   open = false
 ): Packed => {
   const available = open ? openFindings(found) : found;
@@ -816,14 +746,12 @@ const packedFrom = (
   const latest = withoutLostLinks(available, previous);
   const earlier = previous && withoutLostLinks(previous, available);
   const excluded = correctionsWithoutRivals(latest, earlier);
-  const current = withoutCorrections(latest, excluded);
+  const findings = withoutCorrections(latest, excluded);
   const prior = earlier && withoutCorrections(earlier, excluded);
-  const findings = findingsLeft(request, current, withheld, prior);
   const original = first &&
     prior && {
       question: first.request.question,
-      paired: prior,
-      findings: findingsLeft(first.request, prior, withheld, current),
+      findings: prior,
     };
   const packed = packAcross(
     request.question,
@@ -845,7 +773,7 @@ const packedFrom = (
   ) {
     const fallback = packedFrom(
       personId,
-      { request, found, checks, withheld, first, company },
+      { request, found, first, company },
       true
     );
     // Prefer company evidence that fits. If neither pack fits anything,
@@ -865,37 +793,12 @@ const packedFrom = (
   return {
     pack: recalledOf(packed, findings, personId, original),
     company,
-    first,
     original,
     request,
     found,
-    paired: current,
-    checks,
-    withheld,
     findings,
     packed,
   };
-};
-
-const checkedPack = async (
-  personId: string,
-  request: RecallRequest,
-  found: Findings,
-  withhold?: Withhold,
-  first?: Packed,
-  company?: Reader
-): Promise<Packed> => {
-  const checks = withhold ? checkedIn(found, withhold.prefixes) : [];
-  const withheld =
-    withhold && checks.length > 0 ? await withhold.of(checks) : [];
-  return packedFrom(personId, {
-    request,
-    found,
-    first,
-    company,
-    checks: first ? [...first.checks, ...checks] : checks,
-    withheld: new Set([...(first?.withheld ?? []), ...withheld]),
-  });
 };
 
 /** Count each completed search once, however many lookups it needed. */
@@ -915,49 +818,27 @@ const noteRecallOutcome = async (
   }
 };
 
-/**
- * `recallAs`'s pack, with what it was packed from: the request, what each
- * store found, what of it was withheld (`withheld`, of the sources under
- * `withhold`'s prefixes it found, `checks`), and the pack as the stores'
- * contract gives it.
- */
-const packedAs = async (
+const findAs = async (
   env: RecallEnv,
-  personId: string,
-  recall: Recall,
-  {
-    mode = "search",
-    membership,
-    first,
-    withhold,
-  }: {
-    mode?: "automatic" | "search";
-    membership?: Membership | undefined;
-    first?: Packed | undefined;
-    withhold?: Withhold | undefined;
-  } = {}
-): Promise<Packed> => {
-  const { request: asked, company } = await recallRequestAs(
-    env,
-    personId,
-    recall,
-    mode,
-    membership
-  );
-  const request =
-    withhold === undefined
-      ? asked
-      : { ...asked, checked: [...withhold.prefixes] };
+  { request, company }: Pick<SearchResult, "request" | "company">
+): Promise<SearchResult> => {
+  const snapshot = request.mode === "automatic" && {
+    withSnapshot: true as const,
+  };
   const store = brain(env);
   const own = ownBrainOf(env, request.reader);
   const [shared, standalone] = await Promise.all([
     store.find({
       ...request,
+      // Revocable records still do not vote on automatic term frequencies.
+      ...snapshot,
+      ...(request.mode === "automatic" && { checked: [recordPrefix] }),
       ...(company && { companyGroups: company.groups }),
       ...(request.reader.person !== null && { links: "shared" as const }),
     }),
     own?.find({
       ...request,
+      ...snapshot,
       links: { prefix: sharedEntityRefPrefix, ranked: [], others: [] },
     }),
   ]);
@@ -969,14 +850,17 @@ const packedAs = async (
     own,
     company
   );
-  return await checkedPack(
-    personId,
-    request,
-    findings,
-    withhold,
-    first,
-    company
-  );
+  return { request, company, found: findings };
+};
+
+const packedAs = async (
+  env: RecallEnv,
+  personId: string,
+  recall: Recall,
+  mode: "automatic" | "search" = "search"
+): Promise<Packed> => {
+  const asked = await recallRequestAs(env, personId, recall, mode);
+  return packedFrom(personId, await findAs(env, asked));
 };
 
 const handedPlacements = (pack: RecalledPack) =>
@@ -1099,86 +983,51 @@ const pinsFor = (
 /**
  * `packedAs`'s pack, whether the person's own store made it differ
  * (`differsByOwn`) and the pins of the links it rests on (`linkPins`).
- * Where something found was withheld (`Withhold`), both are also as what
- * was found would be handed over: withholding never lowers the chat's
- * mark nor drops a pin.
  */
-const withOwnership = (
-  { pack, request, paired, findings, packed, original }: Packed,
-  personId: string
-) => {
-  const fromOwn = differsByOwn(request, findings, packed, original);
-  const pins = pinsFor(pack, findings, original);
-  if (paired === findings && original?.paired === original?.findings) {
-    return { pack, fromOwn, ...pins };
-  }
-  const unfiltered = original && {
-    ...original,
-    findings: original.paired,
-  };
-  const whole = packAcross(
-    request.question,
-    request.budget.tokens,
-    paired,
-    unfiltered
-  );
-  const wholePins = pinsFor(
-    recalledOf(whole, paired, personId, unfiltered),
-    paired,
-    unfiltered
-  );
-  return {
-    pack,
-    fromOwn: fromOwn || differsByOwn(request, paired, whole, unfiltered),
-    ...joinedPins(pack, pins, wholePins),
-  };
-};
+const withOwnership = ({
+  pack,
+  request,
+  findings,
+  packed,
+  original,
+}: Packed) => ({
+  pack,
+  fromOwn: differsByOwn(request, findings, packed, original),
+  ...pinsFor(pack, findings, original),
+});
 
-/** A pack, whether the person's own store made it differ, and the pins it rests on. */
-type Owned = ReturnType<typeof withOwnership>;
-
-/**
- * A pass of a turn's recall (`startTurnRecallAs`), as `withOwnership`
- * gives it, with the sources under its `Withhold`'s prefixes it found
- * and didn't withhold (`kept`), and `without`: the pass packed again
- * from what it found, without `fallen` too, as though
- * the stores had found it so. What fell
- * after the pass read what stands, while the second pass
- * ran, is never handed over (turn-recall.ts `recalled`). What it
- * withheld before stays withheld; and its mark and pins are joined with
- * the pass's own, so packing it again never lowers the chat's mark nor
- * drops a pin.
- */
-export interface TurnPass extends Owned {
-  kept: readonly string[];
-  without: (fallen: ReadonlySet<string>) => Owned;
-}
-
-/** `packed` as a pass of a turn's recall (`TurnPass`). */
-const turnPassOf = (packed: Packed, personId: string): TurnPass => {
-  const owned = withOwnership(packed, personId);
-  return {
-    ...owned,
-    kept: packed.checks.filter((source) => !packed.withheld.has(source)),
-    without: (fallen) => {
-      const repacked = packedFrom(personId, {
-        ...packed,
-        withheld: new Set([...packed.withheld, ...fallen]),
-      });
-      const again = withOwnership(repacked, personId);
-      return {
-        pack: again.pack,
-        fromOwn: owned.fromOwn || again.fromOwn,
-        ...joinedPins(again.pack, again, owned),
-      };
-    },
-  };
-};
+export type TurnPass = ReturnType<typeof withOwnership>;
 
 const retains = (previous: Reader, next: Reader) => {
   const groups = new Set(next.groups);
   return previous.groups.every((group) => groups.has(group));
 };
+
+// A D1 withdrawal leaves the Brain epoch unchanged. Recheck every
+// candidate that could have affected the literal ranking or term counts.
+const stillAllowed = async (
+  env: RecallEnv,
+  personId: string,
+  [shared, own]: Findings
+) => {
+  const records = shared.snapshot?.revocableKeys ?? [];
+  const personal = own?.snapshot?.revocableKeys ?? [];
+  const [lostRecords, lostPersonal] = await Promise.all([
+    records.length > 0 ? recordAccess(env).withheld(records) : undefined,
+    personal.length > 0
+      ? withheldSources(env, personId, personal, "deny")
+      : undefined,
+  ]);
+  return (lostRecords?.size ?? 0) === 0 && (lostPersonal?.size ?? 0) === 0;
+};
+
+const sameEpochs = (earlier: Findings, next: Findings) =>
+  earlier.length === next.length &&
+  earlier.every(
+    (result, index) =>
+      result?.snapshot !== undefined &&
+      result.snapshot.epoch === next[index]?.snapshot?.epoch
+  );
 
 /**
  * Start a turn's search with current membership.
@@ -1191,17 +1040,16 @@ export const startTurnRecallAs = (
     question,
     budget,
     personal,
-    withhold,
-  }: Pick<Recall, "question" | "budget" | "personal"> & { withhold?: Withhold }
+  }: Pick<Recall, "question" | "budget" | "personal">
 ) => {
   const scope = { personal, company: !personal };
   const first = packedAs(
     env,
     personId,
     { ...scope, question, budget },
-    { mode: "automatic", withhold }
+    "automatic"
   );
-  const firstPass = async () => turnPassOf(await first, personId);
+  const firstPass = async () => withOwnership(await first);
   return {
     first: firstPass(),
     // Only the turn knows which pack survived both passes and withdrawals.
@@ -1222,27 +1070,57 @@ export const startTurnRecallAs = (
         retains(prior.request.reader, readerFor(current, reach)) &&
         (!prior.company ||
           retains(prior.company, readerFor(current, "company")));
-      // Once access is known, embedding can time out like any other
-      // part of the second search without losing authorized evidence.
+      // D1 can revoke a record or run without changing either store.
+      // Only a pass that encountered such candidates needs another read.
+      // Reuse the vector and let each store authorize before ranking.
+      const refresh = prior.found.some(
+        (result) => result?.snapshot?.revocable === true
+      );
+      const [shared, own] = prior.found;
       return {
-        keepFirst,
+        fallback: async () => {
+          if (!keepFirst || !shared.snapshot || (own && !own.snapshot)) {
+            return null;
+          }
+          if (refresh) {
+            return withOwnership(
+              packedFrom(personId, await findAs(env, prior))
+            );
+          }
+          // A timeout gives us no second snapshot to compare.
+          const { reader } = prior.request;
+          const [sharedEpoch, ownEpoch] = await Promise.all([
+            brain(env).accessEpoch(reader),
+            own && ownBrainOf(env, reader)?.accessEpoch(reader),
+          ]);
+          return shared.snapshot.epoch === sharedEpoch &&
+            (!own || own.snapshot?.epoch === ownEpoch)
+            ? withOwnership(prior)
+            : null;
+        },
         read: async () => {
-          const next = await packedAs(
+          const asked = await recallRequestAs(
             env,
             personId,
-            {
-              ...scope,
-              question: query,
-              budget,
-            },
-            {
-              mode: "automatic",
-              membership: refreshed,
-              first: keepFirst ? prior : undefined,
-              withhold,
-            }
+            { ...scope, question: query, budget },
+            "automatic",
+            refreshed
           );
-          return turnPassOf(next, personId);
+          // Read the resolved subject last so it wins if either store
+          // changes while refreshing the literal question.
+          const earlier =
+            keepFirst && refresh ? await findAs(env, prior) : prior;
+          const next = await findAs(env, asked);
+          if (
+            !keepFirst ||
+            !sameEpochs(earlier.found, next.found) ||
+            (refresh && !(await stillAllowed(env, personId, earlier.found)))
+          ) {
+            return withOwnership(packedFrom(personId, next));
+          }
+          return withOwnership(
+            packedFrom(personId, { ...next, first: earlier })
+          );
         },
       };
     },
@@ -1262,16 +1140,15 @@ export const recallOwnedAs = async (
   env: RecallEnv,
   personId: string,
   recall: Recall,
-  mode: "automatic" | "search" = "search",
-  withhold?: Withhold
+  mode: "automatic" | "search" = "search"
 ): Promise<{
   pack: RecalledPack;
   fromOwn: boolean;
   resting: PinnedMemory[];
   standing: PinnedMemory[];
 }> => {
-  const packed = await packedAs(env, personId, recall, { mode, withhold });
-  const owned = withOwnership(packed, personId);
+  const packed = await packedAs(env, personId, recall, mode);
+  const owned = withOwnership(packed);
   await noteRecallOutcome(env, packed.request, owned.pack);
   return owned;
 };

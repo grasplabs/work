@@ -58,35 +58,63 @@ const store = () => {
   return { add, migrate, db };
 };
 
+describe("evidence weeks", () => {
+  it("preserves existing citations and permits refreshing only their evidence week", () => {
+    const db = beforeMigration("0047");
+    try {
+      db.exec(`INSERT INTO reader_sets(id,key) VALUES(1,'members');
+        INSERT INTO files(hash,refs,written_at) VALUES('file',1,1);
+        INSERT INTO source_versions(source,version,file,reader_set,added_at) VALUES('claim:team',1,'file',1,42)`);
+      db.exec(migration("0047_evidence_week.sql"));
+      const read = db.prepare(
+        "SELECT source, version, added_at, evidence_week FROM source_versions"
+      );
+      const citation = { source: "claim:team", version: 1, added_at: 42 };
+      expect(read.get()).toMatchObject({ ...citation, evidence_week: null });
+      db.exec("UPDATE source_versions SET evidence_week='2026-W08'");
+      expect(() => {
+        db.exec("UPDATE source_versions SET version=2, evidence_week=NULL");
+      }).toThrow("never updated");
+      expect(read.get()).toMatchObject({
+        ...citation,
+        evidence_week: "2026-W08",
+      });
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe("export format migrations", () => {
-  it.each(["0041_reader_identity.sql", "0045_memory_vectors.sql"])(
-    "%s ends unfinished exports before writing the new format",
-    (name) => {
-      const db = beforeMigration(name);
-      try {
-        db.exec(`INSERT INTO exports(id,deployment,up_to,cursor,state,parts,versions,started_at)
+  it.each([
+    "0041_reader_identity.sql",
+    "0045_memory_vectors.sql",
+    "0047_evidence_week.sql",
+  ])("%s ends unfinished exports before writing the new format", (name) => {
+    const db = beforeMigration(name);
+    try {
+      db.exec(`INSERT INTO exports(id,deployment,up_to,cursor,state,parts,versions,started_at)
         VALUES ('old','test',1,1,'writing',1,0,1),('complete','test',1,1,'done',1,0,1);
         INSERT INTO export_parts(export,part,hash,versions,bytes) VALUES
         ('old',1,'hash',0,1),('complete',1,'hash',0,1)`);
-        db.exec(migration(name));
-        expect(
-          db
-            .prepare(
-              "SELECT state, finished_at IS NOT NULL AS finished FROM exports WHERE id='old'"
-            )
-            .get()
-        ).toMatchObject({ state: "failed", finished: 1 });
-        expect(
-          db
-            .prepare("SELECT export FROM export_parts")
-            .all()
-            .map((row) => row.export)
-        ).toStrictEqual(["complete"]);
-      } finally {
-        db.close();
-      }
+      db.exec(migration(name));
+      expect(
+        db
+          .prepare(
+            "SELECT state, finished_at IS NOT NULL AS finished FROM exports WHERE id='old'"
+          )
+          .get()
+      ).toMatchObject({ state: "failed", finished: 1 });
+      expect(
+        db
+          .prepare("SELECT export FROM export_parts")
+          .all()
+          .map((row) => row.export)
+      ).toStrictEqual(["complete"]);
+    } finally {
+      db.close();
     }
-  );
+  });
 });
 
 describe("evidence span migration", () => {

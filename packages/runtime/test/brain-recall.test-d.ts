@@ -32,11 +32,10 @@ type Mutable<T> = { -readonly [Key in keyof T]: T[Key] };
 // How a passage was found: the same four ways.
 expectTypeOf<BrainFound>().toEqualTypeOf<FoundBy>();
 
-// A passage: the Brain's, apart from how its source is named, when added and when
-// its version was last read where it lives, which is what an agent read
-// for its person and never code's (core's brain-recall.ts leaves it out).
+// Code sees the citation and text. Source times and the week of the
+// supporting evidence stay with core (brain-recall.ts).
 expectTypeOf<Mutable<Omit<BrainPackItem, "source">>>().toEqualTypeOf<
-  Omit<PackItem, "source" | "readAt" | "addedAt">
+  Omit<PackItem, "source" | "readAt" | "addedAt" | "evidenceWeek">
 >();
 
 // The pack: the same fields, apart from its items, and passages alone:

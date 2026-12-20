@@ -270,7 +270,7 @@ export class BrainSourcesRpc extends CoreRpcTarget implements BrainSourcesApi {
         }
       );
       return {
-        items,
+        items: items.map(({ evidenceWeek: _week, ...item }) => item),
         memories: memories
           .filter((memory) => memory.supersededBy === undefined)
           .map(shownOf),

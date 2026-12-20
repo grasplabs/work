@@ -1,6 +1,7 @@
 import {
   changeTaken,
   erasedSource,
+  evidenceWeekSchema,
   fitsSourceText,
   isSourceText,
   removedSource,
@@ -95,6 +96,7 @@ const newSourceSchema = z.strictObject({
   said: saidSchema.optional(),
   group: sourceRefSchema.optional(),
   about: syncAboutSchema.optional(),
+  evidenceWeek: evidenceWeekSchema.nullish(),
   readAt: z.date().optional(),
 });
 
@@ -238,6 +240,7 @@ export const addSource = async (
     said?: Said;
     group?: SourceRef;
     about?: SyncAbout;
+    evidenceWeek?: string | null | undefined;
     /**
      * When the producer read `text` where it lives: a text read before the
      * source's current version was is not added (`newer`), whatever order
@@ -247,8 +250,25 @@ export const addSource = async (
   },
   options?: { receipt: true }
 ): Promise<SourceVersionRef & { newer?: true; addedAt?: Date }> => {
-  const { source, change, text, title, readers, said, group, about, readAt } =
-    checked(newSourceSchema, added);
+  const {
+    source,
+    change,
+    text,
+    title,
+    readers,
+    said,
+    group,
+    about,
+    readAt,
+    evidenceWeek,
+  } = checked(newSourceSchema, added);
+  if (
+    evidenceWeek !== undefined &&
+    source.producer !== "claim" &&
+    source.producer !== "drawing"
+  ) {
+    throw new Error("Only team claims and drawings have an evidence week");
+  }
   if (about !== undefined && group?.producer !== "sync") {
     throw new Error(
       "Refused: only a personal sync can supply mail or calendar facts"
@@ -305,6 +325,7 @@ export const addSource = async (
                 access,
                 ...extract,
                 ...(group === undefined ? {} : { group: sourceKeyOf(group) }),
+                ...(evidenceWeek === undefined ? {} : { evidenceWeek }),
                 ...(about === undefined ? {} : { about }),
                 ...(readAt === undefined ? {} : { readAt: readAt.getTime() }),
               },

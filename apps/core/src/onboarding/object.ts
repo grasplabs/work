@@ -12,16 +12,17 @@ import { settle } from "./voice.ts";
 
 /**
  * Takes the team claims and drawings `sources` out of use in the shared
- * store, all at once (throwing when the Brain can't), then erases each, so
+ * store, a batch at a time (throwing when the Brain can't), then erases each, so
  * the Brain's ledger keeps it out after a restore of the store from
  * before. An erasure that fails is left owed, for core's clock: the source
  * is out of use already. The sources erased.
  */
 const takeOut = async (
   env: Env,
-  sources: readonly FallingSource[]
+  sources: readonly FallingSource[],
+  beforeBatch: (batch: readonly FallingSource[]) => () => void
 ): Promise<FallingSource[]> => {
-  await removeSharedSources(env, sources);
+  await removeSharedSources(env, sources, beforeBatch);
   const erased: FallingSource[] = [];
   for (const source of sources) {
     try {
@@ -60,7 +61,8 @@ const takeOut = async (
  * here, apart from the object's constructor, so no other env reaches them.
  */
 const hooksOf = (own: Env): OnboardingHooks => ({
-  removeFallen: async (sources) => await takeOut(own, sources),
+  removeFallen: async (sources, beforeBatch) =>
+    await takeOut(own, sources, beforeBatch),
   proposer: proposerOf(own),
   arrange: async () => {
     await arrangeTeams(own, async () => await brainTeams(own));

@@ -324,6 +324,7 @@ export interface MemoryRow extends Record<string, SqlStorageValue> {
   statement: string;
   quote: string | null;
   source: string | null;
+  evidence_week: string | null;
   version: number | null;
   writer: string | null;
   speaker: string;
@@ -485,6 +486,7 @@ SELECT m.row AS row, about.row AS entity_row, m.id AS id, about.id AS about,
   m.attribute AS attribute, m.one_value AS one_value, object.id AS object, m.value AS value,
   m.value_key AS value_key, m.lineage AS lineage, m.type AS type,
   m.statement AS statement, m.quote AS quote, m.source AS source,
+  (SELECT evidence_week FROM source_versions WHERE source = m.source AND version = m.version) AS evidence_week,
   m.version AS version, m.writer AS writer, m.speaker AS speaker,
   m.valid_from AS valid_from, m.valid_until AS valid_until,
   m.learned_at AS learned_at, judged.ended_at AS ended_at,
@@ -1613,6 +1615,9 @@ export const rankedMemoryOf = (row: MemoryRow, search: MemorySearch) => {
   const memory = memoryOf(row);
   return {
     ...memory,
+    ...(typeof row.evidence_week === "string"
+      ? { evidenceWeek: row.evidence_week }
+      : {}),
     ...(row.previous === null ? {} : { previous: row.previous }),
     confirmedByReader: confirmedByReader(memory.confirmed?.by ?? null, search),
   };
