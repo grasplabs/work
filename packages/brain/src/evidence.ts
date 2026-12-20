@@ -111,7 +111,7 @@ export const evidenceIn = (
       for (const { text, position } of chunks()) {
         work.steps += text.length;
         const shown = unseenShown(text);
-        const tokens = [...quoteTokens(shown)];
+        const tokens = [...quoteTokens(shown, "source")];
         const words = tokens.map(({ word }) => word);
         const passage = { position, length: text.length, shown, tokens, words };
         for (const word of new Set(words)) {

@@ -226,7 +226,7 @@ const editMatcher = (whole: string, { spans, changed }: Edit) => {
     const ranges: Span[] = [];
     let at = start;
     const append = (until: number) => {
-      for (const word of quoteWordsOf(whole.slice(at, until))) {
+      for (const word of quoteWordsOf(whole.slice(at, until), "source")) {
         words.push(word);
       }
       at = until;

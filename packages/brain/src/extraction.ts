@@ -1745,9 +1745,9 @@ const proposalOf = async (
   const seen: Seen = {
     passages: edit
       ? edit.spans.map(({ start, end }) =>
-          quoteWordsOf(whole.slice(start, end))
+          quoteWordsOf(whole.slice(start, end), "source")
         )
-      : [quoteWordsOf(piece.text)],
+      : [quoteWordsOf(piece.text, "source")],
     emails: emailsOf(piece.text),
   };
   const candidates = candidatesOf(seen, drawingOf(payload), proposal);

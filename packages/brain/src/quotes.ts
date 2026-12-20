@@ -95,7 +95,7 @@ export interface QuoteIndex {
 export const quoteIndexOf = (text: string): QuoteIndex => {
   const ids = new Map<string, number>();
   const vocabulary: string[] = [];
-  const folded = quoteWordsOf(unseenShown(text));
+  const folded = quoteWordsOf(unseenShown(text), "source");
   const words = new Int32Array(folded.length);
   const places: number[][] = [];
   for (const [at, word] of folded.entries()) {

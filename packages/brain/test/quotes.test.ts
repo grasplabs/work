@@ -937,6 +937,29 @@ const span = (text: string, quote: string) =>
   evidenceIn(() => [{ position: 0, text }])(quote);
 
 describe("matching a quote against a text", () => {
+  it("keeps a comparison at the start of a quote and skips blockquote markers on source lines", () => {
+    for (const [text, quote] of [
+      ["Churn must stay > 5% this year", "> 5% this year"],
+      ["score > 3", "> 3"],
+      ["> 3 engineers joined", "3 engineers joined"],
+      ["Thanks!\n> 50 seats at $10", "50 seats at $10"],
+      ["Thanks!\n> 50 seats at $10", "Thanks!\n> 50 seats at $10"],
+    ] as const) {
+      expect.soft(quoteIndexOf(text).holds(quote), text).toBe(true);
+      expect.soft(span(text, quote), text).toMatchObject({
+        quoteStart: text.indexOf(quote),
+        quoteEnd: text.length,
+      });
+    }
+    for (const [text, quote] of [
+      ["Churn was 5% this year", "> 5% this year"],
+      ["Threshold: 10", "> 10"],
+    ] as const) {
+      expect.soft(quoteIndexOf(text).holds(quote), text).toBe(false);
+      expect.soft(span(text, quote), text).toBeNull();
+    }
+  });
+
   it("distinguishes comparisons and signs without treating bullets or prose as amounts", () => {
     for (const [text, quote] of [
       ["- 3 engineers joined", "3 engineers joined"],
@@ -945,8 +968,9 @@ describe("matching a quote against a text", () => {
       ["+ $2M ARR", "$2M ARR"],
       ["costs -\n500", "costs 500"],
       ["> Acme Corp approved the budget.", "Acme Corp approved the budget."],
-      ["> 3 engineers joined", "3 engineers joined"],
-      ["Thanks!\n> 50 seats at $10", "50 seats at $10"],
+      ["This is ==very important== to us", "very important to us"],
+      ["== History ==", "History"],
+      ["customer=Acme Corp signed", "Acme Corp signed"],
       ["Budget: ＞ £50", "Budget: > £50"],
       ["From: Alice <alice@acme.test>", "Alice alice@acme.test"],
       ["Step 1 -> Done", "Step 1 Done"],
@@ -997,6 +1021,9 @@ describe("matching a quote against a text", () => {
       ["> £50", "< £50"],
       ["status != null", "status = null"],
       ["status !== active", "status === active"],
+      ["tier !== gold", "tier === gold"],
+      ["approved ≠ true", "approved = true"],
+      ["approved != true", "approved = true"],
       ["a <> b", "a = b"],
       ["x += 5", "x = 5"],
       ["x *= 5", "x = 5"],
