@@ -11,7 +11,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import {
@@ -72,6 +72,7 @@ import {
   logHead,
   loggedEvents,
 } from "./audit-events.ts";
+import { copyOfStore, restoreStore } from "./brain-store-copy.ts";
 import { brainWorkedNow } from "./brain-worked.ts";
 import { answering, withListing, withEnv } from "./chat-env-faults.ts";
 import type { Call } from "./chat-env-faults.ts";
@@ -3067,13 +3068,16 @@ const embedStatements = async (
   });
 };
 
-// Memories before a question (GRA-1864): the pack as recall packs it,
-// passages and memories within one budget, each memory with what it rests
-// on and the contested facts among them. From the ways it can fail: a
-// question only a memory answers reaches the model with no evidence, or
-// its words said not found; a contested fact is shown one-sided; the
-// audit log counts what wasn't handed over.
-describe("the recall before a question hands over memories", setUpTime, () => {
+describe("automatic recall of statements by meaning", setUpTime, () => {
+  // A tick can also embed earlier tests' waiting passages. Keep the
+  // scripted scores local to the question whose vector they use.
+  beforeEach(async () => {
+    const before = await copyOfStore();
+    return async () => {
+      await restoreStore(before);
+    };
+  });
+
   it("rebuilds semantic answers without a confirmation resting on a retired team rival", async () => {
     const chat = await recallingChat(says("Done."));
     const { group } = await teamOf(chat.personId);
@@ -3205,7 +3209,15 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       );
     }
   );
+});
 
+// Memories before a question (GRA-1864): the pack as recall packs it,
+// passages and memories within one budget, each memory with what it rests
+// on and the contested facts among them. From the ways it can fail: a
+// question only a memory answers reaches the model with no evidence, or
+// its words said not found; a contested fact is shown one-sided; the
+// audit log counts what wasn't handed over.
+describe("the recall before a question hands over memories", setUpTime, () => {
   it("uses each question for its own excerpt and marks the literal-only private read", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const readers = owner(userId);
