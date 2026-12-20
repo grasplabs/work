@@ -4,6 +4,7 @@ import { isWholeKey } from "./contract.ts";
 import { isThread } from "./erasure.ts";
 import { evidenceIn, spanColumns, storedSpans } from "./evidence.ts";
 import type { EvidenceSpan } from "./evidence.ts";
+import { failureOf, runStart } from "./word-run.ts";
 import { quoteWordsOf } from "./words.ts";
 
 // A memory's quote against its source's current version (GRA-1915; the
@@ -84,55 +85,6 @@ export interface QuoteIndex {
 }
 
 /**
- * Knuth–Morris–Pratt's failure table of `run`: for each place, how long a
- * start of `run` also ends there. Counts its comparisons in `count`.
- */
-const failureOf = (run: Int32Array, count: { steps: number }): Int32Array => {
-  const failure = new Int32Array(run.length);
-  let matched = 0;
-  for (let at = 1; at < run.length; at += 1) {
-    while (matched > 0 && run[at] !== run[matched]) {
-      count.steps += 1;
-      matched = failure[matched - 1] ?? 0;
-    }
-    count.steps += 1;
-    if (run[at] === run[matched]) {
-      matched += 1;
-    }
-    failure[at] = matched;
-  }
-  return failure;
-};
-
-/**
- * Whether `words[from, to)` holds `run`, by Knuth–Morris–Pratt with its
- * failure table: at most twice `to - from` comparisons.
- */
-const holdsBetween = (
-  words: Int32Array,
-  { from, to }: { from: number; to: number },
-  run: Int32Array,
-  failure: Int32Array,
-  count: { steps: number }
-): boolean => {
-  let matched = 0;
-  for (let at = from; at < to; at += 1) {
-    while (matched > 0 && words[at] !== run[matched]) {
-      count.steps += 1;
-      matched = failure[matched - 1] ?? 0;
-    }
-    count.steps += 1;
-    if (words[at] === run[matched]) {
-      matched += 1;
-      if (matched === run.length) {
-        return true;
-      }
-    }
-  }
-  return false;
-};
-
-/**
  * `text`, shown as extraction reads it (above), its folded words indexed
  * once: each word as a number, and where each is written. A quote is looked for only in the stretches of the text
  * its rarest word can start a match in (each place of that word, less its
@@ -182,14 +134,15 @@ export const quoteIndexOf = (text: string): QuoteIndex => {
       }
       if (
         stretch !== undefined &&
-        holdsBetween(words, stretch, run, failure, count)
+        runStart(words, stretch, run, failure, count) !== -1
       ) {
         return true;
       }
       stretch = { from, to: from + run.length };
     }
     return (
-      stretch !== undefined && holdsBetween(words, stretch, run, failure, count)
+      stretch !== undefined &&
+      runStart(words, stretch, run, failure, count) !== -1
     );
   };
   return {

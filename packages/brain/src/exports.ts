@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import type { BrainBucket } from "./bucket.ts";
-import { chunkMax } from "./chunks.ts";
 import {
   accessSchema,
   changeKeySchema,
@@ -16,7 +15,6 @@ import {
   restoringNow,
   shippedSkillsPrefix,
   speakerSchema,
-  sourceTitleSchema,
 } from "./contract.ts";
 import type {
   Access,
@@ -272,7 +270,6 @@ export const exportLineSchema = z.strictObject({
   removed: z.boolean(),
   /** Whether its text is cut into chunks and indexed: an instruction file's isn't. */
   indexed: z.boolean(),
-  chunkTitle: sourceTitleSchema,
   /** Its source is a thread (`NewSource.thread`): left out for one that isn't. */
   thread: z.literal(true).optional(),
   /** Only keys that opted in to extraction carry the upload consent time. */
@@ -322,14 +319,6 @@ export const memoryLineSchema = z.strictObject({
   type: z.enum(memoryTypes),
   statement: z.string(),
   quote: z.string().nullable(),
-  span: z
-    .strictObject({
-      chunkPosition: z.int().nonnegative(),
-      quoteStart: z.int().nonnegative(),
-      quoteEnd: z.int().positive().max(chunkMax),
-    })
-    .refine(({ quoteStart, quoteEnd }) => quoteStart < quoteEnd)
-    .nullable(),
   source: z.string().nullable(),
   version: z.int().positive().nullable(),
   writer: z.string().nullable(),
@@ -428,9 +417,9 @@ export type MemoriesLine =
 
 /**
  * The format of the exports this release writes, and the only one it
- * restores. Format 7 keeps evidence spans and the titles used to cut passages.
+ * restores. Format 6 preserves assertion dates. Vectors are rebuilt on restore.
  */
-export const exportFormat = 7;
+export const exportFormat = 6;
 
 /** An export's manifest, as written last. */
 export const manifestSchema = z.strictObject({
@@ -606,7 +595,6 @@ interface Selected extends Record<string, SqlStorageValue> {
   current: number;
   removed: number;
   indexed: number;
-  chunk_title: string | null;
   changes: string;
   /** Its source's group's key as the ledger names it, if it was added in one. */
   group_subject: string | null;
@@ -638,7 +626,7 @@ const unreadableSql: Record<ExportScope["kind"], string> = {
 const selectSqlOf = (scope: ExportScope["kind"]): string => `
 WITH ${unreadableSql[scope]}
 SELECT source_versions.row AS row, source_versions.source AS source,
-  source_versions.version AS version, source_versions.file AS file,source_versions.chunk_title,
+  source_versions.version AS version, source_versions.file AS file,
   source_versions.added_at AS added_at,
   (SELECT max(read_at) FROM source_changes
     WHERE source_changes.version_row = source_versions.row) AS read_at,
@@ -777,7 +765,6 @@ const memoryPhaseSqlOf = (
   memories: `SELECT m.row AS row, m.id AS id, about.id AS about, object.id AS object,
   m.attribute AS attribute, m.value AS value, m.type AS type,
   m.statement AS statement, m.quote AS quote, m.source AS source,
-  m.chunk_position,m.quote_start,m.quote_end,
   m.version AS version, m.subject AS subject, m.writer AS writer,
   m.writer_subject AS writer_subject, m.speaker AS speaker, m.said_at AS said_at, m.valid_from AS valid_from,
   m.valid_until AS valid_until, m.learned_at AS learned_at,
@@ -946,14 +933,6 @@ const memoriesLineOf = (
       type: row.type,
       statement: row.statement,
       quote: row.quote,
-      span:
-        row.chunk_position === null
-          ? null
-          : {
-              chunkPosition: row.chunk_position,
-              quoteStart: row.quote_start,
-              quoteEnd: row.quote_end,
-            },
       source,
       version,
       writer: row.writer,
@@ -1723,9 +1702,6 @@ const linesOf = async (
         current: version.current === 1,
         removed: version.removed === 1,
         indexed: version.indexed === 1,
-        ...(version.chunk_title === null
-          ? {}
-          : { chunkTitle: version.chunk_title }),
         ...(version.thread === 1 ? { thread: true as const } : {}),
         changes: exportLineSchema.shape.changes.parse(
           JSON.parse(version.changes)

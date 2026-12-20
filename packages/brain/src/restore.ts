@@ -26,7 +26,8 @@ import {
   subjectOf,
   writerSubjectOf,
 } from "./erasure.ts";
-import { locateQuote, spanColumns } from "./evidence.ts";
+import { spanColumns, storedSpans } from "./evidence.ts";
+import type { EvidenceSpan } from "./evidence.ts";
 import {
   changeLineSchema,
   removalLineSchema,
@@ -410,7 +411,6 @@ const addOf = (line: MemoryLine): unknown => ({
 const isMemoryToRestore = (line: MemoryLine): boolean => {
   if (
     !readByGroups(line.access) ||
-    (line.span !== null && (line.source === null || line.quote === null)) ||
     (line.writer === null) === (line.source === null) ||
     (line.source === null) !== (line.version === null) ||
     (line.source === null && (line.extractor ?? null) !== null)
@@ -553,9 +553,7 @@ const restoreVersion = async (
   }
   const body = encoder.encode(line.text);
   const hash = await hashOf(body);
-  const chunks = line.indexed
-    ? await prepareChunks(line.text, line.chunkTitle)
-    : [];
+  const chunks = line.indexed ? await prepareChunks(line.text) : [];
   if (isInDoubt(db, hash)) {
     throw new WorkError("failed");
   }
@@ -582,14 +580,13 @@ const restoreVersion = async (
     const readerSet = readerSetOf(db, line.access);
     const { row } = sql
       .exec<{ row: number }>(
-        `INSERT INTO source_versions (source, version, file, reader_set, added_at,chunk_title)
-        VALUES (?, ?, ?, ?, ?, ?) RETURNING row`,
+        `INSERT INTO source_versions (source, version, file, reader_set, added_at)
+        VALUES (?, ?, ?, ?, ?) RETURNING row`,
         line.source,
         line.version,
         hash,
         readerSet,
-        line.addedAt,
-        line.chunkTitle ?? null
+        line.addedAt
       )
       .one();
     writeChunks(sql, row, readerSet, chunks);
@@ -795,41 +792,6 @@ const keepWritten = (
   }
 };
 
-class InvalidEvidenceError extends Error {
-  override name = "InvalidEvidenceError";
-}
-
-// Only after the version has been restored do we know the actual chunk
-// boundaries. A well-typed span can still point at an unrelated passage.
-const checkSpan = (
-  sql: SqlStorage,
-  { span, quote, source, version }: MemoryLine
-): void => {
-  if (span === null) {
-    return;
-  }
-  const chunk = sql
-    .exec<{ text: string; position: number }>(
-      `SELECT c.text, c.position FROM source_versions v
-     JOIN chunks c ON c.version_row = v.row
-     WHERE v.source = ? AND v.version = ? AND c.position = ?`,
-      source,
-      version,
-      span.chunkPosition
-    )
-    .toArray()
-    .at(0);
-  const match = chunk && quote !== null ? locateQuote(chunk, quote) : null;
-  if (
-    match?.quoteStart !== span.quoteStart ||
-    match.quoteEnd !== span.quoteEnd
-  ) {
-    throw new InvalidEvidenceError(
-      "The quote does not match its saved passage."
-    );
-  }
-};
-
 /**
  * Writes the memory `line` back as it was (above), with its words, the
  * names it gave its anchors, unless already held or erased.
@@ -837,7 +799,8 @@ const checkSpan = (
 const restoreMemory = async (
   storage: DurableObjectStorage,
   db: DrizzleSqliteDODatabase,
-  line: MemoryLine
+  line: MemoryLine,
+  span: EvidenceSpan | null | undefined
 ): Promise<void> => {
   const subject = line.source === null ? null : await subjectOf(line.source);
   const writerSubject =
@@ -865,7 +828,6 @@ const restoreMemory = async (
       line.attribute === null
         ? undefined
         : attributeRuleOf(kind, line.attribute);
-    checkSpan(sql, line);
     // The set is stored (reads match readers by it); a memory names it by
     // its key.
     readerSetOf(db, line.access);
@@ -875,7 +837,7 @@ const restoreMemory = async (
           one_value, type, statement, quote, source, version, subject, writer,
           writer_subject, lineage, lineage_order, speaker, said_at, valid_from,
           valid_until, learned_at, retired_at, retired_change, readers,
-          extractor,chunk_position,quote_start,quote_end)
+          extractor, chunk_position, quote_start, quote_end)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         RETURNING row`,
         line.id,
@@ -906,7 +868,7 @@ const restoreMemory = async (
         line.extractor === undefined || line.extractor === null
           ? null
           : extractorRowOf(sql, line.extractor),
-        ...spanColumns(line.span)
+        ...spanColumns(span)
       )
       .one();
     keepWritten(sql, line, row, rows, naming);
@@ -1069,10 +1031,11 @@ const restoreRemoval = async (
 const restoreMemoriesLine = async (
   storage: DurableObjectStorage,
   db: DrizzleSqliteDODatabase,
-  line: MemoriesLine
+  line: MemoriesLine,
+  spans: ReadonlyMap<PartLine, EvidenceSpan | null>
 ): Promise<void> => {
   if (line.kind === "memory") {
-    await restoreMemory(storage, db, line);
+    await restoreMemory(storage, db, line, spans.get(line));
   } else if (line.kind === "confirmation") {
     await restoreConfirmation(storage, line);
   } else if (line.kind === "extraction") {
@@ -1301,6 +1264,17 @@ const restorePart = async (
     settleNow(storage, id, "failed");
     return;
   }
+  // Version parts precede memory parts. Only the local chunks know where
+  // a citation lands after the text is cut again.
+  const spans = storedSpans(sql, lines, (line) =>
+    !isVersionLine(line) &&
+    line.kind === "memory" &&
+    line.source !== null &&
+    line.version !== null &&
+    line.quote !== null
+      ? { source: line.source, version: line.version, quote: line.quote }
+      : undefined
+  );
   let restored = 0;
   for (const line of lines) {
     if (isVersionLine(line)) {
@@ -1310,7 +1284,7 @@ const restorePart = async (
       }
     } else {
       // oxlint-disable-next-line no-await-in-loop -- a line at a time, each its own transaction, in order
-      await restoreMemoriesLine(storage, db, line);
+      await restoreMemoriesLine(storage, db, line, spans);
     }
   }
   const last = index + 1 >= parts.length;
@@ -1336,14 +1310,7 @@ const restoreWork = defineWork({
   kind: "brain.restore",
   payload: z.strictObject({ id: z.uuid() }),
   run: async ({ id }, context) => {
-    try {
-      await restorePart(id, context, drizzle(context.storage));
-    } catch (error) {
-      if (!(error instanceof InvalidEvidenceError)) {
-        throw error;
-      }
-      settleNow(context.storage, id, "failed");
-    }
+    await restorePart(id, context, drizzle(context.storage));
   },
 });
 

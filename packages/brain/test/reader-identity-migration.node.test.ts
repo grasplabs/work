@@ -59,35 +59,34 @@ const store = () => {
 };
 
 describe("export format migrations", () => {
-  it.each([
-    "0041_reader_identity.sql",
-    "0045_memory_vectors.sql",
-    "0046_evidence_spans.sql",
-  ])("%s ends unfinished exports before writing the new format", (name) => {
-    const db = beforeMigration(name);
-    try {
-      db.exec(`INSERT INTO exports(id,deployment,up_to,cursor,state,parts,versions,started_at)
+  it.each(["0041_reader_identity.sql", "0045_memory_vectors.sql"])(
+    "%s ends unfinished exports before writing the new format",
+    (name) => {
+      const db = beforeMigration(name);
+      try {
+        db.exec(`INSERT INTO exports(id,deployment,up_to,cursor,state,parts,versions,started_at)
         VALUES ('old','test',1,1,'writing',1,0,1),('complete','test',1,1,'done',1,0,1);
         INSERT INTO export_parts(export,part,hash,versions,bytes) VALUES
         ('old',1,'hash',0,1),('complete',1,'hash',0,1)`);
-      db.exec(migration(name));
-      expect(
-        db
-          .prepare(
-            "SELECT state, finished_at IS NOT NULL AS finished FROM exports WHERE id='old'"
-          )
-          .get()
-      ).toMatchObject({ state: "failed", finished: 1 });
-      expect(
-        db
-          .prepare("SELECT export FROM export_parts")
-          .all()
-          .map((row) => row.export)
-      ).toStrictEqual(["complete"]);
-    } finally {
-      db.close();
+        db.exec(migration(name));
+        expect(
+          db
+            .prepare(
+              "SELECT state, finished_at IS NOT NULL AS finished FROM exports WHERE id='old'"
+            )
+            .get()
+        ).toMatchObject({ state: "failed", finished: 1 });
+        expect(
+          db
+            .prepare("SELECT export FROM export_parts")
+            .all()
+            .map((row) => row.export)
+        ).toStrictEqual(["complete"]);
+      } finally {
+        db.close();
+      }
     }
-  });
+  );
 });
 
 describe("evidence span migration", () => {
@@ -97,7 +96,35 @@ describe("evidence span migration", () => {
       db.exec(`INSERT INTO entities(id,kind) VALUES ('customer','customer');
  INSERT INTO memories(id,entity,value_key,one_value,type,statement,writer,lineage,lineage_order,speaker,learned_at,readers,said_at)
  VALUES ('note',1,'key',0,'fact','Earlier note','author','writer',1,'{}',1,'[]',42)`);
+      db.exec(
+        "INSERT INTO exports(id,deployment,up_to,cursor,state,parts,versions,started_at) VALUES ('active','test',1,1,'writing',1,0,1)"
+      );
       db.exec(migration("0046_evidence_spans.sql"));
+      expect
+        .soft(db.prepare("SELECT state FROM exports WHERE id='active'").get())
+        .toMatchObject({ state: "writing" });
+      const judgment =
+        db.prepare(`INSERT INTO memory_ins(memory,source,chunk_position,quote_start,quote_end)
+        VALUES(1,'doc',?,?,?)`);
+      const memory =
+        db.prepare(`INSERT INTO memories(id,entity,value_key,one_value,type,statement,writer,lineage,lineage_order,
+        speaker,learned_at,readers,chunk_position,quote_start,quote_end)
+        VALUES ('bad',1,'key',0,'fact','Invalid','author','writer',2,'{}',1,'[]',?,?,?)`);
+      for (const coordinates of [
+        [0, null, 1],
+        [null, 0, 1],
+        [0, 0, null],
+        [0, -1, 1],
+        [0, 2, 2],
+        [0, 2, 1],
+      ]) {
+        for (const insert of [judgment, memory]) {
+          expect(() => {
+            insert.run(...coordinates);
+          }).toThrow("CHECK");
+        }
+      }
+
       expect(
         db
           .prepare(

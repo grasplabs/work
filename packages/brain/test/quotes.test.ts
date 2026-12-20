@@ -14,13 +14,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chunksOf } from "../src/chunks.ts";
+import { evidenceIn } from "../src/evidence.ts";
 import { fileKeyOf } from "../src/files.ts";
-import { forIdentityRead } from "../src/identity.ts";
 import { quoteIndexOf } from "../src/quotes.ts";
-import { findMemories } from "../src/recall-memories.ts";
 import type { BrainStore } from "../src/store.ts";
 import { reindexWords, sequenceOf } from "../src/words.ts";
 import { readableIds } from "./entity-helpers.ts";
+import { lookupContexts } from "./memory-contexts.ts";
 
 type Store = DurableObjectStub<BrainStore>;
 
@@ -174,6 +174,12 @@ const rowsOf = async (
 
 describe("a memory whose quote left its source", () => {
   it.each([
+    ["Balance: –500", "Balance: 500"],
+    ["Balance: －500", "Balance: 500"],
+    ["Rate: 10％", "Rate: 10"],
+    ["x !== 0", "x === 0"],
+    ["x !== 0", "x = 0"],
+    ["x <> 0", "x > 0"],
     ["Balance: -500", "Balance: 500"],
     ["Balance: −500", "Balance: 500"],
     ["Price: €100", "Price: $100"],
@@ -262,43 +268,7 @@ describe("a memory whose quote left its source", () => {
     const hits = finding.memories.entities;
     expect(hits).toHaveLength(10);
     const lookup = async (as: PersonReader, withheld?: Set<string>) =>
-      await runInDurableObject(shared(), (_store, state) => {
-        const { sql } = state.storage;
-        const exec = sql.exec.bind(sql);
-        const queries: string[] = [];
-        Object.defineProperty(sql, "exec", {
-          configurable: true,
-          value: (...args: Parameters<typeof sql.exec>) => {
-            queries.push(args[0]);
-            return exec(...args);
-          },
-        });
-        try {
-          const { memories } = findMemories(
-            sql,
-            {
-              reader: forIdentityRead(as, withheld),
-              at: Date.now(),
-              question: "",
-              words: hits,
-              meaning: [],
-              links: undefined,
-              withPassages: true,
-              inProse: () => false,
-            },
-            (_way, run) => run()
-          );
-          return {
-            contexts: memories.words.map(({ context }) => context),
-            queries: queries.filter((query) => /\bchunks\b/iu.test(query)),
-          };
-        } finally {
-          Object.defineProperty(sql, "exec", {
-            configurable: true,
-            value: exec,
-          });
-        }
-      });
+      await lookupContexts(shared(), hits, as, withheld);
     const result = await lookup(reader);
     expect.soft(result.queries).toHaveLength(1);
     expect.soft(result.queries.join(" ")).not.toMatch(/instr\s*\(/iu);
@@ -963,7 +933,129 @@ const quoteOf = (capital: number): string =>
     " "
   );
 
+const span = (text: string, quote: string) =>
+  evidenceIn(() => [{ position: 0, text }])(quote);
+
 describe("matching a quote against a text", () => {
+  it("distinguishes comparisons and signs without treating bullets or prose as amounts", () => {
+    for (const [text, quote] of [
+      ["- 3 engineers joined", "3 engineers joined"],
+      ["Team:\n- 3 engineers", "Team: 3 engineers"],
+      ["- 50% of revenue", "50% of revenue"],
+      ["+ $2M ARR", "$2M ARR"],
+      ["costs -\n500", "costs 500"],
+      ["> Acme Corp approved the budget.", "Acme Corp approved the budget."],
+      ["From: Alice <alice@acme.test>", "Alice alice@acme.test"],
+      ["Step 1 -> Done", "Step 1 Done"],
+      ["A => B", "A B"],
+      ["5–10", "5-10"],
+      ["2-5 million", "2–5 million"],
+      ["Item 1 $-50", "Item 1"],
+      ["Total: 100\n$-50", "Total: 100"],
+      ["Item 1 $.50", "Item 1"],
+    ] as const) {
+      expect.soft(quoteIndexOf(text).holds(quote), text).toBe(true);
+    }
+    const operators = [
+      "!==",
+      "===",
+      "==",
+      "!=",
+      "<=",
+      ">=",
+      "<>",
+      "≠",
+      "≤",
+      "≥",
+      "=",
+      "<",
+      ">",
+      "",
+    ];
+    for (const operator of operators) {
+      const index = quoteIndexOf(`x ${operator} 0`);
+      expect
+        .soft(
+          operators.filter((other) => index.holds(`x ${other} 0`)),
+          operator
+        )
+        .toStrictEqual([operator]);
+    }
+    for (const [text, quote] of [
+      ["-$50", "$50"],
+      ["$-50", "50"],
+      ["+50%", "50%"],
+      ["Item 1 $-50", "-50"],
+      ["Total: 100\n$-50", "-50"],
+      ["Item 1 $.50", ".50"],
+    ] as const) {
+      expect.soft(quoteIndexOf(text).holds(quote), text).toBe(false);
+    }
+  });
+
+  it("folds amount punctuation while keeping original UTF-16 boundaries", () => {
+    for (const sign of [
+      "-",
+      "−",
+      "–",
+      "\u2010",
+      "\u2011",
+      "\uFE63",
+      "\uFF0D",
+    ]) {
+      expect.soft(quoteIndexOf(`${sign}500`).holds("-500"), sign).toBe(true);
+    }
+    for (const [text, quote] of [
+      ["＋50％", "+50%"],
+      ["＄－50", "$-50"],
+      ["＜＝ €5", "<= €5"],
+      ["＞ £50", "> £50"],
+      ["＝ ¥10", "= ¥10"],
+    ] as const) {
+      const spanOf = evidenceIn(() => [{ position: 2, text: `📘 ${text}.` }]);
+      expect.soft(spanOf(quote), text).toStrictEqual({
+        chunkPosition: 2,
+        quoteStart: 3,
+        quoteEnd: 3 + text.length,
+      });
+    }
+  });
+
+  it("never cites part of an invisible character as a word or punctuation", () => {
+    expect
+      .soft(span("a\u0007b", "a\\"))
+      .toMatchObject({ quoteStart: 0, quoteEnd: 1 });
+    expect.soft(span("\uFEFFid,name", "FEFF")).toBeNull();
+    expect
+      .soft(span("\uFEFFid,name", "id,name"))
+      .toMatchObject({ quoteStart: 1, quoteEnd: 8 });
+    expect.soft(span("a\uFEFFb", "a u")).toBeNull();
+    expect
+      .soft(span("a\uFEFFb", "a\\u{FEFF}b"))
+      .toMatchObject({ quoteStart: 0, quoteEnd: 3 });
+    expect
+      .soft(span("a\u{E0041}b", "b"))
+      .toMatchObject({ quoteStart: 3, quoteEnd: 4 });
+  });
+
+  it("reads a passage once for distinct quotes in one version", () => {
+    let reads = 0;
+    const spanOf = evidenceIn(() => [
+      {
+        position: 0,
+        get text() {
+          reads += 1;
+          return "first second third";
+        },
+      },
+    ]);
+    expect([
+      spanOf("first")?.quoteStart,
+      spanOf("third")?.quoteStart,
+      reads,
+    ]).toStrictEqual([0, 13, 1]);
+  });
+
   it("allows list markers and quotation marks around a signed amount", () => {
     const index = quoteIndexOf("- Balance: −500.\n- “Rate: 10 %”");
     expect([

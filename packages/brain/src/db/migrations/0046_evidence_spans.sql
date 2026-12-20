@@ -1,17 +1,20 @@
--- An unfinished export may already contain format 6 memories without
--- evidence spans. Its queued work drops the files when it sees the failed state.
-DELETE FROM export_parts WHERE export IN (SELECT id FROM exports WHERE state='writing');
---> statement-breakpoint
-UPDATE exports SET state='failed',finished_at=CAST(unixepoch('subsec')*1000 AS INTEGER)
-WHERE state='writing';
---> statement-breakpoint
 ALTER TABLE `memories` ADD `chunk_position` integer;--> statement-breakpoint
 ALTER TABLE `memories` ADD `quote_start` integer;--> statement-breakpoint
-ALTER TABLE `memories` ADD `quote_end` integer;--> statement-breakpoint
+ALTER TABLE `memories` ADD `quote_end` integer CONSTRAINT `memories_span` CHECK (
+    (chunk_position IS NULL AND quote_start IS NULL AND quote_end IS NULL)
+    OR (chunk_position IS NOT NULL AND chunk_position >= 0
+      AND quote_start IS NOT NULL AND quote_start >= 0
+      AND quote_end IS NOT NULL AND quote_end > quote_start)
+);
+--> statement-breakpoint
 ALTER TABLE `memory_ins` ADD `chunk_position` integer;--> statement-breakpoint
 ALTER TABLE `memory_ins` ADD `quote_start` integer;--> statement-breakpoint
-ALTER TABLE `memory_ins` ADD `quote_end` integer;--> statement-breakpoint
-ALTER TABLE `source_versions` ADD `chunk_title` text;
+ALTER TABLE `memory_ins` ADD `quote_end` integer CONSTRAINT `memory_ins_span` CHECK (
+    (chunk_position IS NULL AND quote_start IS NULL AND quote_end IS NULL)
+    OR (chunk_position IS NOT NULL AND chunk_position >= 0
+      AND quote_start IS NOT NULL AND quote_start >= 0
+      AND quote_end IS NOT NULL AND quote_end > quote_start)
+);
 --> statement-breakpoint
 -- Recheck earlier verdicts and out pairs with sign-sensitive quote rules.
 UPDATE current_versions SET judged_row = NULL WHERE judged_row IS NOT NULL;

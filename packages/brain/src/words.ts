@@ -1,4 +1,5 @@
 import { lazy } from "@grasp-os/shared/lazy";
+import { shownEscape } from "@grasp-os/shared/unseen-shown";
 import { z } from "zod";
 
 import { indexDays } from "./dates.ts";
@@ -435,27 +436,30 @@ const directionMark = /[\u{200E}\u{200F}\u{61C}]|\\u\{(?:200E|200F|61C)\}/giu;
 // currency and unit, so even a quote beginning or ending there cannot
 // silently drop one. Keep punctuation inside identifiers, but allow prose
 // punctuation and quotation marks around a run of words to vary.
-const comparison = String.raw`(?:(?:[!<>]=|[<>=≠≤≥])\s*)?`;
-// A dash before prose can be a list marker. Bind a sign on either
-// side of currency to the number, including a leading decimal point.
-const amountPrefix = String.raw`(?:(?:[+−-]\s*)?(?:\p{Sc}\s*)?(?:[+−-]\s*)?[.,]?(?=\p{N}))?`;
-const identifier = String.raw`${wordPattern.source}(?:[.@_/#−-]${wordPattern.source}|(?<=\p{N}),\p{N}+)*`;
-const suffix = String.raw`(?:\s*[%‰]|(?<=\p{N})\s*\p{Sc}(?!\s*\p{N})|\+\+|#)?`;
+const comparison = String.raw`(?<![!<>=≠≤≥\p{Dash}])(?:!==|===|==|!=|<=|>=|<>|[<>=≠≤≥])[ \t]*`;
+// A list marker is separate. Only a sign touching the currency or
+// number belongs to it. Never take the currency of the next amount.
+const amount = String.raw`(?:[+\p{Dash}]?\p{Sc}[ \t]*|\p{Sc}[ \t]*[+\p{Dash}]|[+\p{Dash}])?[.,]?(?=\p{N})`;
+const identifier = String.raw`${wordPattern.source}(?:[.@_/#\p{Dash}]${wordPattern.source}|(?<=\p{N}),\p{N}+)*`;
+const suffix = String.raw`(?:[ \t]*[%‰]|(?<=\p{N})[ \t]*\p{Sc}(?!\s*(?:[+\p{Dash}]\s*)?[.,]?\p{N})|\+\+|#)?`;
 const quoteToken = new RegExp(
-  comparison + amountPrefix + identifier + suffix,
+  `${shownEscape}|(?:(?:${comparison})?${amount})?${identifier}${suffix}`,
   "gu"
 );
 
-// Fold spelling as for search while retaining evidence and its original offsets.
+// Mask in place so offsets still address the original UTF-16 text.
+// Match Unicode dashes as written, including supplementary code points.
+const quotePunctuation = /[＋％＄＜＞＝！＃．，]/gu;
+
 export const quoteTokens = function* quoteTokens(
   text: string
 ): Generator<PlacedWord> {
-  const masked = text.replaceAll(directionMark, (mark) =>
-    " ".repeat(mark.length)
-  );
+  const masked = text
+    .replaceAll(directionMark, (mark) => " ".repeat(mark.length))
+    .replaceAll(quotePunctuation, (mark) => mark.normalize("NFKC"));
   for (const match of masked.matchAll(quoteToken)) {
     const word = foldForSearch(match[0])
-      .replaceAll("−", "-")
+      .replaceAll(/\p{Dash}/gu, "-")
       .replaceAll(/\s+/gu, "");
     if (letterOrDigit.test(word)) {
       yield { word, start: match.index, end: match.index + match[0].length };

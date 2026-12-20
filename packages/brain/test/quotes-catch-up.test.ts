@@ -311,6 +311,41 @@ const unjudge = async (...sources: string[]): Promise<void> => {
 };
 
 describe("the catch-up's pages", () => {
+  it("charges passage scans against the page budget and resumes on the next quote", async () => {
+    const source = unique("doc");
+    const access: Access = { kind: "audience", group: unique("g") };
+    const text = `${"filler ".repeat(120)}alpha beta gamma`;
+    const { version } = await shared().addSource({
+      source,
+      access,
+      change: unique("v"),
+      text: "alpha beta gamma",
+    });
+    await shared().addMemories({
+      change: unique("m"),
+      access,
+      entities: [{ key: "c", kind: "customer", names: [source] }],
+      memories: ["alpha", "beta", "gamma"].map((quote) => ({
+        about: "c",
+        type: "fact" as const,
+        statement: quote,
+        speaker: { kind: "outside" as const },
+        basis: { kind: "source" as const, source, version, quote },
+      })),
+    });
+    await shared().addSource({ source, access, change: unique("v"), text });
+    await unjudge(source);
+    // One file and one chunk indexed, then room for one passage search.
+    await step({ ...limits(3), steps: 2 * text.length + 50 });
+    expect
+      .soft(await inStore((sql) => judgingOf(sql, source).ins))
+      .toHaveLength(1);
+    await step(limits(3));
+    await expect(
+      inStore((sql) => judgingOf(sql, source).ins)
+    ).resolves.toHaveLength(3);
+  });
+
   it("judges a source a page at a time, each memory once, and shows nothing judged until its last page", async () => {
     const { source, reader } = await outSource(7);
     await unjudge(source);

@@ -91,8 +91,6 @@ export const sourceVersions = sqliteTable(
     row: integer().primaryKey(),
     source: text().notNull(),
     version: integer().notNull(),
-    /** The title affects chunk boundaries when restoring this version. */
-    chunkTitle: text("chunk_title"),
     file: text()
       .notNull()
       .references(() => files.hash),
@@ -957,6 +955,12 @@ export const extractors = sqliteTable(
   ]
 );
 
+const validEvidenceSpan =
+  sql.raw(`(chunk_position IS NULL AND quote_start IS NULL AND quote_end IS NULL)
+    OR (chunk_position IS NOT NULL AND chunk_position >= 0
+      AND quote_start IS NOT NULL AND quote_start >= 0
+      AND quote_end IS NOT NULL AND quote_end > quote_start)`);
+
 /**
  * A memory (contract.ts `Memory`). Its lineage is the source it rests on
  * (`source:` and the source's key) or its writer (`writer:` and their
@@ -1030,6 +1034,7 @@ export const memories = sqliteTable(
     extractor: integer().references(() => extractors.row),
   },
   (table) => [
+    check("memories_span", validEvidenceSpan),
     index("memories_entity_idx").on(
       table.entity,
       table.attribute,
@@ -1310,7 +1315,10 @@ export const memoryIns = sqliteTable(
     quoteEnd: integer("quote_end"),
     source: text().notNull(),
   },
-  (table) => [index("memory_ins_source_idx").on(table.source)]
+  (table) => [
+    check("memory_ins_span", validEvidenceSpan),
+    index("memory_ins_source_idx").on(table.source),
+  ]
 );
 
 /**

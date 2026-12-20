@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "023c20ff-a3dc-45e2-87d2-9184d48a03f5",
+  "id": "30ff8e96-a801-4555-8c02-b141f1a2037c",
   "prevId": "13668dcc-bdf9-4dc9-8e97-9d1e44a1ed5b",
   "tables": {
     "chunk_blocks": {
@@ -1649,7 +1649,12 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {}
+      "checkConstraints": {
+        "memories_span": {
+          "name": "memories_span",
+          "value": "(chunk_position IS NULL AND quote_start IS NULL AND quote_end IS NULL)\n    OR (chunk_position IS NOT NULL AND chunk_position >= 0\n      AND quote_start IS NOT NULL AND quote_start >= 0\n      AND quote_end IS NOT NULL AND quote_end > quote_start)"
+        }
+      }
     },
     "memory_changes": {
       "name": "memory_changes",
@@ -1991,7 +1996,12 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {}
+      "checkConstraints": {
+        "memory_ins_span": {
+          "name": "memory_ins_span",
+          "value": "(chunk_position IS NULL AND quote_start IS NULL AND quote_end IS NULL)\n    OR (chunk_position IS NOT NULL AND chunk_position >= 0\n      AND quote_start IS NOT NULL AND quote_start >= 0\n      AND quote_end IS NOT NULL AND quote_end > quote_start)"
+        }
+      }
     },
     "memory_judging": {
       "name": "memory_judging",
@@ -3308,13 +3318,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "chunk_title": {
-          "name": "chunk_title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "file": {

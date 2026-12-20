@@ -1,6 +1,8 @@
 import { shownEscape, unseenShown } from "@grasp-os/shared/unseen-shown";
 
-import { quoteTokens, quoteWordsOf } from "./words.ts";
+import { failureOf, runStart } from "./word-run.ts";
+import { quoteTokens } from "./words.ts";
+import type { PlacedWord } from "./words.ts";
 
 /** Half-open UTF-16 offsets in chunks.text, excluding its search context. */
 export interface EvidenceSpan {
@@ -11,17 +13,29 @@ export interface EvidenceSpan {
 
 const escape = new RegExp(shownEscape, "gu");
 
-/** Map offsets in the model's escaped text back to the stored body. */
-const bodyOffset = (shown: string, offset: number): number => {
-  let result = offset;
+/** A token covers a whole escape. A matching punctuation wrapper can
+ * still stop inside one, in which case leave that wrapper out. */
+const bodyOffset = (
+  shown: string,
+  offset: number,
+  edge: "start" | "end" | "wrapper"
+): number | null => {
+  let removed = 0;
   for (const match of shown.matchAll(escape)) {
     if (match.index >= offset) {
       break;
     }
     const units = Number.parseInt(match[0].slice(3, -1), 16) > 0xff_ff ? 2 : 1;
-    result -= match[0].length - units;
+    const end = match.index + match[0].length;
+    if (offset < end) {
+      if (edge === "wrapper") {
+        return null;
+      }
+      return match.index - removed + (edge === "end" ? units : 0);
+    }
+    removed += match[0].length - units;
   }
-  return result;
+  return offset - removed;
 };
 
 interface Passage {
@@ -29,42 +43,45 @@ interface Passage {
   position: number;
 }
 
-export const locateQuote = (
-  { text, position }: Passage,
+interface IndexedPassage {
+  position: number;
+  length: number;
+  shown: string;
+  tokens: PlacedWord[];
+  words: string[];
+}
+
+const locateQuote = (
+  { shown, position, length, tokens }: IndexedPassage,
+  at: number,
   quote: string,
-  run = quoteWordsOf(quote)
+  quoted: PlacedWord[]
 ): EvidenceSpan | null => {
-  const shown = unseenShown(text);
-  const tokens = [...quoteTokens(shown)];
-  const at = tokens.findIndex(
-    ({ word }, index) =>
-      word === run[0] &&
-      run.every((part, i) => part === tokens[index + i]?.word)
-  );
-  if (at === -1) {
-    return null;
-  }
   const first = tokens[at];
-  const last = tokens[at + run.length - 1];
+  const last = tokens[at + quoted.length - 1];
   if (!first || !last) {
     return null;
   }
-  // Include matching wrappers and sentence punctuation when the quote
-  // actually contains them, without swallowing surrounding text.
-  const quoted = [...quoteTokens(quote)];
   const prefix = quote.slice(0, quoted[0]?.start);
   const suffix = quote.slice(quoted.at(-1)?.end);
-  const start = shown.slice(0, first.start).endsWith(prefix)
+  const start = shown.endsWith(prefix, first.start)
     ? first.start - prefix.length
     : first.start;
   const end = shown.startsWith(suffix, last.end)
     ? last.end + suffix.length
     : last.end;
-  return {
-    chunkPosition: position,
-    quoteStart: bodyOffset(shown, start),
-    quoteEnd: bodyOffset(shown, end),
-  };
+  const quoteStart =
+    bodyOffset(shown, start, "wrapper") ??
+    bodyOffset(shown, first.start, "start");
+  const quoteEnd =
+    bodyOffset(shown, end, "wrapper") ?? bodyOffset(shown, last.end, "end");
+  return quoteStart !== null &&
+    quoteEnd !== null &&
+    quoteStart >= 0 &&
+    quoteStart < quoteEnd &&
+    quoteEnd <= length
+    ? { chunkPosition: position, quoteStart, quoteEnd }
+    : null;
 };
 
 export const storedChunks = (
@@ -81,14 +98,23 @@ export const storedChunks = (
 
 /** One lazy pass over a version per write. Only compare passages holding
  * the rarest token. A quote split over a cut has no single-chunk span. */
-export const evidenceIn = (chunks: () => Iterable<Passage>) => {
-  const byWord = new Map<string, Passage[]>();
+export const evidenceIn = (
+  chunks: () => Iterable<Passage>,
+  budget?: { steps: number }
+) => {
+  const work = budget ?? { steps: 0 };
+  const byWord = new Map<string, IndexedPassage[]>();
   let indexed = false;
   const spans = new Map<string, EvidenceSpan | null>();
   const resolve = (quote: string): EvidenceSpan | null => {
     if (!indexed) {
-      for (const passage of chunks()) {
-        for (const word of new Set(quoteWordsOf(unseenShown(passage.text)))) {
+      for (const { text, position } of chunks()) {
+        work.steps += text.length;
+        const shown = unseenShown(text);
+        const tokens = [...quoteTokens(shown)];
+        const words = tokens.map(({ word }) => word);
+        const passage = { position, length: text.length, shown, tokens, words };
+        for (const word of new Set(words)) {
           const places = byWord.get(word);
           if (places) {
             places.push(passage);
@@ -103,20 +129,32 @@ export const evidenceIn = (chunks: () => Iterable<Passage>) => {
     if (known !== undefined) {
       return known;
     }
-    const run = quoteWordsOf(quote);
-    let candidates: Passage[] | undefined;
+    const quoted = [...quoteTokens(quote)];
+    const run = quoted.map(({ word }) => word);
+    let candidates: IndexedPassage[] | undefined;
     for (const word of run) {
       const places = byWord.get(word);
       if (!places) {
+        spans.set(quote, null);
         return null;
       }
       if (!candidates || places.length < candidates.length) {
         candidates = places;
       }
     }
+    const failure = failureOf(run, work);
     for (const passage of candidates ?? []) {
-      const span = locateQuote(passage, quote, run);
-      if (span) {
+      const at = runStart(
+        passage.words,
+        { from: 0, to: passage.words.length },
+        run,
+        failure,
+        work
+      );
+      if (at !== -1) {
+        // Mapping a match back to the body scans the shown escapes.
+        work.steps += passage.shown.length;
+        const span = locateQuote(passage, at, quote, quoted);
         spans.set(quote, span);
         return span;
       }

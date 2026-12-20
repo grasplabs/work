@@ -56,7 +56,7 @@ export interface CatchUpLimits {
   reads: number;
   /** Memories judged. */
   memories: number;
-  /** Steps of the matcher (quotes.ts `QuoteIndex.steps`): the work of judging them. */
+  /** Characters indexed and word comparisons in the file and its passages. */
   steps: number;
   /** Memories above the mark looked at. */
   marked: number;
@@ -309,7 +309,10 @@ const judgePage = (
     place?.version_row === current.row
       ? { version: place.after_version, row: place.after_row }
       : { version: 0, row: 0 };
-  const spanOf = evidenceIn(() => storedChunks(sql, source, current.version));
+  const spanOf = evidenceIn(
+    () => storedChunks(sql, source, current.version),
+    spent
+  );
   const steps = index?.steps() ?? 0;
   let judged = 0;
   let last = from;

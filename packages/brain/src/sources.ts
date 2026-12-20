@@ -486,7 +486,6 @@ const record = (
       version,
       file: hash,
       readerSet,
-      chunkTitle: added.title,
       addedAt,
     })
     .returning({ row: sourceVersions.row })
