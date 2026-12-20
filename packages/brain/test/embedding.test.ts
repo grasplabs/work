@@ -573,6 +573,17 @@ describe("embedding through the queue", () => {
     await expect(deniedBy("claim:policy/")).resolves.toStrictEqual([]);
   });
 
+  it("finds statements by meaning for quoted common words in a memories-only search", async () => {
+    const statement = "A question of existence";
+    await writeReports("anna", [statement]);
+    await tick(semanticHost());
+    const pack = await store().recall({
+      ...searchReports('"to be or not to be"', [1, 0]),
+      only: "memories",
+    });
+    expect(pack.memories).toMatchObject([{ statement, found: "meaning" }]);
+  });
+
   it.each(["words", "meaning", "entities"])(
     "checks access before memories-only recall by %s",
     async (way) => {

@@ -1579,8 +1579,13 @@ export const currentFactsFor = (
   );
   const incomplete = new Set(
     [
-      ...rivalsOf(sql, joined, search).filter(({ id }) => !attached.has(id)),
-      ...rivalsOf(sql, displaced, search).filter(({ id }) => !hits.has(id)),
+      ...rivalsOf(sql, joined, search).filter(
+        ({ id, supersededBy }) =>
+          supersededBy === undefined && !attached.has(id)
+      ),
+      ...rivalsOf(sql, displaced, search).filter(
+        ({ id, supersededBy }) => supersededBy === undefined && !hits.has(id)
+      ),
     ].map(factKey)
   );
   const complete = new Set(

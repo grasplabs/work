@@ -832,7 +832,7 @@ export const find = (
   const reader = forIdentityRead(askedReader, withheld);
   const withMemories = only !== "passages";
   const withPassages = only !== "memories";
-  const exacts = withPassages ? exactsOf(question) : [];
+  const exacts = exactsOf(question);
   const terms = termsOf(question);
   const search = {
     automatic: mode === "automatic",
@@ -880,7 +880,7 @@ export const find = (
             : [],
         }));
   const exact =
-    exacts.length === 0
+    !withPassages || exacts.length === 0
       ? { exact: [], capped: [] }
       : way("exact", () => byExact(sql, exacts, reader, search, checked));
   const meant =

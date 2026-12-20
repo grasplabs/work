@@ -478,7 +478,8 @@ const restrictedFacts = (
   const keys = new Set(
     matched
       .filter(
-        ({ attribute, id }) =>
+        ({ attribute, id, supersededBy }) =>
+          supersededBy === undefined &&
           attribute !== null &&
           singleValueAttributes.has(attribute) &&
           restricted.has(id)
@@ -547,8 +548,10 @@ const companyFinding = async (
   const omittedFacts = new Map(
     matchedMemories(linked)
       .filter(
-        ({ attribute }) =>
-          attribute !== null && singleValueAttributes.has(attribute)
+        ({ attribute, supersededBy }) =>
+          supersededBy === undefined &&
+          attribute !== null &&
+          singleValueAttributes.has(attribute)
       )
       .map((hit) => [hit.id, factKeyOf(hit)])
   );
@@ -878,7 +881,13 @@ const withoutLostLinks = (pass: Findings, other?: Findings): Findings => {
   const [shared, own] = pass;
   const lost = other?.[1]?.withheld;
   return own && lost && lost.size > 0
-    ? [shared, withheldLinks(own, { standing: own.standing, withheld: lost })]
+    ? [
+        shared,
+        withheldLinks(own, {
+          standing: own.standing,
+          withheld: new Set([...own.withheld, ...lost]),
+        }),
+      ]
     : pass;
 };
 
