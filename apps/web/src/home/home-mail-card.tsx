@@ -18,18 +18,17 @@ import { CardHead } from "./home-card-head.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { Chevron, MailLines, Receipt, WhoLine } from "./home-mail-parts.tsx";
 import type { ReceiptProps } from "./home-mail-parts.tsx";
-import { isMail } from "./home-mail-stack.ts";
 import type { MailItem } from "./home-mail-stack.ts";
 import { layout, surface } from "./home-mail-styles.ts";
 
-// A card in a tray of its own, whatever its kind; and a mail's again as one
-// draft of a bundle's (home-draft-bundle.tsx), which opens to the
-// whole reply and folds to two lines, who it is from and what about. What
-// was settled stays as a line, with Undo.
+// A card in a tray of its own, for all that is no mail; and a mail in the
+// one tray of them all (home-mail-tray.tsx), which opens to the whole reply
+// and folds to two lines, who it is from and what about. What was settled
+// stays as a line, with Undo.
 
 const styles = stylex.create({
   title: { margin: 0, fontWeight: font.weightNormal },
-  // The whole first row opens and folds the draft.
+  // The whole first row opens and folds the mail.
   press: {
     display: "flex",
     alignItems: "center",
@@ -57,9 +56,9 @@ const styles = stylex.create({
   },
   /** Open, its words are the card's own title: no light under the pointer. */
   open: { backgroundColor: "transparent" },
-  // Brought into view, a draft shows the receipt over it and the start of
+  // Brought into view, a mail shows the receipt over it and the start of
   // its reply.
-  draft: { scrollMarginBlock: `calc(${size.controlLg} + ${space["6"]}) 20rem` },
+  mail: { scrollMarginBlock: `calc(${size.controlLg} + ${space["6"]}) 20rem` },
 });
 
 /** One card in a tray of its own: all of it while it waits, then the line it leaves. */
@@ -79,13 +78,7 @@ export const CardTray = ({
     <div {...stylex.props(surface.block, surface.raised)}>
       {receipt === undefined ? (
         <>
-          {isMail(item) ? (
-            <Heading level={2} size="2xs" tabIndex={-1}>
-              <WhoLine item={item} />
-            </Heading>
-          ) : (
-            <CardHead item={item} />
-          )}
+          <CardHead item={item} />
           {children}
         </>
       ) : (
@@ -95,57 +88,91 @@ export const CardTray = ({
   </article>
 );
 
-/** Whether a draft of the bundle is open, and what opens and folds it. */
+/** Whether a mail among others is open, and what opens and folds it. */
 export interface Disclosure {
   open: boolean;
   onChange: (open: boolean) => void;
 }
 
-/** One draft of a bundle: two lines that open to all of it, or what became of it. */
-export const DraftRow = ({
+/** What stands over a mail's body: what it is, among others as what opens and folds it. */
+const MailHead = ({
   item,
-  disclosure: { open, onChange },
+  word,
+  disclosure,
+}: {
+  item: MailItem;
+  word: string | undefined;
+  disclosure: Disclosure | undefined;
+}) =>
+  disclosure === undefined ? (
+    <Heading level={2} size="2xs" tabIndex={-1}>
+      <WhoLine item={item} />
+    </Heading>
+  ) : (
+    <h3 {...stylex.props(styles.title)}>
+      <button
+        aria-expanded={disclosure.open}
+        onClick={() => {
+          disclosure.onChange(!disclosure.open);
+        }}
+        type="button"
+        {...stylex.props(
+          styles.press,
+          styles.mail,
+          layout.edge,
+          disclosure.open && styles.open,
+          focusRingInset
+        )}
+      >
+        <MailLines
+          end={<Chevron turned={disclosure.open} />}
+          item={item}
+          word={disclosure.open ? undefined : word}
+        />
+      </button>
+    </h3>
+  );
+
+/**
+ * One mail: two lines that open to all of it, or what became of it. With no
+ * others beside it (no `disclosure`) it is always open, and has the same
+ * place on the page as it has among them.
+ */
+export const MailRow = ({
+  item,
+  word,
+  disclosure,
   receipt,
   ref,
   children,
 }: {
   item: MailItem;
-  disclosure: Disclosure;
+  /** What it still needs, for its folded lines. */
+  word: string | undefined;
+  disclosure: Disclosure | undefined;
   receipt: ReceiptProps | undefined;
   ref: Ref<HTMLLIElement>;
   children: ReactNode;
 }) => {
-  const unfolded = open && receipt === undefined;
+  const alone = disclosure === undefined;
   return (
     <li
-      aria-label={item.title}
-      data-home-draft={item.id}
+      aria-label={alone ? undefined : item.title}
+      data-home-mail={item.id}
       ref={ref}
+      role={alone ? "presentation" : undefined}
       {...stylex.props(surface.block, surface.raised)}
     >
       {receipt === undefined ? (
-        <h3 {...stylex.props(styles.title)}>
-          <button
-            aria-expanded={unfolded}
-            onClick={() => {
-              onChange(!unfolded);
-            }}
-            type="button"
-            {...stylex.props(
-              styles.press,
-              styles.draft,
-              layout.edge,
-              unfolded && styles.open,
-              focusRingInset
-            )}
-          >
-            <MailLines end={<Chevron turned={unfolded} />} item={item} />
-          </button>
-        </h3>
+        <MailHead disclosure={disclosure} item={item} word={word} />
       ) : (
-        <Receipt {...receipt} />
+        <Receipt {...receipt} heading={alone} />
       )}
-      <CollapsibleSection open={unfolded}>{children}</CollapsibleSection>
+      <CollapsibleSection
+        open={receipt === undefined && (alone || disclosure.open)}
+      >
+        {children}
+      </CollapsibleSection>
     </li>
   );
 };

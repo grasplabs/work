@@ -11,7 +11,7 @@ import type { CardOutcome } from "./home-card.tsx";
 import { everyoneOf } from "./home-recipients.ts";
 
 // What Home's mail says of itself, in a few words: when it came, who gets
-// the reply, what became of a mail, and how a bundle of drafts stands. Read
+// the reply, what became of a mail, and how all of it stands. Read
 // where it is drawn, never at module load, so it follows the page's
 // language. Pure.
 
@@ -32,9 +32,22 @@ export const mailTime = (iso: string, now: Date): string => {
 const firstName = (name: string): string =>
   name.includes("@") ? name : (name.trim().split(/\s+/u)[0] ?? name);
 
-/** Who several mails are from, by their first names: "Sophie, Daan and Willem". */
-export const firstNames = (names: readonly string[]): string =>
-  formatList([...new Set(names.map(firstName))]);
+/** The names a row of several mails has room for. */
+const namesShown = 3;
+
+/** Who several mails are from, by their first names: "Sophie, Daan and Willem", or "Sophie, Daan, Willem and 7 more". */
+export const firstNames = (names: readonly string[]): string => {
+  const all = [...new Set(names.map(firstName))];
+  const more = all.length - namesShown;
+  return formatList(
+    more > 0
+      ? [
+          ...all.slice(0, namesShown),
+          plural(more, { one: "# more", other: "# more" }),
+        ]
+      : all
+  );
+};
 
 /**
  * Who a reply goes to: "sophie@laurent.example and 2 more", by the first
@@ -63,7 +76,7 @@ export const whoGets = (
 /** What became of a mail, for its mark: a tick, a bell, one on its way, or a neutral mark. */
 export type MailMark = "done" | "later" | "sending" | "neutral";
 
-/** What became of a mail that left, as a bundle counts it. */
+/** What became of a mail that left, as the card of them all counts it. */
 type Became = "sending" | "sent" | "done" | "snoozed" | "dismissed" | "muted";
 
 const became = (outcome: CardOutcome): Became => {
@@ -167,27 +180,27 @@ export const receiptWords = (
   }
 };
 
-/** Every draft of a bundle that went one way: "All 4 drafts sent", "4 drafts snoozed". */
+/** All mail that went one way: "All 4 replies sent", "4 emails snoozed". */
 const allWords = (way: Became, total: number): string =>
   ({
     sending: () =>
-      plural(total, { one: "Sending # draft", other: "Sending # drafts" }),
+      plural(total, { one: "Sending # reply", other: "Sending # replies" }),
     sent: () =>
-      plural(total, { one: "# draft sent", other: "All # drafts sent" }),
+      plural(total, { one: "# reply sent", other: "All # replies sent" }),
     done: () =>
       plural(total, {
-        one: "# draft marked done",
-        other: "All # drafts marked done",
+        one: "# email marked done",
+        other: "All # emails marked done",
       }),
     snoozed: () =>
-      plural(total, { one: "# draft snoozed", other: "# drafts snoozed" }),
+      plural(total, { one: "# email snoozed", other: "# emails snoozed" }),
     dismissed: () =>
-      plural(total, { one: "# draft dismissed", other: "# drafts dismissed" }),
+      plural(total, { one: "# email dismissed", other: "# emails dismissed" }),
     muted: () =>
-      plural(total, { one: "# draft left out", other: "# drafts left out" }),
+      plural(total, { one: "# email left out", other: "# emails left out" }),
   })[way]();
 
-/** Some of a bundle that went one way, beside others: "2 sent". */
+/** Some of the mail that went one way, beside others: "2 sent". */
 const someWords = (way: Became, count: number): string =>
   ({
     sending: () => plural(count, { one: "# sending", other: "# sending" }),
@@ -209,7 +222,7 @@ const ways = [
 ] as const satisfies readonly Became[];
 
 /**
- * How a bundle of `total` drafts stands, each that left by its own name:
+ * How a card of `total` mails stands, each that left by its own name:
  * nothing snoozed, dismissed or still on its way counts as sent.
  */
 export const progressWords = (
@@ -223,7 +236,7 @@ export const progressWords = (
   const waiting = total - left.length;
   const [first] = parts;
   if (first === undefined) {
-    return plural(total, { one: "# draft ready", other: "# drafts ready" });
+    return plural(total, { one: "# email", other: "# emails" });
   }
   if (parts.length === 1 && waiting === 0) {
     return allWords(first.way, total);

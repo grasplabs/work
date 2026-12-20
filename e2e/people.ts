@@ -585,7 +585,7 @@ const cast = {
   workflowDrawnDecides: { builder: "builder", admin: "admin", decider: "user" },
   languages: { member: "user" },
   outline: { member: "user" },
-  home: { member: "user", writer: "user", sender: "user" },
+  home: { member: "user", writer: "user", sender: "user", reader: "user" },
   brain: { member: "user" },
   frameSidebar: { member: "user" },
   brainMeaning: { member: "user" },

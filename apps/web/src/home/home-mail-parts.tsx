@@ -45,8 +45,8 @@ import { HomeSourceBadge } from "./home-source-badge.tsx";
 // What Home's cards are read from: who wrote a mail and what about, a
 // hairline, why a card is here with what it is about a press away, and the
 // line it leaves once it was settled. Everything read is in one size and one weight; only
-// its ink says what comes first. The same parts draw one mail in a tray of
-// its own and each draft of a bundle (home-mail-card.tsx).
+// its ink says what comes first. The same parts draw a mail by itself and
+// each among others (home-mail-card.tsx).
 
 const styles = stylex.create({
   chevron: {
@@ -68,6 +68,9 @@ const styles = stylex.create({
     minHeight: "4rem",
     paddingBlock: space["3"],
   },
+  // A long name gives way to what the mail still needs.
+  sender: { alignItems: "baseline", display: "flex", minWidth: 0 },
+  needs: { flexShrink: 0, whiteSpace: "pre" },
   // Centred on the two lines before it, never on the first alone.
   tail: {
     display: "flex",
@@ -170,27 +173,38 @@ export const Chevron = ({ turned }: { turned: boolean }) => (
  */
 export const MailLines = ({
   item,
+  word,
   end,
 }: {
   item: MailItem;
+  /** What it still needs, beside who wrote. */
+  word?: string | undefined;
   /** What stands after the time. */
   end?: ReactNode;
 }) => {
   const { t } = useLingui();
   const now = useMinute();
   const { entry } = item.subject;
+  const urgent = t`Urgent`;
+  // Among others no row of the list says it is urgent.
+  const said = word ?? (end !== undefined && item.urgent ? urgent : undefined);
   return (
     <>
       <HomeSourceBadge source={item.source} />
       <span {...stylex.props(layout.grow)}>
-        <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
-          <span {...stylex.props(layout.strong)}>
+        <span {...stylex.props(styles.sender)}>
+          <Text as="span" color="default" size="sm" truncate>
             {entry.from ?? item.source?.name}
-          </span>
-          {item.urgent ? (
-            <span {...stylex.props(visuallyHidden)}>{` · ${t`Urgent`}`}</span>
+          </Text>
+          {said === undefined ? null : (
+            <span {...stylex.props(styles.needs)}>
+              <Text as="span" color="muted" size="sm">{` · ${said}`}</Text>
+            </span>
+          )}
+          {item.urgent && said !== urgent ? (
+            <span {...stylex.props(visuallyHidden)}>{` · ${urgent}`}</span>
           ) : null}
-        </Text>
+        </span>
         <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
           {entry.subject ?? item.title}
         </Text>
@@ -407,18 +421,15 @@ export interface ReceiptProps {
   problem: string | undefined;
   /** Puts it back; none for what went out already. */
   onUndo: (() => void) | undefined;
-  /** On to the next item that waits, where nothing else of Home's leads there. */
-  onNext?: (() => void) | undefined;
 }
 
-/** One line for what was settled: its mark, what became of it, what it was, and a way back or on. */
+/** One line for what was settled: its mark, what became of it, what it was, and a way back. */
 export const Receipt = ({
   item,
   outcome,
   busy,
   problem,
   onUndo,
-  onNext,
   heading = false,
 }: ReceiptProps & {
   /** The line is the card's own heading, to land focus on. */
@@ -459,11 +470,6 @@ export const Receipt = ({
               message: "Undo",
               context: "puts a card set aside back on Home",
             })}
-          </Button>
-        )}
-        {onNext === undefined ? null : (
-          <Button onClick={onNext} size="sm" variant="outline">
-            {t({ message: "Next", context: "goes to the next item on Home" })}
           </Button>
         )}
       </div>

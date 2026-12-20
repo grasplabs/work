@@ -1225,6 +1225,7 @@ msgid "{more, plural, one {# more file} other {# more files}}"
 msgstr "{more, plural, one {# ander bestand} other {# andere bestanden}}"
 
 #: src/chat/app-plan-card.tsx
+#: src/home/home-mail-words.ts
 msgid "{more, plural, one {# more} other {# more}}"
 msgstr "{more, plural, one {nog #} other {nog #}}"
 
@@ -1957,44 +1958,44 @@ msgid "{total, plural, one {{runs} run in the last {days} days} other {{runs} ru
 msgstr "{total, plural, one {{runs} run in de afgelopen {days} dagen} other {{runs} runs in de afgelopen {days} dagen}}"
 
 #: src/home/home-mail-words.ts
-msgid "{total, plural, one {# draft dismissed} other {# drafts dismissed}}"
-msgstr "{total, plural, one {# concept genegeerd} other {# concepten genegeerd}}"
+msgid "{total, plural, one {# email dismissed} other {# emails dismissed}}"
+msgstr "{total, plural, one {# e-mail genegeerd} other {# e-mails genegeerd}}"
+
+#: src/home/home-mail-stack.ts
+msgid "{total, plural, one {# email for you} other {# emails for you}}"
+msgstr "{total, plural, one {# e-mail voor je} other {# e-mails voor je}}"
 
 #: src/home/home-mail-words.ts
-msgid "{total, plural, one {# draft left out} other {# drafts left out}}"
-msgstr "{total, plural, one {# concept weggelaten} other {# concepten weggelaten}}"
+msgid "{total, plural, one {# email left out} other {# emails left out}}"
+msgstr "{total, plural, one {# e-mail weggelaten} other {# e-mails weggelaten}}"
 
 #: src/home/home-mail-words.ts
-msgid "{total, plural, one {# draft marked done} other {All # drafts marked done}}"
-msgstr "{total, plural, one {# concept afgevinkt} other {Alle # concepten afgevinkt}}"
+msgid "{total, plural, one {# email marked done} other {All # emails marked done}}"
+msgstr "{total, plural, one {# e-mail afgevinkt} other {Alle # e-mails afgevinkt}}"
 
 #: src/home/home-mail-words.ts
-msgid "{total, plural, one {# draft ready} other {# drafts ready}}"
-msgstr "{total, plural, one {# concept klaar} other {# concepten klaar}}"
+msgid "{total, plural, one {# email snoozed} other {# emails snoozed}}"
+msgstr "{total, plural, one {# e-mail uitgesteld} other {# e-mails uitgesteld}}"
 
 #: src/home/home-mail-words.ts
-msgid "{total, plural, one {# draft sent} other {All # drafts sent}}"
-msgstr "{total, plural, one {# concept verstuurd} other {Alle # concepten verstuurd}}"
-
-#: src/home/home-mail-words.ts
-msgid "{total, plural, one {# draft snoozed} other {# drafts snoozed}}"
-msgstr "{total, plural, one {# concept uitgesteld} other {# concepten uitgesteld}}"
+msgid "{total, plural, one {# email} other {# emails}}"
+msgstr "{total, plural, one {# e-mail} other {# e-mails}}"
 
 #: src/brain/interviews.tsx
 msgid "{total, plural, one {# interview finished so far.} other {# interviews finished so far.}}"
 msgstr "{total, plural, one {Tot nu toe # interview afgerond.} other {Tot nu toe # interviews afgerond.}}"
 
-#: src/home/home-mail-stack.ts
-msgid "{total, plural, one {Created # draft for you} other {Created # drafts for you}}"
-msgstr "{total, plural, one {# concept voor je gemaakt} other {# concepten voor je gemaakt}}"
+#: src/home/home-mail-words.ts
+msgid "{total, plural, one {# reply sent} other {All # replies sent}}"
+msgstr "{total, plural, one {# antwoord verstuurd} other {Alle # antwoorden verstuurd}}"
 
 #: src/frame/ui-words.tsx
 msgid "{total, plural, one {Ran # test} other {Ran # tests}}"
 msgstr "{total, plural, one {# test uitgevoerd} other {# tests uitgevoerd}}"
 
 #: src/home/home-mail-words.ts
-msgid "{total, plural, one {Sending # draft} other {Sending # drafts}}"
-msgstr "{total, plural, one {# concept wordt verstuurd} other {# concepten worden verstuurd}}"
+msgid "{total, plural, one {Sending # reply} other {Sending # replies}}"
+msgstr "{total, plural, one {# antwoord wordt verstuurd} other {# antwoorden worden verstuurd}}"
 
 #: ../research/client/results.tsx
 msgid "{total, plural, one {The interviewer found {found} of # fact.} other {The interviewer found {found} of # facts.}}"
@@ -6520,7 +6521,7 @@ msgid "Code of {file}"
 msgstr "Code van {file}"
 
 #: src/apps/app-code.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-mail-tray.tsx
 msgid "Collapse all"
 msgstr "Alles inklappen"
 
@@ -8849,10 +8850,6 @@ msgstr "Opstellen: “{title}”"
 msgid "Drafting for {topic}"
 msgstr "Schrijft een concept voor {topic}"
 
-#: src/home/home-draft-bundle.tsx
-msgid "Drafts"
-msgstr "Concepten"
-
 #: src/agents/new-agent-steps.tsx
 msgid "Drafts and events, once confirmed"
 msgstr "Concepten en afspraken, na bevestiging"
@@ -9203,6 +9200,10 @@ msgstr "Gemaild door Grasp"
 #: src/brain/interviews.tsx
 msgid "Emailed by Grasp, from {domain}"
 msgstr "Gemaild door Grasp, vanaf {domain}"
+
+#: src/home/home-mail-tray.tsx
+msgid "Emails"
+msgstr "E-mails"
 
 #: src/agents/agent-look.tsx
 msgid "Ember"
@@ -9899,7 +9900,7 @@ msgid "Existing App"
 msgstr "Bestaande App"
 
 #: src/apps/app-code.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-mail-tray.tsx
 msgid "Expand all"
 msgstr "Alles uitklappen"
 
@@ -15238,12 +15239,6 @@ msgstr "Nieuwere gebeurtenis"
 msgid "Next"
 msgstr "Volgende"
 
-#: src/home/home-draft-bundle.tsx
-#: src/home/home-mail-parts.tsx
-msgctxt "goes to the next item on Home"
-msgid "Next"
-msgstr "Volgende"
-
 #: src/frame/ui-words.tsx
 msgctxt "the next question"
 msgid "Next"
@@ -18329,6 +18324,10 @@ msgstr "De preview wordt voorbereid"
 #: src/home/home-mail-body.tsx
 msgid "Preparing your reply…"
 msgstr "Je antwoord wordt voorbereid…"
+
+#: src/home/home-card.tsx
+msgid "Preparing…"
+msgstr "Bezig…"
 
 #: src/frame/ui-words.tsx
 msgctxt "ranges of dates to pick"
@@ -30282,6 +30281,11 @@ msgstr "Je wijzigingen gaan live voor iedereen met wie hij gedeeld is."
 #: src/error-words.ts
 msgid "Your changes were only partly published. Publish again to finish."
 msgstr "Je wijzigingen zijn maar deels gepubliceerd. Publiceer opnieuw om het af te ronden."
+
+#: src/home/home-card.tsx
+msgctxt "a mail that needs a decision"
+msgid "Your choice"
+msgstr "Jouw keuze"
 
 #: ../research/client/choose.tsx
 msgid "Your choice wasn’t saved. Check your connection and try again."

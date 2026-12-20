@@ -131,7 +131,8 @@ const reply = (revision: string, recipients: HomeRecipients): HomePrepared =>
   });
 
 /**
- * Puts one mail on `person`'s Home, its reply ready to `recipients`.
+ * Puts a mail on `person`'s Home, its reply ready to `recipients`, and one
+ * for each of `others`, by subject, after it, with the same reply ready.
  * `redraft` has the next run of their brief make that reply anew, to
  * others, while Home is open: from the first `making` until `made`, Home
  * sees it under way.
@@ -139,44 +140,46 @@ const reply = (revision: string, recipients: HomeRecipients): HomePrepared =>
 export const mailFor = async (
   person: Person,
   subject: string,
-  recipients: HomeRecipients
+  recipients: HomeRecipients,
+  others: readonly string[] = []
 ) => {
   const connectionId = await ownMailbox(person, `${randomUUID()}@acme.test`);
   const now = new Date();
-  const key = `mail:${connectionId}/${randomUUID()}`;
+  const mails = [subject, ...others].map((about) => ({
+    about,
+    key: `mail:${connectionId}/${randomUUID()}`,
+  }));
   const at = now.toISOString();
   const brief: HomeBrief = homeBriefSchema.parse({
     format: homeBriefFormat,
     madeAt: at,
     since: new Date(now.getTime() - 24 * 60 * 60_000).toISOString(),
-    entries: [
-      {
-        kind: "reply",
-        key,
-        text: subject,
-        at,
-        latestAt: at,
-        cites: [{ key: `sync:${connectionId}/1/mail`, connectionId }],
-        dismissLabel: null,
-        card: "needs_reply",
-        priority: 1,
-        consultSkills: [],
-        skills: "",
-        needsCalendar: false,
-        declineSuitable: false,
-        thread: "thread-1",
-        version: 1,
-        bodyLength: 31,
-        people: recipients.to,
-        related: [],
-        from: "Lena de Vries",
-        subject,
-        summary: null,
-        snippet: "Can you come by next Tuesday?",
-        mailUrl: null,
-        messages: 1,
-      },
-    ],
+    entries: mails.map(({ about, key }, index) => ({
+      kind: "reply",
+      key,
+      text: about,
+      at,
+      latestAt: at,
+      cites: [{ key: `sync:${connectionId}/${index + 1}/mail`, connectionId }],
+      dismissLabel: null,
+      card: "needs_reply",
+      priority: index + 1,
+      consultSkills: [],
+      skills: "",
+      needsCalendar: false,
+      declineSuitable: false,
+      thread: `thread-${index}`,
+      version: 1,
+      bodyLength: 31,
+      people: recipients.to,
+      related: [],
+      from: "Lena de Vries",
+      subject: about,
+      summary: null,
+      snippet: "Can you come by next Tuesday?",
+      mailUrl: null,
+      messages: 1,
+    })),
     sources: [],
     unreachable: 0,
   });
@@ -188,25 +191,30 @@ export const mailFor = async (
     },
   ]);
   const { core, api } = apiOf(person);
-  let state: string;
+  const states = new Map<string, string>();
   try {
     const { items } = await api.waiting.list();
-    const item = items.find(
-      (each) => each.kind === "brief" && each.entry.key === key
-    );
-    if (item?.kind !== "brief" || item.state === null) {
-      throw new Error(`The mail “${subject}” isn't on Home`);
+    for (const item of items) {
+      if (item.kind === "brief" && item.state !== null) {
+        states.set(item.entry.key, item.state);
+      }
     }
-    ({ state } = item);
   } finally {
     core[Symbol.dispose]();
   }
-  await inWorkspace(person, [
-    {
-      sql: "INSERT INTO home_cards (card_key, state, prepared) VALUES (?, ?, ?)",
-      params: [key, state, JSON.stringify(reply("first", recipients))],
-    },
-  ]);
+  await inWorkspace(
+    person,
+    mails.map(({ about, key }) => {
+      const state = states.get(key);
+      if (state === undefined) {
+        throw new Error(`The mail “${about}” isn't on Home`);
+      }
+      return {
+        sql: "INSERT INTO home_cards (card_key, state, prepared) VALUES (?, ?, ?)",
+        params: [key, state, JSON.stringify(reply("first", recipients))],
+      };
+    })
+  );
   return {
     /** A run makes their brief from now on. */
     making: async () => {
@@ -222,7 +230,7 @@ export const mailFor = async (
       await inWorkspace(person, [
         {
           sql: "UPDATE home_cards SET prepared = ? WHERE card_key = ?",
-          params: [JSON.stringify(reply("second", next)), key],
+          params: [JSON.stringify(reply("second", next)), mails[0]?.key],
         },
         {
           sql: "UPDATE home_briefs SET claim = NULL, claimed_at = NULL WHERE id = 1",

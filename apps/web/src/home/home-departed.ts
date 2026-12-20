@@ -37,7 +37,6 @@ export type DepartStage = "striking" | "done" | "leaving";
 
 /** A card that left what waits this visit, kept in place until it fades out. */
 interface Departed {
-  bundled: boolean;
   item: HomeItem;
   outcome: CardOutcome;
   /** The read it left in: a later read that lists it open again wins. */
@@ -65,7 +64,6 @@ export const useDeparted = (
     underWay().map(({ item, to }) => ({
       item,
       outcome: { kind: "sending", to },
-      bundled: false,
       readAt: read.feed.readAt,
       stage: "done",
       remainingMs: DEPART_HOLD_MS,
@@ -211,11 +209,6 @@ export const useDeparted = (
   ].toSorted(homeOrder);
   const outcomes = new Map(kept.map((left) => [left.item.id, outcomeOf(left)]));
   const stages = new Map(kept.map((left) => [left.item.id, left.stage]));
-  // What left from a bundle stays in it (home-mail-stack.ts). Undo and
-  // expiry remove this fact with the receipt it belongs to.
-  const bundledIds = new Set(
-    kept.filter((each) => each.bundled).map((each) => each.item.id)
-  );
   const rows: HomeRow[] = cards.map((item) => ({
     item,
     outcome: outcomes.get(item.id),
@@ -233,7 +226,7 @@ export const useDeparted = (
     item: HomeItem,
     outcome: CardOutcome | undefined,
     words: string,
-    { bundled = false, quiet = false } = {}
+    { quiet = false } = {}
   ): Promise<void> => {
     const now = clock();
     if (outcome !== undefined) {
@@ -243,8 +236,6 @@ export const useDeparted = (
           ...was.filter((left) => left !== before),
           {
             item,
-            // An answer to what left before finds it where it was.
-            bundled: before?.bundled ?? bundled,
             outcome,
             readAt: latestRead.current,
             stage: still ? "done" : "striking",
@@ -308,7 +299,6 @@ export const useDeparted = (
     rows,
     outcomes,
     stages,
-    bundledIds,
     later: snoozedItems,
     onOutcome,
     onBack,

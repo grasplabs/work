@@ -1,10 +1,11 @@
+import { needsAnswer } from "@grasp-os/shared/home-preferences";
 import type { HomePreferences } from "@grasp-os/shared/home-preferences";
 import { dismissItemSchema } from "@grasp-os/shared/waiting";
 import type { HomeItemStateEntry } from "@grasp-os/shared/waiting";
 import { nothing } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import type { z } from "zod";
 
@@ -20,7 +21,7 @@ import { HomeDecisionBody } from "./home-decision-body.tsx";
 import type { DepartStage } from "./home-departed.ts";
 import type { HomeItem } from "./home-items.ts";
 import { HomeMailBody } from "./home-mail-body.tsx";
-import { CardTray, DraftRow } from "./home-mail-card.tsx";
+import { CardTray, MailRow } from "./home-mail-card.tsx";
 import type { Disclosure } from "./home-mail-card.tsx";
 import { isMail } from "./home-mail-stack.ts";
 import type { MailReply } from "./home-mail-stack.ts";
@@ -81,8 +82,8 @@ export interface CardRequest {
   undoing?: boolean;
 }
 
-// Mail can move between an individual card and the bundle during an RPC.
-// Store its request beside the edits. Other cards keep their own state.
+// Home can go and come back while a mail's request is on its way: it is
+// kept beside the edits. Other cards keep their own state.
 const useCardState = (reply: MailReply | undefined, open: boolean) => {
   const [local, setLocal] = useState<CardRequest>({ busy: false });
   // Reopening a card clears a refusal from its receipt.
@@ -110,8 +111,9 @@ const useCardState = (reply: MailReply | undefined, open: boolean) => {
   };
 };
 
+/** How something was asked of a card. */
 export interface MailAction {
-  bundled: boolean;
+  /** The card, where it was asked with the keys: focus goes on from it. */
   focusFrom: HTMLElement | null;
 }
 
@@ -228,6 +230,21 @@ const HomeCardBody = ({
   </div>
 );
 
+/** What a folded mail still needs, in a word or two: a choice, or a moment; nothing once its reply is ready, or while the person has to ask for it. */
+const useNeeds = (reply: MailReply | undefined): string | undefined => {
+  const { t } = useLingui();
+  if (reply === undefined) {
+    return undefined;
+  }
+  const { prepared, preparing, canPrepare } = reply;
+  if (prepared === null) {
+    return canPrepare && preparing.state === "busy" ? t`Preparing…` : undefined;
+  }
+  return needsAnswer(prepared) || prepared.options.length > 0
+    ? t({ message: "Your choice", context: "a mail that needs a decision" })
+    : undefined;
+};
+
 /** Whether `outcome` can be undone: never a verdict, which acted already, nor a reply core has. */
 const isUndoable = (
   outcome: CardOutcome | undefined,
@@ -250,12 +267,10 @@ export const HomeCard = ({
   muteFull = false,
   reply,
   disclosure,
-  regroupFocus,
   onOutcome,
   onRefused,
   onSend,
   onTakeBack,
-  onNext,
   onHold,
 }: {
   item: HomeItem;
@@ -268,10 +283,8 @@ export const HomeCard = ({
   muteFull?: boolean;
   /** A mail's reply: what was prepared, and what the person did to it. */
   reply?: MailReply | undefined;
-  /** Given for a draft in the bundle: whether it is open there. */
+  /** Given for a mail among others: whether it is open there. */
   disclosure?: Disclosure;
-  /** Focus inside a standalone mail just before it joins a bundle. */
-  regroupFocus?: RefObject<string | undefined> | undefined;
   /** It left what waits (or came back, `undefined`), saying `said`. */
   onOutcome: (
     item: HomeItem,
@@ -285,8 +298,6 @@ export const HomeCard = ({
   onSend?: (reply: SentReply, mail: MailAction) => void;
   /** Takes the reply back while that can still be done. */
   onTakeBack?: ((mail: MailAction) => void) | undefined;
-  /** On to the next item that waits, from what is left of this one. */
-  onNext?: (() => void) | undefined;
   /** Pauses or resumes the 15 s hold timer while the done card is hovered or focused. */
   onHold?: (id: string, held: boolean) => void;
 }) => {
@@ -307,17 +318,8 @@ export const HomeCard = ({
     busy || problem !== undefined,
     onHold
   );
-  useLayoutEffect(() => {
-    const node = cardRef.current;
-    return () => {
-      if (regroupFocus !== undefined && hasLiveFocus(node)) {
-        regroupFocus.current = itemId;
-      }
-    };
-  }, [regroupFocus, itemId]);
   /** Where focus was, if an act from the keyboard takes away what had it. */
   const focusNow = (): MailAction => ({
-    bundled: disclosure !== undefined,
     focusFrom:
       !byPointer.current && hasLiveFocus(cardRef.current)
         ? cardRef.current
@@ -487,8 +489,8 @@ export const HomeCard = ({
           onUndo: isUndoable(outcome, onTakeBack !== undefined)
             ? undo
             : undefined,
-          onNext,
         };
+  const word = useNeeds(reply);
   const body =
     isMail(item) && reply !== undefined ? (
       <HomeMailBody
@@ -513,16 +515,17 @@ export const HomeCard = ({
     ) : (
       <HomeCardBody act={act} directory={directory} item={item} />
     );
-  if (isMail(item) && disclosure !== undefined) {
+  if (isMail(item)) {
     return (
-      <DraftRow
+      <MailRow
         disclosure={disclosure}
         item={item}
         receipt={receipt}
         ref={cardRef}
+        word={word}
       >
         {body}
-      </DraftRow>
+      </MailRow>
     );
   }
   return (

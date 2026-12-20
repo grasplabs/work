@@ -269,3 +269,92 @@ test("a page scrolled under a held name lights the line it would land on, which 
     .poll(() => replies, { timeout: 20_000 })
     .toStrictEqual([{ to: [sam], cc: [...others, lena], bcc: [] }]);
 });
+
+// Every row's card stands beside the list, and all mail is one row and one
+// card, in the page as it is laid out: what a press brings into view, and
+// which row is lit as the page scrolls.
+test("a person goes through Home by its rows and by scrolling, all mail in one card, and finds what they typed as they left it", async ({
+  pageOf,
+}) => {
+  const { reader } = peopleIn("home");
+  const tag = randomUUID().slice(0, 8);
+  const subjects = ["Dock", "Audit", "Lease", "Invoice"].map(
+    (about) => `${about} ${tag}`
+  );
+  const [first = "", ...others] = subjects;
+  await mailFor(
+    reader,
+    first,
+    { to: ["lena@client.test"], cc: [], bcc: [] },
+    others
+  );
+  const writes: string[] = [];
+  for (const each of ["a", "b", "c"]) {
+    // oxlint-disable-next-line no-await-in-loop -- held in turn, so their order is known
+    writes.push(`heldWrite:${await heldFor(reader, `${tag}-${each}`)}`);
+  }
+  const page = await pageOf(reader);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto("/inbox");
+
+  const mail = page.getByRole("article", { name: "4 emails for you" });
+  const toggle = (about: string) =>
+    mail.getByRole("button", { name: new RegExp(about, "u") });
+  const rows = page.locator("[data-home-row]");
+  const lit = page.locator('[data-home-row] a[aria-current="page"]');
+  const write = (id: string) => page.locator(`[data-home-item="${id}"]`);
+  const row = (id: string) => page.locator(`[data-home-row="${id}"] a`);
+
+  // Four mails and three writes: four rows, and seven things on the count.
+  await expect(mail).toBeVisible({ timeout: 20_000 });
+  await expect(rows).toHaveCount(4);
+  await expect.poll(async () => await homeCount(page)).toBe(7);
+  await expect(page.locator("[data-home-slot]")).toHaveCount(4);
+
+  // A mail opens in the card, and what is typed in it stays as the person
+  // goes to another card and comes back.
+  await page.getByRole("link", { name: /4 emails for you/u }).click();
+  await toggle("Lease").click();
+  const typed = "Hi Lena, the lease is signed.";
+  const box = mail
+    .getByRole("listitem", { name: /Lease/u })
+    .getByRole("textbox", { name: "Your reply" });
+  await box.fill(typed);
+  for (const id of writes) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, as a person goes
+    await row(id).click();
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await expect(row(id)).toHaveAttribute("aria-current", "page");
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await expect(write(id)).toBeInViewport({ ratio: 0.9 });
+  }
+  await page.getByRole("link", { name: /4 emails for you/u }).click();
+  await expect(box).toHaveValue(typed);
+
+  // Scrolled from its top to its end, every row has its turn, in order.
+  const names = await rows.getByRole("link").allTextContents();
+  await page.mouse.move(900, 300);
+  await page.mouse.wheel(0, -10_000);
+  await expect(lit).toHaveText(names[0] ?? "");
+  const seen = new Set<string>();
+  await expect
+    .poll(
+      async () => {
+        await page.mouse.wheel(0, 40);
+        seen.add((await lit.textContent()) ?? "");
+        return [...seen];
+      },
+      { intervals: [50], timeout: 20_000 }
+    )
+    .toStrictEqual(names);
+
+  // The address of a mail inside the card opens it there and brings it up.
+  const invoice = await mail
+    .getByRole("listitem", { name: /Invoice/u })
+    .getAttribute("data-home-mail");
+  await page.goto(`/inbox?item=${encodeURIComponent(invoice ?? "")}`);
+  await expect(toggle("Invoice")).toHaveAttribute("aria-expanded", "true", {
+    timeout: 20_000,
+  });
+  await expect(toggle("Invoice")).toBeInViewport({ ratio: 1 });
+});

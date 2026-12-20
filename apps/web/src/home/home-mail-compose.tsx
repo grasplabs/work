@@ -180,7 +180,8 @@ export const Compose = ({
   disabled: boolean;
   onSend: () => void;
 }) => {
-  const { people, work, onWork, onLine, onMove, onPeople, onTidy } = reply;
+  const { people, work, onWork, onLine, onMove, onPeople, onTidy, onTouch } =
+    reply;
   const { choice } = pickedOf(prepared, work);
   const sends = item.subject.sending === "on" && people !== null;
   const known = new Set(
@@ -189,12 +190,6 @@ export const Compose = ({
       ...Object.values(prepared.recipients ?? {}).flat(),
     ].map((address) => address.toLowerCase())
   );
-  const touch = () => {
-    reply.onTouch();
-    if (!work.touched) {
-      onWork({ touched: true });
-    }
-  };
   return (
     <div {...stylex.props(surface.block, surface.outgoing)}>
       {people === null ? null : (
@@ -205,7 +200,7 @@ export const Compose = ({
           onMove={onMove}
           onPeople={onPeople}
           onTidy={onTidy}
-          onTouch={touch}
+          onTouch={onTouch}
           open={reply.lines}
           people={people}
           version={JSON.stringify([item.subject.state, prepared.revision])}
@@ -215,7 +210,7 @@ export const Compose = ({
         choice={choice}
         disabled={disabled}
         onPick={(next) => {
-          reply.onTouch();
+          onTouch();
           onWork({ choice: next });
         }}
         prepared={prepared}
@@ -228,7 +223,7 @@ export const Compose = ({
         disabled={disabled}
         sends={sends}
         onSend={onSend}
-        onTouch={touch}
+        onTouch={onTouch}
       />
     </div>
   );

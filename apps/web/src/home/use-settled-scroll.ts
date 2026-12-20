@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent } from "react";
 import type { RefObject } from "react";
 
 /** The box that scrolls an element: Home's own pane, never the frame round it. */
-const paneOf = (element: HTMLElement): HTMLElement | undefined => {
+export const paneOf = (element: HTMLElement): HTMLElement | undefined => {
   for (let box = element.parentElement; box !== null; box = box.parentElement) {
     if (/auto|scroll/u.test(getComputedStyle(box).overflowY)) {
       return box;
@@ -54,9 +54,12 @@ export const useSettledScroll = (
     const element = target();
     const pane = element ? paneOf(element) : undefined;
     if (element && pane) {
+      const top = distance(element, pane, block);
       pane.scrollBy({
-        top: distance(element, pane, block),
-        behavior: still ? "auto" : "smooth",
+        top,
+        // More than a view away, it is there at once, never in a long glide.
+        behavior:
+          still || Math.abs(top) > pane.clientHeight ? "auto" : "smooth",
       });
     }
   });

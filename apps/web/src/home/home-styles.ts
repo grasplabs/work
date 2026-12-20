@@ -91,6 +91,8 @@ export const homeStyles = stylex.create({
     minWidth: 0,
     outline: "none",
   },
+  /** Where it stays, as tall as it is now (use-stays-beside.ts). */
+  stays: (top: number) => ({ top: `${top}px` }),
   intro: { display: "flex", flexDirection: "column", gap: space["4"] },
   name: { color: colors.mutedForeground },
   // Each sentence breaks into even lines, so no short tail hangs under a
@@ -110,7 +112,12 @@ export const homeStyles = stylex.create({
     gap: space["4"],
     minWidth: 0,
   },
-  // The one card or bundle shown. Brought into view, it stands as far under
-  // the pane's edge as it does at rest beside the list.
-  stage: { minWidth: 0, scrollMarginBlockStart: space["5"] },
+  // A card for each row, one under the other. Brought into view, each
+  // stands as far under the pane's edge as the first does at rest.
+  stream: {
+    display: { default: "flex", ":empty": "none" },
+    flexDirection: "column",
+    gap: space["5"],
+    minWidth: 0,
+  },
 });
