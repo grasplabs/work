@@ -367,9 +367,7 @@ const WhichOne = ({
       {...stylex.props(look.stack, styles.needs, fadeIn)}
     >
       <Text as="p" color="muted" size="sm">
-        <Trans>
-          This message seems to be from someone else. Who gets the reply?
-        </Trans>
+        <Trans>This seems from someone else. Who gets the reply?</Trans>
       </Text>
       <Suggestions aria-label={t`Who gets the reply`}>
         {[address, to].map((each) =>
@@ -743,7 +741,7 @@ export const Composer = ({
           to={to}
         />
       )}
-      {out.length === 0 ? null : (
+      {out.length === 0 || sender !== undefined ? null : (
         <LeftOut
           files={out}
           onAdd={(file) => {

@@ -26191,10 +26191,6 @@ msgstr "Dit bericht kon niet worden verstuurd. Laad de pagina opnieuw en stuur h
 msgid "This message is no longer available. Check your mailbox."
 msgstr "Dit bericht is niet meer beschikbaar. Kijk in je mailbox."
 
-#: src/teammates/composer.tsx
-msgid "This message seems to be from someone else. Who gets the reply?"
-msgstr "Dit bericht lijkt van iemand anders te komen. Wie krijgt het antwoord?"
-
 #: src/frame/ui-words.tsx
 msgid "This month"
 msgstr "Deze maand"
@@ -26504,6 +26500,10 @@ msgstr "Deze run is gestopt door een Grasp-update. Start de workflow opnieuw."
 #: ../research/client/results.tsx
 msgid "This score is about how much the interviewer found out, not about you."
 msgstr "Deze score gaat over hoeveel de interviewer te weten kwam, niet over jou."
+
+#: src/teammates/composer.tsx
+msgid "This seems from someone else. Who gets the reply?"
+msgstr "Dit lijkt van iemand anders. Wie krijgt antwoord?"
 
 #: src/connections/connector-form.tsx
 msgid "This server is ready to add"

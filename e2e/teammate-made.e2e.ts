@@ -110,7 +110,8 @@ test("an owner makes a teammate, gives it a message and checks, copies and finis
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(ada);
   await expect(main.getByText(/^You copied an edited version/u)).toBeVisible();
-  await press("Done");
+  // What was copied isn't what stands here, so Done says which it is about.
+  await press("Finish with the earlier version");
   await expect(
     main.getByText(
       "You copied an edited version. The final wording isn’t saved."

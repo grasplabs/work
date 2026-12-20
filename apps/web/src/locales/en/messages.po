@@ -26191,10 +26191,6 @@ msgstr "This message couldn't be sent. Reload the page and send it again."
 msgid "This message is no longer available. Check your mailbox."
 msgstr "This message is no longer available. Check your mailbox."
 
-#: src/teammates/composer.tsx
-msgid "This message seems to be from someone else. Who gets the reply?"
-msgstr "This message seems to be from someone else. Who gets the reply?"
-
 #: src/frame/ui-words.tsx
 msgid "This month"
 msgstr "This month"
@@ -26504,6 +26500,10 @@ msgstr "This run was stopped by a Grasp update. Start the workflow again."
 #: ../research/client/results.tsx
 msgid "This score is about how much the interviewer found out, not about you."
 msgstr "This score is about how much the interviewer found out, not about you."
+
+#: src/teammates/composer.tsx
+msgid "This seems from someone else. Who gets the reply?"
+msgstr "This seems from someone else. Who gets the reply?"
 
 #: src/connections/connector-form.tsx
 msgid "This server is ready to add"
