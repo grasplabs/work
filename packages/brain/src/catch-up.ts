@@ -2,6 +2,7 @@ import { withinTime } from "@grasp-os/shared/deadline";
 
 import type { BrainBucket } from "./bucket.ts";
 import { bucketCallMs } from "./bucket.ts";
+import { evidenceIn, storedChunks } from "./evidence.ts";
 import { fileKeyOf } from "./files.ts";
 import {
   currentVersionOf,
@@ -308,6 +309,7 @@ const judgePage = (
     place?.version_row === current.row
       ? { version: place.after_version, row: place.after_row }
       : { version: 0, row: 0 };
+  const spanOf = evidenceIn(() => storedChunks(sql, source, current.version));
   const steps = index?.steps() ?? 0;
   let judged = 0;
   let last = from;
@@ -358,7 +360,7 @@ const judgePage = (
         return;
       }
       if (index !== null && isHeld(index, quote)) {
-        putIn(sql, row, source);
+        putIn(sql, row, source, spanOf(quote));
       } else {
         putOut(sql, row, source, quote);
       }

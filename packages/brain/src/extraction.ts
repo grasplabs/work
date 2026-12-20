@@ -71,7 +71,7 @@ import type { DrawnAdding } from "./remember.ts";
 import { isRestoring } from "./restoring.ts";
 import { dayOf, endOfDay, resolveWhen, whenSchema } from "./when.ts";
 import type { Resolved, When } from "./when.ts";
-import { hasTellingWords, sequenceOf } from "./words.ts";
+import { hasTellingWords, quoteWordsOf, sequenceOf } from "./words.ts";
 import {
   defineWork,
   enqueueWork,
@@ -439,7 +439,7 @@ const emailsOf = (text: string): Set<string> =>
 
 /** Whether `quote` is in the text, word for word as the Brain folds words. */
 const isQuoted = (seen: Seen, quote: string): boolean => {
-  const run = sequenceOf(quote);
+  const run = quoteWordsOf(quote);
   return seen.passages.some((words) => holdsRun(words, run));
 };
 
@@ -1744,8 +1744,10 @@ const proposalOf = async (
   const { edit } = payload;
   const seen: Seen = {
     passages: edit
-      ? edit.spans.map(({ start, end }) => sequenceOf(whole.slice(start, end)))
-      : [sequenceOf(piece.text)],
+      ? edit.spans.map(({ start, end }) =>
+          quoteWordsOf(whole.slice(start, end))
+        )
+      : [quoteWordsOf(piece.text)],
     emails: emailsOf(piece.text),
   };
   const candidates = candidatesOf(seen, drawingOf(payload), proposal);

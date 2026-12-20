@@ -765,6 +765,19 @@ describe("extracting memories", () => {
     await expect(readAs(colleague, name)).resolves.toMatchObject([
       { quote, source: second },
     ]);
+    const spans = await runInDurableObject(shared(), (_store, state) =>
+      state.storage.sql
+        .exec(
+          "SELECT chunk_position,quote_start,quote_end FROM memories WHERE source=? ORDER BY version",
+          first.source
+        )
+        .toArray()
+    );
+    const expectedSpans = [1, 2].map(() => ({
+      chunk_position: 0,
+      quote_start: 0,
+      quote_end: quote.length,
+    }));
     const widened = {
       cards: await entitiesNamed(seller, name),
       seller: await history(seller),
@@ -774,10 +787,12 @@ describe("extracting memories", () => {
     await tick();
     expect({
       widened,
+      spans,
       calls: calls.slice(before),
       colleague: await readAs(colleague, name),
       seller: await history(seller),
     }).toStrictEqual({
+      spans: expectedSpans,
       widened: { cards: [entity], seller: original.memories, colleague: [] },
       calls: [],
       colleague: [],
@@ -896,6 +911,28 @@ describe("extracting memories", () => {
     await expect(marked(3)).resolves.toBeTruthy();
     await tick();
     expect(callsOf(token)).toHaveLength(1);
+  });
+
+  it("checks a proposed amount against its sign before accepting a quote", async () => {
+    const name = unique("Delta");
+    const group = unique("team");
+    answers.set(
+      name,
+      answering({
+        entities: [{ key: "c", kind: "customer", names: [name] }],
+        memories: [
+          documentFact(0, `${name} owes $50`),
+          documentFact(0, `${name} owes -$50`),
+        ],
+      })
+    );
+    await added(`${name} owes -$50.`, audience(group), {
+      extract: fromOutside(),
+    });
+    await tick();
+    await expect(
+      readAs({ person: unique("p"), groups: [group] }, name)
+    ).resolves.toMatchObject([{ quote: `${name} owes -$50` }]);
   });
 
   it.each([

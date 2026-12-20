@@ -91,6 +91,8 @@ export const sourceVersions = sqliteTable(
     row: integer().primaryKey(),
     source: text().notNull(),
     version: integer().notNull(),
+    /** The title affects chunk boundaries when restoring this version. */
+    chunkTitle: text("chunk_title"),
     file: text()
       .notNull()
       .references(() => files.hash),
@@ -981,6 +983,10 @@ export const memories = sqliteTable(
     type: text().notNull(),
     statement: text().notNull(),
     quote: text(),
+    /** Half-open UTF-16 offsets in the cited chunk body, when it holds the whole quote. */
+    chunkPosition: integer("chunk_position"),
+    quoteStart: integer("quote_start"),
+    quoteEnd: integer("quote_end"),
     // The version it rests on, by its source's key and its number, and
     // its readers, by their set's key (`reader_sets.key`): never by a
     // row id, which SQLite may give to another version or group once
@@ -1298,6 +1304,10 @@ export const memoryIns = sqliteTable(
     memory: integer()
       .primaryKey()
       .references(() => memories.row, { onDelete: "cascade" }),
+    /** The same quote located on the current version, for the next extraction. */
+    chunkPosition: integer("chunk_position"),
+    quoteStart: integer("quote_start"),
+    quoteEnd: integer("quote_end"),
     source: text().notNull(),
   },
   (table) => [index("memory_ins_source_idx").on(table.source)]

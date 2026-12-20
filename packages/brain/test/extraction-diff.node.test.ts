@@ -28,8 +28,11 @@ describe("document edits", () => {
     expect(text).toContain(paragraphs.slice(14, 19).join("\r\n"));
     expect(text).toContain(paragraphs.slice(29, 32).join("\r\n"));
     expect(text.split(line(16))).toHaveLength(2);
-    expect(quotesEdit(whole, edit, added)).toBeTruthy();
-    expect(quotesEdit(whole, edit, line(16))).toBeFalsy();
+    expect(
+      [added, line(16), "Sales grew by 20"].map((quote) =>
+        quotesEdit(whole, edit, quote)
+      )
+    ).toStrictEqual([true, false, false]);
   });
 
   it("uses the full reader when segmentation or the comparison matrix exceeds its budget", () => {

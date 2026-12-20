@@ -1,6 +1,6 @@
 import { lazy } from "@grasp-os/shared/lazy";
 
-import { foldForSearch, sequenceOf } from "./words.ts";
+import { foldForSearch, quoteWordsOf, sequenceOf } from "./words.ts";
 
 // A correction or attribution may refer to a claim only by pronoun.
 // Match folded words, including inflections of common retractions.
@@ -226,7 +226,7 @@ const editMatcher = (whole: string, { spans, changed }: Edit) => {
     const ranges: Span[] = [];
     let at = start;
     const append = (until: number) => {
-      for (const word of sequenceOf(whole.slice(at, until))) {
+      for (const word of quoteWordsOf(whole.slice(at, until))) {
         words.push(word);
       }
       at = until;
@@ -248,7 +248,7 @@ const editMatcher = (whole: string, { spans, changed }: Edit) => {
     return { words, ranges };
   });
   return (quote: string): boolean => {
-    const run = sequenceOf(quote);
+    const run = quoteWordsOf(quote);
     if (!run.length) {
       return false;
     }

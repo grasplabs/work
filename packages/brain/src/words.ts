@@ -427,6 +427,45 @@ export interface PlacedWord {
   end: number;
 }
 
+/** Direction marks may be escaped or literal depending on the surrounding
+ * script. Keep the same offsets in both cases by masking them in place. */
+const directionMark = /[\u{200E}\u{200F}\u{61C}]|\\u\{(?:200E|200F|61C)\}/giu;
+
+// Evidence is stricter than search. Keep a number with its operator, sign,
+// currency and unit, so even a quote beginning or ending there cannot
+// silently drop one. Keep punctuation inside identifiers, but allow prose
+// punctuation and quotation marks around a run of words to vary.
+const comparison = String.raw`(?:(?:[!<>]=|[<>=≠≤≥])\s*)?`;
+// A dash before prose can be a list marker. Bind a sign on either
+// side of currency to the number, including a leading decimal point.
+const amountPrefix = String.raw`(?:(?:[+−-]\s*)?(?:\p{Sc}\s*)?(?:[+−-]\s*)?[.,]?(?=\p{N}))?`;
+const identifier = String.raw`${wordPattern.source}(?:[.@_/#−-]${wordPattern.source}|(?<=\p{N}),\p{N}+)*`;
+const suffix = String.raw`(?:\s*[%‰]|(?<=\p{N})\s*\p{Sc}(?!\s*\p{N})|\+\+|#)?`;
+const quoteToken = new RegExp(
+  comparison + amountPrefix + identifier + suffix,
+  "gu"
+);
+
+// Fold spelling as for search while retaining evidence and its original offsets.
+export const quoteTokens = function* quoteTokens(
+  text: string
+): Generator<PlacedWord> {
+  const masked = text.replaceAll(directionMark, (mark) =>
+    " ".repeat(mark.length)
+  );
+  for (const match of masked.matchAll(quoteToken)) {
+    const word = foldForSearch(match[0])
+      .replaceAll("−", "-")
+      .replaceAll(/\s+/gu, "");
+    if (letterOrDigit.test(word)) {
+      yield { word, start: match.index, end: match.index + match[0].length };
+    }
+  }
+};
+
+export const quoteWordsOf = (text: string): string[] =>
+  Array.from(quoteTokens(text), ({ word }) => word);
+
 /**
  * `text`'s words in order, folded, each with where it is written in
  * `text` itself, so a part of the text can be cut around them. Cut word

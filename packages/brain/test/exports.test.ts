@@ -3070,7 +3070,11 @@ describe("exports and restores", () => {
           )
           .parse(lines)
           .filter((line) => line.kind === "memory" && line.source === source)
-          .map(({ statement, extractor }) => ({ statement, extractor }));
+          .map(({ statement, extractor, span }) => ({
+            statement,
+            extractor,
+            span,
+          }));
       };
 
       const { id } = await shared().startExport("test");
@@ -3078,6 +3082,7 @@ describe("exports and restores", () => {
         state: "done",
       });
       const exported = await drawnIn(id);
+      expect.soft(exportFormat).toBe(7);
       await putBack(shared(), emptyShared);
       await shared().startRestore(id, "test");
       await expect(restoreSettled(id)).resolves.toMatchObject({
@@ -3092,6 +3097,11 @@ describe("exports and restores", () => {
         exported: [
           {
             statement: text,
+            span: {
+              chunkPosition: 0,
+              quoteStart: 0,
+              quoteEnd: text.length - 1,
+            },
             extractor: {
               read: {
                 prompt: await sha256(proposeInstructions),
@@ -3653,6 +3663,32 @@ describe("exports and restores", () => {
         state: status?.state,
         files: await keysUnder(`exports/${id}/`),
       }).toStrictEqual({ state: "failed", files: [] });
+    });
+
+    it("refuses a restored span pointing just past the start of the evidence", async () => {
+      await putBack(shared(), emptyShared);
+      const source = `test:${unique()}`;
+      const access = team(`team:${unique()}`);
+      await add(shared(), source, "words in the original", access);
+      await shared().addMemories({
+        change: unique(),
+        access,
+        entities: [customer()],
+        memories: [drawn(source, "Acme likes mail")],
+      });
+      const { id } = await shared().startExport("test");
+      await settled(shared(), id);
+      await rewriteParts(id, (body) =>
+        body.replace('"quoteStart":0', '"quoteStart":1')
+      );
+      await putBack(shared(), emptyShared);
+      await shared().startRestore(id, "test");
+      await expect(restoreSettled(id)).resolves.toMatchObject({
+        state: "failed",
+      });
+      await expect(
+        inStore((sql) => sql.exec("SELECT id FROM memories").toArray())
+      ).resolves.toStrictEqual([]);
     });
 
     it("fails a restore whose memory an add would refuse, and writes nothing of it (threat 6)", async () => {

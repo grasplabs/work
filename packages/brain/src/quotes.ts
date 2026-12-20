@@ -2,13 +2,15 @@ import { unseenShown } from "@grasp-os/shared/unseen-shown";
 
 import { isWholeKey } from "./contract.ts";
 import { isThread } from "./erasure.ts";
-import { sequenceOf } from "./words.ts";
+import { evidenceIn, spanColumns, storedSpans } from "./evidence.ts";
+import type { EvidenceSpan } from "./evidence.ts";
+import { quoteWordsOf } from "./words.ts";
 
 // A memory's quote against its source's current version (GRA-1915; the
 // threat model is on the issue). A memory resting on a version before
 // its source's current one is out when the current version's text holds
-// no run of words equal to its quote, as search folds words
-// (`sequenceOf`); a quote of no words is held by no text, as extraction
+// no run of words equal to its quote, with signs and units intact
+// (`quoteWordsOf`); a quote of no words is held by no text, as extraction
 // reads it. The text is read as extraction reads it, each character
 // nobody sees shown as an escape (`unseenShown`, extraction.ts `textOf`):
 // a quote copies an escape as the model read it, and is held while the
@@ -62,19 +64,6 @@ import { sequenceOf } from "./words.ts";
 // is that text indexed and one row at a time. No count of rows decides
 // whether a source is judged. Counted in quotes-cost.test.ts; measured in
 // workerd at `judgeVersion`.
-
-/**
- * A direction mark, as written or as `unseenShown` shows it: left to
- * right, right to left, Arabic letter (see above).
- */
-const directionMark = /[\u{200E}\u{200F}\u{61C}]|\\u\{(?:200E|200F|61C)\}/giu;
-
-/**
- * `text`'s words as a quote is matched by them: folded (`sequenceOf`),
- * each direction mark a space between words.
- */
-const quoteWordsOf = (text: string): string[] =>
-  sequenceOf(text.replaceAll(directionMark, " "));
 
 /** A text's words, as quotes are checked against them. */
 export interface QuoteIndex {
@@ -250,12 +239,20 @@ export const neverJudged = (sql: SqlStorage, source: string): boolean =>
   isWholeKey(source) || isThread(sql, source) === true;
 
 /** Puts the memory `row` of `source` in: its quote is held. */
-export const putIn = (sql: SqlStorage, row: number, source: string): void => {
+export const putIn = (
+  sql: SqlStorage,
+  row: number,
+  source: string,
+  span: EvidenceSpan | null
+): void => {
   sql.exec("DELETE FROM memory_outs WHERE memory = ?", row);
   sql.exec(
-    "INSERT OR IGNORE INTO memory_ins (memory, source) VALUES (?, ?)",
+    `INSERT INTO memory_ins (memory,source,chunk_position,quote_start,quote_end) VALUES (?,?,?,?,?)
+     ON CONFLICT(memory) DO UPDATE SET chunk_position=excluded.chunk_position,quote_start=excluded.quote_start,quote_end=excluded.quote_end
+     WHERE chunk_position IS NOT excluded.chunk_position OR quote_start IS NOT excluded.quote_start OR quote_end IS NOT excluded.quote_end`,
     row,
-    source
+    source,
+    ...spanColumns(span)
   );
 };
 
@@ -276,8 +273,10 @@ export const putOut = (
 };
 
 /** Whether `quote` is held by the text `index` is of. */
-export const isHeld = (index: QuoteIndex, quote: string | null): boolean =>
-  quote !== null && index.holds(quote);
+export const isHeld = (
+  index: QuoteIndex,
+  quote: string | null
+): quote is string => quote !== null && index.holds(quote);
 
 /** The version a source's current pointer named before an add moves it. */
 export interface Replaced {
@@ -366,11 +365,13 @@ export const judgeVersion = (
     source,
     version,
     text,
+    chunks,
     replaced,
   }: {
     source: string;
     version: number;
     text: string;
+    chunks: readonly { text: string }[];
     replaced: Replaced | undefined;
   }
 ): void => {
@@ -379,6 +380,9 @@ export const judgeVersion = (
   if (neverJudged(sql, source)) {
     return;
   }
+  const spanOf = evidenceIn(() =>
+    chunks.map(({ text: body }, position) => ({ text: body, position }))
+  );
   let indexed: QuoteIndex | undefined;
   const index = (): QuoteIndex => {
     indexed ??= quoteIndexOf(text);
@@ -395,8 +399,8 @@ export const judgeVersion = (
       last = { quote, held: isHeld(index(), quote) };
     }
     const { held } = last;
-    if (held && was !== "in") {
-      putIn(sql, row, source);
+    if (held && quote !== null) {
+      putIn(sql, row, source, spanOf(quote));
     } else if (!held && was !== "out") {
       putOut(sql, row, source, quote);
     }
@@ -527,10 +531,15 @@ export const judgeLate = (
   if (needed.length > 0) {
     throw new CurrentTextsNeededError(needed);
   }
-  for (const { row, source, quote } of late) {
-    const text = texts.get(source);
-    if (quote !== null && text?.held.get(quote) === true) {
-      putIn(sql, row, source);
+  const spans = storedSpans(sql, late, ({ source, current, quote }) =>
+    quote !== null && texts.get(source)?.held.get(quote) === true
+      ? { source, version: current.version, quote }
+      : undefined
+  );
+  for (const memory of late) {
+    const { row, source, quote } = memory;
+    if (spans.has(memory)) {
+      putIn(sql, row, source, spans.get(memory) ?? null);
     } else {
       putOut(sql, row, source, quote);
     }

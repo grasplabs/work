@@ -15,7 +15,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { chunksOf } from "../src/chunks.ts";
 import { fileKeyOf } from "../src/files.ts";
+import { forIdentityRead } from "../src/identity.ts";
 import { quoteIndexOf } from "../src/quotes.ts";
+import { findMemories } from "../src/recall-memories.ts";
 import type { BrainStore } from "../src/store.ts";
 import { reindexWords, sequenceOf } from "../src/words.ts";
 import { readableIds } from "./entity-helpers.ts";
@@ -171,6 +173,151 @@ const rowsOf = async (
   );
 
 describe("a memory whose quote left its source", () => {
+  it.each([
+    ["Balance: -500", "Balance: 500"],
+    ["Balance: −500", "Balance: 500"],
+    ["Price: €100", "Price: $100"],
+    ["Threshold: < 10", "Threshold: > 10"],
+    ["Rate: 10%", "Rate: 10"],
+    ["+$50", "-$50"],
+    ["= 0", "!= 0"],
+    ["10", "10%"],
+    ["Price: 1.25", "Price: 1 25"],
+    ["Item A-12", "Item A 12"],
+  ])("ends %s when the source says %s", async (quote, after) => {
+    const group = unique("g");
+    const source = unique("doc");
+    const first = await version(source, quote, group);
+    const { entity, memory } = await memoryOn(
+      { source, version: first, quote, group },
+      { name: unique("Acme") }
+    );
+    await version(source, after, group);
+    await expect(endOf(entity, memory, readerOf(group))).resolves.toBeTypeOf(
+      "number"
+    );
+  });
+
+  it("tracks a reformatted balance on the latest version and preserves its cited offsets", async () => {
+    const group = unique("g");
+    const source = unique("doc");
+    const quote = "Balance: -500";
+    const original = "📘 Balance: -500.";
+    const first = await version(source, original, group);
+    const { entity, memory } = await memoryOn(
+      { source, version: first, quote, group },
+      { name: unique("Acme") }
+    );
+    const body = "BALANCE:  \n−500";
+    await version(source, `Opening.\n\n# Report\n\n“${body}”.`, group);
+    await expect(endOf(entity, memory, readerOf(group))).resolves.toBeNull();
+    const spans = await runInDurableObject(shared(), (_store, state) =>
+      state.storage.sql
+        .exec(
+          `SELECT m.chunk_position, m.quote_start, m.quote_end, i.chunk_position AS current, i.quote_start AS start, i.quote_end AS end
+      FROM memories m JOIN memory_ins i ON i.memory=m.row WHERE m.id=?`,
+          memory
+        )
+        .one()
+    );
+    expect(spans).toMatchObject({
+      chunk_position: 0,
+      quote_start: 3,
+      quote_end: original.length - 1,
+      current: 1,
+      start: 11,
+      end: 11 + body.length,
+    });
+  });
+
+  it("looks up ten formatted quotes together and rechecks access before reading passages", async () => {
+    const group = unique("g");
+    const reader = readerOf(group);
+    const name = unique("Acme");
+    const source = unique("doc");
+    const sources = [source, unique("doc")];
+    const expected = new Map<string, string>();
+    for (const key of sources) {
+      const text = Array.from(
+        { length: 5 },
+        (_, i) => `Balance ${i} is\n   -500.`
+      ).join(" ");
+      // oxlint-disable-next-line no-await-in-loop -- add the version before its memories
+      const first = await version(key, text, group);
+      for (let i = 0; i < 5; i += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one add at a time
+        const { memory } = await memoryOn(
+          { source: key, version: first, quote: `Balance ${i} is -500`, group },
+          { name },
+          { statement: `${name} entry ${key} ${i}.` }
+        );
+        expected.set(memory, text);
+      }
+    }
+    const finding = await shared().find({
+      reader,
+      question: name,
+      budget: { tokens: 20_000 },
+    });
+    const hits = finding.memories.entities;
+    expect(hits).toHaveLength(10);
+    const lookup = async (as: PersonReader, withheld?: Set<string>) =>
+      await runInDurableObject(shared(), (_store, state) => {
+        const { sql } = state.storage;
+        const exec = sql.exec.bind(sql);
+        const queries: string[] = [];
+        Object.defineProperty(sql, "exec", {
+          configurable: true,
+          value: (...args: Parameters<typeof sql.exec>) => {
+            queries.push(args[0]);
+            return exec(...args);
+          },
+        });
+        try {
+          const { memories } = findMemories(
+            sql,
+            {
+              reader: forIdentityRead(as, withheld),
+              at: Date.now(),
+              question: "",
+              words: hits,
+              meaning: [],
+              links: undefined,
+              withPassages: true,
+              inProse: () => false,
+            },
+            (_way, run) => run()
+          );
+          return {
+            contexts: memories.words.map(({ context }) => context),
+            queries: queries.filter((query) => /\bchunks\b/iu.test(query)),
+          };
+        } finally {
+          Object.defineProperty(sql, "exec", {
+            configurable: true,
+            value: exec,
+          });
+        }
+      });
+    const result = await lookup(reader);
+    expect.soft(result.queries).toHaveLength(1);
+    expect.soft(result.queries.join(" ")).not.toMatch(/instr\s*\(/iu);
+    expect
+      .soft(result.contexts)
+      .toStrictEqual(
+        hits.map(({ id }) => ({ position: 0, text: expected.get(id) }))
+      );
+    const unauthorized = await lookup(readerOf());
+    const withheld = await lookup(reader, new Set([source]));
+    await shared().eraseSource({ source, reason: "deleted" });
+    const erased = await lookup(reader);
+    expect(
+      [unauthorized, withheld, erased].map(
+        ({ contexts }) => contexts.filter(Boolean).length
+      )
+    ).toStrictEqual([0, 5, 5]);
+  });
+
   it("ends at the add of the version that no longer holds it, keeps its history, and is current again when a later version says it again", async () => {
     const group = unique("g");
     const reader = readerOf(group);
@@ -817,6 +964,15 @@ const quoteOf = (capital: number): string =>
   );
 
 describe("matching a quote against a text", () => {
+  it("allows list markers and quotation marks around a signed amount", () => {
+    const index = quoteIndexOf("- Balance: −500.\n- “Rate: 10 %”");
+    expect([
+      index.holds("Balance: -500"),
+      index.holds('"Rate: 10%"'),
+      index.holds("Balance: 500"),
+    ]).toStrictEqual([true, true, false]);
+  });
+
   it("finds exactly the runs of words a text holds, whatever their case and form", () => {
     let state = 7;
     const random = (): number => {
