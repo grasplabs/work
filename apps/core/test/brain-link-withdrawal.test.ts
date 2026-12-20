@@ -4,6 +4,7 @@ import type {
   BrainEntityListed,
   BrainShelfEntity,
 } from "@grasp-os/shared/brain-memories";
+import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
@@ -28,8 +29,10 @@ import {
   brainRestingMemoryRead,
   brainStandingMemoryRead,
   erasedSources,
+  readableSources,
 } from "../src/history-access.ts";
 import type { MemoryPin } from "../src/history-access.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   chatObjectOf,
   chatOf,
@@ -533,6 +536,65 @@ describe("a link withdrawn once its evidence is erased", () => {
       byAnna: [],
       byJan: ["Prefers calls"],
     });
+  });
+
+  it("rechecks the same history pins when a link is withdrawn or a writer retires a fact", async () => {
+    const { member, sales, procurement, elsewhere, split } =
+      await joinedByMistake();
+    const personId = member.userId;
+    const reader = { person: personId, groups: [`team:${sales}`] };
+    const pin = async ({
+      entity,
+      memory,
+    }: {
+      entity: string;
+      memory: string;
+    }) => {
+      const { memories } = await shared().readMemories({ reader, entity });
+      const found = memories.find(({ id }) => id === memory);
+      if (!found) {
+        throw new Error("Missing memory");
+      }
+      return brainMemoryRead(pinOf(found));
+    };
+    const [linked, stable] = await Promise.all([
+      pin(procurement),
+      pin(elsewhere),
+    ]);
+    const cache = {};
+    const scope = {
+      personId,
+      agentId: organizationId,
+      workspaceId: personalWorkspaceId(personId),
+      chatId: chatIdSchema.parse(crypto.randomUUID()),
+    };
+    const read = async () => {
+      const { readable } = await readableSources(
+        env,
+        scope,
+        [linked, stable],
+        cache
+      );
+      return [readable.has(linked), readable.has(stable)];
+    };
+    const first = await read();
+    const repeated = await read();
+    await split();
+    const separated = await read();
+    await shared().retireMemory({
+      memory: elsewhere.memory,
+      reader,
+      writer: "app:crm",
+      change: crypto.randomUUID(),
+    });
+    expect({ first, repeated, separated, retired: await read() }).toStrictEqual(
+      {
+        first: [true, true],
+        repeated: [true, true],
+        separated: [false, true],
+        retired: [false, false],
+      }
+    );
   });
 
   it("keeps a private correction named by its card once the writer of the fact it corrected retires it", async () => {
@@ -2055,7 +2117,14 @@ describe("a destination of a chat that recalled a linked correction", () => {
       // raise the result's rank in the single-result budget.
       const graph = await search();
       // A second route must not revive the path once its link loses standing.
-      await embedStatements(own, jan, new Map([[short, 1]]));
+      const scores = new Map([[short, 1]]);
+      if (hit === "contested") {
+        // The test model accepts even -1. Rank the long reports above
+        // "Supervises" so a UUID tie cannot make the rival an independent
+        // semantic hit. Only the dispute should bring it into the pack.
+        scores.set(incoming, 0);
+      }
+      await embedStatements(own, jan, scores);
       const { pack, resting, standing } = await search();
       const handed = [graph.pack, pack].map(({ memories: hits }) =>
         hits

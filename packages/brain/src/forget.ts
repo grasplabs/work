@@ -1,3 +1,4 @@
+import { invalidateAccess } from "./access-epoch.ts";
 import { removeMemoryVectors } from "./memory-vectors.ts";
 
 // What erasure deletes of memories (erasure.ts): the memories resting on
@@ -30,6 +31,7 @@ export const deleteMemories = (
   if (rows.length === 0) {
     return [];
   }
+  invalidateAccess(sql);
   const listed = JSON.stringify(rows);
   const touched = sql
     .exec<{ entity: number | null; readers: string }>(

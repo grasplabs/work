@@ -6,6 +6,8 @@ import {
 } from "@grasp-os/brain/contract";
 import type {
   Brain,
+  CheckedPin,
+  SourceVersionRef,
   EntityId,
   Erased,
   ErasedMemory,
@@ -316,6 +318,162 @@ const mayBeShared = ({ source }: { source: string }): boolean =>
 const mayBeOwn = (key: string): boolean =>
   !key.startsWith(`${skillsKind}:`) || key.startsWith(ownSkillPrefix);
 
+// A conversation keeps only its last check, never a promise across turns.
+// Membership has no single counter: the exact current reader includes
+// teams, place and connection audiences, account proofs and expiring groups.
+interface Verdict<T> {
+  epoch: string;
+  pins: T[];
+}
+
+type Verdicts<T> = Map<string, Verdict<T>>;
+
+export interface HistoryVerdicts {
+  versions: Verdicts<SourceVersionRef>;
+  memories: Verdicts<ReadableMemory>;
+}
+
+export interface HistoryRead {
+  readers: Map<Reach, Promise<Reader>>;
+  epochs: Map<MemoryStore, Promise<string>>;
+  revocable: { prefix: string }[];
+  previous: HistoryVerdicts | undefined;
+  next: HistoryVerdicts;
+}
+
+const historyReader = async (
+  env: ReaderEnv,
+  personId: string,
+  reach: Reach,
+  history: HistoryRead | undefined
+) => {
+  const reading = history?.readers.get(reach) ?? readerOf(env, personId, reach);
+  history?.readers.set(reach, reading);
+  return await reading;
+};
+
+// A cold batch gets its epoch in the same RPC as its pins. Only a
+// matching batch needs the cheap epoch read, shared across this turn.
+// Never cache a miss: a new source may satisfy it without revoking access.
+const historyBatch = <T>(
+  history: HistoryRead,
+  place: MemoryStore,
+  store: Brain,
+  reader: Reader,
+  previous: Verdicts<T>,
+  next: Verdicts<T>,
+  asked: readonly unknown[],
+  about?: EntityId
+) => {
+  const key = JSON.stringify([place, reader, about, asked]);
+  const reuse = async (cached: Verdict<T>) => {
+    const current = history.epochs.get(place) ?? store.accessEpoch(reader);
+    history.epochs.set(place, current);
+    if (cached.epoch !== (await current)) {
+      return null;
+    }
+    next.set(key, cached);
+    return cached.pins;
+  };
+  const remember = (pins: CheckedPin<T>[], local: T[] = pins): T[] => {
+    const [first] = pins;
+    if (first?.epoch !== undefined) {
+      const { epoch } = first;
+      delete first.epoch;
+      if (local.length === asked.length) {
+        next.set(key, { epoch, pins: local });
+      }
+    }
+    return pins;
+  };
+  const cached = previous.get(key);
+  return { reuse: cached && reuse(cached), remember };
+};
+
+const checkedVersions = async (
+  history: HistoryRead | undefined,
+  place: MemoryStore,
+  store: Brain,
+  reader: Reader,
+  versions: SourceVersionRef[]
+) => {
+  const previous = history?.previous;
+  if (!history || !previous) {
+    return await readableIn(store, reader, versions);
+  }
+  const local = ({ source }: SourceVersionRef) =>
+    !history.revocable.some(({ prefix }) => source.startsWith(prefix));
+  const read = async (part: SourceVersionRef[]) =>
+    await store.readableVersions({ reader, versions: part, withEpoch: true });
+  return await checkedInParts(versions, async (part) => {
+    const stable = part.filter(local);
+    if (stable.length === 0) {
+      return await readableIn(store, reader, part);
+    }
+    const batch = historyBatch(
+      history,
+      place,
+      store,
+      reader,
+      previous.versions,
+      history.next.versions,
+      stable
+    );
+    if (!batch.reuse) {
+      // A cold check includes live pins in the same RPC.
+      const pins = await read(part);
+      return batch.remember(pins, pins.filter(local));
+    }
+    const [reused, live] = await Promise.all([
+      batch.reuse,
+      readableIn(
+        store,
+        reader,
+        part.filter((pin) => !local(pin))
+      ),
+    ]);
+    const checkedLocal = reused ?? batch.remember(await read(stable));
+    return [...checkedLocal, ...live];
+  });
+};
+
+const checkedMemories = async (
+  history: HistoryRead | undefined,
+  place: MemoryStore,
+  store: Brain,
+  reader: Reader,
+  memories: ReadableMemoriesRequest["memories"],
+  about?: EntityId
+) => {
+  const previous = history?.previous;
+  if (!history || !previous) {
+    return await readableMemoriesIn(store, reader, memories, about);
+  }
+  return await checkedInParts(memories, async (part) => {
+    const batch = historyBatch(
+      history,
+      place,
+      store,
+      reader,
+      previous.memories,
+      history.next.memories,
+      part,
+      about
+    );
+    return (
+      (await batch.reuse) ??
+      batch.remember(
+        await store.readableMemories({
+          reader,
+          memories: part,
+          about,
+          withEpoch: true,
+        })
+      )
+    );
+  });
+};
+
 /**
  * Of `versions`, those the member `personId` may read now, as
  * `readSourceVersionAs` decides it, in the order given and each once,
@@ -334,17 +492,19 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   env: BrainEnv & ReaderEnv,
   personId: string,
   versions: readonly Ref[],
-  { reach = "person" }: { reach?: Reach } = {}
+  { reach = "person", history }: { reach?: Reach; history?: HistoryRead } = {}
 ): Promise<Ref[]> => {
   const asked = checked(pinnedVersionRefsSchema, versions).map(keyOfPin);
   if (asked.length === 0) {
     return [];
   }
-  const reader = await readerOf(env, personId, reach);
+  const reader = await historyReader(env, personId, reach, history);
   const keys = [
     ...new Map(asked.map((key) => [versionKeyOf(key), key] as const)).values(),
   ];
-  const inShared = await readableIn(
+  const inShared = await checkedVersions(
+    history,
+    "shared",
     brain(env),
     reader,
     keys.filter(mayBeShared)
@@ -357,7 +517,10 @@ export const readableVersionsAs = async <Ref extends PinnedVersionRef>(
   const inOwn =
     rest.length === 0 || own === undefined
       ? []
-      : await refusedOr(async () => await readableIn(own, reader, rest), []);
+      : await refusedOr(
+          async () => await checkedVersions(history, "own", own, reader, rest),
+          []
+        );
   const kept = new Set([...shared, ...inOwn.map((key) => versionKeyOf(key))]);
   const seen = new Set<string>();
   // `asked` is `versions` checked, at the same places.
@@ -496,13 +659,17 @@ export const readableMemoriesAs = async (
   env: BrainEnv & ReaderEnv,
   personId: string,
   memories: readonly (StoredMemoryPlace & MemoryCheck)[],
-  { reach = "person", about }: { reach?: Reach; about?: EntityId } = {}
+  {
+    reach = "person",
+    about,
+    history,
+  }: { reach?: Reach; about?: EntityId; history?: HistoryRead } = {}
 ): Promise<PlacedMemory[]> => {
   const asked = checked(memoryPlacesSchema, memories);
   if (asked.length === 0) {
     return [];
   }
-  const reader = await readerOf(env, personId, reach);
+  const reader = await historyReader(env, personId, reach, history);
   const own = ownBrainOf(env, reader);
   const idsIn = (store: MemoryStore) =>
     asked.filter((ref) => ref.store === store).map(requestOf);
@@ -511,11 +678,12 @@ export const readableMemoriesAs = async (
   const [inShared, inOwn] = await Promise.all([
     shared.length === 0
       ? []
-      : readableMemoriesIn(brain(env), reader, shared, about),
+      : checkedMemories(history, "shared", brain(env), reader, shared, about),
     ownIds.length === 0 || own === undefined
       ? []
       : refusedOr(
-          async () => await readableMemoriesIn(own, reader, ownIds, about),
+          async () =>
+            await checkedMemories(history, "own", own, reader, ownIds, about),
           []
         ),
   ]);

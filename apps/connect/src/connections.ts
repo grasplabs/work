@@ -192,6 +192,7 @@ export const personalAccounts = async (
   );
   const rows = await drizzle(db)
     .select({
+      connectionId: connections.id,
       provider: connections.provider,
       tenant: connections.tenant,
       accountId: connections.accountId,
@@ -215,6 +216,7 @@ export const personalAccounts = async (
     );
   return rows.flatMap(
     ({
+      connectionId,
       provider,
       tenant,
       accountId,
@@ -229,6 +231,7 @@ export const personalAccounts = async (
         ? []
         : [
             {
+              connectionId,
               provider,
               tenant,
               accountId,

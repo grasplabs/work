@@ -3,6 +3,7 @@ import { syncAboutSchema } from "@grasp-os/shared/sync";
 import { and, eq, isNotNull, max } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
+import { invalidateAccess } from "./access-epoch.ts";
 import type { BrainBucket } from "./bucket.ts";
 import { prepareChunks, writeChunks } from "./chunk-index.ts";
 import type { IndexedChunk } from "./chunk-index.ts";
@@ -528,6 +529,9 @@ const record = (
     .where(eq(currentVersions.source, added.source))
     .get();
   if (replaced !== undefined) {
+    // Current readers govern older versions too. Replacing evidence
+    // can also change the placement of a pinned memory.
+    invalidateAccess(storage.sql);
     removeVectorsOf(storage.sql, replaced.versionRow);
   }
   // Its memories judged against it as it becomes current, the text in

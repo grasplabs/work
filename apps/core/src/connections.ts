@@ -150,7 +150,10 @@ import {
   eraseBrainReads,
   mayHoldReadsOf,
 } from "./shared-reads.ts";
-import { claimConnectedTokens } from "./source-readers.ts";
+import {
+  claimConnectedTokens,
+  rememberPersonalAccount,
+} from "./source-readers.ts";
 import { routeMember } from "./staff-audit.ts";
 import {
   readStephenReach,
@@ -1817,11 +1820,18 @@ export const handleConnectionCallback = async (
     // The accounts it proves are theirs, for the reader lists the Brain
     // copies (GRA-1761): failed, the flow fails, and connecting again in
     // place claims them.
-    await claimConnectedTokens(
-      env,
-      identity.userId,
-      await env.CONNECT.personalAccounts(identity.userId)
+    const connectedAccounts = await env.CONNECT.personalAccounts(
+      identity.userId
     );
+    await claimConnectedTokens(env, identity.userId, connectedAccounts);
+    const { connectionId } = finished;
+    if (
+      connectedAccounts.some(
+        (account) => account.connected && account.connectionId === connectionId
+      )
+    ) {
+      await rememberPersonalAccount(env, identity.userId, connectionId);
+    }
   } catch (error) {
     return failed(errorCodeOf(error), true);
   }

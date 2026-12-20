@@ -65,6 +65,7 @@ import {
   personErasureAreas,
   personErasures,
   sessions,
+  personalAccounts,
   signInAddresses,
   stephenRequestCards,
   stephenRequests,
@@ -330,6 +331,7 @@ const identity: ErasureStep = {
         )
       ),
       forgetTokens(db, userId, keptKeys),
+      db.delete(personalAccounts).where(eq(personalAccounts.userId, userId)),
       db.delete(signInAddresses).where(eq(signInAddresses.userId, userId)),
       db.delete(sessions).where(eq(sessions.userId, userId)),
       completed(

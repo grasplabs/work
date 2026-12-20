@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { invalidateAccess } from "./access-epoch.ts";
 import type { BrainBucket } from "./bucket.ts";
 import {
   erasureReasons,
@@ -633,6 +634,7 @@ const applyPersonEntry = (
     entry.at,
     confirmed ? 1 : 0
   );
+  invalidateAccess(sql);
   applyPerson(sql, { key, subject: entry.subject, confirmed }, found);
   if (events !== undefined) {
     // Kept only until its entry is written (`confirm`), which a replay's
@@ -716,6 +718,7 @@ const apply = (
   confirmed: boolean,
   writer?: { change: string; memories?: number }
 ): { stopped: string[]; sources: number } => {
+  invalidateAccess(sql);
   if (entry.kind === "writer") {
     if (writer === undefined) {
       throw new Error("A writer's erasure names its change");

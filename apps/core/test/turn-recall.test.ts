@@ -100,6 +100,7 @@ import {
 import type { ProviderReply } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { liveNotes, noteTitles, writesNote } from "./notes-app.ts";
+import { withRecallClock } from "./recall-clock.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { conversationTurn, newGroup } from "./teams-door.ts";
 import { connectDb, testBinding } from "./test-env.ts";
@@ -3195,12 +3196,14 @@ describe("what the recall before a question may reach", setUpTime, () => {
       const fact = `Depot ${depot} opens at seven`;
       const chat = await recallingChat(says("Noted."), says("And again."));
       const source = await added(fact, readers(chat.personId));
-      await chat.ask(`When does depot ${depot} open?`);
+      await withRecallClock(
+        async () => await chat.ask(`When does depot ${depot} open?`)
+      );
       /** Whether the next turn's first request still sent the fact. */
       const next = async () => {
         const before = chat.provider.requests.length;
         chat.provider.analysisReplies.push(recallDecision("skip"));
-        await chat.ask("Thanks!");
+        await withRecallClock(async () => await chat.ask("Thanks!"));
         const body = JSON.stringify(chat.provider.requests[before]?.body);
         return {
           fact: body.includes(fact),
@@ -3244,7 +3247,9 @@ describe("what the recall before a question may reach", setUpTime, () => {
     const fact = `Depot ${depot} opens at nine`;
     const teamChat = await chatOf(person.userId, says("Noted."), says("Ok."));
     await added(fact, { kind: "team", teamId });
-    await teamChat.ask(`When does depot ${depot} open?`);
+    await withRecallClock(
+      async () => await teamChat.ask(`When does depot ${depot} open?`)
+    );
     await db
       .delete(teamMembers)
       .where(
@@ -3254,7 +3259,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
         )
       );
     teamChat.provider.analysisReplies.push(recallDecision("skip"));
-    await teamChat.ask("Thanks!");
+    await withRecallClock(async () => await teamChat.ask("Thanks!"));
     const afterLeaving = JSON.stringify(teamChat.provider.requests[1]?.body);
 
     expect({
@@ -3674,6 +3679,24 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
     expect(pack.contested).toMatchObject([
       { attribute: "status", memories: pack.memories.map((hit) => hit.memory) },
     ]);
+
+    // Rebuilding the walk with shared ids must still find an independent
+    // personal statement that matches only the vector of the question.
+    const statement = "Renewal requires a signed order.";
+    await rememberAs(env, userId, {
+      change: crypto.randomUUID(),
+      about: { kind: "customer", names: [word()] },
+      type: "fact",
+      statement,
+      quote: statement,
+    });
+    const own = personalBrainOf(inJurisdiction(env, env.BRAIN_STORE), userId);
+    await embedStatements(own, named.question, new Map([[statement, 1]]));
+    const semantic = await recallOwnedAs(env, userId, named, "automatic");
+    expect(semantic.pack.memories).toContainEqual(
+      expect.objectContaining({ statement, store: "own", found: "meaning" })
+    );
+    expect(semantic.pack.contested).toStrictEqual(pack.contested);
   });
 
   it("rebuilds semantic answers without a confirmation resting on a retired team rival", async () => {
@@ -5466,7 +5489,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
           }
         ),
       },
-      async () => await chat.ask(question)
+      async () => await withRecallClock(async () => await chat.ask(question))
     );
     const body = chat.provider.requests[0]?.body;
     expect(checkedWitness).toBeTruthy();

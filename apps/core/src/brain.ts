@@ -122,7 +122,12 @@ export {
   readableMemoriesAs,
   readableVersionsAs,
 } from "./brain-host/access.ts";
-export type { MemoryBasis, PinnedMemory } from "./brain-host/access.ts";
+export type {
+  HistoryRead,
+  HistoryVerdicts,
+  MemoryBasis,
+  PinnedMemory,
+} from "./brain-host/access.ts";
 
 // Memories and sharing
 export {

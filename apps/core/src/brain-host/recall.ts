@@ -525,25 +525,41 @@ const findingsOf = async (
   env: BrainEnv,
   request: RecallRequest,
   shared: Finding,
+  standalone: Finding | undefined,
+  own: Brain | undefined,
   company?: Reader
 ): Promise<Findings> => {
   const store = brain(env);
-  const own = ownBrainOf(env, request.reader);
-  if (!own) {
+  if (!own || !standalone) {
     return [shared];
   }
   // Only a subject the reader actually named, as visible in this search.
   // Never send a name to the personal store or resolve a link by spelling.
   const { otherSubjects } = shared;
   const ranked = shared.subjects.map(({ entity }) => entity);
+  // Linked seeds can displace an entire path at the memory limit. Rank
+  // the combined walk once, retaining the independent passage search.
   const findOwn = async (others: EntityId[]) => {
-    const local = await own.find({
-      ...request,
+    const { withoutMeaning: _missing, ...search } = request;
+    const linked = await own.find({
+      ...search,
+      linkedMemories: true,
       links: { prefix: sharedEntityRefPrefix, ranked, others },
     });
+    const local = {
+      ...standalone,
+      subjects: linked.subjects,
+      memories: linked.memories,
+    };
     const links = await unstandingOf(env, own, request.reader, local);
     return { local, links };
   };
+  if (ranked.length === 0 && !otherSubjects) {
+    return [
+      shared,
+      { ...standalone, standing: new Map(), withheld: new Set() },
+    ];
+  }
   const { local, links } = await findOwn(
     otherSubjects ? [...otherSubjects.witnesses.keys()] : []
   );
@@ -928,12 +944,26 @@ const packedAs = async (
       ? asked
       : { ...asked, checked: [...withhold.prefixes] };
   const store = brain(env);
-  const shared = await store.find({
-    ...request,
-    ...(company && { companyGroups: company.groups }),
-    ...(request.reader.person !== null && { links: "shared" as const }),
-  });
-  const findings = await findingsOf(env, request, shared, company);
+  const own = ownBrainOf(env, request.reader);
+  const [shared, standalone] = await Promise.all([
+    store.find({
+      ...request,
+      ...(company && { companyGroups: company.groups }),
+      ...(request.reader.person !== null && { links: "shared" as const }),
+    }),
+    own?.find({
+      ...request,
+      links: { prefix: sharedEntityRefPrefix, ranked: [], others: [] },
+    }),
+  ]);
+  const findings = await findingsOf(
+    env,
+    request,
+    shared,
+    standalone,
+    own,
+    company
+  );
   return await checkedPack(
     personId,
     request,

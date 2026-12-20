@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { invalidateAccess } from "./access-epoch.ts";
 import {
   entityAttributes,
   factSidesShown,
@@ -1547,6 +1548,7 @@ export const retireMemory = (
         .toArray()
     : [];
   if (retired !== undefined || undone.length > 0) {
+    invalidateAccess(sql);
     keepStamp(sql, stamp);
   }
   return {

@@ -125,6 +125,7 @@ import {
   readableSources,
   withheldDetail,
 } from "./history-access.ts";
+import type { HistoryCache } from "./history-access.ts";
 import { allInOrder } from "./in-order.ts";
 import { chatTurnPurpose } from "./model-spend.ts";
 import { models } from "./models.ts";
@@ -442,6 +443,7 @@ export class AgentConversation {
   readonly #ctx: DurableObjectState;
 
   readonly #env: Env;
+  readonly #historyCache: HistoryCache = {};
 
   readonly #surface: ConversationSurface;
 
@@ -1762,7 +1764,12 @@ export class AgentConversation {
     try {
       const sources = [...new Set(rows.map(({ sourceId }) => sourceId))];
       return {
-        value: await readableSources(this.#env, this.#scope(), sources),
+        value: await readableSources(
+          this.#env,
+          this.#scope(),
+          sources,
+          this.#historyCache
+        ),
       };
     } catch (error) {
       return { error };

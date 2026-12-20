@@ -499,6 +499,21 @@ describe("a person's own store", () => {
     expect(items.map(({ source }) => source)).toStrictEqual([kept.source]);
   });
 
+  it("checks the personal reader again for a linked memory walk", async () => {
+    const other = readerOf(`other-${crypto.randomUUID()}`);
+    await expect(
+      called(
+        own().find({
+          question: "Marker",
+          reader: other,
+          budget: whole,
+          linkedMemories: true,
+          links: { prefix: "shared:", ranked: [], others: [] },
+        })
+      )
+    ).rejects.toThrow(/answers only the person whose it is/u);
+  });
+
   // Threat 1: every other read, and an erasure, for someone else.
   // Threat 1: the listings are reads like the others.
   it("lists nothing for anyone else, and nothing while it holds nothing, before its first write or once erased whole", async () => {
@@ -566,6 +581,33 @@ describe("a person's own store", () => {
     await expect(
       own().readVersion({ ...kept, reader: readerOf(person) })
     ).resolves.toMatchObject({ text: "Marker of their own" });
+  });
+
+  it("keeps the replay epoch private and invalidates it on removal, restart and erasure", async () => {
+    const other = readerOf("another");
+    const refused = /answers only the person whose it is/u;
+    await expect(called(own().accessEpoch(other))).rejects.toThrow(refused);
+    await expect(
+      called(own().accessEpoch({ person: null, groups: [] }))
+    ).rejects.toThrow(refused);
+    const kept = await add(own(), "Kept", theirs());
+    const before = await own().accessEpoch(me());
+    await add(own(), "New source", theirs());
+    await expect(own().accessEpoch(me())).resolves.toBe(before);
+    await own().removeSources({ sources: [kept.source] });
+    const removed = await own().accessEpoch(me());
+    await kill(own());
+    const restarted = await own().accessEpoch(me());
+    await eraseWhole();
+    expect(
+      new Set([
+        before,
+        removed,
+        restarted,
+        await own().accessEpoch(me()),
+        await own().accessEpoch(me()),
+      ]).size
+    ).toBe(5);
   });
 
   it("tells which versions are readable to its person alone: refused for anyone else, and for a reader that names no person", async () => {
@@ -1334,6 +1376,8 @@ describe("a person's own store", () => {
 
     await expect(runDurableObjectAlarm(own())).resolves.toBeTruthy();
     await expect(alarmOf(own())).resolves.not.toBeNull();
+    const first = await own().accessEpoch(me());
+    await expect(own().accessEpoch(me())).resolves.not.toBe(first);
     await expect(
       called(own().recall({ question: "Work", reader: me(), budget: whole }))
     ).rejects.toThrow(/can't read its erasure ledger/u);
@@ -1822,6 +1866,7 @@ const leavingNone = [
   "readableMemories",
   "counterparts",
   "readableVersions",
+  "accessEpoch",
   "repackVectors",
   "restoreStatus",
   "retireMemory",
@@ -3035,6 +3080,45 @@ const memoryOn = async (
 describe("what an erasure took for good, asked of a person's own store", () => {
   beforeEach(() => {
     person = `person-${crypto.randomUUID()}`;
+  });
+
+  it("keeps the full memory context on a linked walk and invalidates retired pins", async () => {
+    await add(own(), "Bilby customer", theirs());
+    const { memory } = await memoryOn("Bilby", {
+      kind: "writer",
+      writer: person,
+    });
+    const request = {
+      reader: me(),
+      question: "Bilby",
+      budget: whole,
+      links: { prefix: "shared:", ranked: [], others: [] },
+    };
+    const full = await own().find(request);
+    expect(full.words).toHaveLength(1);
+    expect(full.memories.entities.length).toBeGreaterThan(0);
+    const linked = await own().find({ ...request, linkedMemories: true });
+    expect(linked).toStrictEqual({
+      ...full,
+      words: [],
+      terms: [],
+      checkedTerms: [],
+      stopWords: [],
+      meaning: [],
+      exact: [],
+      capped: [],
+    });
+    const epoch = await own().accessEpoch(me());
+    await own().retireMemory({
+      memory,
+      reader: me(),
+      writer: person,
+      change: crypto.randomUUID(),
+    });
+    await expect(own().accessEpoch(me())).resolves.not.toBe(epoch);
+    await expect(
+      own().readableMemories({ memories: [memory], reader: me() })
+    ).resolves.toStrictEqual([]);
   });
 
   // GRA-1807: the host replaces what a chat showed of what an erasure

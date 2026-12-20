@@ -64,11 +64,15 @@ export const countOutcome = (
 };
 
 /** A runner that counts into `counts`. */
-export const countingInto =
-  (counts: RecallOverview): WayRunner =>
-  (way, run) => {
+export const countingInto = (counts: RecallOverview): WayRunner => {
+  // A fallback ranks again as part of the same recall.
+  const searched = new Set<SearchWay>();
+  return (way, run) => {
     const counted = counts.ways[way];
-    counted.recalls += 1;
+    if (!searched.has(way)) {
+      searched.add(way);
+      counted.recalls += 1;
+    }
     try {
       return run();
     } catch (error) {
@@ -76,6 +80,7 @@ export const countingInto =
       throw error;
     }
   };
+};
 
 /** A recall the host made without the question's vector, for `reason`. */
 export const countWithoutMeaning = (
