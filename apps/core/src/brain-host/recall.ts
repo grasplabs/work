@@ -487,11 +487,23 @@ const sharedForTurn = async (
   // Keep the person's direct facts available to contest a linked correction,
   // without ranking them or bringing back incidental team hits.
   const direct = new Set(shared.subjects.map(({ entity }) => entity));
+  // Only a revision kept by both readers can bring its public predecessor.
+  // Never admit the predecessor as a current company result.
+  const revisions = new Set(
+    Object.values(company.memories)
+      .flat()
+      .filter(common)
+      .map((hit) => hit.id)
+  );
   const kept = {
     words: company.memories.words.filter(common),
     meaning: company.memories.meaning.filter(common),
     entities: company.memories.entities.filter(common),
-    rivals: company.memories.rivals.filter(common),
+    rivals: company.memories.rivals.filter((hit) =>
+      hit.supersededBy === undefined
+        ? common(hit)
+        : allowed.has(hit.id) && revisions.has(hit.supersededBy)
+    ),
   };
   const counterparts = [...memories.words, ...memories.entities].filter(
     (hit) =>

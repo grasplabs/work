@@ -1,3 +1,10 @@
+-- An unfinished export may already contain format 5 memories without
+-- saidAt. Its queued work drops the files when it sees the failed state.
+DELETE FROM export_parts WHERE export IN (SELECT id FROM exports WHERE state='writing');
+--> statement-breakpoint
+UPDATE exports SET state='failed',finished_at=CAST(unixepoch('subsec')*1000 AS INTEGER)
+WHERE state='writing';
+--> statement-breakpoint
 CREATE TABLE `memory_vector_blocks` (
 	`id` integer PRIMARY KEY NOT NULL,
 	`model` integer NOT NULL,

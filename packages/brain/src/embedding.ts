@@ -438,10 +438,19 @@ export const enqueueEmbedding = (
 // Only immutable row ranges travel through the durable queue, never
 // statements. The cursor advances in the transaction that queues a range.
 // Restore, extraction and direct writes all allocate fresh memory rows.
-const memoryEmbedding = defineWork({
+const memoryWork = {
   kind: "memory.embed",
-  payload: z.strictObject({ after: z.int(), last: z.int() }),
-  run: async ({ after, last }, context) => {
+  payload: z.strictObject({
+    after: z.int(),
+    last: z.int(),
+    rebuild: z.boolean(),
+    retry: z.literal(true).optional(),
+  }),
+};
+
+const memoryEmbedding = defineWork({
+  ...memoryWork,
+  run: async ({ after, last, rebuild, retry }, context) => {
     const { storage, embedders, signal } = context;
     const { model } = embedders;
     if (!model) {
@@ -461,9 +470,17 @@ const memoryEmbedding = defineWork({
     signal.throwIfAborted();
     const texts = new Map<string, string>();
     const codes = new Map<string, Code | number[]>();
-    const allowed = rows.filter(
-      (row) => row.source === null || blocked?.has(row.source) !== true
-    );
+    const withheld: number[] = [];
+    const allowed = rows.filter((row) => {
+      if (row.source !== null && blocked?.has(row.source) === true) {
+        withheld.push(row.row);
+        return false;
+      }
+      return true;
+    });
+    if (retry && withheld.length) {
+      throw new WorkError("unreadable");
+    }
     for (const row of allowed) {
       const reused = reusableCode(storage.sql, name, row);
       if (reused) {
@@ -472,11 +489,13 @@ const memoryEmbedding = defineWork({
         texts.set(row.key, row.statement);
       }
     }
+    let partial = false;
     let dimensions = embedders.centre?.length;
     if (texts.size) {
       for (const [key, result] of await resultsOf(texts, model, context)) {
         if (result === null) {
-          throw new WorkError("embedder_unavailable");
+          partial = true;
+          continue;
         }
         if (result === "unembeddable") {
           continue;
@@ -505,24 +524,35 @@ const memoryEmbedding = defineWork({
           codes
         );
       }
-      if (
-        allowed.length === rows.length &&
-        end.row < last &&
-        rows.length === embedBatch
-      ) {
-        context.keep({ after: end.row, last });
+      if (partial) {
+        // Retry this range. statementsFor skips the codes just committed.
+        return;
+      }
+      // A revoked source can stay unreadable indefinitely. Give each such
+      // row its own backoff without holding up later batches or the rebuild.
+      for (const row of withheld) {
+        enqueueWork(storage, memoryWork, {
+          key: `retry:${row}`,
+          payload: { after: row - 1, last: row, rebuild: false, retry: true },
+          priority: "recent",
+        });
+      }
+      if (end.row < last && rows.length === embedBatch) {
+        context.keep({ after: end.row, last, rebuild });
         context.again(rows.length);
       }
     });
-    // Keep the original range on retry. statementsFor skips the codes we
-    // just committed, and the queue backs off while access is unavailable.
-    if (allowed.length < rows.length) {
-      throw new WorkError("unreadable");
+    if (partial) {
+      throw new WorkError("embedder_unavailable");
     }
   },
 });
 
-const walkMemories = (storage: DurableObjectStorage, after: number) => {
+const walkMemories = (
+  storage: DurableObjectStorage,
+  after: number,
+  rebuild: boolean
+) => {
   const { sql } = storage;
   const { last, count } = sql
     .exec<{ last: number | null; count: number }>(
@@ -536,7 +566,7 @@ const walkMemories = (storage: DurableObjectStorage, after: number) => {
   }
   enqueueWork(storage, memoryEmbedding, {
     key: `memory.embed:${last}`,
-    payload: { after, last },
+    payload: { after, last, rebuild },
     priority: "recent",
   });
   sql.exec("UPDATE embedding_state SET memory_cursor=?", last);
@@ -595,10 +625,11 @@ WHERE current_versions.version_row > ?1
 ORDER BY current_versions.version_row
 LIMIT ?3`;
 
-/** Whether an item the rebuild's walk put on the queue is still there, parked or not. */
+/** Pending passage and statement work from this rebuild, including parked
+ * ranges. New writes and isolated access retries do not delay retirement. */
 const rebuildPendingSql = `
 SELECT 1 FROM work_items
-WHERE kind = 'memory.embed' OR (kind = '${embedKind}' AND json_extract(payload, '$.rebuild') = 1)
+WHERE kind IN ('${memoryWork.kind}', '${embedKind}') AND json_extract(payload, '$.rebuild') = 1
 LIMIT 1`;
 
 /**
@@ -617,6 +648,7 @@ const walkStep = (
     const state = stateOf(sql);
     const fresh = state === undefined || state.model !== model;
     if (fresh) {
+      sql.exec("DELETE FROM work_items WHERE kind = ?", memoryWork.kind);
       sql.exec(
         `INSERT INTO embedding_state (id, model, walked_to, walked, rebuilt)
         VALUES (1, ?, 0, 0, 0)
@@ -630,7 +662,8 @@ const walkStep = (
     }
     const memoriesWalked = walkMemories(
       storage,
-      fresh ? 0 : state.memory_cursor
+      fresh ? 0 : state.memory_cursor,
+      fresh || state.walked === 0
     );
     if (!fresh && state.walked === 1) {
       if (state.rebuilt === 1) {
@@ -765,6 +798,8 @@ export const reembed = (storage: DurableObjectStorage): boolean =>
     if (state === undefined || state.model === null) {
       return false;
     }
+    // A new walk covers every row, possibly under different range keys.
+    sql.exec("DELETE FROM work_items WHERE kind = ?", memoryWork.kind);
     sql.exec(
       "UPDATE embedding_state SET memory_cursor=0, walked_to = 0, walked = 0, rebuilt = 0"
     );

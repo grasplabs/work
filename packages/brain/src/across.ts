@@ -721,19 +721,17 @@ export const findingsWithout = (
   const out = new Set<string>();
   const disputed = new Set<string>();
   for (const sides of factsOf(findings, other).facts.values()) {
-    const whole = contestedIn(
-      sides.filter((side) => side.supersededBy === undefined)
-    );
+    const current = sides.filter((side) => side.supersededBy === undefined);
+    const whole = contestedIn(current);
     if (whole) {
       for (const side of sides) {
         disputed.add(memoryKeyOf(side));
       }
     }
-    const falling = sides.filter(memoryGoes);
-    if (falling.length > 0) {
-      for (const memory of whole ? sides : falling) {
-        out.add(memoryKeyOf(memory));
-      }
+    const falling =
+      whole && current.some(memoryGoes) ? sides : sides.filter(memoryGoes);
+    for (const memory of falling) {
+      out.add(memoryKeyOf(memory));
     }
   }
   const { telling } = termsOf(question);

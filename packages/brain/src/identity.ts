@@ -11,12 +11,27 @@ import { readableSql } from "./reader-sets.ts";
 // particular, a second read (even for the same person) starts empty.
 const probes = Symbol("identity probes");
 type IdentityReader = Reader & {
-  [probes]?: { results: Map<string, Evidence[]>; rows: number };
+  [probes]?: { scope: string; results: Map<string, Evidence[]>; rows: number };
 };
-export const forIdentityRead = (reader: Reader): IdentityReader => ({
+export const forIdentityRead = (
+  reader: Reader,
+  withheld?: ReadonlySet<string>
+): IdentityReader => ({
   ...reader,
-  [probes]: { results: new Map(), rows: 0 },
+  [probes]: {
+    scope:
+      withheld !== undefined && withheld.size > 0
+        ? JSON.stringify({ groups: reader.groups, withheld: [...withheld] })
+        : JSON.stringify(reader.groups),
+    results: new Map(),
+    rows: 0,
+  },
 });
+// Every witness, rival and ranking query in this read must see the same
+// upstream exclusions, including identity evidence used before any limit.
+export const memoryScope = (reader: IdentityReader) =>
+  reader[probes]?.scope ?? JSON.stringify(reader.groups);
+
 type Audience =
   | IdentityReader
   | string
@@ -148,7 +163,7 @@ const evidenceBindings = (audience: Audience, at: number) => {
   const bindings = (values: unknown[]) => [
     JSON.stringify(values),
     reader?.person ?? null,
-    JSON.stringify(reader?.groups ?? []),
+    reader ? memoryScope(reader) : "[]",
     at,
     ...required,
   ];

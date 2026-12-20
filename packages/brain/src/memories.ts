@@ -28,6 +28,7 @@ import type { ProjectionScope } from "./identity.ts";
 import {
   identityOfMemories,
   identityBatches,
+  memoryScope,
   maxIdentityRows,
   memoryProjection,
   resolveIdentity,
@@ -746,7 +747,7 @@ const memoryCursorAt = <T extends Record<string, SqlStorageValue>>(
     at,
     first,
     reader.person,
-    JSON.stringify(reader.groups),
+    memoryScope(reader),
     at,
     limit,
     ...rest,
@@ -881,7 +882,7 @@ const cardRows = (
     cardCandidatesSql(history),
     subject,
     reader.person,
-    JSON.stringify(reader.groups),
+    memoryScope(reader),
     learned,
     at,
     attribute ?? null,
@@ -1291,7 +1292,7 @@ export const listContested = (
             possibleDisputes,
             null,
             reader.person,
-            JSON.stringify(reader.groups),
+            memoryScope(reader),
             at
           )
           .toArray()
@@ -1481,7 +1482,7 @@ export const retireMemory = (
   const asked = [
     id,
     reader.person,
-    JSON.stringify(reader.groups),
+    memoryScope(reader),
     lineageOfWriter(writer),
     readMoment(sql),
   ];
@@ -1800,7 +1801,7 @@ export const memoriesByWords = (
     wordMatches,
     JSON.stringify(telling),
     reader.person,
-    JSON.stringify(reader.groups),
+    memoryScope(reader),
     at
   )) {
     const last = winners[recallLimit - 1];

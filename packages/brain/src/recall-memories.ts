@@ -18,6 +18,7 @@ import { foldIdentifier, foldName } from "./entities.ts";
 import {
   IdentityLimitError,
   identityBatches,
+  memoryScope,
   identityMapping,
   resolveIdentity,
 } from "./identity.ts";
@@ -536,7 +537,7 @@ const run = <T extends Record<string, SqlStorageValue>>(
     at,
     first,
     reader.person,
-    JSON.stringify(reader.groups),
+    memoryScope(reader),
     at,
     limit,
     ...Array.from<null>({ length: 15 }).fill(null)
@@ -568,7 +569,7 @@ const isHub = (
         WHERE ${currentRelationSql} AND ?20 IS ?20`,
       JSON.stringify(anchors),
       reader.person,
-      JSON.stringify(reader.groups),
+      memoryScope(reader),
       at,
       ...Array.from<null>({ length: 16 }).fill(null)
     )) {
@@ -640,7 +641,7 @@ const byName = (
     namedSql,
     JSON.stringify(asked.forms),
     reader.person,
-    JSON.stringify(reader.groups),
+    memoryScope(reader),
     at,
     JSON.stringify(asked.identifiers)
   )) {
@@ -675,7 +676,7 @@ const namedSubjects = (
       linkedSql,
       slice,
       reader.person,
-      JSON.stringify(reader.groups),
+      memoryScope(reader),
       at,
       links?.prefix ?? ""
     )) {
@@ -946,7 +947,7 @@ const answersOf = (
             ORDER BY m.learned_at DESC, m.row DESC`,
             JSON.stringify(anchors),
             reader.person,
-            JSON.stringify(reader.groups),
+            memoryScope(reader),
             at,
             attribute,
             ...Array.from<null>({ length: 15 }).fill(null)
@@ -1411,7 +1412,7 @@ export const counterpartsOf = (
       AND ${visibleSql("m")}`,
         JSON.stringify(batch),
         reader.person,
-        JSON.stringify(reader.groups),
+        memoryScope(reader),
         at
       )
       .toArray();
@@ -1474,23 +1475,15 @@ export type Reached = FoundMemory;
 export const memoriesByMeaning = (
   sql: SqlStorage,
   search: MemorySearch,
-  meaning: NonNullable<RecallRequest["meaning"]>,
-  withheld?: ReadonlySet<string>
+  meaning: NonNullable<RecallRequest["meaning"]>
 ): Reached[] => {
   const name = vectorModelNameOf(meaning.model);
-  const excluded = [...(withheld ?? [])].filter((key) => key.endsWith("/"));
   const current = nearestMemories(
     sql,
     search.reader,
     name,
     meaning.vector,
-    (page) =>
-      chosenMemories(sql, page, search.reader, search.at).filter(
-        ({ source }) =>
-          source === null ||
-          (withheld?.has(source) !== true &&
-            !excluded.some((prefix) => source.startsWith(prefix)))
-      )
+    (page) => chosenMemories(sql, page, search.reader, search.at)
   );
   if (!current.length) {
     return [];

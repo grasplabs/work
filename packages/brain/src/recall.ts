@@ -732,7 +732,7 @@ export const find = (
   way: WayRunner,
   withheld?: ReadonlySet<string>
 ): Finding => {
-  const reader = forIdentityRead(askedReader);
+  const reader = forIdentityRead(askedReader, withheld);
   const withMemories = only !== "passages";
   const withPassages = only !== "memories";
   const exacts = withPassages ? exactsOf(question) : [];
@@ -784,7 +784,7 @@ export const find = (
             ? byMeaning(sql, meaning, reader, search.withheld)
             : [],
           memories: withMemories
-            ? memoriesByMeaning(sql, memorySearch, meaning, withheld)
+            ? memoriesByMeaning(sql, memorySearch, meaning)
             : [],
         }));
   const found = withMemories

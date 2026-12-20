@@ -3078,6 +3078,100 @@ describe("automatic recall of statements by meaning", setUpTime, () => {
     };
   });
 
+  it.each(["company", "team"])(
+    "company fallback keeps history only for a public revision (%s)",
+    async (audience) => {
+      const { userId } = await signedInWithRole(idp, "user");
+      const { group } = await teamOf(userId);
+      const name = word();
+      const email = `lead@${name}.example`;
+      const topic = word();
+      const incidental = word();
+      const store = shared();
+      const report = async (readers: string, value: string, saidAt: Date) => {
+        const statement = `${name} ${topic} is ${value}`;
+        await store.addSource({
+          source: `upload:${newSource().id}`,
+          change: crypto.randomUUID(),
+          text: `${email} ${statement}.`,
+          access: { kind: "audience", group: readers },
+          extract: {
+            speaker: { kind: "internal", person: userId },
+            saidAt,
+            timeZone: "UTC",
+            priority: "conversation",
+          },
+        });
+        await store.work({
+          at: new Date(),
+          contextTokens: null,
+          handOvers: { handOver: async () => await Promise.resolve([]) },
+          embedders: {
+            model: null,
+            embed: async () => await Promise.resolve({ kind: "unavailable" }),
+          },
+          ask: async ({ purpose }) =>
+            await Promise.resolve({
+              kind: "answer",
+              model: "test",
+              text: JSON.stringify(
+                purpose === "brain.extract"
+                  ? {
+                      entities: [
+                        {
+                          key: "c",
+                          kind: "customer",
+                          names: [name],
+                          emails: [email],
+                        },
+                      ],
+                      memories: [
+                        {
+                          about: "c",
+                          type: "fact",
+                          attribute: "status",
+                          value,
+                          statement,
+                          quote: statement,
+                        },
+                      ],
+                    }
+                  : { supported: [0] }
+              ),
+            }),
+        });
+        return statement;
+      };
+      const previous = await report("company", "open", new Date("2025-01-01"));
+      const current = await report(
+        audience === "company" ? "company" : group,
+        "closed",
+        new Date("2025-03-01")
+      );
+      await remembered(group, incidental);
+      const query = {
+        question: `${topic} ${incidental}`,
+        personal: true,
+        budget: turnRecallBudget,
+      };
+      const explicit = await recallOwnedAs(env, userId, query);
+      const revision = explicit.pack.memories.find(
+        (hit) => hit.statement === current
+      );
+      expect(revision).toBeDefined();
+      expect(explicit.pack.memories).toContainEqual(
+        expect.objectContaining({
+          statement: previous,
+          supersededBy: revision?.memory,
+        })
+      );
+      const { pack } = await recallOwnedAs(env, userId, query, "automatic");
+      expect(pack.memories.map(({ statement }) => statement)).toStrictEqual(
+        audience === "company" ? [current, previous] : []
+      );
+    }
+  );
+
   it("rebuilds semantic answers without a confirmation resting on a retired team rival", async () => {
     const chat = await recallingChat(says("Done."));
     const { group } = await teamOf(chat.personId);

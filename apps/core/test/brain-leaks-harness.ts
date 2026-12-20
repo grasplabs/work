@@ -152,39 +152,80 @@ const apartFromMeaning = (value: unknown): unknown => {
   }
   // Keep the entire dispute when a word or entity found a side. Only
   // a group brought in solely by a semantic match varies with its twin.
-  const excluded = new Set(
-    Array.isArray(value.memories)
-      ? value.memories
-          .filter(isRecord)
-          .filter((item) => item.found === "meaning")
-          .map((item) => item.memory)
-      : []
-  );
-  const semanticGroup = (group: unknown): group is { memories: unknown[] } =>
-    isRecord(group) &&
-    Array.isArray(group.memories) &&
-    group.memories.some((id: unknown) => excluded.has(id));
-  if (Array.isArray(value.contested)) {
-    for (const group of value.contested.filter(semanticGroup)) {
-      for (const id of group.memories) {
+  const excluded = new Set<string>();
+  const direct = new Set<string>();
+  const semanticGroups = new Set<unknown>();
+  const memories: unknown[] = Array.isArray(value.memories)
+    ? value.memories
+    : [];
+  // Source search and per-item token counts omit the group ids. The pack
+  // emits each match immediately followed by its contested rivals.
+  const semanticRows = new Set<unknown>();
+  let byMeaning = false;
+  for (const item of memories.filter(isRecord)) {
+    if (item.found !== "contested") {
+      byMeaning = item.found === "meaning";
+    }
+    if (typeof item.memory !== "string") {
+      if (byMeaning) {
+        semanticRows.add(item);
+      }
+      continue;
+    }
+    if (item.found === "meaning") {
+      excluded.add(item.memory);
+    } else if (item.found === "words" || item.found === "entities") {
+      direct.add(item.memory);
+    }
+  }
+  const contested: unknown[] = Array.isArray(value.contested)
+    ? value.contested
+    : [];
+  for (const group of contested.filter(isRecord)) {
+    if (!Array.isArray(group.memories)) {
+      continue;
+    }
+    const ids = group.memories.filter((id: unknown) => typeof id === "string");
+    if (ids.some((id) => direct.has(id))) {
+      for (const id of ids) {
+        excluded.delete(id);
+      }
+    } else if (ids.some((id) => excluded.has(id))) {
+      semanticGroups.add(group);
+      for (const id of ids) {
         excluded.add(id);
       }
     }
   }
-  const direct = (item: unknown) =>
-    !isRecord(item) || (item.found !== "meaning" && !excluded.has(item.memory));
+  const keep = (item: unknown, memory: boolean) => {
+    if (!isRecord(item)) {
+      return true;
+    }
+    if (!memory) {
+      return item.found !== "meaning";
+    }
+    return typeof item.memory === "string"
+      ? !excluded.has(item.memory)
+      : !semanticRows.has(item);
+  };
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key]) => key !== "fromOwn")
       .map(([key, part]) => {
         if ((key === "items" || key === "memories") && Array.isArray(part)) {
-          return [key, part.filter(direct).map(textOf).toSorted()];
+          return [
+            key,
+            part
+              .filter((item) => keep(item, key === "memories"))
+              .map(textOf)
+              .toSorted(),
+          ];
         }
         if (key === "contested" && Array.isArray(part)) {
           return [
             key,
             part
-              .filter((group) => !semanticGroup(group))
+              .filter((group) => !semanticGroups.has(group))
               .map(textOf)
               .toSorted(),
           ];

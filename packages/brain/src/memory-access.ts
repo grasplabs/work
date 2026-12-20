@@ -8,8 +8,8 @@ export const versionVisibleSql = (
   version: string
 ): string => `EXISTS (
     SELECT 1 FROM source_versions AS based
-    JOIN current_versions ON current_versions.source = based.source
-    JOIN source_versions AS current ON current.row = current_versions.version_row
+    JOIN standing_versions AS pointer ON pointer.source = based.source
+    JOIN source_versions AS current ON current.row = pointer.version_row
     WHERE based.source = ${source} AND based.version = ${version}
       AND based.row NOT IN (SELECT version_row FROM erasing_versions)
       AND based.reader_set IN (SELECT reader_set FROM readable)
