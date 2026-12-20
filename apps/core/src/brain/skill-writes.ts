@@ -9,7 +9,7 @@ import { skillCardOf } from "@grasp-os/brain/skills";
 import { skillErrors } from "@grasp-os/shared/skills";
 import { z } from "zod";
 
-import { companyGroup, teamGroup } from "./readers.ts";
+import { companyGroup } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
 import { skillKeyOf, skillSchema } from "./skill-keys.ts";
 import type { Skill, SkillAt } from "./skill-keys.ts";
@@ -23,7 +23,7 @@ import { changeSchema, sourceRefOf } from "./source-keys.ts";
 import type { SourceRef } from "./source-keys.ts";
 import { brain, keptIn, ownBrain } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
-import { idSchema, teamPrefix } from "./validation.ts";
+import { idSchema, teamGroup, teamPrefix } from "./validation.ts";
 
 /**
  * Whom a shared skill is for: every member (`company`), or one team's

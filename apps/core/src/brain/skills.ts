@@ -28,7 +28,7 @@ import type { Member } from "../auth/identity.ts";
 import { allInOrder } from "../in-order.ts";
 import { shippedSkills } from "../shipped-skills.ts";
 import { ownSkillPrefix } from "./access.ts";
-import { companyGroup, readerMemberOf, teamGroup } from "./readers.ts";
+import { companyGroup, readerMemberOf } from "./readers.ts";
 import type { ReaderEnv, SkillsReach } from "./readers.ts";
 import { meaningOf } from "./recall.ts";
 import {
@@ -47,7 +47,7 @@ import type {
 import { changeSchema, skillsKind } from "./source-keys.ts";
 import { brain, ownBrain, ownOr } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
-import { whileNotRestoring } from "./validation.ts";
+import { teamGroup, whileNotRestoring } from "./validation.ts";
 
 /** Who may read Grasp's skills: every current member. */
 const skillAccess: Access = { kind: "audience", group: companyGroup };

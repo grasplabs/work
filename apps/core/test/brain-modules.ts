@@ -1,5 +1,5 @@
 /**
- * Core callers of the Brain, through src/brain/index.ts or its siblings,
+ * Core callers of the Brain, through src/brain/index.ts,
  * each with the surface of the Brain's permission harness that probes
  * what it hands on (`brainSurfaces`, brain-surfaces.ts). The lint
  * config (the root vite.config.ts) lets these callers reach
@@ -26,21 +26,21 @@ export const brainModules = {
   "apps/core/src/clock.ts": "core",
   // Keeps the tool calls connect audited as events with core's
   // recordEvents, which answers nothing.
-  "apps/core/src/brain/events.ts": "core",
+  "apps/core/src/brain/call-events.ts": "core",
   // An admin's opportunities: the routines seen in activity, as core's
   // observedRoutinesOf answers them (its probe holds what it returns),
   // with their systems by catalog name, and nothing more of the Brain.
   "apps/core/src/opportunities.ts": "core",
   // Answers the staff with core's brainStaffReport, actOnBrainForStaff and
   // brainErasureForStaff, through their schemas.
-  "apps/core/src/brain/report.ts": "core",
+  "apps/core/src/brain/report-routes.ts": "core",
   // The Brain's Sources page, for people: its own surface, each method
   // probed as the signed-in person.
   "apps/core/src/brain/sources-rpc.ts": "sources",
   // Answers an admin's request with core's export and restore functions,
   // and a person's for their own export, whose probes hold what they
   // return, as they return it.
-  "apps/core/src/brain/exports.ts": "core",
+  "apps/core/src/brain/export-routes.ts": "core",
   // Erases the sources of runs past their retention and a deleted chat's
   // turns (its group) with core's eraseSource, and a disconnected
   // connection's captures (its group) with core's eraseOwnGroup, whose
@@ -159,7 +159,7 @@ export const brainModules = {
   "apps/core/src/app-functions.ts": "core",
   // An App's code remembering and forgetting (GRA-1883): its own
   // surface, each export probed through real Apps that remember.
-  "apps/core/src/brain/app-writes.ts": "appWrites",
+  "apps/core/src/brain/app-write-gate.ts": "appWrites",
   // Core's subclass of the store: its alarm's host, from core's
   // alarmHostOf, given to the store inside its own object; it adds no
   // method, so the store's probes are its own.

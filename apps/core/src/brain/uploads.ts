@@ -55,12 +55,15 @@ import { ExtractorUnavailableError, localExtractor } from "../files/extract.ts";
 import { hasText, signatures } from "../files/upload-checks.ts";
 import { onboardingStore } from "../onboarding/store-stub.ts";
 import { landed } from "./audited.ts";
-import { eraseSource, removeSource } from "./erasure.ts";
+import {
+  addSource,
+  eraseSource,
+  readSourceVersionAs,
+  removeSource,
+  sourceTextProblem,
+} from "./index.ts";
+import type { SourceReaders, SourceVersionRef } from "./index.ts";
 import { uploadSource } from "./origins.ts";
-import type { SourceReaders } from "./readers.ts";
-import type { SourceVersionRef } from "./source-keys.ts";
-import { readSourceVersionAs } from "./source-listing.ts";
-import { addSource, sourceTextProblem } from "./sources.ts";
 
 // Files a person uploads straight into the Brain, on Brain › Sources
 // (GRA-1824; its threat model is on the issue). The uploader chooses who

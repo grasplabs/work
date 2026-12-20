@@ -23,30 +23,30 @@ import { appendAuditEvent, auditedIdOf } from "../audit-outbox.ts";
 import { permissions } from "../db/core/schema.ts";
 import { authorize } from "../permissions.ts";
 import { inHostBrainWords, inHostWords } from "./audited.ts";
+import { storedTeamsOf } from "./grant-teams.ts";
 import {
   codeCardAs,
   codeEntitiesAs,
+  codeRecallOf,
   isCodeEntitiesRequest,
-} from "./code-entities.ts";
+  recallPassagesAs,
+  skillVersionRefOf,
+} from "./index.ts";
 import type {
   CardMemory,
   CodeCard,
   CodeEntitiesOperation,
   CodeEntity,
   CodeRestsOn,
-} from "./code-entities.ts";
-import { storedTeamsOf } from "./grant-teams.ts";
-import { codeRecallOf } from "./recall-contract.ts";
-import { recallPassagesAs } from "./recall.ts";
-import { skillVersionRefOf } from "./skill-keys.ts";
-import type { SkillAt } from "./skill-keys.ts";
+  SkillAt,
+  SkillVersionRef,
+  SourceRef,
+} from "./index.ts";
 import { readSkillFor, selectSkillsFor } from "./skill-selection.ts";
 import type { HeldNow, SkillsReach } from "./skill-selection.ts";
-import type { SkillVersionRef, SourceRef } from "./source-keys.ts";
 import { uploadersOf } from "./uploads.ts";
 
-export type { CodeEntitiesOperation } from "./code-entities.ts";
-export type { SourceVersionRef } from "./source-keys.ts";
+export type { CodeEntitiesOperation, SourceVersionRef } from "./index.ts";
 
 // The Brain's recall for code: an App's action (resource-brain.ts), a
 // workflow's step (workflows/brain-calls.ts) and a chat's code
@@ -636,7 +636,7 @@ export const skillsCallFor = async (
 // - Whom it reads as (brain/code-entities.ts `CodeReach`), as a recall's: an App
 //   and a workflow as the company alone, whatever teams their grant names,
 //   and an App's code, in a person's call on its page while they use it
-//   now, what that App's code remembered too (brain/app-writes.ts);
+//   now, what that App's code remembered too (brain/app-write-gate.ts);
 //   a chat's code as its person's teams too, only in their own chat in
 //   Grasp in a turn they started (`RecallCaller.reach`), and as the
 //   company alone anywhere else. Never what only a person may read: code
@@ -664,7 +664,7 @@ export interface EntitiesCaller extends Omit<RecallCaller, "keep"> {
   readonly keep?: (restsOn: CodeRestsOn) => Promise<void> | void;
   /**
    * For an App's code alone (resource-brain.ts): the App whose own
-   * memories it reads too, decided as it reads (brain/app-writes.ts
+   * memories it reads too, decided as it reads (brain/app-write-gate.ts
    * `appUsersReadBy`); none reads the company's alone.
    */
   readonly appUsers?: () => Promise<AppId | undefined>;

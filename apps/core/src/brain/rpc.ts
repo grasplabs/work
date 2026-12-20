@@ -87,7 +87,7 @@ import {
 import type { ForTeam, HeldRecords, OnboardingHeld } from "./records.ts";
 import { takesBrainSync } from "./sync.ts";
 import { saveTeamGroups, teamGroupsOf } from "./team-groups.ts";
-import { askMorePeople, workKnowledge } from "./work.ts";
+import { askMorePeople, workKnowledge } from "./work-rpc.ts";
 
 // The company brain's workspace (`brain.read`), assembled from what core
 // already holds, each part as the person may read it, so the brain shows

@@ -3,9 +3,8 @@ import type { AlarmHost } from "@grasp-os/brain/store";
 
 import { objectEnv } from "../durable-objects.ts";
 import { proposalRunsFor } from "../skill-proposals.ts";
-import { personalSourceAccess } from "./access.ts";
+import { alarmHostOf, personalSourceAccess } from "./index.ts";
 import { recordAccess } from "./record-access.ts";
-import { alarmHostOf } from "./work.ts";
 
 /**
  * The Brain's store (@grasp-os/brain), as core registers it: a

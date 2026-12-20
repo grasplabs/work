@@ -28,23 +28,27 @@ import { keepAuditEvent } from "../audit-outbox.ts";
 import type { Member } from "../auth/identity.ts";
 import { shippedSkills } from "../shipped-skills.ts";
 import type { ShippedSkill } from "../shipped-skills.ts";
-import type { SkillsReach } from "./readers.ts";
+import {
+  addShippedSkill,
+  listSkillsAs,
+  readListedSkillsAs,
+  readSkillAs,
+} from "./index.ts";
 import type {
   SkillAt,
   SkillCardAt,
   SkillListed,
   SkillScope,
   SkillVersion,
-} from "./skill-keys.ts";
-import {
-  addShippedSkill,
-  listSkillsAs,
-  readListedSkillsAs,
-  readSkillAs,
-} from "./skills.ts";
+  SkillsReach,
+} from "./index.ts";
 
-export type { SkillsReach } from "./readers.ts";
-export type { SkillAt, SkillCardAt, SkillVersion } from "./skill-keys.ts";
+export type {
+  SkillAt,
+  SkillCardAt,
+  SkillVersion,
+  SkillsReach,
+} from "./index.ts";
 
 // Skills in the Brain (GRA-1826, GRA-1754, GRA-1844), as chats, Apps and
 // workflows read them: Grasp's own, which each release ships and installs

@@ -38,7 +38,7 @@ import {
   staffPerson,
 } from "./sign-in.ts";
 
-// Exports of the new Brain over core's routes (src/brain/exports.ts,
+// Exports of the new Brain over core's routes (src/brain/export-routes.ts,
 // GRA-1755): who may start and read which, and what each holds. The
 // Brain's own tests (packages/brain/test/exports.test.ts) hold the
 // rest: history, erasure, restore. The threat model is on GRA-1755.

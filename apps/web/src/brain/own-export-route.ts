@@ -5,7 +5,7 @@ import { CoreTimeoutError, deadline, timeoutMs } from "../core.ts";
 import { onItsWay } from "../newer-build.ts";
 
 // A person's own export of what only they may read (GRA-1839), over core's
-// route (core's brain/exports.ts): `GET` where it is, `POST` to start
+// route (core's brain/export-routes.ts): `GET` where it is, `POST` to start
 // one, and each file a plain link the browser downloads on the person's
 // session. Core answers only the signed-in person, about their own.
 

@@ -30,12 +30,12 @@ import {
 } from "./memories.ts";
 import { storedMemories } from "./memory-listing.ts";
 import type { StoredMemory } from "./memory-listing.ts";
-import { companyGroup, personReaderOf, teamGroup } from "./readers.ts";
+import { companyGroup, personReaderOf } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
 import { largeEnoughAudiences } from "./share-audiences.ts";
 import { brain, ownBrain } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
-import { checked, idSchema, teamPrefix } from "./validation.ts";
+import { checked, idSchema, teamGroup, teamPrefix } from "./validation.ts";
 
 // Sharing a memory (GRA-1815, threat model on the issue): a person
 // widens one of their own memories on purpose, as a new memory in the

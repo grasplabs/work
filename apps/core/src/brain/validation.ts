@@ -50,3 +50,11 @@ export const checked = <T>(schema: z.ZodType<T>, input: unknown): T => {
   }
   return result.data;
 };
+
+/**
+ * A team, as the Brain's group: named by kind, so no other kind of group
+ * core names later can take its name. Its ID is checked first, whether a
+ * caller passed it or core's own records hold it.
+ */
+export const teamGroup = (teamId: string): string =>
+  `${teamPrefix}${checked(idSchema, teamId)}`;

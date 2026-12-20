@@ -973,7 +973,7 @@ export const sourcesOfApps = sourcesOfNodes<AppId>;
  * every grant ever given, both ways each carries data): the sources it
  * may have read (`sourcesOf`), and the other Apps whose data it may hold
  * through grants on workflows. What an App's Brain write is held to
- * (brain/app-writes.ts), and its users' role read with it
+ * (brain/app-write-gate.ts), and its users' role read with it
  * (`requireAppRole`'s `sources`). One the walk can't place, or a walk
  * past its caps, is among `sources.unresolved`.
  */

@@ -1,20 +1,14 @@
-import {
-  eventsPerAddMax,
-  retiredTeamsPerPage,
-  wellFormedString,
-} from "@grasp-os/brain/contract";
+import { eventsPerAddMax, wellFormedString } from "@grasp-os/brain/contract";
 import type {
   NewEvent,
   ObservedRoutine,
   PersonEvents,
 } from "@grasp-os/brain/contract";
-import type { AuditEvent } from "@grasp-os/shared/audit";
 import { toHex } from "@grasp-os/shared/encoding";
 import { identifierMaxLength } from "@grasp-os/shared/identifier";
-import { errorFields, log } from "@grasp-os/shared/log";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
-import { eq, gt } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -23,13 +17,12 @@ import { organizationId } from "../auth/membership-sql.ts";
 import { retiredTeamIds, teams } from "../db/core/schema.ts";
 import { derivedHmacKey } from "../derived-keys.ts";
 import { sharedPersonErasureSchema } from "./erasure.ts";
-import { teamGroup } from "./readers.ts";
 import type { ReaderEnv } from "./readers.ts";
 import { teamsOfAtLeast } from "./share-audiences.ts";
 import { changeSchema } from "./source-keys.ts";
 import { brain } from "./stores.ts";
 import type { BrainEnv } from "./stores.ts";
-import { checked, idSchema, teamPrefix } from "./validation.ts";
+import { checked, idSchema, teamGroup, teamPrefix } from "./validation.ts";
 
 // Events (GRA-1763): what happened in people's work, kept by the Brain to
 // find routines in, never read back by anyone (@grasp-os/brain's
@@ -243,40 +236,6 @@ export const erasePersonShared = async (
   });
 };
 
-/** The deletion hook closes just this team without advancing the clock's cursor. */
-export const retireTeamEvents = async (
-  env: BrainEnv,
-  teamId: string
-): Promise<void> => {
-  await brain(env).retireEventTeams([teamGroup(teamId)]);
-};
-
-/**
- * Commit retention before touching D1. Walk the deletion trigger's permanent
- * IDs one page per minute, starting over at the end so a missed hook, an ID
- * inserted behind the cursor or a restored store is covered on the next pass.
- */
-export const expireEvents = async (
-  env: BrainEnv & Pick<Env, "DB">
-): Promise<void> => {
-  const store = brain(env);
-  const after = await store.expireEvents();
-  const retired = await drizzle(env.DB)
-    .select()
-    .from(retiredTeamIds)
-    .where(after === null ? undefined : gt(retiredTeamIds.id, after))
-    .orderBy(retiredTeamIds.id)
-    .limit(retiredTeamsPerPage);
-  if (retired.length > 0 || after !== null) {
-    await store.retireEventTeams(
-      retired.map(({ id }) => teamGroup(id)),
-      retired.length === retiredTeamsPerPage
-        ? (retired.at(-1)?.id ?? null)
-        : null
-    );
-  }
-};
-
 /**
  * The routines seen in the teams' activity now (GRA-1764), each team by
  * its id: each full sequence completed by at least `minTeamShown` distinct
@@ -297,83 +256,3 @@ export const observedRoutinesOf = async (
 
 /** A routine seen in a team's activity (`observedRoutinesOf`): the team by its id. */
 export type SeenInTeam = ObservedRoutine;
-
-// The tool calls made through Grasp, as the Brain's events (GRA-1763):
-// every call connect carries out is in its audit outbox as a
-// `connection.call` event, which core drains (audit-drains.ts), so each
-// call a person's agent or App made for them becomes a step of theirs,
-// which core keeps for their teams (`recordEvents`). What
-// is kept of a call, and what not:
-//
-// - Only a call that went through (`ok`), made for a person: never one
-//   answered from an earlier one (a repeat), and never an independent
-//   workflow's, which runs as the system, for no one's team.
-// - The step is the call's action, in the system its connector is
-//   (`provider`), and whether it changed something there (`sideEffect`).
-//   Never its connection: a person's own connection names that person.
-//   Never its input or its answer.
-// - No item: what a call names as read is a record for a native tool,
-//   but for a connector's its connector and tool (connect's policy.ts
-//   `withProvenance`), which no item is. This also distinguishes a call
-//   that only reads from a passive sync change, which carries an item.
-// - Keyed by its audit event, so a drain that runs twice keeps it once.
-
-/** The step a drained audit event is, if it is a call made for a person. */
-const stepOf = (event: AuditEvent): ObservedStep[] => {
-  const { detail } = event;
-  if (
-    event.source !== "connect" ||
-    event.action !== "connection.call" ||
-    detail.outcome !== "ok" ||
-    detail.replayed === true ||
-    detail.subjectType === "workflow" ||
-    typeof detail.onBehalfOf !== "string" ||
-    typeof detail.action !== "string" ||
-    typeof detail.provider !== "string"
-  ) {
-    return [];
-  }
-  return [
-    {
-      key: event.id,
-      personId: detail.onBehalfOf,
-      step: detail.action,
-      system: detail.provider,
-      writes: detail.sideEffect === true,
-      item: null,
-      at: new Date(event.at),
-    },
-  ];
-};
-
-/**
- * Keeps the calls among `events` (connect's, as the log took them) as the
- * Brain's events. Never fails the drain: a failure is logged, and the
- * events it would have kept are not kept.
- */
-export const recordCallEvents = async (
-  env: Env,
-  events: readonly AuditEvent[]
-): Promise<void> => {
-  const steps = events.flatMap(stepOf);
-  if (steps.length === 0) {
-    return;
-  }
-  try {
-    await recordEvents(env, steps);
-  } catch (error) {
-    log.error("brain.events.record_failed", errorFields(error));
-  }
-};
-
-/** The team is already gone. The clock repeats this even if the hook never ran. */
-export const teamEventsDeleted = async (
-  env: Env,
-  teamId: string
-): Promise<void> => {
-  try {
-    await retireTeamEvents(env, teamId);
-  } catch (error) {
-    log.error("brain.events.retirement_failed", errorFields(error));
-  }
-};

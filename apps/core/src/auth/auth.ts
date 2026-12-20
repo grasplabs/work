@@ -1708,7 +1708,8 @@ const createAuth = (
             leavingTeam.delete(team.id);
             await teamGone(env, team.id);
             // Only a team deletion needs the Brain on the sign-in path.
-            const { teamEventsDeleted } = await import("../brain/events.ts");
+            const { teamEventsDeleted } =
+              await import("../brain/event-retention.ts");
             await teamEventsDeleted(env, team.id);
           },
           // The onboarding's staff list names these same teams (GRA-2055,

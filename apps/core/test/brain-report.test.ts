@@ -56,7 +56,7 @@ import {
 } from "./sign-in.ts";
 import { adminCallSecret } from "./test-env.ts";
 
-// Grasp's staff's view of this client's Brain (src/brain/report.ts),
+// Grasp's staff's view of this client's Brain (src/brain/report-routes.ts),
 // asked as the admin asks: through the router, signed for its purpose,
 // naming the staff member. The ways it can fail, tried first:
 //

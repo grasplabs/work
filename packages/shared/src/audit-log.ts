@@ -256,7 +256,7 @@ const typeRules: readonly {
   // did there, by its surface and identifiers, never its content.
   { action: "staff.accessed", type: "read" },
   // A Grasp staff member asking whether a source or a person was erased
-  // from the client's Brain (core's brain/report.ts): a read of its
+  // from the client's Brain (core's brain/report-routes.ts): a read of its
   // erasure ledger, whatever it answered.
   { action: "admin.brain.erasure.looked_up", type: "read" },
   // A gap's owner asked (Grasp's), and a person answering or closing it.
@@ -283,7 +283,7 @@ const typeRules: readonly {
   // person and how many runs it covered, by IDs and a count alone.
   { action: "brain.run_sources", type: "action" },
   // A Grasp staff member reading the client's Brain report, and asking for
-  // an action on it and its outcome (core's brain/report.ts).
+  // an action on it and its outcome (core's brain/report-routes.ts).
   { action: "admin.brain.read", type: "read" },
   { action: "admin.brain.action", type: "action" },
   // A command Grasp's admin gives the deployment, whatever came of it

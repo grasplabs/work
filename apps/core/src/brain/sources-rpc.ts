@@ -26,20 +26,22 @@ import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
 import { keptOf } from "../shared-reads.ts";
-import { cursorIn, cursorOut, entityOut, memoryOut } from "./memories-rpc.ts";
-import { versionChangeAs } from "./memory-listing.ts";
-import type { StoredMemory } from "./memory-listing.ts";
-import type { RecalledMemory } from "./recall-contract.ts";
-import { recallAs } from "./recall.ts";
-import type { SourceRef } from "./source-keys.ts";
 import {
   listSourcesAs,
   listVersionsAs,
   readSourceVersionAs,
   readableConnectionsOf,
+  recallAs,
   runBookmarkAs,
-} from "./source-listing.ts";
-import type { ListedSource } from "./source-listing.ts";
+  versionChangeAs,
+} from "./index.ts";
+import type {
+  ListedSource,
+  RecalledMemory,
+  SourceRef,
+  StoredMemory,
+} from "./index.ts";
+import { cursorIn, cursorOut, entityOut, memoryOut } from "./memories-rpc.ts";
 import { resultForBookmark } from "./source-producers.ts";
 import {
   brainUploadOf,

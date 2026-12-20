@@ -1,7 +1,7 @@
 import { brainSourceErrors } from "@grasp-os/shared/brain-sources";
 import { log } from "@grasp-os/shared/log";
 
-import { erasureBegun } from "../brain/handovers.ts";
+import { erasureBegun } from "../brain/handover-notes.ts";
 import { addSource, eraseSource } from "../brain/index.ts";
 import type {
   Filed,

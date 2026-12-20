@@ -22,7 +22,7 @@ import { forgottenBodyOf } from "./records.ts";
 
 // Taking a source, or some things that were said, out of the brain on an
 // admin's word (`brain.forgetPreview`, `brain.forget`): the prototype's
-// `lib/brain/forget.ts`. It takes whole records the admin names; since the
+// `lib/brain-forget.ts`. It takes whole records the admin names; since the
 // cutover removed the term purge (decision B), it is how an admin takes a
 // record's words out. What the onboarding learned is none of its records
 // (GRA-1748): a person's own removal of their interview (GRA-332) stays

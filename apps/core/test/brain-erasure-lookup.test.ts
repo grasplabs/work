@@ -48,7 +48,7 @@ import {
 import { adminCallSecret } from "./test-env.ts";
 
 // Grasp's staff asking whether a source or a person was erased from this
-// client's Brain (src/brain/report.ts `brainErasureResponse`), as the
+// client's Brain (src/brain/report-routes.ts `brainErasureResponse`), as the
 // admin asks: through the router, signed for the lookup's own purpose,
 // naming the staff member. The ways it can fail, from its threat model
 // (GRA-1818), tried first:

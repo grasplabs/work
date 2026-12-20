@@ -2003,7 +2003,7 @@ const isAdapterRefusal = (
   adapterRefusals.some((refusal) => refusal === code);
 
 /**
- * Why an App's code may not write to the Brain (brain/app-writes.ts), and
+ * Why an App's code may not write to the Brain (brain/app-write-gate.ts), and
  * the details each passes on: who called, the table, or what it reaches.
  */
 const brainWriteRefusals = {

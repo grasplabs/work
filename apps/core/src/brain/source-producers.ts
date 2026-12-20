@@ -43,22 +43,21 @@ import { resultsOf } from "../workflows/resource-runs.ts";
 import type { RunRow } from "../workflows/resource-runs.ts";
 import { detailsRemoved } from "../workflows/retention.ts";
 import { readAnythingOf } from "../workflows/run-evidence.ts";
-import { handOverProducers } from "./handover-notes.ts";
 import type { HandOverProducer, TakenHandOver } from "./handover-notes.ts";
 import {
   endedHandOver,
   erasuresBegun,
+  handOverProducers,
   openNotings,
   pendingHandOvers,
-  queueHandOvers,
   settleRelay,
   stillOpen,
-} from "./handovers.ts";
-import type { HandOverOutcome, Handed, Producers } from "./handovers.ts";
+} from "./handover-notes.ts";
+import { queueHandOvers } from "./index.ts";
+import type { HandOverOutcome, Handed, Producers, SourceRef } from "./index.ts";
 import { chatSource, runSource } from "./origins.ts";
 import { holdsRunSql } from "./run-access.ts";
 import { runSourceInUse } from "./run-sources.ts";
-import type { SourceRef } from "./source-keys.ts";
 
 // What core hands over to the new Brain (GRA-1727), each source with who
 // may read it, read from core's own records when the Brain's work queue

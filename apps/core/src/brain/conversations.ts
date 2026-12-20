@@ -76,7 +76,7 @@ import type { HeldRecords } from "./records.ts";
 // tools, teams' sizes) and the company-wide weeks of interviews, five or
 // more a week (`interviewWeeks`). How sure Grasp is of a piece of work
 // and whether a role may be named rest on the conversations as added
-// (`brain.work`, brain/work.ts), which reads them `countedConversations`:
+// (`brain.work`, brain/work-rpc.ts), which reads them `countedConversations`:
 // each by its own id, so five tellers are five, and dated by its own
 // week's Monday, so a sentence says the ISO week it came in
 // (work-knowledge.ts), never a day.
@@ -455,7 +455,7 @@ export const pooledConversations = async (
  * named on its team's floor (brain/rpc.ts `witnessed`), and dated by its
  * own week's Monday, so a sentence gives the ISO week it came in
  * (work-knowledge.ts) and no day; otherwise as its pool. Never served as
- * it is: only what brain/work.ts says of it.
+ * it is: only what brain/work-rpc.ts says of it.
  */
 export const countedConversations = async (
   records: HeldRecords,

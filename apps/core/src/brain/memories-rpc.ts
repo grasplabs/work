@@ -28,7 +28,20 @@ import { personalWorkspaceId } from "../personal-workspace.ts";
 import { CoreRpcTarget } from "../rpc-target.ts";
 import { withPerson } from "../session-check.ts";
 import type { SessionCheck } from "../session-check.ts";
-import { ownEntityIdAs } from "./memories.ts";
+import type {
+  ShelfEntity,
+  StorePlace,
+  StoredEntity,
+  StoredMemory,
+} from "./index.ts";
+import {
+  contestedAs,
+  memoriesAs,
+  ownEntityIdAs,
+  shareAudiencesAs,
+  sharedAs,
+  shelfAs,
+} from "./index.ts";
 import {
   addFor,
   confirmFor,
@@ -38,14 +51,6 @@ import {
   unpublishFor,
 } from "./memory-actions.ts";
 import type { MemoryCaller } from "./memory-actions.ts";
-import { contestedAs, memoriesAs, shelfAs } from "./memory-listing.ts";
-import type {
-  ShelfEntity,
-  StorePlace,
-  StoredEntity,
-  StoredMemory,
-} from "./memory-listing.ts";
-import { shareAudiencesAs, sharedAs } from "./sharing.ts";
 
 // A person's memories over `/rpc` (`session.brainMemories`): the chat's
 // notice undoes one the agent saved for them (`forget`), and the Brain's

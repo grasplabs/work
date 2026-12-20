@@ -12,11 +12,9 @@ import { alias } from "drizzle-orm/sqlite-core";
 
 import { brainRecords } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { eraseSource } from "./erasure.ts";
+import type { SourceReaders } from "./index.ts";
+import { addSource, eraseSource, sourceKeyOf } from "./index.ts";
 import { recordSource } from "./origins.ts";
-import type { SourceReaders } from "./readers.ts";
-import { sourceKeyOf } from "./source-keys.ts";
-import { addSource } from "./sources.ts";
 
 // One immutable key per fact. Combining statements into a document would
 // mix audiences and retain a forgotten sentence in the version history.

@@ -13,7 +13,7 @@ import {
 } from "../audit-outbox.ts";
 
 // A Brain write as the audit log keeps it (a person's own memories,
-// brain/memory-actions.ts; an App's code's, brain/app-writes.ts): its attempt,
+// brain/memory-actions.ts; an App's code's, brain/app-write-gate.ts): its attempt,
 // with ids alone, in the log before anything is written, so a write the
 // log can't take writes nothing; then its outcome, the ids it made or the
 // code it was refused with, through core's outbox, which never fails the
@@ -38,7 +38,7 @@ type Detail = Record<string, string | number | boolean | null>;
  * when given). With `doneOnce`, an outcome it names a change and a
  * stored time for is kept as one event of that change, whole: its ID
  * from the change, its time the stored one, so a call made again keeps
- * the event the log already holds (brain/app-writes.ts).
+ * the event the log already holds (brain/app-write-gate.ts).
  */
 export const audited = async <T>(
   env: Env,

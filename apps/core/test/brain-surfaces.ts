@@ -88,8 +88,7 @@ import { addMember, removeMember } from "../src/app-members.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
 import type { Member } from "../src/auth/identity.ts";
-import { appUsersReadBy, appWriteFor } from "../src/brain/app-writes.ts";
-import type * as appWrites from "../src/brain/app-writes.ts";
+import * as appWrites from "../src/brain/app-write-gate.ts";
 import * as codeRecall from "../src/brain/code-recall.ts";
 import * as coreBrain from "../src/brain/index.ts";
 import type {
@@ -1325,7 +1324,7 @@ type CoreAppMember =
 
 // Exports (GRA-1755). A company's export holds what the company holds,
 // markers among them, by design: it is for an admin, and core's route
-// lets no one else ask for it (brain/exports.ts), so no probe reads
+// lets no one else ask for it (brain/export-routes.ts), so no probe reads
 // its files. Probes ask of it only what answers no content, and a
 // person's own store refuses the company's export and every restore call.
 //
@@ -4418,7 +4417,7 @@ export const coreProbes = {
     ];
   },
   // A source's key alone: a person's erasure is read from core's own
-  // record of it (brain/report.ts), never from the Brain.
+  // record of it (brain/report-routes.ts), never from the Brain.
   brainErasureForStaff: async ({ markers }) => {
     const holder = stranger();
     const kept = missingSource();
@@ -9482,7 +9481,7 @@ const coreAppWrites = {
   },
 } satisfies Record<CoreAppMember, Probe>;
 
-// An App's code's writes, as core gates them (brain/app-writes.ts,
+// An App's code's writes, as core gates them (brain/app-write-gate.ts,
 // GRA-1883): whose App memories a call reads (`appUsersReadBy`), and the
 // write itself (`appWriteFor`). Each through a real App whose code
 // remembers, sealed and bound, planted once a pass (`writingAppFixture`):
@@ -9595,12 +9594,9 @@ const write = async (
 ) =>
   await answer(
     name,
-    async () => await appWriteFor(env, caller, "remember", input)
+    async () => await appWrites.appWriteFor(env, caller, "remember", input)
   );
 
-// The store operations already have probes on core's public surface.
-// Check every other export of the merged module through an App.
-type AppWriteMember = Exclude<keyof typeof appWrites, CoreAppMember>;
 const appWriteProbes = {
   appUsersReadBy: async (probing) => {
     const { personId } = probing;
@@ -9614,7 +9610,7 @@ const appWriteProbes = {
       await answer(
         name,
         async () =>
-          await appUsersReadBy(env, {
+          await appWrites.appUsersReadBy(env, {
             app: unchecked(app),
             origin,
             personId,
@@ -9695,7 +9691,7 @@ const appWriteProbes = {
         : []),
     ];
   },
-} satisfies Record<AppWriteMember, Probe>;
+} satisfies Record<keyof typeof appWrites, Probe>;
 
 /** The person themselves, as brain/memory-actions.ts takes a caller. */
 const personCaller = (personId: string): brainMemories.MemoryCaller => ({
@@ -13742,11 +13738,7 @@ export const brainSurfaces = [
   { name: "shares", module: skillShares, probes: shareProbes },
   { name: "memories", module: brainMemories, probes: memoriesProbes },
   { name: "memoriesRpc", module: BrainMemoriesRpc, probes: memoriesRpcProbes },
-  {
-    name: "appWrites",
-    module: { appUsersReadBy, appWriteFor },
-    probes: appWriteProbes,
-  },
+  { name: "appWrites", module: appWrites, probes: appWriteProbes },
 ] as const satisfies readonly Surface[];
 
 /**

@@ -30,7 +30,7 @@ import { workspace } from "../durable-objects.ts";
 import { personalWorkspaceId } from "../personal-workspace.ts";
 import { refusedOr } from "../refused.ts";
 import { connectionOfSource } from "../source-connections.ts";
-import { erasuresBegun } from "./handovers.ts";
+import { erasuresBegun } from "./handover-notes.ts";
 import { readerOf } from "./readers.ts";
 import type { Reach, ReaderEnv } from "./readers.ts";
 import {

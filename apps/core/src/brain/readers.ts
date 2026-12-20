@@ -24,7 +24,7 @@ import {
   readerPrincipalsOf,
   signInAccountsRead,
 } from "../source-readers.ts";
-import { checked, idSchema, teamPrefix } from "./validation.ts";
+import { checked, idSchema, teamGroup, teamPrefix } from "./validation.ts";
 
 /**
  * Every current member is in this group (`readerOf`), and in no other
@@ -110,14 +110,6 @@ export const sourceReadersSchema = z.discriminatedUnion("kind", [
 
 /** Who may read a source, as core names them. */
 export type SourceReaders = z.infer<typeof sourceReadersSchema>;
-
-/**
- * A team, as the Brain's group: named by kind, so no other kind of group
- * core names later can take its name. Its ID is checked first, whether a
- * caller passed it or core's own records hold it.
- */
-export const teamGroup = (teamId: string): string =>
-  `${teamPrefix}${checked(idSchema, teamId)}`;
 
 /**
  * A shared connection, as the Brain's group (GRA-1831): what agents read

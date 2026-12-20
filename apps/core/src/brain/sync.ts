@@ -1,4 +1,3 @@
-import { principalMaxLength } from "@grasp-os/brain/contract";
 import { connectorIsolateRequests } from "@grasp-os/runtime/connector";
 import { auditActorSchema, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
@@ -90,15 +89,16 @@ import {
   inDomains,
   plainPrincipalOf,
 } from "../source-readers.ts";
-import { eraseOwnGroup, eraseSource } from "./erasure.ts";
-import type { SourceReaders } from "./readers.ts";
-import { sourceKeyOf } from "./source-keys.ts";
-import type { SourceRef } from "./source-keys.ts";
 import {
   addSource,
   changeSourceReaders,
+  eraseOwnGroup,
+  eraseSource,
+  principalMaxLength,
+  sourceKeyOf,
   sourceTextProblem,
-} from "./sources.ts";
+} from "./index.ts";
+import type { SourceReaders, SourceRef } from "./index.ts";
 
 // Connect reads each connector's sync and owns its cursor. Core applies
 // pages from the Brain's outbox lane, then acknowledges the page. A

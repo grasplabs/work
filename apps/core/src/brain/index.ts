@@ -238,12 +238,11 @@ export {
 export type { OwnSkillProposal, SkillAudience } from "./skill-writes.ts";
 
 // Activity and background work
+export { expireEvents, retireTeamEvents } from "./event-retention.ts";
 export {
   erasePersonShared,
-  expireEvents,
   observedRoutinesOf,
   recordEvents,
-  retireTeamEvents,
 } from "./events.ts";
 export type { ObservedStep, SeenInTeam } from "./events.ts";
 export { queueHandOvers } from "./handovers.ts";

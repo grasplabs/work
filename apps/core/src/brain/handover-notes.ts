@@ -1,11 +1,13 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { errorName, log } from "@grasp-os/shared/log";
-import { sql } from "drizzle-orm";
+import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import type { Held, Outbox } from "../audit-outbox.ts";
-import { brainHandOvers } from "../db/core/schema.ts";
-import { queriesPerInvocationMax, statementsWithin } from "../db/d1.ts";
+import { brainHandOvers, personErasures } from "../db/core/schema.ts";
+import { inList, queriesPerInvocationMax, statementsWithin } from "../db/d1.ts";
 
 // What core has still to hand over to the new Brain: a source by its
 // producer and id, never its content (brain/source-producers.ts reads that when the
@@ -300,4 +302,132 @@ export const handOverNotes = (
       }
     },
   };
+};
+
+/** The hand-overs noted longest ago and not yet relayed, at most `limit`. */
+export const pendingHandOvers = async (
+  env: Pick<Env, "DB">,
+  limit: number
+): Promise<TakenHandOver[]> =>
+  await drizzle(env.DB)
+    .select({
+      producer: brainHandOvers.producer,
+      sourceId: brainHandOvers.sourceId,
+      noting: brainHandOvers.noting,
+    })
+    .from(brainHandOvers)
+    .where(isNull(brainHandOvers.relayedAt))
+    .orderBy(asc(brainHandOvers.notedAt))
+    .limit(limit);
+
+/** `taken`'s row, only while it is still as noted when it was taken. */
+const stillNoted = ({ producer, sourceId, noting }: TakenHandOver): SQL =>
+  sql`${brainHandOvers.producer} = ${producer} AND ${brainHandOvers.sourceId} = ${sourceId} AND ${brainHandOvers.noting} = ${noting}`;
+
+/**
+ * Marks `relayed` as on the Brain's queue, and removes `dropped`, which
+ * never will be (a producer core no longer registers, an id the Brain
+ * can't key): each only while it is still as noted when it was taken, so
+ * one noted anew since is relayed again.
+ */
+export const settleRelay = async (
+  env: Pick<Env, "DB">,
+  relayed: readonly TakenHandOver[],
+  dropped: readonly TakenHandOver[]
+): Promise<void> => {
+  const db = drizzle(env.DB);
+  const relayedAt = new Date();
+  const [first, ...rest] = [
+    ...relayed.map((taken) =>
+      db.update(brainHandOvers).set({ relayedAt }).where(stillNoted(taken))
+    ),
+    ...dropped.map((taken) =>
+      db.delete(brainHandOvers).where(stillNoted(taken))
+    ),
+  ];
+  if (first !== undefined) {
+    await db.batch([first, ...rest]);
+  }
+};
+
+/**
+ * The notings of `intents` whose hand-overs are open, each the ID of the
+ * event that noted it, by producer and then source ID: one statement
+ * however many, each producer's IDs bound as one value. An intent whose
+ * hand-over ended has none.
+ */
+export const openNotings = async (
+  env: Pick<Env, "DB">,
+  intents: readonly HandOverIntent[]
+): Promise<Map<string, Map<string, string>>> => {
+  const byProducer = new Map<string, string[]>();
+  for (const { producer, sourceId } of intents) {
+    byProducer.set(producer, [...(byProducer.get(producer) ?? []), sourceId]);
+  }
+  const open = new Map<string, Map<string, string>>();
+  if (byProducer.size === 0) {
+    return open;
+  }
+  const rows = await drizzle(env.DB)
+    .select({
+      producer: brainHandOvers.producer,
+      sourceId: brainHandOvers.sourceId,
+      noting: brainHandOvers.noting,
+    })
+    .from(brainHandOvers)
+    .where(
+      or(
+        ...[...byProducer].map(([producer, ids]) =>
+          and(
+            eq(brainHandOvers.producer, producer),
+            inList(brainHandOvers.sourceId, ids)
+          )
+        )
+      )
+    );
+  for (const { producer, sourceId, noting } of rows) {
+    const ofProducer = open.get(producer) ?? new Map<string, string>();
+    ofProducer.set(sourceId, noting);
+    open.set(producer, ofProducer);
+  }
+  return open;
+};
+
+/** That `taken`'s hand-over is still open, as noted then, as SQL. */
+export const stillOpen = (taken: TakenHandOver): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${brainHandOvers} WHERE ${stillNoted(taken)})`;
+
+/** The statement that ends `taken`'s hand-over, if it is still open as noted then. */
+export const endedHandOver = (db: DrizzleD1Database, taken: TakenHandOver) =>
+  db.delete(brainHandOvers).where(stillNoted(taken));
+
+/**
+ * Of `personIds`, those whose erasure core's records say has begun: one
+ * statement however many, the list bound as one value.
+ */
+export const erasuresBegun = async (
+  env: Pick<Env, "DB">,
+  personIds: readonly string[]
+): Promise<Set<string>> => {
+  if (personIds.length === 0) {
+    return new Set();
+  }
+  const rows = await drizzle(env.DB)
+    .select({ userId: personErasures.userId })
+    .from(personErasures)
+    .where(inList(personErasures.userId, [...new Set(personIds)]));
+  return new Set(rows.map(({ userId }) => userId));
+};
+
+/** Whether core's records say `personId`'s erasure has begun. */
+export const erasureBegun = async (
+  env: Pick<Env, "DB">,
+  personId: string
+): Promise<boolean> => {
+  const erasure = await drizzle(env.DB)
+    .select({ userId: personErasures.userId })
+    .from(personErasures)
+    .where(eq(personErasures.userId, personId))
+    .get();
+  return erasure !== undefined;
 };

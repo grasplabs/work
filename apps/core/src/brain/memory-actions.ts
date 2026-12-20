@@ -3,13 +3,24 @@ import type { BrainMemoryOutcome } from "@grasp-os/shared/brain-memories";
 import { auditedIdOf } from "../audit-outbox.ts";
 import { audited } from "./audited.ts";
 import type { MemoryCaller } from "./audited.ts";
-import { forgetAs, rememberAs } from "./memories.ts";
-import type { Remembered, RememberedMemory } from "./memories.ts";
-import { addAs, confirmAs, correctAs } from "./memory-changes.ts";
-import type { Adding, Correction } from "./memory-changes.ts";
-import type { StoredMemoryPlace } from "./recall-contract.ts";
-import { publishAs, unpublishAs } from "./sharing.ts";
-import type { Share, Shared } from "./sharing.ts";
+import {
+  addAs,
+  confirmAs,
+  correctAs,
+  forgetAs,
+  publishAs,
+  rememberAs,
+  unpublishAs,
+} from "./index.ts";
+import type {
+  Adding,
+  Correction,
+  Remembered,
+  RememberedMemory,
+  Share,
+  Shared,
+  StoredMemoryPlace,
+} from "./index.ts";
 
 export type { MemoryCaller } from "./audited.ts";
 

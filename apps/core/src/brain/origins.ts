@@ -4,9 +4,8 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 
 import { uuidFromHash } from "../audit-outbox.ts";
 import { isKeyPart } from "../chat-source-keys.ts";
-import { eraseOwnGroup, eraseSource, removeOwnSources } from "./erasure.ts";
-import type { SourceReaders } from "./readers.ts";
-import type { SourceRef } from "./source-keys.ts";
+import { eraseOwnGroup, eraseSource, removeOwnSources } from "./index.ts";
+import type { SourceReaders, SourceRef } from "./index.ts";
 
 // What core hands the Brain comes from an origin core keeps (an upload, a
 // workflow run), and each origin's sources are named here alone, one
@@ -47,7 +46,7 @@ export const runSource = (runId: string): SourceRef => ({
 });
 
 /** The most runs one call of `removeRunSources` takes. */
-export { removalsMax as runRemovalsMax } from "@grasp-os/brain/contract";
+export { removalsMax as runRemovalsMax } from "./index.ts";
 
 /**
  * Takes the sources of the runs `runIds` (at most `runRemovalsMax`), each

@@ -10,7 +10,7 @@ import { drawingHeld } from "./onboarding-drawings.ts";
 import { mapped, rosterOf, team } from "./onboarding-team.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
-// Asking for more voices about a piece of work (brain/work.ts,
+// Asking for more voices about a piece of work (brain/work-rpc.ts,
 // `brain.askMorePeople`): whoever is asked about one of its team's work
 // next is asked about it first, the request names the piece of work and
 // never who asked (that is the audit log's), and asking twice is one ask.

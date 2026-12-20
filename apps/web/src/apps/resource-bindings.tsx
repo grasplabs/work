@@ -757,7 +757,7 @@ const ResourcePart = ({
       <KeyValueList items={facts(resource)} orientation="horizontal" />
       {brainWrites ? (
         // What approving the App's writes means, in plain words (core's
-        // brain/app-writes.ts): who reads what it saves, and through what.
+        // brain/app-write-gate.ts): who reads what it saves, and through what.
         <Text size="sm" color="muted">
           {t`This App can save memories in the Brain in its own name, which everyone who uses the App reads through it, and only through it, and it can take its own back.`}
         </Text>

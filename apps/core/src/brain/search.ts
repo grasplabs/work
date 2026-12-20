@@ -8,8 +8,6 @@ import {
   opt,
   str,
 } from "@earendil-works/pi-schema";
-import { asQuestion } from "@grasp-os/brain";
-import { memoryTypes } from "@grasp-os/brain/contract";
 import type { TurnRecallReads } from "@grasp-os/shared/audit";
 import { freshnessOf, oldEvidenceNote } from "@grasp-os/shared/work-knowledge";
 
@@ -29,11 +27,13 @@ import {
   encodeBrainPin,
 } from "../history-access.ts";
 import { markPrivateRead } from "../private-reads.ts";
-import { recalledMemoryPin } from "./access.ts";
-import type { PinnedMemory } from "./access.ts";
-import type { RecalledPack } from "./recall-contract.ts";
-import { recallOwnedAs } from "./recall.ts";
-import type { SourceRef } from "./source-keys.ts";
+import {
+  asQuestion,
+  memoryTypes,
+  recallOwnedAs,
+  recalledMemoryPin,
+} from "./index.ts";
+import type { PinnedMemory, RecalledPack, SourceRef } from "./index.ts";
 
 // One search of the Brain for a chat (GRA-2203): the recall before a
 // question (turn-recall.ts) and the model's own search (`searchBrain`,

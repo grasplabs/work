@@ -25,7 +25,7 @@ import { eraseRemovedAppData, removeApp } from "../src/app-removal.ts";
 import { applyVersionSchema, resetAppData } from "../src/app-schema.ts";
 import { setArchived } from "../src/app-status.ts";
 import { uuidFromHash } from "../src/audit-outbox.ts";
-import { appUsersReadBy, appWriteFor } from "../src/brain/app-writes.ts";
+import { appUsersReadBy, appWriteFor } from "../src/brain/app-write-gate.ts";
 import {
   codeCardAs,
   codeEntitiesAs,

@@ -9,7 +9,7 @@ import {
   drainMaxBatches,
 } from "./audit-outbox.ts";
 import type { Held, Outbox } from "./audit-outbox.ts";
-import { recordCallEvents } from "./brain/events.ts";
+import { recordCallEvents } from "./brain/call-events.ts";
 import { loneNotesPerDrain } from "./brain/handover-notes.ts";
 import {
   eraseCapturesOfDisconnects,
@@ -111,7 +111,7 @@ const recheckApps = async (
 
 /**
  * Connect's outbox, with what must be done before its events leave it,
- * and besides: its calls kept as the Brain's events (brain/events.ts),
+ * and besides: its calls kept as the Brain's events (brain/call-events.ts),
  * which never fails.
  */
 const connectOf = (env: Env): Outbox =>

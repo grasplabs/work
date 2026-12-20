@@ -15,7 +15,7 @@ import {
 import { appDefaultStores, apps } from "../db/core/schema.ts";
 import { appHost } from "../durable-objects.ts";
 import { landed } from "./audited.ts";
-import { eraseWriter } from "./erasure.ts";
+import { eraseWriter } from "./index.ts";
 
 // What an App's code remembered goes with its data (GRA-1883, threat
 // model on the issue): deleting the App's store or resetting its data

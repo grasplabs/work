@@ -104,7 +104,7 @@ const cursorOfText = <T>(schema: z.ZodType<T>, text: string): T => {
  * An App's users, as the Brain's group (GRA-1883): what App `appId`'s
  * code remembers is read by it (`rememberForAppAs`). Core puts it in a
  * reader only for that App's own code, and only once core admitted the
- * person the call acts for to the App now (brain/app-writes.ts): who is
+ * person the call acts for to the App now (brain/app-write-gate.ts): who is
  * in it is decided as each call reads, never stored, so someone taken
  * off the App reads none of it, history included, from their next call
  * on. Apart from `appGroup` (`app:<id>`), the App's builders' group for

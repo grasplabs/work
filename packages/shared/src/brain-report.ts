@@ -3,7 +3,7 @@ import { z } from "zod";
 import { identifierMaxLength } from "./identifier.ts";
 
 // How a client's Brain is doing, as Grasp's admin reads it from the
-// client's core (core's brain/report.ts), for Grasp's staff alone: its
+// client's core (core's brain/report-routes.ts), for Grasp's staff alone: its
 // work queue, its store's size against its limit, its embedding's
 // progress, its erasure ledger, the steps of its tick that failed, and
 // how its recall does by each way (counts), and what its model calls

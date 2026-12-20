@@ -45,7 +45,7 @@ const personErasureSchema = z.strictObject({
  * Erases `request` from `personId`'s own store, then closes its key in the
  * shared store: the one way anything kept in a person's own store is
  * erased (`eraseSource`, `eraseOwnGroup`), so every such erasure is in
- * the shared ledger, which staff's erasure lookup reads (brain/report.ts),
+ * the shared ledger, which staff's erasure lookup reads (brain/report-routes.ts),
  * and none is answered "not erased" there. The shared entry is the key's
  * hash and a time, never content; the shared store holds nothing under
  * the key, and holds no group (it ignores `asGroup`). Only once the own
