@@ -951,10 +951,13 @@ describe("Desk review", () => {
     const { revision } = await reviewed(api, draft);
     const copy = { ...draft, revision, seenCopy: null, body };
     const confirm = { ...draft, revision, seenCopy: null, edited: false };
-    await Promise.all([api.copyDraft(copy), other.copyDraft(copy)]);
+    const [first, second] = await Promise.all([
+      api.copyDraft(copy),
+      other.copyDraft(copy),
+    ]);
     const results = await Promise.all([
-      outcome(api.confirmCopy(confirm)),
-      outcome(other.confirmCopy(confirm)),
+      outcome(api.confirmCopy({ ...confirm, seenCopy: first.seenCopy })),
+      outcome(other.confirmCopy({ ...confirm, seenCopy: second.seenCopy })),
     ]);
     expect(results.toSorted()).toStrictEqual([
       "ok",
@@ -971,15 +974,41 @@ describe("Desk review", () => {
     await expect(outcome(loser.copyDraft(copy))).resolves.toBe(
       "teammate.copied_by_other"
     );
-    await winner.copyDraft(copy);
-    await winner.confirmCopy(confirm);
+    // Two tabs of the same reviewer still show the original, uncopied card.
+    // The clipboard writes Monday first but reports Tuesday's success first.
+    const monday = await winner.copyDraft({ ...copy, body: "Monday works." });
+    const tuesday = await winner.copyDraft({ ...copy, body: "Tuesday works." });
+    const accepted = await winner.confirmCopy({
+      ...confirm,
+      seenCopy: tuesday.seenCopy,
+      edited: true,
+    });
+    const delayed = await outcome(
+      winner.confirmCopy({
+        ...confirm,
+        seenCopy: monday.seenCopy,
+        edited: true,
+      })
+    );
+    const after = await winner.draft(draft);
+    expect({ monday, tuesday, delayed, standing: after.copied }).toStrictEqual({
+      monday: { text: "Monday works.", seenCopy: copied.at },
+      tuesday: { text: "Tuesday works.", seenCopy: copied.at },
+      delayed: "teammate.copied_by_other",
+      standing: accepted.copied,
+    });
+    const again = await winner.copyDraft(copy);
+    await winner.confirmCopy({ ...confirm, seenCopy: again.seenCopy });
     await expect(
       outcome(loser.copyDraft({ ...copy, seenCopy: copied.at }))
     ).resolves.toBe("teammate.copied_by_other");
     const updated = await loser.draft(draft);
     const seenCopy = updated.copied?.at ?? null;
-    await loser.copyDraft({ ...copy, seenCopy });
-    const latest = await loser.confirmCopy({ ...confirm, seenCopy });
+    const acknowledged = await loser.copyDraft({ ...copy, seenCopy });
+    const latest = await loser.confirmCopy({
+      ...confirm,
+      seenCopy: acknowledged.seenCopy,
+    });
     expect(latest.copied?.by.userId).toBe(
       copied.by.userId === owner.userId ? backup.userId : owner.userId
     );
@@ -1010,11 +1039,15 @@ describe("Desk review", () => {
       body: string,
       seenCopy: string | null
     ) => {
-      await reviewer.copyDraft({ ...decision, body, seenCopy });
+      const authorized = await reviewer.copyDraft({
+        ...decision,
+        body,
+        seenCopy,
+      });
       const { copied } = await reviewer.confirmCopy({
         ...decision,
         edited: true,
-        seenCopy,
+        seenCopy: authorized.seenCopy,
       });
       if (!copied) {
         throw new Error("Missing copy");

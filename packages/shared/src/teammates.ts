@@ -6,7 +6,7 @@ import { connectionIdSchema, identifierSchema } from "./ids.ts";
 
 export const teammateErrors = defineErrorFamily({
   "teammate.copied_by_other":
-    "Someone else copied this reply. Check who will send it before copying again.",
+    "This reply was copied again. Check which copy to send before continuing.",
   "teammate.not_copied": "Copy this version before marking it done.",
   "teammate.member_contact":
     "This address belongs to a Grasp user. Only outside contacts can be erased here.",
@@ -351,5 +351,8 @@ export interface TeammatesApi {
   undoDraft: (input: Decision) => Promise<Card>;
   redraft: (input: Input<"redraft">) => Promise<Card>;
   confirmCopy: (input: Input<"confirmCopy">) => Promise<Card>;
-  copyDraft: (input: Input<"copyDraft">) => Promise<string>;
+  /** Confirm the clipboard write with the receipt returned here, even for your own copies. */
+  copyDraft: (
+    input: Input<"copyDraft">
+  ) => Promise<{ text: string; seenCopy: string | null }>;
 }

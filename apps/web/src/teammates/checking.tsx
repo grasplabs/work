@@ -397,13 +397,14 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
     const wrote = await copyTextLater(
       (async () => {
         const given = await asked;
-        if (typeof given !== "string") {
+        if (!given) {
           throw new TypeError("Not copied.");
         }
-        return given;
+        return given.text;
       })()
     );
-    if (typeof (await asked) !== "string") {
+    const authorized = await asked;
+    if (!authorized) {
       return;
     }
     if (!wrote) {
@@ -424,7 +425,7 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
           async () =>
             await session.teammates.confirmCopy({
               ...key,
-              seenCopy,
+              seenCopy: authorized.seenCopy,
               edited: text !== body,
             })
         )

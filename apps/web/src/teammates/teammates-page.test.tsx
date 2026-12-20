@@ -211,11 +211,13 @@ const fakeCore = () => {
     copyDraft: async ({ draftId, body, seenCopy }) => {
       await called("copyDraft");
       unseen(draftId, seenCopy);
-      return body;
+      return { text: body, seenCopy: cardOf(draftId).copied?.at ?? null };
     },
     confirmCopy: async ({ draftId, edited, seenCopy }) => {
       await called("confirmCopy");
-      unseen(draftId, seenCopy);
+      if ((cardOf(draftId).copied?.at ?? null) !== seenCopy) {
+        throw teammateErrors.create("teammate.copied_by_other");
+      }
       return change(draftId, { copied: { by: anna, at, edited } });
     },
     finishDraft: async ({ draftId }) => {
