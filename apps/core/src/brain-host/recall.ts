@@ -173,8 +173,10 @@ const recallRequestAs = async (
  * the reader's own when the reader names them.
  */
 type Findings =
-  | readonly [shared: Finding]
-  | readonly [shared: Finding, own: OwnFinding];
+  | readonly [shared: SharedFinding]
+  | readonly [shared: SharedFinding, own: OwnFinding];
+
+type SharedFinding = Finding & { omittedFacts?: ReadonlyMap<string, string> };
 
 /**
  * What the reader's own store found, with, of each subject of it linked
@@ -389,8 +391,8 @@ const closeByMeaning = (hit: Finding["meaning"][number]) =>
   hit.score >= (hit.contextual ? 0.57 : 0.5);
 
 interface CompanyFallback {
-  cited: (pack: Pack) => boolean;
-  find: () => Promise<Finding>;
+  keepTeamPack: (pack: Pack, shared: Finding) => boolean;
+  find: (linked: Finding) => Promise<SharedFinding>;
 }
 
 interface RestrictedHits {
@@ -398,13 +400,67 @@ interface RestrictedHits {
   memories: Set<string>;
 }
 
-export type TurnFinding = Finding & { restricted?: RestrictedHits };
+export type TurnFinding = SharedFinding & { restricted?: RestrictedHits };
 
 const matchedMemories = ({ memories }: Finding) => [
   ...memories.words,
   ...memories.entities,
   ...memories.rivals,
 ];
+
+// A name can link the correction in one question while its words
+// independently match the other. Withhold the personal fact in both,
+// unless either search still supplies the missing shared report.
+const correctionsWithoutRivals = (found: Findings, other?: Findings) => {
+  const searches = other ? [found, other] : [found];
+  const missing = new Map(
+    searches.flatMap(([shared]) => [...(shared.omittedFacts ?? [])])
+  );
+  const excluded = new Set<string>();
+  if (missing.size === 0) {
+    return excluded;
+  }
+  for (const [shared] of searches) {
+    for (const { id } of matchedMemories(shared)) {
+      missing.delete(id);
+    }
+  }
+  const facts = new Set(missing.values());
+  for (const hit of searches.flatMap(([, own]) =>
+    own ? matchedMemories(own) : []
+  )) {
+    if (
+      hit.linkedAbout !== undefined &&
+      facts.has(factKeyOf({ about: hit.linkedAbout, attribute: hit.attribute }))
+    ) {
+      excluded.add(factKeyOf(hit));
+    }
+  }
+  return excluded;
+};
+
+const withoutCorrections = (
+  found: Findings,
+  excluded: ReadonlySet<string>
+): Findings => {
+  const [shared, own] = found;
+  if (!own || excluded.size === 0) {
+    return found;
+  }
+  const keep = (hit: FoundMemory) => !excluded.has(factKeyOf(hit));
+  const { words, entities, rivals } = own.memories;
+  return [
+    shared,
+    {
+      ...own,
+      memories: {
+        words: words.filter(keep),
+        entities: entities.filter(keep),
+        rivals: rivals.filter(keep),
+      },
+    },
+  ];
+};
 
 // A second requirement or contact is independent of the first.
 const singleValueAttributes = new Set(
@@ -441,8 +497,9 @@ const companyFinding = async (
   request: RecallRequest,
   reader: Reader,
   shared: Finding,
-  restricted: RestrictedHits
-): Promise<Finding> => {
+  restricted: RestrictedHits,
+  linked: Finding = shared
+): Promise<SharedFinding> => {
   const matched = matchedMemories(shared);
   const excluded = restrictedFacts(matched, restricted.memories);
   const common = (hit: Memory) => !excluded(hit);
@@ -483,8 +540,23 @@ const companyFinding = async (
     rivals: company.memories.rivals.filter(common),
   };
   includeCounterparts(kept, counterparts);
+  // The personal search may have loaded more rivals after the shared
+  // search classified its hits. Never copy those into company recall.
+  // Remember which facts lost a side so their corrections stay out too.
+  const omittedFacts = new Map(
+    matchedMemories(linked)
+      .filter(
+        ({ attribute }) =>
+          attribute !== null && singleValueAttributes.has(attribute)
+      )
+      .map((hit) => [hit.id, factKeyOf(hit)])
+  );
+  for (const { id } of Object.values(kept).flat()) {
+    omittedFacts.delete(id);
+  }
   return {
     ...company,
+    ...(omittedFacts.size > 0 && { omittedFacts }),
     subjects: shared.subjects,
     otherSubjects: shared.otherSubjects,
     memories: kept,
@@ -499,6 +571,34 @@ const companyFinding = async (
  * meaning well above the search floor. Explicit searches keep the full
  * search floor.
  */
+const hasStrongTeamHit = (
+  request: RecallRequest,
+  shared: Finding,
+  access: RestrictedHits
+) => {
+  const { words, exact, meaning, memories } = shared;
+  const minimum = Math.min(2, termsOf(request.question).telling.length);
+  const strong = (hit: { words: number }) => hit.words >= minimum;
+  const restricted = (hit: { source: string; version: number }) =>
+    access.versions.has(versionKeyOf(hit));
+  const excluded = restrictedFacts(matchedMemories(shared), access.memories);
+  const restrictedMemory = (hit: Memory) =>
+    access.memories.has(hit.id) || excluded(hit);
+  // The index finds candidates containing the words in any order.
+  const parts = exactsOf(request.question);
+  return (
+    exact.some(
+      (hit) => restricted(hit) && foundIn(hit.text, parts, hit.parts).length > 0
+    ) ||
+    words.some((hit) => strong(hit) && restricted(hit)) ||
+    meaning.some((hit) => closeByMeaning(hit) && restricted(hit)) ||
+    memories.entities.some(
+      (hit) => directOrSupported(hit) && restrictedMemory(hit)
+    ) ||
+    memories.words.some((hit) => strong(hit) && restrictedMemory(hit))
+  );
+};
+
 export const sharedForTurn = async (
   store: Pick<Brain, "find" | "readableVersions" | "readableMemories">,
   request: RecallRequest,
@@ -508,9 +608,7 @@ export const sharedForTurn = async (
   if (!request.meaning && foundNothing(shared)) {
     return shared;
   }
-  const minimum = Math.min(2, termsOf(request.question).telling.length);
-  const strong = (hit: { words: number }) => hit.words >= minimum;
-  const { words, stopWords, exact, meaning, memories } = shared;
+  const { words, stopWords, exact, meaning } = shared;
   const versions = new Map(
     [...words, ...stopWords, ...meaning, ...exact].map((hit) => [
       versionKeyOf(hit),
@@ -532,24 +630,7 @@ export const sharedForTurn = async (
     ids.delete(memory);
   }
   const access = { versions: new Set(versions.keys()), memories: ids };
-  const restricted = (hit: { source: string; version: number }) =>
-    access.versions.has(versionKeyOf(hit));
-  const excluded = restrictedFacts(matched, access.memories);
-  const restrictedMemory = (hit: Memory) =>
-    access.memories.has(hit.id) || excluded(hit);
-  // The index finds candidates containing the words in any order.
-  const parts = exactsOf(request.question);
-  const useTeams =
-    exact.some(
-      (hit) => restricted(hit) && foundIn(hit.text, parts, hit.parts).length > 0
-    ) ||
-    words.some((hit) => strong(hit) && restricted(hit)) ||
-    meaning.some((hit) => closeByMeaning(hit) && restricted(hit)) ||
-    memories.entities.some(
-      (hit) => directOrSupported(hit) && restrictedMemory(hit)
-    ) ||
-    memories.words.some((hit) => strong(hit) && restrictedMemory(hit));
-  return useTeams
+  return hasStrongTeamHit(request, shared, access)
     ? { ...shared, restricted: access }
     : await companyFinding(store, request, reader, shared, access);
 };
@@ -561,11 +642,17 @@ const fallbackFor = (
   shared: Finding,
   restricted: RestrictedHits
 ): CompanyFallback => ({
-  cited: (pack) =>
+  keepTeamPack: (pack, remaining) =>
+    // A strong match can cost more than the entire budget. Keep the
+    // cut and its ownership, but only if the match still stands.
+    (pack.truncated &&
+      pack.items.length === 0 &&
+      pack.memories.length === 0 &&
+      hasStrongTeamHit(request, remaining, restricted)) ||
     pack.items.some((item) => restricted.versions.has(versionKeyOf(item))) ||
     pack.memories.some(({ memory }) => restricted.memories.has(memory)),
-  find: async () =>
-    await companyFinding(store, request, reader, shared, restricted),
+  find: async (linked) =>
+    await companyFinding(store, request, reader, shared, restricted, linked),
 });
 
 /**
@@ -788,11 +875,15 @@ const packedFrom = (
     withhold,
   }: Omit<Packed, "packed" | "pack" | "findings" | "original">
 ): Packed => {
-  const findings = findingsLeft(request, found, withheld, first?.found);
-  const original = first && {
-    question: first.request.question,
-    findings: findingsLeft(first.request, first.found, withheld, found),
-  };
+  const excluded = correctionsWithoutRivals(found, first?.found);
+  const current = withoutCorrections(found, excluded);
+  const prior = first && withoutCorrections(first.found, excluded);
+  const findings = findingsLeft(request, current, withheld, prior);
+  const original = first &&
+    prior && {
+      question: first.request.question,
+      findings: findingsLeft(first.request, prior, withheld, current),
+    };
   const packed = packAcross(
     request.question,
     request.budget.tokens,
@@ -846,7 +937,7 @@ const companyPack = async (personId: string, pass: Packed): Promise<Packed> => {
     return pass;
   }
   const [shared, original] = await Promise.all([
-    fallback ? fallback.find() : found[0],
+    fallback ? fallback.find(found[0]) : found[0],
     first && companyPack(personId, first),
   ]);
   return await checkedPack(
@@ -860,11 +951,14 @@ const companyPack = async (personId: string, pass: Packed): Promise<Packed> => {
   );
 };
 
-const forHandover = async (personId: string, pass: Packed) =>
-  pass.fallback?.cited(pass.packed) === true ||
-  pass.first?.fallback?.cited(pass.packed) === true
+const forHandover = async (personId: string, pass: Packed) => {
+  const { fallback, packed, findings, first, original } = pass;
+  return fallback?.keepTeamPack(packed, findings[0]) === true ||
+    (original &&
+      first?.fallback?.keepTeamPack(packed, original.findings[0]) === true)
     ? pass
     : await companyPack(personId, pass);
+};
 
 /**
  * `recallAs`'s pack, with what it was packed from: the request, what each

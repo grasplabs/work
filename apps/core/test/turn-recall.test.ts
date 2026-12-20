@@ -4618,7 +4618,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
     ]);
   });
 
-  it("leaves a linked team rival out when the last team passage is withheld", async () => {
+  it("withholds the whole linked dispute when the last team passage is withheld", async () => {
     const restricted = word();
     const { person, alias, readers, right } =
       await unrankedNamesake(restricted);
@@ -4626,7 +4626,7 @@ describe("memories a recall handed over, read again", setUpTime, () => {
     const source = await added(question, readers);
     cleanUpSources([], [source], readers);
     const key = `upload:${source.id}`;
-    const pass = await startTurnRecallAs(env, person.userId, {
+    const search = startTurnRecallAs(env, person.userId, {
       question,
       personal: true,
       budget: turnRecallBudget,
@@ -4634,16 +4634,21 @@ describe("memories a recall handed over, read again", setUpTime, () => {
         prefixes: [key],
         of: async () => await Promise.resolve(new Set<string>()),
       },
-    }).first;
+    });
+    const pass = await search.first;
     expect(pass.pack.items[0]?.source).toStrictEqual(source);
-    expect(pass.pack.memories.map(({ statement }) => statement)).toContain(
-      restricted
+    expect(pass.pack.memories.map(({ statement }) => statement)).toStrictEqual(
+      expect.arrayContaining([right, restricted])
     );
     const { pack } = await pass.without(new Set([key]));
-    expect(pack.memories.map(({ statement }) => statement)).toStrictEqual([
-      right,
-    ]);
-    expect(pack.contested).toStrictEqual([]);
+    expect(pack).toMatchObject({ memories: [], contested: [] });
+
+    // A follow-up also finds the correction by its own words.
+    const next = await search.prepareNext(right);
+    const combined = await next.read();
+    expect(combined.pack.contested).toHaveLength(1);
+    const after = await combined.without(new Set([key]));
+    expect(after.pack.memories).toStrictEqual([]);
   });
 
   it("keeps an independent passage and contested fact when the other name loses its witness between reads", async () => {
