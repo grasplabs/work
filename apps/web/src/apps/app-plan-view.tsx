@@ -133,6 +133,13 @@ const pickedIn = (column: HTMLElement): Picked | undefined => {
   };
 };
 
+const statusOf = (sending: boolean, failed: boolean): ActionStatus => {
+  if (sending) {
+    return "loading";
+  }
+  return failed ? "error" : "idle";
+};
+
 /**
  * A comment on the words picked in the plan: Add a comment… and Send,
  * which asks the agent to revise the plan there (`onSend`, answering
@@ -147,21 +154,23 @@ const PlanComment = ({
   picked: Picked | undefined;
   why: string | undefined;
   onClose: () => void;
-  onSend: (quote: string, comment: string) => Promise<boolean>;
+  onSend: (picked: Picked, comment: string) => Promise<boolean>;
 }) => {
   const { t } = useLingui();
   const [comment, setComment] = useState("");
-  const [sending, setSending] = useState<ActionStatus>("idle");
-  const send = async (quote: string): Promise<void> => {
-    setSending("loading");
-    if (await onSend(quote, comment)) {
-      setSending("idle");
+  const [sending, setSending] = useState(false);
+  // The pick whose comment core refused, until it is changed or sent again.
+  const [refused, setRefused] = useState<Picked>();
+  const failed = refused !== undefined && refused === picked;
+  const send = async (on: Picked): Promise<void> => {
+    setSending(true);
+    setRefused(undefined);
+    if (await onSend(on, comment)) {
       setComment("");
-      window.getSelection()?.removeAllRanges();
-      onClose();
     } else {
-      setSending("error");
+      setRefused(on);
     }
+    setSending(false);
   };
   return (
     <Popover
@@ -185,12 +194,8 @@ const PlanComment = ({
           aria-label={t`Comment on the plan`}
           onSubmit={(event) => {
             event.preventDefault();
-            if (
-              picked !== undefined &&
-              comment.trim() !== "" &&
-              sending !== "loading"
-            ) {
-              void send(picked.quote);
+            if (picked !== undefined && comment.trim() !== "" && !sending) {
+              void send(picked);
             }
           }}
           {...stylex.props(styles.comment)}
@@ -199,21 +204,21 @@ const PlanComment = ({
             aria-label={t`Your comment`}
             onValueChange={(words) => {
               setComment(words);
-              setSending("idle");
+              setRefused(undefined);
             }}
             placeholder={t`Add a comment…`}
-            readOnly={sending === "loading"}
+            readOnly={sending}
             rows={2}
             submitShortcut="enter"
             value={comment}
           />
-          {sending === "error" && why !== undefined ? (
+          {failed && why !== undefined ? (
             <FailureLine>{why}</FailureLine>
           ) : null}
           <Button
             disabled={comment.trim() === ""}
             size="sm"
-            status={sending}
+            status={statusOf(sending, failed)}
             style={styles.send}
             type="submit"
           >
@@ -248,11 +253,15 @@ export const AppPlanView = ({
     kept !== undefined && kept.callId === latest?.callId ? kept : undefined;
   const column = useRef<HTMLElement>(null);
   const [picked, setPicked] = useState<Picked>();
+  // While a comment is on its way, no other words are picked: one refused
+  // opens again on its own.
+  const commenting = useRef(false);
   // A pick of words, with the pointer or the keys, opens a comment on them.
   useEffect(() => {
     const element = column.current;
     const pick = (): void => {
-      const now = element === null ? undefined : pickedIn(element);
+      const now =
+        element === null || commenting.current ? undefined : pickedIn(element);
       if (now !== undefined) {
         setPicked(now);
       }
@@ -345,9 +354,16 @@ export const AppPlanView = ({
               onClose={() => {
                 setPicked(undefined);
               }}
-              onSend={async (quote, comment) =>
-                await plan.comment(quote, comment)
-              }
+              onSend={async (on, comment) => {
+                commenting.current = true;
+                const took = await plan.comment(on.quote, comment);
+                commenting.current = false;
+                if (took) {
+                  window.getSelection()?.removeAllRanges();
+                }
+                setPicked(took ? undefined : on);
+                return took;
+              }}
               picked={picked}
               why={chat.composer.failure}
             />

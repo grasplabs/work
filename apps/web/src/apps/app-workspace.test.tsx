@@ -421,6 +421,8 @@ const opened = async (
     setMode: undefined,
     approvePlan: undefined,
   };
+  /** What core waits for before it answers the next question, if anything. */
+  const held: { send: Promise<null> | undefined } = { send: undefined };
   const refusing = (method: keyof typeof refusals): void => {
     const refusal = refusals[method];
     refusals[method] = undefined;
@@ -437,7 +439,7 @@ const opened = async (
     offered: async () =>
       await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
     send: async (chatId: string, question: ChatQuestion) => {
-      await Promise.resolve();
+      await held.send;
       refusing("send");
       sent.push({ chatId, question });
     },
@@ -615,7 +617,7 @@ const opened = async (
     );
     await router.load();
   });
-  return { approvals, askedForApp, modes, refusals, router, sent };
+  return { approvals, askedForApp, modes, refusals, held, router, sent };
 };
 
 /** Lets every pending promise and render settle, the page's reload too. */
@@ -973,6 +975,10 @@ const reviewed = async (): Promise<void> => {
     expect(planView()?.querySelector("h1")).toBeTruthy();
   });
 };
+
+/** The box for a comment on words picked in the plan, while open. */
+const commentForm = (): HTMLFormElement | null =>
+  document.querySelector('form[aria-label="Comment on the plan"]');
 
 /** The plan's card in the chat, titled `title`. */
 const cardOf = (title: string): HTMLElement | null =>
@@ -4166,7 +4172,7 @@ describe(AppWorkspace, () => {
 
   it("comments on words the person picks in the plan: in Plan mode, with the words quoted, and keeps what they wrote until core takes it", async () => {
     let send: ((update: ChatUpdate) => void) | undefined;
-    const { sent, refusals } = await opened(
+    const { sent, refusals, held } = await opened(
       fakeApps().apps,
       builder,
       "chat-plan-comment",
@@ -4178,24 +4184,26 @@ describe(AppWorkspace, () => {
     await settled();
     await planShown(send);
     await reviewed();
-    const words = [...(planView()?.querySelectorAll("p") ?? [])].find(
-      (each) => each.textContent === "Overdue invoices, oldest first."
+    const pick = async (words: Element | null | undefined): Promise<void> => {
+      if (words === null || words === undefined) {
+        throw new Error("No such words in the plan");
+      }
+      await act(async () => {
+        const range = document.createRange();
+        range.selectNodeContents(words);
+        document.getSelection()?.removeAllRanges();
+        document.getSelection()?.addRange(range);
+        words.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+        await Promise.resolve();
+      });
+      await settled();
+    };
+    await pick(
+      [...(planView()?.querySelectorAll("p") ?? [])].find(
+        (each) => each.textContent === "Overdue invoices, oldest first."
+      )
     );
-    if (words === undefined) {
-      throw new Error("No such words in the plan");
-    }
-    await act(async () => {
-      const range = document.createRange();
-      range.selectNodeContents(words);
-      document.getSelection()?.removeAllRanges();
-      document.getSelection()?.addRange(range);
-      words.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
-      await Promise.resolve();
-    });
-    await settled();
-    const form = document.querySelector<HTMLFormElement>(
-      'form[aria-label="Comment on the plan"]'
-    );
+    const form = commentForm();
     const box = form?.querySelector("textarea");
     if (form === null || box === null || box === undefined) {
       throw new Error("No comment on the plan");
@@ -4214,15 +4222,34 @@ describe(AppWorkspace, () => {
     if (submit === null) {
       throw new Error("No Send");
     }
+    // Closed while it is on its way, with other words picked: refused, it
+    // opens again on its own words.
+    const answer = Promise.withResolvers<null>();
+    held.send = answer.promise;
     refusals.send = agentErrors.create("agent.busy");
     await press(submit);
+    await act(async () => {
+      box.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await pick(planView()?.querySelector("h1"));
+    const onItsWay = commentForm() !== null;
+    answer.resolve(null);
     await settled();
+    const again = commentForm();
     const refused = {
+      onItsWay,
       asked: sent.length,
-      kept: box.value,
-      why: form.querySelector('[data-slot="chat-note"]') !== null,
+      kept: again?.querySelector("textarea")?.value,
+      why: again?.querySelector('[data-slot="chat-note"]') !== null,
     };
-    await press(submit);
+    const resend = again?.querySelector<HTMLElement>('button[type="submit"]');
+    if (resend === null || resend === undefined) {
+      throw new Error("No Send");
+    }
+    await press(resend);
     await settled();
 
     expect({
@@ -4231,13 +4258,16 @@ describe(AppWorkspace, () => {
         text: question.text,
         planMode: question.planMode,
       })),
-      closed:
-        document.querySelector('form[aria-label="Comment on the plan"]') ===
-        null,
+      closed: commentForm() === null,
       // The plan stays open for the revision to come.
       reviewing: planView() !== null,
     }).toStrictEqual({
-      refused: { asked: 0, kept: "Newest first instead.", why: true },
+      refused: {
+        onItsWay: false,
+        asked: 0,
+        kept: "Newest first instead.",
+        why: true,
+      },
       asked: [
         {
           text: "> Overdue invoices, oldest first.\n\nNewest first instead.",
