@@ -60,10 +60,10 @@ export const useSettledScroll = (
     const writing =
       within.current?.querySelector(":is(input, textarea):focus") ?? null;
     if (pane && top !== 0 && writing === null) {
-      homeMoved();
-      // A row pressed leads to its card, where the person aims next. Home
-      // going on by itself takes them along until it stands still.
+      // A row pressed leads to its card, where the person aims next: only
+      // Home going on by itself holds a press, until it stands still.
       if (block === "nearest") {
+        homeMoved();
         pane.addEventListener("scrollend", homeMoved, {
           once: true,
           signal: AbortSignal.timeout(1000),
