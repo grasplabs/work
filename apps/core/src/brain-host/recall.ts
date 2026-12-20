@@ -755,25 +755,41 @@ const withheldLinks = (
 const findingsOf = async (
   env: BrainEnv,
   request: RecallRequest,
-  shared: Finding
+  shared: Finding,
+  standalone: Finding | undefined,
+  own: Brain | undefined
 ): Promise<Findings> => {
   const store = brain(env);
-  const own = ownBrainOf(env, request.reader);
-  if (!own) {
+  if (!own || !standalone) {
     return [shared];
   }
   // Only a subject the reader actually named, as visible in this search.
   // Never send a name to the personal store or resolve a link by spelling.
   const { otherSubjects } = shared;
   const ranked = shared.subjects.map(({ entity }) => entity);
+  // Linked seeds can displace an entire path at the memory limit. Rank
+  // the combined walk once, retaining the independent passage search.
   const findOwn = async (others: EntityId[]) => {
-    const local = await own.find({
-      ...request,
+    const { withoutMeaning: _missing, ...search } = request;
+    const linked = await own.find({
+      ...search,
+      linkedMemories: true,
       links: { prefix: sharedEntityRefPrefix, ranked, others },
     });
+    const local = {
+      ...standalone,
+      subjects: linked.subjects,
+      memories: linked.memories,
+    };
     const links = await unstandingOf(env, own, request.reader, local);
     return { local, links };
   };
+  if (ranked.length === 0 && !otherSubjects) {
+    return [
+      shared,
+      { ...standalone, standing: new Map(), withheld: new Set() },
+    ];
+  }
   const { local, links } = await findOwn(
     otherSubjects ? [...otherSubjects.witnesses.keys()] : []
   );
@@ -993,6 +1009,23 @@ const forHandover = async (personId: string, pass: Packed) => {
     : await companyPack(personId, pass);
 };
 
+/** Count each completed search once, however many lookups it needed. */
+const noteRecallOutcome = async (
+  env: BrainEnv,
+  { mode }: Pick<RecallRequest, "mode">,
+  { items, memories, truncated }: Pack | RecalledPack
+): Promise<void> => {
+  try {
+    await brain(env).noteRecallOutcome({
+      mode,
+      empty: items.length === 0 && memories.length === 0,
+      truncated,
+    });
+  } catch {
+    // A failed diagnostic must never discard a completed pack.
+  }
+};
+
 /**
  * `recallAs`'s pack, with what it was packed from: the request, what each
  * store found, what of it was withheld (`withheld`, of the sources under
@@ -1034,8 +1067,15 @@ const packedAs = async (
     },
     company,
   ];
-  const { restricted, ...shared } = await store.find(...search);
-  const findings = await findingsOf(env, request, shared);
+  const own = ownBrainOf(env, request.reader);
+  const [{ restricted, ...shared }, standalone] = await Promise.all([
+    store.find(...search),
+    own?.find({
+      ...request,
+      links: { prefix: sharedEntityRefPrefix, ranked: [], others: [] },
+    }),
+  ]);
+  const findings = await findingsOf(env, request, shared, standalone, own);
   const fallback =
     company && restricted
       ? fallbackFor(store, request, company, shared, restricted)
@@ -1275,6 +1315,10 @@ export const startTurnRecallAs = (
   const firstPass = async () => turnPassOf(await first, personId);
   return {
     first: firstPass(),
+    // Only the turn knows which pack survived both passes and withdrawals.
+    noteOutcome: async (pack: RecalledPack) => {
+      await noteRecallOutcome(env, { mode: "automatic" }, pack);
+    },
     // Check access before deciding whether even a failed second search
     // can fall back to the first. A lost group can affect rivals, pins
     // and coverage as well as the excerpts that made it into the pack.
@@ -1333,11 +1377,12 @@ export const recallOwnedAs = async (
   fromOwn: boolean;
   resting: PinnedMemory[];
   standing: PinnedMemory[];
-}> =>
-  withOwnership(
-    await packedAs(env, personId, recall, { mode, withhold }),
-    personId
-  );
+}> => {
+  const packed = await packedAs(env, personId, recall, { mode, withhold });
+  const owned = withOwnership(packed, personId);
+  await noteRecallOutcome(env, packed.request, owned.pack);
+  return owned;
+};
 
 /**
  * A pack of what the member `personId` may read for `question`, as core
@@ -1363,7 +1408,8 @@ export const recallAs = async (
   personId: string,
   recall: Recall
 ): Promise<RecalledPack> => {
-  const { pack } = await packedAs(env, personId, recall);
+  const { pack, request } = await packedAs(env, personId, recall);
+  await noteRecallOutcome(env, request, pack);
   return pack;
 };
 
@@ -1388,11 +1434,12 @@ export const recallPassagesAs = async (
     { ...recall, personal: false },
     "sdk"
   );
-  const { items, notFound, truncated } = packAcross(
-    request.question,
-    request.budget.tokens,
-    [await brain(env).find(request)]
-  );
+  const store = brain(env);
+  const pack = packAcross(request.question, request.budget.tokens, [
+    await store.find(request),
+  ]);
+  await noteRecallOutcome(env, request, pack);
+  const { items, notFound, truncated } = pack;
   return { items: recalledItems(items), notFound, truncated };
 };
 

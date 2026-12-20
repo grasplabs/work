@@ -393,6 +393,10 @@ export const brainReportSchema = z.object({
    */
   recall: z.object({
     since: isoTime,
+    modes: z.object({ automatic: count, search: count }),
+    empty: count,
+    /** Automatic packs cut short by ranking or budget. */
+    trimmed: count,
     ways: z.object({
       words: wayCountSchema,
       exact: wayCountSchema,
@@ -400,6 +404,15 @@ export const brainReportSchema = z.object({
       meaning: wayCountSchema,
     }),
     withoutMeaning: z.record(z.enum(brainWithoutMeaningReasons), count),
+  }),
+  /** Shared store reader calls, copies and skips since it started. */
+  extraction: z.object({
+    since: isoTime,
+    full: count,
+    diffed: count,
+    copied: count,
+    skippedEmpty: count,
+    batched: count,
   }),
   /**
    * People's own stores (what one person alone may read), as each last

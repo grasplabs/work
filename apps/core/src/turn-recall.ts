@@ -413,6 +413,7 @@ export const recallForTurn = async (
     );
     await recordToolCall(env, scope, call);
     result = JSON.stringify(forModel(pack, told.old(pack)));
+    await search.noteOutcome(pack);
     status = "completed";
   } catch (error) {
     // However it ended, its outcome: through the outbox, which never fails.

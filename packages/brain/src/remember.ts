@@ -4,6 +4,7 @@ import { log } from "@grasp-os/shared/log";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
+import { invalidateAccess } from "./access-epoch.ts";
 import type { BrainBucket } from "./bucket.ts";
 import { markJudged } from "./catch-up.ts";
 import { attributeRuleOf, changeReused, restoringNow } from "./contract.ts";
@@ -1056,6 +1057,8 @@ export const writeAdd = (
     const first = written.at(0);
     const last = written.at(-1);
     if (first !== undefined && last !== undefined) {
+      // New evidence can split an identity, invalidating a pinned placement.
+      invalidateAccess(sql);
       markJudged(sql, first.row, last.row);
     }
     const memories = made.map((memory) => memory.id);

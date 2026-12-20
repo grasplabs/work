@@ -561,10 +561,21 @@ export const recallRequestSchema = z
   );
 export type RecallRequest = z.infer<typeof recallRequestSchema>;
 
+/** Only the outcome of the host's pack crosses back to the shared store. */
+export const recallOutcomeSchema = z.strictObject({
+  mode: recallRequestSchema.shape.mode,
+  empty: z.boolean(),
+  truncated: z.boolean(),
+});
+export type RecallOutcome = z.infer<typeof recallOutcomeSchema>;
+
 // A search narrowed to groups may still need the original reader's
 // confirmation preference and current facts. Only the narrower reader
 // grants access to results.
 export const findRequestSchema = recallRequestSchema.safeExtend({
+  // Repeat the memory walk with verified shared ids. Keep its original
+  // passage context, but never rank passages a second time.
+  linkedMemories: z.literal(true).optional(),
   currentFor: readerSchema.optional(),
   // Public reports the host is attaching together as a complete dispute
   // when the original reader alone can link their cards.
@@ -598,9 +609,27 @@ export interface WayCounts {
  */
 export interface RecallOverview {
   since: Date;
+  /** Completed packs, including those the host combines across stores. */
+  modes: { automatic: number; search: number };
+  /** Packs with no passages or memories after ranking and budgeting. */
+  empty: number;
+  /** Automatic packs cut short by ranking or budget. */
+  trimmed: number;
   ways: Record<SearchWay, WayCounts>;
   /** Recalls the host made without the question's vector, by why. */
   withoutMeaning: Record<WithoutMeaningReason, number>;
+}
+
+/** Extraction since this instance started. Reads include retries and
+ * fallbacks, never checks. A batch counts once for the whole call. */
+export interface ExtractionOverview {
+  since: Date;
+  full: number;
+  /** Incremental reads and deletion-only edits that needed no reader. */
+  diffed: number;
+  copied: number;
+  skippedEmpty: number;
+  batched: number;
 }
 
 /** A version of a source, as an add records it. */
@@ -1082,6 +1111,7 @@ export interface VersionList {
 
 /** Versions to check a reader may still read, and who reads them. */
 export const readableRequestSchema = z.strictObject({
+  withEpoch: z.literal(true).optional(),
   versions: z
     .array(z.strictObject({ source: sourceIdSchema, version: versionSchema }))
     .max(readableCheckMax),
@@ -1248,7 +1278,6 @@ export interface ParkedWork {
   /** The queue's own id for it, never used twice: what a requeue names. */
   id: number;
   kind: string;
-  key: string;
   attempts: number;
   error: WorkErrorCode;
   /** The error's fixed wording (`workErrors`). */
@@ -1280,7 +1309,6 @@ export interface WorkPause {
  */
 export interface OverdueWork {
   kind: string;
-  key: string;
 }
 
 /** The work queue, as staff see it: what waits, what runs, what is parked. */
@@ -1373,6 +1401,7 @@ export interface WorkOverview {
   erasures: ErasuresOverview;
   /** Recall by each way, since the store started. */
   recall: RecallOverview;
+  extraction: ExtractionOverview;
 }
 
 /**
@@ -2760,6 +2789,7 @@ export interface VersionChange {
  * this before attributing a private correction to a shared entity.
  */
 export const readableMemoriesRequestSchema = z.strictObject({
+  withEpoch: z.literal(true).optional(),
   // A pin asks for both original endpoints. Answer in its own ids
   // only if both still resolve to the memory's cards for this reader.
   memories: z
@@ -2787,6 +2817,10 @@ export type ReadableMemoriesRequest = z.infer<
  * about and relates to for this reader now. Check both before replay.
  */
 export type ReadableMemory = ErasedMemory;
+
+/** With withEpoch, the first readable pin carries the batch's local
+ * epoch. Only complete, locally authorized batches may be reused. */
+export type CheckedPin<T> = T & { epoch?: string };
 
 /**
  * A memory to ask whether an erasure took it (`Brain.erasedOf`), with what
@@ -3450,6 +3484,8 @@ export interface Brain {
    * cut short) depends on what the reader may not read.
    */
   recall: (request: RecallRequest) => Promise<Pack>;
+  /** Count a pack the host made from one or more finds. Shared store only. */
+  noteRecallOutcome: (outcome: RecallOutcome) => Promise<void>;
   /**
    * What `recall` finds before packing: the requested lists (`only`) with
    * what they are ordered by (`Finding`). A host recalling from several
@@ -3534,7 +3570,11 @@ export interface Brain {
    * once read (a chat's earlier recall). Each left out alike, whether it
    * doesn't exist, was erased, or the reader may not read it.
    */
-  readableVersions: (request: ReadableRequest) => Promise<SourceVersionRef[]>;
+  readableVersions: (
+    request: ReadableRequest
+  ) => Promise<CheckedPin<SourceVersionRef>[]>;
+  /** Validates local pins only. Upstream revocable sources always need a live check. */
+  accessEpoch: (reader: Reader) => Promise<string>;
   /**
    * One tick of the host's clock, at `at`, the host's time now. First it
    * deletes one batch of what erasures hid and haven't deleted yet. Then
@@ -3905,7 +3945,7 @@ export interface Brain {
    */
   readableMemories: (
     request: ReadableMemoriesRequest
-  ) => Promise<ReadableMemory[]>;
+  ) => Promise<CheckedPin<ReadableMemory>[]>;
   /**
    * Of the keys and memories asked, those an erasure took for good, as
    * the erasure ledger alone says it, whoever may read them, in the order

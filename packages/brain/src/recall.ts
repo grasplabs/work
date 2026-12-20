@@ -1,4 +1,3 @@
-import { packAcross } from "./across.ts";
 import { blocksSql } from "./chunk-blocks.ts";
 import {
   exactCandidatesMax,
@@ -9,7 +8,6 @@ import type {
   Finding,
   FindRequest,
   OrderedPassage,
-  Pack,
   Reader,
   RecallRequest,
 } from "./contract.ts";
@@ -87,8 +85,35 @@ import type { Terms } from "./words.ts";
 // into words, each asked for as a quoted string (words.ts `termsOf`,
 // exact.ts).
 
-/** Optional restrictions on the sources searched, shared by every passage way. */
+/** Sources that may require upstream authorization before returning a ranking. */
+interface CandidateSources {
+  prefixes: readonly string[];
+  add: (source: string) => void;
+}
+
+// A memory can change identity, supersede another fact or take a
+// shortlist slot without surviving the cosine floor. Include every
+// revocable basis. For passage-only producers these are empty index
+// ranges, independent of how many sources they hold.
+const collectMemorySources = (
+  sql: SqlStorage,
+  candidates: CandidateSources | undefined
+) => {
+  if (!candidates) {
+    return;
+  }
+  for (const prefix of candidates.prefixes) {
+    for (const { source } of sql.exec<{ source: string }>(
+      "SELECT DISTINCT source FROM memories INDEXED BY memories_version_idx WHERE source GLOB ?",
+      `${prefix}*`
+    )) {
+      candidates.add(source);
+    }
+  }
+};
+
 interface Search {
+  candidates: CandidateSources | undefined;
   automatic: boolean;
   asOf: number | undefined;
   withheld: string | undefined;
@@ -181,7 +206,7 @@ const foundBy = (
   scope: string,
   checked: string | undefined
 ): string => `
-  SELECT chunks.row AS row, asked.key AS term,
+  SELECT chunks.row AS row, asked.key AS term, source_versions.source AS source,
     ${column === "context" ? 0 : 1} AS body,
     ${query === "$.exact" ? 1 : 0} AS exact${
       checked === undefined ? "" : `, ${checked} AS checked`
@@ -248,9 +273,9 @@ const proseUsage = (
       return cached;
     }
     // Sample 24 passages to weigh repeated usage while bounding text scanned per name.
-    const rows = sql.exec<{ text: string }>(
+    const rows = sql.exec<{ text: string; source: string }>(
       `WITH ${readableSql}, ${checks} ${blocksSql}
-      SELECT chunks.text FROM blocks CROSS JOIN chunk_words
+      SELECT chunks.text, source_versions.source FROM blocks CROSS JOIN chunk_words
       CROSS JOIN chunks ON chunks.row=chunk_words.rowid${scope}
       ${checked === undefined ? "" : `AND NOT ${checkedSql}`}
       AND chunk_words.text MATCH ?1
@@ -260,7 +285,11 @@ const proseUsage = (
       JSON.stringify(reader.groups),
       ...bindings
     );
-    const common = commonIn(rows, word);
+    const sample = rows.toArray();
+    for (const { source } of sample) {
+      search.candidates?.add(source);
+    }
+    const common = commonIn(sample, word);
     known.set(word, common);
     return common;
   };
@@ -277,6 +306,10 @@ const chunkColumns = `chunks.row AS row, source_versions.source AS source,
   source_versions.added_at AS added_at,
   ${readAtOf("chunks.version_row")} AS read_at`;
 
+// Use the projected chunk columns for both the cut and the page order.
+const wordOrder = `body_words DESC, words DESC, stops DESC, exact DESC,
+  added_at DESC, length, source, position`;
+
 /** One witness for each term found only in sources the host checks. */
 const checkedTermsSql = `(SELECT json_group_array(json_object('term', held.term,
       'source', source_versions.source))
@@ -292,7 +325,10 @@ const checkedTermsSql = `(SELECT json_group_array(json_object('term', held.term,
  * single hit without counting sources the host may withhold. SQLite's log()
  * is base ten like termWeights. workerd does not allow the log10 alias.
  */
-const automaticWordsSql = (checked: string | undefined): string => `,
+const automaticWordsSql = (
+  checked: string | undefined,
+  candidates: string
+): string => `,
 frequency AS MATERIALIZED (
   SELECT term, count(DISTINCT found.row) AS hits
   FROM found
@@ -331,7 +367,7 @@ listed AS (
   SELECT candidates.*, row_number() OVER (ORDER BY coverage, score DESC, phrasing DESC, stops DESC, place, matches, verbatim) AS seq
   FROM candidates
 )
-SELECT ${chunkColumns}, listed.body_words, listed.words, listed.stops, listed.exact,
+SELECT ${chunkColumns}, CASE WHEN seq = 1 THEN ${candidates} END AS candidates, listed.body_words, listed.words, listed.stops, listed.exact,
   listed.matches, listed.verbatim,
   CASE WHEN seq = 1 THEN (SELECT json_group_array(term) FROM frequency) END AS terms,
   CASE WHEN seq = 1 THEN (
@@ -343,6 +379,17 @@ FROM listed
 JOIN chunks ON chunks.row = listed.row
 JOIN source_versions ON source_versions.row = chunks.version_row
 ORDER BY seq`;
+
+// Even a hit outside the limit can change a frequency or be the only
+// occurrence of a term. Collect from the same materialized postings.
+const candidateSql = (from: "found" | "ranked", prefixes: number | undefined) =>
+  prefixes === undefined
+    ? "NULL"
+    : `(
+    SELECT json_group_array(DISTINCT source) FROM ${from}
+    WHERE EXISTS (SELECT 1 FROM json_each(?${prefixes})
+      WHERE source >= value AND source < value || CAST(x'ff' AS TEXT))
+  )`;
 
 /**
  * `?1` the question's telling terms (JSON, words.ts `Term`), `?2` the
@@ -362,8 +409,10 @@ ORDER BY seq`;
 const recallSql = (
   scope: string,
   checks: number | undefined,
-  automatic: boolean
+  automatic: boolean,
+  prefixes: number | undefined
 ): string => {
+  const candidates = candidateSql("found", prefixes);
   const checked = checks === undefined ? undefined : checkedSql;
   return `
 WITH ${readableSql},
@@ -411,22 +460,29 @@ scored AS (
   LEFT JOIN stopped ON stopped.row = matched.row
 )${
     automatic
-      ? automaticWordsSql(checked)
-      : `
-SELECT ${chunkColumns}, scored.body_words, scored.words, scored.stops,
-  scored.exact, ${
+      ? automaticWordsSql(checked, candidates)
+      : `,
+page AS (
+  SELECT ${chunkColumns}, scored.body_words, scored.words, scored.stops, scored.exact
+  FROM scored
+  JOIN chunks ON chunks.row = scored.row
+  JOIN source_versions ON source_versions.row = chunks.version_row
+  ORDER BY ${wordOrder}
+  LIMIT ?4
+),
+listed AS (
+  SELECT page.*, row_number() OVER (ORDER BY ${wordOrder}) AS seq
+  FROM page
+)
+SELECT listed.*, CASE WHEN seq = 1 THEN ${candidates} END AS candidates,
+  CASE WHEN seq = 1 THEN ${
     checked === undefined
-      ? `(SELECT json_group_array(DISTINCT term) FROM found) AS terms,
-  '[]' AS checked_terms`
-      : `(SELECT json_group_array(term) FROM held WHERE open) AS terms,
-  ${checkedTermsSql} AS checked_terms`
-  }
-FROM scored
-JOIN chunks ON chunks.row = scored.row
-JOIN source_versions ON source_versions.row = chunks.version_row
-ORDER BY scored.body_words DESC, scored.words DESC, scored.stops DESC,
-  scored.exact DESC, ${passageOrder}
-LIMIT ?4`
+      ? "(SELECT json_group_array(DISTINCT term) FROM found)"
+      : "(SELECT json_group_array(term) FROM held WHERE open)"
+  } END AS terms,
+  CASE WHEN seq = 1 THEN ${checked === undefined ? "'[]'" : checkedTermsSql} END AS checked_terms
+FROM listed
+ORDER BY seq`
   }`;
 };
 
@@ -479,7 +535,11 @@ LIMIT ?4`;
  * the host withholds. Without, none, and the statement is otherwise the
  * same as it was before the host checked any.
  */
-const exactSql = (scope: string, checks: number | undefined): string => `
+const exactSql = (
+  scope: string,
+  checks: number | undefined,
+  prefixes: number | undefined
+): string => `
 WITH ${readableSql},
 ${blocksSql},${checks === undefined ? "" : checkedPrefixesSql(checks)}
 asked AS (
@@ -524,7 +584,7 @@ ranked AS${checks === undefined ? "" : " MATERIALIZED"} (
     checks === undefined
       ? ""
       : `
-    ${checkedSql} AS checked,`
+    source_versions.source AS source, ${checkedSql} AS checked,`
   }
     near.row IS NOT NULL AS near,
     row_number() OVER (
@@ -536,7 +596,12 @@ ranked AS${checks === undefined ? "" : " MATERIALIZED"} (
   CROSS JOIN source_versions ON source_versions.row = chunks.version_row
   LEFT JOIN near ON near.part = found.part AND near.row = found.row
 )
-SELECT ${chunkColumns},
+SELECT ${chunkColumns}, ${
+  prefixes === undefined
+    ? "NULL"
+    : `CASE WHEN row_number() OVER (ORDER BY ${passageOrder}) = 1
+      THEN ${candidateSql("ranked", prefixes)} END`
+} AS candidates,
   json_group_array(ranked.part) FILTER (WHERE ranked.rank <= ?4) AS parts,
   json_group_array(ranked.part) FILTER (WHERE ranked.rank <= ?4 AND ranked.near)
     AS near_parts,
@@ -622,6 +687,24 @@ const passageOf = ({
   ...(readAt === null ? {} : { readAt }),
 });
 
+const collectCandidates = (
+  json: SqlStorageValue | undefined,
+  candidates: CandidateSources | undefined
+): void => {
+  if (typeof json === "string") {
+    const keys: unknown = JSON.parse(json);
+    if (!Array.isArray(keys)) {
+      throw new TypeError("Missing candidate sources");
+    }
+    for (const key of keys) {
+      if (typeof key !== "string") {
+        throw new TypeError("Invalid candidate source");
+      }
+      candidates?.add(key);
+    }
+  }
+};
+
 /**
  * The candidates for the words way, and what they matched. Only explicit
  * searches also return the passages found by stop words alone.
@@ -638,9 +721,14 @@ const byWords = (
 > => {
   const { scope, bindings } = scopeOf(search, 6);
   const checks = checked === undefined ? [] : [JSON.stringify(checked)];
+  const prefixes =
+    search.candidates === undefined
+      ? []
+      : [JSON.stringify(search.candidates.prefixes)];
   const rows = sql
     .exec<
       Row & {
+        candidates: string | null;
         body_words: number;
         words: number;
         stops: number;
@@ -652,7 +740,8 @@ const byWords = (
       recallSql(
         scope,
         checks.length === 0 ? undefined : 6 + bindings.length,
-        search.automatic
+        search.automatic,
+        prefixes.length === 0 ? undefined : 6 + bindings.length + checks.length
       ),
       JSON.stringify(telling.map(({ exact, forms }) => ({ exact, forms }))),
       reader.person,
@@ -660,9 +749,11 @@ const byWords = (
       recallLimit,
       JSON.stringify(stops),
       ...bindings,
-      ...checks
+      ...checks,
+      ...prefixes
     )
     .toArray();
+  collectCandidates(rows[0]?.candidates, search.candidates);
   // Stop words alone are useful for deliberate searches only.
   const more =
     !search.automatic && rows.length < recallLimit && stops.length > 0
@@ -719,6 +810,11 @@ const byExact = (
 ): Pick<Finding, "exact" | "capped"> => {
   const { scope, bindings } = scopeOf(search, 5);
   const checks = checked === undefined ? [] : [JSON.stringify(checked)];
+  // Even a source beyond the first past the cap can change open_past.
+  const prefixes =
+    checked && search.candidates
+      ? [JSON.stringify(search.candidates.prefixes)]
+      : [];
   const rows = sql
     .exec<
       Row & {
@@ -726,9 +822,14 @@ const byExact = (
         near_parts: string;
         past: string;
         open_past: string;
+        candidates: string | null;
       }
     >(
-      exactSql(scope, checks.length === 0 ? undefined : 5 + bindings.length),
+      exactSql(
+        scope,
+        checks.length === 0 ? undefined : 5 + bindings.length,
+        prefixes.length === 0 ? undefined : 5 + bindings.length + checks.length
+      ),
       JSON.stringify(
         exacts.map((exact, part) =>
           exact.kind === "date"
@@ -746,9 +847,14 @@ const byExact = (
       JSON.stringify(reader.groups),
       exactCandidatesMax,
       ...bindings,
-      ...checks
+      ...checks,
+      ...prefixes
     )
     .toArray();
+  collectCandidates(rows[0]?.candidates, search.candidates);
+  for (const { source } of rows) {
+    search.candidates?.add(source);
+  }
   const open = new Set(indexesOf(rows[0]?.open_past));
   return {
     exact: rows.flatMap((row) => {
@@ -783,7 +889,8 @@ const byMeaning = (
   sql: SqlStorage,
   meaning: NonNullable<RecallRequest["meaning"]>,
   reader: Reader,
-  withheld: string | undefined
+  withheld: string | undefined,
+  candidates: CandidateSources | undefined
 ): Finding["meaning"] =>
   nearChunks(
     sql,
@@ -792,7 +899,8 @@ const byMeaning = (
     reader,
     recallLimit,
     meaning.floor,
-    withheld
+    withheld,
+    candidates?.add
   );
 
 /**
@@ -825,16 +933,22 @@ export const find = (
     checked,
     currentFor,
     attachedDisputes,
+    linkedMemories,
   }: FindRequest,
   way: WayRunner,
-  withheld?: ReadonlySet<string>
+  withheld?: ReadonlySet<string>,
+  candidates?: CandidateSources
 ): Finding => {
   const reader = forIdentityRead(askedReader, withheld);
   const withMemories = only !== "passages";
-  const withPassages = only !== "memories";
+  if (withMemories) {
+    collectMemorySources(sql, candidates);
+  }
+  const withPassages = only !== "memories" && !linkedMemories;
   const exacts = exactsOf(question);
   const terms = termsOf(question);
   const search = {
+    candidates,
     automatic: mode === "automatic",
     asOf: asOf?.getTime(),
     withheld:
@@ -888,7 +1002,7 @@ export const find = (
       ? { passages: [], memories: [] }
       : way("meaning", () => ({
           passages: withPassages
-            ? byMeaning(sql, meaning, reader, search.withheld)
+            ? byMeaning(sql, meaning, reader, search.withheld, candidates)
             : [],
           memories: withMemories
             ? memoriesByMeaning(sql, memorySearch, meaning)
@@ -904,7 +1018,7 @@ export const find = (
           words: memoryWords,
           meaning: meant.memories,
           inProse: proseUsage(sql, reader, search, checked),
-          withPassages,
+          withPassages: only !== "memories",
         },
         way
       )
@@ -923,19 +1037,3 @@ export const find = (
   }
   return { ...words, ...exact, meaning: meant.passages, ...found };
 };
-
-/**
- * What the reader may read for the question, as a pack within its budget
- * (contract.ts `Brain.recall`): what this store finds (`find`), packed as
- * across.ts packs what several stores find, so one store's pack and the
- * pack of stores holding the same passages between them are the same.
- */
-export const recall = (
-  sql: SqlStorage,
-  request: RecallRequest,
-  way: WayRunner,
-  withheld?: ReadonlySet<string>
-): Pack =>
-  packAcross(request.question, request.budget.tokens, [
-    find(sql, request, way, withheld),
-  ]);

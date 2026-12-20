@@ -3,6 +3,7 @@ import { syncAboutSchema } from "@grasp-os/shared/sync";
 import { and, eq, isNotNull, max } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
+import { invalidateAccess } from "./access-epoch.ts";
 import type { BrainBucket } from "./bucket.ts";
 import { prepareChunks, writeChunks } from "./chunk-index.ts";
 import type { IndexedChunk } from "./chunk-index.ts";
@@ -14,6 +15,7 @@ import {
 } from "./contract.ts";
 import type {
   AddedVersion,
+  ExtractionOverview,
   ChangeRequest,
   CurrentRequest,
   NewSource,
@@ -95,6 +97,7 @@ import { forgetUnembeddable, removeVectorsOf } from "./vectors.ts";
 
 /** The store's own parts an add or a read needs. */
 export interface SourcesStore {
+  readonly extractionCounts: ExtractionOverview;
   readonly storage: DurableObjectStorage;
   readonly db: DrizzleSqliteDODatabase;
   readonly bucket: BrainBucket;
@@ -370,14 +373,15 @@ const madeBefore = (
   return { source: added.source, version: current.version };
 };
 
-// Decide after judging, inside the version write. The prior drawing may
-// have finished while the producer or changeReaders was reading the file.
+// True only for a completed copy. Decide after judging, inside the version
+// write. The prior drawing may have finished while the producer or
+// changeReaders was reading the file.
 const drawVersion = (
   storage: DurableObjectStorage,
   { added, hash, readers, chunks: pieces, readerChange, revocable }: Adding,
   version: number,
   replaced: { version: number; file: string } | undefined
-): void => {
+): boolean => {
   const { source, extract } = added;
   if (
     extract === undefined ||
@@ -385,20 +389,20 @@ const drawVersion = (
     readers === "[]" ||
     readerChange === "narrowOnly"
   ) {
-    return;
+    return false;
   }
   const thread = isThread(storage.sql, source) === true;
   if (readerChange !== undefined) {
     // A reader change isn't another message. Replaying a completed
     // thread message would leave both copies current.
     if (thread && !queuedExtractOf(storage, source)) {
-      return;
+      return false;
     }
     if (
       readerChange === "narrow" &&
       isExtracted(storage, source, version - 1)
     ) {
-      return;
+      return false;
     }
   }
   // Revocable producers require the queue's live upstream access check.
@@ -415,9 +419,10 @@ const drawVersion = (
       singleDocumentPrompts(extract)
     )
   ) {
-    return;
+    return true;
   }
   enqueueExtraction(storage, source, version, extract);
+  return false;
 };
 
 /**
@@ -435,7 +440,7 @@ const record = (
   db: DrizzleSqliteDODatabase,
   storage: DurableObjectStorage,
   adding: Adding
-): AddedVersion | undefined => {
+): { added: AddedVersion; copied: boolean } | undefined => {
   // Erased while this add wrote its file: closed for good, writing nothing
   // (its file is left to the sweep). A restore is under way
   // (restoring.ts): nothing is added meanwhile.
@@ -451,7 +456,7 @@ const record = (
   // The same change, or the same text and readers, added meanwhile.
   const before = madeBefore(db, storage, adding);
   if (before !== undefined) {
-    return before;
+    return { added: before, copied: false };
   }
   const { added, hash } = adding;
   // Read before the current version was: a late add of an older read
@@ -459,7 +464,7 @@ const record = (
   // would make it current, so no other add slips in between.
   const newer = newerThan(db, added);
   if (newer !== undefined) {
-    return newer;
+    return { added: newer, copied: false };
   }
   if (isInDoubt(db, hash)) {
     return undefined;
@@ -524,6 +529,9 @@ const record = (
     .where(eq(currentVersions.source, added.source))
     .get();
   if (replaced !== undefined) {
+    // Current readers govern older versions too. Replacing evidence
+    // can also change the placement of a pinned memory.
+    invalidateAccess(storage.sql);
     removeVectorsOf(storage.sql, replaced.versionRow);
   }
   // Its memories judged against it as it becomes current, the text in
@@ -557,11 +565,11 @@ const record = (
             judged: replaced.judgedRow === replaced.versionRow,
           },
   });
-  drawVersion(storage, adding, version, replaced);
+  const copied = drawVersion(storage, adding, version, replaced);
   if (replaced !== undefined) {
     forgetUnembeddable(storage.sql, replaced.versionRow);
   }
-  return { source: added.source, version };
+  return { added: { source: added.source, version }, copied };
 };
 /**
  * The version's time, or the first consent time for an opted-in upload.
@@ -605,7 +613,7 @@ const addAgain = "The Brain lost the file while adding it: add it again";
  * asked again in the transaction that writes.
  */
 export const addVersion = async (
-  { storage, db, bucket, groups, revocable }: SourcesStore,
+  { storage, db, bucket, groups, revocable, extractionCounts }: SourcesStore,
   added: Adding["added"],
   {
     indexed,
@@ -678,7 +686,10 @@ export const addVersion = async (
   if (recorded === undefined) {
     throw new Error(addAgain);
   }
-  return recorded;
+  if (recorded.copied) {
+    extractionCounts.copied += 1;
+  }
+  return recorded.added;
 };
 
 /**
@@ -906,7 +917,7 @@ export const currentVersionRefs = (
  * not read and each whose file is gone, alike.
  */
 export const readCurrent = async (
-  store: Omit<SourcesStore, "revocable">,
+  store: Omit<SourcesStore, "revocable" | "extractionCounts">,
   request: CurrentRequest
 ): Promise<SourceVersion[]> => {
   const found = currentRows(store, request);

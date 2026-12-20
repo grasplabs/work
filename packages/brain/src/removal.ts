@@ -1,3 +1,4 @@
+import { invalidateAccess } from "./access-epoch.ts";
 import { removedSource, restoringNow } from "./contract.ts";
 import { isErased, subjectOf } from "./erasure.ts";
 import { expireRemovedExports } from "./exports.ts";
@@ -67,6 +68,7 @@ const removedNow = (
       .toArray()
       .at(0)?.version_row ?? null;
   if (current !== null) {
+    invalidateAccess(sql);
     removeVectorsOf(sql, current);
     sql.exec("DELETE FROM current_versions WHERE source = ?", source);
     forgetUnembeddable(sql, current);

@@ -471,17 +471,71 @@ describe("embedding through the queue", () => {
     ]);
   });
 
+  it("refills a memory shortlist occupied by denied reports below the cosine floor", async () => {
+    const source = "claim:policy/report";
+    const access = readBy("anna");
+    const version = await add(source, "Vacation", access);
+    for (const prefix of ["first", "second", "third"]) {
+      // oxlint-disable-next-line no-await-in-loop -- put the live tail after both packed blocks
+      await store().addMemories({
+        change: prefix,
+        access,
+        entities: [{ key: "c", kind: "customer", names: ["Helios"] }],
+        memories: Array.from({ length: 90 }, (_, i) => ({
+          about: "c",
+          type: "fact" as const,
+          statement: `Vacation ${prefix} ${i}`,
+          speaker: { kind: "outside" as const },
+          basis: {
+            kind: "source" as const,
+            source,
+            version,
+            quote: "Vacation",
+          },
+        })),
+      });
+    }
+    const statement = "Current policy";
+    await writeReports("anna", [statement]);
+    // The same sign bits tie all reports. Only the tail passes the floor.
+    const host: Embedders = {
+      model: int8,
+      embed: async ({ texts }) =>
+        await Promise.resolve({
+          kind: "vectors",
+          model: int8,
+          results: texts.map((text) =>
+            text === statement ? [1, 0] : [0.1, -1]
+          ),
+        }),
+    };
+    await tick(host);
+    await tick(host);
+    const query = {
+      ...searchReports("verlofbeleid", [1, 0]),
+      only: "memories" as const,
+    };
+    const full = await store().find(query);
+    expect(full.memories.meaning).toStrictEqual([]);
+    await withholdPolicy(source);
+    const visible = await store().find(query);
+    expect(visible.memories.meaning).toMatchObject([{ statement }]);
+  });
+
   it("deletes statement codes on retirement and person erasure", async () => {
     const {
       memories: [first = ""],
     } = await writeReports("anna", ["Vacation days", "Projekt Polaris"]);
+    const before = await store().accessEpoch(skillReader);
     await tick(semanticHost());
+    await expect(store().accessEpoch(skillReader)).resolves.toBe(before);
     await store().retireMemory({
       memory: first,
       writer: "anna",
       reader: skillReader,
       change: "retire",
     });
+    await expect(store().accessEpoch(skillReader)).resolves.not.toBe(before);
     const remaining = await store().find(searchReports("verlofbeleid", [1, 0]));
     expect(remaining.memories.meaning).toStrictEqual([]);
     await expect(memoryCounts()).resolves.toStrictEqual({
@@ -1320,9 +1374,8 @@ describe("embedding through the queue", () => {
     const { embedding, parked } = await store().workOverview();
     expect({
       embedded: embedding.embedded,
-      parked: parked.map(({ kind, key, error, message }) => ({
+      parked: parked.map(({ kind, error, message }) => ({
         kind,
-        key,
         error,
         message,
       })),
@@ -1331,7 +1384,6 @@ describe("embedding through the queue", () => {
       parked: [
         {
           kind: "embed",
-          key: "doc",
           error: "embedder_unavailable",
           message: "The embedder gave no vectors for it.",
         },

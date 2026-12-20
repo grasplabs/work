@@ -60,6 +60,28 @@ const reportedReasons = brainWithoutMeaningReasons satisfies SameNames<
   BrainWithoutMeaningReason
 >;
 
+/** Scalar outcomes are separate from the per-mode and per-way counts. */
+type RecallGroups = "since" | "ways" | "withoutMeaning" | "modes";
+const reportedOutcomes = brainReportSchema.shape.recall
+  .omit({ since: true, ways: true, withoutMeaning: true, modes: true })
+  .keyof().options satisfies SameNames<
+  Exclude<keyof WorkOverview["recall"], RecallGroups>,
+  Exclude<keyof BrainReport["recall"], RecallGroups>
+>;
+
+const reportedModes = brainReportSchema.shape.recall.shape.modes.keyof()
+  .options satisfies SameNames<
+  keyof WorkOverview["recall"]["modes"],
+  keyof BrainReport["recall"]["modes"]
+>;
+
+const reportedPaths = brainReportSchema.shape.extraction
+  .omit({ since: true })
+  .keyof().options satisfies SameNames<
+  Exclude<keyof WorkOverview["extraction"], "since">,
+  Exclude<keyof BrainReport["extraction"], "since">
+>;
+
 /** A step's last failure as the staff report says it. */
 const failureOf = (
   failure: StepFailure | null
@@ -85,6 +107,10 @@ const wayOf = ({ recalls, failed }: WayCounts) => ({ recalls, failed });
 const recallOf = (recall: WorkOverview["recall"]): BrainReport["recall"] =>
   brainReportSchema.shape.recall.parse({
     since: recall.since.toISOString(),
+    modes: Object.fromEntries(
+      reportedModes.map((mode) => [mode, recall.modes[mode]])
+    ),
+    ...Object.fromEntries(reportedOutcomes.map((key) => [key, recall[key]])),
     ways: Object.fromEntries(
       reportedWays.map((way) => [way, wayOf(recall.ways[way])])
     ),
@@ -96,7 +122,7 @@ const recallOf = (recall: WorkOverview["recall"]): BrainReport["recall"] =>
 /**
  * The Brain as Grasp's staff see it (brain-report.ts): its overview, field
  * by field, operational state only. What names anything is left out: a
- * work item's key and an overdue item's key (a source's key, say).
+ * parked item has only the queue id needed to requeue it.
  * Erasures are counts alone: never which, when, or by what hash. What
  * its model calls spent this month comes from the gateway's records, by
  * purpose alone.
@@ -158,6 +184,12 @@ export const brainStaffReport = async (
     },
     stepsFailed: stepsFailedOf(overview.stepsFailed),
     recall: recallOf(overview.recall),
+    extraction: brainReportSchema.shape.extraction.parse({
+      since: overview.extraction.since.toISOString(),
+      ...Object.fromEntries(
+        reportedPaths.map((path) => [path, overview.extraction[path]])
+      ),
+    }),
     ownStores: {
       ...own,
       oldestWaitingAt: own.oldestWaitingAt?.toISOString() ?? null,

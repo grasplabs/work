@@ -47,6 +47,7 @@ import { homeBriefClaimMs } from "../src/workspace.ts";
 import { steeredObjects } from "./agent-chat.ts";
 import { newTeam } from "./brain-leaks-harness.ts";
 import { outbox, pageEvent } from "./brain-sync-outbox.ts";
+import { ownGmail } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { connectorConnection, noSharedReads } from "./mail-connection.ts";
 import { answeringProvider } from "./model-provider.ts";
@@ -2213,14 +2214,17 @@ describe("a person's Home brief", slow, () => {
     const me = await signedInApi(idp, "user");
     const actor = await me.api.whoami();
     const now = new Date("2027-03-10T12:00:00Z");
-    const account = "me@acme.test";
-    const ids = await Promise.all(
+    // Connect one mailbox through consent so the budget includes the
+    // reader's live account check even when the other seven are unread.
+    const { connectionId, mailbox: account } = await ownGmail(me);
+    const others = await Promise.all(
       Array.from(
-        { length: 8 },
+        { length: 7 },
         async (_, index) =>
           await gmailConnection(me.userId, `me${index}@acme.test`)
       )
     );
+    const ids = [connectionId, ...others];
     const usable = usableAs(ids.map((id) => ({ id, account })));
     const add = async (id: string, index: number) => {
       const fields = {
@@ -2233,7 +2237,7 @@ describe("a person's Home brief", slow, () => {
       };
       await synced(me.userId, id, "Can you help?", message(fields));
     };
-    await add(ids[0] ?? "", 100);
+    await add(connectionId, 100);
     const asked = await briefing(() => allWait);
     const before = await makeHomeBrief(env, actor, reading(ids), usable, now);
     const cached = new Map(
@@ -2312,10 +2316,16 @@ describe("a person's Home brief", slow, () => {
       versions: brain.filter((call) => call === "readVersion").length,
       triage: asked().length,
     }).toStrictEqual({ pages: 48, versions: 98, triage: 2 });
-    expect({ brain: brain.length, connect: connect.length }).toStrictEqual({
+    expect({
+      brain: brain.length,
+      connect: connect.length,
+      accountChecks: connect.filter((call) => call === "personalAccounts")
+        .length,
+    }).toStrictEqual({
       // 48 listAbout + 98 readVersion + 2 listSkillCards (shared and personal).
       brain: 148,
       connect: 7,
+      accountChecks: 1,
     });
 
     for (const decision of after.threadDecisions) {
