@@ -778,7 +778,10 @@ describe("a chat's code reading the Brain's entities", setUpTime, () => {
                   const card = await target.readCard(request);
                   return card === null
                     ? null
-                    : { ...card, entity: { ...card.entity, kind: "starship" } };
+                    : {
+                        ...card,
+                        entity: { ...card.entity, kind: "Invalid Kind!" },
+                      };
                 }
               : Reflect.get(target, key, target),
         });
