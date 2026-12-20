@@ -1299,7 +1299,6 @@ type CorePersonMember =
   | "ownEntityIdAs"
   | "ownWordAs"
   | "profileAs"
-  | "startTurnRecallAs"
   | "shelfAs"
   | "memoriesAs"
   | "contestedAs"
@@ -3430,6 +3429,41 @@ export const coreProbes = {
     const { pack, fromOwn } = await coreBrain.recallOwnedAs(...args);
     return { ...pack, fromOwn };
   }),
+  recallConversationAs: async ({ personId, personal, company, markers }) => {
+    await othersOwnEntity(markers);
+    const subject = markers.join(" ");
+    const search = async (
+      person: string,
+      name: string,
+      query: string | null
+    ) => {
+      const current = await answer(name, async () => {
+        const result = await coreBrain.recallConversationAs(env, person, {
+          personal: personal && !company,
+          question: "How long?",
+          history: [{ role: "user", content: subject }],
+          budget: { tokens: recallBudgetMax },
+          model: async () => await Promise.resolve({ action: "search", query }),
+        });
+        if (result.action !== "search") {
+          throw new Error("Expected a search");
+        }
+        const { pack, fromOwn, resting, standing } = result;
+        return { ...pack, fromOwn, resting, standing };
+      });
+      const answered = { ...current, byMeaning: true as const };
+      return query === null ? answered : echoesHidden(answered, markers);
+    };
+    const read = async (person: string, name: string) => [
+      await search(person, `${name}, literal search`, null),
+      await search(person, `${name}, resolved follow-up`, subject),
+    ];
+    return [
+      ...(await read(personId, "the reader's own")),
+      ...(await read(stranger(), "as someone who isn't a member")),
+      ...(await read(markers.join(""), "as a person named by the markers")),
+    ];
+  },
   recallPassagesAs: recallProbe(coreBrain.recallPassagesAs),
   // Adds without a check of who writes (instruction-files.ts checks
   // first): only to files no reader is, and its refusals.
@@ -4946,23 +4980,6 @@ export const coreProbes = {
     await answer(
       "a search",
       async () => await Promise.resolve(coreBrain.asQuestion("How long?"))
-    ),
-  ],
-  planRecall: async () => [
-    await answer(
-      "a follow-up",
-      async () =>
-        await coreBrain.planRecall(
-          {
-            question: "How long?",
-            history: [{ role: "user", content: "When is the exhibition?" }],
-          },
-          async () =>
-            await Promise.resolve({
-              action: "search",
-              query: "Exhibition duration",
-            })
-        )
     ),
   ],
   recallHistoryLimit: async () => [
@@ -8922,29 +8939,6 @@ const corePersonMemories = {
         "as someone who isn't a member",
         async () => await coreBrain.profileAs(env, stranger())
       ),
-    ];
-  },
-  startTurnRecallAs: async ({ personId, markers }) => {
-    await othersOwnEntity(markers);
-    const budget = { tokens: recallBudgetMax };
-    const read = async (person: string, name: string) => {
-      const turn = coreBrain.startTurnRecallAs(env, person, {
-        question: "Who?",
-        budget,
-        personal: true,
-      });
-      return [
-        await answer(`${name}, first search`, async () => await turn.first),
-        await answer(`${name}, resolved follow-up`, async () => {
-          const next = await turn.prepareNext("When?");
-          return await next.read();
-        }),
-      ];
-    };
-    return [
-      ...(await read(personId, "the reader's own")),
-      ...(await read(stranger(), "as someone who isn't a member")),
-      ...(await read(markers.join(""), "as a person named by the markers")),
     ];
   },
   // The reader's own entity (GRA-1836): theirs alone, whatever someone

@@ -629,6 +629,7 @@ describe(
       const everyMember = [
         "core automatic recall",
         "core recallAs",
+        "core recallConversationAs",
         "core recallOwnedAs",
         "core recallPassagesAs",
         "core recalledTokens",

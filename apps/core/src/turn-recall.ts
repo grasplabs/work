@@ -13,18 +13,8 @@ import {
 } from "./agent-scope.ts";
 import { textOf, withheldResponse, withheldResult } from "./agent.ts";
 import type { CodeTurn } from "./agent.ts";
-import {
-  asQuestion,
-  planRecall,
-  recallHistoryLimit,
-  startTurnRecallAs,
-} from "./brain/index.ts";
-import type {
-  PlanRecallInput,
-  RecallMessage,
-  RecallPlan,
-  TurnPass,
-} from "./brain/index.ts";
+import { recallConversationAs, recallHistoryLimit } from "./brain/index.ts";
+import type { RecallMessage, RecallModel } from "./brain/index.ts";
 import {
   forModel,
   handOver,
@@ -154,18 +144,15 @@ interface Recalling {
 }
 
 /** Supply the authorized and metered model for the Brain's decision. */
-export const analyse = async (
-  {
+export const recallModel =
+  ({
     env,
     turn: { scope },
     provenance,
   }: Pick<Recalling, "env" | "provenance"> & {
     turn: Pick<CodeTurn, "scope">;
-  },
-  request: PlanRecallInput,
-  signal: AbortSignal
-) => {
-  const plan = await planRecall(request, async ({ system, input, schema }) => {
+  }): RecallModel =>
+  async ({ system, input, schema }, signal) => {
     try {
       const authority = chatAuthority(scope);
       const { output, truncated } = await models(env).small({
@@ -193,12 +180,7 @@ export const analyse = async (
       }
       throw error;
     }
-  });
-  if (plan.action === "defer" && plan.reason === "invalid") {
-    log.warn("chat.recall_analysis_unusable", {});
-  }
-  return plan;
-};
+  };
 
 /** Only start a read or a hand-over if it still has time to finish. */
 const timeLeftOf = (deadline: number): number => {
@@ -212,75 +194,6 @@ const timeLeftOf = (deadline: number): number => {
 /** Whether `error` is a deadline's: the work took too long. */
 const isTimeout = (error: unknown): boolean =>
   error instanceof DOMException && error.name === "TimeoutError";
-
-// Resolve before opening a run. Even a discarded early read could have
-// used membership that changed while the model was working.
-const planFor = async (
-  recalling: Recalling,
-  question: string,
-  started: number
-): Promise<RecallPlan> => {
-  const request = { question, history: recentChat(recalling.history) };
-  const analysis = new AbortController();
-  try {
-    const plan = await withinTime(
-      async () => await analyse(recalling, request, analysis.signal),
-      Math.max(0, started + analysisWaitMs - Date.now()),
-      analysis.signal
-    );
-    // A delayed timer can lose the race even after the wait expired.
-    if (Date.now() - started <= analysisWaitMs) {
-      return plan;
-    }
-  } catch (error) {
-    if (!isTimeout(error)) {
-      throw error;
-    }
-  } finally {
-    analysis.abort();
-  }
-  log.warn("chat.recall_analysis_late", {});
-  return { action: "defer", reason: "late" };
-};
-
-// Give the resolved subject priority under one budget. The literal
-// search can supply other evidence or stand alone if the second fails.
-const recalled = async (
-  search: ReturnType<typeof startTurnRecallAs>,
-  deadline: number,
-  resolved: string | null
-): Promise<TurnPass> => {
-  void Promise.allSettled([search.first]);
-  const first = await withinTime(
-    async () => await search.first,
-    timeLeftOf(deadline)
-  );
-  const remaining = deadline - handoverReserveMs - Date.now();
-  if (resolved === null || remaining < 1) {
-    return first;
-  }
-  // A failed or late membership check leaves access unknown. Only a
-  // successful refresh can authorize falling back to the first result.
-  const next = await withinTime(
-    async () => await search.prepareNext(resolved),
-    remaining
-  );
-  let second: TurnPass;
-  try {
-    second = await withinTime(
-      next.read,
-      timeLeftOf(deadline - handoverReserveMs)
-    );
-  } catch (error) {
-    const fallback = await withinTime(next.fallback, timeLeftOf(deadline));
-    if (!fallback) {
-      throw error;
-    }
-    log.warn("chat.recall_second_pass_failed", {});
-    return fallback;
-  }
-  return second;
-};
 
 /**
  * A question's recall, as it ran: its run and call, the words it
@@ -335,45 +248,56 @@ export const recallForTurn = async (
   const { env, turn } = recalling;
   using _clock = env.TEST_RECALL_CLOCK?.();
   const started = Date.now();
-  const plan = await planFor(recalling, question, started);
-  if (
-    plan.action === "skip" ||
-    (plan.action === "defer" && recalling.conversation === "own")
-  ) {
-    return undefined;
-  }
-  // Shared chats have no explicit search tool. For a known internal
-  // audience, a company search is their only access to evidence.
-  const query = plan.action === "search" ? plan.query : asQuestion(question);
-  const resolved = plan.action === "search" ? (plan.resolved ?? null) : null;
-  // Keep the normal window for quick decisions. A slow decision still
-  // leaves a cold store time to answer, without reading ahead of the plan.
-  const deadline = Math.max(
-    started + normalWindowMs,
-    Math.min(Date.now(), started + analysisWaitMs) + minimumSearchMs
-  );
-  // What its audit event says it read as: never who.
+  const open = async (query: string) => {
+    // Keep the normal window for quick decisions. A slow decision still
+    // leaves a cold store time to answer, without reading ahead of the plan.
+    const deadline = Math.max(
+      started + normalWindowMs,
+      Math.min(Date.now(), started + analysisWaitMs) + minimumSearchMs
+    );
+    const callId = `recall_${crypto.randomUUID().replaceAll("-", "")}`;
+    const source = JSON.stringify({ tool: turnRecallTool, input: { query } });
+    const runId = await turn.runs.open({
+      toolCallId: callId,
+      sourceHash: await sourceHash(source),
+      sourceChars: source.length,
+    });
+    return { query, callId, runId, deadline, scope: { ...turn.scope, runId } };
+  };
+  let run: Awaited<ReturnType<typeof open>> | undefined;
   const readAs = { reads: readsOf(reads) };
-  const callId = `recall_${crypto.randomUUID().replaceAll("-", "")}`;
-  const source = JSON.stringify({ tool: turnRecallTool, input: { query } });
-  const runId = await turn.runs.open({
-    toolCallId: callId,
-    sourceHash: await sourceHash(source),
-    sourceChars: source.length,
-  });
-  const scope = { ...turn.scope, runId };
   let status: CodeRunStatus = "crashed";
   let result: string | undefined;
   let failure = "The recall failed.";
   try {
-    // Authority and evidence are all read after the decision.
-    timeLeftOf(deadline);
-    const search = startTurnRecallAs(env, turn.scope.personId, {
-      question: query,
+    const searched = await recallConversationAs(env, turn.scope.personId, {
+      question,
+      history: recentChat(recalling.history),
+      model: recallModel(recalling),
+      decisionDeadline: started + analysisWaitMs,
       budget: turnRecallBudget,
       personal: reads.personal,
+      // Internal shared chats have no explicit search tool.
+      fallbackOnDefer: recalling.conversation !== "own",
+      onDefer: (reason) => {
+        if (reason === "invalid") {
+          log.warn("chat.recall_analysis_unusable", {});
+        } else if (reason === "late") {
+          log.warn("chat.recall_analysis_late", {});
+        }
+      },
+      beforeSearch: async (query) => {
+        run = await open(query);
+        return { deadline: run.deadline, reserveMs: handoverReserveMs };
+      },
+      onFallback: () => {
+        log.warn("chat.recall_second_pass_failed", {});
+      },
     });
-    const searched = await recalled(search, deadline, resolved);
+    if (searched.action !== "search" || !run) {
+      return undefined;
+    }
+    const { scope, deadline } = run;
     // Hand over only the search's evidence. Every personal result still
     // marks the chat, even if the same fact also appears in the prompt.
     const { pack } = searched;
@@ -383,9 +307,13 @@ export const recallForTurn = async (
     );
     await recordToolCall(env, scope, call);
     result = JSON.stringify(forModel(pack));
-    await search.noteOutcome(pack);
+    await searched.noteOutcome();
     status = "completed";
   } catch (error) {
+    if (!run) {
+      throw error;
+    }
+    const { scope, runId } = run;
     // However it ended, its outcome: through the outbox, which never fails.
     await auditToolCall(
       env,
@@ -402,6 +330,7 @@ export const recallForTurn = async (
       failure = "The recall took too long.";
     }
   }
+  const { scope, runId, query, callId } = run;
   const {
     status: ended,
     readFrom,

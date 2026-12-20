@@ -1,5 +1,10 @@
 import { createBrainClient } from "@grasp-os/brain";
-import type { ClientPack, RecallPass } from "@grasp-os/brain";
+import type {
+  BrainClientOptions,
+  ClientPack,
+  ConversationalRecallRequest,
+  RecallPass,
+} from "@grasp-os/brain";
 import { canUseMeaning } from "@grasp-os/brain/across";
 import { packItemTokens, packMemoryTokens } from "@grasp-os/brain/contract";
 import type { Pack, Reader, RecallRequest } from "@grasp-os/brain/contract";
@@ -139,8 +144,8 @@ const recalledItems = (items: Pack["items"]): RecalledItem[] =>
     ...item,
   }));
 
-const clientFor = (env: RecallEnv, personId: string, reader: Reader) =>
-  createBrainClient({
+const clientFor = (env: RecallEnv, personId: string) =>
+  createBrainClient((reader): BrainClientOptions => ({
     shared: brain(env),
     own: ownBrainOf(env, reader),
     checked: [recordPrefix],
@@ -156,7 +161,7 @@ const clientFor = (env: RecallEnv, personId: string, reader: Reader) =>
     onOutcomeError: () => {
       log.warn("brain.recall.outcome_failed", {});
     },
-  });
+  }));
 
 const packFor = (personId: string, pack: ClientPack): RecalledPack => ({
   ...pack,
@@ -177,67 +182,48 @@ const passFor = (
   resting: resting.map(({ store, basis }) => memoryPin(store, basis)),
   standing: standing.map(({ store, basis }) => memoryPin(store, basis)),
 });
-export type TurnPass = ReturnType<typeof passFor>;
+type TurnPass = ReturnType<typeof passFor>;
 
-/** Resolve membership again before the client may reuse the literal search. */
-export const startTurnRecallAs = (
+const turnScope = async (
+  env: RecallEnv,
+  personId: string,
+  personal: boolean
+) => {
+  const reach = personal ? "person" : "company";
+  const current = await memberGroupsOf(env, personId, reach);
+  return {
+    reader: readerFor(current, reach),
+    company: personal ? readerFor(current, "company") : undefined,
+  };
+};
+
+/** Only the host chooses the audience, stores and embedder. */
+export const recallConversationAs = async (
   env: RecallEnv,
   personId: string,
   {
-    question,
-    budget,
     personal,
-  }: Pick<Recall, "question" | "budget" | "personal">
+    ...request
+  }: Omit<
+    ConversationalRecallRequest,
+    "reader" | "scope" | "embed" | "recordOutcome"
+  > & { personal: boolean }
 ) => {
-  const reach = personal ? "person" : "company";
-  const start = async () => {
-    const { request, company } = await recallRequestAs(
-      env,
-      personId,
-      { question, budget, personal, company: !personal },
-      "automatic"
-    );
-    return clientFor(env, personId, request.reader).startTurnRecall(
-      request,
-      company
-    );
-  };
-  const started = start();
-  const first = async () => {
-    const turn = await started;
-    return passFor(personId, await turn.first);
-  };
+  const client = clientFor(env, personId);
+  const result = await client.recall({
+    ...request,
+    scope: async () => await turnScope(env, personId, personal),
+    embed: async (query) =>
+      await meaningOf(env, checked(questionSchema, query)),
+    recordOutcome: false,
+  });
+  if (result.action !== "search") {
+    return result;
+  }
   return {
-    first: first(),
-    noteOutcome: async (pack: RecalledPack) => {
-      const turn = await started;
-      await turn.noteOutcome(pack);
-    },
-    prepareNext: async (query: string) => {
-      const turn = await started;
-      await turn.first;
-      const current = await memberGroupsOf(env, personId, reach);
-      const next = await turn.prepareNext({
-        reader: readerFor(current, reach),
-        company: personal ? readerFor(current, "company") : undefined,
-      });
-      return {
-        fallback: async () => {
-          const pass = await next.fallback();
-          return pass && passFor(personId, pass);
-        },
-        read: async () => {
-          const resolved = checked(questionSchema, query);
-          return passFor(
-            personId,
-            await next.read({
-              question: resolved,
-              ...(await meaningOf(env, resolved)),
-            })
-          );
-        },
-      };
-    },
+    action: result.action,
+    ...passFor(personId, result),
+    noteOutcome: result.noteOutcome,
   };
 };
 
@@ -256,7 +242,7 @@ export const recallOwnedAs = async (
   );
   return passFor(
     personId,
-    await clientFor(env, personId, request.reader).recallOwned(request, company)
+    await clientFor(env, personId).recallOwned(request, company)
   );
 };
 
@@ -266,10 +252,7 @@ export const recallAs = async (
   recall: Recall
 ): Promise<RecalledPack> => {
   const { request } = await recallRequestAs(env, personId, recall, "search");
-  return packFor(
-    personId,
-    await clientFor(env, personId, request.reader).recall(request)
-  );
+  return packFor(personId, await clientFor(env, personId).recall(request));
 };
 
 /** The SDK never addresses a personal store or competes with memory hits. */
@@ -284,9 +267,7 @@ export const recallPassagesAs = async (
     { ...recall, personal: false },
     "sdk"
   );
-  const pack = await clientFor(env, personId, request.reader).recallPassages(
-    request
-  );
+  const pack = await clientFor(env, personId).recallPassages(request);
   return { ...pack, items: recalledItems(pack.items) };
 };
 
