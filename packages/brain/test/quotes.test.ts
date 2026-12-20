@@ -968,6 +968,19 @@ describe("matching a quote against a text", () => {
     }
   });
 
+  it("cites the whole compound even when its first part names an entity", () => {
+    const text = "Rabatt auf alle Nordwind-Abos.";
+    const index = quoteIndexOf(text);
+    expect(index.holds("Nordwind-Abos")).toBeTruthy();
+    expect(span(text, "Nordwind-Abos")).toStrictEqual({
+      chunkPosition: 0,
+      quoteStart: text.indexOf("Nordwind"),
+      quoteEnd: text.length - 1,
+    });
+    expect(index.holds("Nordwind")).toBeFalsy();
+    expect(span(text, "Nordwind")).toBeNull();
+  });
+
   it("only treats a spaced marker as optional at a quoted line", () => {
     const index = quoteIndexOf("> 3");
     expect([

@@ -913,6 +913,30 @@ describe("extracting memories", () => {
     expect(callsOf(token)).toHaveLength(1);
   });
 
+  it("recognizes a name in a compound while checking the whole quoted word", async () => {
+    const name = `${unique("Delta")} Labs`;
+    const group = unique("team");
+    const quote = `Die ${name}-Abos enden morgen`;
+    answers.set(
+      name,
+      answering({
+        entities: [
+          { key: "c", kind: "customer", names: [name, "Plan", "Delta"] },
+        ],
+        memories: [documentFact(0, quote), documentFact(0, `Die ${name}`)],
+      })
+    );
+    await added(`Plan-12. ${quote}.`, audience(group), {
+      extract: fromOutside(),
+    });
+    await tick();
+    const reader = { person: unique("p"), groups: [group] };
+    await expect(readAs(reader, name)).resolves.toMatchObject([{ quote }]);
+    const [entity] = await entitiesNamed(reader, name);
+    const names = entity === undefined ? [] : await namesOf(entity.id, reader);
+    expect(names.map(({ value }) => value)).toStrictEqual([name]);
+  });
+
   it("checks a proposed amount against its sign before accepting a quote", async () => {
     const name = unique("Delta");
     const group = unique("team");

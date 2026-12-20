@@ -407,19 +407,32 @@ const jsonOf = (answer: string): unknown => {
   }
 };
 
+// A name may head a compound ("Nordwind" in "Nordwind-Abos"). Only
+// names get this boundary. Quotes and identifiers such as A-12 stay whole.
+const compound = /^[\p{L}\p{M}]+(?:-[\p{L}\p{M}]+)+$/u;
+
 /** Whether `words` hold `run` as consecutive words. */
 const holdsRun = (
   words: readonly QuoteToken[],
   run: readonly string[],
-  requireMarker: boolean
+  match: "name" | "quote" | "blockquote"
 ): boolean => {
   if (run.length === 0 || run.length > words.length) {
     return false;
   }
   for (let start = 0; start + run.length <= words.length; start += 1) {
     if (
-      (!requireMarker || words[start]?.blockquote === true) &&
-      run.every((word, offset) => words[start + offset]?.word === word)
+      (match !== "blockquote" || words[start]?.blockquote === true) &&
+      run.every((word, offset) => {
+        const written = words[start + offset]?.word;
+        return (
+          written === word ||
+          (match === "name" &&
+            offset === run.length - 1 &&
+            written?.startsWith(`${word}-`) === true &&
+            compound.test(written))
+        );
+      })
     ) {
       return true;
     }
@@ -449,11 +462,15 @@ const emailsOf = (text: string): Set<string> =>
   );
 
 /** Whether `quote` is in the text, word for word as the Brain folds words. */
-const isQuoted = (seen: Seen, quote: string): boolean =>
+const isQuoted = (
+  seen: Seen,
+  quote: string,
+  match: "name" | "quote" = "quote"
+): boolean =>
   quoteInputs(quote).some((input) => {
     const run = quoteWordsOf(quote, input);
     return seen.passages.some((words) =>
-      holdsRun(words, run, input === "source")
+      holdsRun(words, run, input === "source" ? "blockquote" : match)
     );
   });
 
@@ -478,7 +495,8 @@ const entityOf = (
   const names = [
     ...new Set(
       proposed.names.filter(
-        (name) => nameSchema.safeParse(name).success && isQuoted(seen, name)
+        (name) =>
+          nameSchema.safeParse(name).success && isQuoted(seen, name, "name")
       )
     ),
   ].slice(0, namesPerEntityMax);
