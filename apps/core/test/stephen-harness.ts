@@ -39,6 +39,7 @@ import { z } from "zod";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
+import { parseBrainPin } from "../src/history-access.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { newTeam } from "./admin-teams.ts";
 import {
@@ -879,14 +880,6 @@ const modelReadOf = (requests: readonly { body: unknown }[]): string =>
     .join("\n");
 
 /**
- * A pin of a passage of the Brain a recall handed a run (history-access.ts),
- * and its version as JSON: `[producer, id, version]`.
- */
-const passagePin = /^brain-(?:team-|company-)?version:(?<version>.+)$/u;
-
-const pinnedVersionSchema = z.tuple([z.string(), z.string(), z.int()]);
-
-/**
  * The text of each of Noordkade's documents whose passages chat `chatId`'s
  * recalls handed the model, as its pins name them: what its answer can
  * name as its source.
@@ -907,12 +900,12 @@ const recalledIn = async (
         .map(({ source }) => source)
   );
   const sources = new Set(
-    pins.flatMap((pin) => {
-      const version = passagePin.exec(pin)?.groups?.version;
-      if (version === undefined) {
+    pins.flatMap((source) => {
+      const pin = parseBrainPin(source);
+      if (pin?.kind !== "version") {
         return [];
       }
-      const [producer, id] = pinnedVersionSchema.parse(JSON.parse(version));
+      const { producer, id } = pin.ref.source;
       return [`${producer}:${id}`];
     })
   );
