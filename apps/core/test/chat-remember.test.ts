@@ -17,7 +17,6 @@ import { addSource, eraseSource, rememberAs } from "../src/brain/index.ts";
 import type { SourceReaders } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
-import { analyse } from "../src/turn-recall.ts";
 import {
   callTool,
   chatOf,
@@ -38,6 +37,7 @@ import {
   recallDecision,
 } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
+import { analyse } from "./recall-analysis.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 import { conversationTurn } from "./teams-door.ts";
@@ -296,8 +296,7 @@ describe("small models for chat memory and recall", () => {
             {
               history: [{ role: "assistant", content: previous }],
               question: latest,
-            },
-            new AbortController().signal
+            }
           )
         ).resolves.toStrictEqual({
           action: "search",

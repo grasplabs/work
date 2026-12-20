@@ -12,11 +12,7 @@ import { asQuestion } from "../src/brain/index.ts";
 import { modelUsage, orgSettings } from "../src/db/core/schema.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import {
-  analyse,
-  analysisWaitMs,
-  analysisPurpose,
-} from "../src/turn-recall.ts";
+import { analysisWaitMs, analysisPurpose } from "../src/turn-recall.ts";
 import {
   isReadCall,
   labelledExtractionReply,
@@ -43,6 +39,7 @@ import type {
 } from "./fixtures/brain-extraction-eval/set.ts";
 import { answeringProvider } from "./model-provider.ts";
 import type { ProviderReply, SentRequest } from "./model-provider.ts";
+import { analyse } from "./recall-analysis.ts";
 
 export type Send = (
   request: SentRequest,
@@ -448,8 +445,7 @@ const verifyChat = async (result: Arm, charges: Meter, live: boolean) => {
     // oxlint-disable-next-line no-await-in-loop -- the provider answers this case alone
     const decision = await analyse(
       { env, turn: { scope }, provenance: [] },
-      { history, question: latest },
-      new AbortController().signal
+      { history, question: latest }
     );
     const ms = performance.now() - started;
     const { mode, query } = searchOf(decision, latest);

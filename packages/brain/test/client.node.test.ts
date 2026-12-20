@@ -1,5 +1,9 @@
-import { createBrainClient, planRecall } from "@grasp-os/brain";
-import type { BrainStoreHandle } from "@grasp-os/brain";
+import { createBrainClient } from "@grasp-os/brain";
+import type {
+  BrainStoreHandle,
+  RecallScope,
+  ConversationalRecallRequest,
+} from "@grasp-os/brain";
 import type {
   Finding,
   RecallRequest,
@@ -59,17 +63,6 @@ const handle = (
 
 describe("standalone Brain client", () => {
   it("plans a question and packs shared, personal and passage-only searches in Node", async () => {
-    const plan = await planRecall(
-      request,
-      async () =>
-        await Promise.resolve({
-          action: "search",
-          query: null,
-        })
-    );
-    if (plan.action !== "search") {
-      throw new Error("Expected a search");
-    }
     const outcomes: RecallOutcome[] = [];
     const shared = handle(({ only }) =>
       found(only === "passages" ? "sdk" : "company")
@@ -82,20 +75,160 @@ describe("standalone Brain client", () => {
       shared,
       own: handle(() => found("personal")),
     });
-    const search = { ...request, question: plan.query };
-    const both = await client.recall(search);
-    const attributed = await client.recallOwned(search);
-    const sdk = await client.recallPassages({ ...search, reader: company });
+    const automatic = await client.recall({
+      ...request,
+      model: async () =>
+        await Promise.resolve({ action: "search", query: null }),
+    });
+    const both = await client.recall(request);
+    const attributed = await client.recallOwned(request);
+    const sdk = await client.recallPassages({ ...request, reader: company });
     expect(
       both.items.map(({ source, evidenceWeek }) => [source, evidenceWeek])
     ).toStrictEqual([
       ["company", "2026-W48"],
       ["personal", "2026-W48"],
     ]);
-    expect(attributed.fromOwn).toBeTruthy();
-    expect(attributed.pack).toStrictEqual(both);
+    expect(automatic).toMatchObject({
+      action: "search",
+      query: request.question,
+      pack: both,
+      fromOwn: true,
+    });
+    expect(attributed).toMatchObject({ fromOwn: true, pack: both });
     expect(sdk.items.map((item) => item.source)).toStrictEqual(["sdk"]);
-    expect(outcomes).toHaveLength(3);
+    expect(outcomes).toHaveLength(4);
+  });
+
+  it("skips or defers before opening a run, resolving access or embedding", async () => {
+    const bind = vi.fn<typeof unexpected>(unexpected);
+    const client = createBrainClient(bind);
+    const input = {
+      question: "Thanks!",
+      budget: request.budget,
+      beforeSearch: unexpected,
+      scope: unexpected,
+      embed: unexpected,
+    };
+    await expect(
+      client.recall({
+        ...input,
+        fallbackOnDefer: true,
+        model: async () =>
+          await Promise.resolve({ action: "skip", query: null }),
+      })
+    ).resolves.toStrictEqual({ action: "skip" });
+    await expect(
+      client.recall({
+        ...input,
+        model: async () => await Promise.resolve(null),
+      })
+    ).resolves.toStrictEqual({ action: "defer", reason: "invalid" });
+    expect(bind).not.toHaveBeenCalled();
+  });
+
+  it("searches only the bounded literal on a permitted deferral", async () => {
+    const shared = handle(({ question }) => found(question));
+    const note = vi.spyOn(shared, "noteRecallOutcome");
+    const result = await createBrainClient({ shared }).recall({
+      ...request,
+      question: "  delivery  ",
+      fallbackOnDefer: true,
+      recordOutcome: false,
+      model: async () => await Promise.reject(new Error("offline")),
+    });
+    if (result.action !== "search") {
+      throw new Error("Expected a literal search");
+    }
+    expect(result.pack.items.map((item) => item.source)).toStrictEqual([
+      "delivery",
+    ]);
+    expect(note).not.toHaveBeenCalled();
+    await result.noteOutcome();
+    await result.noteOutcome();
+    expect(note).toHaveBeenCalledExactlyOnceWith({
+      mode: "automatic",
+      empty: false,
+      truncated: false,
+    });
+  });
+
+  const followUp = {
+    question: request.question,
+    history: [{ role: "user", content: "When is the shipment?" }] as const,
+    budget: request.budget,
+    model: async () =>
+      await Promise.resolve({ action: "search", query: "shipment" }),
+  };
+
+  it("embeds both queries, giving the resolved subject priority under one budget", async () => {
+    const shared = handle(({ question }) => found(question));
+    const note = vi.spyOn(shared, "noteRecallOutcome");
+    const embed = vi.fn<NonNullable<ConversationalRecallRequest["embed"]>>(
+      async (_query: string) =>
+        await Promise.resolve({ withoutMeaning: "failed" as const })
+    );
+    const result = await createBrainClient({ shared }).recall({
+      ...followUp,
+      reader,
+      budget: { tokens: 10 },
+      embed,
+    });
+    if (result.action !== "search") {
+      throw new Error("Expected a contextual search");
+    }
+    expect(embed.mock.calls).toStrictEqual([["delivery"], ["shipment"]]);
+    expect(result.pack.items.map((item) => item.source)).toStrictEqual([
+      "shipment",
+    ]);
+    expect(note).toHaveBeenCalledOnce();
+  });
+
+  it("requires a successful membership refresh before falling back", async () => {
+    const shared = handle(({ question }) => found(question));
+    const client = createBrainClient({ shared });
+    const scope = vi
+      .fn<() => Promise<RecallScope>>()
+      .mockResolvedValue({ reader });
+    const error = new Error("Embedder unavailable");
+    const embed = async (query: string) => {
+      if (query === "shipment") {
+        throw error;
+      }
+      return await Promise.resolve({});
+    };
+    const result = await client.recall({ ...followUp, scope, embed });
+    expect(result).toMatchObject({
+      action: "search",
+      pack: { items: [{ source: "delivery" }] },
+    });
+    expect(scope).toHaveBeenCalledTimes(2);
+    scope
+      .mockResolvedValueOnce({ reader })
+      .mockRejectedValueOnce(new Error("Membership unknown"));
+    await expect(client.recall({ ...followUp, scope, embed })).rejects.toThrow(
+      "Membership unknown"
+    );
+    scope
+      .mockResolvedValueOnce({ reader })
+      .mockResolvedValueOnce({ reader: { ...reader, groups: [] } });
+    await expect(client.recall({ ...followUp, scope, embed })).rejects.toThrow(
+      "Embedder unavailable"
+    );
+  });
+
+  it("keeps a personal store bound to the same person across both passes", async () => {
+    const own = handle(({ question }) => found(question));
+    const find = vi.spyOn(own, "find");
+    const client = createBrainClient({ shared: handle(() => found()), own });
+    const scope = vi
+      .fn<() => Promise<RecallScope>>()
+      .mockResolvedValueOnce({ reader })
+      .mockResolvedValueOnce({ reader: { ...reader, person: "other" } });
+    await expect(client.recall({ ...followUp, scope })).rejects.toThrow(
+      "Cannot change reader"
+    );
+    expect(find).toHaveBeenCalledOnce();
   });
 
   it.each([{ asOf: new Date("2025-01-01") }, { only: "passages" as const }])(

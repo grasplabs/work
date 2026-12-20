@@ -4,6 +4,8 @@ export type {
   BrainClientOptions,
   BrainStoreHandle,
   ClientPack,
+  ConversationalRecallRequest,
+  ConversationalRecallResult,
   RecallPass,
   RecallScope,
 } from "./client.ts";
@@ -16,9 +18,9 @@ export {
   sharedMemoryOfRef,
   standingMemoriesOf,
 } from "./links.ts";
-export { asQuestion, planRecall, recallHistoryLimit } from "./recall-plan.ts";
+export { asQuestion, recallHistoryLimit } from "./recall-plan.ts";
 export type {
-  PlanRecallInput,
+  RecallConversation,
   RecallMessage,
   RecallModel,
   RecallModelRequest,

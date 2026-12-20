@@ -3423,6 +3423,24 @@ export const coreProbes = {
     const { pack, fromOwn } = await coreBrain.recallOwnedAs(...args);
     return { ...pack, fromOwn };
   }),
+  recallConversationAs: async ({ personId, personal, company, markers }) => {
+    const query = markers.join(" ");
+    const current = await answer("resolved follow-up by meaning", async () => {
+      const result = await coreBrain.recallConversationAs(env, personId, {
+        personal: personal && !company,
+        question: "How long?",
+        history: [{ role: "user", content: query }],
+        budget: { tokens: recallBudgetMax },
+        model: async () => await Promise.resolve({ action: "search", query }),
+      });
+      if (result.action !== "search") {
+        throw new Error("Expected a search");
+      }
+      const { pack, fromOwn, resting, standing } = result;
+      return { ...pack, fromOwn, resting, standing };
+    });
+    return [echoesHidden({ ...current, byMeaning: true }, markers)];
+  },
   recallPassagesAs: recallProbe(coreBrain.recallPassagesAs),
   // Adds without a check of who writes (instruction-files.ts checks
   // first): only to files no reader is, and its refusals.
@@ -4939,23 +4957,6 @@ export const coreProbes = {
     await answer(
       "a search",
       async () => await Promise.resolve(coreBrain.asQuestion("How long?"))
-    ),
-  ],
-  planRecall: async () => [
-    await answer(
-      "a follow-up",
-      async () =>
-        await coreBrain.planRecall(
-          {
-            question: "How long?",
-            history: [{ role: "user", content: "When is the exhibition?" }],
-          },
-          async () =>
-            await Promise.resolve({
-              action: "search",
-              query: "Exhibition duration",
-            })
-        )
     ),
   ],
   recallHistoryLimit: async () => [
