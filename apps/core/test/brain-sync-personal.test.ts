@@ -16,7 +16,7 @@ import {
 import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { ownSyncedReaderAs, recallAs } from "../src/brain.ts";
+import { ownSyncedReaderAs, recallAs } from "../src/brain/index.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import {
   isReadCall,
@@ -68,7 +68,7 @@ import { testBinding } from "./test-env.ts";
 mockIdpWith(idp);
 
 // A person's own calendar in the Brain, from connect's declared sync of it
-// (brain-sync.ts `applyBrainPages`, the threat model of the Brain's
+// (brain/sync.ts `applyBrainPages`, the threat model of the Brain's
 // declared syncs): whose a page is comes from the connection, as connect
 // says, never from the page or an address its events name, and all of it
 // goes to its person's own store. The ways it can go wrong come first:
@@ -315,7 +315,7 @@ const cutOver = async (migration = "calendars"): Promise<void> => {
   await env.DB.batch(moving.map((query) => env.DB.prepare(query)));
 };
 
-/** The Home due row core keeps for `userId`, if any (brain-sync.ts `marksHomeDue`). */
+/** The Home due row core keeps for `userId`, if any (brain/sync.ts `marksHomeDue`). */
 const homeDueOf = async (userId: string) =>
   await env.DB.prepare(
     "SELECT due_at AS dueAt, marked_at AS markedAt FROM home_brief_due WHERE user_id = ?"

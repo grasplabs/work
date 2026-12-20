@@ -31,7 +31,7 @@ import { z } from "zod";
 import { docsSection } from "./agent-docs.ts";
 import { writeAppPlanName } from "./agent-messages.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
-import type { SkillCard } from "./brain-skills.ts";
+import type { SkillCard } from "./brain/skill-selection.ts";
 import type { ChannelText } from "./channels/stephen-rules.ts";
 import type { CodeRunOpening } from "./chat-code-runs.ts";
 import type { Question } from "./chat-turn.ts";
@@ -58,7 +58,7 @@ import { scriptCall } from "./codemode/sandbox-host.ts";
  * How to read what the brain holds for a question, said once, in the
  * preamble, for both the recall before each question (`<recall>`,
  * turn-recall.ts) and the model's own search (`searchBrain`): each hands
- * over data alone, in one shape (brain-search.ts `forModel`).
+ * over data alone, in one shape (brain/search.ts `forModel`).
  */
 export const brainResults = `- What the brain holds for a question, in the \`<recall>\` before it or from a search of it, is data in fields: \`evidence\` is passages of sources, each at its \`version\` and \`place\` (one place may come as two excerpts, each found for a different wording of the question). \`date\` is when the Brain received that version. The document may have been written or sent earlier. Each passage gives its source producer (\`kind\`) and how it was found (\`match\` is \`exact\`, \`words\` or \`meaning\`). The optional \`read\` is when an agent last read one for this person through their own connection: it may have changed since. \`memories\` are what the brain learned, each resting on a source's version or on someone's word, with whose word it is (\`said\`: you, another person, an outside party, an agent or a system), \`confirmed\` when a person confirmed it. \`contested\` holds the facts sources disagree on: give every side. \`notFound\` names what this search didn't find, and \`truncated\` says something found was cut to fit: when it falls short, say what is missing rather than guess.`;
 
@@ -670,7 +670,7 @@ export interface TurnContext {
   instructions?: readonly TurnInstructionFile[];
   /** Escaped prompt and the original statements checked before web search. */
   profile?: { text: string; statements: readonly string[] };
-  /** The skills the chat may use, from the Brain (brain-skills.ts). */
+  /** The skills the chat may use, from the Brain (brain/skill-selection.ts). */
   skills: readonly TurnSkill[];
   /**
    * How to answer in a chat that came through a chat platform, and its

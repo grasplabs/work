@@ -17,21 +17,21 @@ import { z } from "zod";
 import { rememberName } from "./agent-messages.ts";
 import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { rememberFor } from "./brain-memories.ts";
 import {
   memoryChoices,
   ownEntityAs,
   ownEntityIdAs,
   ownWordAs,
-} from "./brain.ts";
-import type { Remembered } from "./brain.ts";
+} from "./brain/index.ts";
+import type { Remembered } from "./brain/index.ts";
+import { rememberFor } from "./brain/memory-actions.ts";
 import { resultLimits } from "./code-mode.ts";
 import { models } from "./models.ts";
 
 // The agent remembers on its own (GRA-1814, the plan's decision 13): in a
 // person's own chat, in a turn they started, it may keep what they said
 // that will matter later, without being asked, as a memory in their own
-// word, readable by them alone (brain-memories.ts). Their own chat is
+// word, readable by them alone (brain/memory-actions.ts). Their own chat is
 // the one in Grasp's app, or their direct message on a chat app
 // (GRA-1920). Each shows a notice of every memory with a way to undo it:
 // the result's `details`, as `ChatSavedMemory`. In Grasp's app undoing
@@ -262,7 +262,7 @@ const ownSubject = {
 
 /**
  * What `about` is, as the check and the notice name it, and as the Brain
- * takes it: the person themselves, their own entity (brain.ts
+ * takes it: the person themselves, their own entity (brain/index.ts
  * `ownEntityIdAs`: never one a name or an email finds), by "me" or by its
  * id; an entity of theirs by its id, named as their own store holds it
  * (never as the model names it); or another by its kind and name. Null

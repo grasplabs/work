@@ -9,7 +9,7 @@ import {
   removeBuiltinBlueprint,
   unshippedBuiltins,
 } from "./app-blueprints.ts";
-import { installShippedSkills } from "./brain-skills.ts";
+import { installShippedSkills } from "./brain/skill-selection.ts";
 import { fingerprintOf, thisRelease } from "./builtins-start.ts";
 import type { ReleaseFingerprint } from "./builtins-start.ts";
 import { CoreObject } from "./durable-objects.ts";
@@ -20,7 +20,7 @@ import { ensureReleaseContract } from "./workflow-catalog.ts";
 // (apps/core/blueprints/, embedded by build-blueprints.ts, each installed
 // as a blueprint like any other, app-blueprints.ts), the general catalog
 // contracts (release-contracts.ts), and the Grasp skills, into the Brain
-// (brain-skills.ts). Workers have no deploy hook, so the first
+// (brain/skill-selection.ts). Workers have no deploy hook, so the first
 // request core serves after the router's check starts the install, in the
 // background (`installBuiltinsOnce`), once per isolate.
 //

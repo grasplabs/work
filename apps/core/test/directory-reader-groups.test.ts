@@ -4,8 +4,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { addSource, recallAs } from "../src/brain.ts";
-import type { SourceRef } from "../src/brain.ts";
+import { addSource, recallAs } from "../src/brain/index.ts";
+import type { SourceRef } from "../src/brain/index.ts";
 import { readerGroupRequestsPerTick } from "../src/source-readers.ts";
 import { landingAt } from "./d1-landing.ts";
 import {

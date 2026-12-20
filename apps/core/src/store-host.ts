@@ -94,7 +94,7 @@ import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
-import { eraseResetMemories } from "./app-memory-erasure.ts";
+import { eraseResetMemories } from "./brain/app-erasure.ts";
 import {
   cascadeJobs,
   cascadeMembers,

@@ -24,8 +24,8 @@ import { z } from "zod";
 import { listApps } from "./apps.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { nameableRole } from "./auth/identity.ts";
-import { observedRoutinesOf } from "./brain.ts";
-import type { SeenInTeam } from "./brain.ts";
+import { observedRoutinesOf } from "./brain/index.ts";
+import type { SeenInTeam } from "./brain/index.ts";
 import { personOf } from "./connections.ts";
 import {
   apps,

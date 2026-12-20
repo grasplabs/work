@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { withheldResponse, withheldResult } from "../src/agent.ts";
-import { addSource } from "../src/brain.ts";
+import { addSource } from "../src/brain/index.ts";
 import { withheldSummary } from "../src/chat-agent.ts";
 import {
   appRead,

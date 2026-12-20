@@ -17,8 +17,8 @@ import {
   workflowBrainTeamsOf,
 } from "../app-provenance.ts";
 import type { AppSources } from "../app-provenance.ts";
-import { readableMemoriesAs, readableVersionsAs } from "../brain.ts";
-import type { PinnedVersionRef } from "../brain.ts";
+import { readableMemoriesAs, readableVersionsAs } from "../brain/index.ts";
+import type { PinnedVersionRef } from "../brain/index.ts";
 import {
   runChatSources,
   runStateWriters,

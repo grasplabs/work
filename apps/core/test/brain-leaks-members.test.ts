@@ -3,8 +3,8 @@ import type { Access } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
-import { addSource, readSourceVersionAs } from "../src/brain.ts";
-import type { SourceRef } from "../src/brain.ts";
+import { addSource, readSourceVersionAs } from "../src/brain/index.ts";
+import type { SourceRef } from "../src/brain/index.ts";
 import {
   markerWord,
   surfaces,

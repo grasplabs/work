@@ -49,12 +49,12 @@ import {
   brainExportsResponse,
   brainOwnExportResponse,
   brainRestoreResponse,
-} from "./brain-exports.ts";
+} from "./brain/exports.ts";
 import {
   brainActionResponse,
   brainErasureResponse,
   brainReportResponse,
-} from "./brain-report.ts";
+} from "./brain/report.ts";
 import { chatFileResponse } from "./chat-file-route.ts";
 import {
   catalogLogoResponse,

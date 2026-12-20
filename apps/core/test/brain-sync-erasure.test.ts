@@ -9,7 +9,7 @@ import {
 } from "vite-plus/test";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { runSync } from "../src/brain-sync.ts";
+import { runSync } from "../src/brain/sync.ts";
 import { oneDrivePages, run } from "./brain-sync-outbox.ts";
 import {
   idp,

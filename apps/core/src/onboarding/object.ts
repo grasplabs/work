@@ -1,8 +1,8 @@
 import { log } from "@grasp-os/shared/log";
 
-import { brainTeams } from "../brain-rpc.ts";
-import { arrangeTeams } from "../brain-team-groups.ts";
-import { eraseSource, removeSharedSources } from "../brain.ts";
+import { eraseSource, removeSharedSources } from "../brain/index.ts";
+import { brainTeams } from "../brain/rpc.ts";
+import { arrangeTeams } from "../brain/team-groups.ts";
 import { eraseOpportunitiesOn, proposerOf } from "../opportunities.ts";
 import { deckMakerOf } from "./opportunity-deck.ts";
 import type { FallingSource } from "./sources-fall.ts";

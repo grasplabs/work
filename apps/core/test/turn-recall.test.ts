@@ -28,8 +28,6 @@ import {
 import { chatAgentId, recordRunReads } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
-import { captureGroupOf } from "../src/brain-origins.ts";
-import { forModel, turnRecallMethod } from "../src/brain-search.ts";
 import {
   addAs,
   addSource,
@@ -42,8 +40,14 @@ import {
   recalledTokens,
   rememberAs,
   startTurnRecallAs,
-} from "../src/brain.ts";
-import type { RecalledItem, SourceReaders, SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type {
+  RecalledItem,
+  SourceReaders,
+  SourceRef,
+} from "../src/brain/index.ts";
+import { captureGroupOf } from "../src/brain/origins.ts";
+import { forModel, turnRecallMethod } from "../src/brain/search.ts";
 import type { ChannelPlace } from "../src/channels/door.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
@@ -150,7 +154,7 @@ const owner = (personId: string): SourceReaders => ({
 
 /**
  * Adds `text` as a source everyone in the company may read, to the shared
- * store as an upload shared with everyone is (brain-uploads.ts). Every
+ * store as an upload shared with everyone is (brain/uploads.ts). Every
  * test's person reads it, so its text holds only words no other test asks
  * for.
  */

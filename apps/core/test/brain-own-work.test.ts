@@ -5,13 +5,13 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
-import { keepOwnStoreHealth } from "../src/brain-own-stores.ts";
 import {
   addSource,
   brainStaffReport,
   eraseSource,
   erasePerson,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import { keepOwnStoreHealth } from "../src/brain/stores.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { ownAlarmRun } from "./brain-worked.ts";

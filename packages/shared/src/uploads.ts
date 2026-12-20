@@ -3,7 +3,7 @@ import { z } from "zod";
 import { defineErrorFamily } from "./errors.ts";
 
 // Uploads: a file whose text core extracts (core's files/extract.ts): into
-// the Brain (brain-uploads.ts), into a chat (chat-files.ts) or into the
+// the Brain (brain/uploads.ts), into a chat (chat-files.ts) or into the
 // onboarding's documents. A PDF, a Word, Excel or PowerPoint file, WebVTT
 // captions, a web page, and text in any of the forms people keep it in.
 

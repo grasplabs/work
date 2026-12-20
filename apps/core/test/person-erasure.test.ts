@@ -12,7 +12,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { formSubmissionOf, queueFormSent } from "../src/app-webhook-queue.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
-import { addSource } from "../src/brain.ts";
+import { addSource } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import erasureKeyMigration from "../src/db/core/migrations/0323_erasure_key.sql";
 import onboardingErasureKeyMigration from "../src/db/onboarding/migrations/0055_erasure_key.sql";

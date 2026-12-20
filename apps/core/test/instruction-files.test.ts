@@ -17,8 +17,8 @@ import {
   erasePerson,
   readInstructionFilesAs,
   recallAs,
-} from "../src/brain.ts";
-import type { InstructionFile } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { InstructionFile } from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   instructionFileToEdit,

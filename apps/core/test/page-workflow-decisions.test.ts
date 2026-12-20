@@ -14,7 +14,7 @@ import { versionManifest } from "../src/app-releases.ts";
 import type { Release } from "../src/app-releases.ts";
 import { appFor, versionFiles } from "../src/apps.ts";
 import { approveBinding } from "../src/binding-approvals.ts";
-import type { SourceRef } from "../src/brain.ts";
+import type { SourceRef } from "../src/brain/index.ts";
 import { buildPages } from "../src/builds.ts";
 import { admitCall } from "../src/call-admission.ts";
 import {

@@ -8,9 +8,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
-import { recordSource, uploadSource } from "../src/brain-origins.ts";
-import { recordAccess } from "../src/brain-record-access.ts";
-import { forModel } from "../src/brain-search.ts";
 import {
   addSource,
   coversBrainReads,
@@ -20,8 +17,11 @@ import {
   readSourceVersionAs,
   sourceKeyOf,
   startTurnRecallAs,
-} from "../src/brain.ts";
-import type { SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { SourceRef } from "../src/brain/index.ts";
+import { recordSource, uploadSource } from "../src/brain/origins.ts";
+import { recordAccess } from "../src/brain/record-access.ts";
+import { forModel } from "../src/brain/search.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { brainRecords, teamMembers } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";

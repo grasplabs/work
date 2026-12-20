@@ -3,9 +3,9 @@ import type { Reader } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { runSource, uploadSource } from "../src/brain-origins.ts";
-import { addSource, recallAs } from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+import { addSource, recallAs } from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
+import { runSource, uploadSource } from "../src/brain/origins.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { sweepRunDetails } from "../src/workflows/retention.ts";
 import { finishedByTheClock } from "./brain-own-store.ts";
@@ -291,7 +291,7 @@ describe("a person erased", { timeout: 120_000 }, () => {
       restored,
     }).toStrictEqual({
       // The upload alone: a run's source is served only while core's
-      // records let its person read the run (brain-run-access.ts), and
+      // records let its person read the run (brain/run-access.ts), and
       // core has no record of this one. The erasure covers both, as the
       // store answers them (`recalled`, `erased`).
       before: 1,

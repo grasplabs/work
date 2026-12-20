@@ -14,25 +14,25 @@ import {
 import { textOf, withheldResponse, withheldResult } from "./agent.ts";
 import type { CodeTurn } from "./agent.ts";
 import {
-  forModel,
-  handOver,
-  ownReadsAs,
-  readsOf,
-  turnRecallMethod,
-} from "./brain-search.ts";
-import type { Reads } from "./brain-search.ts";
-import {
   asQuestion,
   planRecall,
   recallHistoryLimit,
   startTurnRecallAs,
-} from "./brain.ts";
+} from "./brain/index.ts";
 import type {
   PlanRecallInput,
   RecallMessage,
   RecallPlan,
   TurnPass,
-} from "./brain.ts";
+} from "./brain/index.ts";
+import {
+  forModel,
+  handOver,
+  ownReadsAs,
+  readsOf,
+  turnRecallMethod,
+} from "./brain/search.ts";
+import type { Reads } from "./brain/search.ts";
 import { questionText, withheldSummary } from "./chat-agent.ts";
 import { describeRun, sourceHash } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";

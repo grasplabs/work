@@ -1,7 +1,11 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { brainWorkOverview, recallAs, recallOwnedAs } from "../src/brain.ts";
+import {
+  brainWorkOverview,
+  recallAs,
+  recallOwnedAs,
+} from "../src/brain/index.ts";
 import { turnRecallBudget } from "../src/turn-recall.ts";
 import { chatOf, says } from "./agent-chat.ts";
 import { idIn, setUpEvalCompany } from "./brain-eval-company.ts";

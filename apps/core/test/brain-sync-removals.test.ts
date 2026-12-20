@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { runSync } from "../src/brain-sync.ts";
+import { runSync } from "../src/brain/sync.ts";
 import { oneDrivePages, run } from "./brain-sync-outbox.ts";
 import {
   connectMicrosoft,

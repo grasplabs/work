@@ -7,7 +7,7 @@ import { mockIdp } from "./idp.ts";
 import { teamsMade } from "./members-teams.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
-// The brain's teams and gaps (core's brain-records.ts and brain-gaps.ts):
+// The brain's teams and gaps (core's brain/records.ts and brain/gaps.ts):
 // a team's sizes and stakeholders added as dated values, joining the
 // onboarding's team of the same id for whoever reads it; a gap asked
 // about while it is open, answered or closed once. What can go wrong, tried here (the
@@ -67,7 +67,7 @@ const askedOf = async (person: Signed) => {
 
 /**
  * The source a member reads a gap's interview by: the pool of its kind
- * (brain-conversations.ts), never the conversation's own id. An admin
+ * (brain/conversations.ts), never the conversation's own id. An admin
  * reads its own.
  */
 const pooled: unknown = expect.stringMatching(
@@ -442,7 +442,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         .find(({ id }) => id === team)
         ?.stakeholders.map(({ role }) => role),
       // Each names the one person interviewed: an admin's to read alone
-      // (brain-conversations.ts).
+      // (brain/conversations.ts).
       stakeholdersToMember: sales?.stakeholders,
       finance: asAdmin.teams
         .find(({ id }) => id === "finance")
@@ -454,7 +454,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
       before: ["src-roster"],
       withGap: ["src-roster"],
       // An interview's, dated by its week for a member
-      // (brain-conversations.ts), in the same order.
+      // (brain/conversations.ts), in the same order.
       counts: [
         { date: "2026-10-19", people: 4 },
         { date: "2026-10-19", people: 5 },

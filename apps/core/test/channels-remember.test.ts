@@ -7,7 +7,7 @@ import {
   tagged,
   taggedShown,
 } from "../../../packages/shared/test/tagged-text.ts";
-import { rememberAs } from "../src/brain.ts";
+import { rememberAs } from "../src/brain/index.ts";
 import { undoAction } from "../src/channels/cards.tsx";
 import { say } from "../src/channels/words.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";

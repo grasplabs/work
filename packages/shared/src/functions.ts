@@ -97,7 +97,7 @@ export const functionErrors = defineErrorFamily({
   "permission.limit_reached":
     "The App used this permission as much as it may in one call, one minute, one hour or one day, holds as much of it open as it may at once, or made as deep, as round or as many calls between Apps as it may, so this request wasn't made. Its details name which.",
   // Why an App's code may not write to the Brain (core's
-  // brain-app-writes.ts), for its builder to act on: each its own words.
+  // brain/app-writes.ts), for its builder to act on: each its own words.
   "permission.brain_write_caller":
     "This App writes to the Brain only when a person calls it from the App's own page, never when an agent, Code Mode or a workflow calls it. Its details name which called.",
   "permission.brain_write_erased":

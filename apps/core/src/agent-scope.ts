@@ -65,7 +65,7 @@ export interface AgentScope extends ChatRef {
    * `answersAlone`: their own chat in Grasp or their direct message on a
    * chat app, asked there and then; never a thread others share, nor a
    * turn nobody started): the only scope their own skills steer
-   * (brain-skills.ts `skillsReachOf`). Set by that turn alone; any scope
+   * (brain/skill-selection.ts `skillsReachOf`). Set by that turn alone; any scope
    * without it gets none of them.
    */
   ownChat?: boolean;
@@ -158,7 +158,7 @@ export abstract class RunApi<S extends AgentScope = AgentScope> {
 /**
  * An agent's ID: letters, digits and `-` only (as the organization's ID,
  * every chat's agent, is), so it reads the same in a permission, an audit
- * event and the key of its instruction file (brain.ts), and never
+ * event and the key of its instruction file (brain/index.ts), and never
  * reaches into another's.
  */
 export const workspaceAgentIdSchema = z.string().regex(/^[A-Za-z0-9-]{1,64}$/u);

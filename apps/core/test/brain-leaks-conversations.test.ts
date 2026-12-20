@@ -15,7 +15,7 @@ import {
   recallAs,
   rememberAs,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { codeStep, says, toolStep } from "./agent-chat.ts";
@@ -341,7 +341,7 @@ describe(
         personId: ann.userId,
       });
       // Everyone in the company may read it, as an upload shared with
-      // everyone is (brain-uploads.ts), added to the shared store directly;
+      // everyone is (brain/uploads.ts), added to the shared store directly;
       // erased once the test ends, so no later test's recall of a depot
       // finds it.
       const companyUpload = {

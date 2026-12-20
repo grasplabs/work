@@ -69,9 +69,9 @@ export class ChannelConversation extends lazyObject(
   "ChannelConversation"
 ) {}
 // The Brain's store, registered here: the one import of it in core
-// (src/brain.ts reaches it through its contract).
+// (src/brain/index.ts reaches it through its contract).
 export class BrainStore extends lazyObject(
-  async () => await import("./brain-store.ts"),
+  async () => await import("./brain/store.ts"),
   "BrainStore"
 ) {}
 export class WorkflowRuns extends lazyObject(

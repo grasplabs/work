@@ -122,7 +122,7 @@ export const brainTeamsMax = 999;
 /**
  * The teams an App's `brain` permission names: what a request may name,
  * and the only shape core reads back from storage (core's
- * brain-grant-teams.ts). Team IDs, at least one, at most `brainTeamsMax`,
+ * brain/grant-teams.ts). Team IDs, at least one, at most `brainTeamsMax`,
  * each once.
  */
 export const brainTeamsSchema = z
@@ -151,7 +151,7 @@ const platformObjectSchema = z.strictObject({
    * The teams an App's `brain` permission reaches beyond what everyone in
    * the company may read, by ID (a rename changes nothing): its recall
    * reads, of these, the teams the person it acts for is in, and the App
-   * is shared only with people in all of them (core's brain-recall.ts and
+   * is shared only with people in all of them (core's brain/code-recall.ts and
    * app-provenance.ts). Absent, it reaches the company alone. At most
    * `brainTeamsMax`, each once; only on an App's `brain` permission.
    */
@@ -271,7 +271,7 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   // One person's conversation in a chat app thread (core's src/channel-conversation.ts).
   "CHANNEL_CONVERSATIONS",
   "BRAIN_OBJECTS",
-  // The Brain's store (core's src/brain.ts).
+  // The Brain's store (core's src/brain/index.ts).
   "BRAIN_STORE",
   "BUILD_WAIT_MS",
   "BUILTINS",

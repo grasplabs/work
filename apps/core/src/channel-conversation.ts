@@ -14,7 +14,7 @@ import type {
   TurnOver,
 } from "./agent-conversation.ts";
 import { doublingMs } from "./backoff.ts";
-import { turnNotedEvent } from "./brain-origins.ts";
+import { turnNotedEvent } from "./brain/origins.ts";
 import { channelThreadAt } from "./channel-threads.ts";
 import {
   afterAnswers,

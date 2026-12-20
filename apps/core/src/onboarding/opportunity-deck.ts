@@ -16,7 +16,7 @@ import type { OpportunityMap } from "@grasp-os/shared/opportunity-map";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { z } from "zod";
 
-import { organizationName } from "../brain-rpc.ts";
+import { organizationName } from "../brain/rpc.ts";
 import { models } from "../models.ts";
 import { listOpportunities } from "../opportunities.ts";
 import { platformAi } from "../platform-ai.ts";

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { addSource, workBrain } from "../src/brain.ts";
+import { addSource, workBrain } from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { allEvents } from "./audit-events.ts";
 import { ownAlarmRun } from "./brain-worked.ts";

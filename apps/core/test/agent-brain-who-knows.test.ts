@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
-import { recallPassagesAs } from "../src/brain.ts";
+import { recallPassagesAs } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import {
   brainUploads,

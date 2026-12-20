@@ -8,7 +8,7 @@ import { activeMember, organizationId } from "./auth/auth.ts";
 // that decides: what a start requires of the person it acts for
 // (workflow-starts.ts), and what every call of a run requires of its
 // principal again (workflows/resource-authority.ts), and whether a
-// person's run results stay in use in the Brain (brain-run-sources.ts).
+// person's run results stay in use in the Brain (brain/run-sources.ts).
 
 /**
  * That `person` has a role in workflow `id` now, as SQL: an admin of the

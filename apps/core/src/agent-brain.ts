@@ -32,25 +32,29 @@ import {
   RunApi,
 } from "./agent-scope.ts";
 import type { AgentApi, AgentScope } from "./agent-scope.ts";
-import { entitiesCallFor, recallFor, whoKnowsFor } from "./brain-recall.ts";
+import {
+  entitiesCallFor,
+  recallFor,
+  whoKnowsFor,
+} from "./brain/code-recall.ts";
 import type {
   CodeEntitiesOperation,
   RecallCaller,
   WhoKnows,
-} from "./brain-recall.ts";
-import { brainGaps } from "./brain-rpc.ts";
+} from "./brain/code-recall.ts";
+import { brainGaps } from "./brain/rpc.ts";
 import {
   recordBrainReads,
   searchAnswer,
   searchBrainFor,
-} from "./brain-search.ts";
+} from "./brain/search.ts";
 import { brainVersionRead, encodeBrainPin } from "./history-access.ts";
 
 // The company brain for a chat's code: `await tools.brainRecall({ question,
 // budget })`, `await tools.brainFindEntities({ name })`,
 // `tools.brainGetEntity({ entity })` and `await tools.brainGaps()`. Its recall and its entities are the ones every
 // caller of the Brain makes (`recallFor`, `entitiesCallFor`,
-// brain-recall.ts), with the same requests and answers as an App's action
+// brain/code-recall.ts), with the same requests and answers as an App's action
 // and a workflow's step: as the chat's agent acting for its person, never
 // more than the person may read. Every agent reads the Brain, with no
 // grant (Nick's decision on GRA-2203). Everything it was handed rests on
@@ -72,7 +76,7 @@ import { brainVersionRead, encodeBrainPin } from "./history-access.ts";
 // - An admin's agent passing on which conversation a question came from:
 //   its code may write what it read to an App others read, in any chat,
 //   their own included. It reads the gaps as a member does, each
-//   conversation by its pool (brain-conversations.ts); only the admin's
+//   conversation by its pool (brain/conversations.ts); only the admin's
 //   brain page names each one.
 // - A question is the company's, never a person's: it names a role that
 //   can answer it, and an answer's author only as they gave it.
@@ -96,7 +100,7 @@ interface AgentGap {
 /**
  * The Brain's caller for a chat's code, as core resolves it from the
  * code's scope, never from the code: the chat's agent acting for its
- * person, with no grant to name (brain-recall.ts `requireBrainReader`).
+ * person, with no grant to name (brain/code-recall.ts `requireBrainReader`).
  * `ownChat`: the turn is its person's own chat, in Grasp or their direct
  * message on a chat app, which they started (workspace.ts
  * `answersAlone`): the only place it reads past what the whole company
@@ -332,7 +336,7 @@ export class BrainAgentApi extends RunApi {
    * The questions nobody has answered or closed yet, oldest first. An
    * admin's agent reads them as a member does, in their own chat too, so
    * each names its conversation by its pool, never its own id
-   * (brain-conversations.ts): the code may hand what it read to an App
+   * (brain/conversations.ts): the code may hand what it read to an App
    * others read, and nothing bounds where. Only the admin's brain page
    * names each conversation (`brain.openGaps`). A guest or a member reads
    * as themself.
@@ -412,7 +416,7 @@ const memory = obj(
 /**
  * A question for the brain, and its budget: their limits are checked as
  * an App's and a workflow's recall checks them, with the same refusal
- * (brain-recall.ts), so they read alike wherever they are asked.
+ * (brain/code-recall.ts), so they read alike wherever they are asked.
  */
 const recallParameters = { question: str(), budget: obj({ tokens: int() }) };
 

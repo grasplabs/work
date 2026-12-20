@@ -429,7 +429,7 @@ export const manifestSchema = z.strictObject({
   id: z.uuid(),
   /**
    * The deployment it is of, as its host names it. On-prem every install
-   * is named `local` (core's brain.ts), so there it tells little.
+   * is named `local` (core's brain/index.ts), so there it tells little.
    */
   deployment: z.string().min(1),
   /** Whose: a restore takes only the company's (restore.ts). */

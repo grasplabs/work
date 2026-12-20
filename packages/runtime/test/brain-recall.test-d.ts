@@ -33,7 +33,7 @@ type Mutable<T> = { -readonly [Key in keyof T]: T[Key] };
 expectTypeOf<BrainFound>().toEqualTypeOf<FoundBy>();
 
 // Code sees the citation and text. Source times and the week of the
-// supporting evidence stay with core (brain-recall.ts).
+// supporting evidence stay with core (brain/code-recall.ts).
 expectTypeOf<Mutable<Omit<BrainPackItem, "source">>>().toEqualTypeOf<
   Omit<PackItem, "source" | "readAt" | "addedAt" | "evidenceWeek">
 >();

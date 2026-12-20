@@ -19,17 +19,17 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  chatSource,
-  chatTurnSource,
-  eraseCaptures,
-  eraseChat,
-} from "../src/brain-origins.ts";
-import {
   addSource,
   eraseSource,
   erasePerson,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import {
+  chatSource,
+  chatTurnSource,
+  eraseCaptures,
+  eraseChat,
+} from "../src/brain/origins.ts";
 import { personErasureAreas } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { retryErasures } from "../src/person-erasure.ts";
@@ -48,7 +48,7 @@ import {
 import { adminCallSecret } from "./test-env.ts";
 
 // Grasp's staff asking whether a source or a person was erased from this
-// client's Brain (src/brain-report.ts `brainErasureResponse`), as the
+// client's Brain (src/brain/report.ts `brainErasureResponse`), as the
 // admin asks: through the router, signed for the lookup's own purpose,
 // naming the staff member. The ways it can fail, from its threat model
 // (GRA-1818), tried first:

@@ -2,7 +2,7 @@ import type { AppId, PermissionId } from "@grasp-os/shared/ids";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { shownTeamsOf } from "./brain-grant-teams.ts";
+import { shownTeamsOf } from "./brain/grant-teams.ts";
 import { permissions } from "./db/core/schema.ts";
 
 // The App's `{ type: "platform" }` permissions, as a brain binding names

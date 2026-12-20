@@ -5,7 +5,7 @@
 // oxlint-disable max-classes-per-file -- Clock, BrainStore and BrainStore's teardown shell
 import { DurableObject } from "cloudflare:workers";
 
-import { BrainStore as CoreBrainStore } from "../src/brain-store.ts";
+import { BrainStore as CoreBrainStore } from "../src/brain/store.ts";
 import { Clock as CoreClock, maintenanceTasks } from "../src/clock.ts";
 import {
   alarmsRunByTests,

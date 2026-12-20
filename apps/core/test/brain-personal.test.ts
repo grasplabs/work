@@ -23,12 +23,12 @@ import {
   readInstructionFilesAs,
   readSourceVersionAs,
   recallAs,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import type {
   InstructionFile,
   SourceReaders,
   SourceRef,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {

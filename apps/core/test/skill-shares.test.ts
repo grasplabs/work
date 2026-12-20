@@ -12,14 +12,14 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
+import { erasePerson } from "../src/brain/index.ts";
 import {
   readSkillFor,
   selectSkillsFor,
   skillsFor,
   skillsReachOf,
-} from "../src/brain-skills.ts";
-import type { SkillAt, SkillsReach } from "../src/brain-skills.ts";
-import { erasePerson } from "../src/brain.ts";
+} from "../src/brain/skill-selection.ts";
+import type { SkillAt, SkillsReach } from "../src/brain/skill-selection.ts";
 import type { ChannelPlace } from "../src/channels/door.ts";
 import {
   personErasures,

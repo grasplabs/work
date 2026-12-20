@@ -20,12 +20,12 @@ import { conversation } from "./durable-objects.ts";
 //   what the shared store alone would hand over because of the person's
 //   own store, where everything only they may read is kept: a passage or
 //   a memory of it, or only which words it says were not found or that
-//   it was cut short (turn-recall.ts, brain.ts `recallOwnedAs`). Even
+//   it was cut short (turn-recall.ts, brain/index.ts `recallOwnedAs`). Even
 //   a fact in the person's profile marks the chat when search returns it;
 // - a team or personal skill, even just its selected card (agent-skills.ts);
 // - a version or memory the whole company cannot read, including
 //   what a search, a code recall, an uploader or an entity name rests
-//   on (brain-search.ts), and answers from Apps with Brain team grants
+//   on (brain/search.ts), and answers from Apps with Brain team grants
 //   anywhere in their provenance (agent-apps.ts);
 // - an answer read through the person's own personal connection (their
 //   mailbox, their drive: agent-connections.ts), or through a shared one

@@ -118,7 +118,7 @@ export interface FilesActions {
 
 /**
  * What a brain binding's steps do, by action, with the same requests
- * and answers as an App's action (`brain-recall.ts`): recall what everyone
+ * and answers as an App's action (`brain/code-recall.ts`): recall what everyone
  * in the company may read, whoever the run acts for; select and read its
  * skills (`skills.select`, `skills.read`); and read entities
  * (`entities.get`, `entities.find`). A dotted action is a member of its group:

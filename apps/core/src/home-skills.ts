@@ -5,7 +5,7 @@ import type {
   HomeSkillOverlay,
 } from "@grasp-os/shared/home-skills";
 
-import type { HomeSkillCard } from "./brain-skills.ts";
+import type { HomeSkillCard } from "./brain/skill-selection.ts";
 
 // Home's skills, hub and spokes: `home-triage` turns what changed in a
 // person's mail and calendar into cards, `home-draft` prepares one card,
@@ -14,7 +14,7 @@ import type { HomeSkillCard } from "./brain-skills.ts";
 // says `alwaysInclude`, a policy every Home prompt holds, whatever its
 // name. Grasp ships the hub and its spokes (release-skills.ts), each for
 // Home alone (`home: { only: true }`), so no chat, App or workflow is
-// given them (brain-skills.ts); a company adapts any of them, or adds its
+// given them (brain/skill-selection.ts); a company adapts any of them, or adds its
 // own, as it does any skill, and the person's listing decides which one is
 // theirs (home-skills-resolve.ts). A skill is guidance and grants nothing:
 // every tool a spoke names is still called as the person, checked when
@@ -61,7 +61,7 @@ export interface HomeSkills {
 }
 
 /**
- * The suite of the skills `listed` (brain-skills.ts `homeSkillsFor`, in
+ * The suite of the skills `listed` (brain/skill-selection.ts `homeSkillsFor`, in
  * name and then team order): the first of each hub's name is the hub;
  * every skill that says `alwaysInclude` is a policy, two teams' of one
  * name both; every other is a spoke, the first of a name alone, so a

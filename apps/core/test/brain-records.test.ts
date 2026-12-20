@@ -12,7 +12,7 @@ import { mockIdp } from "./idp.ts";
 import { teamsMade } from "./members-teams.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
-// The brain's records (`brain.addRecords`, core's brain-records.ts), as
+// The brain's records (`brain.addRecords`, core's brain/records.ts), as
 // an admin adds them and every member reads them in `brain.read`. What
 // can go wrong, tried here (the threat note is on GRA-527): someone who
 // isn't an admin writing the brain; a record written over, or a retry
@@ -25,14 +25,14 @@ import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 
 const idp = mockIdp();
 
-/** A pool of conversations' id (brain-conversations.ts): a hash, never a conversation's. */
+/** A pool of conversations' id (brain/conversations.ts): a hash, never a conversation's. */
 const poolId: unknown = expect.stringMatching(
   /^src\.conversations\.[0-9a-f]{32}$/u
 );
 
 /**
  * Whether `source` is the pool a member reads the stakeholders' interviews
- * of Finance as (brain-conversations.ts), never one of them by its id.
+ * of Finance as (brain/conversations.ts), never one of them by its id.
  */
 const pooled = ({ kind, interviewee, teamIds }: Source): boolean =>
   kind === "interview" &&

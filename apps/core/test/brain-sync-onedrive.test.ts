@@ -2,7 +2,7 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { syncForStaff } from "../src/brain-sync.ts";
+import { syncForStaff } from "../src/brain/sync.ts";
 import {
   cutOver,
   fileIn,

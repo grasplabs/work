@@ -6,7 +6,7 @@ import { mockIdp } from "./idp.ts";
 import { drawingHeld } from "./onboarding-drawings.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 
-// A piece of work's Knowledge tab (brain-work.ts), from its threat model
+// A piece of work's Knowledge tab (brain/work.ts), from its threat model
 // (packages/shared/src/work-knowledge.ts): a sentence never carries a
 // quote, a name or a day, only the brain's own words and the week; a role
 // is named only where five or more of its team hold it, and only once

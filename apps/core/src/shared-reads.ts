@@ -25,7 +25,7 @@ import {
   outboxedEventWithDetailWhere,
   uuidFromHash,
 } from "./audit-outbox.ts";
-import { erasingAtOnce, eraseSources } from "./brain-origins.ts";
+import { erasingAtOnce, eraseSources } from "./brain/origins.ts";
 import { audienceRevocations } from "./connection-audiences.ts";
 import {
   brainSyncItems,
@@ -49,7 +49,7 @@ import { insertWhere } from "./db/insert-where.ts";
 // `connection.disconnect`, capture-erasures.ts). Hiding and keeping is
 // the audience's nobody (connection-audiences.ts). An erasure starts in
 // one batch: the connection's audience goes, so nobody's reader holds its
-// group from then on (brain.ts `withConnections`), its generation
+// group from then on (brain/readers.ts `withConnections`), its generation
 // goes up, so what it keeps after an erasure that ended is under keys
 // never erased, and it is marked under way. From then on nothing is
 // claimed, and no audience can be chosen, until it ends. Then each key of
@@ -65,9 +65,9 @@ import { insertWhere } from "./db/insert-where.ts";
 // moment it starts, so waiting for the clock shows nobody anything.
 //
 // What Brain sync copied from the places picked on the connection
-// (brain-sync.ts, GRA-1719) is part of what the Brain kept of it, so an
+// (brain/sync.ts, GRA-1719) is part of what the Brain kept of it, so an
 // erasure erases it too (GRA-2066): while it is under way, the sync run
-// drops every place picked on the connection (brain-sync.ts
+// drops every place picked on the connection (brain/sync.ts
 // `dropErasedPlaces`) and erases what each copied, each copy counted in
 // the erasure; the erasure ends only once none is left (`ended`). The
 // places stay picked, and are read again from nothing once an admin
@@ -89,7 +89,7 @@ const hashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
  * none): the admin sets 1,000,000 on every client upload (the admin's
  * deploy/upload.ts `workerLimits`), where Cloudflare's default on Workers
  * Paid is 10,000. The shares here stay sized to that default, a tenth for
- * erasures and another for Brain sync (brain-sync.ts), so one run of the
+ * erasures and another for Brain sync (brain/sync.ts), so one run of the
  * clock does as much work as before and the room the raised limit gives
  * is left to the clock's other tasks in the same invocation (the audit
  * drain, the Brain's work queue and hand-overs, the onboarding's and the
@@ -170,7 +170,7 @@ export interface KeptOf {
  * closed, decided in this statement as the reader's own audience read
  * decides it (connection-audiences.ts `audiencesRead`): an erasure that
  * starts after the reader's groups were read, and before this, shows
- * nothing of what it erases. For connections a reader holds (brain.ts
+ * nothing of what it erases. For connections a reader holds (brain/index.ts
  * `readableConnectionsOf`). The team is not checked here: a member moved
  * out of a team audience meanwhile may once see a count and a date, never content.
  */
@@ -323,7 +323,7 @@ interface Budget {
  * all erased, with its one event, in one batch: its count as the row has
  * it now, and only if it is still that erasure, under way, no older
  * record was named since (none can be, while it is under way), and no
- * copy its Brain sync made is left (brain-sync.ts `dropErasedPlaces`).
+ * copy its Brain sync made is left (brain/sync.ts `dropErasedPlaces`).
  */
 const ended = async (
   env: Env,
@@ -361,7 +361,7 @@ const ended = async (
       ),
     // How many it erased as the row says it now, in the statement that
     // records it: the sync run may have erased a last copy, and counted
-    // it, after the row above was read (brain-sync.ts `eraseDroppedPlace`).
+    // it, after the row above was read (brain/sync.ts `eraseDroppedPlace`).
     outboxedEventWithDetailWhere(
       db,
       event,

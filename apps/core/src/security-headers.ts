@@ -342,7 +342,7 @@ export const setSecurityHeaders = (
     headers.set("cross-origin-resource-policy", "same-origin");
   } else if (isFileContentPath(url.pathname)) {
     // A run file's or a Brain export's bytes
-    // (workflows/run-file-downloads.ts, brain-exports.ts), always an
+    // (workflows/run-file-downloads.ts, brain/exports.ts), always an
     // attachment, or the
     // organization's logo (organization-logo.ts), a chat's picture
     // (chat-file-route.ts) or an App version's (app-pictures.ts), an

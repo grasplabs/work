@@ -5,7 +5,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { producersOf } from "../src/brain-sources.ts";
 import {
   brainExportFile,
   brainExportStatus,
@@ -17,7 +16,8 @@ import {
   recallPassagesAs,
   startBrainExport,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import { producersOf } from "../src/brain/source-producers.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   addOwedInterviews,
@@ -1399,7 +1399,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     const { ids, max } = await drawnTeam();
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();
-    // Code's recall as brain-recall.ts asks it (`recallFor`): an App's and
+    // Code's recall as brain/code-recall.ts asks it (`recallFor`): an App's and
     // a workflow's as the company, a chat's code as its person's teams;
     // never as the person, so never their own store. Read before that
     // module's own narrowing, so the claim's readers alone keep it out.

@@ -4,8 +4,8 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { eraseSource } from "../src/brain.ts";
-import type { SourceRef } from "../src/brain.ts";
+import { eraseSource } from "../src/brain/index.ts";
+import type { SourceRef } from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { resolveUnknownOutcome } from "../src/unknown-outcomes.ts";
 import { allEvents } from "./audit-events.ts";

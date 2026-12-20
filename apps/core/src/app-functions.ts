@@ -45,7 +45,7 @@ import {
 } from "./app-webhook-queue.ts";
 import { releaseFunctionsOf } from "./apps.ts";
 import { keepAuditEvent } from "./audit-outbox.ts";
-import { appMemoryEpoch } from "./brain.ts";
+import { appMemoryEpoch } from "./brain/index.ts";
 import {
   admitCall,
   admittedRelease,

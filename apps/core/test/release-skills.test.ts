@@ -3,14 +3,14 @@ import { skillBodyOf, skillCardOf } from "@grasp-os/brain/skills";
 import { isNeverTool } from "@grasp-os/runtime/connector";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ownSkillTextOf } from "../src/brain.ts";
+import { ownSkillTextOf } from "../src/brain/index.ts";
 import releaseSkills from "../src/release-skills.ts";
 import { servedTools } from "./fixtures/connector-tools.ts";
 
 // The skills this release ships (src/release-skills.ts), which core's
 // other tests don't see: they ship fixtures of their own as
 // `#shipped-skills`. What can go wrong before the install does: a skill
-// the Brain refuses (src/brain-skills.ts installs the rest and audits it,
+// the Brain refuses (src/brain/skill-selection.ts installs the rest and audits it,
 // but nobody gets it); a skill that sends the agent to a tool its
 // connection doesn't serve, or to one Grasp never runs; a skill
 // that names a connector's tools but doesn't require its connection, so

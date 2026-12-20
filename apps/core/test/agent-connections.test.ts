@@ -11,8 +11,8 @@ import {
 } from "../../../packages/shared/test/tagged-text.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { withheldResult } from "../src/agent.ts";
-import { turnRecallMethod } from "../src/brain-search.ts";
-import { addSource } from "../src/brain.ts";
+import { addSource } from "../src/brain/index.ts";
+import { turnRecallMethod } from "../src/brain/search.ts";
 import { codeLimits, utf8Bytes } from "../src/code-mode.ts";
 import { newTeam } from "./admin-teams.ts";
 import {

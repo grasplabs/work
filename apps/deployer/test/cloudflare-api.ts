@@ -536,7 +536,7 @@ const signedForBrain = async <T>(
 
 /**
  * What a client's core answers the admin's Brain report request with, as
- * core does (core's src/brain-report.ts): its report once signed, 403
+ * core does (core's src/brain/report.ts): its report once signed, 403
  * otherwise, 404 for a core without one; after `brainHeld`, when set.
  */
 const answerBrainReport = async (

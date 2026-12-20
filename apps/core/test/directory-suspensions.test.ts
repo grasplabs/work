@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { signedInSession } from "../src/auth/identity.ts";
-import { shareAudiencesAs } from "../src/brain.ts";
+import { shareAudiencesAs } from "../src/brain/index.ts";
 import { sessionEndedCloseCode } from "../src/rpc.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
 import { grantReviewed } from "./apps.ts";

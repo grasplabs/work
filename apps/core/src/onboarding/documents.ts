@@ -21,7 +21,7 @@ import {
   deleteBrainUpload,
   uploadToBrain,
   uploadVersionKept,
-} from "../brain-uploads.ts";
+} from "../brain/uploads.ts";
 import { localExtractor } from "../files/extract.ts";
 import { signatures } from "../files/upload-checks.ts";
 import { modelSettings, defaultModelOf, models } from "../models.ts";
@@ -36,7 +36,7 @@ import { onboardingStore } from "./store-stub.ts";
 //
 // The onboarding keeps that reading in its own store. The file is kept
 // whole in the Brain (GRA-1889), as an upload of the admin who shared it
-// for them alone (brain-uploads.ts): it shows in their own Sources, only
+// for them alone (brain/uploads.ts): it shows in their own Sources, only
 // they recall it, and only they delete it; erasing them erases it. Its
 // upload's ID is the document's. Read first, then uploaded, then the
 // reading kept: a share that fails leaves neither behind. Removing a
@@ -137,7 +137,7 @@ const requireReadable = (name: string): keyof typeof uploadTypes => {
 /**
  * Erases the upload `id` as `person`, when they may: their own. Nothing
  * when there is none, or it is another person's alone, which only they
- * may delete (brain-uploads.ts `deletionOf`).
+ * may delete (brain/uploads.ts `deletionOf`).
  */
 const eraseFile = async (
   env: Env,
@@ -322,7 +322,7 @@ export const shareDocument = async (
 
 /**
  * Removes the shared document `id`, as `person`: its file erased first,
- * when it is theirs, which forgets its reading too (brain-uploads.ts
+ * when it is theirs, which forgets its reading too (brain/uploads.ts
  * `deleteBrainUpload`); another admin's file stays in that admin's own
  * Sources until they delete it. Then its reading forgotten, if it is still
  * there, with every drawing made since it was shared and what of those the

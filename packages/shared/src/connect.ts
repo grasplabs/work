@@ -3890,7 +3890,7 @@ export interface ConnectApi
   /**
    * Where each source of the Brain's stands, every one of them in one
    * call (`BrainSyncState`), for the staff's view of the Brain (core's
-   * brain-sync.ts `syncForStaff`): never a workflow's source, nor one of
+   * brain/sync.ts `syncForStaff`): never a workflow's source, nor one of
    * a disconnected connection.
    */
   brainSyncStates: () => Promise<BrainSyncState[]>;

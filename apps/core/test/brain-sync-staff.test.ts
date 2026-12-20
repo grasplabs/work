@@ -38,7 +38,7 @@ import { adminCallSecret } from "./test-env.ts";
 mockIdpWith(idp);
 
 // Each synced connection as Grasp's staff see it in a client's Brain
-// report (src/brain-report.ts, src/brain-sync.ts `syncForStaff`,
+// report (src/brain/report.ts, src/brain/sync.ts `syncForStaff`,
 // GRA-1817): when it last synced, whether it is behind, and its latest
 // error by code and time, read through the admin's signed request and in
 // the company's audit log; each connection by a hash of its ID, never

@@ -1,5 +1,5 @@
 // What a version of a source changed, as the Sources page reads it
-// (`session.brainSources.learned`, brain.ts `versionChangeAs`), for a
+// (`session.brainSources.learned`, brain/index.ts `versionChangeAs`), for a
 // source only its owner may read: kept in their own store, read from there
 // for them alone, its memories and entities named as their own store's, so
 // the page's links open them there. The threat model is on GRA-1991.
@@ -7,9 +7,9 @@ import { personalBrainOf } from "@grasp-os/brain/contract";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { BrainSourcesRpc } from "../src/brain-sources-rpc.ts";
-import { addSource } from "../src/brain.ts";
-import type { SourceRef } from "../src/brain.ts";
+import { addSource } from "../src/brain/index.ts";
+import type { SourceRef } from "../src/brain/index.ts";
+import { BrainSourcesRpc } from "../src/brain/sources-rpc.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { person } from "./sealed-apps.ts";
 

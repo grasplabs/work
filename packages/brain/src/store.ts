@@ -2159,7 +2159,7 @@ export class BrainStore extends DurableObject<BrainStoreEnv> {
    *
    * The shared store's alone: a person's own store refuses, as it refuses
    * `handOver`, before it reads or makes anything. Staff's lookup (core's
-   * brain-report.ts) needs no answer of it: a source's erasure closes its
+   * brain/report.ts) needs no answer of it: a source's erasure closes its
    * key in the shared ledger only once the owner's own store returned, and
    * a person's is done in core's own record (its `brain_sources` area)
    * only once their own store answered erased whole, files included. So

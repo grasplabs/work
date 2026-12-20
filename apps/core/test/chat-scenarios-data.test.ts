@@ -9,9 +9,9 @@ import { z } from "zod";
 import { withheldResult } from "../src/agent.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import { loadRelease } from "../src/app-releases.ts";
-import { captureGroupOf } from "../src/brain-origins.ts";
-import { addSource, eraseSource } from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+import { addSource, eraseSource } from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
+import { captureGroupOf } from "../src/brain/origins.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
@@ -525,7 +525,7 @@ describe("a chat app's turn", slow, () => {
 // apart. Each is named as outside data in the result the model reads,
 // from what the platform recorded of where it came from, never from what
 // it says; and nothing else is.
-/** What a recall hands the model, as far as these tests read it (brain-search.ts `forModel`). */
+/** What a recall hands the model, as far as these tests read it (brain/search.ts `forModel`). */
 const recalledSchema = z.object({
   evidence: z.array(z.object({ source: z.string(), text: z.string() })),
   memories: z.array(z.object({ statement: z.string() })),

@@ -4,7 +4,7 @@ import { defineErrorFamily } from "./errors.ts";
 
 // Skills: how things are done here, as `SKILL.md` documents kept in the
 // Brain: Grasp's own (shipped with each release), the company's and each
-// team's shared ones, and each person's own (core's brain-skills.ts and
+// team's shared ones, and each person's own (core's brain/skill-selection.ts and
 // skill-shares.ts).
 
 /**

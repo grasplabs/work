@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { recallPassagesAs } from "../src/brain.ts";
+import { recallPassagesAs } from "../src/brain/index.ts";
 import sharedLinesOnly from "../src/db/onboarding/migrations/0042_team_results_from_shared_lines.sql";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
@@ -398,7 +398,7 @@ describe("team claims in the new Brain", { timeout: 120_000 }, () => {
     const { ids, max } = await drawnTeam({ eight: true });
     await intakeOf(ids, [zendeskClaim]);
     await handOverNow();
-    // As brain-recall.ts asks it (`recallFor`), before its own narrowing,
+    // As brain/code-recall.ts asks it (`recallFor`), before its own narrowing,
     // so the drawing's readers alone keep it out.
     const codeReads = async (company: boolean) => {
       const { items } = await recallPassagesAs(env, max, {

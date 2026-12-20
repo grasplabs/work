@@ -7,8 +7,8 @@ import { z } from "zod";
 
 import { withheldResult } from "../src/agent.ts";
 import { organizationId } from "../src/auth/auth.ts";
-import { addSource, eraseSource, rememberAs } from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+import { addSource, eraseSource, rememberAs } from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
@@ -30,7 +30,7 @@ import { conversationTurn } from "./teams-door.ts";
 
 // The Brain's entities for a chat's code (GRA-1894; the threat model is on
 // the issue): `tools.brainFindEntities` and `.getEntity`, the operations an
-// App and a workflow read (brain-recall.ts `entitiesCallFor`), at the
+// App and a workflow read (brain/code-recall.ts `entitiesCallFor`), at the
 // reach its recall reads at. How it can fail, and what each test holds it
 // to:
 // 1. What only one person may read reaches code, which can pass it on to

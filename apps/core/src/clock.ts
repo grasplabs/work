@@ -16,12 +16,12 @@ import { cancelArchivedRuns } from "./app-status.ts";
 import { sweepTestFixtures } from "./app-tests.ts";
 import { drainWebhookDeliveries } from "./app-webhooks.ts";
 import { drainAuditOutboxes } from "./audit-drains.ts";
-import { sweepForgottenBrainStatements } from "./brain-forget.ts";
-import { removeLostRunSources } from "./brain-run-sources.ts";
-import { producersOf, relayHandOvers } from "./brain-sources.ts";
-import { runSync } from "./brain-sync.ts";
-import { completeOwedRemovals } from "./brain-uploads.ts";
-import { expireEvents, workBrain } from "./brain.ts";
+import { sweepForgottenBrainStatements } from "./brain/forget.ts";
+import { expireEvents, workBrain } from "./brain/index.ts";
+import { removeLostRunSources } from "./brain/run-sources.ts";
+import { producersOf, relayHandOvers } from "./brain/source-producers.ts";
+import { runSync } from "./brain/sync.ts";
+import { completeOwedRemovals } from "./brain/uploads.ts";
 import { sweepBuilds } from "./builds.ts";
 import { completeOwedForgets } from "./capture-forgetting.ts";
 import { sweepChannelLinks } from "./channels/accounts.ts";
@@ -70,8 +70,8 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   // out (src/connector-source-notices.ts).
   { name: "audit.drain", period: "minute", run: drainAuditOutboxes },
   // The new Brain's work queue: what is due, a few at a time
-  // (src/brain.ts, @grasp-os/brain's work.ts), its hand-overs
-  // read from core's producers (src/brain-sources.ts).
+  // (src/brain/index.ts, @grasp-os/brain's work.ts), its hand-overs
+  // read from core's producers (src/brain/source-producers.ts).
   {
     name: "brain.work",
     period: "minute",
@@ -82,7 +82,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   // Expire old events first, then replay one page of retired teams.
   { name: "brain.events", period: "minute", run: expireEvents },
   // What core noted to hand over to the new Brain, put on its work queue
-  // (src/brain-hand-overs.ts, src/brain-sources.ts).
+  // (src/brain/handovers.ts, src/brain/source-producers.ts).
   { name: "brain.hand_overs", period: "minute", run: relayHandOvers },
   // What the onboarding still owes the new Brain: interviews and team
   // claims that no longer stand, each erased until it is, then each
@@ -96,7 +96,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     },
   },
   // Run results of people who lost their workflow, taken out of use in the
-  // new Brain (src/brain-run-sources.ts).
+  // new Brain (src/brain/run-sources.ts).
   {
     name: "brain.run_sources",
     period: "minute",
@@ -107,7 +107,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
   { name: "members.disconnects", period: "minute", run: retryDisconnects },
   { name: "members.erasures", period: "minute", run: retryErasures },
   // Shared uploads their uploaders removed, whose removal from the Brain,
-  // or its record, is still owed (src/brain-uploads.ts).
+  // or its record, is still owed (src/brain/uploads.ts).
   {
     name: "brain.upload_removals",
     period: "minute",
@@ -129,7 +129,7 @@ export const maintenanceTasks: readonly ClockTask<Env>[] = [
     period: "minute",
     run: completeOwedForgets,
   },
-  // Brain sync (src/brain-sync.ts, GRA-1758): what disconnects owe the
+  // Brain sync (src/brain/sync.ts, GRA-1758): what disconnects owe the
   // shared store erased, then pages of each connected system's changes
   // made into Brain sources, out of a stated share of the run's calls.
   {

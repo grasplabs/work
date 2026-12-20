@@ -2,8 +2,7 @@ import type { RosterInput } from "@grasp-os/shared/onboarding";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import type { SourceRef } from "../src/brain.ts";
+import type { SourceRef } from "../src/brain/index.ts";
 import {
   brainExportFile,
   brainExportStatus,
@@ -13,7 +12,8 @@ import {
   recallAs,
   startBrainExport,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import {
   eraseOwedRosters,
   settleOnboardingBrain,

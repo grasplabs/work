@@ -232,7 +232,7 @@ const setupApis: readonly AgentApi[] = [
  * The APIs a chat's turn gets: a shared chat's (`sharedApis`), or the
  * agent's, the `brain` API (and its `searchBrain` tool, agent-tools.ts)
  * included: every agent reads the Brain, as far as where the turn reads
- * as lets it (brain-recall.ts). Building's only where the turn builds:
+ * as lets it (brain/code-recall.ts). Building's only where the turn builds:
  * anyone else's builds are refused, so the APIs, and the tools they
  * bring, would only cost every request. A chat started to make an agent
  * (`setsUp`) gets its own (`setupApis`), and no other chat the API that

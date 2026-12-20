@@ -2,13 +2,13 @@ import type { Authority } from "@grasp-os/shared/permissions";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { addOwnSkill } from "../src/brain/index.ts";
 import {
   readSkillFor,
   selectSkillsFor,
   skillsFor,
-} from "../src/brain-skills.ts";
-import type { HeldNow } from "../src/brain-skills.ts";
-import { addOwnSkill } from "../src/brain.ts";
+} from "../src/brain/skill-selection.ts";
+import type { HeldNow } from "../src/brain/skill-selection.ts";
 import {
   readRoutedSpokes,
   resolveHomeSkillsForPerson,

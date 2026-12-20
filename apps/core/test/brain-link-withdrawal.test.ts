@@ -20,8 +20,8 @@ import {
   recallOwnedAs,
   rememberAs,
   startTurnRecallAs,
-} from "../src/brain.ts";
-import type { PinnedMemory } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { PinnedMemory } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {

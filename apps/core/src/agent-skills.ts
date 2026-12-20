@@ -20,19 +20,19 @@ import {
   readSkillFor,
   selectSkillsFor,
   skillsReachOf,
-} from "./brain-skills.ts";
+} from "./brain/skill-selection.ts";
 import type {
   HeldNow,
   SkillAt,
   SkillCard,
   SkillsReach,
   SkillVersion,
-} from "./brain-skills.ts";
+} from "./brain/skill-selection.ts";
 import { audienceCut, skillReads } from "./history-access.ts";
 import { markPrivateRead } from "./private-reads.ts";
 
 // Skills for a chat's model and code (GRA-1826, GRA-1754, GRA-1844):
-// both select and read from the Brain (brain-skills.ts) as the agent for its
+// both select and read from the Brain (brain/skill-selection.ts) as the agent for its
 // person. Skills are guidance, so every chat gets this API, a shared one
 // too, with no grant; and none grants one: what the code does after
 // reading a skill is checked against the agent's own grants. How far it

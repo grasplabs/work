@@ -22,19 +22,26 @@
 // is a hint on top: a table whose columns name a person can't be `noPerson`
 // without saying why.
 
+/** The same three areas drive erasure and its status in the staff report. */
+export const brainErasureAreas = {
+  core: "brain",
+  sources: "brain_sources",
+  shared: "brain_shared",
+} as const;
+
 /** The erasure areas (person-erasure.ts), and removal before them. */
 export const erasureAreas = [
   "removal",
-  "brain_shared",
+  brainErasureAreas.shared,
   "identity",
   "channels",
   "connect",
   "workspace",
   "apps",
-  "brain",
+  brainErasureAreas.core,
   "runs",
   "interview",
-  "brain_sources",
+  brainErasureAreas.sources,
 ] as const;
 
 /** An area of a person's erasure (person-erasure.ts): one of `erasureAreas` but removal. */
@@ -225,7 +232,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.opportunity_run_assessments": noPerson,
   "core.opportunity_dismissals": noPerson,
   "core.connection_brain_erasures": { company: "erasures an admin asked for" },
-  // Sync (brain-sync.ts): a source names its connection's person and their
+  // Sync (brain/sync.ts): a source names its connection's person and their
   // own account (`account`), deleted by the connect area (and by each
   // disconnect's drain). Its items name keys, the provider's IDs, the
   // Brain's versions and their place, never a reader; the connect area
@@ -410,17 +417,17 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // and id, until its hand-over ends. A chat turn's id names its person
   // (`<person>/<chat>/<answer>`); a run's names nobody. Their erasure ends
   // their open ones as erased once the Brain erased what was theirs
-  // (person-erasure.ts, brain-sources.ts `endHandOversOf`), also one whose
+  // (person-erasure.ts, brain/source-producers.ts `endHandOversOf`), also one whose
   // item the queue parked for good.
   "core.brain_hand_overs": { erased: "brain_sources" },
   // Whose run results the Brain holds by workflow, and when each was taken
-  // out of use as they lost it (brain-run-sources.ts): IDs and a count, as
+  // out of use as they lost it (brain/run-sources.ts): IDs and a count, as
   // the runs themselves are the company's.
   "core.brain_run_sources": {
     company: "whose run results it took out of use, by workflow (D3)",
   },
   // A person's own Brain store's health, keyed by the SHA-256 of their ID:
-  // removed once the Brain's erasure erased their store (brain.ts
+  // removed once the Brain's erasure erased their store (brain/index.ts
   // `erasePerson`).
   "core.brain_own_stores": { erased: "brain_sources" },
   "core.brain_records": {
@@ -687,10 +694,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Erasing a member removes what the Brain derived about them and what is
   // in their own word, and keeps the company's documents, even where their
   // text names them (decided 16 November, GRA-1747): `brain_shared`
-  // (brain.ts `erasePersonShared`; the Brain's people.ts). What one
+  // (brain/index.ts `erasePersonShared`; the Brain's people.ts). What one
   // person alone may read is never here (the store refuses it,
   // store.ts `#mayKeep`): it is in their own store, the same tables, which
-  // their erasure deletes whole (`brain_sources`, brain.ts
+  // their erasure deletes whole (`brain_sources`, brain/index.ts
   // `erasePerson`), its record in R2 read before the store answers
   // anything, so a restore brings nothing back; so a person's own store
   // needs no entry here. The word indexes (migrations, not in the schema)
@@ -796,7 +803,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "brainStore.memory_judging_places": noPerson,
   // The steps people took, as their teams' events (GRA-1763): each with a
   // keyed tag of who took it in that team, by which a person's erasure
-  // deletes theirs (brain.ts `erasePersonShared`); the rest go after 90
+  // deletes theirs (brain/index.ts `erasePersonShared`); the rest go after 90
   // days (`eventsKeptMs`).
   "brainStore.events": { erased: "brain_shared" },
   // A late drain cannot write under a closed tag. Person-and-team MACs

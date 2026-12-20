@@ -5,7 +5,7 @@
 // does, a model's answer from that lead's own interview (team-map.ts,
 // `mappedDoes`), never who is in a team, their names, addresses or titles,
 // nor who leads it. The store keeps them as confirmed (onboarding/store.ts
-// `#rosterConfirmed`); the Brain page reads them there (brain-rpc.ts), and
+// `#rosterConfirmed`); the Brain page reads them there (brain/rpc.ts), and
 // the new Brain holds this text of them as a source readable by everyone
 // (onboarding/brain-bridge.ts `rosterOf`).
 

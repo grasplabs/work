@@ -6,8 +6,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
-import { addSource, eraseSource } from "../src/brain.ts";
-import type { SourceReaders, SourceRef } from "../src/brain.ts";
+import { addSource, eraseSource } from "../src/brain/index.ts";
+import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import { endedRunsKept } from "../src/chat-code-runs.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import {

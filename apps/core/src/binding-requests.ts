@@ -37,7 +37,7 @@ import {
   requireTargetServes,
 } from "./binding-targets.ts";
 import type { OrgReads } from "./binding-targets.ts";
-import { shownTeamsOf, unreadableTeam } from "./brain-grant-teams.ts";
+import { shownTeamsOf, unreadableTeam } from "./brain/grant-teams.ts";
 import { personOf } from "./connections.ts";
 import {
   bindingApprovals,

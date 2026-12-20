@@ -12,7 +12,7 @@ import { z } from "zod";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import type { Release } from "../src/app-releases.ts";
-import type { RecalledItem } from "../src/brain.ts";
+import type { RecalledItem } from "../src/brain/index.ts";
 import {
   addSource,
   eraseSource,
@@ -20,7 +20,7 @@ import {
   recallOwnedAs,
   recalledTokens,
   rememberAs,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import { heldAppCallsPage } from "../src/chat-held-calls.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";

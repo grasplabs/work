@@ -10,8 +10,8 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
-import { recallAs, workBrain } from "../src/brain.ts";
+import { recallAs, workBrain } from "../src/brain/index.ts";
+import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { setObjectEnv } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";

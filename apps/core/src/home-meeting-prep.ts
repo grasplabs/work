@@ -3,7 +3,7 @@ import type { HomeBriefEntry } from "@grasp-os/shared/home-preferences";
 import { homeSkillLimits } from "@grasp-os/shared/home-skills";
 import type { WaitingFeed, WaitingItem } from "@grasp-os/shared/waiting";
 
-import { recallAs } from "./brain.ts";
+import { recallAs } from "./brain/index.ts";
 import { shownLine } from "./home-brief.ts";
 
 // An invitation can name anyone. It never grants access to a person's or

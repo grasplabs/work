@@ -4,7 +4,7 @@ import type { InstructionFileRef } from "@grasp-os/shared/instruction-files";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { installShippedSkills } from "../src/brain-skills.ts";
+import { installShippedSkills } from "../src/brain/skill-selection.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
 import {

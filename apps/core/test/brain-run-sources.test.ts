@@ -24,10 +24,6 @@ import {
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { organizationId } from "../src/auth/auth.ts";
 import { memberOf } from "../src/auth/identity.ts";
-import { runRemovalsMax, runSource } from "../src/brain-origins.ts";
-import { withheldRunsOf } from "../src/brain-run-access.ts";
-import { removeLostRunSources } from "../src/brain-run-sources.ts";
-import { producersOf, relayHandOvers } from "../src/brain-sources.ts";
 import {
   addSource,
   eraseSource,
@@ -42,8 +38,12 @@ import {
   recallAs,
   versionChangeAs,
   workBrain,
-} from "../src/brain.ts";
-import type { Producers, SourceRef } from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import type { Producers, SourceRef } from "../src/brain/index.ts";
+import { runRemovalsMax, runSource } from "../src/brain/origins.ts";
+import { withheldRunsOf } from "../src/brain/run-access.ts";
+import { removeLostRunSources } from "../src/brain/run-sources.ts";
+import { producersOf, relayHandOvers } from "../src/brain/source-producers.ts";
 import { setConnectionAudience } from "../src/connection-audiences.ts";
 import {
   auditOutboxRejected,
@@ -1400,7 +1400,7 @@ const withheld = {
 };
 
 // The same loss, as each read of the person's own store decides it, before
-// the clock's task takes anything out of use (brain-run-access.ts). From
+// the clock's task takes anything out of use (brain/run-access.ts). From
 // the threat model:
 //
 // - From the moment they lose the workflow, the App that started the run,

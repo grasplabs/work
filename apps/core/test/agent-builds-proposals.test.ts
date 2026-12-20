@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
-import { addSource } from "../src/brain.ts";
+import { addSource } from "../src/brain/index.ts";
 import { appPreview } from "../src/durable-objects.ts";
 import {
   createdApp,

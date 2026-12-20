@@ -8,7 +8,7 @@ import { vi } from "vite-plus/test";
 import { isTheirWords, statedByThem } from "../src/agent-remember.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { aiSmallModelKind } from "../src/ai-model-choice.ts";
-import { asQuestion } from "../src/brain.ts";
+import { asQuestion } from "../src/brain/index.ts";
 import { modelUsage, orgSettings } from "../src/db/core/schema.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";

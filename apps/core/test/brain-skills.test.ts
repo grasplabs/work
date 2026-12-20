@@ -5,20 +5,20 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import {
-  installShippedSkills,
-  readSkillFor,
-  selectSkillsFor,
-  skillsFor,
-} from "../src/brain-skills.ts";
-import type { SkillAt, SkillCardAt } from "../src/brain-skills.ts";
-import {
   addShippedSkill,
   addOwnSkill,
   eraseOwnSkill,
   addSource,
   listSkillsAs,
   recallAs,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import {
+  installShippedSkills,
+  readSkillFor,
+  selectSkillsFor,
+  skillsFor,
+} from "../src/brain/skill-selection.ts";
+import type { SkillAt, SkillCardAt } from "../src/brain/skill-selection.ts";
 import releaseSkills from "../src/release-skills.ts";
 import { shippedSkills } from "../src/shipped-skills.ts";
 import { allEvents } from "./audit-events.ts";

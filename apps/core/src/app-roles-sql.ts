@@ -6,7 +6,7 @@ import { activeMember, organizationId } from "./auth/auth.ts";
 
 // Who may use an App now, as SQL: what admits a start by the App
 // (workflow-starts.ts) and what keeps the result of a run an App started
-// readable in its person's Brain (brain-run-access.ts). A module of its
+// readable in its person's Brain (brain/run-access.ts). A module of its
 // own, so the Brain's reads can ask it without importing the Brain back.
 
 /** That `person` is an active member of the organization, as SQL. */

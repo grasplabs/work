@@ -8,7 +8,7 @@ import { captureConsents, captureGenerations } from "./db/core/schema.ts";
 // item's reads go to now, which keys' erasure is still owed, and each
 // connection's consent. Reads of core's database alone, with
 // nothing of the Brain's, so the Brain's own module may read it too
-// (brain-host/access.ts).
+// (brain/access.ts).
 
 /**
  * The key a capture first kept under `first` (`captureIdOf`) is kept

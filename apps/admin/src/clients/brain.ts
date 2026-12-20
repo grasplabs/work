@@ -1,6 +1,6 @@
 /**
  * How a client's Brain is doing, as its core reports it (core's
- * src/brain-report.ts, `@grasp-os/shared/brain-report`), and what staff
+ * src/brain/report.ts, `@grasp-os/shared/brain-report`), and what staff
  * may do to it and whether something was erased from it: read live and
  * signed for as the AI status is
  * (src/clients/core-report.ts), naming the staff member Access let in,

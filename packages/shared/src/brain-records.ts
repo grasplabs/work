@@ -3,7 +3,7 @@ import { z } from "zod";
 import { defineErrorFamily } from "./errors.ts";
 import { workflowResourceIdSchema } from "./ids.ts";
 
-// The brain's records as core keeps them (core's brain-records.ts), and
+// The brain's records as core keeps them (core's brain/records.ts), and
 // what `brain.addRecords` takes: where a fact came from (`source`), the
 // tools a team uses (`tool`), processes that might be worth fixing
 // (`candidate`), what was said about them (`statement`), the teams it
@@ -84,7 +84,7 @@ export const staffListSource = {
 const listMax = 50;
 
 /**
- * Ids the brain gives the onboarding's sources (core's brain-rpc.ts): a
+ * Ids the brain gives the onboarding's sources (core's brain/rpc.ts): a
  * record can name them as its source, only once each exists (the kickoff
  * brought in, the staff list saved), and never take them as its own id.
  */

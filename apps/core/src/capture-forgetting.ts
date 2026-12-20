@@ -10,14 +10,14 @@ import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { memberMayAct } from "./auth/membership-sql.ts";
-import { captureGroupOf } from "./brain-origins.ts";
-import { closed as disconnected } from "./brain-sync.ts";
 import {
   brainErasureForStaff,
   eraseSource,
   ownCaptureKeyState,
   sourceKeyOf,
-} from "./brain.ts";
+} from "./brain/index.ts";
+import { captureGroupOf } from "./brain/origins.ts";
+import { closed as disconnected } from "./brain/sync.ts";
 import {
   captureKeyOf,
   choiceKeyOf,
@@ -57,7 +57,7 @@ import { erasureBegan } from "./source-readers.ts";
 //   meanwhile is read with that forget's record. From the record on,
 //   nothing more of the item is kept (capture-generations.ts
 //   `captureIdAt`), and, while its erasure is owed, nothing of the key is served: every read of their
-//   own store withholds it (brain-host/access.ts `personalSourceAccess`:
+//   own store withholds it (brain/access.ts `personalSourceAccess`:
 //   searches, reads, pins and exports alike). Then the key is erased
 //   (`eraseSource`): every version, its passages and vectors, queued work
 //   and any export holding it, in their own store, then in the shared
@@ -91,7 +91,7 @@ import { erasureBegan } from "./source-readers.ts";
 //   connection, however often made since, costs it nothing.
 // - Every record and choice is written only while the person may act,
 //   their erasure hasn't begun, and no disconnect of the connection was
-//   drained (brain-sync.ts `closed`, written by that drain before it
+//   drained (brain/sync.ts `closed`, written by that drain before it
 //   erases the connection's captures, and kept for good): so a call held
 //   up across a disconnect writes and records nothing once the drain is
 //   done; and nothing new is written once connect says the connection is
@@ -497,7 +497,7 @@ const stateOf = async (env: Env, personId: string, key: string) =>
 
 /**
  * Whether the shared store's ledger holds an erasure of exactly the
- * capture `key` (brain.ts `brainErasureForStaff`, by its key alone):
+ * capture `key` (brain/index.ts `brainErasureForStaff`, by its key alone):
  * which only a forget of it writes there, once their own store erased it
  * (`erased`). A disconnect's closing of its connection's group is recorded
  * by the group's key, never this one's. Throws while the ledger can't be

@@ -7,7 +7,7 @@ import {
   brainWorkOverview,
   actOnBrainForStaff,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import { embedderModel } from "../src/embedder.ts";
 import { noProducers } from "./no-producers.ts";
 

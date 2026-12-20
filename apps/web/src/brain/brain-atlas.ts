@@ -106,7 +106,7 @@ export const spacePageCount = (space: { notes: readonly Note[] }): number =>
 
 /**
  * The id of the region the teams in no group share, and the groups beyond the lobes: never a
- * group's own, which core makes `group-…` of its name (brain-team-groups.ts).
+ * group's own, which core makes `group-…` of its name (brain/team-groups.ts).
  */
 export const OTHER_TEAMS = "other-teams";
 

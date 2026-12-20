@@ -2,7 +2,7 @@ import type { BrainRecordInput } from "@grasp-os/shared/brain-records";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { erasedForGoodAs } from "../src/brain.ts";
+import { erasedForGoodAs } from "../src/brain/index.ts";
 import { racingDb } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { runClockTask } from "./maintenance.ts";
@@ -17,7 +17,7 @@ import {
 
 // Taking a source, or some things that were said, out of the brain on an
 // admin's word (`brain.forgetPreview`, `brain.forget`, core's
-// brain-forget.ts). What can go wrong, tried here: someone who isn't an
+// brain/forget.ts). What can go wrong, tried here: someone who isn't an
 // admin taking things out, or seeing what would go; a preview that says
 // less (or more) than forget takes; words left behind in the stored
 // record or in what the brain serves; a removed statement or source
@@ -202,7 +202,7 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
         .map(({ id }) => id)
         .toSorted(),
       // A member reads every removed interview as one
-      // (brain-conversations.ts); an admin each as it was.
+      // (brain/conversations.ts); an admin each as it was.
       source: after.sources.find(
         ({ id }) => id === "src.conversations-removed.interview"
       ),

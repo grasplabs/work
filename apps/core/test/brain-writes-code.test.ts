@@ -25,14 +25,14 @@ import { eraseRemovedAppData, removeApp } from "../src/app-removal.ts";
 import { applyVersionSchema, resetAppData } from "../src/app-schema.ts";
 import { setArchived } from "../src/app-status.ts";
 import { uuidFromHash } from "../src/audit-outbox.ts";
-import { appUsersReadBy, appWriteFor } from "../src/brain-app-writes.ts";
+import { appUsersReadBy, appWriteFor } from "../src/brain/app-writes.ts";
 import {
   codeCardAs,
   codeEntitiesAs,
   isCodeWriteRequest,
   memoriesAs,
   recallAs,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
 import { admitCall } from "../src/call-admission.ts";
 import { deleteStore, liveStoreOf, openStore } from "../src/data-stores.ts";
 import { appHost, inJurisdiction } from "../src/durable-objects.ts";

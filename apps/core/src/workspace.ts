@@ -76,9 +76,9 @@ import { z } from "zod";
 import { deleteOutside, storageFull } from "./agent-conversation.ts";
 import { drainObjectOutbox } from "./audit-outbox.ts";
 import { doublingMs } from "./backoff.ts";
-import { loneNotesPerDrain } from "./brain-hand-overs.ts";
-import { turnNotedEvent } from "./brain-origins.ts";
-import { erasedHomeSources, repeatedChatRequestsAs } from "./brain.ts";
+import { loneNotesPerDrain } from "./brain/handover-notes.ts";
+import { erasedHomeSources, repeatedChatRequestsAs } from "./brain/index.ts";
+import { turnNotedEvent } from "./brain/origins.ts";
 import { revokeChatPermissions } from "./chat-connections.ts";
 import { erasePersonFiles } from "./chat-file-store.ts";
 import type { TurnCapture } from "./chat-harness.ts";
@@ -827,7 +827,7 @@ export class Workspace extends CoreObject {
 
   /**
    * Drains the outbox, trying at most `loneNotes` notes alone
-   * (brain-hand-overs.ts `handOverNotes`): none after a change, which may
+   * (brain/handover-notes.ts `handOverNotes`): none after a change, which may
    * be one of many in a request; a drain's share from the alarm, which
    * runs alone.
    */
@@ -913,7 +913,7 @@ export class Workspace extends CoreObject {
 
   /**
    * What `personId` asked in the turn of their chat `chatId` that ended
-   * with message `answerId`, for their own Brain (brain-sources.ts): the
+   * with message `answerId`, for their own Brain (brain/source-producers.ts): the
    * last question of theirs before that answer, their words alone, as the
    * chat's own object reads it (`ChatSession.turnForBrain`). Never the
    * answer: it can quote anything the turn's prompt held (a step's result,

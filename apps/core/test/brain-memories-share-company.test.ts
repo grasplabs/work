@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
-import { rememberAs } from "../src/brain.ts";
+import { rememberAs } from "../src/brain/index.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
 

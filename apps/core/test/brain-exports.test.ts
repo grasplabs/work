@@ -11,7 +11,6 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
-import { chatSource, chatTurnSource, eraseChat } from "../src/brain-origins.ts";
 import {
   addSource,
   erasePerson,
@@ -19,7 +18,8 @@ import {
   readSourceVersionAs,
   removeSource,
   workBrain,
-} from "../src/brain.ts";
+} from "../src/brain/index.ts";
+import { chatSource, chatTurnSource, eraseChat } from "../src/brain/origins.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import { ageOwnErasure } from "./brain-own-store.ts";
 import { brainWorkedNow, ownAlarmRun } from "./brain-worked.ts";
@@ -38,7 +38,7 @@ import {
   staffPerson,
 } from "./sign-in.ts";
 
-// Exports of the new Brain over core's routes (src/brain-exports.ts,
+// Exports of the new Brain over core's routes (src/brain/exports.ts,
 // GRA-1755): who may start and read which, and what each holds. The
 // Brain's own tests (packages/brain/test/exports.test.ts) hold the
 // rest: history, erasure, restore. The threat model is on GRA-1755.

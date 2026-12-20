@@ -215,28 +215,28 @@ const typeRules: readonly {
   { action: "brain.shared_reads", type: "action" },
   // Brain sync making a page of a connected system's changes into Brain
   // sources, and erasing what it copied once its connection was
-  // disconnected (core's brain-sync.ts, GRA-1758): the connection, its
+  // disconnected (core's brain/sync.ts, GRA-1758): the connection, its
   // sync and counts, never an item.
   { action: "brain.sync", type: "action" },
   // An App, a workflow's run or a chat's code recalling from the Brain
-  // for a person (core's src/brain-recall.ts): for whom, how many
+  // for a person (core's src/brain/code-recall.ts): for whom, how many
   // passages and whether the budget cut it short, or why it was refused;
   // never the question or what was found.
   { action: "brain.recall", type: "read" },
   // A chat's code asking the Brain who knows about a topic for a person
-  // (core's src/brain-recall.ts `whoKnowsFor`): for whom, how many people it named
+  // (core's src/brain/code-recall.ts `whoKnowsFor`): for whom, how many people it named
   // and whether the budget cut it short, or why it was refused; never the
   // question, a name or who was named.
   { action: "brain.who_knows", type: "read" },
   // An App or a workflow's run selecting or reading the Brain's skills for
-  // a person (core's src/brain-recall.ts): for whom, how many skills or
+  // a person (core's src/brain/code-recall.ts): for whom, how many skills or
   // which version, or why it was refused; never the task, a name or a
   // text. Each named exactly: a release installing skills
   // (`brain.skills.installed`) is no read.
   { action: "brain.skills.select", type: "read" },
   { action: "brain.skills.read", type: "read" },
   // An App or a workflow's run reading the Brain's entities for a person
-  // (core's src/brain-recall.ts): an entity's card, or a page of entities,
+  // (core's src/brain/code-recall.ts): an entity's card, or a page of entities,
   // by ids and counts, or why it was refused; never a name, a statement
   // or a cursor. Each named exactly.
   { action: "brain.entities.get", type: "read" },
@@ -256,7 +256,7 @@ const typeRules: readonly {
   // did there, by its surface and identifiers, never its content.
   { action: "staff.accessed", type: "read" },
   // A Grasp staff member asking whether a source or a person was erased
-  // from the client's Brain (core's brain-report.ts): a read of its
+  // from the client's Brain (core's brain/report.ts): a read of its
   // erasure ledger, whatever it answered.
   { action: "admin.brain.erasure.looked_up", type: "read" },
   // A gap's owner asked (Grasp's), and a person answering or closing it.
@@ -264,7 +264,7 @@ const typeRules: readonly {
   // An erased person forgotten as who answered gaps.
   { action: "brain.gap.answerer_erased", type: "action" },
   { action: "brain.gap", type: "decision" },
-  // The new Brain's memories (core's src/brain-memories.ts): one saved
+  // The new Brain's memories (core's src/brain/memory-actions.ts): one saved
   // for a person, or retired by them, its attempt and then its outcome.
   // Ids and codes only, never what a memory says.
   { action: "brain.memory", type: "action" },
@@ -272,18 +272,18 @@ const typeRules: readonly {
   // over, refused, or skipped with why (a chat's noted question it may no
   // longer keep: deleted, not a member, no text), by ids alone.
   { action: "brain.source", type: "action" },
-  // A file uploaded straight into the Brain (core's brain-uploads.ts):
+  // A file uploaded straight into the Brain (core's brain/uploads.ts):
   // added, refused with why, failed, deleted or a delete failed, by IDs and
   // counts, never its name or text; and an admin listing the shared
   // uploads to erase one, with how many.
   { action: "brain.upload.listed", type: "read" },
   { action: "brain.upload", type: "action" },
   // A person's run results taken out of use in the Brain once they lost
-  // the workflow (core's brain-run-sources.ts): one event a loss, with the
+  // the workflow (core's brain/run-sources.ts): one event a loss, with the
   // person and how many runs it covered, by IDs and a count alone.
   { action: "brain.run_sources", type: "action" },
   // A Grasp staff member reading the client's Brain report, and asking for
-  // an action on it and its outcome (core's brain-report.ts).
+  // an action on it and its outcome (core's brain/report.ts).
   { action: "admin.brain.read", type: "read" },
   { action: "admin.brain.action", type: "action" },
   // A command Grasp's admin gives the deployment, whatever came of it

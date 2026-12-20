@@ -5,7 +5,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import { auditedBatch } from "../audit-outbox.ts";
-import { eraseSources, runSource } from "../brain-origins.ts";
+import { eraseSources, runSource } from "../brain/origins.ts";
 import { sweptBoth, sweptNothing } from "../cleanup.ts";
 import type { Swept } from "../cleanup.ts";
 import {
@@ -293,7 +293,7 @@ const startDetailsRemoved = async (
   if (heldOf.length > 0) {
     await env.CONNECT.dropForEndedRuns({ runs: heldOf });
   }
-  // And what the new Brain took in of their runs (brain-origins.ts):
+  // And what the new Brain took in of their runs (brain/origins.ts):
   // erased before they are marked, so a sweep it fails for marks nothing
   // and the next erases them again. A hand-over still on its way for one
   // of them is refused from now on.

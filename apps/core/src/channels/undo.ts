@@ -2,8 +2,8 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { z } from "zod";
 
-import { forgetFor } from "../brain-memories.ts";
-import type { MemoryCaller } from "../brain-memories.ts";
+import { forgetFor } from "../brain/memory-actions.ts";
+import type { MemoryCaller } from "../brain/memory-actions.ts";
 import { appLocale } from "./answer.ts";
 import { lineCard } from "./cards.tsx";
 import { pressedKey, pressedTtlMs, sayThere } from "./press.ts";

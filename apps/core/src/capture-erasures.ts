@@ -7,8 +7,8 @@ import { errorName, log } from "@grasp-os/shared/log";
 import { auditLog } from "./audit-log.ts";
 import { uuidFromHash } from "./audit-outbox.ts";
 import type { Held } from "./audit-outbox.ts";
-import { eraseCaptures } from "./brain-origins.ts";
-import { closeSyncOfDisconnect } from "./brain-sync.ts";
+import { eraseCaptures } from "./brain/origins.ts";
+import { closeSyncOfDisconnect } from "./brain/sync.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
 import { eraseSharedReadsOfDisconnect } from "./shared-reads.ts";
@@ -95,7 +95,7 @@ const eraseEach = async (
       });
     })
   );
-  // What Brain sync copied through a native connection (brain-sync.ts,
+  // What Brain sync copied through a native connection (brain/sync.ts,
   // GRA-1758, GRA-1719): a person's own store's copies erased, the
   // connection closed for the sync, and the shared store's copies owed,
   // before the disconnect leaves the outbox. A shared one (no person) put

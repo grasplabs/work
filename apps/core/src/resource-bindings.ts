@@ -30,7 +30,7 @@ import {
 } from "./binding-approvals.ts";
 import type { Declaration } from "./binding-approvals.ts";
 import { bindWith } from "./binding-targets.ts";
-import { shownTeamsOf } from "./brain-grant-teams.ts";
+import { shownTeamsOf } from "./brain/grant-teams.ts";
 import { personOf } from "./connections.ts";
 import {
   apps,

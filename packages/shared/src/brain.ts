@@ -2,7 +2,7 @@
  * What the company brain is built from: everything steps 1 and 2 of the
  * onboarding collected, as records. The prototype read these from its mock
  * workspace; here they are what core assembles (`brain.read`, core's
- * brain-rpc.ts) and the web app's brain is built from. Only the fields the
+ * brain/rpc.ts) and the web app's brain is built from. Only the fields the
  * brain reads are here, as the prototype named them.
  */
 
@@ -447,7 +447,7 @@ export interface Connection {
   /**
    * Connected, but it can't tell Grasp what changed in it (GRA-1763):
    * only what is done there through Grasp is seen. Absent for one that
-   * can (core's brain-rpc.ts), and for one not connected.
+   * can (core's brain/rpc.ts), and for one not connected.
    */
   activityGap?: true;
 }
@@ -552,7 +552,7 @@ export interface BrainApi {
    */
   tools: () => Promise<BrainTools>;
   /**
-   * Adds records to the brain (brain-records.ts), all or none: for
+   * Adds records to the brain (brain/records.ts), all or none: for
    * admins. A record core holds already, exactly so, is left as it is.
    */
   addRecords: (records: BrainRecordInput[]) => Promise<BrainRecordsAdded>;

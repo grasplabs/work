@@ -899,7 +899,7 @@ describe("a brain of the onboarding alone, as core reads it for an admin", () =>
 });
 
 // Core gives a member the conversations an admin added pooled
-// (apps/core/src/brain-conversations.ts): one pool of a team's
+// (apps/core/src/brain/conversations.ts): one pool of a team's
 // interviews, dated by its first week; what one gave dated by the Monday
 // of its own week; and every value of a history in such a week ordered
 // by that Monday (`week`), in the order their days gave them. An admin
@@ -1092,7 +1092,7 @@ const directoryRowsOf = (ws: Workspace) =>
 /**
  * What the staff list and a later directory import listed of Accounts, as
  * `view` reads them. The staff list as core gives it
- * (apps/core/src/brain-rpc.ts): an admin its count of the day it was
+ * (apps/core/src/brain/rpc.ts): an admin its count of the day it was
  * saved, with roles; a member the confirmed count, of that day or before a
  * later save. An admin's record then gives Accounts a count citing the
  * staff list a week on.
@@ -1631,7 +1631,7 @@ const talk = (
 
 describe("which team an added conversation makes interviewed, and where it is filed, as an admin and a member read it", () => {
   // As core's `brain.read` gives each the conversations an admin added
-  // (apps/core/src/brain-conversations.ts): an admin each as added; a
+  // (apps/core/src/brain/conversations.ts): an admin each as added; a
   // member one pool per kind and teams, the board's (step 1, no
   // interviewee) apart from a team's, which reads as employees'.
   const names = {
@@ -1735,7 +1735,7 @@ describe("which team an added conversation makes interviewed, and where it is fi
   };
   const readAs = (view: "admin" | "member"): Workspace => ({
     ...testWorkspace(),
-    // Core invites teams only for an admin (brain-rpc.ts `visionOf`): a
+    // Core invites teams only for an admin (brain/rpc.ts `visionOf`): a
     // member reads no onboarding facts.
     vision: {
       ...testWorkspace().vision,

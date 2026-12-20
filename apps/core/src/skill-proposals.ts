@@ -9,8 +9,6 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { mayReadWorkflowData } from "./app-provenance.ts";
-import { chatSource, runSource } from "./brain-origins.ts";
-import { holdsWorkflowSql, withheldRunsOf } from "./brain-run-access.ts";
 import {
   addOwnSkill,
   ownSkillProposalPages,
@@ -20,8 +18,10 @@ import {
   readCurrentSkillAs,
   settleOwnSkillProposal,
   sourceKeyOf,
-} from "./brain.ts";
-import type { OwnSkillProposal, SourceRef } from "./brain.ts";
+} from "./brain/index.ts";
+import type { OwnSkillProposal, SourceRef } from "./brain/index.ts";
+import { chatSource, runSource } from "./brain/origins.ts";
+import { holdsWorkflowSql, withheldRunsOf } from "./brain/run-access.ts";
 import {
   workflowResourceRuns,
   workflowResources,
@@ -43,7 +43,7 @@ import { detailsRemoved } from "./workflows/retention.ts";
 //
 // - A proposal used before its person adds it: a proposal is no skill.
 //   Nothing lists, selects or reads it as one until `acceptProposal`
-//   writes it as their own skill (brain.ts `addOwnSkill`).
+//   writes it as their own skill (brain/index.ts `addOwnSkill`).
 // - One built from, or shown to, anyone but the person whose runs they
 //   were: only runs whose person they are, started by them or their agent,
 //   are counted; the draft is asked of, kept in and listed from their own
@@ -250,7 +250,7 @@ export const proposeAfterRuns = async (
 
 /**
  * The runs a draft queued for `subject` is drawn from, picked for `person`
- * as it runs (their own store's alarm, brain-store.ts): their streak of
+ * as it runs (their own store's alarm, brain/store.ts): their streak of
  * that workflow now, when it is still at that version; none otherwise,
  * and the draft ends without a proposal.
  */

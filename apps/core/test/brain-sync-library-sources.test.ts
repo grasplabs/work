@@ -55,7 +55,7 @@ import { connectDb } from "./test-env.ts";
 mockIdpWith(idp);
 
 // Where connect's index of a library and what the Brain keeps of it
-// could part (brain-sync.ts, the threat model of the Brain's declared
+// could part (brain/sync.ts, the threat model of the Brain's declared
 // syncs): core erasing a place while connect still reads it from an index
 // that remembers what it sent; connect reading a place again from nothing
 // while core keeps what it had; a save of picks core never learned of; a
