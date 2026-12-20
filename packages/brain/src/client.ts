@@ -1008,7 +1008,7 @@ type SearchPlan = Extract<RecallPlan, { action: "search" }>;
 type Deferred = Extract<RecallPlan, { action: "defer" }>;
 
 export type ConversationalRecallRequest = RecallConversation &
-  Pick<RecallRequest, "budget" | "asOf" | "only"> & {
+  Pick<RecallRequest, "budget"> & {
     embed?: (
       query: string
     ) => Promise<Pick<RecallRequest, "meaning" | "withoutMeaning">>;
@@ -1058,13 +1058,10 @@ const searchConversation = async (
   plan: SearchPlan
 ) => {
   const { query, resolved } = plan;
-  const { budget, embed, only, asOf } = request;
+  const { budget, embed } = request;
   const scope = async (): Promise<RecallScope> =>
     request.scope ? await request.scope() : { reader: request.reader };
   const queryFor = async (question: string) => {
-    if (asOf !== undefined) {
-      return { question, asOf };
-    }
     const { meaning, withoutMeaning } = (await embed?.(question)) ?? {};
     return { question, meaning, withoutMeaning };
   };
@@ -1077,7 +1074,7 @@ const searchConversation = async (
     ]);
     const search = startTurnRecall(
       storesFor(reader),
-      { ...literal, reader, budget, only },
+      { ...literal, reader, budget },
       company
     );
     return { turn: search, first: await search.first };

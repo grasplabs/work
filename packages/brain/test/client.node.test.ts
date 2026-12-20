@@ -258,20 +258,13 @@ describe("standalone Brain client", () => {
   });
 
   it.each([{ asOf: new Date("2025-01-01") }, { only: "passages" as const }])(
-    "keeps the original limits %o when resolving a question",
+    "applies %o to a direct recall",
     async (limits) => {
       const shared = handle(({ question }) => found(question));
       const find = vi.spyOn(shared, "find");
-      await searched(createBrainClient({ shared }), {
-        ...followUp,
-        reader,
-        ...limits,
-      });
+      await createBrainClient({ shared }).recall({ ...request, ...limits });
       expect(find).toHaveBeenCalledWith(
         expect.objectContaining({ question: request.question, ...limits })
-      );
-      expect(find).toHaveBeenCalledWith(
-        expect.objectContaining({ question: "shipment", ...limits })
       );
     }
   );

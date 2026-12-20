@@ -3423,22 +3423,39 @@ export const coreProbes = {
     return { ...pack, fromOwn };
   }),
   recallConversationAs: async ({ personId, personal, company, markers }) => {
-    const query = markers.join(" ");
-    const current = await answer("resolved follow-up by meaning", async () => {
-      const result = await coreBrain.recallConversationAs(env, personId, {
-        personal: personal && !company,
-        question: "How long?",
-        history: [{ role: "user", content: query }],
-        budget: { tokens: recallBudgetMax },
-        model: async () => await Promise.resolve({ action: "search", query }),
+    await othersOwnEntity(markers);
+    const subject = markers.join(" ");
+    const search = async (
+      person: string,
+      name: string,
+      query: string | null
+    ) => {
+      const current = await answer(name, async () => {
+        const result = await coreBrain.recallConversationAs(env, person, {
+          personal: personal && !company,
+          question: "How long?",
+          history: [{ role: "user", content: subject }],
+          budget: { tokens: recallBudgetMax },
+          model: async () => await Promise.resolve({ action: "search", query }),
+        });
+        if (result.action !== "search") {
+          throw new Error("Expected a search");
+        }
+        const { pack, fromOwn, resting, standing } = result;
+        return { ...pack, fromOwn, resting, standing };
       });
-      if (result.action !== "search") {
-        throw new Error("Expected a search");
-      }
-      const { pack, fromOwn, resting, standing } = result;
-      return { ...pack, fromOwn, resting, standing };
-    });
-    return [echoesHidden({ ...current, byMeaning: true }, markers)];
+      const answered = { ...current, byMeaning: true as const };
+      return query === null ? answered : echoesHidden(answered, markers);
+    };
+    const read = async (person: string, name: string) => [
+      await search(person, `${name}, literal search`, null),
+      await search(person, `${name}, resolved follow-up`, subject),
+    ];
+    return [
+      ...(await read(personId, "the reader's own")),
+      ...(await read(stranger(), "as someone who isn't a member")),
+      ...(await read(markers.join(""), "as a person named by the markers")),
+    ];
   },
   recallPassagesAs: recallProbe(coreBrain.recallPassagesAs),
   // Adds without a check of who writes (instruction-files.ts checks
