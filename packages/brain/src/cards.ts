@@ -1,3 +1,5 @@
+import { kindDefinitionOf } from "@grasp-os/shared/brain-contract";
+
 import type {
   Vocabulary,
   Card,
@@ -40,10 +42,9 @@ const attributeOrder = (
   vocabulary: Vocabulary
 ): Map<string, number> =>
   new Map(
-    Object.keys(vocabulary[kind]?.attributes ?? {}).map((name, at) => [
-      name,
-      at,
-    ])
+    Object.keys(kindDefinitionOf(vocabulary, kind)?.attributes ?? {}).map(
+      (name, at) => [name, at]
+    )
   );
 
 /** The entities at `rows` the reader may see as of `at`, by row. */

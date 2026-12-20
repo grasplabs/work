@@ -24,11 +24,10 @@ import { accessOfKey } from "./reader-sets.ts";
 // reference, or, on a card two people were wrongly joined on, the other
 // one's address: their card comes back only from a new version of a
 // source naming them without her address): every memory about
-// it or relating to it is covered, so it goes with its names. Any other
-// entity holding one (a team, a project or a customer whose contact
-// address was theirs, a shared desk) loses only that identifier: nothing
-// else of it goes, so no one can take a team's or a project's knowledge
-// with them by giving it their address. Every memory in their own word
+// it or relating to it is covered, so it goes with its names. A card
+// filed under another kind may also be theirs. Take it whole only if
+// every identifier is theirs. An independent identifier protects a
+// shared card, which loses only their identifiers. Every memory in their own word
 // (its speaker is them) is covered too, whatever it is about. Covered
 // memories are hidden at once (memories.ts `unerasedSql`, by
 // `person_erasure_memories`) and deleted by the tick. A confirmation of
@@ -42,7 +41,7 @@ import { accessOfKey } from "./reader-sets.ts";
 // identifier out and writes the rest, answering as it would for an
 // identifier it holds nowhere. What is drawn from a source (extraction, a
 // write resting on a version, a restore of one) also leaves out an entity
-// of kind `person` holding a closed identifier, with what is about it or
+// identified only by closed identifiers or a person with one, with what is about it or
 // relates to it, and what is in their word, so nothing drawn again from a
 // source that stays makes their card again (by a name it may).
 //
@@ -119,18 +118,18 @@ export const namingOf = async (
 export const closedOf = (
   sql: SqlStorage,
   subjects: readonly string[]
-): Set<string> =>
+): Map<string, string> =>
   subjects.length === 0
-    ? new Set()
-    : new Set(
+    ? new Map<string, string>()
+    : new Map(
         sql
-          .exec<{ subject: string }>(
-            `SELECT subject FROM person_erasure_subjects
+          .exec<{ subject: string; erasure: string }>(
+            `SELECT subject, erasure FROM person_erasure_subjects
             WHERE subject IN (SELECT value FROM json_each(?1))`,
             JSON.stringify(subjects)
           )
           .toArray()
-          .map(({ subject }) => subject)
+          .map(({ subject, erasure }) => [subject, erasure])
       );
 
 /** Whether a person's erasure took the person whose subject is `person`. */
@@ -148,11 +147,9 @@ export const isErasedPerson = (
     .toArray().length > 0;
 
 /**
- * `entities` (`identifiers` theirs, in order) as a write keeps them: every
- * identifier a person's erasure closed stripped; and the keys of those of
- * kind `person` that held one: the erased person's card, by exact
- * evidence, which what is drawn from a source leaves out whole
- * (`leavingOutCards`).
+ * Strip closed identifiers and flag the cards to leave out entirely.
+ * One closed identifier is enough on a person card. Any other kind
+ * must have at least one identifier and no independent one.
  */
 export const strippedOf = <
   Entity extends {
@@ -173,7 +170,12 @@ export const strippedOf = <
     const kept = given.filter(
       (_identifier, at) => !closed.has(subjects[at] ?? "")
     );
-    if (entity.kind === "person" && kept.length < given.length) {
+    if (
+      kept.length < given.length &&
+      (entity.kind === "person" ||
+        (kept.length === 0 &&
+          new Set(subjects.map((subject) => closed.get(subject))).size === 1))
+    ) {
       erased.add(entity.key);
     }
     return kept.length === given.length
@@ -184,12 +186,8 @@ export const strippedOf = <
 };
 
 /**
- * What is drawn from a source (`entities` and `memories`, `identifiers`
- * the entities' in order) as a person's erasure leaves it: every closed
- * identifier stripped (`strippedOf`); an entity of kind `person` that held
- * one is the erased person's card, left out with every memory about it or
- * relating to it; an entity no memory left names is left out too. So
- * nothing drawn again from a source that stays makes or feeds their card.
+ * Leave erased cards out of source-derived writes, along with memories
+ * mentioning them on either side and entities no surviving memory names.
  */
 export const leavingOutCards = <
   Entity extends {
@@ -229,8 +227,8 @@ export const leavingOutCards = <
 export type HeldIdentifier = readonly [type: string, folded: string];
 
 /**
- * An entity holding one of a person's identifiers: their card (kind
- * `person`), taken whole, or anyone else's, which only loses theirs.
+ * A matching card is taken whole when it belongs to the person alone.
+ * Otherwise it loses only the matching identifiers.
  */
 export interface HeldEntity {
   row: number;
@@ -239,23 +237,38 @@ export interface HeldEntity {
 }
 
 /** The entities holding one of `identifiers` (above), in one statement. */
-export const entitiesHolding = (
+const entitiesHolding = (
   sql: SqlStorage,
-  identifiers: readonly HeldIdentifier[]
+  identifiers: readonly HeldIdentifier[],
+  subjects: readonly string[]
 ): HeldEntity[] =>
   identifiers.length === 0
     ? []
     : sql
         .exec<{ row: number; id: string; alone: number }>(
-          `SELECT DISTINCT entities.row AS row, entities.id AS id,
-            entities.kind = 'person' AS alone
-          FROM json_each(?1) AS given
-          CROSS JOIN entity_names
-            ON entity_names.type = given.value ->> 0
-            AND entity_names.folded = given.value ->> 1
-          CROSS JOIN entities ON entities.row = entity_names.entity
+          `WITH holders AS (
+            SELECT DISTINCT entity_names.entity FROM json_each(?1) AS given
+            CROSS JOIN entity_names
+              ON entity_names.type = given.value ->> 0
+              AND entity_names.folded = given.value ->> 1
+          )
+          SELECT entities.row AS row, entities.id AS id,
+            entities.kind = 'person' OR (NOT EXISTS (
+              SELECT 1 FROM entity_names other
+              WHERE other.entity = entities.row AND other.type IN ('email', 'ref')
+                AND NOT EXISTS (
+                  SELECT 1 FROM json_each(?1) owned
+                  WHERE other.type = owned.value ->> 0
+                    AND other.folded = owned.value ->> 1
+                )
+            ) AND NOT EXISTS (
+              SELECT 1 FROM restore_cards r WHERE r.entity=entities.id
+                AND r.subject NOT IN (SELECT 'other:' || value FROM json_each(?2))
+            )) AS alone
+          FROM holders CROSS JOIN entities ON entities.row = holders.entity
           ORDER BY entities.row`,
-          JSON.stringify(identifiers)
+          JSON.stringify(identifiers),
+          JSON.stringify(subjects)
         )
         .toArray()
         .map(({ row, id, alone }) => ({ row, id, alone: alone === 1 }));
@@ -461,8 +474,8 @@ export const applyPerson = (
   { people, identifiers, subjects }: PersonFound
 ): number => {
   let changed = 0;
-  const holding = entitiesHolding(sql, identifiers);
-  // And each card of kind `person` a restore's export gives with one of the
+  const holding = entitiesHolding(sql, identifiers, subjects);
+  // And each card a restore's export gives with one of the
   // identifiers it closes (`restore_cards`): the store may hold its lines by
   // name alone yet, a restore not through. Taken by its id; their rows go.
   const closing = [
@@ -470,7 +483,11 @@ export const applyPerson = (
     ...sql
       .exec<{ entity: string }>(
         `SELECT DISTINCT entity FROM restore_cards
-        WHERE subject IN (SELECT value FROM json_each(?1))`,
+        WHERE subject IN (SELECT value FROM json_each(?1))
+        UNION SELECT r.entity FROM restore_cards r
+        WHERE r.subject IN (SELECT 'other:' || value FROM json_each(?1))
+        AND NOT EXISTS (SELECT 1 FROM restore_cards other WHERE other.entity=r.entity
+          AND other.subject NOT IN (SELECT 'other:' || value FROM json_each(?1)))`,
         JSON.stringify(subjects)
       )
       .toArray()
@@ -512,6 +529,7 @@ export const applyPerson = (
   sql.exec(
     `DELETE FROM restore_cards
     WHERE subject IN (SELECT value FROM json_each(?1))
+      OR subject IN (SELECT 'other:' || value FROM json_each(?1))
       OR entity IN (SELECT value FROM json_each(?2))`,
     JSON.stringify(subjects),
     JSON.stringify([
@@ -641,66 +659,25 @@ export const staleIfClosed = (
   );
 };
 
-/**
- * Closes, for a restore of the export `restoring` (restore.ts `checkPart`),
- * each card its lines give: `entities` with the subjects of the
- * identifiers each line gives them (`identifiers`, in order). One of kind
- * `person` holding an identifier a person's erasure closed is theirs, by
- * the rule an add leaves it out by (`strippedOf`): closed by its id under
- * that erasure, so every line about it or relating to it is passed over
- * (restore.ts `passesOverMemory`), whichever comes first; and `restoring`
- * made stale, as it holds their card. The store holds nothing of it to
- * hide: a restore writes no line before every part is checked, and an
- * erasure meanwhile took any card the check had recorded
- * (`restore_cards`, `applyPerson`). In the caller's transaction.
- */
-export const closeCards = (
-  sql: SqlStorage,
-  restoring: string,
-  entities: readonly {
-    id: string;
-    kind: string;
-    identifiers: readonly Identifier[];
-  }[],
-  identifiers: readonly string[][]
-): void => {
-  const { erased } = strippedOf(
-    sql,
-    entities.map((entity) => ({ ...entity, key: entity.id })),
-    identifiers
+// An export can give one card's identifiers on different lines, even in
+// different parts. Only decide ownership after checking them all. A plain
+// hash identifies a person card. Other cards need every hash to match
+// the same erasure. The prefix cannot collide with a SHA-256 digest.
+export const restoreIdentifier = (kind: string, subject: string): string =>
+  kind === "person" ? subject : `other:${subject}`;
+
+export const closeCards = (sql: SqlStorage): void => {
+  sql.exec(
+    `INSERT OR IGNORE INTO person_erasure_subjects (subject, erasure)
+     SELECT 'entity:' || card.entity, min(closed.erasure)
+     FROM restore_cards card
+     LEFT JOIN person_erasure_subjects closed ON closed.subject =
+       CASE WHEN card.subject LIKE 'other:%' THEN substr(card.subject, 7) ELSE card.subject END
+     GROUP BY card.entity
+     HAVING count(closed.erasure) > 0 AND
+       (min(card.subject) NOT LIKE 'other:%' OR
+        (count(*) = count(closed.erasure) AND min(closed.erasure) = max(closed.erasure)))`
   );
-  for (const [index, { id }] of entities.entries()) {
-    const [by] = erased.has(id)
-      ? sql
-          .exec<{ key: string; person: string }>(
-            `SELECT closed.erasure AS key, erasures.subject AS person
-            FROM person_erasure_subjects AS closed
-            JOIN erasures ON erasures.key = closed.erasure
-            WHERE closed.subject IN (SELECT value FROM json_each(?1))
-            LIMIT 1`,
-            JSON.stringify(identifiers[index] ?? [])
-          )
-          .toArray()
-      : [];
-    if (by !== undefined) {
-      sql.exec(
-        `INSERT OR IGNORE INTO person_erasure_subjects (subject, erasure)
-        VALUES (?1, ?2)`,
-        entityClosureOf(id),
-        by.key
-      );
-      // The export holds her card: stale as any export taken before her
-      // erasure (exports.ts `staleSql`), so no file of it is served, it
-      // lists none, and it is retired once its restore is through. Set
-      // here, as the store may not have known it when she was erased.
-      sql.exec(
-        `INSERT OR IGNORE INTO export_sources (export, subject, version, written)
-        VALUES (?1, ?2, 0, 1)`,
-        restoring,
-        by.person
-      );
-    }
-  }
 };
 
 /**

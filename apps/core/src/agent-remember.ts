@@ -83,7 +83,7 @@ const parameters = obj({
       obj({
         kind: str({
           pattern: entityKeyPattern.source,
-          description: `A singular lowercase kind. Prefer these when applicable: ${memoryChoices.kinds.join(", ")}.`,
+          description: `A singular lowercase kind. Always use "person" for an individual human, including an employee, customer contact, patient, captain or candidate. Prefer these when applicable: ${memoryChoices.kinds.join(", ")}.`,
         }),
         name: str({
           minLength: 1,

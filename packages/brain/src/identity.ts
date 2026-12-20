@@ -201,15 +201,20 @@ const relationEnds = (
   attribute: string | undefined,
   oneValue: boolean | undefined
 ) => {
-  const outgoing = attribute !== undefined || oneValue === true;
+  let index = "";
+  if (attribute !== undefined) {
+    index = "INDEXED BY memories_entity_idx";
+  } else if (oneValue === true) {
+    index = "INDEXED BY memories_entity_object_idx";
+  }
   return sql.exec<{ other: number }>(
     `WITH ${readableSql}
-      SELECT m.object AS other FROM json_each(?1) asked CROSS JOIN memories m ${outgoing ? "INDEXED BY memories_entity_idx" : ""} ON m.entity=asked.value
+      SELECT m.object AS other FROM json_each(?1) asked CROSS JOIN memories m ${index} ON m.entity=asked.value
       WHERE m.object IS NOT NULL AND m.learned_at<=?4 AND ${visibleTo(audience)}
       ${oneValue === true ? "AND m.one_value=1" : ""}
       ${attribute === undefined ? "" : "AND m.attribute=?"}
       ${
-        outgoing
+        index
           ? ""
           : `UNION ALL SELECT m.entity FROM json_each(?1) asked CROSS JOIN memories m ON m.object=asked.value
       WHERE m.learned_at<=?4 AND ${visibleTo(audience)}`

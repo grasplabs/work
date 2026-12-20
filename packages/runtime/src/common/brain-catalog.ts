@@ -6,6 +6,8 @@ import {
   memoryAttributeSchema,
   identifierSchema,
   isPersonalAttribute,
+  isPersonalIdentifier,
+  isGraspKind,
   memoryIdSchema,
   namesPerEntityMax,
   recallQuestionSchema,
@@ -91,7 +93,16 @@ const inputs = {
     ),
   fact: z
     .strictObject({
-      about: memoryAboutSchema,
+      about: memoryAboutSchema.refine(
+        (about) =>
+          isGraspKind(about.kind) ||
+          !about.identifiers.some(isPersonalIdentifier),
+        {
+          path: ["identifiers"],
+          message:
+            "Use person for individuals. Custom kinds cannot have email or Grasp person identifiers.",
+        }
+      ),
       attribute: memoryAttributeSchema
         .refine((name) => !isPersonalAttribute(name))
         .optional(),

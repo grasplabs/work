@@ -224,7 +224,14 @@ const world = async () => {
     [fromApp("d", `${doraName} reviews ${marker.doraReviews}`)]
   );
   await add(
-    [{ key: "p", id: project, kind: "project" }],
+    [
+      {
+        key: "p",
+        id: project,
+        kind: "project",
+        identifiers: [{ type: "ref", value: `projects:${project}` }],
+      },
+    ],
     [fromApp("p", `${projectName} ends ${marker.projectEnds}`)]
   );
   return {

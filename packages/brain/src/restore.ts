@@ -16,7 +16,7 @@ import {
   sourceIdSchema,
   storeBytesMax,
 } from "./contract.ts";
-import type { Vocabulary, Access, RestoreStatus } from "./contract.ts";
+import type { Access, RestoreStatus } from "./contract.ts";
 import { enqueueEmbedding } from "./embedding.ts";
 import { keepNames } from "./entities.ts";
 import {
@@ -74,6 +74,7 @@ import {
 } from "./memories.ts";
 import {
   closeCards,
+  restoreIdentifier,
   closedOf,
   entityClosureOf,
   isErasedPerson,
@@ -85,9 +86,10 @@ import {
 } from "./people.ts";
 import type { Naming } from "./people.ts";
 import { readerSetKeyOf, readerSetOf } from "./reader-sets.ts";
-import { planOf, restatementOf, valueKeyFor } from "./remember.ts";
+import { restatementOf, valueKeyFor } from "./remember.ts";
 import { memoriesWrittenSinceSql, restoreFailedSql } from "./restoring.ts";
 import { indexSkill } from "./skill-index.ts";
+import { isPersonalType } from "./vocabulary.ts";
 import { indexMemoryWords } from "./word-index.ts";
 import { WorkError, defineWork, enqueueWork } from "./work.ts";
 import type { WorkContext } from "./work.ts";
@@ -411,35 +413,30 @@ const addOf = (line: MemoryLine): unknown => ({
   ],
 });
 
-/**
- * Whether `line` is a memory an add would take as groups' (the add's
- * own rules: contract.ts `newMemoriesSchema` and its plan), resting on a
- * version or a writer, never both; drawn by extraction from a version
- * alone.
- */
-const isMemoryToRestore = (
-  line: MemoryLine,
-  vocabulary: Vocabulary
-): boolean => {
-  if (
-    (line.attribute === null && line.oneValue) ||
-    !readByGroups(line.access) ||
-    (line.writer === null) === (line.source === null) ||
-    (line.source === null) !== (line.version === null) ||
-    (line.source === null && (line.extractor ?? null) !== null)
-  ) {
-    return false;
+// Format 8 stores relation shape and cardinality. A host may retire
+// fields or change their rules between the export and this restore.
+const isMemoryToRestore = (line: MemoryLine): boolean => {
+  const keys = new Set(line.entities.map(({ id }) => id));
+  const mentioned = new Set([line.about]);
+  if (line.object !== null) {
+    mentioned.add(line.object);
   }
-  const adding = newMemoriesSchema.safeParse(addOf(line));
-  if (!adding.success) {
-    return false;
-  }
-  try {
-    planOf(adding.data, vocabulary);
-  } catch {
-    return false;
-  }
-  return true;
+  return (
+    keys.size === line.entities.length &&
+    keys.size === mentioned.size &&
+    [...mentioned].every((id) => keys.has(id)) &&
+    (line.attribute === null
+      ? !line.oneValue
+      : (line.value === null) !== (line.object === null)) &&
+    (!isPersonalType(line.type) ||
+      (line.speaker.kind === "internal" &&
+        line.speaker.person === line.writer)) &&
+    readByGroups(line.access) &&
+    (line.writer === null) !== (line.source === null) &&
+    (line.source === null) === (line.version === null) &&
+    (line.source !== null || (line.extractor ?? null) === null) &&
+    newMemoriesSchema.safeParse(addOf(line)).success
+  );
 };
 
 /** A line of a part (exports.ts): a version's, or one of the memories' steps'. */
@@ -478,7 +475,6 @@ const partLinesOf = async (
   bucket: BrainBucket,
   id: string,
   part: Manifest["parts"][number],
-  vocabulary: Vocabulary,
   builtInSkillPrefix?: string
 ): Promise<PartLine[] | undefined> => {
   const object = await bucket.get(exportKeyOf(id, part.file));
@@ -507,7 +503,7 @@ const partLinesOf = async (
       !checked.success ||
       (!isVersionLine(checked.data) &&
         checked.data.kind === "memory" &&
-        !isMemoryToRestore(checked.data, vocabulary)) ||
+        !isMemoryToRestore(checked.data)) ||
       (builtInSkillPrefix !== undefined &&
         isVersionLine(checked.data) &&
         checked.data.source.startsWith(builtInSkillPrefix))
@@ -1141,11 +1137,10 @@ const checkPart = async (
   id: string,
   index: number,
   part: Manifest["parts"][number],
-  vocabulary: Vocabulary,
   builtInSkillPrefix?: string
 ): Promise<void> => {
   const [lines, holdings] = await Promise.all([
-    partLinesOf(bucket, id, part, vocabulary, builtInSkillPrefix),
+    partLinesOf(bucket, id, part, builtInSkillPrefix),
     partHoldingsOf(bucket, id, index),
   ]);
   const heldByLines = await Promise.all(
@@ -1164,33 +1159,27 @@ const checkPart = async (
   storage.transactionSync(() => {
     const { sql } = storage;
     recordExportSources(sql, id, [...(holdings ?? []), ...fromLines]);
-    // Each card of a person an erasure took, as the export gives it, closed
-    // before any line is written (every part is checked first, on every
-    // start): so every line about it is passed over, whichever comes first
-    // in the export, and nothing rests on what an earlier start recorded.
+    // Stage exact identifiers across the entire export before deciding
+    // which cards belong to erased people, including name-only lines.
     for (const [at, { entities }] of memoryLines.entries()) {
       const subjects = namings[at] ?? [];
-      // Every card of kind `person` it gives, by its identifiers' subjects:
-      // so an erasure before the restore is through takes it by its id.
       for (const [place, entity] of entities.entries()) {
-        for (const subject of entity.kind === "person"
-          ? (subjects[place] ?? [])
-          : []) {
+        for (const subject of subjects[place] ?? []) {
           sql.exec(
             "INSERT OR IGNORE INTO restore_cards (subject, entity) VALUES (?, ?)",
-            subject,
+            restoreIdentifier(entity.kind, subject),
             entity.id
           );
         }
       }
-      closeCards(sql, id, entities, subjects);
     }
     // What a person's erasure took by a card or by its id, whose line is
     // passed over: its files hold it still.
     staleIfClosed(
       sql,
       id,
-      memoryLines.flatMap((line) => [
+      memoryLines.flatMap((line, at) => [
+        ...(namings[at]?.flat() ?? []),
         memoryClosureOf(line.id),
         entityClosureOf(line.about),
         ...(line.object === null ? [] : [entityClosureOf(line.object)]),
@@ -1217,6 +1206,7 @@ const checkPart = async (
  */
 const adoptChecked = (storage: DurableObjectStorage, id: string): void => {
   storage.transactionSync(() => {
+    closeCards(storage.sql);
     storage.sql.exec(
       `UPDATE exports SET state = 'done', finished_at = ?1
       WHERE id = ?2 AND state = 'restoring'
@@ -1237,7 +1227,7 @@ const adoptChecked = (storage: DurableObjectStorage, id: string): void => {
  */
 const restorePart = async (
   id: string,
-  { storage, bucket, again, vocabulary, builtInSkillPrefix }: WorkContext,
+  { storage, bucket, again, builtInSkillPrefix }: WorkContext,
   db: DrizzleSqliteDODatabase
 ): Promise<void> => {
   const { sql } = storage;
@@ -1260,7 +1250,9 @@ const restorePart = async (
       settleNow(storage, id, "failed");
       return;
     }
-    adoptChecked(storage, id);
+    if (row.part === 0) {
+      adoptChecked(storage, id);
+    }
   }
   const index = checking ? row.checked : row.part;
   const part = parts[index];
@@ -1269,25 +1261,11 @@ const restorePart = async (
     return;
   }
   if (checking) {
-    await checkPart(
-      storage,
-      bucket,
-      id,
-      index,
-      part,
-      vocabulary,
-      builtInSkillPrefix
-    );
+    await checkPart(storage, bucket, id, index, part, builtInSkillPrefix);
     again(1);
     return;
   }
-  const lines = await partLinesOf(
-    bucket,
-    id,
-    part,
-    vocabulary,
-    builtInSkillPrefix
-  );
+  const lines = await partLinesOf(bucket, id, part, builtInSkillPrefix);
   if (lines === undefined) {
     settleNow(storage, id, "failed");
     return;

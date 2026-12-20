@@ -1,5 +1,9 @@
 import { isPersonalAttribute as personalIn } from "./brain-contract.ts";
-import type { AttributeRule, Vocabulary } from "./brain-contract.ts";
+import type {
+  AttributeRule,
+  Identifier,
+  Vocabulary,
+} from "./brain-contract.ts";
 
 export {
   skillNameSchema,
@@ -29,6 +33,9 @@ export {
   recallQuestionSchema,
   recallBudgetSchema,
 } from "./brain-contract.ts";
+
+export const isPersonalIdentifier = ({ type, value }: Identifier): boolean =>
+  type === "email" || value.startsWith("grasp:person:");
 
 const team = {
   aliases: "équipe equipo ploeg",

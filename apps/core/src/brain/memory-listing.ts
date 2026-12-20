@@ -29,6 +29,7 @@ import type {
   VersionChangePart,
 } from "@grasp-os/brain/contract";
 import { memoryText } from "@grasp-os/runtime/brain";
+import { isPersonalIdentifier } from "@grasp-os/shared/brain-code";
 import { brainShelfSearchMinLength } from "@grasp-os/shared/brain-memories";
 import { z } from "zod";
 
@@ -134,6 +135,7 @@ export interface StoredEntity {
    * never shared (`publishAs`).
    */
   borrowed: boolean;
+  personalIdentifier?: true;
   /**
    * The shared entity a borrowed one stands for, while they may read it:
    * what a forgotten memory of theirs about it is saved again about
@@ -141,6 +143,16 @@ export interface StoredEntity {
    */
   standsFor?: EntityId;
 }
+
+/** Check all visible identifiers, including those on later pages. */
+export const hasPersonalIdentifier = async (
+  store: Brain,
+  reader: PersonReader,
+  entity: EntityId
+): Promise<boolean> => {
+  const { identifiers } = await entityNamesOf(store, reader, entity);
+  return identifiers.some(isPersonalIdentifier);
+};
 
 /** Whether the card is that shared entity's still (`standingMemoriesOf`). */
 export const standingFor = async (
@@ -433,7 +445,7 @@ export const memoriesAs = async (
   // The person on their own Brain page: both stores (`"person"` reach).
   const reader = await personReaderOf(env, personId);
   const store = storeNamed(env, reader, entity.store);
-  const [page, read] = await Promise.all([
+  const [page, read, personal] = await Promise.all([
     store.readMemories({
       entity: entity.id,
       reader,
@@ -441,10 +453,16 @@ export const memoriesAs = async (
       ...(after === undefined ? {} : { after }),
     }),
     store.readEntity({ entity: entity.id, reader }),
+    entity.store === "own" && hasPersonalIdentifier(store, reader, entity.id),
   ]);
   return {
     entity:
-      read === null ? null : await liveNamed(env, reader, entity.store, read),
+      read === null
+        ? null
+        : {
+            ...(await liveNamed(env, reader, entity.store, read)),
+            ...(personal && { personalIdentifier: true }),
+          },
     memories: await storedMemories(store, entity.store, reader, page.memories),
     next: page.more && page.next !== undefined ? page.next : null,
   };

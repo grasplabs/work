@@ -1,11 +1,13 @@
 import type { NewEntity, NewMemory } from "@grasp-os/brain/contract";
+import { reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { exportSettled, restoredAfterLoss } from "./export-reads.ts";
 import type { Store } from "./export-reads.ts";
 import { copyOf } from "./store-copy.ts";
 
+const fleet = (): Store => env.FLEET_STORE.getByName("brain");
 const open = (): Store => env.OPEN_STORE.getByName("brain");
 const access = { kind: "audience", group: "fleet" } as const;
 const reader = { person: "sam", groups: ["fleet"] };
@@ -37,6 +39,10 @@ const write = async (store: Store, ...memories: NewMemory[]) =>
   });
 
 describe("host vocabularies", () => {
+  beforeEach(async () => {
+    await reset();
+  });
+
   it("keeps open fields, extracts a second domain and restores both without a vocabulary", async () => {
     const empty = await copyOf(open());
     const first = await write(
@@ -174,6 +180,38 @@ describe("host vocabularies", () => {
     expect(pack.memories[0]?.statement).toBe("May 12.");
   });
 
+  it("restores stored cardinality and relations after a host retires its vocabulary", async () => {
+    const empty = await copyOf(open());
+    const { entities } = await fleet().addMemories({
+      change: crypto.randomUUID(),
+      access,
+      entities: [
+        vessel,
+        { key: "device", kind: "instrument", names: ["Sonar"] },
+      ],
+      memories: [
+        fact("inspection_due", "May"),
+        { ...fact("carries", "Sonar"), value: undefined, object: "device" },
+      ],
+    });
+    const { id } = await fleet().startExport("test");
+    await expect(exportSettled(fleet, id)).resolves.toBe("done");
+    await expect(restoredAfterLoss(open, id, empty)).resolves.toBe("done");
+    const entity = entities.ship ?? "";
+    const card = await open().readCard({ reader, entity });
+    expect(card?.relations).toMatchObject([
+      { attribute: "carries", other: { id: entities.device } },
+    ]);
+    const snapshot = await copyOf(open());
+    const rows = snapshot.tables.find(({ name }) => name === "memories")?.rows;
+    expect(
+      rows?.find(({ attribute }) => attribute === "inspection_due")
+    ).toMatchObject({ one_value: 1, value: "May", object: null });
+    expect(
+      rows?.find(({ attribute }) => attribute === "carries")
+    ).toMatchObject({ one_value: 0, value: null });
+  });
+
   it("replaces a single value within one lineage and disputes conflicting evidence", async () => {
     const store = env.FLEET_STORE.getByName("brain");
     const first = await write(
@@ -205,6 +243,13 @@ describe("host vocabularies", () => {
     await expect(write(store, fact("captain_note", "Private"))).rejects.toThrow(
       "own word"
     );
+    await expect(
+      write(store, {
+        ...fact("captain_note", "Private"),
+        speaker: { kind: "internal", person: "sam" },
+        basis: { kind: "writer", writer: "sam" },
+      })
+    ).rejects.toThrow("own word");
     await expect(
       write(open(), { ...fact("area", "Baltic"), type: "preference" })
     ).rejects.toThrow("own word");

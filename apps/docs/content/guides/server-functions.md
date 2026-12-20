@@ -467,6 +467,8 @@ The fields in `about` identify the subject of this write. You can supply them di
 
 Choose a singular `kind` and an optional `attribute` without registering either. Both keys start with a lowercase ASCII letter and contain up to 64 lowercase letters, digits, underscores or hyphens. Keep `about` to the fields shown above. A note needs only `about` and a `statement` of up to 1,000 characters. For a structured fact, add an `attribute` and a text `value` of up to 500 characters. Apps cannot write relations, preferences or instructions.
 
+Always use `kind: "person"` for an individual human, including an employee, customer contact, patient, captain or candidate. Custom kinds cannot use email identifiers or `grasp:person:` references. Use a stable reference from your system for a custom kind.
+
 For example, use `about: { kind: "vessel", names: ["Aurora"], identifiers: [{ type: "ref", value: "fleet:V-42" }] }` with `attribute: "operating_area"`, `value: "North Sea"` and `statement: "Aurora operates in the North Sea."` A lab can use `instrument` with `compatible_sample` in the same way. On an open field, distinct values stay side by side. Repeating the same value from the same App updates that entry. A field Grasp defines as single-valued, such as a customer's status, follows the replacement rules below.
 
 A customer has one current `status` per source. When this App changes its status from `active` to `inactive`, the earlier value stays in history. Different `requirement` values can coexist. If independent sources disagree on a single value, readers who can see both sides can check `contested` on the card.

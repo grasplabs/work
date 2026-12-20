@@ -1242,9 +1242,9 @@ describe("what the store refuses", () => {
         speaker: { kind: "internal", person: unique("other") },
         basis: theirOwn,
       }),
-      // A person's own word, written by them: taken.
+      // A preference by type requires their own word even without a personal field.
       bob({
-        attribute: "preference",
+        type: "preference",
         value: "Short calls",
         speaker: herself,
         basis: theirOwn,
@@ -2151,7 +2151,7 @@ describe("what a reader sees of a retire and of an extraction", () => {
 
 describe("an instruction, a retire's repeat, and an extraction mark's readers", () => {
   // Threat 6: an instruction never steers anyone but its writer.
-  it("takes an instruction only for its writer alone, and a preference for a group too", async () => {
+  it("keeps instructions and personal attributes readable by their writer alone", async () => {
     const group = unique("g");
     const person = unique("pat");
     const said = async (
@@ -2190,12 +2190,14 @@ describe("an instruction, a retire's repeat, and an extraction mark's readers", 
         }),
         said("instruction", "instruction", alone),
         said("preference", "preference", audience(group)),
+        said("preference", "preference", alone),
       ])
     ).resolves.toStrictEqual([
       "refused",
       "refused",
       "refused",
       "added",
+      "refused",
       "added",
     ]);
   });

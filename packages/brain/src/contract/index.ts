@@ -469,7 +469,8 @@ export interface Brain {
    * Erases from the shared store what it derived about `person`, and what
    * is in their own word, for an erasure of the person (erasure.ts
    * `erasePersonShared`, people.ts): every memory whose speaker is them;
-   * on an entity of kind `person` holding one of `identifiers`, their card,
+   * on an entity of kind `person` holding one of `identifiers`, or a card
+   * identified exclusively by those identifiers,
    * every memory about it or relating to it, so it goes whole with its
    * names; on any other entity holding one of them, that identifier alone.
    * Hidden from every read at once, recorded in the ledger, deleted by the
@@ -481,7 +482,7 @@ export interface Brain {
    * write resting on a version) also leaves out a person's card holding
    * one, with what is about it or relates to it, and their word. A restore
    * of an export (`startRestore`), before it writes any line and again on
-   * every start, closes each `person` card the export gives with one, and
+   * every start, closes each matching card using the same rule, and
    * then passes over every line about it or relating to it, whichever
    * comes first, and every line in their word; another entity only loses
    * the identifier. Closed for good: nothing opens one again, also once

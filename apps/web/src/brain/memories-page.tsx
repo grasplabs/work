@@ -194,19 +194,13 @@ const kinds: readonly Kind[] = [
 ];
 
 /** The kinds each pill shows, after the one of what is theirs alone. */
-const kindsOf: Record<Exclude<Kind, "own">, readonly BrainEntityKind[]> = {
+const kindsOf: Record<
+  Exclude<Kind, "own" | "things">,
+  readonly BrainEntityKind[]
+> = {
   routines: ["routine"],
   people: ["person", "team"],
   customers: ["customer", "supplier"],
-  things: [
-    "product",
-    "term",
-    "project",
-    "tool",
-    "app",
-    "workflow",
-    "connection",
-  ],
 };
 
 /** Whether `entity` is of the kind `filter` shows. */
@@ -217,7 +211,9 @@ const inFilter = (filter: "all" | Kind, entity: BrainShelfEntity): boolean => {
   if (filter === "own") {
     return entity.entity.store === "own";
   }
-  return kindsOf[filter].includes(entity.kind);
+  return filter === "things"
+    ? !Object.values(kindsOf).some((group) => group.includes(entity.kind))
+    : kindsOf[filter].includes(entity.kind);
 };
 
 /** What each pill says. */

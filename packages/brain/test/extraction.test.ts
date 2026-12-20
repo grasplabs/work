@@ -38,9 +38,11 @@ import {
 } from "../src/extraction.ts";
 import type { BrainStore } from "../src/store.ts";
 import { workParkedMs } from "../src/work.ts";
+import { copyOf, restore as restoreStore } from "./store-copy.ts";
 
 type Store = DurableObjectStub<BrainStore>;
 
+const open = (): Store => env.OPEN_STORE.getByName("brain");
 const shared = (): Store => env.BRAIN_STORE.getByName("brain");
 
 const unique = (name: string): string =>
@@ -110,10 +112,11 @@ const ask: AskModel = async (request) => {
 let clock = Date.now();
 const tick = async (
   minutes = 1,
-  contextTokens: number | null = null
+  contextTokens: number | null = null,
+  store: Store = shared()
 ): Promise<void> => {
   clock += minutes * 60_000;
-  await shared().work({
+  await store.work({
     ask,
     at: new Date(clock),
     embedders: noModel,
@@ -813,6 +816,74 @@ describe("extracting memories", () => {
     await expect(entitiesNamed(seller, name)).resolves.toStrictEqual([]);
     await tick();
     await expect(entitiesNamed(seller, name)).resolves.toStrictEqual([]);
+  });
+
+  it("erases a misclassified employee and keeps the card out of later extractions", async () => {
+    const group = unique("staff");
+    const reader = { person: unique("p"), groups: [group] };
+    const name = unique("Alice");
+    const email = `${name}@example.org`;
+    const quote = `${name} runs logistics.`;
+    const text = `${quote} Contact ${email}`;
+    answers.set(
+      name,
+      answering({
+        entities: [
+          { key: "c", kind: "employee", names: [name], emails: [email] },
+        ],
+        memories: [customerFact(quote, quote, "role", "logistics")],
+      })
+    );
+    const extract = async () => {
+      await added(text, audience(group), { extract: fromOutside() });
+      await tick();
+    };
+    await extract();
+    await expect(readAs(reader, name)).resolves.toMatchObject([
+      { value: "logistics" },
+    ]);
+    await shared().erasePersonShared({
+      person: unique("person"),
+      identifiers: [{ type: "email", value: email }],
+      reason: "person_erased",
+    });
+    await expect(entitiesNamed(reader, name)).resolves.toStrictEqual([]);
+    await extract();
+    await expect(entitiesNamed(reader, name)).resolves.toStrictEqual([]);
+  });
+
+  it("keeps an unfiled fact and a mentioned entity when field proposals do not fit", async () => {
+    const group = unique("fleet");
+    const reader = { person: unique("p"), groups: [group] };
+    const name = unique("Aurora");
+    const device = unique("Sonar");
+    const quote = `${name} carries ${device}.`;
+    const area = `${name} sails in the Baltic.`;
+    answers.set(
+      name,
+      answering({
+        entities: [
+          { key: "c", kind: "vessel", names: [name] },
+          { key: "device", kind: "instrument", names: [device] },
+        ],
+        memories: [
+          { ...documentFact(0, quote), attribute: "carries", object: "device" },
+          customerFact(area, area, "a".repeat(65), "Baltic"),
+        ],
+      })
+    );
+    await added(`${quote} ${area}`, audience(group), {
+      extract: fromOutside(),
+    });
+    await tick();
+    const [ship] = await entitiesNamed(reader, name);
+    const card = await shared().readCard({ reader, entity: ship?.id ?? "" });
+    expect(card?.relations).toMatchObject([
+      { attribute: null, other: { name: device } },
+    ]);
+    expect(card?.notes).toMatchObject([
+      { attribute: null, statement: area, value: "Baltic" },
+    ]);
   });
 
   it("copies both sides of a relation without carrying a private alias or restoring an erased person", async () => {
@@ -3742,6 +3813,64 @@ describe("extracting memories", () => {
     });
 
     expect(queued).toBe("refused");
+  });
+
+  it("redraws an interrupted relation under the vocabulary in force on resume", async () => {
+    const fleet = env.FLEET_STORE.getByName("brain");
+
+    const group = unique("fleet");
+    const name = unique("Aurora");
+    const quote = `${name} carries Sonar in the Baltic.`;
+    const entity = { key: "ship", kind: "vessel", names: [name] };
+    const memory = { about: "ship", type: "fact", statement: quote, quote };
+    answers.set(
+      name,
+      answering({
+        entities: [
+          entity,
+          { key: "device", kind: "instrument", names: ["Sonar"] },
+        ],
+        memories: [{ ...memory, attribute: "carries", object: "device" }],
+      })
+    );
+    await fleet.addSource({
+      source: unique("doc"),
+      change: crypto.randomUUID(),
+      access: audience(group),
+      text: quote,
+      extract: fromOutside(),
+    });
+    await runInDurableObject(fleet, (_store, state) => {
+      state.storage.sql.exec(
+        "CREATE TRIGGER stop_write BEFORE INSERT ON memory_changes BEGIN SELECT RAISE(ABORT, 'interrupted'); END"
+      );
+    });
+    await tick(60, null, fleet);
+    await runInDurableObject(fleet, (_store, state) => {
+      state.storage.sql.exec("DROP TRIGGER stop_write");
+    });
+    expect(callsOf(name).map(({ purpose }) => purpose)).toStrictEqual([
+      "brain.extract",
+      "brain.extract.check",
+    ]);
+    await restoreStore(open(), await copyOf(fleet));
+    answers.set(
+      name,
+      answering({
+        entities: [entity],
+        memories: [{ ...memory, attribute: "Operating Area", value: "Baltic" }],
+      })
+    );
+    await tick(60, null, open());
+    const reader = { person: "sam", groups: [group] };
+    const found = await open().findEntities({ reader, name });
+    const card = await open().readCard({
+      reader,
+      entity: found.entities[0]?.id ?? "",
+    });
+    expect(card?.attributes).toMatchObject([
+      { attribute: "operating_area", memories: [{ value: "Baltic" }] },
+    ]);
   });
 
   it("writes what a piece kept without asking again when its write was refused, whole or not at all", async () => {

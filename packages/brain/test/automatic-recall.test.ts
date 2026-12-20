@@ -111,6 +111,47 @@ describe("automatic shared recall", () => {
     }
   );
 
+  it("keeps company paths independent of a team-only open field on the named card", async () => {
+    const { entities, memories } = await remember(
+      audience("company"),
+      [
+        { key: "a", kind: "vessel", names: ["Aurora"] },
+        { key: "b", kind: "vessel", names: ["Celeste"] },
+      ],
+      [
+        fact("a", "Sister ship.", { object: "b" }),
+        fact("b", "Baltic.", { attribute: "operating_area", value: "Baltic" }),
+        fact("a", "Docked."),
+      ]
+    );
+    const request = {
+      question: "What is Aurora’s operating area?",
+      reader,
+      budget,
+      companyGroups,
+    };
+    const publicPaths = async () => {
+      const found = await shared().find(request);
+      return found.memories.entities
+        .filter((hit) => found.restrictedMemories?.has(hit.id) !== true)
+        .map(({ id, priority, bridge }) => ({ id, priority, bridge }));
+    };
+    const before = await publicPaths();
+    expect(before.map(({ id }) => id)).toContain(memories[0]);
+    await remember(
+      audience("team"),
+      [{ key: "a", id: entities.a, kind: "vessel" }],
+      [
+        fact("a", "Pacific.", {
+          attribute: "operating_area",
+          value: "Pacific",
+        }),
+      ],
+      reader
+    );
+    await expect(publicPaths()).resolves.toStrictEqual(before);
+  });
+
   it("keeps a company answer when an older team card shares its name", async () => {
     const site = [
       { key: "site", kind: "customer" as const, names: ["Harbor Supplies"] },

@@ -1009,11 +1009,16 @@ describe("sharing a memory of the person's own", () => {
   it("offers no share of a memory about a person or about something without a name", async () => {
     expect([
       await shareOffers({ ...initech, kind: "person", name: "Ben Jansen" }),
+      await shareOffers({
+        ...initech,
+        kind: "employee",
+        personalIdentifier: true,
+      }),
       await shareOffers({ ...initech, name: null }),
       // Named by the shared entity it stands for (a correction made it).
       await shareOffers({ ...initech, borrowed: true }),
       await shareOffers(initech),
-    ]).toStrictEqual([0, 0, 0, 1]);
+    ]).toStrictEqual([0, 0, 0, 0, 1]);
   });
 
   it("lists what the person shared, saying nothing of one they can no longer read, and takes it back", async () => {

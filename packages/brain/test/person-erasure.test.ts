@@ -553,7 +553,7 @@ describe("a person's erasure in the shared store", () => {
       speaker: { kind: "internal", person: bob },
       basis: { kind: "writer", writer: "app:crm" },
     });
-    // A team and a project whose only contact address was hers, and a
+    // A team and a project with their own references and her contact address, and a
     // desk that holds hers beside its own.
     const { entities } = await remember(
       group,
@@ -562,13 +562,19 @@ describe("a person's erasure in the shared store", () => {
           key: "team",
           kind: "team",
           names: [`Finance team ${marker}`],
-          identifiers: [email(local)],
+          identifiers: [
+            email(local),
+            { type: "ref", value: `directory:team-${marker}` },
+          ],
         },
         {
           key: "proj",
           kind: "project",
           names: [`Project Phoenix ${marker}`],
-          identifiers: [email(local)],
+          identifiers: [
+            email(local),
+            { type: "ref", value: `directory:project-${marker}` },
+          ],
         },
       ],
       [
@@ -683,8 +689,11 @@ describe("a person's erasure in the shared store", () => {
         `Desk moves to Utrecht ${marker}`,
       ],
       names: {
-        team: [`Finance team ${marker}`],
-        proj: [`Project Phoenix ${marker}`],
+        team: [`Finance team ${marker}`, `directory:team-${marker}`].toSorted(),
+        proj: [
+          `Project Phoenix ${marker}`,
+          `directory:project-${marker}`,
+        ].toSorted(),
         desk: [`${desk}@acme.test`, `Finance desk ${marker}`].toSorted(),
       },
       hers: [],
@@ -1591,7 +1600,10 @@ describe("a person's erasure in the shared store", () => {
           key: "d",
           kind: "team",
           names: [desk],
-          identifiers: [email(at.local)],
+          identifiers: [
+            email(at.local),
+            { type: "ref", value: "directory:desk" },
+          ],
         },
       ],
       [fromApp("d", `${desk} handles invoices ${at.marker}`)]
@@ -1647,7 +1659,7 @@ describe("a person's erasure in the shared store", () => {
     }).toStrictEqual({
       state: "done",
       seen: [],
-      desk: [[desk]],
+      desk: [[desk, "directory:desk"].toSorted()],
       byAddress: 0,
     });
   });

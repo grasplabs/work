@@ -69,12 +69,18 @@ export interface KindDefinition {
 }
 export type Vocabulary = Readonly<Record<string, KindDefinition>>;
 
+export const kindDefinitionOf = (
+  vocabulary: Vocabulary,
+  kind: string
+): KindDefinition | undefined =>
+  Object.hasOwn(vocabulary, kind) ? vocabulary[kind] : undefined;
+
 export const attributeRuleOf = (
   vocabulary: Vocabulary,
   kind: string,
   attribute: string
 ): AttributeRule | undefined => {
-  const rules = vocabulary[kind]?.attributes;
+  const rules = kindDefinitionOf(vocabulary, kind)?.attributes;
   return rules !== undefined && Object.hasOwn(rules, attribute)
     ? rules[attribute]
     : undefined;

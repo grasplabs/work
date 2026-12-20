@@ -1,4 +1,7 @@
+import { kindDefinitionOf } from "@grasp-os/shared/brain-contract";
+
 import {
+  attributeRuleOf,
   emptyVocabulary,
   rankedSubjectsMax,
   recallLimit,
@@ -1054,7 +1057,8 @@ const requestedAttributes = (
   question: string,
   ranked: StepCandidate[],
   stems: ReadonlySet<string>,
-  { attributes, vocabulary }: VocabularyTerms
+  { attributes, vocabulary }: VocabularyTerms,
+  automatic: boolean
 ) => {
   const words = new Set(sequenceOf(question));
   const requested = new Set(
@@ -1065,16 +1069,31 @@ const requestedAttributes = (
         : []
     )
   );
-  // Only inspect open keys on evidence already visible to this reader.
-  for (const { attribute, subject_kind: kind } of ranked) {
+  // A restricted key can rank its own hit, but must never choose a
+  // public bridge or answer. Cache only the lexical match, never access.
+  const matches = new Map<string, boolean>();
+  for (const hit of ranked) {
+    const { attribute, subject_kind: kind } = hit;
     if (
-      attribute !== null &&
-      !Object.hasOwn(vocabulary[kind]?.attributes ?? {}, attribute) &&
-      attribute
-        .split(keyParts)
-        .every((part) => stemsOf(part).some((stem) => stems.has(stem)))
+      attribute === null ||
+      requested.has(attribute) ||
+      attributeRuleOf(vocabulary, kind, attribute) !== undefined
     ) {
-      requested.add(attribute);
+      continue;
+    }
+    let wanted = matches.get(attribute);
+    if (wanted === undefined) {
+      wanted = attribute
+        .split(keyParts)
+        .every((part) => stemsOf(part).some((stem) => stems.has(stem)));
+      matches.set(attribute, wanted);
+    }
+    if (wanted) {
+      if (automatic && hit.restricted === 1) {
+        hit.priority = 3;
+      } else {
+        requested.add(attribute);
+      }
     }
   }
   return requested;
@@ -1103,7 +1122,7 @@ const neighboursOf = (
       return cached;
     }
     const wanted = stemsOf(
-      `${kind.replaceAll(keyParts, " ")} ${vocabulary[kind]?.aliases ?? ""}`
+      `${kind.replaceAll(keyParts, " ")} ${kindDefinitionOf(vocabulary, kind)?.aliases ?? ""}`
     ).some((form) => terms.has(form));
     matches.set(kind, wanted);
     return wanted;
@@ -1147,7 +1166,13 @@ const directedPaths = (
   lexicon: VocabularyTerms
 ) => {
   const terms = new Set(stemsOf(question));
-  const attributes = requestedAttributes(question, ranked, terms, lexicon);
+  const attributes = requestedAttributes(
+    question,
+    ranked,
+    terms,
+    lexicon,
+    scopes[0]?.search.company !== undefined
+  );
   const byWords = words.length > 0 && termsOf(question).telling.length >= 2;
   if (!attributes.size && !byWords) {
     return [];

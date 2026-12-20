@@ -400,6 +400,21 @@ describe("sharing a memory of a person's own", () => {
       statement: "Ben Jansen is leaving in May",
       quote: "Ben Jansen is leaving in May",
     });
+    const employee = await ownMemory(anna.api, anna.userId, {
+      about: {
+        kind: "employee",
+        names: ["Sam Lee"],
+        identifiers: [{ type: "email", value: "sam@example.test" }],
+      },
+      type: "fact",
+      statement: "Sam Lee leads sales",
+      quote: "Sam Lee leads sales",
+    });
+    const details = await anna.api.brainMemories.memories(
+      employee.entity,
+      null
+    );
+    expect(details.entity?.personalIdentifier).toBeTruthy();
     const nameless = await ownMemory(anna.api, anna.userId, {
       about: { kind: "customer" },
       type: "fact",
@@ -437,6 +452,7 @@ describe("sharing a memory of a person's own", () => {
       anna.api.brainMemories.publish(
         shareOf(colleague.shown, "Ben Jansen", team)
       ),
+      anna.api.brainMemories.publish(shareOf(employee.shown, "Sam Lee", team)),
       anna.api.brainMemories.publish(shareOf(nameless.shown, "", team)),
       // Hers, asked by Ben, and one nobody saved.
       ben.api.brainMemories.publish(share),

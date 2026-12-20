@@ -504,6 +504,20 @@ describe(MemoriesPage, () => {
     });
   });
 
+  it("includes custom kinds alongside products and terms", async () => {
+    const vessel = sharedEntity("e-ship", "Aurora", { kind: "vessel" });
+    await showPage({
+      shelf: async () =>
+        await Promise.resolve({
+          entities: [cardOf(acme), cardOf(vessel)],
+          next: null,
+        }),
+    });
+    expect(cards()).toHaveLength(2);
+    await press(buttons("Products & terms")[0]);
+    expect(cards()).toStrictEqual([expect.stringContaining("Aurora")]);
+  });
+
   it("sorts the shelf by kind, offering only the kinds it holds, and shows all again once a search leaves one kind", async () => {
     const { api } = faked();
     await showPage(api);

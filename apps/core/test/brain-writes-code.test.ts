@@ -148,6 +148,35 @@ describe("an App's code remembers and forgets for its users", setUpTime, () => {
     }
   });
 
+  it("refuses personal identifiers on custom kinds through the App write gate", async () => {
+    const admin = await person("admin");
+    const builder = await person("builder");
+    const app = await appOf(builder, admin);
+    const requests = [
+      {
+        kind: "employee",
+        identifiers: [{ type: "email", value: "sam@example.test" }],
+      },
+      {
+        kind: "vessel",
+        identifiers: [{ type: "ref", value: "grasp:person:sam" }],
+      },
+    ];
+    const results = await Promise.all(
+      requests.map(
+        async (about) =>
+          await onPage(app, builder, "remember", {
+            about,
+            statement: "Scheduled for May.",
+          })
+      )
+    );
+    expect(results).toStrictEqual([
+      { failed: "permission.invalid_args" },
+      { failed: "permission.invalid_args" },
+    ]);
+  });
+
   it("refuses credential-shaped keys instead of storing them as fields", async () => {
     const appAdmin = await person("admin");
     const builder = await person("builder");

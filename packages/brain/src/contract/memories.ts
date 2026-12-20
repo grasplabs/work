@@ -264,7 +264,7 @@ export type NewMemory = z.infer<typeof newMemorySchema>;
  * that fails is refused in the words of an unknown one. It is not part of
  * the change: a repeat with another reader gets the first answer.
  *
- * An instruction (by type or by attribute) is only ever its writer's own:
+ * An instruction or a field the host marks as personal is only ever its writer's own:
  * its `access` must be `owner` of that writer. Shared with a group it
  * would steer colleagues' agents without the approved publish that shared
  * skills and instruction files need. A consumer presents one as an
@@ -290,8 +290,8 @@ export const newMemoriesSchema = z
   .refine(
     ({ access, memories }) =>
       memories.every(
-        ({ type, attribute, basis }) =>
-          (type !== "instruction" && attribute !== "instruction") ||
+        ({ type, basis }) =>
+          type !== "instruction" ||
           (basis.kind === "writer" &&
             access.kind === "owner" &&
             access.person === basis.writer)

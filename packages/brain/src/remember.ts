@@ -16,7 +16,7 @@ import type {
   Speaker,
 } from "./contract.ts";
 import {
-  isPersonsOwnWordOnly,
+  isPersonalAttribute,
   attributeRuleOf,
   changeReused,
   restoringNow,
@@ -58,6 +58,7 @@ import {
   readerSetOf,
 } from "./reader-sets.ts";
 import { isRestoring } from "./restoring.ts";
+import { isPersonalType } from "./vocabulary.ts";
 import { indexMemoryWords } from "./word-index.ts";
 import { foldName, foldForSearch } from "./words.ts";
 import type { WordMemo } from "./words.ts";
@@ -104,13 +105,19 @@ export const answerSchema = z.strictObject({
 const refused = (why: string): Error =>
   new Error(`The Brain refused it: ${why}`);
 
-const checkPersonalWord = (memory: NewMemory, vocabulary: Vocabulary) => {
+const checkPersonalWord = (
+  memory: NewMemory,
+  access: Adding["access"],
+  vocabulary: Vocabulary
+) => {
+  const personal = isPersonalAttribute(memory.attribute, vocabulary);
   const { basis, speaker } = memory;
   if (
-    isPersonsOwnWordOnly(memory.type, memory.attribute, vocabulary) &&
+    (personal || isPersonalType(memory.type)) &&
     (basis.kind !== "writer" ||
       speaker.kind !== "internal" ||
-      speaker.person !== basis.writer)
+      speaker.person !== basis.writer ||
+      (personal && (access.kind !== "owner" || access.person !== basis.writer)))
   ) {
     throw refused(
       "A personal memory is only an internal person's own word, written by them"
@@ -126,7 +133,7 @@ const checkPersonalWord = (memory: NewMemory, vocabulary: Vocabulary) => {
  * attribute with a value and no entity it relates to.
  */
 export const planOf = (
-  { entities, memories }: Adding,
+  { entities, memories, access }: Adding,
   vocabulary: Vocabulary
 ): Planned[] => {
   const byKey = new Map(entities.map(({ key }, index) => [key, index]));
@@ -148,7 +155,7 @@ export const planOf = (
     if (object !== undefined) {
       mentioned.add(object);
     }
-    checkPersonalWord(memory, vocabulary);
+    checkPersonalWord(memory, access, vocabulary);
     if (memory.attribute === undefined) {
       return { about, object, rule: undefined };
     }
