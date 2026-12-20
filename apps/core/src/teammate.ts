@@ -154,14 +154,16 @@ export class Teammate extends CoreObject {
           .one().at,
     ]);
   }
-  #commit(event: AuditEvent, write?: () => void) {
+  #commit<T>(event: AuditEvent, write: () => T): T {
     this.#outbox.refuseWhenFull();
-    this.ctx.storage.transactionSync(() => {
-      write?.();
+    const result = this.ctx.storage.transactionSync(() => {
+      const value = write();
       this.#outbox.add(event);
+      return value;
     });
     this.#outbox.deliverSoon();
     this.#wake();
+    return result;
   }
   #version() {
     return this.#sql
@@ -938,13 +940,11 @@ export class Teammate extends CoreObject {
       const draft = this.#draft(key.draftId);
       await this.#allowed(key, draft);
       // A departed reviewer has no visible receipt to acknowledge.
-      const other =
-        draft.copied_by !== by.userId && draft.copied_by !== null
-          ? await this.#person(draft.copied_by)
-          : null;
+      const own = draft.copied_by === by.userId;
+      const visible = own || (await this.#person(draft.copied_by)) !== null;
       await live(this.env, by.userId, key, "review", true);
       const confirming = "edited" in key;
-      this.#commit(
+      const seenCopy = this.#commit(
         eventFor(
           actorOf(by),
           key,
@@ -957,11 +957,13 @@ export class Teammate extends CoreObject {
         ),
         () => {
           const current = this.#reviewRevision(key);
-          if (
-            other &&
-            current.copied_at !== null &&
-            key.seenCopy !== iso(current.copied_at)
-          ) {
+          const at =
+            visible && current.copied_at !== null
+              ? iso(current.copied_at)
+              : null;
+          // A fresh copy may follow your own. Its clipboard completion must
+          // still match the receipt at authorization, even across your tabs.
+          if ((confirming || (visible && !own)) && key.seenCopy !== at) {
             refuse("copied_by_other");
           }
           if (confirming) {
@@ -976,14 +978,15 @@ export class Teammate extends CoreObject {
               key.revision
             );
           }
+          return at;
         }
       );
-      return card;
+      return { block: card.block, seenCopy };
     });
   }
   async copy(by: Identity, key: Input<"copyDraft">) {
-    const card = await this.#copy(by, key);
-    return [key.body, card.block].filter(Boolean).join("\n\n");
+    const { block, seenCopy } = await this.#copy(by, key);
+    return { text: [key.body, block].filter(Boolean).join("\n\n"), seenCopy };
   }
   async confirmCopy(by: Identity, key: Input<"confirmCopy">): Promise<Card> {
     await this.#copy(by, key);

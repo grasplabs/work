@@ -1,3 +1,5 @@
+import { mailboxOf } from "@grasp-os/runtime/connector/mail-addresses";
+
 import { isAddress } from "../home/home-recipients.ts";
 
 // What a pasted message says of itself, from the head a mail program prints
@@ -6,49 +8,86 @@ import { isAddress } from "../home/home-recipients.ts";
 
 const subjectMax = 80;
 
-/** A line of a mail's head, in the languages Grasp speaks. */
+/** A line of a mail's head, in the languages Grasp speaks, with the marks its name may stand between. */
 const headLine =
-  /^\s*[*_]{0,2}(?:from|van|von|de|sent|verzonden|gesendet|enviado|envoyé|date|datum|fecha|to|aan|an|para|à|cc|subject|betreff|onderwerp|asunto|objet)\s*:[*_]{0,2}\s*\S/iu;
+  /^\s*(?<open>[*_]{0,2})(?<name>from|van|von|de|sent|verzonden|gesendet|enviado|envoyé|date|datum|fecha|to|aan|an|para|à|cc|subject|betreff|onderwerp|asunto|objet)(?<close>[*_]{0,2}\s*:[*_]{0,2})\s*(?<said>.*)$/iu;
 
-/** Its line for whom the message is from. */
-const fromLine = /^\s*[*_]{0,2}(?:from|van|von|de)\s*:/iu;
+const fromName = /^(?:from|van|von|de)$/iu;
+const subjectName = /^(?:subject|betreff|onderwerp|asunto|objet)$/iu;
 
-/** Its line for the subject. */
-const subjectLine =
-  /^\s*[*_]{0,2}(?:subject|betreff|onderwerp|asunto|objet)\s*:[*_]{0,2}\s*(?<about>\S.*)$/iu;
+interface HeadLine {
+  name: string;
+  said: string;
+  /** It stands on one line, with no mark that could be part of what it says. */
+  plain: boolean;
+}
 
-/** The head at the very top of `text`, and the lines under it. */
-const partsOf = (text: string): { head: string[]; under: string[] } => {
-  const lines = text.trimStart().split(/\r?\n/u);
-  const end = lines.findIndex((line) => !headLine.test(line));
-  return end === -1
-    ? { head: lines, under: [] }
-    : { head: lines.slice(0, end), under: lines.slice(end) };
+/** The head at the very top of `text`, and the lines under it. What a line's name leaves empty is on the line below. */
+const partsOf = (text: string): { head: HeadLine[]; under: string[] } => {
+  const lines = text.split(/\r?\n/u).filter((line) => line.trim() !== "");
+  const head: HeadLine[] = [];
+  let at = 0;
+  for (;;) {
+    const { open, name, close, said } =
+      headLine.exec(lines[at] ?? "")?.groups ?? {};
+    if (name === undefined) {
+      return { head, under: lines.slice(at) };
+    }
+    const below = lines[at + 1] ?? "";
+    const wraps = said === "" && !headLine.test(below);
+    head.push({
+      name,
+      said: (wraps ? below : (said ?? "")).trim(),
+      plain: !wraps && close?.replaceAll(/[\s:]/gu, "") === open,
+    });
+    at += wraps ? 2 : 1;
+  }
 };
 
-/** The address in the first line of `text`, where that says whom it is from; none in any doubt. */
-export const senderOf = (text: string): string | undefined => {
-  const [first = ""] = partsOf(text).head;
-  const found = first
-    .split(/[\s<>()[\]",;:*_]+/u)
-    .map((word) => word.toLowerCase())
-    .filter(isAddress);
-  return fromLine.test(first) && found.length === 1 ? found[0] : undefined;
+/** Whom a message says it is from: in its own words, and the address where that is beyond doubt. */
+export interface Sender {
+  said: string;
+  address?: string;
+}
+
+/** Whom `text` says it is from in the head at its top; the address only from its very first line, read whole. */
+export const senderOf = (text: string): Sender | undefined => {
+  const { head } = partsOf(text);
+  const from = head.find(({ name }) => fromName.test(name));
+  if (from === undefined) {
+    return undefined;
+  }
+  const { said, plain } = from;
+  const address =
+    plain && from === head[0]
+      ? mailboxOf(said)?.address.toLowerCase()
+      : undefined;
+  return address !== undefined && isAddress(address)
+    ? { said, address }
+    : { said };
+};
+
+/** Whether that can be whoever has the address `to`. */
+export const isFrom = ({ said, address }: Sender, to: string): boolean => {
+  const whom = to.trim().toLowerCase();
+  return address === undefined
+    ? said
+        .toLowerCase()
+        .split(/[\s<>()[\]",;:]+/u)
+        .includes(whom)
+    : address === whom;
 };
 
 /** What the message is about, in one short line: its subject, else its first words. */
 export const subjectFrom = (text: string): string => {
   const { head, under } = partsOf(text);
-  const named = head
-    .map((line) => subjectLine.exec(line)?.groups?.about)
-    .find((about) => about !== undefined);
-  const first = (named ?? under.find((line) => line.trim() !== "") ?? "")
-    .replaceAll(/\s+/gu, " ")
-    .trim();
-  if (first.length <= subjectMax) {
-    return first;
+  const named = head.find(({ name }) => subjectName.test(name))?.said;
+  const first = (named === undefined || named === "" ? under[0] : named) ?? "";
+  const short = first.replaceAll(/\s+/gu, " ").trim();
+  if (short.length <= subjectMax) {
+    return short;
   }
-  const cut = first.slice(0, subjectMax);
+  const cut = short.slice(0, subjectMax);
   const end = cut.lastIndexOf(" ");
   return `${(end > 20 ? cut.slice(0, end) : cut).trimEnd()}…`;
 };
@@ -56,10 +95,7 @@ export const subjectFrom = (text: string): string => {
 /** Whether there is something to answer in `text`: two words at least, apart from addresses, numbers and what a head calls its lines. */
 export const hasWords = (text: string): boolean => {
   const { head, under } = partsOf(text);
-  const words = [
-    ...head.map((line) => line.slice(line.indexOf(":") + 1)),
-    ...under,
-  ]
+  const words = [...head.map(({ said }) => said), ...under]
     .join(" ")
     .split(/\s+/u)
     .filter((word) => !word.includes("@") && /\p{L}{2}/u.test(word));

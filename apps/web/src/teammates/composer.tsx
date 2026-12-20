@@ -49,7 +49,14 @@ import { changeFailureText } from "../core-dropped-error.ts";
 import { formatList } from "../format.ts";
 import { isAddress } from "../home/home-recipients.ts";
 import { useCore } from "../use-core.ts";
-import { blank, changeOf, isBlank, requestTo } from "./begun.ts";
+import {
+  blank,
+  bound,
+  changeOf,
+  filesOf,
+  isBlank,
+  requestTo,
+} from "./begun.ts";
 import type { Before, Begun } from "./begun.ts";
 import type { Thread } from "./draft-words.ts";
 import { fileKinds, problemWithFiles, readFiles, withFiles } from "./files.ts";
@@ -57,7 +64,8 @@ import { keep, keptAs, ofTeammate, useKept } from "./kept.ts";
 import { look } from "./look-styles.ts";
 import { PriceColumns } from "./parts.tsx";
 import { filesNamed } from "./price-trouble.ts";
-import { hasWords, senderOf, subjectFrom } from "./request-words.ts";
+import { hasWords, isFrom, senderOf, subjectFrom } from "./request-words.ts";
+import type { Sender } from "./request-words.ts";
 import { send, useSending } from "./sending.ts";
 import { tellDesks } from "./sync.ts";
 
@@ -152,6 +160,7 @@ const Line = ({
   type,
   fieldRef,
   onWrite,
+  onFocus,
   onSend,
 }: {
   label: string;
@@ -161,6 +170,7 @@ const Line = ({
   type: "email" | "text";
   fieldRef?: Ref<HTMLInputElement>;
   onWrite: (value: string) => void;
+  onFocus?: () => void;
   /** Enter, which sends from here as it does from the words. */
   onSend: () => void;
 }) => {
@@ -180,6 +190,7 @@ const Line = ({
         onChange={({ currentTarget }) => {
           onWrite(currentTarget.value);
         }}
+        onFocus={onFocus}
         onKeyDown={({ key, nativeEvent }) => {
           if (key === "Enter" && !nativeEvent.isComposing) {
             onSend();
@@ -300,32 +311,80 @@ const AlreadyThere = ({
   );
 };
 
-/** Offered above the box where the message is from someone else than whom the person said it goes to. */
-const WhichOne = ({
-  sender,
-  to,
-  onChoose,
+/** Offered above the box where the files are left out, as they were added for another address than the one it goes to now. */
+const LeftOut = ({
+  files,
+  onAdd,
 }: {
-  sender: string;
-  to: string;
-  onChoose: (to: string) => void;
+  files: readonly File[];
+  onAdd: (file: File) => void;
 }) => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(look.stack, styles.needs, fadeIn)}>
       <Text as="p" color="muted" size="sm">
-        <Trans>This message is from someone else. Who gets the reply?</Trans>
+        <Trans>Left out, as they were added for another address:</Trans>
+      </Text>
+      <Suggestions aria-label={t`Files left out`}>
+        {files.map((file) => {
+          const { name } = file;
+          return (
+            <Suggestion
+              key={name}
+              onClick={() => {
+                onAdd(file);
+              }}
+              suggestion={t`Add ${name} again`}
+            >
+              <Icon icon={PaperclipIcon} />
+              {t`Add ${name} again`}
+            </Suggestion>
+          );
+        })}
+      </Suggestions>
+    </div>
+  );
+};
+
+/** Offered above the box where the message seems to be from someone else than whom the person said it goes to. */
+const WhichOne = ({
+  sender: { address },
+  to,
+  questionRef,
+  onChoose,
+}: {
+  sender: Sender;
+  to: string;
+  questionRef: Ref<HTMLDivElement>;
+  /** Given nothing, it is an address the person still has to write. */
+  onChoose: (to?: string) => void;
+}) => {
+  const { t } = useLingui();
+  return (
+    <div
+      ref={questionRef}
+      tabIndex={-1}
+      {...stylex.props(look.stack, styles.needs, fadeIn)}
+    >
+      <Text as="p" color="muted" size="sm">
+        <Trans>
+          This message seems to be from someone else. Who gets the reply?
+        </Trans>
       </Text>
       <Suggestions aria-label={t`Who gets the reply`}>
-        {[sender, to].map((address) => (
+        {[address, to].map((each) =>
+          each === undefined ? null : (
+            <Suggestion key={each} onClick={onChoose} suggestion={each} />
+          )
+        )}
+        {address === undefined ? (
           <Suggestion
-            key={address}
             onClick={() => {
-              onChoose(address);
+              onChoose();
             }}
-            suggestion={address}
+            suggestion={t`Someone else`}
           />
-        ))}
+        ) : null}
       </Suggestions>
     </div>
   );
@@ -348,13 +407,7 @@ const useTimes = ({
 };
 
 /** What is asked is too little or too much to go; undefined when it can. */
-const problemWith = (
-  { to, text, sender }: Begun,
-  name: string
-): string | undefined => {
-  if (sender !== undefined) {
-    return tr`Choose who gets the reply first.`;
-  }
+const problemWith = ({ to, text }: Begun, name: string): string | undefined => {
   if (!hasWords(text)) {
     return tr`What should ${name} write? Paste the message, or say it in a few words.`;
   }
@@ -385,7 +438,7 @@ const useRequest = ({
   const [problem, setProblem] = useState<string>();
   const [twin, setTwin] = useState<Twin>();
   const begun = kept ?? blank(starter);
-  const { files } = begun;
+  const { along, out } = filesOf(begun);
   const { asks: findsTimes } = useTimes(teammate);
   const change = (next: Partial<Begun>) => {
     const value = { ...begun, ...next };
@@ -395,10 +448,10 @@ const useRequest = ({
     setTwin(undefined);
   };
   const add = (added: readonly File[]) => {
-    const all = withFiles(files, added);
-    const why = problemWithFiles(all);
+    const all = withFiles(begun.files, added);
+    const why = problemWithFiles(filesOf({ ...begun, files: all }).along);
     if (why === undefined) {
-      change({ files: all });
+      change({ files: bound({ ...begun, files: all }) });
     } else {
       setProblem(why);
     }
@@ -440,7 +493,8 @@ const useRequest = ({
   const submit = async (): Promise<boolean> => {
     const { to, text, times } = begun;
     const words = text.trim();
-    if (words === "") {
+    // Who gets the reply is asked already, above the box.
+    if (words === "" || begun.sender !== undefined) {
       return false;
     }
     const why = problemWith(begun, name);
@@ -450,7 +504,7 @@ const useRequest = ({
     }
     const subject =
       begun.subject.trim() === "" ? subjectFrom(words) : begun.subject.trim();
-    if (files.length > 0 && twin === undefined) {
+    if (along.length > 0 && twin === undefined) {
       const found = await twinOf(subject);
       if (found !== undefined) {
         setTwin(found);
@@ -466,7 +520,7 @@ const useRequest = ({
       to: to.trim().toLowerCase(),
       subject,
       task: words,
-      files,
+      files: along,
       suggestTimes: findsTimes && times,
       key: crypto.randomUUID(),
     });
@@ -480,7 +534,7 @@ const useRequest = ({
     }
     const { draftId, revision, sources } = twin;
     try {
-      const read = await readFiles(files);
+      const read = await readFiles(along);
       await core.withSession(
         async (session) =>
           await session.teammates.redraft({
@@ -492,7 +546,7 @@ const useRequest = ({
             // A newer one in place of its namesake, as in the box.
             removeFiles: filesNamed(
               { sources },
-              files.map((file) => file.name)
+              along.map((file) => file.name)
             ),
           })
       );
@@ -507,9 +561,17 @@ const useRequest = ({
   };
   return {
     begun,
+    along,
+    out,
     problem,
     twin,
     change,
+    /** Whom it goes to is about to change: the files so far are for whom it went to. */
+    bind: () => {
+      if (kept !== undefined && kept.files.length > 0) {
+        setKept({ ...kept, files: bound(kept) });
+      }
+    },
     add,
     submit,
     addToTwin,
@@ -589,24 +651,21 @@ export const Composer = ({
   const core = useCore();
   const { teammateId, starter, name } = teammate;
   const sending = useSending(teammateId);
-  const { begun, problem, twin, change, add, submit, addToTwin } = useRequest({
-    teammate,
-    threads,
-    instead,
-    onOpen,
-  });
+  const request = useRequest({ teammate, threads, instead, onOpen });
+  const { begun, along, out, problem, twin, change, add } = request;
   const [inside, setInside] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const toField = useRef<HTMLInputElement>(null);
   const words = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const { to, subject, own, text, files } = begun;
+  const question = useRef<HTMLDivElement>(null);
+  const { to, subject, own, text, sender } = begun;
   const changes = instead !== undefined;
   const open = changes || inside || !isBlank(begun);
   /** What its work needs is offered with the box, and before the first piece of work. */
   const offers = open || threads.length + sending.length === 0;
   const choosesCalendar = starter === "demos" && teammate.calendar === "none";
-  const needs = starter === "quotes" ? files.length === 0 : choosesCalendar;
+  const needs = starter === "quotes" ? along.length === 0 : choosesCalendar;
   useEffect(() => {
     // What was pressed to write it again is gone: its words take the focus.
     if (changes) {
@@ -620,9 +679,11 @@ export const Composer = ({
     }
   }, [changes, core, teammateId]);
   const give = async () => {
-    const went = await submit();
+    const went = await request.submit();
     if (!went) {
-      if (!isAddress(to.trim()) && hasWords(text)) {
+      if (sender !== undefined) {
+        question.current?.focus();
+      } else if (!isAddress(to.trim()) && hasWords(text)) {
         toField.current?.focus();
       }
       return;
@@ -658,26 +719,40 @@ export const Composer = ({
     >
       {twin === undefined ? null : (
         <AlreadyThere
-          files={files}
+          files={along}
           onAdd={() => {
-            void addToTwin();
+            void request.addToTwin();
           }}
           onOpen={() => {
             onOpen(twin.draftId);
           }}
         />
       )}
-      {begun.sender === undefined ? null : (
+      {sender === undefined ? null : (
         <WhichOne
           onChoose={(chosen) => {
-            change({ to: chosen, sender: undefined });
-            words.current?.focus();
+            change({
+              to: chosen ?? "",
+              own: { ...own, to: chosen !== undefined },
+              sender: undefined,
+            });
+            (chosen === undefined ? toField : words).current?.focus();
           }}
-          sender={begun.sender}
+          questionRef={question}
+          sender={sender}
           to={to}
         />
       )}
-      {offers && needs && twin === undefined ? (
+      {out.length === 0 ? null : (
+        <LeftOut
+          files={out}
+          onAdd={(file) => {
+            add([file]);
+            words.current?.focus();
+          }}
+        />
+      )}
+      {offers && needs && twin === undefined && out.length === 0 ? (
         <Needs onCalendars={onCalendars} onPick={pick} starter={starter} />
       ) : null}
       <input
@@ -706,13 +781,16 @@ export const Composer = ({
         onValueChange={(value) => {
           const typed = toText(value);
           const from = senderOf(typed);
+          const isNew = from?.said !== senderOf(text)?.said;
           // Whom the person said it goes to is never changed, nor kept for another's message, unasked.
-          const other = from === undefined || same(from, to) ? undefined : from;
+          const other =
+            from === undefined || isFrom(from, to) ? undefined : from;
           change({
             text: typed,
+            files: bound(begun),
             ...(own.to
-              ? { sender: from === senderOf(text) ? begun.sender : other }
-              : { to: from ?? "" }),
+              ? { sender: isNew ? other : sender }
+              : { to: from?.address ?? "" }),
             ...(own.subject ? {} : { subject: subjectFrom(typed) }),
           });
         }}
@@ -725,6 +803,9 @@ export const Composer = ({
               <Line
                 fieldRef={toField}
                 label={t({ message: "To", context: "an email's field" })}
+                onFocus={() => {
+                  request.bind();
+                }}
                 onWrite={(value) => {
                   change({
                     to: value,
@@ -757,11 +838,13 @@ export const Composer = ({
                 wrong={false}
               />
             </div>
-            {files.length === 0 ? null : (
+            {along.length === 0 ? null : (
               <Files
-                files={files}
+                files={along}
                 onRemove={(file) => {
-                  change({ files: files.filter((each) => each !== file) });
+                  change({
+                    files: begun.files.filter((each) => each.file !== file),
+                  });
                 }}
               />
             )}

@@ -1,7 +1,10 @@
 import type { Card, Starter } from "@grasp-os/shared/teammates";
 
+import { isAddress } from "../home/home-recipients.ts";
+import type { Attached } from "./files.ts";
 import { ofTeammate, useKept } from "./kept.ts";
 import { listsToReplace, priceTrouble } from "./price-trouble.ts";
+import type { Sender } from "./request-words.ts";
 import type { Asked } from "./sending.ts";
 
 // A request as it is being written: a new one in the box, or another in
@@ -13,10 +16,10 @@ export interface Begun {
   /** The person wrote these themselves: what is pasted changes them no more. */
   own: { to: boolean; subject: boolean };
   text: string;
-  files: File[];
+  files: Attached[];
   times: boolean;
-  /** Who wrote the message, where that isn't whom the person said it goes to, until they choose. */
-  sender?: string;
+  /** Whom the message says it is from, where that isn't whom the person said it goes to, until they choose. */
+  sender?: Sender;
 }
 
 export const blank = (starter: Starter): Begun => ({
@@ -30,6 +33,26 @@ export const blank = (starter: Starter): Begun => ({
 
 export const isBlank = ({ to, subject, text, files }: Begun): boolean =>
   to === "" && subject === "" && text === "" && files.length === 0;
+
+/** The files of a request, those not said yet for whom being for whom it goes to now: what happens next may be about someone else. */
+export const bound = ({ files, to }: Pick<Begun, "files" | "to">): Attached[] =>
+  isAddress(to.trim())
+    ? files.map(({ file, whom = to.trim().toLowerCase() }) => ({ file, whom }))
+    : files;
+
+/** The files that go with a request, and those left out as they were added for another address. */
+export const filesOf = ({
+  files,
+  to,
+}: Pick<Begun, "files" | "to">): { along: File[]; out: File[] } => {
+  const now = to.trim().toLowerCase();
+  const isOut = ({ whom }: Attached) =>
+    whom !== undefined && whom !== now && isAddress(now);
+  return {
+    along: files.filter((each) => !isOut(each)).map(({ file }) => file),
+    out: files.filter(isOut).map(({ file }) => file),
+  };
+};
 
 /** The request another is written in place of. */
 export type Before = Pick<Asked, "key" | "teammateId">;
@@ -61,7 +84,7 @@ export const useAnew = (
         subject,
         own: { to: true, subject: true },
         text: task,
-        files: [...files],
+        files: files.map((file) => ({ file })),
         times: suggestTimes,
       });
     },

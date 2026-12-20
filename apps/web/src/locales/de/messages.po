@@ -2959,6 +2959,10 @@ msgstr "Hinzufügen"
 msgid "Add {model} to favourites"
 msgstr "{model} zu den Favoriten hinzufügen"
 
+#: src/teammates/composer.tsx
+msgid "Add {name} again"
+msgstr "{name} wieder hinzufügen"
+
 #: src/chat/connector-proposal-card.tsx
 msgid "Add {name} as a custom MCP server"
 msgstr "{name} als eigenen MCP-Server hinzufügen"
@@ -6452,10 +6456,6 @@ msgstr "Wähle höchstens fünf Dateien mit zusammen 10 MB."
 #: src/connections/app-page.tsx
 msgid "Choose which account to disconnect."
 msgstr "Wählen Sie aus, welches Konto getrennt werden soll."
-
-#: src/teammates/composer.tsx
-msgid "Choose who gets the reply first."
-msgstr "Wähle zuerst, wer die Antwort bekommt."
 
 #: src/onboarding/leads-step.tsx
 msgid "Choose who to interview"
@@ -10291,6 +10291,10 @@ msgstr "Dateien, die sie geschrieben hat"
 msgid "Files its runs wrote"
 msgstr "Dateien, die seine Ausführungen geschrieben haben"
 
+#: src/teammates/composer.tsx
+msgid "Files left out"
+msgstr "Weggelassene Dateien"
+
 #: src/frame/ui-words.tsx
 msgid "Files to send"
 msgstr "Zu sendende Dateien"
@@ -13671,6 +13675,10 @@ msgstr "Ausgeblendet"
 #: src/home/home-mail-words.ts
 msgid "Left out similar"
 msgstr "Ähnliche ausgeblendet"
+
+#: src/teammates/composer.tsx
+msgid "Left out, as they were added for another address:"
+msgstr "Weggelassen, da für eine andere Adresse hinzugefügt:"
 
 #: src/apps/release-controls.tsx
 msgid "Legal hold: {hold}"
@@ -22506,6 +22514,7 @@ msgstr "Jemand hat diese Daten gleichzeitig geändert. Versuchen Sie es erneut."
 msgid "Someone connected an account while this connector was being removed, so it's still here. Try removing it again."
 msgstr "Während dieser Konnektor entfernt wurde, hat jemand ein Konto damit verbunden, deshalb ist er noch da. Versuchen Sie noch einmal, ihn zu entfernen."
 
+#: src/teammates/composer.tsx
 #: src/workflows/activity-words.ts
 #: src/workflows/workflow-settings.tsx
 msgid "Someone else"
@@ -22530,10 +22539,6 @@ msgstr "Jemand anderes hat das gleichzeitig geändert. Laden Sie die Seite neu u
 #: src/error-words.ts
 msgid "Someone else changed who can use this connection. Reload the page, then make your change."
 msgstr "Jemand anderes hat geändert, wer diese Verbindung nutzen kann. Laden Sie die Seite neu und nehmen Sie dann Ihre Änderung vor."
-
-#: src/error-words.ts
-msgid "Someone else copied this reply. Check who will send it before copying again."
-msgstr "Jemand anderes hat diese Antwort kopiert. Klärt, wer sie sendet, bevor du sie noch einmal kopierst."
 
 #: src/home/home-item-details.ts
 msgid "Someone else made another version of this workflow live. Your triggers start it from now on, acting as you. Its Settings › History shows who changed what; turn a trigger off in its Settings › When it runs if you don't want that."
@@ -24644,10 +24649,6 @@ msgstr "Die Sprache, in der Grasp mit Ihnen spricht"
 msgid "The last answer in this chat wasn't cut off, so there's nothing to continue."
 msgstr "Die letzte Antwort in diesem Chat wurde nicht abgebrochen, es gibt also nichts fortzusetzen."
 
-#: src/teammates/checking.tsx
-msgid "The last copy doesn’t have your changes."
-msgstr "Deine Änderungen sind nicht in der letzten Kopie."
-
 #: src/settings/directory-reads.tsx
 msgid "The last read couldn’t list the accounts deleted in the directory."
 msgstr "Der letzte Abgleich konnte die im Verzeichnis gelöschten Konten nicht auflisten."
@@ -26186,13 +26187,13 @@ msgstr "Diese Erinnerung wurde bereits in anderer Form gespeichert. Schreiben Si
 msgid "This message couldn't be sent. Reload the page and send it again."
 msgstr "Diese Nachricht konnte nicht gesendet werden. Laden Sie die Seite neu und senden Sie sie erneut."
 
-#: src/teammates/composer.tsx
-msgid "This message is from someone else. Who gets the reply?"
-msgstr "Diese Nachricht ist von jemand anderem. Wer bekommt die Antwort?"
-
 #: src/error-words.ts
 msgid "This message is no longer available. Check your mailbox."
 msgstr "Diese Nachricht ist nicht mehr verfügbar. Sieh in deinem Postfach nach."
+
+#: src/teammates/composer.tsx
+msgid "This message seems to be from someone else. Who gets the reply?"
+msgstr "Diese Nachricht scheint von jemand anderem zu sein. Wer bekommt die Antwort?"
 
 #: src/frame/ui-words.tsx
 msgid "This month"
@@ -26365,6 +26366,10 @@ msgstr "Dieser Eintrag wurde gelöscht, oder Sie dürfen ihn nicht ändern. Lade
 #: src/teammates/draft-body.tsx
 msgid "This reply changed while you copied it. Don’t use what you copied."
 msgstr "Diese Antwort wurde geändert, während du sie kopiert hast. Verwende nicht, was du kopiert hast."
+
+#: src/error-words.ts
+msgid "This reply was copied again. Check which copy to send before continuing."
+msgstr "Diese Antwort wurde noch einmal kopiert. Prüfe, welche Kopie gesendet wird, bevor du weitermachst."
 
 #: src/error-words.ts
 msgid "This request changed since you opened it. Reload the page, then decide."
@@ -26626,6 +26631,10 @@ msgstr "Dieser Test hat zu lange gedauert und wurde gestoppt. Verkürzen Sie, wo
 #: src/error-words.ts
 msgid "This test run would wait too long, so it stopped. Shorten the wait, then test again."
 msgstr "Dieser Test würde zu lange warten und wurde gestoppt. Verkürzen Sie die Wartezeit und testen Sie dann erneut."
+
+#: src/teammates/checking.tsx
+msgid "This text differs from the last copy."
+msgstr "Dieser Text weicht von der letzten Kopie ab."
 
 #: src/error-words.ts
 msgid "This text is too long for the Brain. Split it into smaller parts."
@@ -30168,6 +30177,10 @@ msgstr "Du hast bereits 20 Themen zum Weglassen. Entferne zuerst eines in den Ho
 #: src/error-words.ts
 msgid "You already have a skill with this name. Choose another name."
 msgstr "Sie haben bereits einen Skill mit diesem Namen. Wählen Sie einen anderen Namen."
+
+#: src/teammates/checking.tsx
+msgid "You also copied this in another tab. Copy it here again if this is the one you send."
+msgstr "Du hast das auch in einem anderen Tab kopiert. Kopiere es hier noch einmal, wenn du diese Fassung sendest."
 
 #: src/error-words.ts
 msgid "You aren't allowed to change this data."

@@ -20,13 +20,14 @@ export const usePeople = (people: Listed<Person>) =>
 /**
  * A person in a list to choose from, told apart from a namesake before they
  * are given anything: by their address for who may read it, else by their
- * team and, as in every list of people, the end of their ID.
+ * team, and as in every list of people by the end of their ID, which is
+ * what someone who may not read addresses asks an admin about.
  */
 const inList = (
   { name, email, teamNames }: Whom,
   apart: string | undefined
 ): string =>
-  [name, ...(typeof email === "string" ? [email] : [teamNames?.[0], apart])]
+  [name, typeof email === "string" ? email : teamNames?.[0], apart]
     .filter((each) => each !== undefined)
     .join(" · ");
 

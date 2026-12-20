@@ -28,13 +28,22 @@ export const problemWithFiles = (
     : undefined;
 };
 
+/** A file with a request, and the address it was added for once that is known: for another it doesn't go along unasked. */
+export interface Attached {
+  file: File;
+  whom?: string;
+}
+
 /** The files with the new ones, a newer one in place of its namesake. */
 export const withFiles = (
-  files: readonly File[],
+  files: readonly Attached[],
   added: readonly File[]
-): File[] => {
+): Attached[] => {
   const names = new Set(added.map(({ name }) => name));
-  return [...files.filter(({ name }) => !names.has(name)), ...added];
+  return [
+    ...files.filter(({ file }) => !names.has(file.name)),
+    ...added.map((file) => ({ file })),
+  ];
 };
 
 /** Their bytes, never more than core takes however large one says it is. */

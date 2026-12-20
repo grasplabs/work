@@ -347,6 +347,9 @@ const copiedByOther = (
   you: string
 ): boolean => copied !== null && copied.by.userId !== you;
 
+/** How long after a button made way for another a press there isn't meant for that one, in milliseconds. */
+const slipMs = 800;
+
 /** What can be done with a draft that is to be checked, and what the person made of it so far. */
 const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
   const { t } = useLingui();
@@ -362,6 +365,11 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
   const [justCopied, setJustCopied] = useJustCopied(draftId);
   /** There is a copy the person may not know of, and what is done about that is being asked: before they copy it, just as they did, or before they say it is done. */
   const [doubles, setDoubles] = useState<"before" | "done" | "meanwhile">();
+  /** When Copy last made way for Done or a question, by the page's own clock. */
+  const movedAt = useRef(-Infinity);
+  const moved = () => {
+    movedAt.current = performance.now();
+  };
   /** What should change, while that is asked: none when it isn't. */
   const [asks, setAsks] = useKept<string>(
     ofTeammate(teammateId, `redraft ${draftId}`)
@@ -395,6 +403,7 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
         throw error;
       }
       put(await session.teammates.draft({ teammateId, generation, draftId }));
+      moved();
       setDoubles(isChanged ? undefined : when);
       return null;
     }
@@ -405,6 +414,7 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
       return;
     }
     if (others && !twice) {
+      moved();
       setDoubles("before");
       return;
     }
@@ -422,13 +432,14 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
     const wrote = await copyTextLater(
       (async () => {
         const given = await asked;
-        if (typeof given !== "string") {
+        if (!given) {
           throw new TypeError("Not copied.");
         }
-        return given;
+        return given.text;
       })()
     );
-    if (typeof (await asked) !== "string") {
+    const authorized = await asked;
+    if (!authorized) {
       return;
     }
     if (!wrote) {
@@ -450,7 +461,7 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
           async () =>
             await session.teammates.confirmCopy({
               ...key,
-              seenCopy,
+              seenCopy: authorized.seenCopy,
               edited: text !== body,
             })
         )
@@ -467,6 +478,7 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
       );
       return;
     }
+    moved();
     put(told);
     setCopied({ at: told.copied?.at, text, to }, true);
     void tellDesks();
@@ -539,15 +551,21 @@ const useChecking = ({ card, writer, you, put, onSettled }: Checked) => {
     wasCopied,
     /** It was this moment, and is what would be pasted. */
     onClipboard: wasCopied && justCopied,
-    /** What was copied, here or by someone else, isn't what stands here. */
-    isBehind: own !== undefined && !wasCopied && card.copied !== null,
+    /** What was copied last, here or by someone else, isn't what stands here. */
+    isBehind:
+      card.copied !== null &&
+      !wasCopied &&
+      (card.copied.edited || text !== body),
     copy,
     /** It was copied, and whether to copy it as well, or to finish it with that, is asked. */
-    doubles: others || doubles === "done" ? doubles : undefined,
+    doubles: others || doubles !== "before" ? doubles : undefined,
     leaveIt: () => {
       setDoubles(undefined);
     },
     settle,
+    /** Whether a click is the rest of a double one on the button that stood there; the keyboard's (no `detail`) never is. */
+    isSlip: ({ detail }: Pick<MouseEvent, "detail">): boolean =>
+      detail > 0 && performance.now() - movedAt.current < slipMs,
     redraft,
     asks,
     /** Asks what should change, kept as it is written. */
@@ -574,11 +592,12 @@ type Doing = ReturnType<typeof useChecking>;
 /** What stands here now is what was copied last, by whomever, and can be sent as it is: what is left is to say so. */
 const isUsed = (
   card: DraftCard,
-  { wasCopied, text, held }: Pick<Doing, "held" | "text" | "wasCopied">
+  { isBehind, held }: Pick<Doing, "held" | "isBehind">
 ): boolean => {
-  const { copied, reasons, body } = card;
+  const { copied, reasons } = card;
   return (
-    (wasCopied || (copied?.edited === false && text === body)) &&
+    copied !== null &&
+    !isBehind &&
     held === undefined &&
     !reasons.includes("changed") &&
     !hasNoPrices(card)
@@ -615,7 +634,7 @@ const Notes = ({
       )}
       {isBehind ? (
         <Text as="p" size="sm">
-          {t`The last copy doesn’t have your changes.`}
+          {t`This text differs from the last copy.`}
         </Text>
       ) : null}
       {notes.map((note) => (
@@ -721,7 +740,7 @@ const AddPrices = ({
 
 /** Says it is done; offered once the text was copied, by anyone, now or before. */
 const Finish = ({
-  doing: { busy, settle, isBehind },
+  doing: { busy, settle, isBehind, isSlip },
   quiet = false,
 }: {
   doing: Doing;
@@ -731,8 +750,10 @@ const Finish = ({
   <Button
     disabled={busy}
     focusableWhenDisabled
-    onClick={() => {
-      void settle("finishDraft");
+    onClick={(event) => {
+      if (!isSlip(event)) {
+        void settle("finishDraft");
+      }
     }}
     size="sm"
     variant={quiet ? "ghost" : "default"}
@@ -871,7 +892,7 @@ const ForTotal = ({
 /** Asks about a copy the person may not know of, in the place of what can be done with it: before they copy it too, as two have it, or before they say it is done. */
 const Twice = ({
   card: { copied },
-  doing: { busy, copy, settle, leaveIt, doubles },
+  doing: { busy, copy, settle, leaveIt, doubles, isSlip },
   you,
 }: {
   card: DraftCard;
@@ -880,22 +901,28 @@ const Twice = ({
 }) => {
   const { t } = useLingui();
   const name = copied?.by.name ?? "";
+  const isOwn = copied?.by.userId === you;
   const ask = {
     before: {
       words: t`${name} copied this already. If you both send it, the customer gets two answers.`,
       go: t`Copy anyway`,
       leave: t`Cancel`,
     },
-    meanwhile: {
-      words: t`${name} copied this just before you. Tell ${name} who sends it, or the customer gets two answers.`,
-      go: t`I’ll send it`,
-      leave: t`${name} sends it`,
-    },
+    meanwhile: isOwn
+      ? {
+          words: t`You also copied this in another tab. Copy it here again if this is the one you send.`,
+          go: t`Copy again`,
+          leave: t`Cancel`,
+        }
+      : {
+          words: t`${name} copied this just before you. Tell ${name} who sends it, or the customer gets two answers.`,
+          go: t`I’ll send it`,
+          leave: t`${name} sends it`,
+        },
     done: {
-      words:
-        copied?.by.userId === you
-          ? t`You copied this again in another tab. Is it done with that copy?`
-          : t`${name} copied this since. Is it done with that copy?`,
+      words: isOwn
+        ? t`You copied this again in another tab. Is it done with that copy?`
+        : t`${name} copied this since. Is it done with that copy?`,
       go: t`Done`,
       leave: t`Cancel`,
     },
@@ -911,8 +938,10 @@ const Twice = ({
         <Button
           disabled={busy}
           focusableWhenDisabled
-          onClick={() => {
-            void (doubles === "done" ? settle("finishDraft") : copy(true));
+          onClick={(event) => {
+            if (!isSlip(event)) {
+              void (doubles === "done" ? settle("finishDraft") : copy(true));
+            }
           }}
           size="sm"
           variant="outline"

@@ -130,6 +130,7 @@ const fakeCore = () => {
     Parameters<TeammatesApi["redraft"]>[0],
     "draftId" | "files" | "removeFiles"
   >[] = [];
+  const assigned: Parameters<TeammatesApi["assign"]>[0][] = [];
   const called = async (call: Call) => {
     asked.push(call);
     await Promise.resolve();
@@ -216,11 +217,13 @@ const fakeCore = () => {
     copyDraft: async ({ draftId, body, seenCopy }) => {
       await called("copyDraft");
       unseen(draftId, seenCopy);
-      return body;
+      return { text: body, seenCopy: cardOf(draftId).copied?.at ?? null };
     },
     confirmCopy: async ({ draftId, edited, seenCopy }) => {
       await called("confirmCopy");
-      unseen(draftId, seenCopy);
+      if ((cardOf(draftId).copied?.at ?? null) !== seenCopy) {
+        throw teammateErrors.create("teammate.copied_by_other");
+      }
       return change(draftId, { copied: { by: anna, at: next(), edited } });
     },
     finishDraft: async ({ draftId, seenCopy }) => {
@@ -229,6 +232,11 @@ const fakeCore = () => {
         throw teammateErrors.create("teammate.copied_by_other");
       }
       return settle(draftId, anna);
+    },
+    assign: async (request) => {
+      await called("assign");
+      assigned.push(request);
+      return { id: request.key, draftId: idOf(1), existing: false };
     },
     redraft: async ({ draftId, files, removeFiles }) => {
       await called("redraft");
@@ -241,7 +249,17 @@ const fakeCore = () => {
       return settle(draftId, null);
     },
   };
-  return { teammates, asked, failing, redrafts, change, settle, next, cardOf };
+  return {
+    teammates,
+    asked,
+    assigned,
+    failing,
+    redrafts,
+    change,
+    settle,
+    next,
+    cardOf,
+  };
 };
 
 let root: Root | undefined;
@@ -262,6 +280,15 @@ const buttonsNamed = (name: string): HTMLButtonElement[] =>
 const press = async (name: string): Promise<void> => {
   await act(async () => {
     buttonsNamed(name)[0]?.click();
+    await Promise.resolve();
+  });
+};
+/** Presses it with the mouse, which counts its presses. */
+const click = async (name: string) => {
+  await act(async () => {
+    buttonsNamed(name)[0]?.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, detail: 1 })
+    );
     await Promise.resolve();
   });
 };
@@ -298,6 +325,54 @@ const paste = async (text: string): Promise<void> => {
 };
 const toField = (): HTMLInputElement | null =>
   document.querySelector<HTMLInputElement>('input[inputmode="email"]');
+/** Writes whom the reply goes to, in place of what stood there. */
+const sendTo = async (address: string): Promise<void> => {
+  await act(async () => {
+    document.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+    await Promise.resolve();
+  });
+  await act(async () => {
+    const into = toField();
+    into?.focus();
+    if (into !== null) {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set?.call(into, address);
+      into.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    await Promise.resolve();
+  });
+};
+const addFiles = async (...names: string[]): Promise<void> => {
+  await act(async () => {
+    const into = document.querySelector<HTMLInputElement>(
+      'input[type="file"][aria-label="Add files"]'
+    );
+    if (into !== null) {
+      Object.defineProperty(into, "files", {
+        configurable: true,
+        value: names.map((name) => new File([name], name)),
+      });
+      into.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    await Promise.resolve();
+  });
+};
+/** The files that go along, by the button that removes each. */
+const along = () =>
+  [...document.querySelectorAll('button[aria-label^="Remove "]')].map(
+    (button) => button.getAttribute("aria-label")
+  );
+/** Gives what is in the box to Ada. */
+const ask = async (): Promise<void> => {
+  await act(async () => {
+    document
+      .querySelector<HTMLElement>('button[aria-label="Ask Ada for a draft"]')
+      ?.click();
+    await Promise.resolve();
+  });
+};
 
 /** Teammates at `search`, over `core`. */
 const open = async (
@@ -420,6 +495,35 @@ describe("teammates", () => {
       expect(field()?.value).toBe("Hello Jess");
     });
     isPast();
+  });
+
+  it("takes the second press of a double one on Copy for no other button's", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(10_000);
+    const core = fakeCore();
+    core.change(idOf(1), {
+      copied: { by: olga, at: core.next(), edited: false },
+    });
+    await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+
+    await click("Copy");
+    await click("Copy anyway");
+    expect(core.asked).not.toContain("copyDraft");
+    now.mockReturnValue(11_000);
+    await click("Copy anyway");
+    await until(() => {
+      expect(pageText()).toContain(said("jess"));
+    });
+
+    await click("Done");
+    expect(core.asked).not.toContain("finishDraft");
+    now.mockReturnValue(12_000);
+    await click("Done");
+    await until(() => {
+      expect(core.cardOf(idOf(1)).state).toBe("done");
+    });
   });
 
   it("asks before a second person copies a reply, and never gives one's own words for what was sent", async () => {
@@ -556,7 +660,7 @@ describe("teammates", () => {
       [anna, "You copied this again in another tab."],
     ] as const) {
       core.change(idOf(1), {
-        copied: { by, at: core.next(), edited: true },
+        copied: { by, at: core.next(), edited: false },
       });
       // oxlint-disable-next-line no-await-in-loop -- one after the other
       await press("Done");
@@ -574,8 +678,15 @@ describe("teammates", () => {
       await press("Cancel");
     }
 
+    // Copied in the person's words, then changed back to what it said at first: that isn't what was copied.
     await write("Dear Jess");
+    await press("Copy");
+    await until(() => {
+      expect(buttonsNamed("Done")).toHaveLength(1);
+    });
+    await write("Hello Jess");
     expect(buttonsNamed("Done")).toHaveLength(0);
+    expect(pageText()).toContain("This text differs from the last copy.");
     await press("Finish with the earlier version");
     await until(() => {
       expect(state()).toBe("done");
@@ -603,11 +714,45 @@ describe("teammates", () => {
       await gate.promise;
     });
     await until(() => {
-      expect(pageText()).toContain("The last copy doesn’t have your changes.");
+      expect(pageText()).toContain("This text differs from the last copy.");
     });
 
     expect(field()?.value).toBe("Dear Jess, on Tuesday");
     expect(buttonsNamed("Done")).toHaveLength(0);
+  });
+
+  it("asks for a fresh copy where the person copied it in another tab while the clipboard was busy", async () => {
+    const gate = Promise.withResolvers<null>();
+    vi.spyOn(navigator.clipboard, "write").mockImplementationOnce(async () => {
+      await gate.promise;
+    });
+    const core = fakeCore();
+    await open(core, at1);
+    await until(() => {
+      expect(field()?.value).toBe("Hello Jess");
+    });
+    await press("Copy");
+    await until(() => {
+      expect(core.asked).toContain("copyDraft");
+    });
+    const newer = { by: anna, at: core.next(), edited: true };
+    core.change(idOf(1), { copied: newer });
+    await act(async () => {
+      gate.resolve(null);
+      await gate.promise;
+    });
+    await until(() => {
+      expect(pageText()).toContain("You also copied this in another tab.");
+    });
+    expect(core.cardOf(idOf(1)).copied).toStrictEqual(newer);
+    expect(pageText()).not.toContain(said("jess"));
+    expect(buttonsNamed("Done")).toHaveLength(0);
+
+    await press("Copy again");
+    await until(() => {
+      expect(pageText()).toContain(said("jess"));
+    });
+    expect(core.cardOf(idOf(1)).copied).toMatchObject({ edited: false });
   });
 
   it("says not to use a copy of a reply that was written again meanwhile, and shows the new one", async () => {
@@ -634,35 +779,66 @@ describe("teammates", () => {
     expect(pageText()).not.toContain("Copy it again in a moment.");
   });
 
-  it("asks who gets the reply once the message is another's than the address the person wrote", async () => {
+  it.each([
+    ["From: Nora <nora@client.example>\n\nCan you help me?", true],
+    ["From:\nNora <nora@client.example>\n\nCan you help me?", false],
+    ["Subject: Help\nFrom: Nora <nora@client.example>\n\nCan you help?", false],
+  ])(
+    "asks who gets the reply once the message is another's than the address the person wrote: %j",
+    async (message, isRead) => {
+      const core = fakeCore();
+      await open(core, `?item=${teammateId}`);
+      await paste("Can I move my account?");
+      await sendTo("chris@client.example");
+      await paste(message);
+      expect(toField()?.value).toBe("chris@client.example");
+      await ask();
+
+      expect(pageText()).toContain("Who gets the reply?");
+      expect(core.assigned).toHaveLength(0);
+      const other = isRead ? "nora@client.example" : "Someone else";
+      await press(other);
+      expect(toField()?.value).toBe(isRead ? other : "");
+      expect(buttonsNamed("chris@client.example")).toHaveLength(0);
+    }
+  );
+
+  it("asks nothing where the message can be from the address the person wrote", async () => {
     const core = fakeCore();
     await open(core, `?item=${teammateId}`);
-    await paste("Can I move my account?");
-    await act(async () => {
-      const into = toField();
-      if (into !== null) {
-        Object.getOwnPropertyDescriptor(
-          HTMLInputElement.prototype,
-          "value"
-        )?.set?.call(into, "chris@client.example");
-        into.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-      await Promise.resolve();
+    await sendTo("chris@client.example");
+    await paste("From:\nChris <chris@client.example>\n\nCan you help me?");
+    expect(pageText()).not.toContain("Who gets the reply?");
+    await ask();
+    await until(() => {
+      expect(core.assigned).toMatchObject([{ to: "chris@client.example" }]);
     });
-    await paste("From: Nora <nora@client.example>\n\nCan you help me?");
-    expect(toField()?.value).toBe("chris@client.example");
-    await act(async () => {
-      document
-        .querySelector<HTMLElement>('button[aria-label="Ask Ada for a draft"]')
-        ?.click();
-      await Promise.resolve();
-    });
+  });
 
-    expect(pageText()).toContain("Choose who gets the reply first.");
-    expect(core.asked).not.toContain("assign");
-    await press("nora@client.example");
-    expect(toField()?.value).toBe("nora@client.example");
-    expect(buttonsNamed("chris@client.example")).toHaveLength(0);
+  it("leaves files out once the request goes to another address, until the person adds them again", async () => {
+    const core = fakeCore();
+    await open(core, `?item=${teammateId}`);
+    await paste("From: Rosa <rosa@client.example>\n\nCan I get a quote?");
+    await addFiles("prices.csv", "terms.txt");
+    expect(along()).toStrictEqual(["Remove prices.csv", "Remove terms.txt"]);
+
+    // Who it goes to is read from the next message.
+    await paste("From: Louise <louise@client.example>\n\nAnd for me?");
+    expect(along()).toStrictEqual([]);
+    // By hand as well, and they come along again with whom they were for.
+    await sendTo("rosa@client.example");
+    expect(along()).toStrictEqual(["Remove prices.csv", "Remove terms.txt"]);
+    await sendTo("louise@client.example");
+    expect(along()).toStrictEqual([]);
+
+    await press("Add prices.csv again");
+    expect(along()).toStrictEqual(["Remove prices.csv"]);
+    await ask();
+    await until(() => {
+      expect(core.assigned).toMatchObject([
+        { to: "louise@client.example", files: [{ name: "prices.csv" }] },
+      ]);
+    });
   });
 
   it("names the reply that opens by itself in the address, so a bookmark finds it again", async () => {

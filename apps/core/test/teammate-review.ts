@@ -107,7 +107,10 @@ export const reviewAssignment = async (idp: ReturnType<typeof mockIdp>) => {
   expect({
     copy,
     home: home.items.find((item) => item.kind === "teammateDraft")?.id,
-  }).toStrictEqual({ copy: body, home: `teammateDraft:${draftId}` });
+  }).toStrictEqual({
+    copy: { text: body, seenCopy: null },
+    home: `teammateDraft:${draftId}`,
+  });
   const receipt = await api.eraseContact({ ...key, address: work.to });
   await expect(
     outcome(api.assign({ ...request, key: crypto.randomUUID() }))
