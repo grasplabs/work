@@ -1266,9 +1266,9 @@ describe("what the store refuses", () => {
       remember(
         group,
         [customer()],
-        [fact(writer, { attribute: "role", value: "x" })]
+        [fact(writer, { attribute: "bad key", value: "x" })]
       )
-    ).rejects.toThrow("attribute its entity's kind hasn't");
+    ).rejects.toThrow("attribute");
     await expect(
       remember(
         group,
@@ -2569,7 +2569,7 @@ describe("pages, attributes, and a retired newer memory", () => {
     ).toStrictEqual(names.toSorted());
   });
 
-  it("refuses a read under an attribute no kind lists, or the entity's kind lacks, and answers an unseen entity as an unknown one", async () => {
+  it("accepts open attribute filters, refuses malformed keys and hides unseen entities", async () => {
     const group = unique("g");
     const made = await remember(
       audience(group),
@@ -2584,11 +2584,11 @@ describe("pages, attributes, and a retired newer memory", () => {
         .catch(() => "refused");
 
     expect([
-      await read("renewl_date", readerOf(unique("r"), group)),
+      await read("Invalid key", readerOf(unique("r"), group)),
       await read("role", readerOf(unique("r"), group)),
       await read("role", readerOf(unique("stranger"))),
       await read("renewal_date", readerOf(unique("r"), group)),
-    ]).toStrictEqual(["refused", "refused", 0, 0]);
+    ]).toStrictEqual(["refused", 0, 0, 0]);
   });
 });
 

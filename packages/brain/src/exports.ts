@@ -5,7 +5,8 @@ import {
   accessSchema,
   changeKeySchema,
   entityIdSchema,
-  entityKinds,
+  entityKindSchema,
+  memoryAttributeSchema,
   evidenceWeekSchema,
   exportPartNameOf,
   exportPartOf,
@@ -296,7 +297,7 @@ export type ExportLine = z.infer<typeof exportLineSchema>;
  */
 const mentionedSchema = z.strictObject({
   id: entityIdSchema,
-  kind: z.enum(entityKinds),
+  kind: entityKindSchema,
   apart: z.boolean(),
   address: z.string().length(64).nullable(),
   names: z.array(nameSchema),
@@ -315,7 +316,8 @@ export const memoryLineSchema = z.strictObject({
   about: entityIdSchema,
   object: entityIdSchema.nullable(),
   entities: z.array(mentionedSchema),
-  attribute: z.string().nullable(),
+  attribute: memoryAttributeSchema.nullable(),
+  oneValue: z.boolean(),
   value: z.string().nullable(),
   type: z.enum(memoryTypes),
   statement: z.string(),
@@ -418,9 +420,9 @@ export type MemoriesLine =
 
 /**
  * The format of the exports this release writes, and the only one it
- * restores. Format 7 preserves evidence weeks. Vectors are rebuilt on restore.
+ * restores. Format 8 preserves each memory’s cardinality. Vectors are rebuilt on restore.
  */
-export const exportFormat = 7;
+export const exportFormat = 8;
 
 /** An export's manifest, as written last. */
 export const manifestSchema = z.strictObject({
@@ -765,7 +767,7 @@ const memoryPhaseSqlOf = (
   scope: ExportScope["kind"]
 ): Record<(typeof memoryPhases)[number], string> => ({
   memories: `SELECT m.row AS row, m.id AS id, about.id AS about, object.id AS object,
-  m.attribute AS attribute, m.value AS value, m.type AS type,
+  m.attribute AS attribute, m.one_value AS one_value, m.value AS value, m.type AS type,
   m.statement AS statement, m.quote AS quote, m.source AS source,
   m.version AS version, m.subject AS subject, m.writer AS writer,
   m.writer_subject AS writer_subject, m.speaker AS speaker, m.said_at AS said_at, m.valid_from AS valid_from,
@@ -931,6 +933,7 @@ const memoriesLineOf = (
         ),
       })),
       attribute: row.attribute,
+      oneValue: row.one_value === 1,
       value: row.value,
       type: row.type,
       statement: row.statement,

@@ -64,6 +64,7 @@ const credentialShaped = ({ type, value }: Identifier): boolean => {
  * Why code may not remember `request` (a valid `remember`
  * request) as it is, as `details.issues` say it (GRA-2003), each by its
  * path, never its value; none when it may:
+ * - each kind or attribute that looks like a key, since redacting it would change the field;
  * - each identifier that is a credential by its own shape
  *   (`credentialShaped`): an identifier finds an entity, so it is never
  *   redacted, which would move the memory; refused instead, so a
@@ -78,9 +79,17 @@ export const credentialIssues = (request: unknown): string[] => {
   if (!parsed.success) {
     return [];
   }
-  const { id, names, identifiers } = parsed.data.about;
+  const { id, names, identifiers, kind } = parsed.data.about;
   const matchedByName = id === undefined && identifiers.length === 0;
   return [
+    ...Object.entries({
+      "about.kind": kind,
+      attribute: parsed.data.attribute,
+    }).flatMap(([path, key]) =>
+      key !== undefined && holdsKnownCredential(key)
+        ? [`${path}: looks like a credential. Use a descriptive name instead.`]
+        : []
+    ),
     ...identifiers.flatMap((identifier, index) =>
       credentialShaped(identifier)
         ? [

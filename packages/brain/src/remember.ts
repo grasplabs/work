@@ -7,13 +7,19 @@ import { z } from "zod";
 import { invalidateAccess } from "./access-epoch.ts";
 import type { BrainBucket } from "./bucket.ts";
 import { markJudged } from "./catch-up.ts";
-import { attributeRuleOf, changeReused, restoringNow } from "./contract.ts";
 import type {
+  Vocabulary,
   AddedMemories,
   AttributeRule,
   NewMemory,
   newMemoriesSchema,
   Speaker,
+} from "./contract.ts";
+import {
+  isPersonsOwnWordOnly,
+  attributeRuleOf,
+  changeReused,
+  restoringNow,
 } from "./contract.ts";
 import { foldIdentifier, keepNames, mayName } from "./entities.ts";
 import { requireWriterEpoch, subjectOf, writerSubjectOf } from "./erasure.ts";
@@ -79,6 +85,8 @@ export type DrawnAdding = Adding & {
   extractors?: readonly Extractor[];
 };
 
+const openText: AttributeRule = { values: "many" };
+
 /** A memory of an add, with where its entities are in the add and its attribute's rule. */
 interface Planned {
   about: number;
@@ -96,14 +104,31 @@ export const answerSchema = z.strictObject({
 const refused = (why: string): Error =>
   new Error(`The Brain refused it: ${why}`);
 
+const checkPersonalWord = (memory: NewMemory, vocabulary: Vocabulary) => {
+  const { basis, speaker } = memory;
+  if (
+    isPersonsOwnWordOnly(memory.type, memory.attribute, vocabulary) &&
+    (basis.kind !== "writer" ||
+      speaker.kind !== "internal" ||
+      speaker.person !== basis.writer)
+  ) {
+    throw refused(
+      "A personal memory is only an internal person's own word, written by them"
+    );
+  }
+};
+
 /**
  * Each memory of `adding` with its entities and its attribute's rule, or
  * a refusal: every entity key once, every one a memory names given and
- * every one given named; an attribute its entity's kind lists; a relation
+ * every one given named; a relation
  * with an entity of a kind it relates to and no value; any other
  * attribute with a value and no entity it relates to.
  */
-export const planOf = ({ entities, memories }: Adding): Planned[] => {
+export const planOf = (
+  { entities, memories }: Adding,
+  vocabulary: Vocabulary
+): Planned[] => {
   const byKey = new Map(entities.map(({ key }, index) => [key, index]));
   if (byKey.size !== entities.length) {
     throw refused("two entities have the same key");
@@ -123,17 +148,15 @@ export const planOf = ({ entities, memories }: Adding): Planned[] => {
     if (object !== undefined) {
       mentioned.add(object);
     }
+    checkPersonalWord(memory, vocabulary);
     if (memory.attribute === undefined) {
       return { about, object, rule: undefined };
     }
     const kind = entities[about]?.kind;
     const rule =
-      kind === undefined ? undefined : attributeRuleOf(kind, memory.attribute);
-    if (rule === undefined) {
-      throw refused(
-        `memory ${index} has an attribute its entity's kind hasn't`
-      );
-    }
+      (kind === undefined
+        ? undefined
+        : attributeRuleOf(vocabulary, kind, memory.attribute)) ?? openText;
     if (rule.relation === undefined) {
       if (memory.value === undefined || object !== undefined) {
         throw refused(
@@ -162,6 +185,7 @@ export const planOf = ({ entities, memories }: Adding): Planned[] => {
 
 /** The store's parts an add needs. */
 export interface RememberStore {
+  vocabulary: Vocabulary;
   storage: DurableObjectStorage;
   db: DrizzleSqliteDODatabase;
   /** Where versions' files are: the current text a late memory is judged against. */
@@ -417,7 +441,7 @@ export const restatementOf = async ({
 
 /**
  * What a newer memory of its lineage must match to end it (memories.ts
- * `newerSql`), under its attribute's `rule`. One-value attributes, and
+ * `newerSql`), using its stored cardinality. One-value attributes, and
  * many-value ones per value, compare its `value` folded, or the id of the
  * entity a relation relates to (`object`). A memory filed under no
  * attribute is a restatement of another when it says the same of the
@@ -428,17 +452,17 @@ export const restatementOf = async ({
  * an add and a restore (restore.ts) alike.
  */
 export const valueKeyFor = (
-  rule: AttributeRule | undefined,
+  attribute: string | null | undefined,
   {
     value,
     object,
     restatement,
   }: { value: string | null; object: string | null; restatement: string }
 ): string | null => {
-  if (rule === undefined) {
+  if (attribute === null || attribute === undefined) {
     return `${restatement}:${object ?? ""}`;
   }
-  return rule.relation === undefined ? foldName(value ?? "") : object;
+  return object ?? foldName(value ?? "");
 };
 
 /** What a newer memory of its lineage must match to end `memory` (`valueKeyFor`). */
@@ -448,7 +472,7 @@ const valueKeyOf = (
   plan: Planned,
   index: number
 ): string | null =>
-  valueKeyFor(plan.rule, {
+  valueKeyFor(memory.attribute, {
     value: memory.value ?? null,
     object: plan.object === undefined ? null : (ids[plan.object] ?? null),
     restatement: restatements[index] ?? "",
@@ -924,13 +948,13 @@ export const hashesOf = async (adding: Adding): Promise<AddHashes> => {
  * add writes.
  */
 export const writeAdd = (
-  { storage, db, shared }: Omit<RememberStore, "bucket">,
+  { storage, db, shared, vocabulary }: Omit<RememberStore, "bucket">,
   asked: DrawnAdding,
   { key, hash, subjects, writers, restatements, naming }: AddHashes,
   texts: CurrentTexts = new Map()
 ): AddedMemories => {
   // Refused as asked, before anything is left out of it.
-  planOf(asked);
+  planOf(asked, vocabulary);
   const { sql } = storage;
   {
     // Nothing is added while a restore runs (restoring.ts): it writes a
@@ -987,7 +1011,7 @@ export const writeAdd = (
               .entities,
           }),
     };
-    const planned = planOf(adding);
+    const planned = planOf(adding, vocabulary);
     // The set is stored (read sets match readers by it); memories name it
     // by its key alone, never its row id.
     readerSetOf(db, adding.access);
@@ -1132,7 +1156,7 @@ export const addMemories = async (
   adding: Adding
 ): Promise<AddedMemories> => {
   // Checked before anything is hashed, as the add always was.
-  planOf(adding);
+  planOf(adding, store.vocabulary);
   const hashes = await hashesOf(adding);
   const attempt = (given: CurrentTexts): AddedMemories =>
     store.storage.transactionSync(() => writeAdd(store, adding, hashes, given));

@@ -2691,7 +2691,7 @@ declare const signatures: Signatures<{
     after?: string | undefined;
   };
   readonly "entities.find": {
-    kind?: "app" | "connection" | "customer" | "person" | "product" | "project" | "routine" | "supplier" | "team" | "term" | "tool" | "workflow" | undefined;
+    kind?: string | undefined;
     name?: string | undefined;
     identifier?: {
       type: "email";
@@ -2704,7 +2704,7 @@ declare const signatures: Signatures<{
   };
   readonly remember: {
     about: {
-      kind: "app" | "connection" | "customer" | "person" | "product" | "project" | "routine" | "supplier" | "team" | "term" | "tool" | "workflow";
+      kind: string;
       id?: string | undefined;
       names?: string[] | undefined;
       identifiers?: ({
@@ -2755,7 +2755,7 @@ declare const signatures: Signatures<{
   readonly "entities.get": {
     entity: {
       id: string;
-      kind: "app" | "connection" | "customer" | "person" | "product" | "project" | "routine" | "supplier" | "team" | "term" | "tool" | "workflow";
+      kind: string;
       name: string | null;
     };
     attributes: {
@@ -2776,7 +2776,7 @@ declare const signatures: Signatures<{
       side: "about" | "object";
       other: {
         id: string;
-        kind: "app" | "connection" | "customer" | "person" | "product" | "project" | "routine" | "supplier" | "team" | "term" | "tool" | "workflow";
+        kind: string;
         name: string | null;
       };
       memory: {
@@ -2803,7 +2803,7 @@ declare const signatures: Signatures<{
   readonly "entities.find": {
     entities: {
       id: string;
-      kind: "app" | "connection" | "customer" | "person" | "product" | "project" | "routine" | "supplier" | "team" | "term" | "tool" | "workflow";
+      kind: string;
       name: string | null;
     }[];
     next: string | null;

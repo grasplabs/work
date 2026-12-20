@@ -21,6 +21,7 @@ import type {
   ModelRequest,
   Reader,
 } from "@grasp-os/brain/contract";
+import { graspVocabulary } from "@grasp-os/shared/brain-code";
 import { unseenShown } from "@grasp-os/shared/unseen-shown";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -33,7 +34,7 @@ import {
   checkInstructions,
   enqueueExtraction,
   isExtracted,
-  proposeInstructions,
+  proposeInstructions as instructionsFor,
 } from "../src/extraction.ts";
 import type { BrainStore } from "../src/store.ts";
 import { workParkedMs } from "../src/work.ts";
@@ -160,7 +161,10 @@ const filingSchema = z.object({
 // ID character is a letter (a third of a token) or a digit (one token).
 // Three tokens per character keep each statement below its length limit.
 const batchWindow =
-  2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 200);
+  2 *
+  (tokensOf(instructionsFor(graspVocabulary)) +
+    tokensOf(checkInstructions) +
+    200);
 const batchPadding = "数".repeat(400);
 
 /** A check call's message, as far as which statements it shows. */
@@ -1436,7 +1440,10 @@ describe("extracting memories", () => {
     await tick();
     const start = calls.length;
     const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 400);
+      2 *
+      (tokensOf(instructionsFor(graspVocabulary)) +
+        tokensOf(checkInstructions) +
+        400);
     const whole = `${text}\nShipping starts Friday.`;
     await added(whole, audience(group), { source, extract: fromOutside() });
     await tick(1, window);
@@ -1727,7 +1734,7 @@ describe("extracting memories", () => {
       extract: fromOutside({ saidAt: new Date(0) }),
     });
     await tick();
-    expect(calls[start]?.system).toBe(proposeInstructions);
+    expect(calls[start]?.system).toBe(instructionsFor(graspVocabulary));
   });
 
   it("checks an undated document without resolving a weekday, an offset or a relative expiry", async () => {
@@ -1811,7 +1818,7 @@ describe("extracting memories", () => {
     const reads = calls.filter(({ input }) => input.includes(token));
     expect(reads).toHaveLength(2);
     expect(reads.find(({ input }) => input === datedText)?.system).toBe(
-      proposeInstructions
+      instructionsFor(graspVocabulary)
     );
     const batch = reads.find(({ input }) => input.includes(first));
     expect(batch?.input).toContain(second);
@@ -1994,7 +2001,10 @@ describe("extracting memories", () => {
       return '{"entities":[],"memories":[]}';
     });
     const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 400);
+      2 *
+      (tokensOf(instructionsFor(graspVocabulary)) +
+        tokensOf(checkInstructions) +
+        400);
     await tick(1, window);
     expect(events).toStrictEqual(["batch", "piece"]);
     await tick();
@@ -3201,7 +3211,10 @@ describe("extracting memories", () => {
     );
     // A window of the instructions and about 200 tokens of text a piece.
     const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 200);
+      2 *
+      (tokensOf(instructionsFor(graspVocabulary)) +
+        tokensOf(checkInstructions) +
+        200);
     for (let round = 0; round < 10; round += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one piece a tick at most
       await tick(1, window);
@@ -3522,7 +3535,10 @@ describe("extracting memories", () => {
       extract,
     });
     const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 150);
+      2 *
+      (tokensOf(instructionsFor(graspVocabulary)) +
+        tokensOf(checkInstructions) +
+        150);
     await tick(1, window);
     // The store's restart puts the first item back; the second piece's
     // item was never put on the queue.
@@ -3647,7 +3663,7 @@ describe("extracting memories", () => {
     await added(`${token}: ${name} is active.`, audience(group), {
       extract: fromOutside(),
     });
-    await tick(1, tokensOf(proposeInstructions));
+    await tick(1, tokensOf(instructionsFor(graspVocabulary)));
     const asked = callsOf(token).length;
     // Back from parked, with a model of a larger window.
     await tick(workParkedMs / 60_000 + 1, null);
@@ -4048,7 +4064,7 @@ describe("extracting memories", () => {
     await tick(1, batchWindow);
 
     const read = {
-      prompt: await sha256(proposeInstructions),
+      prompt: await sha256(instructionsFor(graspVocabulary)),
       model: "test/reader",
     };
     const check = await sha256(checkInstructions);
@@ -4111,7 +4127,10 @@ describe("extracting memories", () => {
       extract: fromOutside(),
     });
     const window =
-      2 * (tokensOf(proposeInstructions) + tokensOf(checkInstructions) + 3);
+      2 *
+      (tokensOf(instructionsFor(graspVocabulary)) +
+        tokensOf(checkInstructions) +
+        3);
     await tick(1, window);
     const asked = callsOf(token).length;
     // Back from parked, with a window that holds the text.
@@ -4240,7 +4259,7 @@ describe("extracting memories", () => {
     // The first piece holds the 150 facts and not the rest.
     const window =
       2 *
-      (tokensOf(proposeInstructions) +
+      (tokensOf(instructionsFor(graspVocabulary)) +
         tokensOf(checkInstructions) +
         facts.reduce((tokens, line) => tokens + tokensOf(`${line} `), 0) +
         2);
@@ -4560,7 +4579,7 @@ describe("extracting memories", () => {
       });
       const window =
         2 *
-        (tokensOf(proposeInstructions) +
+        (tokensOf(instructionsFor(graspVocabulary)) +
           tokensOf(checkInstructions) +
           tokensOf(text) +
           10);
@@ -4620,7 +4639,7 @@ describe("extracting memories", () => {
     // Just above what the piece needs: the text is one piece.
     const window =
       2 *
-      (tokensOf(proposeInstructions) +
+      (tokensOf(instructionsFor(graspVocabulary)) +
         tokensOf(checkInstructions) +
         tokensOf(text) +
         2);

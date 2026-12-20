@@ -1,8 +1,5 @@
-import {
-  brainOf,
-  entityAttributes,
-  personalBrainOf,
-} from "@grasp-os/brain/contract";
+import { brainOf, personalBrainOf } from "@grasp-os/brain/contract";
+import { graspVocabulary } from "@grasp-os/shared/brain-code";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -96,7 +93,7 @@ const orderOf = ({
 /** A kind of entity that has `attribute`, as the Brain lists them. */
 const kindOf = (attribute: string) => {
   const kind = memoryChoices.kinds.find((each) =>
-    Object.hasOwn(entityAttributes[each], attribute)
+    Object.hasOwn(graspVocabulary[each].attributes, attribute)
   );
   if (kind === undefined) {
     throw new Error(`No kind has the attribute ${attribute}`);

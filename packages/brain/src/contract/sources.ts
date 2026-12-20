@@ -1,7 +1,7 @@
 import {
   wellFormedString,
   sourceIdMaxLength,
-} from "@grasp-os/shared/brain-code";
+} from "@grasp-os/shared/brain-contract";
 import {
   isOverInstructionsLimit,
   instructionsMaxLength,

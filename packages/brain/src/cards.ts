@@ -1,5 +1,5 @@
-import { entityAttributes } from "./contract.ts";
 import type {
+  Vocabulary,
   Card,
   CardAttribute,
   CardRelation,
@@ -35,8 +35,16 @@ WHERE ${mentionedSql("entities.row", { learnedBy: "?4" })}
 ORDER BY asked.key`;
 
 /** The attributes of `kind`, in the order its list gives them. */
-const attributeOrder = (kind: EntityKind): Map<string, number> =>
-  new Map(Object.keys(entityAttributes[kind]).map((name, at) => [name, at]));
+const attributeOrder = (
+  kind: EntityKind,
+  vocabulary: Vocabulary
+): Map<string, number> =>
+  new Map(
+    Object.keys(vocabulary[kind]?.attributes ?? {}).map((name, at) => [
+      name,
+      at,
+    ])
+  );
 
 /** The entities at `rows` the reader may see as of `at`, by row. */
 const seenOf = (
@@ -69,10 +77,12 @@ export const readCard = (
     reader,
     at,
     cursorAt,
+    vocabulary,
     learned,
     after,
     limit,
   }: {
+    vocabulary: Vocabulary;
     entity: EntityId;
     reader: Reader;
     at: number;
@@ -109,7 +119,7 @@ export const readCard = (
     ...(after === undefined ? {} : { after }),
     limit,
   });
-  const order = attributeOrder(card.kind);
+  const order = attributeOrder(card.kind, vocabulary);
   const attributes = new Map<string, CardAttribute>();
   const relations: {
     memory: Memory;
@@ -157,7 +167,8 @@ export const readCard = (
     attributes: [...attributes.values()].toSorted(
       (a, b) =>
         (order.get(a.attribute) ?? order.size) -
-        (order.get(b.attribute) ?? order.size)
+          (order.get(b.attribute) ?? order.size) ||
+        a.attribute.localeCompare(b.attribute)
     ),
     relations: relations.flatMap(({ memory, side, other }) => {
       const seenOther = others.get(other);

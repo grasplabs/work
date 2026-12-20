@@ -41,6 +41,8 @@ export default defineProject({
         ],
         r2Buckets: ["BRAIN_OBJECTS", "MODEL_FILES"],
         durableObjects: {
+          OPEN_STORE: { className: "OpenStore", useSQLite: true },
+          FLEET_STORE: { className: "FleetStore", useSQLite: true },
           BRAIN_STORE: { className: "BrainStore", useSQLite: true },
           EMBEDDER: { className: "BreakableEmbedder", useSQLite: true },
           OTHER_EMBEDDER: { className: "FloatEmbedder", useSQLite: true },

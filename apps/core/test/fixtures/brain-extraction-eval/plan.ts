@@ -1,11 +1,12 @@
 import { tokensOf } from "@grasp-os/brain/contract";
+import { graspVocabulary } from "@grasp-os/shared/brain-code";
 
 // By relative path: what a run sends is extraction's own prompts, which
 // the package doesn't export.
 // oxlint-disable-next-line no-restricted-imports -- extraction's own prompts, see above
 import {
   checkInstructions,
-  proposeInstructions,
+  proposeInstructions as instructionsFor,
 } from "../../../../../packages/brain/src/extraction.ts";
 import { isDay, valuesOf } from "./set.ts";
 import type {
@@ -69,7 +70,7 @@ const unitTokens = (
   return {
     calls: 2,
     input:
-      tokensOf(proposeInstructions) +
+      tokensOf(instructionsFor(graspVocabulary)) +
       tokensOf(text) +
       tokensOf(checkInstructions) +
       tokensOf(text) +

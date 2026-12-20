@@ -6,7 +6,6 @@ import { invalidateAccess } from "./access-epoch.ts";
 import type { BrainBucket } from "./bucket.ts";
 import { prepareChunks, writeChunks } from "./chunk-index.ts";
 import {
-  attributeRuleOf,
   erasedConfirmer,
   isWholeKey,
   newInstructionsSchema,
@@ -17,7 +16,7 @@ import {
   sourceIdSchema,
   storeBytesMax,
 } from "./contract.ts";
-import type { Access, RestoreStatus } from "./contract.ts";
+import type { Vocabulary, Access, RestoreStatus } from "./contract.ts";
 import { enqueueEmbedding } from "./embedding.ts";
 import { keepNames } from "./entities.ts";
 import {
@@ -418,8 +417,12 @@ const addOf = (line: MemoryLine): unknown => ({
  * version or a writer, never both; drawn by extraction from a version
  * alone.
  */
-const isMemoryToRestore = (line: MemoryLine): boolean => {
+const isMemoryToRestore = (
+  line: MemoryLine,
+  vocabulary: Vocabulary
+): boolean => {
   if (
+    (line.attribute === null && line.oneValue) ||
     !readByGroups(line.access) ||
     (line.writer === null) === (line.source === null) ||
     (line.source === null) !== (line.version === null) ||
@@ -432,7 +435,7 @@ const isMemoryToRestore = (line: MemoryLine): boolean => {
     return false;
   }
   try {
-    planOf(adding.data);
+    planOf(adding.data, vocabulary);
   } catch {
     return false;
   }
@@ -442,9 +445,7 @@ const isMemoryToRestore = (line: MemoryLine): boolean => {
 /** A line of a part (exports.ts): a version's, or one of the memories' steps'. */
 const partLineSchema = z.union([
   versionLineSchema,
-  memoryLineSchema.refine(isMemoryToRestore, {
-    message: "Not a memory to restore",
-  }),
+  memoryLineSchema,
   confirmationLineSchema.refine(
     // A person's erasure leaves their confirmations standing, its
     // confirmer replaced (people.ts).
@@ -477,6 +478,7 @@ const partLinesOf = async (
   bucket: BrainBucket,
   id: string,
   part: Manifest["parts"][number],
+  vocabulary: Vocabulary,
   builtInSkillPrefix?: string
 ): Promise<PartLine[] | undefined> => {
   const object = await bucket.get(exportKeyOf(id, part.file));
@@ -503,6 +505,9 @@ const partLinesOf = async (
     const checked = partLineSchema.safeParse(json);
     if (
       !checked.success ||
+      (!isVersionLine(checked.data) &&
+        checked.data.kind === "memory" &&
+        !isMemoryToRestore(checked.data, vocabulary)) ||
       (builtInSkillPrefix !== undefined &&
         isVersionLine(checked.data) &&
         checked.data.source.startsWith(builtInSkillPrefix))
@@ -837,14 +842,9 @@ const restoreMemory = async (
       ? undefined
       : entityRowsOf(sql, line);
     const about = rows?.get(line.about);
-    const kind = line.entities.find(({ id }) => id === line.about)?.kind;
-    if (rows === undefined || about === undefined || kind === undefined) {
+    if (rows === undefined || about === undefined) {
       return;
     }
-    const rule =
-      line.attribute === null
-        ? undefined
-        : attributeRuleOf(kind, line.attribute);
     // The set is stored (reads match readers by it); a memory names it by
     // its key.
     readerSetOf(db, line.access);
@@ -862,8 +862,8 @@ const restoreMemory = async (
         line.attribute,
         line.object === null ? null : (rows.get(line.object) ?? null),
         line.value,
-        valueKeyFor(rule, { ...line, restatement }),
-        rule?.values === "one" ? 1 : 0,
+        valueKeyFor(line.attribute, { ...line, restatement }),
+        line.oneValue ? 1 : 0,
         line.type,
         line.statement,
         line.quote,
@@ -1141,10 +1141,11 @@ const checkPart = async (
   id: string,
   index: number,
   part: Manifest["parts"][number],
+  vocabulary: Vocabulary,
   builtInSkillPrefix?: string
 ): Promise<void> => {
   const [lines, holdings] = await Promise.all([
-    partLinesOf(bucket, id, part, builtInSkillPrefix),
+    partLinesOf(bucket, id, part, vocabulary, builtInSkillPrefix),
     partHoldingsOf(bucket, id, index),
   ]);
   const heldByLines = await Promise.all(
@@ -1236,7 +1237,7 @@ const adoptChecked = (storage: DurableObjectStorage, id: string): void => {
  */
 const restorePart = async (
   id: string,
-  { storage, bucket, again, builtInSkillPrefix }: WorkContext,
+  { storage, bucket, again, vocabulary, builtInSkillPrefix }: WorkContext,
   db: DrizzleSqliteDODatabase
 ): Promise<void> => {
   const { sql } = storage;
@@ -1268,11 +1269,25 @@ const restorePart = async (
     return;
   }
   if (checking) {
-    await checkPart(storage, bucket, id, index, part, builtInSkillPrefix);
+    await checkPart(
+      storage,
+      bucket,
+      id,
+      index,
+      part,
+      vocabulary,
+      builtInSkillPrefix
+    );
     again(1);
     return;
   }
-  const lines = await partLinesOf(bucket, id, part, builtInSkillPrefix);
+  const lines = await partLinesOf(
+    bucket,
+    id,
+    part,
+    vocabulary,
+    builtInSkillPrefix
+  );
   if (lines === undefined) {
     settleNow(storage, id, "failed");
     return;

@@ -7,13 +7,8 @@ import { invalidateAccess } from "./access-epoch.ts";
 import type { BrainBucket } from "./bucket.ts";
 import { prepareChunks, writeChunks } from "./chunk-index.ts";
 import type { IndexedChunk } from "./chunk-index.ts";
-import {
-  changeTaken,
-  erasedSource,
-  restoringNow,
-  staleVersion,
-} from "./contract.ts";
 import type {
+  Vocabulary,
   AddedVersion,
   ExtractionOverview,
   ChangeRequest,
@@ -24,6 +19,12 @@ import type {
   SourceVersion,
   SourceVersionRef,
   VersionRequest,
+} from "./contract.ts";
+import {
+  changeTaken,
+  erasedSource,
+  restoringNow,
+  staleVersion,
 } from "./contract.ts";
 import {
   currentVersions,
@@ -97,6 +98,7 @@ import { forgetUnembeddable, removeVectorsOf } from "./vectors.ts";
 
 /** The store's own parts an add or a read needs. */
 export interface SourcesStore {
+  readonly vocabulary: Vocabulary;
   readonly extractionCounts: ExtractionOverview;
   readonly storage: DurableObjectStorage;
   readonly db: DrizzleSqliteDODatabase;
@@ -114,6 +116,7 @@ const encoder = new TextEncoder();
  * instruction file's never is (contract.ts `addInstructions`).
  */
 interface Adding {
+  vocabulary: Vocabulary;
   readonly revocable: boolean;
   readonly readerChange?: "widen" | "narrow" | "narrowOnly";
   /** The add, and the current version it expects when it names one. */
@@ -280,7 +283,7 @@ const newerThan = (
 const madeBefore = (
   db: DrizzleSqliteDODatabase,
   storage: DurableObjectStorage,
-  { added, hash, readers, readerChange }: Adding
+  { vocabulary, added, hash, readers, readerChange }: Adding
 ): AddedVersion | undefined => {
   // Handovers for a source run serially and read its current backing.
   // Refresh only that metadata, even on a retry of the same text.
@@ -387,7 +390,8 @@ const madeBefore = (
       storage,
       added.source,
       current.version,
-      added.extract
+      added.extract,
+      vocabulary
     );
   }
   return { source: added.source, version: current.version };
@@ -398,7 +402,15 @@ const madeBefore = (
 // changeReaders was reading the file.
 const drawVersion = (
   storage: DurableObjectStorage,
-  { added, hash, readers, chunks: pieces, readerChange, revocable }: Adding,
+  {
+    vocabulary,
+    added,
+    hash,
+    readers,
+    chunks: pieces,
+    readerChange,
+    revocable,
+  }: Adding,
   version: number,
   replaced: { version: number; file: string } | undefined
 ): boolean => {
@@ -435,13 +447,13 @@ const drawVersion = (
     copyDrawing(
       storage.sql,
       { source, version, readers },
-      drawingHash(extract),
-      singleDocumentPrompts(extract)
+      drawingHash(extract, vocabulary),
+      singleDocumentPrompts(extract, vocabulary)
     )
   ) {
     return true;
   }
-  enqueueExtraction(storage, source, version, extract);
+  enqueueExtraction(storage, source, version, extract, vocabulary);
   return false;
 };
 
@@ -640,7 +652,15 @@ const addAgain = "The Brain lost the file while adding it: add it again";
  * asked again in the transaction that writes.
  */
 export const addVersion = async (
-  { storage, db, bucket, groups, revocable, extractionCounts }: SourcesStore,
+  {
+    storage,
+    db,
+    bucket,
+    groups,
+    revocable,
+    vocabulary,
+    extractionCounts,
+  }: SourcesStore,
   added: Adding["added"],
   {
     indexed,
@@ -654,6 +674,7 @@ export const addVersion = async (
 ): Promise<AddedVersion> => {
   const body = encoder.encode(added.text);
   const adding: Adding = {
+    vocabulary,
     added,
     readerChange,
     revocable: revocable.some(({ prefix }) => added.source.startsWith(prefix)),
@@ -958,7 +979,7 @@ export const currentVersionRefs = (
  * not read and each whose file is gone, alike.
  */
 export const readCurrent = async (
-  store: Omit<SourcesStore, "revocable" | "extractionCounts">,
+  store: Pick<SourcesStore, "storage" | "bucket">,
   request: CurrentRequest
 ): Promise<SourceVersion[]> => {
   const files = await Promise.all(

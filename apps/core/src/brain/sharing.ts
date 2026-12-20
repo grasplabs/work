@@ -1,6 +1,5 @@
 import {
   entityIdSchema,
-  isPersonalAttribute,
   memoryIdSchema,
   memoryTypes,
   writtenCursorSchema,
@@ -17,6 +16,7 @@ import type {
   RetiredMemory,
   WrittenCursor,
 } from "@grasp-os/brain/contract";
+import { isPersonalAttribute } from "@grasp-os/shared/brain-code";
 import { brainMemoryErrors } from "@grasp-os/shared/brain-memories";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { z } from "zod";

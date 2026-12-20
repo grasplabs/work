@@ -7,6 +7,8 @@ declare global {
     interface Env {
       BRAIN_OBJECTS: R2Bucket;
       MODEL_FILES: R2Bucket;
+      OPEN_STORE: DurableObjectNamespace<BrainStore>;
+      FLEET_STORE: DurableObjectNamespace<BrainStore>;
       BRAIN_STORE: DurableObjectNamespace<BrainStore>;
       EMBEDDER: DurableObjectNamespace<BreakableEmbedder>;
       OTHER_EMBEDDER: DurableObjectNamespace<FloatEmbedder>;

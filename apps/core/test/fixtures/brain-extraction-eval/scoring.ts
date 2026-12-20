@@ -1,6 +1,7 @@
 import { attributeRuleOf, speakerSchema } from "@grasp-os/brain/contract";
 import type { Speaker } from "@grasp-os/brain/contract";
 import { foldName } from "@grasp-os/brain/words";
+import { graspVocabulary } from "@grasp-os/shared/brain-code";
 import { z } from "zod";
 
 // Key a memory filed under no attribute exactly as the store does.
@@ -155,7 +156,8 @@ const inSlotOf = (memory: ReadMemory, fact: EvalFact): boolean =>
 
 /** Whether `fact`'s attribute holds one value: a newer one replaces it. */
 const holdsOneValue = (fact: EvalFact): boolean =>
-  attributeRuleOf(fact.about.kind, fact.attribute)?.values === "one";
+  attributeRuleOf(graspVocabulary, fact.about.kind, fact.attribute)?.values ===
+  "one";
 
 /** Whether two facts of the set are of one entity and attribute. */
 const sameSlotOf = (a: EvalFact, b: EvalFact): boolean =>

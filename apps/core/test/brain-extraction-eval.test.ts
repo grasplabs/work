@@ -1,9 +1,10 @@
+import { graspVocabulary } from "@grasp-os/shared/brain-code";
 import { describe, expect, it } from "vite-plus/test";
 
 // oxlint-disable-next-line no-restricted-imports -- extraction's own prompts, as above
 import {
   checkInstructions,
-  proposeInstructions,
+  proposeInstructions as instructionsFor,
 } from "../../../packages/brain/src/extraction.ts";
 // oxlint-disable-next-line no-restricted-imports -- the version of extraction's own prompts, as its memories record them
 import { promptVersionOf } from "../../../packages/brain/src/extractors.ts";
@@ -102,7 +103,7 @@ describe("the evaluation of extraction", { timeout: 180_000 }, () => {
       extractors: [
         {
           read: {
-            prompt: await promptVersionOf(proposeInstructions),
+            prompt: await promptVersionOf(instructionsFor(graspVocabulary)),
             model: testModel,
           },
           check: {

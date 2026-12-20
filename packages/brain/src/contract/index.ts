@@ -1,4 +1,4 @@
-import type { EntityId } from "@grasp-os/shared/brain-code";
+import type { EntityId } from "@grasp-os/shared/brain-contract";
 
 import { principalSchema } from "./common.ts";
 import type {
@@ -107,8 +107,6 @@ import type {
   OwnExportFileRequest,
   RestoreStatus,
 } from "./sources.ts";
-
-export * from "@grasp-os/shared/brain-code";
 
 /** The Brain, as its host calls it. */
 export interface Brain {
@@ -1002,6 +1000,8 @@ export type {
 } from "./memories.ts";
 export {
   attributeRuleOf,
+  emptyVocabulary,
+  isPersonsOwnWordOnly,
   memoryTypes,
   memoriesPerAddMax,
   quoteMaxLength,

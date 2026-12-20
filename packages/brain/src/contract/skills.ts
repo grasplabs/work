@@ -3,7 +3,7 @@ import {
   wellFormedString,
   sourceIdMaxLength,
   skillNameSchema,
-} from "@grasp-os/shared/brain-code";
+} from "@grasp-os/shared/brain-contract";
 import { instructionsMaxLength } from "@grasp-os/shared/instruction-files";
 import { z } from "zod";
 

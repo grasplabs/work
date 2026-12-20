@@ -1,3 +1,4 @@
+import type { GraspMemoryAttribute } from "@grasp-os/shared/brain-code";
 import type { BrainMemoryAttribute } from "@grasp-os/shared/brain-memories";
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -6,7 +7,7 @@ import { msg } from "@lingui/core/macro";
 // page (memory-words.tsx) and by the inbox, which lists the facts sources
 // disagree on (inbox/items.ts), each in the reader's language.
 
-const attributeLabels: Record<BrainMemoryAttribute, MessageDescriptor> = {
+const attributeLabels: Record<GraspMemoryAttribute, MessageDescriptor> = {
   account_owner: msg({
     message: "Account owner",
     context: "what the Brain remembers about something",
@@ -201,8 +202,16 @@ const attributeLabels: Record<BrainMemoryAttribute, MessageDescriptor> = {
   }),
 };
 
+export const keyLabel = (key: string) =>
+  key.charAt(0).toUpperCase() + key.slice(1).replaceAll(/[_-]+/gu, " ");
+const isLabeled = (key: string): key is GraspMemoryAttribute =>
+  Object.hasOwn(attributeLabels, key);
+
 /** What `attribute` is called, in `i18n`'s language. */
 export const attributeLabelOf = (
   attribute: BrainMemoryAttribute,
   i18n: I18n
-): string => i18n._(attributeLabels[attribute]);
+): string =>
+  isLabeled(attribute)
+    ? i18n._(attributeLabels[attribute])
+    : keyLabel(attribute);

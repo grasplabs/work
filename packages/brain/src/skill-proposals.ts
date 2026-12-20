@@ -1,7 +1,6 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { unseenShown, unseenShownNote } from "@grasp-os/shared/unseen-shown";
-import { drizzle } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import {
@@ -419,15 +418,10 @@ const draftOf = async (
   }
   const { sources, system, key, about } = evidence;
   context.watch(sources);
-  const read = await readCurrent(
-    {
-      storage: context.storage,
-      db: drizzle(context.storage),
-      bucket: context.bucket,
-      groups: true,
-    },
-    { sources, reader: { person: owner, groups: [] } }
-  );
+  const read = await readCurrent(context, {
+    sources,
+    reader: { person: owner, groups: [] },
+  });
   const { versions } = evidence;
   if (
     read.length !== new Set(sources).size ||

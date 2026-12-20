@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## Brain accepts open kinds and attributes
+
+Surface: 406abb7735bf0e6b
+
+- Give exhaustive kind lookups a fallback, for example `labels[kind]` → `labels.get(kind) ?? kind` with a `Map<string, string>`.
+- Behaviour: Apps can write and find new kinds. Undeclared fields hold multiple text values. Existing calls need no edits.
+
 ## Brain recall can cite organization records
 
 Surface: 41445c6166f953cc

@@ -1,4 +1,4 @@
-import { questionMaxLength } from "@grasp-os/shared/brain-code";
+import { questionMaxLength } from "@grasp-os/shared/brain-contract";
 import {
   shownEscape,
   unseenShown,

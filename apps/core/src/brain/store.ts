@@ -1,5 +1,6 @@
 import { BrainStore as Store } from "@grasp-os/brain/store";
 import type { AlarmHost } from "@grasp-os/brain/store";
+import { graspVocabulary } from "@grasp-os/shared/brain-code";
 
 import { objectEnv } from "../durable-objects.ts";
 import { proposalRunsFor } from "../skill-proposals.ts";
@@ -20,6 +21,7 @@ import { recordAccess } from "./record-access.ts";
  * class names of Durable Objects are for good.
  */
 export class BrainStore extends Store {
+  protected override readonly vocabulary = graspVocabulary;
   protected override readonly builtInSkillPrefix = shippedSkillsPrefix;
   readonly #env: Env;
   protected override readonly sharedAccess: ReturnType<typeof recordAccess>;
