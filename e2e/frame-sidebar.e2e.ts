@@ -116,6 +116,13 @@ for (const width of [390, 1440]) {
     await expect(main.getByRole("button", { name: TOGGLE })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+    // The closed chat adds no height: a swipe never moves the bar away.
+    await expect(page.locator('[data-slot="app-shell-panels"]')).toBeAttached();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollHeight - window.innerHeight
+      )
+    ).toBe(0);
   });
 }
 
