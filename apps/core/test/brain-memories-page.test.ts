@@ -1422,6 +1422,9 @@ describe("the Brain's memories, as a person reads them", () => {
       memories: pack.memories.filter(({ store }) => store === "own"),
     });
     await expect(recall(tokens)).resolves.toMatchObject({
+      fromOwn: false,
+      resting: [],
+      standing: [],
       pack: { items: [{ source }], memories: [], contested: [] },
     });
   });

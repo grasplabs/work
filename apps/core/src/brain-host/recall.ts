@@ -844,6 +844,7 @@ const recalledOf = (
 
 interface Original {
   question: string;
+  paired: Findings;
   findings: Findings;
 }
 
@@ -853,7 +854,10 @@ interface Packed {
   withhold?: Withhold | undefined;
   pack: RecalledPack;
   request: RecallRequest;
+  // A follow-up can supply a missing rival. Only paired findings count
+  // toward ownership, even before withholding sources.
   found: Findings;
+  paired: Findings;
   checks: readonly string[];
   withheld: ReadonlySet<string>;
   findings: Findings;
@@ -873,7 +877,7 @@ const packedFrom = (
     first,
     fallback,
     withhold,
-  }: Omit<Packed, "packed" | "pack" | "findings" | "original">
+  }: Omit<Packed, "packed" | "pack" | "paired" | "findings" | "original">
 ): Packed => {
   const excluded = correctionsWithoutRivals(found, first?.found);
   const current = withoutCorrections(found, excluded);
@@ -882,6 +886,7 @@ const packedFrom = (
   const original = first &&
     prior && {
       question: first.request.question,
+      paired: prior,
       findings: findingsLeft(first.request, prior, withheld, current),
     };
   const packed = packAcross(
@@ -898,6 +903,7 @@ const packedFrom = (
     original,
     request,
     found,
+    paired: current,
     checks,
     withheld,
     findings,
@@ -1143,32 +1149,32 @@ const pinsFor = (
  * mark nor drops a pin.
  */
 const withOwnership = (
-  { pack, request, found, findings, packed, first, original }: Packed,
+  { pack, request, paired, findings, packed, original }: Packed,
   personId: string
 ) => {
   const fromOwn = differsByOwn(request, findings, packed, original);
   const pins = pinsFor(pack, findings, original);
-  if (found === findings && first?.found === original?.findings) {
+  if (paired === findings && original?.paired === original?.findings) {
     return { pack, fromOwn, ...pins };
   }
-  const unfiltered = first && {
-    question: first.request.question,
-    findings: first.found,
+  const unfiltered = original && {
+    ...original,
+    findings: original.paired,
   };
   const whole = packAcross(
     request.question,
     request.budget.tokens,
-    found,
+    paired,
     unfiltered
   );
   const wholePins = pinsFor(
-    recalledOf(whole, found, personId, unfiltered),
-    found,
+    recalledOf(whole, paired, personId, unfiltered),
+    paired,
     unfiltered
   );
   return {
     pack,
-    fromOwn: fromOwn || differsByOwn(request, found, whole, unfiltered),
+    fromOwn: fromOwn || differsByOwn(request, paired, whole, unfiltered),
     ...joinedPins(pack, pins, wholePins),
   };
 };

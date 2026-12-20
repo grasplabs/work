@@ -4636,19 +4636,31 @@ describe("memories a recall handed over, read again", setUpTime, () => {
       },
     });
     const pass = await search.first;
-    expect(pass.pack.items[0]?.source).toStrictEqual(source);
     expect(pass.pack.memories.map(({ statement }) => statement)).toStrictEqual(
       expect.arrayContaining([right, restricted])
     );
-    const { pack } = await pass.without(new Set([key]));
-    expect(pack).toMatchObject({ memories: [], contested: [] });
+    expect(pass).toMatchObject({
+      pack: { items: [{ source }] },
+      fromOwn: true,
+      standing: [{ store: "shared" }],
+    });
+    await expect(pass.without(new Set([key]))).resolves.toMatchObject({
+      pack: { memories: [], contested: [] },
+      fromOwn: true,
+      resting: pass.resting,
+      standing: pass.standing,
+    });
 
     // A follow-up also finds the correction by its own words.
     const next = await search.prepareNext(right);
     const combined = await next.read();
     expect(combined.pack.contested).toHaveLength(1);
-    const after = await combined.without(new Set([key]));
-    expect(after.pack.memories).toStrictEqual([]);
+    await expect(combined.without(new Set([key]))).resolves.toMatchObject({
+      pack: { memories: [], contested: [] },
+      fromOwn: true,
+      resting: combined.resting,
+      standing: combined.standing,
+    });
   });
 
   it("keeps an independent passage and contested fact when the other name loses its witness between reads", async () => {
