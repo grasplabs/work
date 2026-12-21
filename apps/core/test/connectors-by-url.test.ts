@@ -779,6 +779,27 @@ describe("a connector made from a URL", slow, () => {
     }).toStrictEqual({ open: false, closed: { closed: 1 } });
   });
 
+  it("can't be suggested to Grasp's catalog while its server has no public domain: connect refuses it, and nobody is offered it", async () => {
+    const id = await linear();
+    const admin = await signedInApi(idp, "admin");
+
+    const refused = await outcome(admin.api.connections.setSuggested(id, true));
+    const { entries } = await admin.api.connections.catalog();
+    const entry = entries.find((each) => each.id === id);
+
+    expect({
+      refused,
+      listed: entry !== undefined,
+      offered: ["suggestedAt", "address"].filter((key) =>
+        Object.hasOwn(entry ?? {}, key)
+      ),
+    }).toStrictEqual({
+      refused: "connection.suggestion_refused",
+      listed: true,
+      offered: [],
+    });
+  });
+
   it("is kept as the platform generated it from its fields, so nothing an admin typed is ever code", async () => {
     const admin = await signedInApi(idp, "admin");
     // Each a string whatever it holds: a quote and brackets to end it, a

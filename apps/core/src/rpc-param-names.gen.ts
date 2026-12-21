@@ -252,6 +252,7 @@ export const rpcParamNames: ParamNames = {
     "setOffered": ["source","id","offered"],
     "setStephenPlace": ["place","audience","acts"],
     "setStephenReach": ["on","audience"],
+    "setSuggested": ["connector","suggested"],
     "setToolChoices": ["request"],
     "setToolClass": ["toolClass","audience"],
     "sharedMailboxes": [],

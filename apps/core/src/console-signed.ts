@@ -123,6 +123,13 @@ export const adminSigned = async <
     signed
   );
 
+/**
+ * Whether Grasp's admin can call this core at all: it holds an admin call
+ * secret. None on its own premises, where nothing reaches Grasp's admin.
+ */
+export const adminReaches = (env: Pick<Env, "ADMIN_CALL_SECRET">): boolean =>
+  (env.ADMIN_CALL_SECRET ?? "") !== "";
+
 /** What the deployer's signed `request` carries (`signedWith`): signed from the auth secret. */
 export const deployerSigned = async <
   T extends { sentAt: string } | { issuedAt: string },

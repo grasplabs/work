@@ -43,6 +43,8 @@ import type {
   ConnectorTools,
   ServerCheck,
   ServerSearch,
+  SuggestedServer,
+  SuggestionState,
   ConnectionToolChoices,
   StandingToolChoice,
   PersonalAccount,
@@ -140,6 +142,10 @@ import {
 import { manifestsFor } from "./connector-lookup.ts";
 import { connectorAt } from "./connector-providers.ts";
 import { connectorAccounts, removeConnector } from "./connector-removal.ts";
+import {
+  setConnectorSuggested,
+  suggestedServers,
+} from "./connector-suggestions.ts";
 import {
   actionShape,
   connectionTools,
@@ -746,6 +752,18 @@ export default class Connect
     return await removeConnector(this.env, request);
   }
 
+  // Or suggests it to Grasp's catalog, or withdraws that
+  // (src/connector-suggestions.ts): only then do its address and name
+  // reach Grasp's admin, through core's staff-only snapshot.
+
+  async setConnectorSuggested(request: unknown): Promise<SuggestionState> {
+    return await setConnectorSuggested(this.env, request);
+  }
+
+  async suggestedServers(): Promise<SuggestedServer[]> {
+    return await suggestedServers(this.env);
+  }
+
   // A client's connectors (src/client-connectors.ts, GRA-2455): versions
   // core proposes from a draft, numbered here, each live only once an
   // admin approves it, and then run as a release's connector is
@@ -824,8 +842,8 @@ export default class Connect
 
   // The catalog (src/catalog.ts): what can be connected.
 
-  async catalog(): Promise<Catalog> {
-    return await catalog(this.env);
+  async catalog(request?: unknown): Promise<Catalog> {
+    return await catalog(this.env, request);
   }
 
   async catalogTools(request: unknown): Promise<CatalogTool[]> {

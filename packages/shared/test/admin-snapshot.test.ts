@@ -60,6 +60,7 @@ const snapshot = (changes: Record<string, unknown> = {}) => ({
   members: [],
   integrations: null,
   asked: [],
+  suggested: [],
   usage: [],
   stephen: null,
   reviews: null,
@@ -172,6 +173,24 @@ describe("the admin snapshot as the console reads it", () => {
       removedSource: false,
       contactsHeld: false,
     });
+  });
+
+  it("reads the servers a core says the company suggested by name, address and time alone, none from a core older than the release that sends them, and null while connect didn't answer", () => {
+    const server = {
+      name: "Issues",
+      address: "https://mcp.example.com/mcp",
+      suggestedAt: now,
+    };
+    const { suggested: _suggested, ...older } = snapshot();
+
+    expect({
+      read: adminSnapshotSchema.parse(
+        snapshot({ suggested: [{ ...server, suggestedBy: "u-ann" }] })
+      ).suggested,
+      older: adminSnapshotSchema.parse(older).suggested,
+      unread: adminSnapshotSchema.parse(snapshot({ suggested: null }))
+        .suggested,
+    }).toStrictEqual({ read: [server], older: [], unread: null });
   });
 
   it("reads a newer core's use under a purpose it doesn't know apart, naming it, and adds nothing of it to what it knows", () => {

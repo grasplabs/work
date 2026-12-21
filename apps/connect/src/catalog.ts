@@ -2,6 +2,7 @@ import { endpointHost, hostTemplateOf } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import {
   catalogLogoUrl,
+  catalogRequestSchema,
   catalogToolsRequestSchema,
   connectErrors,
 } from "@grasp-os/shared/connect";
@@ -30,6 +31,7 @@ import {
   networkAddressOf,
   storedManifest,
 } from "./connector-providers.ts";
+import { isSuggestable } from "./connector-suggestions.ts";
 import { connectors, connectorVersions } from "./db/schema.ts";
 import { logoDomainOf } from "./logo-domain.ts";
 import { appProvider } from "./providers.ts";
@@ -186,9 +188,14 @@ const nativeEntries = async (env: Env): Promise<CatalogEntry[]> => {
  * tools are listed only to a connection, so none are counted here. The web
  * words the built-ins in each of its languages, by their ids. A built-in has
  * no logo, as the web draws its mark; one made from a URL has its server's
- * domain's, where that is a public one and Logo.dev is configured.
+ * domain's, where that is a public one and Logo.dev is configured. With
+ * `suggestions`, one that may be suggested to Grasp's catalog says whether
+ * it is and the address that sends; without it, nothing of either.
  */
-const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
+const connectorEntries = async (
+  env: Env,
+  suggestions: boolean
+): Promise<CatalogEntry[]> => {
   // A built-in's row is its state, with no version: listed as the built-in.
   const rows = await drizzle(env.DB)
     .select({
@@ -202,6 +209,7 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       authorizationEndpoint: connectors.authorizationEndpoint,
       tokenEndpoint: connectors.tokenEndpoint,
       revocationEndpoint: connectors.revocationEndpoint,
+      suggestedAt: connectors.suggestedAt,
       manifest: connectorVersions.manifest,
     })
     .from(connectors)
@@ -211,7 +219,7 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       connectors.id
     );
   const rowOf = new Map(rows.map((row) => [row.id, row]));
-  const made = rows.flatMap(({ id, manifest }) => {
+  const made = rows.flatMap(({ id, url, suggestedAt, manifest }) => {
     const stored = manifest === null ? undefined : storedManifest(id, manifest);
     if (stored?.mcp === undefined) {
       return [];
@@ -233,6 +241,14 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
               ? null
               : catalogLogoUrl(id),
           ...(replacement && { supersededBy: replacement.name }),
+          // Only where it may be suggested to Grasp's catalog
+          // (connector-suggestions.ts).
+          ...(suggestions &&
+            isSuggestable(url, mcp) && {
+              suggestedAt: suggestedAt?.toISOString() ?? null,
+              // What suggesting it would send, exactly (`suggestedServers`).
+              address: url,
+            }),
         },
       },
     ];
@@ -286,9 +302,21 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
 };
 
 /** The catalog, as `ConnectApi.catalog` describes it. */
-export const catalog = async (env: Env): Promise<Catalog> => ({
-  entries: [...(await nativeEntries(env)), ...(await connectorEntries(env))],
-});
+export const catalog = async (
+  env: Env,
+  request?: unknown
+): Promise<Catalog> => {
+  const parsed = catalogRequestSchema.safeParse(request);
+  if (!parsed.success) {
+    throw connectErrors.create("connect.invalid");
+  }
+  return {
+    entries: [
+      ...(await nativeEntries(env)),
+      ...(await connectorEntries(env, parsed.data?.suggestions === true)),
+    ],
+  };
+};
 
 /** One entry's tools, as `ConnectApi.catalogTools` describes them. */
 export const catalogTools = async (

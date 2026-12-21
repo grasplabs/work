@@ -408,6 +408,14 @@ export const connectors = sqliteTable(
     /** The admin who added it from a URL; `release` for a built-in. */
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at").notNull(),
+    /**
+     * A connector made from a URL that an admin suggested to Grasp's
+     * catalog (GRA-2641): when, until one withdraws it, and gone with the
+     * row. Only then do its address and name reach Grasp's admin
+     * (src/connector-suggestions.ts). Who suggested it is in the audit
+     * event alone.
+     */
+    suggestedAt: timestamp("suggested_at"),
   },
   (table) => [
     uniqueIndex("connectors_builtin_server_idx")

@@ -729,6 +729,38 @@ export const connectorRequestSchema = z.strictObject({
 export type ConnectorRequest = z.input<typeof connectorRequestSchema>;
 
 /**
+ * An admin suggesting a connector made from a URL to Grasp's catalog, or
+ * withdrawing that (`ConnectApi.setConnectorSuggested`, GRA-2641).
+ */
+export const connectorSuggestionSchema = connectorRequestSchema.extend({
+  suggested: z.boolean(),
+});
+export type ConnectorSuggestion = z.input<typeof connectorSuggestionSchema>;
+
+/**
+ * Whether a connector made from a URL is suggested to Grasp's catalog now:
+ * when, as ISO 8601, or null.
+ */
+export interface SuggestionState {
+  suggestedAt: string | null;
+}
+
+/**
+ * A server the company suggested to Grasp's catalog, as Grasp's admin
+ * reads it (`ConnectApi.suggestedServers`): its name and address as an
+ * admin added it, and when it was suggested. Nothing else of it, of its
+ * connections or of who suggested it. The name is what an admin typed:
+ * untrusted wherever it is shown.
+ */
+export interface SuggestedServer {
+  name: string;
+  /** The server's stored address exactly: origin and path, nothing more. */
+  address: string;
+  /** ISO 8601. */
+  suggestedAt: string;
+}
+
+/**
  * A version of a client connector core proposes (`ConnectApi.
  * proposeConnectorVersion`): its connector's ID, the one ES module the
  * compiler's `connector` target built, and that compiler's version. No
@@ -1502,6 +1534,20 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    */
   removeConnector: (connector: string) => Promise<void>;
   /**
+   * Suggests a connector made from a URL to Grasp's catalog, or withdraws
+   * that (GRA-2641): only while suggested do its address and name reach
+   * Grasp's admin. Refused for a server inside the company's network or
+   * at a host with no public domain (`connection.suggestion_refused`), one
+   * the catalog has a built-in for (`connection.suggestion_in_catalog`),
+   * and where this deployment sends Grasp's admin nothing
+   * (`connection.suggestions_unavailable`). Asking for how it stands
+   * already changes nothing. Admins only; audited. How it stands now.
+   */
+  setSuggested: (
+    connector: string,
+    suggested: boolean
+  ) => Promise<SuggestionState>;
+  /**
    * Asks the MCP server at `url` what adding it needs (`ServerCheck`),
    * through the same checks of the address as adding it: nothing is
    * registered there or kept. Refused as adding it would be where the
@@ -1811,6 +1857,19 @@ export type CatalogEntryRef = z.infer<typeof catalogEntryRefSchema>;
 export interface CatalogEntry {
   /** The built-in that takes new connections to this URL connector's server. */
   supersededBy?: string;
+  /**
+   * For a connector made from a URL that may be suggested to Grasp's
+   * catalog (`ConnectionsApi.setSuggested`): when it was, as ISO 8601, or
+   * null. Only for an admin of a deployment that sends Grasp's admin
+   * anything: connect sets it only when asked (`CatalogRequest`).
+   */
+  suggestedAt?: string | null;
+  /**
+   * Beside `suggestedAt` and only with it: the connector's stored address
+   * exactly, the very string suggesting it sends Grasp's admin
+   * (`SuggestedServer.address`), for an admin to read before they do.
+   */
+  address?: string;
   source: CatalogSource;
   /** A native provider (`microsoft`), or a connector's ID. */
   id: string;
@@ -2277,6 +2336,17 @@ export interface ToolClassSetting {
   /** ISO 8601; `null` while it is the default. */
   changedAt: string | null;
 }
+
+/**
+ * What core asks of the catalog: with `suggestions`, what suggesting each
+ * connector to Grasp's catalog takes, for an admin (`ConnectApi.catalog`).
+ * Asked for, never sent unasked, so a core that doesn't ask, of this
+ * release or one before, never hands it on.
+ */
+export const catalogRequestSchema = z
+  .strictObject({ suggestions: z.literal(true) })
+  .optional();
+export type CatalogRequest = z.input<typeof catalogRequestSchema>;
 
 /** Lists one entry's tools. */
 export const catalogToolsRequestSchema = z.strictObject({
@@ -3473,6 +3543,19 @@ export interface ConnectApi
    */
   removeConnector: (request: ConnectorRequest) => Promise<{ shared: string[] }>;
   /**
+   * Suggests a connector made from a URL to Grasp's catalog, or withdraws
+   * that, for an admin, audited once when it changes: how it stands now.
+   */
+  setConnectorSuggested: (
+    request: ConnectorSuggestion
+  ) => Promise<SuggestionState>;
+  /**
+   * The servers suggested to Grasp's catalog that may still be, for core's
+   * staff-only admin snapshot, oldest first: on the public internet, and
+   * not served by a built-in of this release.
+   */
+  suggestedServers: () => Promise<SuggestedServer[]>;
+  /**
    * The connector serving the MCP server at `url` (`mcpServerKey`), if any:
    * a built-in of this release, else one made from a URL; `null` when none
    * serves it or `url` is not a valid HTTP/HTTPS URL.
@@ -3636,8 +3719,14 @@ export interface ConnectApi
    * flow that isn't theirs, isn't live, or isn't one; it is only read.
    */
   flowReturn: (request: FlowReturn) => Promise<string | undefined>;
-  /** The catalog: the native providers, then the connectors. */
-  catalog: () => Promise<Catalog>;
+  /**
+   * The catalog: the native providers, then the connectors. With
+   * `suggestions`, which core asks only for an admin on a deployment
+   * Grasp's admin reads, a connector that may be suggested to Grasp's
+   * catalog says whether it is and the address that sends
+   * (`CatalogEntry.suggestedAt`, `address`); without it, never.
+   */
+  catalog: (request?: CatalogRequest) => Promise<Catalog>;
   /**
    * One catalog entry's tools, or `connect.catalog_entry_not_found` for
    * anything `catalog` doesn't list.
@@ -4091,6 +4180,18 @@ export const connectionErrors = defineErrorFamily({
    */
   "connection.client_connectors_unavailable":
     "Connectors built in Grasp can't be used in this installation yet. Contact Grasp support.",
+  /**
+   * A server suggested to Grasp's catalog is inside the company's network,
+   * or its host has no public domain: nothing of it was sent.
+   */
+  "connection.suggestion_refused":
+    "Only a server on the public internet can be suggested to Grasp. This one is inside your company's network or has no public web address, so nothing was sent.",
+  /** A server suggested to Grasp's catalog has a built-in there already. */
+  "connection.suggestion_in_catalog":
+    "Grasp's catalog has this app already, so there's nothing to suggest. Connect it from the catalog instead.",
+  /** The deployment sends Grasp's admin nothing (on its own premises). */
+  "connection.suggestions_unavailable":
+    "This installation doesn't send anything to Grasp, so servers can't be suggested to Grasp's catalog here.",
 });
 
 /**

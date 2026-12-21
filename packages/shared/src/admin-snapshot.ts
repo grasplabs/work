@@ -310,6 +310,21 @@ export const adminAppAskedSchema = z.object({
 });
 export type AdminAppAsked = z.output<typeof adminAppAskedSchema>;
 
+/**
+ * A server the company added by its address and suggested to Grasp's
+ * catalog (connect's connector-suggestions.ts, GRA-2641): its name and
+ * stored address, and when. Only on the public internet, and only while
+ * suggested. Never who suggested it, its credentials or its use. The name
+ * and address are what an admin typed: shown as text, never as a link
+ * followed for them.
+ */
+export const adminSuggestedServerSchema = z.object({
+  name: z.string(),
+  address: z.string(),
+  suggestedAt: isoTime,
+});
+export type AdminSuggestedServer = z.output<typeof adminSuggestedServerSchema>;
+
 /** What core doesn't hold yet: null. */
 const notYetHeld = z.null();
 
@@ -503,6 +518,14 @@ export const adminSnapshotSchema = z.object({
    * admin lists as apps asked for.
    */
   asked: z.array(adminAppAskedSchema),
+  /**
+   * The servers the company suggested to Grasp's catalog, oldest first:
+   * null when connect didn't answer. A core older than the release that
+   * sends it answers without it, read as none: the admin deploys before
+   * the cores it reads. Remove the default in the first release after
+   * this one is on every production core (GRA-2641).
+   */
+  suggested: z.array(adminSuggestedServerSchema).nullable().default([]),
   /** The AI the onboarding used, day by day, oldest first. */
   usage: z.array(adminUsageDaySchema),
   /**
