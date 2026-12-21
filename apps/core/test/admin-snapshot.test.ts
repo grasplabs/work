@@ -715,14 +715,21 @@ describe("what the snapshot says the company suggested to Grasp's catalog", () =
     const onPremises = core.authenticate();
     const before = await snapshotNow();
 
+    const refused: Record<string, string> = {};
     const events = await auditedDuring(async () => {
-      await outcome(member.api.connections.setSuggested(id, true));
-      await outcome(onPremises.connections.setSuggested(id, true));
+      refused.member = await outcome(
+        member.api.connections.setSuggested(id, true)
+      );
+      refused.memberWithdraws = await outcome(
+        member.api.connections.setSuggested(id, false)
+      );
+      refused.onPremises = await outcome(
+        onPremises.connections.setSuggested(id, true)
+      );
+      refused.notAConnector = await outcome(
+        admin.api.connections.setSuggested("not a connector", true)
+      );
     });
-    const refused = {
-      member: await outcome(member.api.connections.setSuggested(id, true)),
-      onPremises: await outcome(onPremises.connections.setSuggested(id, true)),
-    };
     const unsuggested = await snapshotNow();
     // What the admin's dialog shows before they suggest it.
     const shown = await suggestionIn(admin.api, id);
@@ -740,8 +747,8 @@ describe("what the snapshot says the company suggested to Grasp's catalog", () =
       before: before.snapshot.suggested,
       refused,
       recorded: events
-        .filter(({ action }) => action === "connector.suggested")
-        .map(({ detail }) => detail),
+        .filter(({ action }) => action.startsWith("connector.suggest"))
+        .map(({ action, detail }) => ({ action, ...detail })),
       unsuggested: unsuggested.snapshot.suggested,
       // As core sent it, before the admin's schema drops anything.
       sent: z
@@ -754,11 +761,31 @@ describe("what the snapshot says the company suggested to Grasp's catalog", () =
       before: [],
       refused: {
         member: "role.forbidden",
+        memberWithdraws: "role.forbidden",
         onPremises: "connection.suggestions_unavailable",
+        notAConnector: "connection.invalid",
       },
       recorded: [
-        { outcome: "refused", reason: "role.forbidden" },
-        { outcome: "refused", reason: "connection.suggestions_unavailable" },
+        {
+          action: "connector.suggested",
+          outcome: "refused",
+          reason: "role.forbidden",
+        },
+        {
+          action: "connector.suggestion_withdrawn",
+          outcome: "refused",
+          reason: "role.forbidden",
+        },
+        {
+          action: "connector.suggested",
+          outcome: "refused",
+          reason: "connection.suggestions_unavailable",
+        },
+        {
+          action: "connector.suggested",
+          outcome: "refused",
+          reason: "connection.invalid",
+        },
       ],
       unsuggested: [],
       sent: [{ name, address, suggestedAt }],
@@ -767,6 +794,30 @@ describe("what the snapshot says the company suggested to Grasp's catalog", () =
       offered: { admin: { suggestedAt, address }, member: {}, onPremises: {} },
       withdrawn: [],
     });
+  });
+
+  it("says null for the suggested servers while connect doesn't answer, and still answers the rest", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const { id } = await foundServer(admin);
+    await admin.api.connections.setSuggested(id, true);
+    const down: Env = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, name): unknown =>
+          name === "suggestedServers"
+            ? async () => await Promise.reject(new Error("Connect unavailable"))
+            : Reflect.get(target, name),
+      }),
+    };
+
+    const response = await askAsConsole(down);
+    const snapshot = adminSnapshotSchema.parse(await response.json());
+
+    expect({
+      status: response.status,
+      suggested: snapshot.suggested,
+      members: snapshot.members.length > 0,
+    }).toStrictEqual({ status: 200, suggested: null, members: true });
   });
 
   it("carries nothing of a suggested server while the company keeps Grasp's staff out", async () => {

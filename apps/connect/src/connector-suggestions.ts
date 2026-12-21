@@ -11,7 +11,7 @@ import type {
 } from "@grasp-os/shared/connect";
 import type { CodedError } from "@grasp-os/shared/errors";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
-import { asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
 import { recordEventIf } from "./audit.ts";
@@ -67,6 +67,10 @@ const refusalOf = (
   | undefined => {
   const url = URL.parse(address);
   if (
+    // Only what its manifest's schema took as a server URL travels: origin
+    // and path, never credentials, a query or a fragment, whatever wrote
+    // the row.
+    address !== mcp.url ||
     mcp.network === "company" ||
     url === null ||
     publicDomainOf(url) === undefined
@@ -82,10 +86,11 @@ const refusalOf = (
 export const isSuggestable = (address: string, mcp: McpManifest): boolean =>
   refusalOf(address, mcp) === undefined;
 
-/** The connector made from a URL `id` names: its address and its server. */
+/** The connector made from a URL `id` names: its version, address and server. */
 const urlConnector = async (env: Env, id: string) => {
   const row = await drizzle(env.DB)
     .select({
+      version: connectorVersions.id,
       url: connectors.url,
       manifest: connectorVersions.manifest,
     })
@@ -98,21 +103,35 @@ const urlConnector = async (env: Env, id: string) => {
   return row === undefined || mcp === undefined ? undefined : { ...row, mcp };
 };
 
-/** How connector `id` stands now: none once it is gone. */
-const stateOf = async (env: Env, id: string): Promise<SuggestionState> => {
+/**
+ * How connector `id` stands now, while it is still at `version` and `url`:
+ * none once it is gone or another.
+ */
+const stateOf = async (
+  env: Env,
+  id: string,
+  { version, url }: { version: string; url: string }
+): Promise<SuggestionState | undefined> => {
   const row = await drizzle(env.DB)
     .select({ suggestedAt: connectors.suggestedAt })
     .from(connectors)
-    .where(eq(connectors.id, id))
+    .where(
+      and(
+        eq(connectors.id, id),
+        eq(connectors.version, version),
+        eq(connectors.url, url)
+      )
+    )
     .get();
-  return { suggestedAt: row?.suggestedAt?.toISOString() ?? null };
+  return row && { suggestedAt: row.suggestedAt?.toISOString() ?? null };
 };
 
 /**
  * Suggests a connector made from a URL to Grasp's catalog, or withdraws
  * that, for an admin (`ConnectApi.setConnectorSuggested`). Withdrawing is
  * never refused but for the role: what may no longer be suggested is left
- * out where it is read anyway. How it stands now.
+ * out where it is read anyway. How it stands now; refused as not found
+ * when it was removed or changed between its check and its write.
  */
 export const setConnectorSuggested = async (
   env: Env,
@@ -155,9 +174,11 @@ export const setConnectorSuggested = async (
   }
   const db = drizzle(env.DB);
   // One condition guards the change and its event alike, in one
-  // transaction: still the address just checked, and not yet as asked.
-  const stands = sql`${connectors.id} = ${connector} AND ${connectors.version} IS NOT NULL AND ${connectors.url} = ${held.url} AND ${connectors.suggestedAt} ${suggested ? sql`IS NULL` : sql`IS NOT NULL`}`;
-  await recordEventIf(
+  // transaction: still the version and address just checked (its manifest
+  // says where the server sits), and not yet as asked.
+  const stands = sql`${connectors.id} = ${connector} AND ${connectors.version} = ${held.version} AND ${connectors.url} = ${held.url} AND ${connectors.suggestedAt} ${suggested ? sql`IS NULL` : sql`IS NOT NULL`}`;
+  const at = new Date();
+  const changed = await recordEventIf(
     env,
     connectionEvent(person, action, undefined, {
       connector,
@@ -168,11 +189,23 @@ export const setConnectorSuggested = async (
     [
       db
         .update(connectors)
-        .set({ suggestedAt: suggested ? new Date() : null })
+        .set({ suggestedAt: suggested ? at : null })
         .where(stands),
     ]
   );
-  return await stateOf(env, connector);
+  if (changed) {
+    return { suggestedAt: suggested ? at.toISOString() : null };
+  }
+  // As asked already, or removed or changed since it was checked: then
+  // nothing was done, and the person is told so.
+  const now = await stateOf(env, connector, held);
+  return (
+    now ??
+    (await refuse(
+      connectErrors.create("connect.catalog_entry_not_found"),
+      host
+    ))
+  );
 };
 
 /**

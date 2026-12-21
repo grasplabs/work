@@ -2,6 +2,7 @@ import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { setConnectorSuggested } from "../src/connector-suggestions.ts";
 import { auditEvents, outcome, someone } from "./connect.ts";
 import { madeBeforeRelease } from "./connector-before-release.ts";
 import { linearMcpFake } from "./linear-mcp-fake.ts";
@@ -18,6 +19,7 @@ import {
   startLinear,
   urlConnectorId,
 } from "./mcp-connectors-harness.ts";
+import { racingBatch } from "./racing-db.ts";
 
 // A server the company added by its URL, suggested to Grasp's catalog
 // (src/connector-suggestions.ts), end to end in workerd: what may reach
@@ -153,17 +155,29 @@ describe("a connector made from a URL, suggested to Grasp's catalog", () => {
     const member = someone();
 
     const refused = await outcome(suggest(member, connector));
+    // Nor may they withdraw one an admin suggested.
+    await suggest(admin(), connector);
+    const withdrawal = await outcome(suggest(member, connector, false));
 
+    const recorded = await suggestions();
+    const stillRead = await read();
     expect({
       refused,
-      read: await read(),
-      recorded: await suggestions(),
+      withdrawal,
+      read: stillRead.length,
+      refusals: recorded.filter(({ by }) => by === member.userId),
     }).toStrictEqual({
       refused: "role.forbidden",
-      read: [],
-      recorded: [
+      withdrawal: "role.forbidden",
+      read: 1,
+      refusals: [
         {
           action: "connector.suggested",
+          by: member.userId,
+          detail: { connector, outcome: "refused", reason: "role.forbidden" },
+        },
+        {
+          action: "connector.suggestion_withdrawn",
           by: member.userId,
           detail: { connector, outcome: "refused", reason: "role.forbidden" },
         },
@@ -242,6 +256,96 @@ describe("a connector made from a URL, suggested to Grasp's catalog", () => {
       ],
       read: [],
       stored: 0,
+    });
+  });
+
+  it("is read by nobody, and offered to nobody, while its server is inside the company's network or its host has no public domain, however its row came to say suggested", async () => {
+    const person = admin();
+    const { id: inside } = await exports.default.addConnector(
+      generatedConnector(person, {
+        name: "Inside",
+        url: `https://mcp.vendor-suggest.com/mcp`,
+        companyNetwork: true,
+        auth: { kind: "header", header: "x-api-key" },
+      })
+    );
+    const unlisted = await addLinear(person);
+    // Written other than through a suggestion: under a release before, or by hand.
+    await env.DB.prepare(
+      "UPDATE connectors SET suggested_at = ?1 WHERE id IN (?2, ?3)"
+    )
+      .bind(Date.now(), inside, unlisted)
+      .run();
+
+    expect({
+      read: await read(),
+      offered: [
+        suggestionKeysOf(await entryOf(inside)),
+        suggestionKeysOf(await entryOf(unlisted)),
+      ],
+    }).toStrictEqual({ read: [], offered: [[], []] });
+  });
+
+  it("sends only an address its manifest took as a server's: a row that says more, however written, is refused, read by nobody and offered to nobody", async () => {
+    const connector = await addVendor();
+    const person = admin();
+    // Its row's address with a query its manifest would refuse.
+    const more = `${vendor.url}?token=sk-live-secret`;
+    await env.DB.prepare(
+      "UPDATE connectors SET url = ?1, suggested_at = ?2 WHERE id = ?3"
+    )
+      .bind(more, Date.now(), connector)
+      .run();
+
+    const refused = await outcome(suggest(person, connector));
+
+    expect({
+      refused,
+      read: await read(),
+      offered: suggestionKeysOf(await entryOf(connector)),
+      sent: JSON.stringify(await events()).includes("sk-live-secret"),
+    }).toStrictEqual({
+      refused: "connection.suggestion_refused",
+      read: [],
+      offered: [],
+      sent: false,
+    });
+  });
+
+  it("removed between its check and its write, is answered as gone, the try recorded, and nothing kept", async () => {
+    const connector = await addVendor();
+    const person = admin();
+    const racing: Env = {
+      ...env,
+      // Another admin removes it once it was checked, before it is written.
+      DB: racingBatch(/update "connectors"/iu, async () => {
+        await exports.default.removeConnector({ person: admin(), connector });
+      }),
+    };
+
+    const answer = await outcome(
+      setConnectorSuggested(racing, { person, connector, suggested: true })
+    );
+
+    const recorded = await suggestions();
+    expect({
+      answer,
+      recorded: recorded.map(({ action, detail }) => ({ action, detail })),
+      read: await read(),
+    }).toStrictEqual({
+      answer: "connect.catalog_entry_not_found",
+      recorded: [
+        {
+          action: "connector.suggested",
+          detail: {
+            connector,
+            host: new URL(vendor.url).host,
+            outcome: "refused",
+            reason: "connect.catalog_entry_not_found",
+          },
+        },
+      ],
+      read: [],
     });
   });
 
