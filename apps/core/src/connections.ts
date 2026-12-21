@@ -1269,24 +1269,22 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
 
   async catalog(): Promise<OfferedCatalog> {
     return await withPerson(this.#check, async ({ role }) => {
+      // Whether a connector is suggested to Grasp's catalog, and the
+      // address that sends, are an admin's to read, and only where Grasp's
+      // admin reads this deployment: asked of connect only then, which
+      // otherwise sends neither.
+      const suggestions = isAdmin(role) && adminReaches(this.#env);
       const [catalog, { hidden, listedTo }] = await Promise.all([
-        this.#env.CONNECT.catalog(),
+        this.#env.CONNECT.catalog(suggestions ? { suggestions } : undefined),
         catalogListing(this.#env, role),
       ]);
-      // Whether a connector is suggested to Grasp's catalog is an admin's
-      // to change, and only where Grasp's admin reads this deployment:
-      // nobody else reads that, nor the address suggesting it sends.
-      const suggests = isAdmin(role) && adminReaches(this.#env);
       return {
         ...catalog,
         // Admins choose what is offered, so they see what isn't.
         entries: catalog.entries
           .filter(({ source, id }) => listedTo(source, id))
-          .map(({ suggestedAt, address, ...entry }) => ({
+          .map((entry) => ({
             ...entry,
-            ...(suggests &&
-              suggestedAt !== undefined &&
-              address !== undefined && { suggestedAt, address }),
             offered: !hidden.has(entryKey(entry.source, entry.id)),
           })),
       };

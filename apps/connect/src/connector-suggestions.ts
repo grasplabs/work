@@ -167,7 +167,8 @@ export const setConnectorSuggested = async (
       connectErrors.create("connect.catalog_entry_not_found")
     );
   }
-  const host = URL.parse(held.url)?.host ?? "";
+  // Named in its events where its stored address parses: none otherwise.
+  const host = URL.parse(held.url)?.host;
   const refusal = suggested ? refusalOf(held.url, held.mcp) : undefined;
   if (refusal !== undefined) {
     return await refuse(connectionErrors.create(refusal), host);
@@ -182,7 +183,7 @@ export const setConnectorSuggested = async (
     env,
     connectionEvent(person, action, undefined, {
       connector,
-      host,
+      ...(host === undefined ? {} : { host }),
       outcome: "ok",
     }),
     { from: connectors, where: stands },

@@ -1860,8 +1860,8 @@ export interface CatalogEntry {
   /**
    * For a connector made from a URL that may be suggested to Grasp's
    * catalog (`ConnectionsApi.setSuggested`): when it was, as ISO 8601, or
-   * null. Absent for any other entry, and where the deployment sends
-   * Grasp's admin nothing.
+   * null. Only for an admin of a deployment that sends Grasp's admin
+   * anything: connect sets it only when asked (`CatalogRequest`).
    */
   suggestedAt?: string | null;
   /**
@@ -2336,6 +2336,17 @@ export interface ToolClassSetting {
   /** ISO 8601; `null` while it is the default. */
   changedAt: string | null;
 }
+
+/**
+ * What core asks of the catalog: with `suggestions`, what suggesting each
+ * connector to Grasp's catalog takes, for an admin (`ConnectApi.catalog`).
+ * Asked for, never sent unasked, so a core that doesn't ask, of this
+ * release or one before, never hands it on.
+ */
+export const catalogRequestSchema = z
+  .strictObject({ suggestions: z.literal(true) })
+  .optional();
+export type CatalogRequest = z.input<typeof catalogRequestSchema>;
 
 /** Lists one entry's tools. */
 export const catalogToolsRequestSchema = z.strictObject({
@@ -3708,8 +3719,14 @@ export interface ConnectApi
    * flow that isn't theirs, isn't live, or isn't one; it is only read.
    */
   flowReturn: (request: FlowReturn) => Promise<string | undefined>;
-  /** The catalog: the native providers, then the connectors. */
-  catalog: () => Promise<Catalog>;
+  /**
+   * The catalog: the native providers, then the connectors. With
+   * `suggestions`, which core asks only for an admin on a deployment
+   * Grasp's admin reads, a connector that may be suggested to Grasp's
+   * catalog says whether it is and the address that sends
+   * (`CatalogEntry.suggestedAt`, `address`); without it, never.
+   */
+  catalog: (request?: CatalogRequest) => Promise<Catalog>;
   /**
    * One catalog entry's tools, or `connect.catalog_entry_not_found` for
    * anything `catalog` doesn't list.

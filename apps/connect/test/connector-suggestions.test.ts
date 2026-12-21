@@ -82,7 +82,7 @@ const suggestionActions = async (): Promise<string[]> => {
 
 /** The catalog entry of `connector`, as connect lists it. */
 const entryOf = async (connector: string) => {
-  const { entries } = await exports.default.catalog();
+  const { entries } = await exports.default.catalog({ suggestions: true });
   return entries.find(({ id }) => id === connector);
 };
 
@@ -147,6 +147,53 @@ describe("a connector made from a URL, suggested to Grasp's catalog", () => {
       ],
       by: true,
       nameRecorded: false,
+    });
+  });
+
+  it("says nothing of suggesting it in the catalog of a caller that doesn't ask, as a core of the release before calls it", async () => {
+    const connector = await addVendor();
+    await suggest(admin(), connector);
+
+    const { entries } = await exports.default.catalog();
+    const unasked = entries.find(({ id }) => id === connector);
+    const asked = await entryOf(connector);
+    const refused = await outcome(
+      exports.default.catalog({ suggestions: false })
+    );
+
+    expect({
+      unasked: Object.keys(unasked ?? {}).toSorted(),
+      asked: suggestionKeysOf(asked),
+      // What asking adds, and nothing else.
+      same: Object.keys(asked ?? {})
+        .filter((key) => !["suggestedAt", "address"].includes(key))
+        .toSorted(),
+      refused,
+    }).toStrictEqual({
+      unasked: [
+        "auth",
+        "categories",
+        "group",
+        "id",
+        "logo",
+        "name",
+        "signInHost",
+        "source",
+        "toolCount",
+      ],
+      asked: ["suggestedAt", "address"],
+      same: [
+        "auth",
+        "categories",
+        "group",
+        "id",
+        "logo",
+        "name",
+        "signInHost",
+        "source",
+        "toolCount",
+      ],
+      refused: "connect.invalid",
     });
   });
 
@@ -298,17 +345,27 @@ describe("a connector made from a URL, suggested to Grasp's catalog", () => {
       .run();
 
     const refused = await outcome(suggest(person, connector));
+    // And one that isn't an address at all: its events name no host.
+    await env.DB.prepare("UPDATE connectors SET url = ?1 WHERE id = ?2")
+      .bind("not an address", connector)
+      .run();
+    const unparsed = await outcome(suggest(person, connector));
 
+    const refusals = await suggestions();
     expect({
       refused,
+      unparsed,
       read: await read(),
       offered: suggestionKeysOf(await entryOf(connector)),
       sent: JSON.stringify(await events()).includes("sk-live-secret"),
+      hosts: refusals.map(({ detail }) => detail.host),
     }).toStrictEqual({
       refused: "connection.suggestion_refused",
+      unparsed: "connection.suggestion_refused",
       read: [],
       offered: [],
       sent: false,
+      hosts: [new URL(vendor.url).host, undefined],
     });
   });
 

@@ -842,8 +842,8 @@ export default class Connect
 
   // The catalog (src/catalog.ts): what can be connected.
 
-  async catalog(): Promise<Catalog> {
-    return await catalog(this.env);
+  async catalog(request?: unknown): Promise<Catalog> {
+    return await catalog(this.env, request);
   }
 
   async catalogTools(request: unknown): Promise<CatalogTool[]> {
