@@ -96,6 +96,13 @@ const refusedEndpoints = [
 const parsed = (fields: Record<string, unknown>) =>
   connectorManifestSchema.parse(manifest(fields));
 
+/** Whether an app's sign-in takes `value` for an authorization parameter. */
+const takesParamValue = (value: string): boolean =>
+  signInSchema.safeParse({
+    ...oauth2,
+    authorizationParams: { prompt: value },
+  }).success;
+
 describe("an app's provider record", () => {
   it("takes the apps' sign-ins as they are", () => {
     expect(signInSchema.parse(oauth2)).toMatchObject({
@@ -150,6 +157,28 @@ describe("an app's provider record", () => {
         })
       ).success
     ).toBeFalsy();
+  });
+
+  it("AP4: takes an authorization parameter's value only as short printable text, spaces only between", () => {
+    expect({
+      plain: takesParamValue("select_account consent"),
+      leadingSpace: takesParamValue(" consent"),
+      trailingSpace: takesParamValue("consent "),
+      newline: takesParamValue("consent\r\nx"),
+      tab: takesParamValue("select_account\tconsent"),
+      nul: takesParamValue("consent\u0000"),
+      empty: takesParamValue(""),
+      tooLong: takesParamValue("a".repeat(257)),
+    }).toStrictEqual({
+      plain: true,
+      leadingSpace: false,
+      trailingSpace: false,
+      newline: false,
+      tab: false,
+      nul: false,
+      empty: false,
+      tooLong: false,
+    });
   });
 
   it("AP4: can't set what connect sets in a flow, in any case, or ask for scopes its connector can't have", () => {

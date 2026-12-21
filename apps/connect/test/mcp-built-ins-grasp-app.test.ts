@@ -2,6 +2,7 @@ import { connectionCallbackPath } from "@grasp-os/shared/connect";
 import type { AddBuiltConnector } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { catalog } from "../src/catalog.ts";
 import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
@@ -28,10 +29,13 @@ import {
   chatAgent,
   connectLinear,
   dns,
+  generatedConnector,
+  linear,
   linearItself,
   mcpInternet,
   sent,
   servers,
+  startLinear,
   urlConnectorId,
 } from "./mcp-connectors-harness.ts";
 import { appClients } from "./provider-config.ts";
@@ -159,7 +163,7 @@ const vendorServer = (
 /** Sample notes' vendor's server. */
 const notesServer = (): LinearMcpFake => vendorServer(sampleNotesOrigin, grasp);
 
-/** Sample wiki's vendor's server, whose sign-in its entry asks with an account picker. */
+/** Sample wiki's vendor's server. */
 const wikiServer = (): LinearMcpFake =>
   vendorServer(sampleWikiOrigin, appClients["connector:sample-wiki"]);
 
@@ -396,16 +400,41 @@ const notesEvents = async (
 };
 
 /**
- * The parameters of an authorization request's `url`, by name: the client,
- * the resource and any of a built-in's own as they are, every other one as `*`.
+ * Each parameter of an authorization request's `url`, by name, with every
+ * value it is given: the client, the resource and any of a built-in's own
+ * as they are, every other one as `*`.
  */
-const askedWith = (url: string) =>
-  Object.fromEntries(
-    [...new URL(url).searchParams].map(([name, value]) => [
+const askedWith = (url: string) => {
+  const { searchParams } = new URL(url);
+  return Object.fromEntries(
+    [...new Set(searchParams.keys())].map((name) => [
       name,
-      ["client_id", "prompt", "resource"].includes(name) ? value : "*",
+      searchParams
+        .getAll(name)
+        .map((value) =>
+          ["client_id", "prompt", "resource"].includes(name) ? value : "*"
+        ),
     ])
   );
+};
+
+/** Each parameter connect writes itself, once, as `askedWith` shows it. */
+const connectsOwn = {
+  client_id: ["*"],
+  code_challenge: ["*"],
+  code_challenge_method: ["*"],
+  redirect_uri: ["*"],
+  resource: ["*"],
+  response_type: ["*"],
+  scope: ["*"],
+  state: ["*"],
+};
+
+/** How many requests in `requests` carry `text` in their URL, headers or body. */
+const carrying = (requests: typeof sent, text: string): number =>
+  requests.filter(({ url, headers, body }) =>
+    `${url}\n${JSON.stringify(headers)}\n${body}`.includes(text)
+  ).length;
 
 describe("a built-in that signs in with Grasp's own app at its vendor", () => {
   /**
@@ -1911,68 +1940,153 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
     });
   });
 
-  it("GA9: asks the vendor with the parameters its built-in's entry names, after connect's own, whoever's client signs in, and in no other request", async () => {
+  it("GA9: asks the vendor with the parameters its built-in's entry names, each of connect's own once after them, whoever's client signs in, and in no other request", async () => {
+    const notes = notesServer();
     const wiki = wikiServer();
-    notesServer();
-    const client = companys(wiki, hostedOrigin);
+    const client = companys(notes, hostedOrigin);
     const ada = someone("admin");
     const anna = someone();
-    const connects = {
-      client_id: "*",
-      code_challenge: "*",
-      code_challenge_method: "*",
-      redirect_uri: "*",
-      resource: "*",
-      response_type: "*",
-      scope: "*",
-      state: "*",
-    };
-    const graspsWiki = appClients["connector:sample-wiki"];
-    const annas = await start(anna, { provider: "sample-wiki" });
-    const annasId = await finish(anna, wiki.consent(annas.url));
+    const annas = await start(anna);
+    const annasId = await finish(anna, notes.consent(annas.url));
     await stale(annasId);
     const renewal = await outcome(accessTokenFor(env, annasId));
-    const notesStarted = await start(anna);
+    const beforeDisconnect = sent.length;
+    await disconnect(env, { person: anna, connectionId: annasId });
+    // RFC 7009's request: a token, and no grant type.
+    const revokes = sent
+      .slice(beforeDisconnect)
+      .filter(({ body }) => new URLSearchParams(body).has("token"));
     // Without Grasp's app, an admin enters the company's client.
-    const { "connector:sample-wiki": _wikis, ...others } = appClients;
-    const without = withClients(others);
-    const adas = await start(ada, {
-      at: without,
-      client,
-      provider: "sample-wiki",
-    });
-    const adasId = await finish(ada, wiki.consent(adas.url), without);
+    const without = withoutGrasps();
+    const adas = await start(ada, { at: without, client });
+    const adasId = await finish(ada, notes.consent(adas.url), without);
+    // Sample wiki's entry names none.
+    const wikis = await start(anna, { provider: "sample-wiki" });
+    const wikisId = await finish(anna, wiki.consent(wikis.url));
     expect({
       grasps: askedWith(annas.url),
       renewal,
+      revokes: revokes.length,
+      revokesCarrying: carrying(revokes, "select_account"),
       companys: askedWith(adas.url),
       adas: await stateOf(adasId),
-      notes: askedWith(notesStarted.url),
-      // A token exchange or renewal sends none of them.
-      sentElsewhere: sent.filter(({ url, headers, body }) =>
-        `${url}\n${JSON.stringify(headers)}\n${body}`.includes("select_account")
-      ).length,
+      wiki: askedWith(wikis.url),
+      wikis: await stateOf(wikisId),
+      // A token exchange, renewal or revoke sends none of them.
+      sentCarrying: carrying(sent, "select_account"),
     }).toStrictEqual({
       grasps: {
-        ...connects,
-        client_id: graspsWiki.id,
-        resource: `${sampleWikiOrigin}/mcp`,
-        prompt: "select_account",
+        ...connectsOwn,
+        client_id: [grasp.id],
+        resource: [`${sampleNotesOrigin}/mcp`],
+        prompt: ["select_account"],
       },
       renewal: "ok",
+      revokes: 1,
+      revokesCarrying: 0,
       companys: {
-        ...connects,
-        client_id: client.id,
-        resource: `${sampleWikiOrigin}/mcp`,
-        prompt: "select_account",
+        ...connectsOwn,
+        client_id: [client.id],
+        resource: [`${sampleNotesOrigin}/mcp`],
+        prompt: ["select_account"],
       },
       adas: { status: "active", tokens: 1 },
-      notes: {
-        ...connects,
-        client_id: grasp.id,
-        resource: `${sampleNotesOrigin}/mcp`,
+      wiki: {
+        ...connectsOwn,
+        client_id: [appClients["connector:sample-wiki"].id],
+        resource: [`${sampleWikiOrigin}/mcp`],
       },
-      sentElsewhere: 0,
+      wikis: { status: "active", tokens: 1 },
+      sentCarrying: 0,
+    });
+  });
+
+  it("GA9: asks with no parameter a stored manifest names for a connector made from a URL, whose sign-in only a release's entry could add to", async () => {
+    const client = { id: "acme-linear", secret: "acme-linear-secret" };
+    linear.registrations.push(
+      registration(client, `${clientOrigin}${connectionCallbackPath}`)
+    );
+    const { host } = new URL(linear.url);
+    const ada = someone("admin");
+    const { id } = await exports.default.addConnector(
+      generatedConnector(ada, {
+        name: "Linear",
+        url: linear.url,
+        auth: {
+          kind: "oauth",
+          client: { ...client, tokenHost: host, authorizationHost: host },
+        },
+      })
+    );
+    const asked = await startLinear(id, ada);
+    const row = await env.DB.prepare(
+      "SELECT version, issuer, authorization_endpoint AS authorizationEndpoint, token_endpoint AS tokenEndpoint, revocation_endpoint AS revocationEndpoint FROM connectors WHERE id = ?"
+    )
+      .bind(id)
+      .first<{
+        version: string;
+        issuer: string;
+        authorizationEndpoint: string;
+        tokenEndpoint: string;
+        revocationEndpoint: string | null;
+      }>();
+    const kept = await env.DB.prepare(
+      "SELECT manifest FROM connector_versions WHERE id = ?"
+    )
+      .bind(row?.version)
+      .first<string>("manifest");
+    const trigger = await env.DB.prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'connector_versions_unchanged'"
+    ).first<string>("sql");
+    /**
+     * Its stored manifest, pinned at `tokenEndpoint` with an account
+     * picker, past the trigger that keeps a version as it was written.
+     */
+    const storing = async (tokenEndpoint: string) => {
+      const manifest = z
+        .looseObject({ mcp: z.looseObject({}) })
+        .parse(JSON.parse(kept ?? ""));
+      const change = env.DB.prepare(
+        "UPDATE connector_versions SET manifest = ? WHERE id = ?"
+      ).bind(
+        JSON.stringify({
+          ...manifest,
+          mcp: {
+            ...manifest.mcp,
+            oauth: {
+              issuer: row?.issuer,
+              authorizationEndpoint: row?.authorizationEndpoint,
+              tokenEndpoint,
+              ...(typeof row?.revocationEndpoint === "string"
+                ? { revocationEndpoint: row.revocationEndpoint }
+                : {}),
+              authorizationParams: { prompt: "select_account" },
+            },
+          },
+        }),
+        row?.version
+      );
+      await env.DB.batch([
+        env.DB.prepare("DROP TRIGGER connector_versions_unchanged"),
+        change,
+        env.DB.prepare(trigger ?? ""),
+      ]);
+    };
+    await storing(row?.tokenEndpoint ?? "");
+    const askedAfter = await startLinear(id, ada);
+    // That connect reads the stored manifest: a pin off its row's token
+    // endpoint stops its client.
+    await storing(`${offPin}/token`);
+    const offItsPin = await outcome(startLinear(id, ada));
+    const resource = [new URL(asked).searchParams.get("resource")];
+    expect({
+      asked: askedWith(asked),
+      askedAfter: askedWith(askedAfter),
+      offItsPin,
+    }).toStrictEqual({
+      asked: { ...connectsOwn, client_id: [client.id], resource },
+      askedAfter: { ...connectsOwn, client_id: [client.id], resource },
+      offItsPin: "connection.client_reentry_required",
     });
   });
 });
