@@ -84,6 +84,10 @@ const entryOf = async (connector: string) => {
   return entries.find(({ id }) => id === connector);
 };
 
+/** Which of what suggesting a connector takes `entry` carries. */
+const suggestionKeysOf = (entry: object | undefined): string[] =>
+  ["suggestedAt", "address"].filter((key) => Object.hasOwn(entry ?? {}, key));
+
 /** When `connector`'s catalog entry says it was suggested, if it says. */
 const suggestedAtOf = async (connector: string) => {
   const entry = await entryOf(connector);
@@ -113,6 +117,7 @@ describe("a connector made from a URL, suggested to Grasp's catalog", () => {
       before: {
         read: before.read,
         suggestedAt: before.entry?.suggestedAt,
+        address: before.entry?.address,
       },
       same: second.suggestedAt === suggestedAt,
       iso: new Date(suggestedAt).toISOString() === suggestedAt,
@@ -122,7 +127,8 @@ describe("a connector made from a URL, suggested to Grasp's catalog", () => {
       by: [person.userId, other.userId].includes(recorded[0]?.by ?? ""),
       nameRecorded: JSON.stringify(await events()).includes("onerror"),
     }).toStrictEqual({
-      before: { read: [], suggestedAt: null },
+      // The address the admin is shown before is what Grasp's admin reads.
+      before: { read: [], suggestedAt: null, address: vendor.url },
       same: true,
       iso: true,
       read: [{ name, address: vendor.url, suggestedAt }],
@@ -206,7 +212,7 @@ describe("a connector made from a URL, suggested to Grasp's catalog", () => {
       refused,
       offered: await Promise.all(
         [inside, unlisted, served].map(async (id) =>
-          Object.hasOwn((await entryOf(id)) ?? {}, "suggestedAt")
+          suggestionKeysOf(await entryOf(id))
         )
       ),
       reasons,
@@ -222,7 +228,7 @@ describe("a connector made from a URL, suggested to Grasp's catalog", () => {
         builtIn: "connection.invalid",
         unknown: "connect.catalog_entry_not_found",
       },
-      offered: [false, false, false],
+      offered: [[], [], []],
       reasons: [
         [inside, "mcp.vendor-suggest.com", "connection.suggestion_refused"],
         [unlisted, new URL(linear.url).host, "connection.suggestion_refused"],
@@ -296,13 +302,13 @@ describe("a connector made from a URL, suggested to Grasp's catalog", () => {
 
     expect({
       supersededBy: entry?.supersededBy,
-      offered: Object.hasOwn(entry ?? {}, "suggestedAt"),
+      offered: suggestionKeysOf(entry),
       readServed,
       withdrawn,
       recorded: await suggestionActions(),
     }).toStrictEqual({
       supersededBy: "linear",
-      offered: false,
+      offered: [],
       readServed: [],
       withdrawn: { suggestedAt: null },
       recorded: ["connector.suggestion_withdrawn"],

@@ -1864,6 +1864,12 @@ export interface CatalogEntry {
    * Grasp's admin nothing.
    */
   suggestedAt?: string | null;
+  /**
+   * Beside `suggestedAt` and only with it: the connector's stored address
+   * exactly, the very string suggesting it sends Grasp's admin
+   * (`SuggestedServer.address`), for an admin to read before they do.
+   */
+  address?: string;
   source: CatalogSource;
   /** A native provider (`microsoft`), or a connector's ID. */
   id: string;

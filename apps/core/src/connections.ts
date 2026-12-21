@@ -1274,16 +1274,19 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
         catalogListing(this.#env, role),
       ]);
       // Whether a connector is suggested to Grasp's catalog is an admin's
-      // to change, and only where Grasp's admin reads this deployment.
+      // to change, and only where Grasp's admin reads this deployment:
+      // nobody else reads that, nor the address suggesting it sends.
       const suggests = isAdmin(role) && adminReaches(this.#env);
       return {
         ...catalog,
         // Admins choose what is offered, so they see what isn't.
         entries: catalog.entries
           .filter(({ source, id }) => listedTo(source, id))
-          .map(({ suggestedAt, ...entry }) => ({
+          .map(({ suggestedAt, address, ...entry }) => ({
             ...entry,
-            ...(suggests && suggestedAt !== undefined && { suggestedAt }),
+            ...(suggests &&
+              suggestedAt !== undefined &&
+              address !== undefined && { suggestedAt, address }),
             offered: !hidden.has(entryKey(entry.source, entry.id)),
           })),
       };

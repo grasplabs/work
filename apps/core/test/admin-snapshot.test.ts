@@ -682,14 +682,25 @@ const foundServer = async (admin: Awaited<ReturnType<typeof signedInApi>>) => {
   return await found;
 };
 
-/** When `api`'s catalog says connector `id` was suggested, if it says. */
-const suggestedAtIn = async (
+/**
+ * What `api`'s catalog says of suggesting connector `id`: when it was
+ * suggested and the address it sends, each only where the entry has it.
+ */
+const suggestionIn = async (
   api: Awaited<ReturnType<typeof signedInApi>>["api"],
   id: string
 ) => {
   const { entries } = await api.connections.catalog();
   const entry = entries.find((each) => each.id === id);
-  return entry === undefined ? "unlisted" : entry.suggestedAt;
+  if (entry === undefined) {
+    return "unlisted";
+  }
+  return {
+    ...(Object.hasOwn(entry, "suggestedAt") && {
+      suggestedAt: entry.suggestedAt,
+    }),
+    ...(Object.hasOwn(entry, "address") && { address: entry.address }),
+  };
 };
 
 describe("what the snapshot says the company suggested to Grasp's catalog", () => {
@@ -713,12 +724,14 @@ describe("what the snapshot says the company suggested to Grasp's catalog", () =
       onPremises: await outcome(onPremises.connections.setSuggested(id, true)),
     };
     const unsuggested = await snapshotNow();
+    // What the admin's dialog shows before they suggest it.
+    const shown = await suggestionIn(admin.api, id);
     const { suggestedAt } = await admin.api.connections.setSuggested(id, true);
     const suggested = await snapshotNow();
     const offered = {
-      admin: await suggestedAtIn(admin.api, id),
-      member: await suggestedAtIn(member.api, id),
-      onPremises: await suggestedAtIn(onPremises, id),
+      admin: await suggestionIn(admin.api, id),
+      member: await suggestionIn(member.api, id),
+      onPremises: await suggestionIn(onPremises, id),
     };
     await admin.api.connections.setSuggested(id, false);
     const withdrawn = await snapshotNow();
@@ -734,6 +747,7 @@ describe("what the snapshot says the company suggested to Grasp's catalog", () =
       sent: z
         .object({ suggested: z.unknown() })
         .parse(JSON.parse(suggested.text)).suggested,
+      shown,
       offered,
       withdrawn: withdrawn.snapshot.suggested,
     }).toStrictEqual({
@@ -748,7 +762,9 @@ describe("what the snapshot says the company suggested to Grasp's catalog", () =
       ],
       unsuggested: [],
       sent: [{ name, address, suggestedAt }],
-      offered: { admin: suggestedAt, member: undefined, onPremises: undefined },
+      // The very string the snapshot then carries.
+      shown: { suggestedAt: null, address },
+      offered: { admin: { suggestedAt, address }, member: {}, onPremises: {} },
       withdrawn: [],
     });
   });

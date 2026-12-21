@@ -790,11 +790,13 @@ describe("a connector made from a URL", slow, () => {
     expect({
       refused,
       listed: entry !== undefined,
-      offered: Object.hasOwn(entry ?? {}, "suggestedAt"),
+      offered: ["suggestedAt", "address"].filter((key) =>
+        Object.hasOwn(entry ?? {}, key)
+      ),
     }).toStrictEqual({
       refused: "connection.suggestion_refused",
       listed: true,
-      offered: false,
+      offered: [],
     });
   });
 

@@ -240,6 +240,8 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
           // (connector-suggestions.ts).
           ...(isSuggestable(url, mcp) && {
             suggestedAt: suggestedAt?.toISOString() ?? null,
+            // What suggesting it would send, exactly (`suggestedServers`).
+            address: url,
           }),
         },
       },
