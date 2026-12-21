@@ -606,7 +606,7 @@ export const BrainOverview = ({
       <PageHeader
         description={companyLine}
         title={workspace.company.name || t`Company Knowledge`}
-        toolbar={<PageHeaderToolbar end={end} />}
+        {...(empty ? {} : { toolbar: <PageHeaderToolbar end={end} /> })}
       />
       {tabbed ? (
         <PillTabs

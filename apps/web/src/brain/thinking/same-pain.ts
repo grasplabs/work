@@ -322,7 +322,6 @@ const teamNeuron = (
   r: number
 ): ThinkingNeuron => ({
   id: each.id,
-  kind: "team",
   label: each.name,
   state: each.state,
   r,
@@ -412,7 +411,6 @@ const pairOf = (
       const place = alongNerve(ax, bx, row, leftward ? 1 - share : share);
       return {
         id: word.id,
-        kind: "statement",
         label: word.text,
         state: "known",
         r: beadR,

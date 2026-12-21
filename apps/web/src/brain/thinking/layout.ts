@@ -1,5 +1,3 @@
-import type { NoteKind } from "../brain.ts";
-
 // A shape of Grasp's thinking laid out in a room of pixels (grasplabs/
 // prototype `lib/thinking-layout.ts`): its neurons, its nerves and its
 // threads, and the measures every shape keeps to, so the line, the names
@@ -25,7 +23,6 @@ export const LIGHT: readonly [number, number, number] = (() => {
 export interface ThinkingNeuron {
   /** Its note's id. */
   id: string;
-  kind: NoteKind;
   /** Its note's title, as short as it reads. */
   label: string;
   state: NeuronState;

@@ -2802,7 +2802,7 @@ describe(ChatThread, () => {
         id: 2,
         role: "result",
         callId: "step",
-        text: "Shown in the brain.",
+        text: "Shown in the card in your answer.",
         failed: false,
         at,
         thinking: {

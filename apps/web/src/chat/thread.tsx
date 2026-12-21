@@ -1568,7 +1568,7 @@ interface WorkingOn {
   showSummary: boolean;
 }
 
-/** Whether Grasp only thinks, or hasn't begun; neither while it shows its thinking in the brain. */
+/** Whether Grasp only thinks, or hasn't begun; neither while it shows its thinking in its card. */
 const pureThought = (
   doing: WorkState | undefined,
   inBrain: boolean
@@ -2422,7 +2422,7 @@ export const ChatThread = ({
     liveThinking === undefined ? [] : answerThinking.arrivals(liveThinking),
     fallback
   );
-  // While Grasp shows its thinking in the brain, the line says the step it is at.
+  // While Grasp shows its thinking in its card, the line says the step it is at.
   const workingLabel =
     checking || modelWait !== null || liveThinking === undefined
       ? fallback

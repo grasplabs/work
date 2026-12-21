@@ -520,7 +520,7 @@ const maxTurnChecks = 3;
 
 /** What a turn that only showed its thinking is asked, once, before it ends. */
 const wordsPlease =
-  "You showed your thinking in the brain, but wrote no answer. Now write your answer to the person in words.";
+  "You showed your thinking in a card, but wrote no answer. Now write your answer to the person in words.";
 
 /**
  * Where a turn's checks of its drafts stand (`#wrapUp`): the round it is
@@ -2710,7 +2710,7 @@ export class ChatHarness {
 
   /**
    * Whether the turn ended with `newest`, a response of no words, after it
-   * showed its thinking in the brain: it is asked once for its answer
+   * showed its thinking in a card: it is asked once for its answer
    * (`wordsPlease`), as a turn ends with what the person reads.
    */
   async #wantsWords(newest: EntryRecord | undefined): Promise<boolean> {

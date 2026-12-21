@@ -5,7 +5,7 @@ import { definitionToolNames } from "@grasp-os/shared/chat";
 // loop (Pi and TypeBox), which a chat loads at its first turn.
 
 /**
- * The tool by which a turn shows its thinking in the brain
+ * The tool by which a turn shows its thinking in a card in its answer
  * (agent-thinking.ts), as its stored calls and results name it.
  */
 export const showThinkingName = "show_thinking";

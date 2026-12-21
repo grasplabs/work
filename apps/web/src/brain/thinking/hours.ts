@@ -222,7 +222,6 @@ const ringPoints = (
 /** The measures a room gives the shape. */
 interface Measures {
   W: number;
-  H: number;
   top: number;
   foot: number;
   /** A team's radius in this room. */
@@ -244,7 +243,6 @@ const measuresOf = (figure: HoursFigure, room: MapRoom): Measures => {
   );
   return {
     W,
-    H,
     top: H / 2 - CAPTION.down - CAPTION.high / 2 - CAPTION.under,
     foot: -H / 2,
     r,
@@ -373,7 +371,6 @@ export const hoursMap = (figure: HoursFigure, room: MapRoom): ThinkingMap => {
     more: Partial<ThinkingNeuron> = {}
   ): ThinkingNeuron => ({
     id: each.id,
-    kind: "candidate",
     label: each.name,
     state: m.weighed && each.hours === null ? "waiting" : "known",
     r: m.weighed

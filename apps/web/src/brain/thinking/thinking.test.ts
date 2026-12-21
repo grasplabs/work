@@ -424,7 +424,7 @@ describe("playing Grasp's thinking as it comes", () => {
         id: 3,
         role: "result",
         callId: "c1",
-        text: "Shown in the brain.",
+        text: "Shown in the card in your answer.",
         failed: false,
         thinking: shown,
         at,

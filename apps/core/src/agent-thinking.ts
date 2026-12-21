@@ -16,7 +16,7 @@ import { freshnessOf, oldEvidenceNote } from "@grasp-os/shared/work-knowledge";
 import { showThinkingName } from "./agent-messages.ts";
 import { resultLimits } from "./code-mode.ts";
 
-// Grasp's thinking, shown in the brain while it answers (GRA-1274): the
+// Grasp's thinking, shown in a card in its answer (GRA-1274): the
 // chat agent's `show_thinking` tool. A step says in a short sentence what
 // Grasp does, names what it looks at, and the shape the brain takes
 // (@grasp-os/shared/thinking). The tool takes only teams, what they said
@@ -89,7 +89,7 @@ const hoursText = (hours: number): string => `${hours} h a week`;
 
 /**
  * What the model is told of an accepted step at `now` (ms): that the
- * brain shows it, the workflows' hours where it weighs them, with those
+ * card in its answer shows it, the workflows' hours where it weighs them, with those
  * that rest on old evidence said so, and what comes next.
  */
 export const toldOf = (
@@ -97,7 +97,7 @@ export const toldOf = (
   brain: ThinkingBrain,
   now: number
 ): string => {
-  const lines = ["Shown in the brain."];
+  const lines = ["Shown in the card in your answer."];
   if (step.shape === "hours" && step.move !== "work") {
     const hours = brain.workflows
       .filter(({ id }) => step.notes.includes(id))
@@ -140,7 +140,7 @@ export const showThinking = (readBrain: () => Promise<ThinkingBrain>) => {
     callers: ["model"],
     outputLimits: resultLimits,
     description: [
-      "Shows your thinking in the company brain while you answer, a step at a time, for one of two questions:",
+      "Shows your thinking in a card in your answer while you answer, a step at a time, for one of two questions:",
       '- "same-pain": whether the same pain hurts more than one team. "teams": the teams you read; "said": what they said that slows them down, by statement id; "together": the teams that said the same, with what they said.',
       '- "hours": where the hours go. "work": the workflows you read; "hours": each weighed by its hours a week; "most": the ones that take most of the hours.',
       "Name only teams, statements and workflows that are in the brain. Call it once per move, in order, then answer in words. It never answers for you.",
