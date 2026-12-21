@@ -164,6 +164,15 @@ export interface OAuthProviderConfig {
    */
   accountWideGrant?: string;
   scopes: readonly string[];
+  /**
+   * Set where its catalog entry names the scopes its sign-in asks for and
+   * its server offers none of them (connector-providers.ts
+   * `askedScopes`): a consent asking for none would leave the grant to
+   * the authorization server, so no sign-in is started
+   * (`connection.sign_in_unsupported`). Renewing and revoking a
+   * connection's tokens go on.
+   */
+  noScopeOffered?: true;
   /** How the scope parameter joins `scopes`. */
   scopeSeparator: string;
   /**

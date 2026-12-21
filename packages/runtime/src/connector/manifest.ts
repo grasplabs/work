@@ -48,6 +48,7 @@ import {
   endpointHost,
   issuerUrlSchema,
   plainEndpointSchema,
+  scopeListSchema,
   signInSchema,
 } from "./sign-in.ts";
 import { declarationProblem, isDeliveringPath } from "./tool-rules.ts";
@@ -927,7 +928,12 @@ export const mcpServerAddress = ({
  * each call (an action's `paid`), `true` for every one, or every one
  * `except` those named, which cost nothing. Only the free ones are ever
  * named, so a tool the vendor adds or renames is paid until a release says
- * it isn't.
+ * it isn't. `scopes`: what a sign-in there asks for, where its release
+ * names it: those of them the server offers, never any other, and no
+ * sign-in at all where it offers none of them (connect's `askedScopes`);
+ * without it, what the server offers (its challenge's scopes, else every
+ * one its metadata lists). Only a server signed in to with OAuth has it,
+ * never one made from a URL.
  */
 export const mcpManifestSchema = z
   .strictObject({
@@ -948,6 +954,8 @@ export const mcpManifestSchema = z
       z.strictObject({ header: connectorKeyHeaderSchema }),
     ]),
     oauth: pinnedSignInSchema.optional(),
+    // Scope tokens (RFC 6749 §3.3), each once, at least one.
+    scopes: scopeListSchema.min(1).optional(),
     network: z.literal("company").optional(),
     paid: z
       .union([
@@ -984,6 +992,11 @@ export const mcpManifestSchema = z
       registration === "client" ||
       (registration === "grasp") === (oauth !== undefined),
     'A server signed in to with Grasp\'s app (`registration: "grasp"`) names its vendor\'s sign-in (`oauth`), one with a company\'s (`"client"`) may, and no other does'
+  )
+  .refine(
+    ({ registration, scopes }) =>
+      scopes === undefined || typeof registration !== "object",
+    "Only a server signed in to with OAuth names the scopes its sign-in asks for: a key in a header has none"
   );
 export type McpManifest = z.output<typeof mcpManifestSchema>;
 export type McpManifestInput = z.input<typeof mcpManifestSchema>;
@@ -1159,6 +1172,14 @@ const manifestShape = z
     // (shared connect.ts): settings in a server's address are a
     // release's, never a company's.
     "A connector made from a URL fixes no settings in its server's address"
+  )
+  .refine(
+    ({ name, mcp }) =>
+      mcp?.scopes === undefined ||
+      !urlConnectorIdSchema.safeParse(name).success,
+    // What a sign-in may ask for is a release's to narrow, never a
+    // company's: one made from a URL asks for what its server offers.
+    "A connector made from a URL names no scopes for its sign-in"
   )
   .refine(
     ({ name, title, provider, catalog, mcp }) =>

@@ -926,6 +926,29 @@ export default defineConnector({
 - Changing the settings or the URL in a release is a move to another address. From that release on, nothing is sent to the old address and no tool kept there is offered: each connection made there is shown as needing to be connected again, and a call answers so. A sign-in started at the old address can't be finished. Nothing stored changes until someone connects again, because during a rollout the release before may still be serving: that connection moves the connector to the new address, drops every connection's tokens, and everyone else connects again there.
 - Connectors added from a URL never take settings.
 
+A server signed in to with OAuth offers scopes: the ones its `WWW-Authenticate` challenge names, or else every one its protected resource metadata lists in `scopes_supported`. By default, Grasp asks for all of them. When a server offers a scope that no tool you enable needs, such as one that reads secrets while the server's address holds it to read-only, list the scopes the sign-in asks for in `scopes`.
+
+```ts ledger-scoped.ts
+import { defineConnector } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  id: "ledger",
+  name: "Ledger",
+  catalog: { category: "Finance and accounting" },
+  mcp: {
+    url: "https://mcp.ledger.example/mcp",
+    query: { read_only: "true" },
+    registration: "dcr",
+    scopes: ["ledger:read", "docs:read"],
+  },
+});
+```
+
+- Grasp asks for exactly the listed scopes that the server offers, in your order, and never for any other. That holds even if the server's challenge names another scope, or the server comes to offer more. Scopes are compared exactly, case included.
+- If the server offers none of the listed scopes, or names no scopes at all, nobody can sign in. People see that the server's sign-in doesn't meet Grasp's standard. Grasp never sends a consent request without a scope, because the server would then choose what to grant.
+- List each scope once, and list at least one. Each must be a plain OAuth scope token (RFC 6749 §3.3): printable ASCII with no space, `"` or `\`. `scopes` works with `"dcr"`, `"client"` and `"grasp"`. A server reached with a key in a header, and a connector added from a URL, never take it.
+- The list applies when someone signs in. A connection made before a release changed the list keeps what it was granted: renewing its tokens asks for no scope, so the grant stays as it was (RFC 6749 §6). The new list applies when that person connects again, and to everyone who connects for the first time.
+
 `network: "company"` (URL-added connectors only) reaches an internal MCP server exclusively over the deployment's company network using shared connections and `{ header }` authentication.
 
 Before adding a vendor MCP server to a release, inspect it from the repo root. Set `MCP_CHECK_TOKEN` or `MCP_CHECK_HEADER="Name: value"` in the environment to inspect its tools and classes.

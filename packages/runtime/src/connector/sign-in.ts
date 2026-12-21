@@ -355,7 +355,7 @@ export const openIdScopes: readonly string[] = [
 ];
 
 /** Scopes, each once. */
-const scopeListSchema = z
+export const scopeListSchema = z
   .array(scopeSchema)
   .max(64)
   .refine((scopes) => new Set(scopes).size === scopes.length, "A scope twice");

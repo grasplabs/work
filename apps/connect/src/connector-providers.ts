@@ -1009,6 +1009,34 @@ const rowClient = async (
 };
 
 /**
+ * The scopes a sign-in at a connector's server asks for: what its row
+ * learned the server `offered` (mcp-discovery.ts `signInOf`: its
+ * challenge's scopes, else every one its metadata lists; null for none),
+ * or, where its entry names the scopes its sign-in asks for (`listed`,
+ * the running release's), those of them the server offered, in the
+ * entry's order, compared exactly (RFC 6749 §3.3). `undefined` where it
+ * names some and the server offered none of them: no consent is asked
+ * then, as one asking for none would leave the grant to the server.
+ *
+ * Worked out on each read, never kept: the row keeps what the server
+ * offered, so a release that lists more or fewer asks for its own list
+ * the next time anyone signs in, and isolates of two releases serving one
+ * database each ask for their own. Nothing a row, a company or a caller
+ * holds can add a scope the entry doesn't list.
+ */
+const askedScopes = (
+  offered: string | null,
+  listed: readonly string[] | undefined
+): string[] | undefined => {
+  const named = offered?.split(" ") ?? [];
+  if (listed === undefined) {
+    return named;
+  }
+  const asked = listed.filter((each) => named.includes(each));
+  return asked.length === 0 ? undefined : asked;
+};
+
+/**
  * `row` as a provider connect signs in to, at the server its row holds
  * the sign-in of, reached as its manifest's `mcp` says.
  */
@@ -1054,6 +1082,7 @@ const providerOf = async (
   const client = offPin
     ? undefined
     : await rowClient(env, row, issuer, clientId);
+  const scopes = askedScopes(row.scopes, mcp.scopes);
   return {
     kind: "oauth",
     id: row.id,
@@ -1068,7 +1097,8 @@ const providerOf = async (
       : { revocationEndpoint: row.revocationEndpoint }),
     // The vendor's, whoever's client signs in there.
     invalidGrantErrors: mcp.oauth?.invalidGrantErrors,
-    scopes: row.scopes?.split(" ") ?? [],
+    scopes: scopes ?? [],
+    ...(scopes === undefined && { noScopeOffered: true }),
     scopeSeparator: " ",
     // RFC 8707: every token is asked for this server alone.
     authorizationParams: () => ({ resource: row.resource ?? row.url }),

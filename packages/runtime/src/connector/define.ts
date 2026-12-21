@@ -714,7 +714,12 @@ export const auth = Object.freeze({
  * `oauth`; `{ header }`, each person types a key that goes in that header.
  */
 export type McpDeclaration = McpServerDeclaration &
-  (GraspAppDeclaration | CompanyClientDeclaration | UnpinnedDeclaration);
+  (
+    | GraspAppDeclaration
+    | CompanyClientDeclaration
+    | RegisteredDeclaration
+    | KeyDeclaration
+  );
 
 interface McpServerDeclaration {
   /**
@@ -766,8 +771,19 @@ interface PinnedSignInDeclaration {
   invalidGrantErrors?: string[];
 }
 
+/** What any server signed in to with OAuth may say of its sign-in. */
+interface OAuthDeclaration {
+  /**
+   * The scopes its sign-in asks for, each once: those of them the server
+   * offers, never any other, and no sign-in at all where it offers none
+   * of them. Left out, the sign-in asks for what the server offers: the
+   * scopes its challenge names, else every one its metadata lists.
+   */
+  scopes?: string[];
+}
+
 /** A server signed in to with Grasp's own app at its vendor. */
-interface GraspAppDeclaration {
+interface GraspAppDeclaration extends OAuthDeclaration {
   registration: "grasp";
   oauth: PinnedSignInDeclaration;
 }
@@ -777,15 +793,22 @@ interface GraspAppDeclaration {
  * vendor: pinned wherever the vendor's sign-in is the same for every
  * company, unpinned only where each has its own.
  */
-interface CompanyClientDeclaration {
+interface CompanyClientDeclaration extends OAuthDeclaration {
   registration: "client";
   oauth?: PinnedSignInDeclaration;
 }
 
-/** A server signed in to in any other way, which pins no sign-in. */
-interface UnpinnedDeclaration {
-  registration: "dcr" | { header: string };
+/** A server that registers the client itself, which pins no sign-in. */
+interface RegisteredDeclaration extends OAuthDeclaration {
+  registration: "dcr";
   oauth?: never;
+}
+
+/** A server each person types a key for, which has no OAuth sign-in. */
+interface KeyDeclaration {
+  registration: { header: string };
+  oauth?: never;
+  scopes?: never;
 }
 
 interface DeclarationBase {

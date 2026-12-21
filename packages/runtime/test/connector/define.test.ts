@@ -2681,6 +2681,82 @@ describe("a connector's definition", () => {
     });
   });
 
+  it("names the scopes its server's sign-in asks for as plain scope tokens, each once, only for a sign-in with OAuth, and none for one made from a URL", () => {
+    const url = "https://mcp.tracker.test/mcp";
+    const oauth = {
+      issuer: "https://auth.tracker.test",
+      authorizationEndpoint: "https://auth.tracker.test/authorize",
+      tokenEndpoint: "https://auth.tracker.test/token",
+    };
+    const takes = (scopes: unknown, registration: unknown = "dcr"): boolean =>
+      mcpManifestSchema.safeParse({
+        url,
+        registration,
+        scopes,
+        ...(registration === "grasp" && { oauth }),
+      }).success;
+    const { manifest } = defineConnector({
+      id: "tracker",
+      name: "Tracker",
+      mcp: { url, registration: "dcr", scopes: ["issues:read", "docs:read"] },
+    });
+    const madeFromUrl = `mcp_${"0".repeat(32)}`;
+    expect({
+      kept: manifest.mcp?.scopes,
+      // RFC 6749 §3.3: %x21 / %x23-5B / %x5D-7E, its whole printable range.
+      plain: takes(["read", "projects:read", "https://api.tracker.test/x"]),
+      widest: takes(["!#$%&'()*+,-./09:;<=>?@AZ[]^_`az{|}~"]),
+      dcr: takes(["read"], "dcr"),
+      client: takes(["read"], "client"),
+      grasp: takes(["read"], "grasp"),
+      header: takes(["read"], { header: "X-Api-Key" }),
+      empty: takes([]),
+      emptyScope: takes([""]),
+      twice: takes(["read", "read"]),
+      twiceInOtherCase: takes(["read", "READ"]),
+      space: takes(["read write"]),
+      tab: takes(["read\twrite"]),
+      quote: takes(['read"']),
+      backslash: takes(["read\\"]),
+      control: takes(["read\u0000"]),
+      delete: takes(["read\u007F"]),
+      notAscii: takes(["r\u0435ad"]),
+      notText: takes([1]),
+      notAList: takes("read"),
+      sixtyFour: takes(Array.from({ length: 64 }, (_, at) => `s${at}`)),
+      sixtyFive: takes(Array.from({ length: 65 }, (_, at) => `s${at}`)),
+      madeFromUrl: connectorManifestSchema
+        .safeParse({ ...manifest, name: madeFromUrl, provider: madeFromUrl })
+        .error?.issues.map(({ message }) => message),
+    }).toStrictEqual({
+      kept: ["issues:read", "docs:read"],
+      plain: true,
+      widest: true,
+      dcr: true,
+      client: true,
+      grasp: true,
+      header: false,
+      empty: false,
+      emptyScope: false,
+      twice: false,
+      twiceInOtherCase: true,
+      space: false,
+      tab: false,
+      quote: false,
+      backslash: false,
+      control: false,
+      delete: false,
+      notAscii: false,
+      notText: false,
+      notAList: false,
+      sixtyFour: true,
+      sixtyFive: false,
+      madeFromUrl: [
+        "A connector made from a URL names no scopes for its sign-in",
+      ],
+    });
+  });
+
   it("finds connectors serving one MCP server, its path with a trailing slash or not", () => {
     const { manifest } = tracker("tracker");
     const again = tracker("tracker-again", "https://mcp.tracker.test/mcp/");
