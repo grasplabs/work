@@ -756,7 +756,13 @@ interface McpServerDeclaration {
  * `invalidGrantErrors` only where the vendor answers a refresh token that
  * is no good any more with error codes of its own, not the standard's
  * `invalid_grant`: those codes, each of which asks the person to sign in
- * again.
+ * again. `authorizationParams` only where the vendor's authorization
+ * request takes a parameter of its own that people need, such as
+ * `prompt: "select_account"` for its account picker: added to connect's
+ * own there alone, never to a token, renewal or revocation request. Names
+ * are lowercase letters, digits and `_`, none connect sets itself
+ * (`client_id`, `redirect_uri`, `scope`, `state`, `resource` and the like);
+ * values are printable ASCII, at most 256 characters.
  */
 interface PinnedSignInDeclaration {
   issuer: string;
@@ -764,6 +770,7 @@ interface PinnedSignInDeclaration {
   tokenEndpoint: string;
   revocationEndpoint?: string;
   invalidGrantErrors?: string[];
+  authorizationParams?: Readonly<Record<string, string>>;
 }
 
 /** A server signed in to with Grasp's own app at its vendor. */

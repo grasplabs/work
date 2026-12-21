@@ -96,6 +96,15 @@ import { racingDb } from "./racing-db.ts";
 //      as one written for an older pin, binds no client of Grasp's to any
 //      request until a sign-in learns the pinned one again. The company's
 //      client, where it takes the place of Grasp's, is held to the same pin.
+// GA9  The parameters a built-in's pinned sign-in adds to its authorization
+//      request (`mcp.oauth.authorizationParams`, such as an account
+//      picker's) replacing one of connect's own, adding another, or going
+//      where they weren't meant to. The manifest refuses a name connect
+//      sets and a value that isn't short printable text (runtime's
+//      define.test.ts); connect writes its own after them, each escaped,
+//      and only in the authorization request, never a token, renewal or
+//      revocation request; only the release's entry names them, whoever's
+//      client signs in, and an entry naming none asks as before.
 
 mcpInternet();
 const audit = auditEvents();
@@ -149,6 +158,10 @@ const vendorServer = (
 
 /** Sample notes' vendor's server. */
 const notesServer = (): LinearMcpFake => vendorServer(sampleNotesOrigin, grasp);
+
+/** Sample wiki's vendor's server, whose sign-in its entry asks with an account picker. */
+const wikiServer = (): LinearMcpFake =>
+  vendorServer(sampleWikiOrigin, appClients["connector:sample-wiki"]);
 
 /** The client the company registered at the vendor, for its own callback at `origin`. */
 const companys = (server: LinearMcpFake, origin = clientOrigin) => {
@@ -381,6 +394,18 @@ const notesEvents = async (
     )
     .map(({ actor, detail }) => ({ actor: actor.type, ...detail }));
 };
+
+/**
+ * The parameters of an authorization request's `url`, by name: the client,
+ * the resource and any of a built-in's own as they are, every other one as `*`.
+ */
+const askedWith = (url: string) =>
+  Object.fromEntries(
+    [...new URL(url).searchParams].map(([name, value]) => [
+      name,
+      ["client_id", "prompt", "resource"].includes(name) ? value : "*",
+    ])
+  );
 
 describe("a built-in that signs in with Grasp's own app at its vendor", () => {
   /**
@@ -728,10 +753,7 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
   });
 
   it("asks for sign-in again once the vendor refuses a renewal with its own code for a grant that is gone, renews that connection in place, and keeps it at any other code", async () => {
-    const server = vendorServer(
-      sampleWikiOrigin,
-      appClients["connector:sample-wiki"]
-    );
+    const server = wikiServer();
     answeringMetadata(
       server,
       "/.well-known/oauth-authorization-server",
@@ -1886,6 +1908,71 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       asked: 0,
       kept: 0,
       registering: "ok",
+    });
+  });
+
+  it("GA9: asks the vendor with the parameters its built-in's entry names, after connect's own, whoever's client signs in, and in no other request", async () => {
+    const wiki = wikiServer();
+    notesServer();
+    const client = companys(wiki, hostedOrigin);
+    const ada = someone("admin");
+    const anna = someone();
+    const connects = {
+      client_id: "*",
+      code_challenge: "*",
+      code_challenge_method: "*",
+      redirect_uri: "*",
+      resource: "*",
+      response_type: "*",
+      scope: "*",
+      state: "*",
+    };
+    const graspsWiki = appClients["connector:sample-wiki"];
+    const annas = await start(anna, { provider: "sample-wiki" });
+    const annasId = await finish(anna, wiki.consent(annas.url));
+    await stale(annasId);
+    const renewal = await outcome(accessTokenFor(env, annasId));
+    const notesStarted = await start(anna);
+    // Without Grasp's app, an admin enters the company's client.
+    const { "connector:sample-wiki": _wikis, ...others } = appClients;
+    const without = withClients(others);
+    const adas = await start(ada, {
+      at: without,
+      client,
+      provider: "sample-wiki",
+    });
+    const adasId = await finish(ada, wiki.consent(adas.url), without);
+    expect({
+      grasps: askedWith(annas.url),
+      renewal,
+      companys: askedWith(adas.url),
+      adas: await stateOf(adasId),
+      notes: askedWith(notesStarted.url),
+      // A token exchange or renewal sends none of them.
+      sentElsewhere: sent.filter(({ url, headers, body }) =>
+        `${url}\n${JSON.stringify(headers)}\n${body}`.includes("select_account")
+      ).length,
+    }).toStrictEqual({
+      grasps: {
+        ...connects,
+        client_id: graspsWiki.id,
+        resource: `${sampleWikiOrigin}/mcp`,
+        prompt: "select_account",
+      },
+      renewal: "ok",
+      companys: {
+        ...connects,
+        client_id: client.id,
+        resource: `${sampleWikiOrigin}/mcp`,
+        prompt: "select_account",
+      },
+      adas: { status: "active", tokens: 1 },
+      notes: {
+        ...connects,
+        client_id: grasp.id,
+        resource: `${sampleNotesOrigin}/mcp`,
+      },
+      sentElsewhere: 0,
     });
   });
 });

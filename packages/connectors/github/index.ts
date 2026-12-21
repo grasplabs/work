@@ -21,6 +21,10 @@ export default defineConnector({
       authorizationEndpoint: "https://github.com/login/oauth/authorize",
       tokenEndpoint: "https://github.com/login/oauth/access_token",
       invalidGrantErrors: ["bad_refresh_token"],
+      // Else GitHub signs a person straight back in, as the account their
+      // browser is signed in to, with the authorization it remembers: they
+      // could neither pick another account nor see what they approve.
+      authorizationParams: { prompt: "select_account" },
     },
   },
 });
