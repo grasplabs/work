@@ -807,10 +807,23 @@ interface Verdict {
   text: string;
   /** Whether a connector names it with `registration: "dcr"` and nothing more. */
   oneClick: boolean;
+  /** Whether it refuses the server, or can't tell: its tools change neither. */
+  refuses: boolean;
 }
 
-/** A verdict that needs more than one click, or that refuses the server. */
-const notOneClick = (text: string): Verdict => ({ text, oneClick: false });
+/** A verdict that adds the server only with more than one click. */
+const needs = (text: string): Verdict => ({
+  text,
+  oneClick: false,
+  refuses: false,
+});
+
+/** A verdict that refuses the server, or can't tell how it could be added. */
+const refused = (text: string): Verdict => ({
+  text,
+  oneClick: false,
+  refuses: true,
+});
 
 /** How a server whose sign-in is `usable` could be added. */
 const signInVerdict = (
@@ -822,39 +835,19 @@ const signInVerdict = (
     return {
       text: `connects in one click, by its metadata: no registration or sign-in was tried${toolsRead ? "" : ", and its tools were not read"}`,
       oneClick: true,
+      refuses: false,
     };
   }
   const why = unpinnable(url, signIn);
-  return notOneClick(
+  return needs(
     why === undefined
       ? "needs Grasp's own registered app"
       : `needs each company's own client, as Grasp's app can't be pinned to its sign-in (${why})`
   );
 };
 
-/**
- * Why the tools `listed` keep a server out of the catalog until a person
- * has judged it, if they do: a catch-all tool does whatever its input
- * says, paying, deleting or reaching other people included, and a server
- * none of whose tools Grasp runs gives a company nothing.
- */
-const toolsVerdict = (
-  listed: readonly ListedServerTool[]
-): Verdict | undefined => {
-  const { tools } = checkTools(listed);
-  const catchAll = tools.filter((tool) => tool.catchAll.length > 0);
-  if (catchAll.length > 0) {
-    return notOneClick(
-      `needs a person's judgement: ${names(catchAll.map(({ name }) => name))} ${catchAll.length === 1 ? "does" : "do"} whatever ${catchAll.length === 1 ? "its" : "their"} input says, which may pay, delete or reach other people`
-    );
-  }
-  return tools.every(({ shared }) => shared === "never")
-    ? notOneClick("cannot be added: Grasp runs none of its tools")
-    : undefined;
-};
-
-/** How the server could be added, and whether in one click. */
-const verdictOf = ({
+/** How the server could be added by how it connects, its tools aside. */
+const connectionVerdict = ({
   url,
   first,
   usable,
@@ -863,21 +856,17 @@ const verdictOf = ({
   credential,
 }: Found): Verdict => {
   if (list !== undefined && "failed" in list && list.never) {
-    return notOneClick(
+    return refused(
       `cannot be added: connect can't read its tools. ${list.failed}`
     );
   }
   const toolsRead = list !== undefined && "tools" in list;
-  const byTools = toolsRead ? toolsVerdict(list.tools) : undefined;
-  if (byTools !== undefined) {
-    return byTools;
-  }
   if (usable !== undefined) {
     return signInVerdict(url, usable, toolsRead);
   }
   // A key goes in its header whatever a server answers without one.
   if (credential !== undefined && toolsRead) {
-    return notOneClick(
+    return needs(
       "connects with a key in a header: its tools were read with the one given"
     );
   }
@@ -887,10 +876,10 @@ const verdictOf = ({
     credential === undefined &&
     first?.status === 200
   ) {
-    return notOneClick(`may need a key: ${refusal.why}`);
+    return refused(`may need a key: ${refusal.why}`);
   }
   if (refusal !== undefined) {
-    return notOneClick(
+    return refused(
       refusal.unchecked === true
         ? `could not check: ${refusal.why}`
         : `cannot be added with a sign-in: ${refusal.why}`
@@ -900,8 +889,39 @@ const verdictOf = ({
     bearerChallenge(first?.challenge ?? "") === undefined
       ? "401"
       : "401, with a Bearer challenge";
-  return notOneClick(
+  return refused(
     `may need a key: it asks for a credential (${challenge}) and has no OAuth metadata${credential === undefined ? "" : ". Its tools couldn't be read with the one given"}`
+  );
+};
+
+/**
+ * How the server could be added, and whether in one click. Where its
+ * tools were read they may keep it out, but never hide why it is refused
+ * by how it connects: a server none of whose tools Grasp runs gives a
+ * company nothing, and a catch-all tool does whatever its input says,
+ * paying, deleting or reaching other people included, so it waits for a
+ * person's judgement.
+ */
+const verdictOf = (found: Found): Verdict => {
+  const connection = connectionVerdict(found);
+  const { list, usable } = found;
+  if (connection.refuses || list === undefined || !("tools" in list)) {
+    return connection;
+  }
+  const { tools } = checkTools(list.tools);
+  if (tools.every(({ shared }) => shared === "never")) {
+    return refused("cannot be added: Grasp runs none of its tools");
+  }
+  const catchAll = tools.filter((tool) => tool.catchAll.length > 0);
+  if (catchAll.length === 0) {
+    return connection;
+  }
+  const judgement = `needs a person's judgement: ${names(catchAll.map(({ name }) => name))} ${catchAll.length === 1 ? "does" : "do"} whatever ${catchAll.length === 1 ? "its" : "their"} input says, which may pay, delete or reach other people`;
+  // What else it needs, where that is more than a click or a key.
+  return needs(
+    connection.oneClick || usable === undefined
+      ? judgement
+      : `${judgement}. It also ${connection.text}`
   );
 };
 

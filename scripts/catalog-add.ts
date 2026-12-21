@@ -24,9 +24,10 @@
  * so the verdict can't judge its tools: the table says so for each, and
  * each needs one run of the entry check signed in before it merges.
  *
- * It prints a table of what came of each app, and writes a page outside
- * the repo with every new logo on the ground the product draws it on, for
- * the review. It exits with 1 where Logo.dev didn't answer.
+ * It prints a table of what came of each app, and writes outside the repo
+ * that table in Markdown, for the pull request's description, and a page
+ * with every new logo on the ground the product draws it on, for the
+ * review. It exits with 1 where Logo.dev didn't answer.
  *
  *   LOGO_DEV_SECRET_KEY=… node scripts/catalog-add.ts <list.tsv>
  */
@@ -35,6 +36,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -259,10 +261,10 @@ const logoDomainOfRow = (row: Row): string | undefined =>
   row.domain ?? logoDomainOf(mcpOf(row));
 
 /**
- * Adds `rows`' apps to the release's catalog at `place`, one after another,
- * as the head of this file says. Returns what came of each.
+ * What comes of each of `rows` by the catalog at `place` and its server's
+ * check, one after another: added stands for connecting in one click.
  */
-export const addToCatalog = async (
+const checkRows = async (
   rows: readonly Row[],
   place: Place
 ): Promise<Outcome[]> => {
@@ -279,7 +281,7 @@ export const addToCatalog = async (
   const outcomes: Outcome[] = [];
   for (const row of rows) {
     const served = byServer.get(mcpServerKey(row.address));
-    if (taken.has(row.id) || existsSync(path.join(place.connectors, row.id))) {
+    if (taken.has(row.id)) {
       outcomes.push({
         row,
         added: false,
@@ -312,10 +314,18 @@ export const addToCatalog = async (
       logo: undefined,
     });
   }
-  const oneClick = outcomes.filter((outcome) => outcome.added);
-  if (oneClick.length === 0) {
-    return outcomes;
-  }
+  return outcomes;
+};
+
+/**
+ * Gives each of `oneClick` its logo, and leaves out one Logo.dev didn't
+ * answer for: a run again fetches it, rather than the app shipping with
+ * its letter mark for an outage.
+ */
+const fetchLogos = async (
+  oneClick: readonly Outcome[],
+  place: Place
+): Promise<void> => {
   const logos = await lookUpLogos(
     place.logoKey,
     oneClick.flatMap(({ row }) => logoDomainOfRow(row) ?? [])
@@ -330,47 +340,79 @@ export const addToCatalog = async (
             unanswered: false,
           }
         : logos.get(domain);
-    // Not added without its logo: a run again fetches it, rather than
-    // the app shipping with its letter mark for an outage.
     if (outcome.logo?.unanswered === true) {
       outcome.added = false;
       outcome.result = `not added: its logo couldn't be fetched (${outcome.logo.flaws.join("; ")})`;
     }
   }
-  const added = oneClick.filter((outcome) => outcome.added);
-  if (added.length === 0) {
-    return outcomes;
-  }
-  const folders: string[] = [];
+};
+
+/** Puts the apps `added` in the catalog at `place`, with their contract lines. */
+const writeAdded = async (
+  added: readonly Outcome[],
+  place: Place
+): Promise<void> => {
+  // Nothing lands in the catalog until its contract lines are written:
+  // the entries are read where they are made, outside it, and then each
+  // goes in with its logo first and its entry last, as a folder without
+  // an entry is none. A run cut off anywhere leaves either nothing, or
+  // contract lines for apps whose entry isn't in yet, which a run again
+  // checks, adds and writes the same lines for.
+  const staged = mkdtempSync(path.join(tmpdir(), "catalog-add-"));
+  const next = `${place.contracts}.next`;
   try {
-    for (const { row, logo } of added) {
-      const folder = path.join(place.connectors, row.id);
-      mkdirSync(folder);
-      folders.push(folder);
-      writeFileSync(path.join(folder, "index.ts"), entryOf(row), {
-        flag: "wx",
-      });
-      const image = logo?.image;
-      if (image !== undefined && logo?.flaws.length === 0) {
-        writeFileSync(path.join(folder, "logo.png"), image, { flag: "wx" });
-      }
+    for (const { row } of added) {
+      mkdirSync(path.join(staged, row.id));
+      writeFileSync(path.join(staged, row.id, "index.ts"), entryOf(row));
     }
     // The release's build reads each new entry as it reads every other.
     const read = await readCatalog(
-      folders.map((folder) => path.join(folder, "index.ts"))
+      added.map(({ row }) => path.join(staged, row.id, "index.ts"))
     );
     const lines = contractLinesOf(read.map(({ manifest }) => manifest));
     const saved = existsSync(place.contracts)
       ? readFileSync(place.contracts, "utf-8").split("\n")
       : [];
-    const all = [...saved.filter((line) => line !== ""), ...lines.values()];
-    writeFileSync(place.contracts, `${all.toSorted().join("\n")}\n`);
-  } catch (error) {
-    // Nothing of a run that failed stays: only what it made is removed.
-    for (const folder of folders) {
-      rmSync(folder, { recursive: true, force: true });
+    for (const line of saved) {
+      const [id = ""] = line.split(" ", 1);
+      if (id !== "" && !lines.has(id)) {
+        lines.set(id, line);
+      }
     }
-    throw error;
+    // Written whole beside it, then put in its place in one step.
+    writeFileSync(next, `${[...lines.values()].toSorted().join("\n")}\n`);
+    renameSync(next, place.contracts);
+  } finally {
+    rmSync(staged, { recursive: true, force: true });
+    rmSync(next, { force: true });
+  }
+  for (const { row, logo } of added) {
+    const folder = path.join(place.connectors, row.id);
+    mkdirSync(folder, { recursive: true });
+    const image = logo?.image;
+    if (image !== undefined && logo?.flaws.length === 0) {
+      writeFileSync(path.join(folder, "logo.png"), image);
+    }
+    writeFileSync(path.join(folder, "index.ts"), entryOf(row), { flag: "wx" });
+  }
+};
+
+/**
+ * Adds `rows`' apps to the release's catalog at `place`, one after another,
+ * as the head of this file says. Returns what came of each.
+ */
+export const addToCatalog = async (
+  rows: readonly Row[],
+  place: Place
+): Promise<Outcome[]> => {
+  const outcomes = await checkRows(rows, place);
+  const oneClick = outcomes.filter((outcome) => outcome.added);
+  if (oneClick.length > 0) {
+    await fetchLogos(oneClick, place);
+  }
+  const added = oneClick.filter((outcome) => outcome.added);
+  if (added.length > 0) {
+    await writeAdded(added, place);
   }
   return outcomes;
 };
@@ -433,6 +475,56 @@ export const tableOf = (outcomes: readonly Outcome[]): string => {
         .trimEnd()
     )
     .join("\n")}\n\n${notes.join("\n")}\n`;
+};
+
+/** `text` as Markdown shows it, in a table's cell too: no markup of its own. */
+const markdownText = (text: string): string =>
+  text.replaceAll(/[\\`*_[\]<>|#!~]/gu, (character) => `\\${character}`);
+
+/**
+ * The table of `outcomes` in Markdown, for the pull request's description,
+ * and under a heading of their own the apps added without their tools
+ * read, each with the check it needs signed in before the pull request
+ * merges.
+ */
+export const markdownOf = (outcomes: readonly Outcome[]): string => {
+  const cells = (row: readonly string[]) =>
+    `| ${row.map(markdownText).join(" | ")} |`;
+  const unread = outcomes.filter(
+    (outcome) => outcome.added && outcome.toolsRead !== true
+  );
+  const added = outcomes.filter((outcome) => outcome.added).length;
+  return [
+    cells(["App", "ID", "Tools", "Logo", "Result"]),
+    "| --- | --- | --- | --- | --- |",
+    ...outcomes.map((outcome) =>
+      cells([
+        outcome.row.name,
+        outcome.row.id,
+        toolsText(outcome),
+        logoText(outcome),
+        outcome.result,
+      ])
+    ),
+    "",
+    markdownText(
+      `${added} of ${outcomes.length} added. Without a tagline, each shows its category.`
+    ),
+    ...(unread.length === 0
+      ? []
+      : [
+          "",
+          "## Added without their tools read",
+          "",
+          "Each asks for a sign-in before it lists its tools. Check each signed in, with `MCP_CHECK_TOKEN` set to a test account's token, before this pull request merges:",
+          "",
+          ...unread.map(
+            ({ row }) =>
+              `- ${markdownText(row.name)}: \`node scripts/connector-entry-check.ts ${row.address}\``
+          ),
+        ]),
+    "",
+  ].join("\n");
 };
 
 const escaped = (text: string): string =>
@@ -519,11 +611,14 @@ const main = async (): Promise<void> => {
     logoKey: logoDevKey(),
   });
   process.stdout.write(tableOf(outcomes));
+  const folder = mkdtempSync(path.join(tmpdir(), "catalog-add-"));
+  const table = path.join(folder, "table.md");
+  writeFileSync(table, markdownOf(outcomes));
+  process.stdout.write(
+    `The table, for the pull request's description: ${table}\n`
+  );
   if (outcomes.some((outcome) => outcome.added)) {
-    const page = path.join(
-      mkdtempSync(path.join(tmpdir(), "catalog-add-")),
-      "logos.html"
-    );
+    const page = path.join(folder, "logos.html");
     writeFileSync(page, pageOf(outcomes));
     process.stdout.write(`The new logos, to review: ${page}\n`);
   }

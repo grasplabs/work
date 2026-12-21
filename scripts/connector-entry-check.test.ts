@@ -185,6 +185,12 @@ const document = { client_id_metadata_document_supported: true };
 
 /** Each server's verdict, without a credential. */
 const verdicts = {
+  // Its tools are read and a catch-all among them, but what it answers
+  // without a credential decides first.
+  "catch-all tools listed to anyone": [
+    networkOf({ [url]: listing(tools) }),
+    "may need a key: it answers 200 to a request without a credential",
+  ],
   "a client ID metadata document": [
     vendor(document),
     "connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
@@ -361,6 +367,28 @@ const verdictsWithCredential = {
       [url]: mcp(listing([{ name: "delete_note", inputSchema: {} }])),
     }),
     "cannot be added: Grasp runs none of its tools",
+  ],
+  // Grasp runs none of its tools, whatever else the one it has does.
+  "only tools Grasp never runs, a catch-all among them": [
+    networkOf({
+      [url]: mcp(
+        listing([
+          {
+            name: "delete_items",
+            inputSchema: {
+              type: "object",
+              properties: { action: { type: "string" } },
+            },
+          },
+        ])
+      ),
+    }),
+    "cannot be added: Grasp runs none of its tools",
+  ],
+  // The judgement doesn't hide what its sign-in needs besides.
+  "catch-all tools, behind a sign-in that needs Grasp's app": [
+    vendor({}),
+    `${judged}. It also needs Grasp's own registered app`,
   ],
   "more tools than connect reads": [
     vendor(

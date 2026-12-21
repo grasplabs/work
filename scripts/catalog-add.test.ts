@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { isRecord } from "@grasp-os/shared/json";
 import { PNG } from "pngjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
@@ -16,6 +17,7 @@ import { logoFlaws } from "./built-in-logos.ts";
 import {
   addToCatalog,
   logoDevFailed,
+  markdownOf,
   pageOf,
   rowsOf,
   tableOf,
@@ -170,12 +172,44 @@ describe(rowsOf, () => {
   });
 });
 
+/** How a server answers a request, whose body is `body`. */
+type Answer = (request: Request, body: string) => Response;
+
+/**
+ * A server that lists its tools to anyone who asks, in JSON-RPC: one does
+ * whatever its `action` says.
+ */
+const listsToAnyone: Answer = (_request, body) => {
+  let message: unknown;
+  try {
+    message = JSON.parse(body);
+  } catch {
+    message = undefined;
+  }
+  return Response.json({
+    jsonrpc: "2.0",
+    id: isRecord(message) ? message.id : null,
+    result: {
+      resultType: "complete",
+      tools: [
+        {
+          name: "run",
+          inputSchema: {
+            type: "object",
+            properties: { action: { type: "string" } },
+          },
+        },
+      ],
+    },
+  });
+};
+
 /** A vendor's server, its sign-in's metadata as `issuer` adds to it. */
 const vendorAt = (
   address: string,
   issuer: string,
   issuerMetadata: Record<string, unknown>
-): [string, () => Response][] => {
+): [string, Answer][] => {
   const url = new URL(address);
   return [
     [address, () => new Response(null, { status: 401 })],
@@ -221,6 +255,7 @@ const servers = new Map([
   // A credential, and no OAuth metadata: it may take a key.
   ["https://keyed.example.com/mcp", () => new Response(null, { status: 401 })],
   ["https://inside.example.com/mcp", () => new Response(null, { status: 401 })],
+  ["https://open.example.com/mcp", listsToAnyone],
 ]);
 
 /** The host that resolves inside a network, to nothing on the internet. */
@@ -231,10 +266,13 @@ const network = {
     await Promise.resolve(
       type === "A" ? [host === insideHost ? "10.0.0.7" : "203.0.114.7"] : []
     ),
-  fetch: async (request: Request) =>
-    await Promise.resolve(
-      servers.get(request.url)?.() ?? new Response(null, { status: 404 })
-    ),
+  fetch: async (request: Request) => {
+    const body = await request.text();
+    return (
+      servers.get(request.url)?.(request, body) ??
+      new Response(null, { status: 404 })
+    );
+  },
 };
 
 const logoKey = "made-up-key";
@@ -330,6 +368,7 @@ describe(addToCatalog, { timeout: 120_000 }, () => {
             "https://mcp.example.com/other\tExisting\tOther",
             "https://keyed.example.com/mcp\tKeyed\tOther",
             `https://${insideHost}/mcp\tInside\tOther`,
+            "https://open.example.com/mcp\tOpen\tOther",
           ].join("\n")
         ),
         { ...place, network, logoKey }
@@ -420,9 +459,40 @@ export default defineConnector({
       "Existing        existing                                                                                                          not added: existing is in the catalog already",
       "Keyed           keyed                                                                                                             not added: may need a key: it asks for a credential (401) and has no OAuth metadata",
       "Inside          inside                                                                                                            not added: cannot be added: its host doesn't resolve to public internet addresses alone",
+      "Open            open                                                                                                              not added: may need a key: it answers 200 to a request without a credential, and connect learns a sign-in only from a 401. If it takes a key, check it again with one",
       "",
-      "2 of 7 added. Without a tagline, each shows its category.",
+      "2 of 8 added. Without a tagline, each shows its category.",
       "2 added without their tools read: check each signed in (node scripts/connector-entry-check.ts with MCP_CHECK_TOKEN) before the pull request merges.",
+      "",
+    ]);
+  });
+
+  it("judges a server whose tools it could read by the entry check's verdict", () => {
+    expect(
+      outcomes
+        .filter(({ row }) => row.id === "open")
+        .map(({ added, toolsRead }) => ({ added, toolsRead }))
+    ).toStrictEqual([{ added: false, toolsRead: true }]);
+  });
+
+  it("writes the table in Markdown, the apps whose tools weren't read under a heading of their own", () => {
+    const markdown = markdownOf(outcomes).split("\n");
+
+    expect(markdown.slice(0, 4)).toStrictEqual([
+      "| App | ID | Tools | Logo | Result |",
+      "| --- | --- | --- | --- | --- |",
+      "| Alpha Notes | alpha-notes | not read: needs a sign-in | logo.png | connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read |",
+      "| Beta Board | beta-board | not read: needs a sign-in | letter mark: light on a clear ground: it vanishes on the light ground | connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read |",
+    ]);
+    expect(
+      markdown.slice(markdown.indexOf("## Added without their tools read"))
+    ).toStrictEqual([
+      "## Added without their tools read",
+      "",
+      "Each asks for a sign-in before it lists its tools. Check each signed in, with `MCP_CHECK_TOKEN` set to a test account's token, before this pull request merges:",
+      "",
+      "- Alpha Notes: `node scripts/connector-entry-check.ts https://mcp.example.com/mcp`",
+      "- Beta Board: `node scripts/connector-entry-check.ts https://mcp.example.net/mcp?read_only=true`",
       "",
     ]);
   });
@@ -585,6 +655,72 @@ describe("a run that adds nothing", { timeout: 120_000 }, () => {
       expect(outcomes.map(({ added }) => added)).toStrictEqual([false]);
       expect(logoDevAsked).not.toHaveBeenCalled();
       expect(readFileSync(place.contracts, "utf-8")).toBe(reviewed);
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(place.folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a run cut off", { timeout: 120_000 }, () => {
+  it("leaves nothing in the catalog where its contract lines can't be written, and a run again adds the apps", async () => {
+    const place = await release();
+    const reviewed = readFileSync(place.contracts, "utf-8");
+    vi.stubGlobal("fetch", logoDev({ "example.com": navyOnWhite }));
+    try {
+      // Its contract lines can't be put in place: a folder stands there.
+      rmSync(place.contracts);
+      mkdirSync(place.contracts);
+      await expect(
+        addToCatalog(twoApps, { ...place, network, logoKey })
+      ).rejects.toThrow("EISDIR");
+
+      expect({
+        files: filesOf(place.connectors, ["alpha-notes", "beta-board"]),
+        beside: existsSync(`${place.contracts}.next`),
+      }).toStrictEqual({ files: [[], []], beside: false });
+
+      rmSync(place.contracts, { recursive: true });
+      writeFileSync(place.contracts, reviewed);
+      const again = await addToCatalog(twoApps, { ...place, network, logoKey });
+
+      expect(again.map(({ added }) => added)).toStrictEqual([true, true]);
+      await expect(
+        buildConnectors(connectorEntries(place.connectors), place.out, {
+          contracts: { file: place.contracts },
+        })
+      ).resolves.toHaveLength(3);
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(place.folder, { recursive: true, force: true });
+    }
+  });
+
+  it("after its contract lines, before an entry is in, is finished by a run again", async () => {
+    const place = await release();
+    vi.stubGlobal("fetch", logoDev({ "example.com": navyOnWhite }));
+    try {
+      await addToCatalog(twoApps, { ...place, network, logoKey });
+      // As a run cut off with Alpha Notes's logo in, and its entry not yet.
+      rmSync(path.join(place.connectors, "alpha-notes/index.ts"));
+      const again = await addToCatalog(twoApps, { ...place, network, logoKey });
+
+      expect({
+        added: again.map(({ added }) => added),
+        files: filesOf(place.connectors, ["alpha-notes", "beta-board"]),
+        lines: readFileSync(place.contracts, "utf-8")
+          .split("\n")
+          .filter((line) => line.startsWith("alpha-notes.")).length,
+      }).toStrictEqual({
+        added: [true, false],
+        files: [["index.ts", "logo.png"], ["index.ts"]],
+        lines: 1,
+      });
+      await expect(
+        buildConnectors(connectorEntries(place.connectors), place.out, {
+          contracts: { file: place.contracts },
+        })
+      ).resolves.toHaveLength(3);
     } finally {
       vi.unstubAllGlobals();
       rmSync(place.folder, { recursive: true, force: true });
