@@ -65,6 +65,7 @@ import {
   offAddress,
   shownStatus,
   isConnectorId,
+  offeredNow,
   prepareBuiltIn,
   providerConfigFor,
   supersededBy,
@@ -417,8 +418,12 @@ export const startConnection = async (
     throw connectionErrors.create("connection.provider_unavailable");
   }
   await prepareBuiltIn(env, providerId, origin, enteredBy(person, entered));
-  const { provider, client, vault } = await ready(env, providerId);
-  requireItsAddress(provider);
+  const found = await ready(env, providerId);
+  requireItsAddress(found.provider);
+  // What it asks for now, where its row's recorded offer holds none of
+  // its entry's scopes: read again, for this sign-in alone.
+  const { client, vault } = found;
+  const provider = await offeredNow(found.provider);
   await requireConnectable(env, provider, scope, person);
   // The directory's and the documents' connections read
   // for the organization: its own, never a person's.
