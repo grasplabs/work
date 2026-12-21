@@ -12,7 +12,9 @@ import {
 } from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 
 import type { Integration } from "./integrations.ts";
 import { useChange } from "./use-change.ts";
@@ -25,6 +27,17 @@ import { useChange } from "./use-change.ts";
 // shows the address and asks the admin to look. Stopping sends nothing and
 // asks nothing first. Core and connect check the role, the deployment and
 // the server again; the page offers it only where the catalog says it may.
+
+const styles = stylex.create({
+  // What it would send and the caution under the question, at the question's inset: an alert
+  // dialog lays out only its header and footer.
+  // An alert is as wide as what holds it: here, that less the inset.
+  part: {
+    width: "auto",
+    marginInline: space["6"],
+    marginBlockStart: space["4"],
+  },
+});
 
 /** What the page needs to offer it: the catalog's word that it may be suggested here. */
 type Suggestable = Integration & {
@@ -66,12 +79,13 @@ const SuggestQuestion = ({
             mono: true,
           },
         ]}
+        style={styles.part}
       />
-      <Alert variant="warning">
+      <Alert style={styles.part} variant="warning">
         <AlertTitle>{t`Don't suggest it if the address contains a key or your account's name.`}</AlertTitle>
       </Alert>
       {failure === undefined ? null : (
-        <Alert variant="destructive">
+        <Alert style={styles.part} variant="destructive">
           <AlertTitle>{failure}</AlertTitle>
         </Alert>
       )}
