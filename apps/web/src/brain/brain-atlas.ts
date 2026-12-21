@@ -30,7 +30,7 @@ export type RegionId =
   | "stem";
 
 /** The regions in the order the brain's dots draw them: front to back and top to bottom, as the brain is seen from its side. */
-export const REGION_IDS: RegionId[] = [
+const REGION_IDS: RegionId[] = [
   "frontal",
   "parietal",
   "temporal",
@@ -149,8 +149,8 @@ export const groupsOf = (ws: Workspace): TeamGroup[] => {
 /**
  * A space as the Brain's pages browse it (its sidebar, its shelf, a space's own page): the board,
  * each of the company's groups of teams by its own id, empty ones too, the teams in none, and what
- * came in. Unlike the map's regions (`groupsOf`), no group is ever folded into another for want of
- * a lobe.
+ * came in. Unlike the atlas's regions (`groupsOf`), no group is ever folded into another for want
+ * of a lobe.
  */
 export interface BrainSpace {
   /**
@@ -167,8 +167,6 @@ export interface BrainSpace {
   notes: Note[];
   /** The questions still open that are counted here. */
   open: OpenQuestion[];
-  /** The map's region it is drawn in, to open the map there; none while it holds no team. */
-  region?: RegionId;
 }
 
 /** The team whose folder a note sits in, in a lobe (`TEAM_FOLDER`). */
@@ -187,8 +185,6 @@ export const spacesOf = (ws: Workspace, atlas: Atlas): BrainSpace[] => {
     group?: TeamGroup
   ): BrainSpace => {
     const teams = new Set(teamIds);
-    const [first] = teamIds;
-    const drawn = first === undefined ? undefined : atlas.home.get(first);
     return {
       id,
       name,
@@ -205,7 +201,6 @@ export const spacesOf = (ws: Workspace, atlas: Atlas): BrainSpace[] => {
       open: atlas.open.filter(
         (item) => item.holder !== undefined && teams.has(item.holder)
       ),
-      ...(drawn === undefined ? {} : { region: drawn }),
     };
   };
   const groups = ws.teamGroups.map((group) =>
@@ -231,7 +226,6 @@ export const spacesOf = (ws: Workspace, atlas: Atlas): BrainSpace[] => {
             does: shown.does,
             notes: shown.notes,
             open: shown.open,
-            region: id,
           },
         ];
   };
@@ -399,31 +393,4 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
     home,
     nerves,
   };
-};
-
-/**
- * The way each statement runs through the brain, as the regions it passes: from the source that
- * heard it, up the spine from the stem, to the teams it is about and the work it belongs to. What
- * the brain fires when it is seen whole: every pulse is something somebody said.
- */
-export const signalPaths = (ws: Workspace, atlas: Atlas): RegionId[][] => {
-  const paths: RegionId[][] = [];
-  for (const statement of ws.statements) {
-    const stops = [
-      statement.sourceId,
-      ...statement.teamIds,
-      statement.candidateId ?? "",
-    ];
-    const path: RegionId[] = [];
-    for (const stop of stops) {
-      const region = atlas.home.get(stop);
-      if (region && path.at(-1) !== region) {
-        path.push(region);
-      }
-    }
-    if (path.length >= 2) {
-      paths.push(path);
-    }
-  }
-  return paths;
 };

@@ -1,9 +1,8 @@
 import { appShellVars } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01.stylex";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, Outlet, useMatches } from "@tanstack/react-router";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 
 import { atlasOf, spacesOf, TEAM_FOLDER } from "../brain/brain-atlas.ts";
 import type { BrainSpace } from "../brain/brain-atlas.ts";
@@ -15,7 +14,6 @@ import { buildBrain, folderName, folderTree } from "../brain/brain.ts";
 import type { Folder, Note } from "../brain/brain.ts";
 import { NoteActions } from "../brain/note-actions.tsx";
 import { onArticle } from "../brain/note-page.tsx";
-import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
 import { useShownPage } from "../current-page.ts";
 import { calmPageStyles } from "../frame/calm-page-styles.ts";
@@ -25,8 +23,8 @@ import { PageNotLoaded } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
 // The Brain, as the prototype lays it out (`routes/brain.tsx`): its
-// navigation on the left; on the right the brain itself, an atlas to
-// explore, a part's page, or one note. The workspace is read once on the
+// navigation on the left; on the right its overview, a space's page, or
+// one note. The workspace is read once on the
 // way in and built into the brain here, in the person's language:
 // switching language reads it again (main.tsx), and so does anything that
 // invalidates the router.
@@ -136,29 +134,10 @@ const noteBarStyles = stylex.create({
   },
 });
 
-/** Whether `/brain/`'s search asks for the full-bleed 3D map rather than the overview or a space. */
-const isBrainMapSearch = (search: unknown): boolean =>
-  typeof search === "object" &&
-  search !== null &&
-  (("view" in search && search.view === "map") ||
-    ("think" in search && search.think !== undefined) ||
-    ("note" in search && search.note !== undefined));
-
-/** Whether the Brain's 3D map fills the card edge to edge. */
-const useBrainMapShown = (): boolean =>
-  useMatches({
-    select: (matches): boolean => {
-      const leaf = matches.at(-1);
-      return leaf?.fullPath === "/brain/" && isBrainMapSearch(leaf.search);
-    },
-    structuralSharing: true,
-  });
-
 const BrainLayout = () => {
   const { t } = useLingui();
   const loaded = Route.useLoaderData();
   const shown = useShownPage();
-  const isMap = useBrainMapShown();
   const noteId =
     shown.route === "/brain/$noteId" ? shown.params.noteId : undefined;
   const brainLabel = t`Brain`;
@@ -180,17 +159,9 @@ const BrainLayout = () => {
       ).slice(0, -1)
     : undefined;
   return (
-    <div
-      {...stylex.props(
-        isMap
-          ? brainStyles.canvasBody
-          : [brainStyles.body, calmPageStyles.clearance]
-      )}
-    >
-      {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
+    <div {...stylex.props(brainStyles.body, calmPageStyles.clearance)}>
+      {/* The overview, a space or a note. */}
       <div {...stylex.props(brainStyles.page, note && noteBarStyles.note)}>
-        {/* The map's heading, for a screen reader: the map itself shows where you are. */}
-        {isMap ? <h1 {...stylex.props(visuallyHidden)}>{brainLabel}</h1> : null}
         {/* The overview and a space are the Brain's own landing: no way back to show. */}
         {shown.route === "/brain/" || noteId !== undefined ? null : (
           <BrainCrumb />
@@ -214,7 +185,6 @@ const BrainLayout = () => {
           </div>
         )}
         <Outlet />
-        <NoteReveal />
       </div>
     </div>
   );

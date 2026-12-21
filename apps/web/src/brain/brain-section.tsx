@@ -291,7 +291,7 @@ export const useBrainSection = (
     (note) => note.kind === "source"
   ).length;
 
-  // Every space by its own id, an empty one too: the map's four lobes are the map's alone.
+  // Every space by its own id, an empty one too: the atlas's four lobes are its own alone.
   const spaces: TreeNode[] = spacesOf(workspace, atlas)
     .filter((each) => each.id !== "stem" && each.name !== "")
     .map((each) => {
@@ -323,15 +323,15 @@ export const useBrainSection = (
     });
   }
 
-  const regionShown =
-    pathname === "/brain" && typeof search.region === "string"
-      ? search.region
+  const spaceShown =
+    pathname === "/brain" && typeof search.space === "string"
+      ? search.space
       : undefined;
   const isToolsSection = pathname === "/brain/sections/tools";
-  const overview = pathname === "/brain" && regionShown === undefined;
+  const overview = pathname === "/brain" && spaceShown === undefined;
   const activeTreeKey = isToolsSection
     ? "tools"
-    : (noteId ?? regionShown ?? null);
+    : (noteId ?? spaceShown ?? null);
   const admin = isAdmin(identity.role);
 
   return {

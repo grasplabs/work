@@ -15,7 +15,7 @@ import type { PanelPosition } from "../frame/panels/floating.ts";
 /** Where the chat stands beside a page: docked, or floating over it. */
 export type ChatPlacement = PanelPlacement;
 
-export interface ChatLayout {
+interface ChatLayout {
   open: boolean;
   placement: ChatPlacement;
   /** Where the floating chat was moved, once it was (the panels' `position`). */

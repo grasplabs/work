@@ -1,7 +1,6 @@
 import type { StatementKind } from "@grasp-os/shared/brain";
 import type { ThinkingMove, ThinkingStep } from "@grasp-os/shared/thinking";
 
-import type { MapRoom, NeuronState } from "../atlas-map.ts";
 import { BEAT, cut, inTurn, readFor, sayLength } from "./beats.ts";
 import type { BeatSay, ThinkingBeat } from "./beats.ts";
 import type { ShapeGround } from "./ground.ts";
@@ -15,6 +14,8 @@ import {
   TEAM_R,
 } from "./layout.ts";
 import type {
+  MapRoom,
+  NeuronState,
   ThinkingMap,
   ThinkingNerve,
   ThinkingNeuron,
@@ -177,29 +178,6 @@ const sharedStems = (words: readonly FigureWord[]): string[] => {
     }
   }
   return order.filter((key) => (teamsOf.get(key)?.size ?? 0) > 1);
-};
-
-const wordOrNot = /(?<word>[\p{L}\p{N}’']+)/u;
-
-/** Something said, in pieces: the words both teams used marked, to be underlined. */
-export const markShared = (
-  text: string,
-  shared: readonly string[]
-): { text: string; shared: boolean }[] => {
-  const keys = new Set(shared);
-  const pieces: { text: string; shared: boolean }[] = [];
-  for (const part of text.split(wordOrNot)) {
-    if (part !== "") {
-      const mark = keys.has(stem(part)) && !COMMON.has(part.toLowerCase());
-      const last = pieces.at(-1);
-      if (last?.shared === mark) {
-        last.text += part;
-      } else {
-        pieces.push({ text: part, shared: mark });
-      }
-    }
-  }
-  return pieces;
 };
 
 /** The first step of this step's run in its shape: what those steps looked at stays in view. */

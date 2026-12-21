@@ -1,4 +1,3 @@
-import { rgba } from "../brain/dot-ink.ts";
 import { figureSize, ringRoom, ringSide } from "./chat-chart-parts-shape.ts";
 import type { TrackBar } from "./chat-chart-parts-shape.ts";
 import type { ChatChartData } from "./chat-chart-schema.ts";
@@ -9,6 +8,35 @@ import type { PlotShape, PlotTick } from "./chat-chart-shape.ts";
 // A chart of the chat as a picture to paste: the same drawing as on the
 // page, at twice its size, in the colours and the font the page shows it
 // in now (read from its elements, so it follows the theme).
+
+let probe: CanvasRenderingContext2D | null | undefined;
+
+const seen = new Map<string, [number, number, number, number]>();
+
+/** Any CSS colour as red, green, blue and alpha, by letting a canvas paint it; remembered, as pictures repeat their colours. */
+const rgba = (color: string): [number, number, number, number] => {
+  const known = seen.get(color);
+  if (known) {
+    return known;
+  }
+  if (probe === undefined) {
+    probe = document
+      .createElement("canvas")
+      .getContext("2d", { willReadFrequently: true });
+  }
+  if (!probe) {
+    // The ink, near enough, where there is no canvas to paint with.
+    return [6, 45, 34, 1];
+  }
+  probe.clearRect(0, 0, 1, 1);
+  probe.fillStyle = "#000";
+  probe.fillStyle = color;
+  probe.fillRect(0, 0, 1, 1);
+  const [r = 0, g = 0, b = 0, a = 255] = probe.getImageData(0, 0, 1, 1).data;
+  const found: [number, number, number, number] = [r, g, b, a / 255];
+  seen.set(color, found);
+  return found;
+};
 
 const scale = 2;
 const padding = 24;

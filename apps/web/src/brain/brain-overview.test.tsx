@@ -24,7 +24,7 @@ import { testWorkspace } from "./test-workspace.ts";
 
 // The Brain's overview is a shelf of the company's pages, space by space, each a sheet of paper in
 // a pocket: under the pocket what the page is, on the sheet the rest of it, never the same
-// sentence twice. A search and a choice of space narrow it; the 3D map is a press away.
+// sentence twice. A search and a choice of space narrow it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -44,7 +44,7 @@ const company = (): Workspace => {
   };
 };
 
-/** The overview of `ws`'s brain on a page with the brain's routes, as the app has them, for an admin or not; and how often the map was opened. */
+/** The overview of `ws`'s brain on a page with the brain's routes, as the app has them, for an admin or not. */
 const shown = async (
   ws: Workspace,
   brain: Brain = buildBrain(ws),
@@ -55,7 +55,6 @@ const shown = async (
   let skillPending = pending;
   let push: ((update: ChatListUpdate) => void) | undefined;
   const reads: string[] = [];
-  let opened = 0;
   const rootRoute = createRootRoute({ component: Outlet });
   const routes = [
     "/brain/$noteId",
@@ -79,9 +78,6 @@ const shown = async (
         member={staff ? undefined : "person"}
         atlas={atlasOf(ws, brain)}
         brain={brain}
-        onOpenMap={() => {
-          opened += 1;
-        }}
         workspace={ws}
       />
     ),
@@ -141,7 +137,7 @@ const shown = async (
       await Promise.resolve();
     });
   };
-  return { host, reads, removeChat, mapOpened: () => opened };
+  return { host, reads, removeChat };
 };
 
 const texts = (host: ParentNode, selector: string): string[] =>
@@ -445,21 +441,16 @@ describe("the Brain's overview", () => {
     });
   });
 
-  it("says when the Brain holds nothing yet, and still opens the 3D map", async () => {
+  it("says when the Brain holds nothing yet", async () => {
     const ws = company();
-    const { host, mapOpened } = await shown(ws, { notes: [], edges: [] });
-    const said = host.textContent?.includes("Nothing in the Brain yet");
-    const searchShown = host.querySelector('input[type="search"]') !== null;
-    await press(button(host, "3D Map"));
+    const { host } = await shown(ws, { notes: [], edges: [] });
     expect({
-      said,
-      searchShown,
-      opened: mapOpened(),
+      said: host.textContent?.includes("Nothing in the Brain yet"),
+      searchShown: host.querySelector('input[type="search"]') !== null,
       library: texts(host, "h2"),
     }).toStrictEqual({
       said: true,
       searchShown: false,
-      opened: 1,
       library: ["Library"],
     });
   });

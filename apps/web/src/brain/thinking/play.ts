@@ -15,24 +15,6 @@ export interface ThinkingOf {
   calls: string[];
 }
 
-/** An answer's thinking as the address names it: its chat and its question. */
-export const thinkAddress = (chatId: string, questionId: number): string =>
-  `${chatId}:${questionId}`;
-
-/** The chat and question `think` names (`thinkAddress`), if it names one. */
-export const parseThink = (
-  think: string | undefined
-): { chatId: string; questionId: number } | undefined => {
-  if (think === undefined) {
-    return undefined;
-  }
-  const at = think.lastIndexOf(":");
-  const questionId = Number(think.slice(at + 1));
-  return at <= 0 || !Number.isInteger(questionId)
-    ? undefined
-    : { chatId: think.slice(0, at), questionId };
-};
-
 /** The thinking for each question of a chat that showed some, oldest first. */
 export const thinkingIn = (messages: readonly ChatMessage[]): ThinkingOf[] => {
   const found: ThinkingOf[] = [];
@@ -49,42 +31,6 @@ export const thinkingIn = (messages: readonly ChatMessage[]): ThinkingOf[] => {
     }
   }
   return found;
-};
-
-/** The thinking the brain plays now, as Grasp answers. */
-interface LiveThinking extends ThinkingOf {
-  /** When each step reached this tab, by its call; none for one that came before. */
-  arrivals: (number | undefined)[];
-  /** Grasp is still answering. */
-  open: boolean;
-}
-
-/**
- * The thinking the brain plays now: the newest question's steps, once its
- * first reached this tab as Grasp answered; while the answer is written
- * (`running`), and after it until the person puts it away. None for a
- * question without steps.
- */
-export const liveThinking = (
-  messages: readonly ChatMessage[],
-  arrived: ReadonlyMap<string, number>,
-  putAway: ReadonlySet<number>,
-  running: boolean
-): LiveThinking | undefined => {
-  const last = messages.findLast((message) => message.role === "user");
-  const thinking = thinkingIn(messages).at(-1);
-  if (
-    last === undefined ||
-    thinking === undefined ||
-    thinking.questionId !== last.id ||
-    putAway.has(thinking.questionId)
-  ) {
-    return undefined;
-  }
-  const arrivals = thinking.calls.map((call) => arrived.get(call));
-  return arrivals[0] === undefined
-    ? undefined
-    : { ...thinking, arrivals, open: running };
 };
 
 /**

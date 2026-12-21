@@ -1,7 +1,7 @@
 import { createContext, use, useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
-import { seeded } from "../brain/reveal-motion.ts";
+import { seeded } from "../seeded.ts";
 import { directGlances } from "./card-glances.ts";
 import type { GlanceCard, Point } from "./card-glances.ts";
 

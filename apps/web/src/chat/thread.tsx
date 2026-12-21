@@ -51,7 +51,6 @@ import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useLocation } from "@tanstack/react-router";
 import {
   lazy,
   Suspense,
@@ -60,9 +59,8 @@ import {
   useId,
   useRef,
 } from "react";
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
-import type { ThinkingOf } from "../brain/thinking/play.ts";
 import { formatDateTime, formatDuration, formatList } from "../format.ts";
 import { useAdmin } from "../use-admin.ts";
 import { useToday } from "../use-minute.ts";
@@ -79,11 +77,7 @@ import type {
   StepKind,
 } from "./answer-parts.ts";
 import { AnswerSteps, stepAtWork, workWaits } from "./answer-steps.tsx";
-import {
-  SeeInBrain,
-  useAnswerThinking,
-  useThinkingStep,
-} from "./answer-thinking.tsx";
+import { useAnswerThinking, useThinkingStep } from "./answer-thinking.tsx";
 import { AnswerLinks } from "./answer-words.tsx";
 import { answeredOf } from "./answered.ts";
 import { AppPlanCard } from "./app-plan-card.tsx";
@@ -1328,8 +1322,6 @@ interface AnswerContext extends StepContext {
   thinkingControl: boolean;
   /** Its thinking as a small picture, where it showed one. */
   card: ReactNode;
-  /** The way to see its thinking again in the brain, on the brain's own page. */
-  again: ThinkingOf | undefined;
   build: ThreadBuild | undefined;
   /** The plan waiting for the person, by its call. */
   waiting: string | undefined;
@@ -1471,9 +1463,6 @@ const AnswerBody = ({
   return (
     <div {...stylex.props(styles.stack)}>
       {context.card}
-      {context.again === undefined ? null : (
-        <SeeInBrain chatId={context.chatId} thinking={context.again} />
-      )}
       {/* One response carries the stopped announcement, even before any words. */}
       {text === "" && status !== "stopped" ? null : (
         <MessageResponse streaming={partial !== null}>{text}</MessageResponse>
@@ -2411,11 +2400,6 @@ export const ChatThread = ({
   const { shown, doing, step, worked } = progressOf(messages, partial, running);
   const file = readingFileOf({ doing, step, tools, messages });
   const answerThinking = useAnswerThinking(messages, running);
-  // On the brain's atlas the dive plays an answer's thinking; anywhere else,
-  // a note's page in the brain too, the answer carries it as a card.
-  const inBrain = useLocation({
-    select: ({ pathname }) => pathname === "/brain" || pathname === "/brain/",
-  });
   const rows = rowsOf(messages, shown, answersAbove(running, pending));
   const liveRow = rows.findLast(
     (row): row is AnswerTurn => row.kind === "answer" && row.live
@@ -2457,19 +2441,15 @@ export const ChatThread = ({
     const id = turn.replies[0]?.id;
     const thinking =
       id === undefined ? undefined : answerThinking.byReply.get(id);
-    if (inBrain || thinking === undefined || id === undefined) {
+    if (thinking === undefined || id === undefined) {
       return undefined;
     }
-    // Until the card is there, and where it can't be drawn: the way to see
-    // it in the brain, once the answer is done.
-    const instead: ReactElement | null = turn.live ? null : (
-      <SeeInBrain chatId={chatId} thinking={thinking} />
-    );
+    // Nothing until the card is there, nor where it can't be drawn.
     return (
-      <Suspense fallback={instead}>
+      <Suspense fallback={null}>
         <ThinkingCard
           chatId={chatId}
-          instead={instead}
+          instead={null}
           live={turn.live}
           thinking={thinking}
         />
@@ -2477,9 +2457,6 @@ export const ChatThread = ({
     );
   };
   const contextOf = (turn: AnswerTurn): AnswerContext => {
-    const id = turn.replies[0]?.id;
-    const thinking =
-      id === undefined ? undefined : answerThinking.byReply.get(id);
     // It holds the answer to the last question, done: what is asked again,
     // or continued, under it alone. A turn cut off after it is continued
     // after the thread, never asked again under it.
@@ -2508,7 +2485,6 @@ export const ChatThread = ({
       onContinue: answersLastHere && lastFailed ? onContinue : undefined,
       thinkingControl,
       card: cardOf(turn),
-      again: inBrain && !turn.live ? thinking : undefined,
       build,
       built,
       waiting,

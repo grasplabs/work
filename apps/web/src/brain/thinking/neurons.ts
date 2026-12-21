@@ -1,7 +1,7 @@
-import { LIGHT } from "../atlas-map.ts";
-import { seeded } from "../reveal-motion.ts";
+import { seeded } from "../../seeded.ts";
+import { LIGHT } from "./layout.ts";
 
-// The neurons the dive into Grasp's thinking prints, from one set of
+// The neurons an answer's thinking card prints, from one set of
 // designs (grasplabs/prototype `lib/neuron-library.ts`): `DESIGNS` of each
 // kind, a cell (a soma, its first dendrite up and longest, the rest round
 // it, a twig or two each), a small cell (three short branches, for
@@ -342,19 +342,6 @@ export const printPart = (
   return Math.min(0.42, part * own);
 };
 
-/**
- * A nerve's times, in ms: a thread tried reaches in `tried`, waits `wait`
- * and pulls back in `back`; a nerve of the thinking grows in `nerve`; a
- * signal takes `signal` to run along one.
- */
-export const NERVE = {
-  tried: 650,
-  wait: 250,
-  back: 600,
-  nerve: 1400,
-  signal: 800,
-};
-
 /** A nerve at a moment: how far it has grown, how fresh it still is, where a signal runs (-1 none), and whether it is a thread tried. */
 interface NerveNow {
   reach: number;
@@ -362,55 +349,6 @@ interface NerveNow {
   signal: number;
   tried: boolean;
 }
-
-/** A thread tried `age` ms after it set off: it reaches `share` of the way, waits and pulls back, and is gone after. */
-const triedNow = (
-  age: number,
-  grow: number,
-  share: number
-): NerveNow | null => {
-  if (age > grow + NERVE.wait + NERVE.back) {
-    return null;
-  }
-  let reach = 1 - ((age - grow - NERVE.wait) / NERVE.back) ** 2;
-  if (age < grow) {
-    reach = 1 - (1 - age / grow) ** 3;
-  } else if (age < grow + NERVE.wait) {
-    reach = 1;
-  }
-  return {
-    reach: share * reach,
-    fresh: Math.max(0, 1 - Math.max(0, age - grow - NERVE.wait) / NERVE.back),
-    signal: -1,
-    tried: true,
-  };
-};
-
-/**
- * A nerve `age` ms after it set off, `grow` long to reach: a thread tried
- * (`retracts`, the share of the way it reaches) reaches and pulls back; a
- * nerve stays lit, a signal running along it now and then. Nothing before
- * it sets off, and with less motion no thread tried and no signal.
- */
-export const nerveNow = (
-  age: number,
-  grow: number,
-  retracts: number | undefined,
-  still: boolean
-): NerveNow | null => {
-  if (age < 0) {
-    return null;
-  }
-  if (retracts !== undefined) {
-    return still ? null : triedNow(age, grow, retracts);
-  }
-  return {
-    reach: still ? 1 : 1 - (1 - Math.min(1, age / grow)) ** 3,
-    fresh: 1,
-    signal: still ? -1 : ((age - grow) / NERVE.signal) % 3,
-    tried: false,
-  };
-};
 
 /** A nerve's curve between two somas: from one's edge to the other's, bowing by `bow` of its length. */
 interface NerveCurve {

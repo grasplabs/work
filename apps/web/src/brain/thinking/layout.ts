@@ -1,12 +1,47 @@
-import type { Neuron } from "../atlas-map.ts";
+import type { NoteKind } from "../brain.ts";
 
 // A shape of Grasp's thinking laid out in a room of pixels (grasplabs/
 // prototype `lib/thinking-layout.ts`): its neurons, its nerves and its
 // threads, and the measures every shape keeps to, so the line, the names
-// and the nerves sit the same in each. The dive draws it (dive.tsx).
+// and the nerves sit the same in each. The chat's card draws it
+// (chat/thinking-card.tsx).
+
+/** The room a shape's neurons have on screen, in pixels. */
+export interface MapRoom {
+  width: number;
+  height: number;
+}
+
+/** How a neuron shows what it stands for: known, still waiting, or an open question. */
+export type NeuronState = "known" | "waiting" | "open";
+
+/** Where the light comes from, as seen: above and to the left, in front. Every neuron is shaded by it. */
+export const LIGHT: readonly [number, number, number] = (() => {
+  const length = Math.hypot(-0.45, 0.6, 0.66);
+  return [-0.45 / length, 0.6 / length, 0.66 / length] as const;
+})();
 
 /** A neuron of the shape: a team, something said, or a workflow. */
-export interface ThinkingNeuron extends Neuron {
+export interface ThinkingNeuron {
+  /** Its note's id. */
+  id: string;
+  /** The notes it stands for. */
+  noteIds: string[];
+  kind: NoteKind | "cluster";
+  /** Its note's title, as short as it reads. */
+  label: string;
+  /** The title in full, when the label leaves part of it off. */
+  title?: string;
+  state: NeuronState;
+  /** The group it sits in. */
+  group: number;
+  /** For an open question: the neuron it sits against. */
+  beside?: number;
+  /** Its soma's radius, in pixels. */
+  r: number;
+  /** Where it sits, in pixels from the middle of the room: x to the right, y up. */
+  x: number;
+  y: number;
   /** For something found: who said it, as a role and a team. */
   by?: string;
   /** Named only when pointed at: what was said, as a bead on the nerve. */

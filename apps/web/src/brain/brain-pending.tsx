@@ -24,8 +24,8 @@ import { MemoriesHead, SkillsHead, SourcesHead } from "./shelf-head.tsx";
 // The Brain while its records are read on the way in (the layout's
 // loader, which every page of it waits for): the page the address names,
 // its title as it will stand where it is known, and the rest in the shape
-// it will have, so nothing moves when it arrives. The map is a canvas: it
-// waits blank.
+// it will have, so nothing moves when it arrives. The overview waits
+// blank, as it has no crumb.
 
 const styles = stylex.create({
   // A shelf's parts a calm step apart, as shelf-parts.tsx's page.
@@ -75,7 +75,7 @@ const LINES = [3, 2];
 
 /** The Brain's page the address names, as the layout lays it out. */
 type BrainPage =
-  | "map"
+  | "overview"
   | "memories"
   | "skills"
   | "opportunities"
@@ -110,7 +110,7 @@ const useBrainPage = (): BrainPage => {
   if (opened({ to: "/brain/sections/$sectionId" }) !== false) {
     return "section";
   }
-  return at("/brain") ? "map" : "note";
+  return at("/brain") ? "overview" : "note";
 };
 
 /** A note's page before it arrives: its title, then its text. */
@@ -164,10 +164,10 @@ const ShelfPending = ({ page }: { page: keyof typeof HEADS }) => {
   );
 };
 
-/** The page's own placeholder, in its column; the map is a canvas, drawn when it comes. */
+/** The page's own placeholder, in its column; the overview's, drawn when it comes. */
 const BrainBody = ({ page }: { page: BrainPage }) => {
   switch (page) {
-    case "map": {
+    case "overview": {
       return null;
     }
     case "note": {
@@ -214,15 +214,9 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
 export const BrainPending = () => {
   const page = useBrainPage();
   return (
-    <div
-      {...stylex.props(
-        page === "map"
-          ? brainStyles.canvasBody
-          : [brainStyles.body, calmPageStyles.clearance]
-      )}
-    >
+    <div {...stylex.props(brainStyles.body, calmPageStyles.clearance)}>
       <div {...stylex.props(brainStyles.page)}>
-        {page === "note" || page === "map" ? null : <BrainCrumb />}
+        {page === "note" || page === "overview" ? null : <BrainCrumb />}
         <BrainBody page={page} />
       </div>
     </div>

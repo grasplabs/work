@@ -28,7 +28,6 @@ import { formatDay } from "../format.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { TEAM_FOLDER } from "./brain-atlas.ts";
 import type { BrainSpace } from "./brain-atlas.ts";
-import { BrainViewSwitch } from "./brain-view-switch.tsx";
 import type { Brain, Note } from "./brain.ts";
 import { OrganizeSpacesDialog } from "./organize-spaces-dialog.tsx";
 
@@ -269,21 +268,18 @@ const latestDateOf = (note: Note): string => {
 
 /**
  * Notion-style Space page: shows teams in the space, scannable pages &
- * playbooks, tools used by those teams, and a 1-click switch to the space's
- * visual connection map.
+ * playbooks and tools used by those teams.
  */
 export const SpacePage = ({
   space: region,
   brain,
   workspace,
   canOrganize,
-  onOpenMap,
 }: {
   space: BrainSpace;
   brain: Brain;
   workspace: Workspace;
   canOrganize: boolean;
-  onOpenMap: () => void;
 }) => {
   const { t } = useLingui();
   const [organizeOpen, setOrganizeOpen] = useState(false);
@@ -337,8 +333,8 @@ export const SpacePage = ({
               {subtitleParts.join(" · ")}
             </p>
           </div>
-          <div {...stylex.props(styles.headActions)}>
-            {showOrganize ? (
+          {showOrganize ? (
+            <div {...stylex.props(styles.headActions)}>
               <Button
                 onClick={() => {
                   setOrganizeOpen(true);
@@ -349,18 +345,8 @@ export const SpacePage = ({
                 <Icon icon={PencilIcon} />
                 {t`Organize`}
               </Button>
-            ) : null}
-            <BrainViewSwitch
-              browseLabel={t`Pages`}
-              mapLabel={t`Map`}
-              mode="browse"
-              onSelect={(next) => {
-                if (next === "map") {
-                  onOpenMap();
-                }
-              }}
-            />
-          </div>
+            </div>
+          ) : null}
         </header>
       </div>
 

@@ -1,4 +1,4 @@
-import { seeded } from "../reveal-motion.ts";
+import { seeded } from "../../seeded.ts";
 import type { ThinkingMap, ThinkingNeuron } from "./layout.ts";
 import {
   curveDots,
@@ -16,7 +16,7 @@ import {
 // Grasp's thinking as a small picture in an answer (grasplabs/prototype
 // `components/chat/thinking-card.tsx`), as pure numbers: the shape laid out
 // as the brain lays it out, looked at by a camera fitted to it, its
-// neurons printed from the brain's own designs as the dive prints them,
+// neurons printed from the brain's own designs,
 // and names kept the size they are on screen however close the camera
 // comes. Drawn by chat/thinking-card.tsx.
 

@@ -6,7 +6,6 @@ import {
   groupsOf,
   OTHER_TEAMS,
   LOBES,
-  signalPaths,
   TEAM_FOLDER,
 } from "./brain-atlas.ts";
 import type { Atlas, AtlasRegion, RegionId } from "./brain-atlas.ts";
@@ -319,18 +318,5 @@ describe(atlasOf, () => {
       between("parietal", "occipital")
     );
     expect(region("parietal").links.parietal).toBeUndefined();
-  });
-});
-
-describe(signalPaths, () => {
-  const ws = testWorkspace();
-  const atlas = atlasOf(ws, buildBrain(ws));
-
-  it("runs each statement from the source that heard it, up the spine, to the teams and the work it is about", () => {
-    const paths = signalPaths(ws, atlas);
-    expect(paths.length).toBeGreaterThan(10);
-    expect(
-      paths.every((path) => path[0] === "stem" && path.length >= 2)
-    ).toBeTruthy();
   });
 });

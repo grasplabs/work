@@ -3,14 +3,9 @@ import { Button } from "@grasp-os/ui/components/button";
 import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
 import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import { toast } from "@grasp-os/ui/components/toast";
-import {
-  BrainIcon,
-  FileDocIcon,
-  FilePdfIcon,
-  TrashIcon,
-} from "@grasp-os/ui/lib/icons";
+import { FileDocIcon, FilePdfIcon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 
 import { copyText } from "../copy.ts";
 import { exportAs } from "../export/export-file.tsx";
@@ -21,7 +16,7 @@ import { useCanForget, useForget } from "./forget.tsx";
 import { GapActions } from "./gap-actions.tsx";
 
 // A note's actions at the end of the page's bar, as the library's Brain page
-// has them (Ruben's pick D): Share, then "…" with Download, View in map and,
+// has them (Ruben's pick D): Share, then "…" with Download and,
 // for whoever may, Remove from the brain. Share copies the page's link: a
 // note has no audience of its own to choose yet (core need 47), so the link
 // is all there is to give. History joins "…" once core keeps a note's
@@ -78,17 +73,6 @@ export const NoteActions = ({
       onSelect: () => {
         void download("pdf");
       },
-    },
-    {
-      label: t`View in map`,
-      icon: BrainIcon,
-      // The company is the whole brain.
-      render: (
-        <Link
-          search={note.kind === "company" ? { view: "map" } : { note: note.id }}
-          to="/brain"
-        />
-      ),
     },
     ...(canForget && source?.forgettable === true
       ? [
