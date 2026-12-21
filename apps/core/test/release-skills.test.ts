@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { ownSkillTextOf } from "../src/brain/index.ts";
 import releaseSkills from "../src/release-skills.ts";
 import { servedTools } from "./fixtures/connector-tools.ts";
+import type { ServedTools } from "./fixtures/connector-tools.ts";
 
 // The skills this release ships (src/release-skills.ts), which core's
 // other tests don't see: they ship fixtures of their own as
@@ -26,26 +27,41 @@ const shippedNames: ReadonlySet<string> = new Set(
 const literal = (word: string): string => word.replaceAll(".", "[.]");
 
 /**
- * Every word of `text` shaped as one of a connector's tools: led by one of
- * its prefixes (`notion-`, `drive.`), or one of its tools' whole names
- * where it has none (connector-tools.ts), on word boundaries, wherever it
- * stands (code, prose, quotes), but a shipped skill's name.
+ * Every name a skill may call one of a connector's tools by: those it
+ * serves and those its address leaves out.
+ */
+const namesOf = ({ tools, unserved = [] }: ServedTools): readonly string[] => [
+  ...tools,
+  ...unserved,
+];
+
+/**
+ * Every word of `text` shaped as one of a connector's tools, on word
+ * boundaries, wherever it stands (code, prose, quotes), but a shipped
+ * skill's name: led by one of its prefixes (`notion-`, `drive.`), or,
+ * where it has none, one of its tools' whole names, which only a skill
+ * requiring its connection is read for (`requires`), as another
+ * connector may have a tool of the same name.
  */
 const toolsNamedIn = (
   text: string,
-  { prefixes, tools }: { prefixes: readonly string[]; tools: readonly string[] }
+  served: ServedTools,
+  requires: boolean
 ): string[] => {
+  if (served.prefixes.length === 0 && !requires) {
+    return [];
+  }
   // A prefix and a name are letters, digits, hyphens, dots and
   // underscores (connector-tools.ts). A whole name ends where no word
   // goes on: a dot that ends a sentence does.
   const shaped =
-    prefixes.length > 0
+    served.prefixes.length > 0
       ? new RegExp(
-          `(?<![\\w.-])(?:${prefixes.map(literal).join("|")})[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*`,
+          `(?<![\\w.-])(?:${served.prefixes.map(literal).join("|")})[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*`,
           "gu"
         )
       : new RegExp(
-          `(?<![\\w.-])(?:${tools.map(literal).join("|")})(?![\\w-]|[.]\\w)`,
+          `(?<![\\w.-])(?:${namesOf(served).map(literal).join("|")})(?![\\w-]|[.]\\w)`,
           "gu"
         );
   return [
@@ -56,6 +72,16 @@ const toolsNamedIn = (
     ),
   ];
 };
+
+/** Whether `tool` is one of `served`'s, by its prefix or its whole name. */
+const isToolOf = (
+  tool: string,
+  served: ServedTools,
+  requires: boolean
+): boolean =>
+  served.prefixes.length > 0
+    ? served.prefixes.some((prefix) => tool.startsWith(prefix))
+    : requires && namesOf(served).includes(tool);
 
 const sentence = /^[^.!?…]+\.$/u;
 const routing = /\buse\s+(?:when|for|to)\b/iu;
@@ -96,11 +122,13 @@ describe("the skills this release ships", () => {
         served,
         tools: [
           ...new Set([
-            ...toolsNamedIn(skillBodyOf(text), served),
+            ...toolsNamedIn(
+              skillBodyOf(text),
+              served,
+              required.includes(provider)
+            ),
             ...(needs?.tools ?? []).filter((tool) =>
-              served.prefixes.length > 0
-                ? served.prefixes.some((prefix) => tool.startsWith(prefix))
-                : served.tools.includes(tool)
+              isToolOf(tool, served, required.includes(provider))
             ),
           ]),
         ],

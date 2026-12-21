@@ -41,27 +41,49 @@ Supabase's tools are your Supabase connection's actions. Find the connection wit
 
 **Connections (critical)**
 
-- Apps go through Supabase's connection pooler, not a connection each. In transaction mode, prepared statements don't survive between transactions: turn them off in the client or use session mode.
+- Apps go through Supabase's connection pooler, not a connection each. Its shared pooler doesn't support prepared statements in transaction mode: turn them off in the client, or use session mode.
 - Limits sized to the instance's memory, and timeouts that close idle connections and idle transactions.
 
 **Security and row level security (critical)**
 
 - Row level security on every table in an exposed schema, with policies that say whose rows each role may see.
 - In policies, wrap function calls in a select (`(select auth.uid()) = user_id`) so they run once, not once per row, and index the columns policies filter on.
-- Least privilege: apps never connect as a superuser, and roles get only the grants they need. A `security definer` helper lives in a private schema, checks `auth.uid()` itself, and is revoked from `public`, `anon` and `authenticated`.
+- Least privilege: apps never connect as a superuser, and roles get only the grants they need. A `security definer` helper lives in a schema the Data API doesn't expose, sets `search_path = ''` and names the schema of everything it uses, and checks `auth.uid()` itself. Revoke `execute` from `public` and every role that shouldn't call it, but keep it granted to the roles whose queries reach a policy that calls it (usually `authenticated`): a policy runs with the rights of whoever runs the query.
 
 **Schema (high)**
 
-- Index foreign key columns: Postgres doesn't. This finds the unindexed ones:
+- Index foreign key columns: Postgres doesn't. A foreign key is served only by a valid index that isn't partial and whose leading key columns are exactly the key's columns: a column further back in the index, or only in its `include` list, doesn't count. This finds the foreign keys in the project's own schemas that no index serves:
 
   ```sql
-  select conrelid::regclass as table_name, a.attname as fk_column
+  select c.conrelid::regclass as table_name,
+    c.conname as foreign_key,
+    array(
+      select a.attname
+      from unnest(c.conkey) with ordinality as k(attnum, n)
+      join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.attnum
+      order by k.n
+    ) as columns
   from pg_constraint c
-  join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+  join pg_class t on t.oid = c.conrelid
+  join pg_namespace s on s.oid = t.relnamespace
   where c.contype = 'f'
+    and s.nspname not like 'pg\_%'
+    and s.nspname not in ('information_schema', 'auth', 'storage', 'realtime',
+      'extensions', 'graphql', 'graphql_public', 'vault', 'pgsodium',
+      'pgbouncer', 'net', 'cron', 'supabase_functions', 'supabase_migrations')
     and not exists (
-      select 1 from pg_index i
-      where i.indrelid = c.conrelid and a.attnum = any(i.indkey)
+      select 1
+      from pg_index i
+      cross join lateral (
+        select (string_to_array(i.indkey::text, ' ')::int2[])
+          [1:cardinality(c.conkey)] as key_prefix
+      ) p
+      where i.indrelid = c.conrelid
+        and i.indisvalid
+        and i.indpred is null
+        and i.indnkeyatts >= cardinality(c.conkey)
+        and p.key_prefix @> c.conkey
+        and p.key_prefix <@ c.conkey
     )
   limit 100;
   ```
