@@ -1,25 +1,30 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { AppsAsked } from "../admin/integrations.tsx";
+import type { OpenOnPage } from "../admin/integrations.tsx";
 import { loadEveryAdmin } from "../admin/org-loads.ts";
 import { freshMs } from "../admin/org-reads.ts";
 
-interface IntegrationsSearch {
-  /** The app open in its sheet, by its key. */
-  app?: string;
-}
-
 const Integrations = () => {
   const { admins } = Route.useLoaderData();
-  return <AppsAsked admins={admins} open={Route.useSearch().app} />;
+  return <AppsAsked admins={admins} open={Route.useSearch()} />;
 };
 
-/** The apps the companies asked Grasp to add (src/admin/integrations.tsx). */
+/** A search's value for `key`, when it is text. */
+const textOf = (search: Record<string, unknown>, key: string) => {
+  const value = search[key];
+  return typeof value === "string" && value !== "" ? { [key]: value } : {};
+};
+
+/**
+ * The apps the companies asked Grasp to add, and the servers they
+ * suggested to its catalog (src/admin/integrations.tsx).
+ */
 export const Route = createFileRoute("/connectors")({
-  validateSearch: (search: Record<string, unknown>): IntegrationsSearch =>
-    typeof search.app === "string" && search.app !== ""
-      ? { app: search.app }
-      : {},
+  validateSearch: (search: Record<string, unknown>): OpenOnPage => ({
+    ...textOf(search, "app"),
+    ...textOf(search, "server"),
+  }),
   loader: loadEveryAdmin,
   staleTime: freshMs,
   // A preload reads nothing: opened, the page loads anew and reads them.

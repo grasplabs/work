@@ -54,7 +54,9 @@
  *   or research text at all (`callAdminTool`, decision D5 on GRA-656).
  *   The apps asked for name each app by an id nobody at a company wrote
  *   (`appsAsked`); the app's name as a company asked for it is data in
- *   the structured content.
+ *   the structured content. So do the servers suggested for the catalog
+ *   (`serversSuggested`): `suggested-<n>` in the text, the name and
+ *   address a company typed only as data.
  * - Audit. Each call is recorded as `admin.mcp.call` by the staff member,
  *   before anything is read: the tool and the identifiers it was asked
  *   about, never free text beyond the organization asked for. Each core
@@ -64,11 +66,15 @@ import "@tanstack/react-start/server-only";
 import { Validator } from "@cfworker/json-schema";
 import type { Schema } from "@cfworker/json-schema";
 import type { Staff } from "@grasp-os/shared/access-token";
-import type { AskedApp } from "@grasp-os/shared/admin/admin-integrations";
+import type {
+  AskedApp,
+  ServersSuggested,
+} from "@grasp-os/shared/admin/admin-integrations";
 import {
   ADMIN_MCP_INSTRUCTIONS,
   ADMIN_TOOLS,
   callAdminTool,
+  NO_FLEET,
 } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminToolAnswer } from "@grasp-os/shared/admin/admin-tools";
 import type { AdminView } from "@grasp-os/shared/admin/admin-view";
@@ -89,6 +95,7 @@ import type { AdminReadOptions } from "../clients/admin.ts";
 import { directoryOf } from "../clients/directory.ts";
 import { audit, adminDatabase } from "../db/act.ts";
 import { appsAsked } from "./integrations-asked.ts";
+import { serversSuggested } from "./integrations-suggested.ts";
 import { pipelineRead } from "./pipeline-read.ts";
 import { organizationsOf } from "./views.ts";
 
@@ -173,6 +180,7 @@ const viewsNow = async (
 ): Promise<{
   views: AdminView[];
   apps: AskedApp[];
+  suggested: ServersSuggested;
   unanswered: number;
 }> => {
   const rows = await pipelineRead(env, token, { kind: "grid" });
@@ -190,6 +198,7 @@ const viewsNow = async (
   return {
     views,
     apps: appsAsked(admins),
+    suggested: serversSuggested(admins),
     unanswered: organizations.length - views.length,
   };
 };
@@ -257,7 +266,7 @@ const serverFor = (
       target: name,
       detail: auditedArguments(input),
     });
-    const { views, apps, unanswered } = await viewsNow(
+    const { views, apps, suggested, unanswered } = await viewsNow(
       env,
       staff,
       token,
@@ -265,7 +274,10 @@ const serverFor = (
     );
     const today = options.today?.() ?? new Date().toISOString().slice(0, 10);
     return resultOf(
-      withUnanswered(callAdminTool(name, input, views, today, apps), unanswered)
+      withUnanswered(
+        callAdminTool(name, input, views, today, apps, NO_FLEET, suggested),
+        unanswered
+      )
     );
   });
   return mcp;

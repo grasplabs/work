@@ -1,3 +1,4 @@
+import { CopyButton } from "@grasp-os/ui/components/copy-button";
 /**
  * The apps the companies asked Grasp to add, as Grasp's catalog doesn't
  * have them, for every organization at once (`askedApps`): each app once,
@@ -5,6 +6,12 @@
  * listing each company that asked with a link to its integrations. Once
  * the list is long, a search finds an app or a company, and it can be put
  * in another order (src/admin/connector-find.tsx).
+ *
+ * Under them, the servers the companies added by their address and
+ * suggested to the catalog (`suggestedServers`), each once with its
+ * registrable domain over its address, opened the same way (`?server=`),
+ * and copied as the lines the catalog's batch command reads. A server's
+ * name and address are what a company typed: text, never a link to it.
  */
 import {
   Empty,
@@ -43,6 +50,12 @@ import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
 import { askedApps } from "./integrations-asked.ts";
 import type { AskedApp } from "./integrations-asked.ts";
+import { catalogLines, suggestedServers } from "./integrations-suggested.ts";
+import type {
+  SuggestedServer,
+  UnreadSuggestions,
+} from "./integrations-suggested.ts";
+import { EmptyPart, PagePart, PartNote } from "./page-part.tsx";
 import { AdminPage } from "./page.tsx";
 import type { Deferred } from "./settled.tsx";
 import { formatDate, formatList } from "./words.ts";
@@ -255,19 +268,189 @@ const FoundApps = ({ apps }: { apps: readonly AskedApp[] }) => {
   );
 };
 
-/** The page: the apps asked for, and the one open. */
+/** The companies that suggested a server, by name, over when it was first suggested. */
+const SuggestedBy = ({ server }: { server: SuggestedServer }) => (
+  <span {...stylex.props(styles.cell)}>
+    <span>{formatList(server.suggestions.map((each) => each.orgName))}</span>
+    <Text as="span" color="muted" size="xs">
+      {`First suggested on ${formatDate(server.suggestions[0]?.on ?? "")}`}
+    </Text>
+  </span>
+);
+
+/**
+ * Where a server is: its registrable domain first, so a look-alike host
+ * is seen for what it is, over its address as text.
+ */
+const ServerPlace = ({ server }: { server: SuggestedServer }) => (
+  <span {...stylex.props(styles.cell)}>
+    <Text as="span" color="default" weight="medium" wrap="anywhere">
+      {server.domain ?? `${server.host ?? "No host"} (no public domain)`}
+    </Text>
+    <Text as="span" color="muted" size="xs" wrap="anywhere">
+      {server.address}
+    </Text>
+  </span>
+);
+
+const serverColumns: DataColumn<SuggestedServer>[] = [
+  {
+    id: "server",
+    head: "Domain and address",
+    cell: (server) => <ServerPlace server={server} />,
+    wrap: true,
+  },
+  {
+    id: "companies",
+    head: "Organizations",
+    cell: (server) => String(server.suggestions.length),
+  },
+  {
+    id: "suggested",
+    head: "Suggested by",
+    cell: (server) => <SuggestedBy server={server} />,
+    wrap: true,
+  },
+];
+
+/** A row and a card open the server in its sheet, by its address. */
+const serverLink = (server: SuggestedServer, look: RowLook) => (
+  <RouterLink
+    {...look}
+    aria-label={`Open ${server.name}`}
+    search={{ server: server.address }}
+    to="/connectors"
+  />
+);
+
+const serverName = (server: SuggestedServer): string => server.name;
+
+const serverKey = (server: SuggestedServer): string => server.address;
+
+/** The server open in its sheet, when `open` is the address of one suggested: each company that suggested it. */
+const ServerSheet = ({
+  servers,
+  open,
+}: {
+  servers: readonly SuggestedServer[];
+  open: string | undefined;
+}) => {
+  const navigate = useNavigate({ from: "/connectors" });
+  const shown = servers.find((server) => server.address === open);
+  return (
+    <Sheet
+      onOpenChange={(next) => {
+        if (!next) {
+          void navigate({ search: {}, replace: true });
+        }
+      }}
+      open={shown !== undefined}
+    >
+      <SheetContent size="lg">
+        {shown === undefined ? null : (
+          <>
+            <SheetHeader>
+              <SheetTitle>{shown.name}</SheetTitle>
+              <SheetDescription>
+                Organizations that suggested this server for the catalog and
+                when.
+              </SheetDescription>
+            </SheetHeader>
+            <SheetBody>
+              <ServerPlace server={shown} />
+              <ItemGroup>
+                {shown.suggestions.map((each) => (
+                  <Item key={each.org} size="sm">
+                    <ItemContent>
+                      <ItemTitle>
+                        <Link asChild variant="plain">
+                          <RouterLink
+                            params={{ clientId: each.org }}
+                            to="/organizations/$clientId/connectors"
+                          >
+                            {each.orgName}
+                          </RouterLink>
+                        </Link>
+                      </ItemTitle>
+                      <ItemDescription>{`Suggested on ${formatDate(each.on)} as “${each.name}”`}</ItemDescription>
+                    </ItemContent>
+                  </Item>
+                ))}
+              </ItemGroup>
+            </SheetBody>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+};
+
+/** The organizations whose suggestions couldn't be read, so none reads as having suggested nothing. */
+const NotCounted = ({ unread }: { unread: readonly UnreadSuggestions[] }) =>
+  unread.length === 0 ? null : (
+    <PartNote>
+      {`Not counted: ${formatList(unread.map((each) => each.orgName))}, whose suggestions couldn’t be read just now.`}
+    </PartNote>
+  );
+
+/** Every server the companies suggested, one row each, with the lines to copy into the catalog's batch. */
+const ServersSuggested = ({
+  servers,
+  unread,
+}: {
+  servers: readonly SuggestedServer[];
+  unread: readonly UnreadSuggestions[];
+}) => (
+  <PagePart
+    action={
+      servers.length > 0 ? (
+        <CopyButton size="sm" value={catalogLines(servers)} variant="outline">
+          Copy for the catalog
+        </CopyButton>
+      ) : undefined
+    }
+    description="Servers organizations added by their address and suggested for Grasp’s catalog. Each address is listed once; check its domain before adding it. Copy gives a line a server: its address, a tab, and its name."
+    title="Servers companies suggested"
+  >
+    {servers.length > 0 ? (
+      <DataRows
+        columns={serverColumns}
+        label="Servers companies suggested"
+        link={serverLink}
+        name={serverName}
+        nameHead="Server"
+        rowKey={serverKey}
+        rows={servers}
+      />
+    ) : (
+      <EmptyPart>No servers suggested yet.</EmptyPart>
+    )}
+    <NotCounted unread={unread} />
+  </PagePart>
+);
+
+/** What the page has open in a sheet: an app asked for, by its key, or a server suggested, by its address. */
+export interface OpenOnPage {
+  app?: string;
+  server?: string;
+}
+
+/** The page: the apps asked for, the servers suggested, and the one open. */
 const AppsAskedPage = ({
   admins,
   open,
 }: {
   admins: readonly ListedAdmin[];
-  open: string | undefined;
+  open: OpenOnPage;
 }) => {
   const apps = askedApps(admins);
+  const { servers, unread } = suggestedServers(admins);
   return (
     <AdminPage description={appsAbout} title={appsTitle}>
       {apps.length > 0 ? <FoundApps apps={apps} /> : <NothingAsked />}
-      <AppSheet apps={apps} open={open} />
+      <ServersSuggested servers={servers} unread={unread} />
+      <AppSheet apps={apps} open={open.app} />
+      <ServerSheet open={open.server} servers={servers} />
     </AdminPage>
   );
 };
@@ -278,7 +461,7 @@ export const AppsAsked = ({
   open,
 }: {
   admins: Deferred<ListedAdmin[] | null> | undefined;
-  open: string | undefined;
+  open: OpenOnPage;
 }) => (
   <WithAdmins
     admins={admins}

@@ -205,7 +205,8 @@ catalog:
   "@better-auth/sso": 1.7.14
   "@earendil-works/pi-ai": 1.6.1
   # The registrable domain of a URL-made connector's server host, from the
-  # Public Suffix List's ICANN section (connect's logo-domain.ts).
+  # Public Suffix List's ICANN section (connect's logo-domain.ts, and the
+  # admin's servers suggested for the catalog).
   # The release Better Auth's SSO plugin already brings.
   tldts: 7.4.13
   # pi's durable agent runtime (MIT, marked experimental: pinned exactly,
