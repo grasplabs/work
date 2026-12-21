@@ -63,10 +63,6 @@ export interface AtlasRegion extends Region {
   group?: TeamGroup;
   /** Where it stands in the company's order: the board first, its groups of teams as it orders them, what came in last. */
   order: number;
-  /** Notes whose own state says "not yet" (`isWaiting`): a team invited but not interviewed. */
-  waiting: string[];
-  /** The questions still open that are counted here (brain-counts.ts). */
-  open: OpenQuestion[];
 }
 
 export interface Atlas {
@@ -152,8 +148,6 @@ export interface BrainSpace {
   group?: TeamGroup;
   /** What it shows: each team and its work in the team's own folder (`TEAM_FOLDER`). */
   notes: Note[];
-  /** The questions still open that are counted here. */
-  open: OpenQuestion[];
 }
 
 /** The team whose folder a note sits in, in a lobe (`TEAM_FOLDER`). */
@@ -185,9 +179,6 @@ export const spacesOf = (ws: Workspace, atlas: Atlas): BrainSpace[] => {
         const team = folderTeam(note);
         return team !== undefined && teams.has(team);
       }),
-      open: atlas.open.filter(
-        (item) => item.holder !== undefined && teams.has(item.holder)
-      ),
     };
   };
   const groups = ws.teamGroups.map((group) =>
@@ -212,7 +203,6 @@ export const spacesOf = (ws: Workspace, atlas: Atlas): BrainSpace[] => {
             name: shown.name,
             does: shown.does,
             notes: shown.notes,
-            open: shown.open,
           },
         ];
   };
@@ -258,10 +248,6 @@ const WAITING_TAG = "not-interviewed";
 /** Whether a note's own state says "not yet", else it is known: the one place the Brain's pages read a note's state from. */
 export const isWaiting = (note: Note): boolean =>
   note.kind !== "gap" && note.tags.includes(WAITING_TAG);
-
-/** The notes among `notes` still waiting, by id. */
-const waitingIn = (notes: Note[]): string[] =>
-  notes.filter((note) => isWaiting(note)).map((note) => note.id);
 
 /** The region a note lives in, and the team whose folder it sits in when it is in a lobe. */
 const placeOf = (
@@ -351,8 +337,6 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
       ...(group === undefined ? {} : { group }),
       order: ["frontal", ...LOBES, "stem"].indexOf(id),
       notes,
-      waiting: waitingIn(notes),
-      open: open.filter((item) => item.place === id),
     };
   });
   return {

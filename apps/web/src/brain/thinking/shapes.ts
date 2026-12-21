@@ -21,17 +21,6 @@ import type { SamePainFigure } from "./same-pain.ts";
 /** What the brain shows at a step, in whichever shape. */
 export type ThinkingFigure = SamePainFigure | HoursFigure;
 
-/** Grasp's thinking as a view draws it: the shape, what Grasp does now, whether it is still at it, and when the step and its nerve began (ms since 1970). */
-export interface Thought {
-  figure: ThinkingFigure;
-  text: string;
-  going: boolean;
-  since: number;
-  nerveAt: number;
-  /** The beat the step is at: what lights up, the thread it runs and when it began. */
-  beat?: { lit: string[]; thread?: [string, string]; since: number };
-}
-
 /**
  * How long each move is shown at the least, however few its beats:
  * looking takes longest, while threads are tried and let go; weighing the

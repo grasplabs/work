@@ -342,14 +342,6 @@ export const printPart = (
   return Math.min(0.42, part * own);
 };
 
-/** A nerve at a moment: how far it has grown, how fresh it still is, where a signal runs (-1 none), and whether it is a thread tried. */
-interface NerveNow {
-  reach: number;
-  fresh: number;
-  signal: number;
-  tried: boolean;
-}
-
 /** A nerve's curve between two somas: from one's edge to the other's, bowing by `bow` of its length. */
 interface NerveCurve {
   x1: number;
@@ -398,90 +390,36 @@ const nervePoint = (curve: NerveCurve, along: number): [number, number] => {
   ];
 };
 
-/** How warm and bold a nerve's dot is, `along` its way. */
-const nerveLook = (
-  now: NerveNow,
-  along: number,
-  settled: number
-): { warmth: number; alpha: number; tip: number; passing: number } => {
-  const { reach, fresh, signal, tried } = now;
-  const tip =
-    reach < 1 || tried ? Math.exp(-(((reach - along) / 0.05) ** 2)) : 0;
-  const passing =
-    signal >= 0 && signal <= 1.2
-      ? Math.exp(-(((along - signal) / 0.06) ** 2))
-      : 0;
-  if (tried) {
-    return {
-      warmth: tip,
-      alpha: 0.14 + 0.28 * fresh + 0.3 * tip,
-      tip,
-      passing,
-    };
-  }
-  return {
-    warmth: Math.max(tip, passing, 0.6 * fresh),
-    alpha: settled + 0.55 * fresh + 0.3 * Math.max(tip, passing),
-    tip,
-    passing,
-  };
-};
-
 /**
- * A nerve in dots `unit` apart, as far as it has grown: a thread tried a
- * single fine strand, warm at its tip; a nerve two beaded strands side by
- * side, warm while fresh and where a signal passes, ending in a small
- * terminal. Each dot: where, how large, how bold and how warm.
+ * A nerve in dots `unit` apart: two beaded strands side by side, ending in
+ * a small terminal. Each dot: where, how large and how bold.
  */
 export const nerveDots = (
   curve: NerveCurve,
-  now: NerveNow,
   unit: number,
   settled: number,
-  put: (
-    x: number,
-    y: number,
-    radius: number,
-    alpha: number,
-    warmth: number
-  ) => void
+  put: (x: number, y: number, radius: number, alpha: number) => void
 ): void => {
   const { dx, dy, length } = curve;
+  const alpha = settled + 0.55;
   const many = Math.max(6, Math.round(length / (unit * 0.8)));
-  for (let at = 1; at <= many && at / many <= now.reach; at += 1) {
-    const along = at / many;
-    const [px, py] = nervePoint(curve, along);
-    const look = nerveLook(now, along, settled);
+  for (let at = 1; at <= many; at += 1) {
+    const [px, py] = nervePoint(curve, at / many);
     const bead = 0.75 + 0.25 * Math.sin(at * 1.1);
-    const size = now.tried
-      ? 0.16
-      : 0.24 + 0.16 * Math.max(look.tip, look.passing);
+    put(px, py, unit * 0.24 * 1.25, alpha * bead);
     put(
-      px,
-      py,
-      unit * size * (1 + 0.25 * now.fresh),
-      look.alpha * bead,
-      look.warmth
+      px - (dy / length) * unit * 1.15,
+      py + (dx / length) * unit * 1.15,
+      unit * 0.18,
+      alpha * 0.6
     );
-    if (!now.tried) {
-      put(
-        px - (dy / length) * unit * 1.15,
-        py + (dx / length) * unit * 1.15,
-        unit * 0.18,
-        look.alpha * 0.6,
-        look.warmth
-      );
-    }
   }
-  if (now.reach >= 1 && !now.tried) {
-    for (let bud = 0; bud < 6; bud += 1) {
-      put(
-        curve.x2 + Math.cos(bud * 1.047) * unit * 1.3,
-        curve.y2 + Math.sin(bud * 1.047) * unit * 1.3,
-        unit * 0.2,
-        settled + 0.55 * now.fresh,
-        0.6 * now.fresh
-      );
-    }
+  for (let bud = 0; bud < 6; bud += 1) {
+    put(
+      curve.x2 + Math.cos(bud * 1.047) * unit * 1.3,
+      curve.y2 + Math.sin(bud * 1.047) * unit * 1.3,
+      unit * 0.2,
+      alpha
+    );
   }
 };

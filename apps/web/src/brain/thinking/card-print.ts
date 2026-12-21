@@ -192,15 +192,9 @@ export const nervesOf = (
       { x: to.x, y: -to.y, r: to.r },
       nerve.bow
     );
-    nerveDots(
-      curve,
-      { reach: 1, fresh: 1, signal: -1, tried: false },
-      SPACING / text,
-      0.32,
-      (x, y, r, alpha) => {
-        dots.push({ x, y, r, a: Math.min(alpha, 1) });
-      }
-    );
+    nerveDots(curve, SPACING / text, 0.32, (x, y, r, alpha) => {
+      dots.push({ x, y, r, a: Math.min(alpha, 1) });
+    });
     return [{ id: `${from.id}:${to.id}`, dots }];
   });
 

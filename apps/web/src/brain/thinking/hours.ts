@@ -229,7 +229,6 @@ interface Measures {
   H: number;
   top: number;
   foot: number;
-  small: boolean;
   /** A team's radius in this room. */
   r: number;
   largest: number;
@@ -243,8 +242,7 @@ interface Measures {
 const measuresOf = (figure: HoursFigure, room: MapRoom): Measures => {
   const W = room.width;
   const H = room.height;
-  const small = W < PHONE.small;
-  const line = small ? NAME.small : NAME.line;
+  const line = W < PHONE.small ? NAME.small : NAME.line;
   const r = Math.min(
     Math.max(Math.min(W, H) * TEAM_R.share, TEAM_R.least),
     TEAM_R.most
@@ -254,7 +252,6 @@ const measuresOf = (figure: HoursFigure, room: MapRoom): Measures => {
     H,
     top: H / 2 - CAPTION.down - CAPTION.high / 2 - CAPTION.under,
     foot: -H / 2 + (W < PHONE.width ? PHONE.foot : 0),
-    small,
     r,
     // The ring makes room for the largest from the start, so the work grows where it stands.
     largest: r * WORK_R.most,
@@ -276,13 +273,13 @@ const sizeOf = (
     ? unknown
     : Math.max(least, most * Math.sqrt(hours / peak));
 
-/** Places on the ring, or in rows where the ring would crowd, and how wide a name may be. */
+/** Places on the ring, or in rows where the ring would crowd. */
 const ringOrRows = (
   count: number,
   quiet: boolean,
   m: Measures,
   bottom: number
-): { places: Point[]; nameRoom: number } => {
+): Point[] => {
   const more = Math.max(0, count - RING_GROWS.from);
   const ringWide = Math.max(
     Math.min(
@@ -310,11 +307,7 @@ const ringOrRows = (
         )
       : m.W;
   if (nearest >= (quiet ? GRID.quiet : GRID.closest)) {
-    // A name is never wider than the room to the work beside it on the ring.
-    return {
-      places: ring,
-      nameRoom: Math.max(Math.min(2 * RING.name, nearest - 8), 80),
-    };
+    return ring;
   }
   // Too close on a ring: in rows, in their order, filling the room between the line and the foot.
   const across = Math.min(count, GRID.across);
@@ -328,20 +321,17 @@ const ringOrRows = (
         )
       : 0;
   const first = middle + (pitch * (rows - 1)) / 2;
-  return {
-    places: Array.from({ length: count }, (_, at) => ({
-      x: -m.W / 2 + GRID.edge + column * ((at % across) + 0.5),
-      y: first - Math.floor(at / across) * pitch,
-    })),
-    nameRoom: Math.max(column - 8, 80),
-  };
+  return Array.from({ length: count }, (_, at) => ({
+    x: -m.W / 2 + GRID.edge + column * ((at % across) + 0.5),
+    y: first - Math.floor(at / across) * pitch,
+  }));
 };
 
 /** The ones that take most of the hours, side by side in the middle of the room under the line, as large as it lets them be, each as its hours. */
 const foundRow = (
   most: readonly FigureWork[],
   m: Measures
-): { places: (Point & { r: number })[]; nameRoom: number } => {
+): (Point & { r: number })[] => {
   const spread =
     most.length > 1
       ? Math.min((m.W - 2 * RING.name) / (most.length - 1), FOUND.apart)
@@ -368,21 +358,15 @@ const foundRow = (
   const row =
     (m.top - PAIR_UNDER + m.foot) / 2 -
     (grown * TEAM_R.reach - grown - m.named) / 2;
-  return {
-    places: most.map((each, at) => ({
-      x: (at - (most.length - 1) / 2) * apart,
-      y: row,
-      r: sizeOf(each.hours, peak, {
-        most: grown,
-        least: grown * WORK_R.least,
-        unknown: grown * WORK_R.unknown,
-      }),
-    })),
-    nameRoom:
-      most.length > 1
-        ? Math.max(Math.min(apart - 8, 2 * RING.name + 64), 80)
-        : 2 * RING.name + 64,
-  };
+  return most.map((each, at) => ({
+    x: (at - (most.length - 1) / 2) * apart,
+    y: row,
+    r: sizeOf(each.hours, peak, {
+      most: grown,
+      least: grown * WORK_R.least,
+      unknown: grown * WORK_R.unknown,
+    }),
+  }));
 };
 
 /** The shape in a room of so many pixels, in pixels from the room's middle, x to the right and y up, the line that says what Grasp does along the top. */
@@ -418,36 +402,26 @@ export const hoursMap = (figure: HoursFigure, room: MapRoom): ThinkingMap => {
   const benchY = m.foot + m.named + m.r * WORK_R.unknown;
   const bottom =
     unknown.length > 0 ? benchY + m.r * WORK_R.unknown * TEAM_R.reach : m.foot;
-  const { neurons, nameRoom } =
+  const neurons =
     figure.move === "most"
       ? (() => {
           const most = figure.works.filter(({ id }) =>
             figure.most.includes(id)
           );
-          const found = foundRow(most, m);
-          return {
-            nameRoom: found.nameRoom,
-            neurons: most.map((each, at) => {
-              const place = found.places[at] ?? { x: 0, y: 0, r: m.r };
-              return neuron(each, place, { r: place.r });
-            }),
-          };
+          const places = foundRow(most, m);
+          return most.map((each, at) => {
+            const place = places[at] ?? { x: 0, y: 0, r: m.r };
+            return neuron(each, place, { r: place.r });
+          });
         })()
       : (() => {
           const placed = figure.works.filter((each) => !unknown.includes(each));
           // While Grasp reads a long ring of it, the names wait to be pointed at; the beats light each in turn.
           const quiet = figure.move === "work" && placed.length > NAMED_UP_TO;
-          const laid = ringOrRows(placed.length, quiet, m, bottom);
-          return {
-            nameRoom: laid.nameRoom,
-            neurons: placed.map((each, at) =>
-              neuron(
-                each,
-                laid.places[at] ?? { x: 0, y: 0 },
-                quiet ? { quiet } : {}
-              )
-            ),
-          };
+          const places = ringOrRows(placed.length, quiet, m, bottom);
+          return placed.map((each, at) =>
+            neuron(each, places[at] ?? { x: 0, y: 0 }, quiet ? { quiet } : {})
+          );
         })();
   const apart = Math.min(
     BENCH.apart,
@@ -462,9 +436,5 @@ export const hoursMap = (figure: HoursFigure, room: MapRoom): ThinkingMap => {
       )
     );
   }
-  return {
-    neurons,
-    names: { width: nameRoom, small: m.small },
-    nerves: [],
-  };
+  return { neurons, nerves: [] };
 };

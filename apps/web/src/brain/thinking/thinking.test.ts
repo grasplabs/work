@@ -111,15 +111,17 @@ describe("the same pain in more than one team", () => {
       readWords: teams?.words,
       found: said?.words.map(({ id }) => id),
       involved: said?.teams.filter((team) => team.involved).map(({ id }) => id),
-      financeStepsBack: said?.lit.includes("team-finance"),
-      nerves: together?.nerves,
+      // Pulled together, one nerve between the pair, what they said beads on it.
+      nerves:
+        together === undefined
+          ? undefined
+          : thinkingMap(together, { width: 1100, height: 760 }).nerves.length,
     }).toStrictEqual({
       read: ws.teams.map(({ id }) => id),
       readWords: [],
       found: ["st-forward", "st-email-mortgage"],
       involved: ["team-service", "team-mortgage"],
-      financeStepsBack: false,
-      nerves: [["team-service", "team-mortgage"]],
+      nerves: 1,
     });
   });
 
@@ -165,20 +167,38 @@ describe("the same pain in more than one team", () => {
     );
   });
 
-  it("keeps every neuron inside the room, from a phone's to a large monitor's", () => {
-    const outside = ROOMS.flatMap((room) =>
-      [teams, said, together].flatMap((figure) => {
-        if (figure === undefined) {
-          return [];
-        }
-        return thinkingMap(figure, room).neurons.filter(
-          (neuron) =>
-            Math.abs(neuron.x) + neuron.r > room.width / 2 ||
-            Math.abs(neuron.y) + neuron.r > room.height / 2
-        );
+  it("lays out each step's teams, and the pair's words, inside the room, from a phone's to a large monitor's", () => {
+    const everyTeam = ws.teams.map(({ id }) => id);
+    const laid = ROOMS.map((room) =>
+      [teams, said, together].map((figure) => {
+        const neurons =
+          figure === undefined ? [] : thinkingMap(figure, room).neurons;
+        return {
+          ids: neurons.map(({ id }) => id),
+          outside: neurons
+            .filter(
+              (neuron) =>
+                Math.abs(neuron.x) + neuron.r > room.width / 2 ||
+                Math.abs(neuron.y) + neuron.r > room.height / 2
+            )
+            .map(({ id }) => id),
+        };
       })
     );
-    expect(outside).toStrictEqual([]);
+    const expected = [
+      { ids: everyTeam, outside: [] },
+      { ids: everyTeam, outside: [] },
+      {
+        ids: [
+          "team-service",
+          "team-mortgage",
+          "st-forward",
+          "st-email-mortgage",
+        ],
+        outside: [],
+      },
+    ];
+    expect(laid).toStrictEqual(ROOMS.map(() => expected));
   });
 });
 

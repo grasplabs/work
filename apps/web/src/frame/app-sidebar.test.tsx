@@ -509,15 +509,33 @@ describe("the sidebar's rows", () => {
       await go("/brain");
     });
     const brain = currentRows();
-    // A part of the Brain, as its row leads there.
+    // A part of the Brain, as its row leads there: that row is the current one.
+    const [partRow] = reachable('a[href^="/brain?space="]');
     const part = new URL(
-      reachable('a[href^="/brain?space="]')[0]?.getAttribute("href") ?? "",
+      partRow?.getAttribute("href") ?? "",
       "https://grasp.test"
     );
     await act(async () => {
       await go("/brain", Object.fromEntries(part.searchParams));
     });
-    const region = currentRows();
+    // The current row is that part's own row (opened, its pages under it), named as the part.
+    const space = {
+      current: reachable('[aria-current="page"]').map(
+        (row) =>
+          row.matches(`a[href="${part.pathname}${part.search}"]`) ||
+          row.querySelector(`a[href="${part.pathname}${part.search}"]`) !== null
+      ),
+      label: partRow === undefined ? "" : heard(partRow),
+    };
+    // A deleted part's address, and the old map's, show the overview: the Brain's row.
+    await act(async () => {
+      await go("/brain", { space: "group-deleted" });
+    });
+    const deletedSpace = currentRows();
+    await act(async () => {
+      await go("/brain", { region: "parietal" });
+    });
+    const oldRegion = currentRows();
     await act(async () => {
       await go("/apps/invoices", { view: "code" });
     });
@@ -534,7 +552,9 @@ describe("the sidebar's rows", () => {
       opportunities,
       kind,
       brain,
-      region: region.length,
+      space,
+      deletedSpace,
+      oldRegion,
       appCode,
       agent: currentRows(),
     }).toStrictEqual({
@@ -543,7 +563,9 @@ describe("the sidebar's rows", () => {
       opportunities: ["Opportunities"],
       kind: ["Chat"],
       brain: ["Brain"],
-      region: 1,
+      space: { current: [true], label: "Company4" },
+      deletedSpace: ["Brain"],
+      oldRegion: ["Brain"],
       appCode: ["Apps"],
       agent: ["Agents"],
     });

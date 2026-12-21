@@ -57,8 +57,6 @@ export interface ThinkingNerve {
 export interface ThinkingMap {
   neurons: ThinkingNeuron[];
   nerves: ThinkingNerve[];
-  /** How wide a name under a neuron may be, and whether names are set a size smaller. */
-  names: { width: number; small: boolean };
 }
 
 /** The line near the top: how far down its middle is, how high it is, and the room under it. */

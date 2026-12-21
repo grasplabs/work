@@ -90,10 +90,6 @@ export interface SamePainFigure {
   words: FigureWord[];
   /** While Grasp looks: the threads it tries, in order. */
   probes: FigureProbe[];
-  /** The teams a nerve runs between: they said the same. */
-  nerves: [string, string][];
-  /** What stands out now: the notes the step looks at. */
-  lit: string[];
 }
 
 /** The threads Grasp tries while it looks: one to each team that said nothing the same, pulling back; then one between each two that did, which holds. */
@@ -192,29 +188,7 @@ export const samePainAt = (
     teamId,
     sourceId,
   }));
-  const pair = teams.filter((team) => team.involved);
-  const nerves =
-    step.move === "together"
-      ? pair
-          .slice(1)
-          .map((team, index): [string, string] => [
-            pair[index]?.id ?? "",
-            team.id,
-          ])
-      : [];
   const probes = step.move === "said" ? probesOf(teams, said) : [];
-  const shown = new Set([
-    ...teams.map(({ id }) => id),
-    ...said.map(({ id }) => id),
-    ...words.map(({ id }) => id),
-  ]);
-  const extra =
-    step.move === "teams"
-      ? []
-      : [...pair.map(({ id }) => id), ...words.map(({ id }) => id)];
-  const lit = [...new Set([...step.notes, ...extra])].filter((id) =>
-    shown.has(id)
-  );
   return {
     shape: "same-pain",
     move: step.move,
@@ -222,8 +196,6 @@ export const samePainAt = (
     said,
     words,
     probes,
-    nerves,
-    lit,
   };
 };
 
@@ -373,24 +345,11 @@ const teamNeuron = (
 });
 
 /** The ring: every team looked at so far, as large as the room lets them be. */
-const ringOf = (
-  figure: SamePainFigure,
-  room: Room,
-  width: number
-): { neurons: ThinkingNeuron[]; nameRoom: number } => {
-  const places = figure.teams.map((_, at) => ringAt(room, at));
-  const gaps = places.map((place, at) => {
-    const next = places[(at + 1) % places.length] ?? place;
-    return Math.hypot(place.x - next.x, place.y - next.y);
+const ringOf = (figure: SamePainFigure, room: Room): ThinkingNeuron[] =>
+  figure.teams.map((each, at) => {
+    const place = ringAt(room, at);
+    return teamNeuron(each, place.x, place.y, room.r);
   });
-  const nearest = room.count > 1 ? Math.min(...gaps) : width;
-  return {
-    neurons: figure.teams.map((each, at) =>
-      teamNeuron(each, places[at]?.x ?? 0, places[at]?.y ?? 0, room.r)
-    ),
-    nameRoom: Math.max(Math.min(2 * RING.name, nearest - 8), 80),
-  };
-};
 
 /** A point along a nerve's curve from `ax` to `bx` on a row, sagging. */
 const alongNerve = (
@@ -412,7 +371,7 @@ const pairOf = (
   figure: SamePainFigure,
   room: Room,
   width: number
-): { neurons: ThinkingNeuron[]; nerves: ThinkingNerve[]; nameRoom: number } => {
+): { neurons: ThinkingNeuron[]; nerves: ThinkingNerve[] } => {
   const pair = figure.teams.filter((each) => each.involved);
   const stood = pair.map((each) => ringAt(room, figure.teams.indexOf(each)));
   const before = Math.min(
@@ -443,9 +402,6 @@ const pairOf = (
   const apart = several
     ? Math.min(near, (width / 2 - 16 - grown * 1.5) / ((pair.length - 1) / 2))
     : 0;
-  const nameRoom = several
-    ? Math.max(Math.min(apart - 8, 2 * RING.name + 64), 80)
-    : 2 * RING.name + 64;
   const beadR = Math.max(4, room.r * 0.32);
   const sag = (apart - 2 * grown) * SAG * 0.5;
   const hang = Math.max(grown + room.named, sag + beadR + room.line);
@@ -480,7 +436,7 @@ const pairOf = (
       };
     });
   });
-  return { neurons: [...neurons, ...beads], nerves, nameRoom };
+  return { neurons: [...neurons, ...beads], nerves };
 };
 
 /**
@@ -496,12 +452,7 @@ export const samePainMap = (
   const measures = roomFor(figure, room);
   const pulled =
     figure.move === "together" && figure.teams.some((team) => team.involved);
-  const laid = pulled
+  return pulled
     ? pairOf(figure, measures, room.width)
-    : { ...ringOf(figure, measures, room.width), nerves: [] };
-  return {
-    neurons: laid.neurons,
-    nerves: laid.nerves,
-    names: { width: laid.nameRoom, small: room.width < PHONE.small },
-  };
+    : { neurons: ringOf(figure, measures), nerves: [] };
 };
