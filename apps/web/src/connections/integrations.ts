@@ -86,6 +86,13 @@ export interface Integration {
    * a native app that signs in with a login, or at a whole host.
    */
   sharedOnly?: true;
+  /**
+   * For a server added by its address that an admin may suggest to Grasp's
+   * catalog, where this deployment can (`CatalogEntry.address` and
+   * `suggestedAt`): the address that suggesting it sends, and when it was
+   * suggested, or null.
+   */
+  suggestion?: { address: string; suggestedAt: string | null };
   /** Whether the catalog lists it to this person. */
   listed: boolean;
   /** Its connections this person can see, newest first. */
@@ -178,6 +185,14 @@ export const integrationsOf = (
       : { companyClient: entry.companyClient }),
     ...(entry.login === undefined ? {} : { login: entry.login }),
     ...(entry.hosts === undefined ? {} : { hosts: entry.hosts }),
+    ...(entry.address === undefined || entry.suggestedAt === undefined
+      ? {}
+      : {
+          suggestion: {
+            address: entry.address,
+            suggestedAt: entry.suggestedAt,
+          },
+        }),
     ...(entry.sharedOnly === true && { sharedOnly: true }),
     listed: true,
     connections: of(entry.source, entry.id),

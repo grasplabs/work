@@ -283,8 +283,8 @@ const ConnectedControl = ({
 };
 
 /**
- * The line under an app's name: its facts, plus any attention state (healthy "Connected" lives in
- * the head action pill). Where an account needs someone beside one that works, which one and how it
+ * The line under an app's name: its facts, whether it is suggested to Grasp's catalog, plus any
+ * attention state (healthy "Connected" lives in the head action pill). Where an account needs someone beside one that works, which one and how it
  * stands, in the words its row in the settings says.
  */
 const ConnectorMetaLine = ({
@@ -294,13 +294,21 @@ const ConnectorMetaLine = ({
   integration: Integration;
   app: App;
 }) => {
+  const { t } = useLingui();
   const words = useAppIntegrationWords();
   const metaOf = useConnectorMeta();
   const state = app.connection?.state;
   const showState = state !== undefined && state !== "works";
+  const suggested =
+    integration.suggestion !== undefined &&
+    integration.suggestion.suggestedAt !== null;
+  const facts = [
+    ...metaOf(integration),
+    ...(suggested ? [t`Suggested to Grasp`] : []),
+  ];
   return (
     <>
-      {metaOf(integration).map((fact, index) => (
+      {facts.map((fact, index) => (
         <Fragment key={fact}>
           {index > 0 ? <span aria-hidden="true">·</span> : null}
           <span>{fact}</span>

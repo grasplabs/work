@@ -283,6 +283,10 @@ export interface AppActions {
   onNewClient?: (app: App) => void;
   /** Disconnect it (the host asks first): `connection` where the page's row of that account asks. */
   onDisconnect?: (app: App, connection?: AppConnection) => void;
+  /** Suggest the app to Grasp's catalog (the host asks first). */
+  onSuggest?: (app: App) => void;
+  /** Stop suggesting the app to Grasp's catalog, where it is suggested. */
+  onStopSuggesting?: (app: App) => void;
   /** Remove the app itself, with every account connected to it (the host asks first). */
   onRemove?: (app: App) => void;
   /**
@@ -294,7 +298,10 @@ export interface AppActions {
   member?: boolean;
 }
 
-/** Manage: a menu of what can be done to the connection, Disconnect and removing the app itself last. */
+/**
+ * Manage: a menu of what can be done to the connection, then to the app itself (suggesting it to
+ * Grasp's catalog), Disconnect and removing it last.
+ */
 export const ManageMenu = ({
   app,
   actions,
@@ -326,6 +333,12 @@ export const ManageMenu = ({
       run: actions.onDisconnect,
       danger: true,
     });
+  }
+  if (actions.onSuggest !== undefined) {
+    items.push({ label: words.suggest, run: actions.onSuggest });
+  }
+  if (actions.onStopSuggesting !== undefined) {
+    items.push({ label: words.stopSuggesting, run: actions.onStopSuggesting });
   }
   if (actions.onRemove !== undefined) {
     items.push({ label: words.remove, run: actions.onRemove, danger: true });
