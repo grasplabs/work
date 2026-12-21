@@ -7,7 +7,7 @@ import type {
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
-import { isVersion } from "./names.ts";
+import { isVersion, withoutFormat } from "./names.ts";
 import { parameterSegment } from "./protocol.ts";
 
 // The rules that class a tool by what it is: its name and its input's
@@ -1034,7 +1034,9 @@ const collectionOf = (words: readonly string[]): string => {
  * may read a path in any case (`mEssages`), past words for how, which
  * version or that add (`collectionOf`). A segment that only starts with
  * one holds something else (`emailTemplates`, `mailboxes`); a route to
- * one item of it (`PATCH …/messages/{id}`) edits or sorts what is there.
+ * one item of it (`PATCH …/messages/{id}`) edits or sorts what is there,
+ * a `.json` that ends the path being no part of it (`withoutFormat`:
+ * `…/comments/{id}.json` is one comment, `…/comments.json` all of them).
  * A last segment of only words passed over in either reading
  * (`/comments/batch`, `/comments/create`, `/messages/new`, `/messages/cReate`)
  * adds to the one before it. A custom method's segment holds what is
@@ -1048,7 +1050,9 @@ const writesToSaid = ({ method, path }: RuledRoute): boolean => {
   if (readMethods.has(method)) {
     return false;
   }
-  const segments = path.split("/").map((each) => literalPieces(each).join(" "));
+  const segments = withoutFormat(path)
+    .split("/")
+    .map((each) => literalPieces(each).join(" "));
   const last =
     segments.findLast(
       (each) =>

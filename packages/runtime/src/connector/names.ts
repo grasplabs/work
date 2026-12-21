@@ -79,23 +79,25 @@ export const isNamePart = (text: string): boolean =>
   namePart.test(text) && !(text in Object.prototype);
 
 /**
+ * A path less the `.json` that ends it (`/orders.json`, `/orders/{id}.json`):
+ * it says how the answer is written, not what it is of. Not where the rest
+ * of its segment is only dots (`/.json`, `/..json`, `/...json`): that
+ * segment stays as written, never a dot segment, and names nothing.
+ */
+export const withoutFormat = (path: string): string =>
+  path.replace(/(?<=[^/.][^/]*)\.json$/u, "");
+
+/**
  * Reads a path as segments, or undefined for one no route may take: not
  * absolute, an empty, dot or encoded segment, a parameter beside text in
  * one segment, or the same parameter twice. A `.json` that ends the path
- * (`/orders.json`, `/orders/{id}.json`) says how the answer is written, not
- * what it is of, so it is no part of the last segment.
+ * is no part of its last segment (`withoutFormat`).
  */
 export const pathSegments = (path: string): Segment[] | undefined => {
   if (!path.startsWith("/")) {
     return undefined;
   }
-  const parts =
-    path === "/"
-      ? []
-      : path
-          .slice(1)
-          .replace(/(?<=[^/])\.json$/u, "")
-          .split("/");
+  const parts = path === "/" ? [] : withoutFormat(path).slice(1).split("/");
   const segments: Segment[] = [];
   const names = new Set<string>();
   for (const part of parts) {
