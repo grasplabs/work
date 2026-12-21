@@ -29458,6 +29458,10 @@ msgid "Work through customer support threads"
 msgstr "Work through customer support threads"
 
 #: src/connections/descriptions.ts
+msgid "Work with code, issues, and pull requests"
+msgstr "Work with code, issues, and pull requests"
+
+#: src/connections/descriptions.ts
 msgid "Work with issues, merge requests, and pipelines"
 msgstr "Work with issues, merge requests, and pipelines"
 

@@ -199,8 +199,11 @@ describe("a built-in connector serving its vendor's MCP server", () => {
         toolCount: null,
         logo: null,
         auth: typeof mcp.registration === "object" ? "key" : "managed",
-        // Registered by each company at its vendor: none yet.
-        ...(mcp.registration === "client" && { companyClient: "needed" }),
+        // Registered by each company at its vendor: none yet. So too where
+        // Grasp's own app signs in, as this deployment has none there.
+        ...((mcp.registration === "client" || mcp.registration === "grasp") && {
+          companyClient: "needed",
+        }),
       }))
     );
     // Its manifest alone: connect has no code of it to run.

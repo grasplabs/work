@@ -2318,6 +2318,35 @@ describe("a connector's definition", () => {
     });
   });
 
+  it("takes a pinned sign-in's own codes for a grant that is gone only as plain codes", () => {
+    const oauth = {
+      issuer: "https://auth.tracker.test",
+      authorizationEndpoint: "https://auth.tracker.test/authorize",
+      tokenEndpoint: "https://auth.tracker.test/token",
+    };
+    const takes = (invalidGrantErrors: unknown): boolean =>
+      mcpManifestSchema.safeParse({
+        url: "https://mcp.tracker.test/mcp",
+        registration: "grasp",
+        oauth: { ...oauth, invalidGrantErrors },
+      }).success;
+    expect({
+      codes: takes(["stale_refresh_token", "grant_expired_2"]),
+      none: takes([]),
+      empty: takes([""]),
+      sentence: takes(["The refresh token is stale"]),
+      tooLong: takes(["a".repeat(65)]),
+      notAList: takes("stale_refresh_token"),
+    }).toStrictEqual({
+      codes: true,
+      none: false,
+      empty: false,
+      sentence: false,
+      tooLong: false,
+      notAList: false,
+    });
+  });
+
   it("takes a pinned sign-in only as the URLs its vendor's metadata names, as written, on a DNS name", () => {
     const url = "https://mcp.tracker.test/mcp";
     const oauth = {

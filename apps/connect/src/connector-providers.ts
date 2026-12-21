@@ -1066,6 +1066,8 @@ const providerOf = async (
     ...(row.revocationEndpoint === null
       ? {}
       : { revocationEndpoint: row.revocationEndpoint }),
+    // The vendor's, whoever's client signs in there.
+    invalidGrantErrors: mcp.oauth?.invalidGrantErrors,
     scopes: row.scopes?.split(" ") ?? [],
     scopeSeparator: " ",
     // RFC 8707: every token is asked for this server alone.
