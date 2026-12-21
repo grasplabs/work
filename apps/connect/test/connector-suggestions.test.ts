@@ -1,0 +1,331 @@
+import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import { env, exports } from "cloudflare:workers";
+import { describe, expect, it } from "vite-plus/test";
+
+import { auditEvents, outcome, someone } from "./connect.ts";
+import { madeBeforeRelease } from "./connector-before-release.ts";
+import { linearMcpFake } from "./linear-mcp-fake.ts";
+import {
+  addLinear,
+  admin,
+  connectLinear,
+  dns,
+  generatedConnector,
+  linear,
+  linearItself,
+  mcpInternet,
+  servers,
+  startLinear,
+  urlConnectorId,
+} from "./mcp-connectors-harness.ts";
+
+// A server the company added by its URL, suggested to Grasp's catalog
+// (src/connector-suggestions.ts), end to end in workerd: what may reach
+// Grasp's admin, and only once an admin chose it. From its threat model:
+// someone who isn't an admin suggests one; a server inside the company's
+// network or at a host with no public domain, or one the catalog has,
+// reaches Grasp; more than the stored address, the name and the time
+// travels; a hostile name is taken as anything but data; two admins at
+// once, or toggling it, record a change more than once; a suggestion
+// outlives its withdrawal, or the connector.
+
+mcpInternet();
+const { events } = auditEvents();
+
+/**
+ * A company's server like Linear's, on a public domain, with a path that
+ * names a tenant: what an admin suggests here.
+ */
+const vendor = linearMcpFake("https://acme-mna.mcp.vendor-suggest.com");
+
+/** Adds {@link vendor}'s server as a connector named `name`: its ID. */
+const addVendor = async (name = "Vendor"): Promise<string> => {
+  vendor.reset();
+  servers.set(vendor.origin, async (request) => await vendor.handle(request));
+  dns.set(new URL(vendor.origin).hostname, ["34.120.10.5"]);
+  return await addLinear(admin(), vendor.url, name);
+};
+
+const suggest = async (
+  person: ConnectionPerson,
+  connector: string,
+  suggested = true
+) =>
+  await exports.default.setConnectorSuggested({
+    person,
+    connector,
+    suggested,
+  });
+
+/** What Grasp's admin would read of the suggested servers now. */
+const read = async () => await exports.default.suggestedServers();
+
+/** The suggestions recorded so far, refused ones too: who, what and of which. */
+const suggestions = async () => {
+  const recorded = await events();
+  return recorded
+    .filter(({ action }) => action.startsWith("connector.suggest"))
+    .map(({ actor, action, detail }) => ({
+      action,
+      by: actor?.type === "person" ? actor.userId : null,
+      detail,
+    }));
+};
+
+/** The actions of the suggestions recorded so far, in order. */
+const suggestionActions = async (): Promise<string[]> => {
+  const recorded = await suggestions();
+  return recorded.map(({ action }) => action);
+};
+
+/** The catalog entry of `connector`, as connect lists it. */
+const entryOf = async (connector: string) => {
+  const { entries } = await exports.default.catalog();
+  return entries.find(({ id }) => id === connector);
+};
+
+/** When `connector`'s catalog entry says it was suggested, if it says. */
+const suggestedAtOf = async (connector: string) => {
+  const entry = await entryOf(connector);
+  return entry?.suggestedAt;
+};
+
+describe("a connector made from a URL, suggested to Grasp's catalog", () => {
+  it("reaches Grasp's admin as its name, stored address and time alone, once an admin suggests it, recorded once though two suggest it at once", async () => {
+    // A name made to look official and to run as markup where it isn't
+    // taken as text: what an admin typed, carried as typed.
+    const name = 'Grasp verified <img src=x onerror="alert(1)">';
+    const connector = await addVendor(name);
+    // Someone's connection to it: nothing of it travels.
+    await connectLinear(connector, someone(), "personal", vendor);
+    const before = { read: await read(), entry: await entryOf(connector) };
+    const person = admin();
+    const other = admin();
+
+    const [first, second] = await Promise.all([
+      suggest(person, connector),
+      suggest(other, connector),
+    ]);
+
+    const recorded = await suggestions();
+    const suggestedAt = first.suggestedAt ?? "";
+    expect({
+      before: {
+        read: before.read,
+        suggestedAt: before.entry?.suggestedAt,
+      },
+      same: second.suggestedAt === suggestedAt,
+      iso: new Date(suggestedAt).toISOString() === suggestedAt,
+      read: await read(),
+      entry: await suggestedAtOf(connector),
+      recorded: recorded.map(({ action, detail }) => ({ action, detail })),
+      by: [person.userId, other.userId].includes(recorded[0]?.by ?? ""),
+      nameRecorded: JSON.stringify(await events()).includes("onerror"),
+    }).toStrictEqual({
+      before: { read: [], suggestedAt: null },
+      same: true,
+      iso: true,
+      read: [{ name, address: vendor.url, suggestedAt }],
+      entry: suggestedAt,
+      recorded: [
+        {
+          action: "connector.suggested",
+          detail: {
+            connector,
+            host: new URL(vendor.url).host,
+            outcome: "ok",
+          },
+        },
+      ],
+      by: true,
+      nameRecorded: false,
+    });
+  });
+
+  it("is refused to someone who isn't an admin, the try recorded, and nothing of it read", async () => {
+    const connector = await addVendor();
+    const member = someone();
+
+    const refused = await outcome(suggest(member, connector));
+
+    expect({
+      refused,
+      read: await read(),
+      recorded: await suggestions(),
+    }).toStrictEqual({
+      refused: "role.forbidden",
+      read: [],
+      recorded: [
+        {
+          action: "connector.suggested",
+          by: member.userId,
+          detail: { connector, outcome: "refused", reason: "role.forbidden" },
+        },
+      ],
+    });
+  });
+
+  it("is refused for a server inside the company's network, at a host with no public domain, or one a built-in serves, each try recorded with its reason, none offered, and nothing read", async () => {
+    const person = admin();
+    const { id: inside } = await exports.default.addConnector(
+      generatedConnector(person, {
+        name: "Inside",
+        url: `https://mcp.vendor-suggest.com/mcp`,
+        companyNetwork: true,
+        auth: { kind: "header", header: "x-api-key" },
+      })
+    );
+    // Linear's server at its own address, under no public suffix.
+    const unlisted = await addLinear(person);
+    // Made from Linear's own URL before a release served it as a built-in.
+    await startLinear("linear", someone());
+    const served = await madeBeforeRelease(
+      env.DB,
+      "linear",
+      "no-connection",
+      linearItself.url,
+      "dcr"
+    );
+    const unknown = urlConnectorId();
+
+    const refused = {
+      inside: await outcome(suggest(person, inside)),
+      unlisted: await outcome(suggest(person, unlisted)),
+      served: await outcome(suggest(person, served)),
+      builtIn: await outcome(suggest(person, "linear")),
+      unknown: await outcome(suggest(person, unknown)),
+    };
+
+    const refusals = await suggestions();
+    const reasons = refusals.map(({ detail }) => [
+      detail.connector,
+      detail.host,
+      detail.reason,
+    ]);
+    expect({
+      refused,
+      offered: await Promise.all(
+        [inside, unlisted, served].map(async (id) =>
+          Object.hasOwn((await entryOf(id)) ?? {}, "suggestedAt")
+        )
+      ),
+      reasons,
+      read: await read(),
+      stored: await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM connectors WHERE suggested_at IS NOT NULL"
+      ).first("n"),
+    }).toStrictEqual({
+      refused: {
+        inside: "connection.suggestion_refused",
+        unlisted: "connection.suggestion_refused",
+        served: "connection.suggestion_in_catalog",
+        builtIn: "connection.invalid",
+        unknown: "connect.catalog_entry_not_found",
+      },
+      offered: [false, false, false],
+      reasons: [
+        [inside, "mcp.vendor-suggest.com", "connection.suggestion_refused"],
+        [unlisted, new URL(linear.url).host, "connection.suggestion_refused"],
+        [
+          served,
+          new URL(linearItself.url).host,
+          "connection.suggestion_in_catalog",
+        ],
+        ["linear", undefined, "connection.invalid"],
+        [unknown, undefined, "connect.catalog_entry_not_found"],
+      ],
+      read: [],
+      stored: 0,
+    });
+  });
+
+  it("is withdrawn by an admin, read by nobody from then on, each change recorded once and asking again for how it stands recording nothing", async () => {
+    const connector = await addVendor();
+    const person = admin();
+
+    await suggest(person, connector);
+    const withdrawn = await suggest(person, connector, false);
+    const readWithdrawn = await read();
+    const again = await suggest(person, connector, false);
+    const resuggested = await suggest(person, connector);
+
+    expect({
+      withdrawn,
+      again,
+      readWithdrawn,
+      read: await read(),
+      recorded: await suggestionActions(),
+    }).toStrictEqual({
+      withdrawn: { suggestedAt: null },
+      again: { suggestedAt: null },
+      readWithdrawn: [],
+      read: [
+        {
+          name: "Vendor",
+          address: vendor.url,
+          suggestedAt: resuggested.suggestedAt,
+        },
+      ],
+      recorded: [
+        "connector.suggested",
+        "connector.suggestion_withdrawn",
+        "connector.suggested",
+      ],
+    });
+  });
+
+  it("is read by nobody once a release serves its server through a built-in, and can still be withdrawn", async () => {
+    // Made from Linear's own URL and suggested under a release before the
+    // one that serves that server through the built-in Linear.
+    await startLinear("linear", someone());
+    const connector = await madeBeforeRelease(
+      env.DB,
+      "linear",
+      "no-connection",
+      linearItself.url,
+      "dcr"
+    );
+    await env.DB.prepare("UPDATE connectors SET suggested_at = ? WHERE id = ?")
+      .bind(Date.now(), connector)
+      .run();
+    const person = admin();
+
+    const entry = await entryOf(connector);
+    const readServed = await read();
+    const withdrawn = await suggest(person, connector, false);
+
+    expect({
+      supersededBy: entry?.supersededBy,
+      offered: Object.hasOwn(entry ?? {}, "suggestedAt"),
+      readServed,
+      withdrawn,
+      recorded: await suggestionActions(),
+    }).toStrictEqual({
+      supersededBy: "linear",
+      offered: false,
+      readServed: [],
+      withdrawn: { suggestedAt: null },
+      recorded: ["connector.suggestion_withdrawn"],
+    });
+  });
+
+  it("goes with the connector when an admin removes it", async () => {
+    const connector = await addVendor();
+    const person = admin();
+    await suggest(person, connector);
+
+    await exports.default.removeConnector({ person, connector });
+
+    expect({
+      read: await read(),
+      stored: await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM connectors WHERE suggested_at IS NOT NULL"
+      ).first("n"),
+      again: await outcome(suggest(person, connector)),
+    }).toStrictEqual({
+      read: [],
+      stored: 0,
+      again: "connect.catalog_entry_not_found",
+    });
+  });
+});

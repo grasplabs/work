@@ -63,7 +63,9 @@ import { staffAccessOn } from "./staff-access.ts";
 //   company's one way to say no.
 // - A credential of the company's leaving through it: what it connected
 //   comes from connect without tokens or server URLs
-//   (admin-integrations.ts), and of personal
+//   (admin-integrations.ts), but for the address and name of each server
+//   an admin chose to suggest to Grasp's catalog, exactly as they were
+//   shown it (connect's connector-suggestions.ts), and of personal
 //   connections and chats' requests only counts by app. How Stephen
 //   fared in the chat apps is counts too (channels/signals.ts): never who
 //   wrote or what.
@@ -228,6 +230,20 @@ const stephenOf = async (
 };
 
 /**
+ * The servers the company suggested to Grasp's catalog, as connect checks
+ * them again now, or null when connect doesn't answer: the rest of the
+ * snapshot is still worth reading.
+ */
+const suggestedOf = async (env: Env): Promise<AdminSnapshot["suggested"]> => {
+  try {
+    return await env.CONNECT.suggestedServers();
+  } catch (error) {
+    log.warn("admin.snapshot.suggested_unread", errorFields(error));
+    return null;
+  }
+};
+
+/**
  * Grasp's AI as staff set it, or null when connect, which says which
  * keys Grasp has here, didn't answer: the rest of the snapshot is still
  * worth reading.
@@ -272,6 +288,7 @@ export const snapshotOf = async (
     failedMails,
     roster,
     graspAi,
+    suggested,
   ] = await Promise.all([
     store.adminFacts(),
     store.agreements(),
@@ -292,6 +309,7 @@ export const snapshotOf = async (
     // (GRA-1748), never a member's.
     store.rosterAsMapped(),
     graspAiOf(env),
+    suggestedOf(env),
   ]);
   const config = signInConfig(env);
   const sent = new Map(facts.links.map((link) => [link.person, link]));
@@ -354,6 +372,7 @@ export const snapshotOf = async (
     members,
     integrations,
     asked,
+    suggested,
     usage: usageOf(usage),
     stephen,
     reviews: facts.reviews,

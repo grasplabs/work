@@ -1,0 +1,1 @@
+ALTER TABLE `connectors` ADD `suggested_at` integer;

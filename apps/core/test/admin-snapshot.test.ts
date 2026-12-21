@@ -10,6 +10,7 @@ import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change"
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import worker from "../src/index.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
@@ -30,12 +31,14 @@ import {
 } from "./hubspot-workflow.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInAs } from "./interview-link.ts";
+import { linearFoundOrigin } from "./linear-service.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
   coreOrigin,
   keepStaffOut,
   openRpc,
+  outcome,
   signedIn,
   signedInApi,
   signedInWithRole,
@@ -656,5 +659,112 @@ describe("what the snapshot says the company asked Grasp to add", () => {
       asked: [{ id: request.id, name, askedAt: request.requestedAt }],
       leaks: [],
     });
+  });
+});
+
+let found: Promise<{ id: string; name: string; address: string }> | undefined;
+
+/**
+ * The server at {@link linearFoundOrigin} as a connector, added once a file
+ * by `admin` (connect refuses its URL again): its ID, name and address.
+ */
+const foundServer = async (admin: Awaited<ReturnType<typeof signedInApi>>) => {
+  found ??= (async () => {
+    const name = `Issues ${unique()}`;
+    const address = `${linearFoundOrigin}/mcp`;
+    const { id } = await admin.api.connections.addConnector({
+      name,
+      url: address,
+      auth: { kind: "oauth" },
+    });
+    return { id, name, address };
+  })();
+  return await found;
+};
+
+/** When `api`'s catalog says connector `id` was suggested, if it says. */
+const suggestedAtIn = async (
+  api: Awaited<ReturnType<typeof signedInApi>>["api"],
+  id: string
+) => {
+  const { entries } = await api.connections.catalog();
+  const entry = entries.find((each) => each.id === id);
+  return entry === undefined ? "unlisted" : entry.suggestedAt;
+};
+
+describe("what the snapshot says the company suggested to Grasp's catalog", () => {
+  it("names each server an admin suggested by its name, address and when alone, nothing before or once withdrawn, and offers it only to an admin of a core Grasp's admin reads", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const member = await signedInApi(idp, "user");
+    const { id, name, address } = await foundServer(admin);
+    // The same admin on a core Grasp's admin can't call: on its own premises.
+    const { core } = await openRpc(admin.session, {
+      coreEnv: { ...env, ADMIN_CALL_SECRET: "" },
+    });
+    const onPremises = core.authenticate();
+    const before = await snapshotNow();
+
+    const events = await auditedDuring(async () => {
+      await outcome(member.api.connections.setSuggested(id, true));
+      await outcome(onPremises.connections.setSuggested(id, true));
+    });
+    const refused = {
+      member: await outcome(member.api.connections.setSuggested(id, true)),
+      onPremises: await outcome(onPremises.connections.setSuggested(id, true)),
+    };
+    const unsuggested = await snapshotNow();
+    const { suggestedAt } = await admin.api.connections.setSuggested(id, true);
+    const suggested = await snapshotNow();
+    const offered = {
+      admin: await suggestedAtIn(admin.api, id),
+      member: await suggestedAtIn(member.api, id),
+      onPremises: await suggestedAtIn(onPremises, id),
+    };
+    await admin.api.connections.setSuggested(id, false);
+    const withdrawn = await snapshotNow();
+
+    expect({
+      before: before.snapshot.suggested,
+      refused,
+      recorded: events
+        .filter(({ action }) => action === "connector.suggested")
+        .map(({ detail }) => detail),
+      unsuggested: unsuggested.snapshot.suggested,
+      // As core sent it, before the admin's schema drops anything.
+      sent: z
+        .object({ suggested: z.unknown() })
+        .parse(JSON.parse(suggested.text)).suggested,
+      offered,
+      withdrawn: withdrawn.snapshot.suggested,
+    }).toStrictEqual({
+      before: [],
+      refused: {
+        member: "role.forbidden",
+        onPremises: "connection.suggestions_unavailable",
+      },
+      recorded: [
+        { outcome: "refused", reason: "role.forbidden" },
+        { outcome: "refused", reason: "connection.suggestions_unavailable" },
+      ],
+      unsuggested: [],
+      sent: [{ name, address, suggestedAt }],
+      offered: { admin: suggestedAt, member: undefined, onPremises: undefined },
+      withdrawn: [],
+    });
+  });
+
+  it("carries nothing of a suggested server while the company keeps Grasp's staff out", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const { id, name } = await foundServer(admin);
+    await admin.api.connections.setSuggested(id, true);
+    await keepStaffOut(admin.api);
+
+    const refused = await askAsConsole();
+    const text = await refused.text();
+
+    expect({
+      status: refused.status,
+      leaks: [name, linearFoundOrigin].filter((each) => text.includes(each)),
+    }).toStrictEqual({ status: 403, leaks: [] });
   });
 });

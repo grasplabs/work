@@ -80,6 +80,10 @@ const typeRules: readonly {
   // An admin removing one again, with how many revokes were given up and
   // held actions dropped; each connection it ended has its own event.
   { action: "connector.removed", type: "config" },
+  // An admin suggesting one to Grasp's catalog, which then reaches Grasp's
+  // admin with its address and name, or withdrawing that (GRA-2641).
+  { action: "connector.suggested", type: "config" },
+  { action: "connector.suggestion_withdrawn", type: "config" },
   // An admin asking what adding a server needs, which connect asks of the
   // host the event names. Nothing changes.
   { action: "connector.checked", type: "read" },

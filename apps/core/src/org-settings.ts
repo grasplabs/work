@@ -30,6 +30,7 @@ import { appsOriginOf } from "./apps-origin.ts";
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
 import { activeMember, organizationId } from "./auth/auth.ts";
 import { providerIds, signInConfig, signInProviders } from "./auth/config.ts";
+import { adminReaches } from "./console-signed.ts";
 import { orgSettings, sessions } from "./db/core/schema.ts";
 import { identityChanged } from "./identity-changes.ts";
 import { ownAgentsKind } from "./own-agents-switch.ts";
@@ -209,9 +210,6 @@ const signStaffOut = async (env: Env): Promise<void> => {
   );
 };
 
-const isSet = (secret: string | undefined): boolean =>
-  secret !== undefined && secret !== "";
-
 /**
  * How people sign in, from the deployment's config (auth/config.ts): what
  * is set up, and which providers the sign-in page offers, by the same
@@ -320,8 +318,7 @@ export class OrgSettingsRpc extends CoreRpcTarget implements OrgSettingsApi {
   async #staffAccessView(): Promise<StaffAccessView> {
     return {
       offered:
-        signInConfig(this.#env)?.staff !== undefined ||
-        isSet(this.#env.ADMIN_CALL_SECRET),
+        signInConfig(this.#env)?.staff !== undefined || adminReaches(this.#env),
       // As every check of who acts reads it, so the card never says
       // otherwise (staff-access.ts).
       on: await staffAccessOn(this.#env),

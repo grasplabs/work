@@ -33,6 +33,7 @@ import {
   blockSuiteToolsSchema,
   connectionToolChoicesRequestSchema,
   connectorRequestSchema,
+  connectorSuggestionSchema,
   connectorToolsRequestSchema,
   publicServerUrlSchema,
   suiteToolsRequestSchema,
@@ -55,6 +56,7 @@ import type {
   ConnectionToolChoices,
   ConnectorTools,
   ServerCheck,
+  SuggestionState,
   ServerSearch,
   ListedConnection,
   RevocationToDo,
@@ -128,6 +130,7 @@ import {
 } from "./connection-audiences.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
 import { connectionOwnersOf } from "./connection-owners.ts";
+import { adminReaches } from "./console-signed.ts";
 import {
   accounts,
   hiddenConnectors,
@@ -974,6 +977,50 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
   }
 
   /**
+   * Suggests a connector made from a URL to Grasp's catalog, or withdraws
+   * that, as the signed-in person (GRA-2641): the role first, then that
+   * Grasp's admin can read this deployment at all, both refused and
+   * audited here; connect checks the role again, then the connector, and
+   * audits what changed (connect's src/connector-suggestions.ts).
+   */
+  async setSuggested(
+    connector: unknown,
+    suggested: unknown
+  ): Promise<SuggestionState> {
+    const person = await this.#person();
+    const action =
+      suggested === false
+        ? "connector.suggestion_withdrawn"
+        : "connector.suggested";
+    const refuse = async (refusal: CodedError): Promise<never> => {
+      await keepAuditEvent(this.#env, drizzle(this.#env.DB), {
+        actor: actorOf(person),
+        action,
+        detail: { outcome: "refused", reason: refusal.code },
+      });
+      throw refusal;
+    };
+    if (!isAdmin(person.role)) {
+      return await refuse(roleErrors.create("role.forbidden"));
+    }
+    if (!adminReaches(this.#env)) {
+      return await refuse(
+        connectionErrors.create("connection.suggestions_unavailable")
+      );
+    }
+    const parsed = connectorSuggestionSchema
+      .omit({ person: true })
+      .safeParse({ connector, suggested });
+    if (!parsed.success) {
+      return await refuse(connectionErrors.create("connection.invalid"));
+    }
+    return await this.#env.CONNECT.setConnectorSuggested({
+      person,
+      ...parsed.data,
+    });
+  }
+
+  /**
    * What adding the MCP server at `url` needs, asked by the signed-in
    * person before they add it: connect checks the role again, then the
    * address as adding it does, keeps nothing and audits it; what core
@@ -1226,13 +1273,17 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
         this.#env.CONNECT.catalog(),
         catalogListing(this.#env, role),
       ]);
+      // Whether a connector is suggested to Grasp's catalog is an admin's
+      // to change, and only where Grasp's admin reads this deployment.
+      const suggests = isAdmin(role) && adminReaches(this.#env);
       return {
         ...catalog,
         // Admins choose what is offered, so they see what isn't.
         entries: catalog.entries
           .filter(({ source, id }) => listedTo(source, id))
-          .map((entry) => ({
+          .map(({ suggestedAt, ...entry }) => ({
             ...entry,
+            ...(suggests && suggestedAt !== undefined && { suggestedAt }),
             offered: !hidden.has(entryKey(entry.source, entry.id)),
           })),
       };

@@ -139,6 +139,11 @@ const areaCodes: [string, string][] = [
     "connection.connector_version_exists": false,
     "connection.connector_version_stale": false,
     "connection.client_connectors_unavailable": false,
+    // No page suggests a server to Grasp's catalog yet: GRA-2641's web
+    // pull request gives these words.
+    "connection.suggestion_refused": false,
+    "connection.suggestion_in_catalog": false,
+    "connection.suggestions_unavailable": false,
   }),
   ...personCodes(connectErrors, {
     "connect.invalid": false,

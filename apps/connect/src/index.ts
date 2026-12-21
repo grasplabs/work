@@ -43,6 +43,8 @@ import type {
   ConnectorTools,
   ServerCheck,
   ServerSearch,
+  SuggestedServer,
+  SuggestionState,
   ConnectionToolChoices,
   StandingToolChoice,
   PersonalAccount,
@@ -140,6 +142,10 @@ import {
 import { manifestsFor } from "./connector-lookup.ts";
 import { connectorAt } from "./connector-providers.ts";
 import { connectorAccounts, removeConnector } from "./connector-removal.ts";
+import {
+  setConnectorSuggested,
+  suggestedServers,
+} from "./connector-suggestions.ts";
 import {
   actionShape,
   connectionTools,
@@ -744,6 +750,18 @@ export default class Connect
 
   async removeConnector(request: unknown): Promise<{ shared: string[] }> {
     return await removeConnector(this.env, request);
+  }
+
+  // Or suggests it to Grasp's catalog, or withdraws that
+  // (src/connector-suggestions.ts): only then do its address and name
+  // reach Grasp's admin, through core's staff-only snapshot.
+
+  async setConnectorSuggested(request: unknown): Promise<SuggestionState> {
+    return await setConnectorSuggested(this.env, request);
+  }
+
+  async suggestedServers(): Promise<SuggestedServer[]> {
+    return await suggestedServers(this.env);
   }
 
   // A client's connectors (src/client-connectors.ts, GRA-2455): versions
