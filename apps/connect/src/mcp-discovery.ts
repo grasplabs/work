@@ -420,13 +420,21 @@ export const isPublicName = async (
   !url.hostname.startsWith("[") &&
   (await resolvesPublic(url.hostname, deadline));
 
-/** Where the protected-resource metadata of `server` may be (RFC 9728 §3). */
+/**
+ * Where the protected-resource metadata of `server` may be: its address
+ * with the well-known path put between its host and its path and query
+ * (RFC 9728 §3.1, a lone `/` path dropped), then at its origin's root, as
+ * MCP's authorization falls back to. A built-in's address holds the
+ * settings its release fixes in the query (`mcpServerAddress`), which is
+ * part of the resource it names (RFC 8707 §2 allows one), so its query
+ * goes along.
+ */
 const resourceMetadataUrls = (server: URL): string[] => {
-  const path = server.pathname === "/" ? "" : server.pathname;
+  const rest = `${server.pathname === "/" ? "" : server.pathname}${server.search}`;
   return [
-    ...(path === ""
+    ...(rest === ""
       ? []
-      : [`${server.origin}/.well-known/oauth-protected-resource${path}`]),
+      : [`${server.origin}/.well-known/oauth-protected-resource${rest}`]),
     `${server.origin}/.well-known/oauth-protected-resource`,
   ];
 };
@@ -487,7 +495,9 @@ const firstOf = async <T>(
  * named it, which must be on the server's own origin (it is fetched with
  * nothing secret, but it decides where the person signs in), else where
  * RFC 9728 puts it: undefined when it named none and none is there. Its
- * `resource` must be the server's URL exactly.
+ * `resource` must be the server's address exactly, query included: the
+ * URL the probe was sent to, and the one the well-known path was put in
+ * (RFC 9728 §3.3).
  */
 const resourceOf = async (
   server: URL,

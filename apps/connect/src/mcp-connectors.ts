@@ -3,6 +3,7 @@ import type { McpConnectorFields } from "@grasp-os/compiler/connector-source";
 import {
   classByRules,
   connectorManifestSchema,
+  mcpServerAddress,
   readsMailByRules,
   topNames,
 } from "@grasp-os/runtime/connector";
@@ -57,6 +58,7 @@ import { manifestIn, releaseOf } from "./connector-isolate.ts";
 import {
   builtIn,
   isPaidConnectorTool,
+  offAddress,
   connectorAt,
   manifestOf,
   connectorRow,
@@ -510,11 +512,18 @@ export const addConnector = async (
  * A client for `connection`'s server that sends only what `allows` lets
  * through, an older server's handshake, and the bodyless DELETE ending
  * the session that handshake opened (unless an answer of the server
- * paused the connection), to the connector's own URL, with the
+ * paused the connection), to the connector's own address, with the
  * connection's credential; none once its connector moved from
- * `admitted`, the server a call's tool was read from. It speaks `speaks`
- * alone, the protocol version that tool was read in, or finds out which
- * the server speaks (mcp.ts `modernMcpServer`).
+ * `admitted`, the server a call's tool was read from. While its row is
+ * for another address than its manifest names now (a release moved its
+ * server or changed the settings in its address, and nobody has connected
+ * since, which moves the row: connector-providers.ts `prepareBuiltIn`),
+ * none either, and `connect.connection_inactive` before any credential is
+ * read: it is to be connected again. Nothing is written on that answer,
+ * as an isolate of the release before may still be serving the same
+ * database. It speaks `speaks` alone, the protocol version that tool was
+ * read in, or finds out which the server speaks (mcp.ts
+ * `modernMcpServer`).
  */
 const serverFor = async (
   env: Env,
@@ -528,6 +537,13 @@ const serverFor = async (
     manifestOf(env.DB, connection.server),
   ]);
   const mcp = manifest?.mcp;
+  if (
+    row !== undefined &&
+    mcp !== undefined &&
+    row.url !== mcpServerAddress(mcp)
+  ) {
+    throw connectErrors.create("connect.connection_inactive");
+  }
   if (
     row === undefined ||
     mcp === undefined ||
@@ -639,7 +655,8 @@ const listStateOf = (
  * together: how it stands (`listStateOf`), the tools it holds, and the
  * names an admin blocked on its connector. `connect.connection_not_found`
  * for one disconnected since `connection` was read: while its list loaded,
- * say.
+ * say. One whose connector is at an address the release no longer names
+ * (`offAddress`) holds no list read there: none was read where it is now.
  */
 export const keptListOf = async (
   d1: D1Database,
@@ -650,30 +667,33 @@ export const keptListOf = async (
   blocked: Set<string>;
 }> => {
   const db = drizzle(d1);
-  const [[marks], rows, blocked] = await db.batch([
-    db
-      .select({
-        status: connections.status,
-        toolListReadAt: connections.toolListReadAt,
-        toolListTriedAt: connections.toolListTriedAt,
-      })
-      .from(connections)
-      .where(eq(connections.id, connection.id)),
-    db
-      .select()
-      .from(connectionTools)
-      .where(eq(connectionTools.connectionId, connection.id)),
-    db
-      .select({ name: connectorBlockedTools.name })
-      .from(connectorBlockedTools)
-      .where(eq(connectorBlockedTools.connectorId, connection.server)),
+  const [off, [[marks], rows, blocked]] = await Promise.all([
+    offAddress(d1, [connection.server]),
+    db.batch([
+      db
+        .select({
+          status: connections.status,
+          toolListReadAt: connections.toolListReadAt,
+          toolListTriedAt: connections.toolListTriedAt,
+        })
+        .from(connections)
+        .where(eq(connections.id, connection.id)),
+      db
+        .select()
+        .from(connectionTools)
+        .where(eq(connectionTools.connectionId, connection.id)),
+      db
+        .select({ name: connectorBlockedTools.name })
+        .from(connectorBlockedTools)
+        .where(eq(connectorBlockedTools.connectorId, connection.server)),
+    ]),
   ]);
   if (marks === undefined || marks.status === "disconnected") {
     throw connectErrors.create("connect.connection_not_found");
   }
   return {
-    list: listStateOf(marks),
-    tools: rows.map(keptTool),
+    list: off.size > 0 ? "unread" : listStateOf(marks),
+    tools: off.size > 0 ? [] : rows.map(keptTool),
     blocked: new Set(blocked.map(({ name }) => name)),
   };
 };
@@ -783,6 +803,12 @@ const currentList = async (
   connection: Connection
 ): Promise<ToolList> => {
   const now = Date.now();
+  // A list kept at an address the release no longer names is not offered,
+  // fresh or not: its connection is to be connected again.
+  const off = await offAddress(env.DB, [connection.server]);
+  if (off.size > 0) {
+    throw connectErrors.create("connect.connection_inactive");
+  }
   const fresh = await freshList(env.DB, connection, now);
   if (fresh !== undefined) {
     return fresh;
@@ -1054,7 +1080,8 @@ const readGapPassed = (now: number): SQL | undefined =>
  * Reads `connection`'s tool list if no read after an answer started in
  * the last `laterReadGapMs`: the read it marks started is the only one,
  * however many asks see the list stale at once, and one that fails isn't
- * tried again until the gap has passed.
+ * tried again until the gap has passed. None, and no mark, for one whose
+ * connector is at an address the release no longer names (`offAddress`).
  */
 const readOnceLater = async (
   env: Env,
@@ -1063,6 +1090,10 @@ const readOnceLater = async (
 ): Promise<void> => {
   let started: { id: string }[];
   try {
+    const off = await offAddress(env.DB, [connection.server]);
+    if (off.size > 0) {
+      return;
+    }
     started = await drizzle(env.DB)
       .update(connections)
       .set({ toolListTriedAt: new Date(now) })
@@ -1135,13 +1166,19 @@ export const loadList = async (
 /**
  * `connection`'s tools as kept, answered at once, so no server holds up a
  * search, but those an admin blocked on its connector; a list stale or
- * never read is read again after (`later`).
+ * never read is read again after (`later`). `connect.connection_inactive`
+ * for one whose connector is at an address the release no longer names
+ * (`offAddress`): it is to be connected again.
  */
 export const keptToolsNow = async (
   env: Env,
   connection: Connection,
   later: (work: Promise<unknown>) => void
 ): Promise<ConnectorTool[]> => {
+  const off = await offAddress(env.DB, [connection.server]);
+  if (off.size > 0) {
+    throw connectErrors.create("connect.connection_inactive");
+  }
   refreshLater(env, connection, later);
   const [tools, blocked] = await Promise.all([
     keptTools(env.DB, connection.id),
@@ -1157,7 +1194,8 @@ export const keptToolsNow = async (
  * up what a chat is offered. A list gone stale, or never read (its read
  * at connecting failed), is read again after the answer (`later`), for
  * the next ask to see what its server lists now. Any other connection, an
- * inactive one or an unknown ID is left out.
+ * inactive one, one whose connector is at an address the release no
+ * longer names (`offAddress`) or an unknown ID is left out.
  */
 export const offeredConnectorTools = async (
   env: Env,
@@ -1177,10 +1215,15 @@ export const offeredConnectorTools = async (
     .select()
     .from(connections)
     .where(inArray(connections.id, ids));
-  const rows = found.filter(
+  const active = found.filter(
     ({ serverKind, status }) =>
       serverKind === "connector" && status === "active"
   );
+  const off = await offAddress(
+    env.DB,
+    active.map(({ server }) => server)
+  );
+  const rows = active.filter(({ server }) => !off.has(server));
   const kept = await keptToolClasses(env.DB, rows);
   for (const row of rows) {
     refreshLater(env, row, later);
@@ -1227,7 +1270,9 @@ export const keepToolList = async (
  * The classes of connection `connectionId`'s tools by the rules, from its
  * server's list as it is now: none for a connection that isn't an active
  * one to a connector. Throws `connect.server_unavailable` when the list
- * can't be read.
+ * can't be read, and `connect.connection_inactive` for an active one whose
+ * built-in's row is at an address this release's entry no longer names
+ * (`currentList`): it must be connected again first.
  */
 export const connectorToolClasses = async (
   env: Env,
@@ -1565,7 +1610,8 @@ const loadAnyList = async (
 const connectorToolsNow = async (
   env: Env,
   id: string,
-  userId: string
+  userId: string,
+  off: boolean
 ): Promise<ConnectorTools> => {
   const db = drizzle(env.DB);
   // One row a name, as the list read last holds it, however many people
@@ -1608,13 +1654,15 @@ const connectorToolsNow = async (
   ]);
   let lists: ConnectorTools["lists"] =
     tried === undefined ? "unread" : "failed";
-  if (first === undefined) {
+  // At an address the release no longer names, no connection is one to
+  // read a list through, and none read there is shown.
+  if (first === undefined || off) {
     lists = "unconnected";
   } else if (first.readAt !== null) {
     lists = "read";
   }
   const blocked = new Set(blockedRows.map(({ name }) => name));
-  const listed = new Map(rows.map((row) => [row.name, row]));
+  const listed = new Map(off ? [] : rows.map((row) => [row.name, row]));
   const tools = [...new Set([...listed.keys(), ...blocked])]
     .toSorted()
     .map((name) => {
@@ -1667,13 +1715,16 @@ export const connectorTools = async (
   if (builtIn(connector) === undefined) {
     await requireConnector(env, connector);
   }
-  const answer = await connectorToolsNow(env, connector, person.userId);
-  if (load !== true || answer.lists === "read") {
+  const offIds = await offAddress(env.DB, [connector]);
+  const off = offIds.size > 0;
+  const answer = await connectorToolsNow(env, connector, person.userId, off);
+  // None is loaded at an address the release no longer names.
+  if (load !== true || answer.lists === "read" || off) {
     return answer;
   }
   // It goes on when whoever waits for it leaves.
   const loading = loadAnyList(env, connector, person.userId);
   later(loading);
   await loading;
-  return await connectorToolsNow(env, connector, person.userId);
+  return await connectorToolsNow(env, connector, person.userId, off);
 };

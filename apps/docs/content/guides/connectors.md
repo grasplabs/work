@@ -858,7 +858,7 @@ export default defineConnector({
 });
 ```
 
-`mcp.url` must be HTTPS without credentials, query or fragment (plain `http` is allowed only with `network: "company"` on URL-added connectors). `registration` takes one of four forms.
+`mcp.url` must be HTTPS without credentials, query or fragment (settings a server takes in its query go in `query`, below; plain `http` is allowed only with `network: "company"` on URL-added connectors). `registration` takes one of four forms.
 
 - `"dcr"` runs dynamic client registration on first connection.
 - `"client"` prompts an admin for the company's vendor OAuth client ID and secret (stored sealed, never in source). Re-entering the client or changing `mcp.url` drops tokens without revoking them and prompts users to sign in again. Pin the vendor's sign-in in `oauth`, as for `"grasp"`, unless its endpoints differ per customer.
@@ -903,6 +903,28 @@ export default defineConnector({
   },
 });
 ```
+
+Some servers are safe only in a mode chosen in their address's query, such as read-only. Fix those settings with `query`, beside `url`. Grasp sends every request to the server, including sign-in discovery, its handshake and session requests, tool lists and tool calls, to `url` with exactly these settings appended in name order (here `https://mcp.ledger.example/mcp?features=docs,issues&read_only=true`). Nobody can add, drop or change them: not a company, an admin, a person, a tool's input or the server's answers.
+
+```ts ledger.ts
+import { defineConnector } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  id: "ledger",
+  name: "Ledger",
+  catalog: { category: "Finance and accounting" },
+  mcp: {
+    url: "https://mcp.ledger.example/mcp",
+    query: { read_only: "true", features: "docs,issues" },
+    registration: "dcr",
+  },
+});
+```
+
+- Give 1 to 16 settings. Each name starts with a letter, then uses letters, digits, `_`, `.` or `-`, and appears once, ignoring case. Each value is 1 to 256 letters, digits, `_`, `.`, `~`, `,` or `-`, so neither needs encoding. Names that signing in or the transport uses, or that would carry a credential, are refused: `access_token`, `client_id`, `client_assertion`, `code`, `id_token`, `resource`, `scope`, `state`, `sessionId`, `mcp-session-id`, `api_key`, `key` and the like.
+- The address with its settings is the resource the server signs in for. Its protected resource metadata (RFC 9728) is looked up with the query kept, and must name exactly that address, query included, as its `resource`. That is also the `resource` Grasp asks tokens for (RFC 8707).
+- Changing the settings or the URL in a release is a move to another address. From that release on, nothing is sent to the old address and no tool kept there is offered: each connection made there is shown as needing to be connected again, and a call answers so. A sign-in started at the old address can't be finished. Nothing stored changes until someone connects again, because during a rollout the release before may still be serving: that connection moves the connector to the new address, drops every connection's tokens, and everyone else connects again there.
+- Connectors added from a URL never take settings.
 
 `network: "company"` (URL-added connectors only) reaches an internal MCP server exclusively over the deployment's company network using shared connections and `{ header }` authentication.
 

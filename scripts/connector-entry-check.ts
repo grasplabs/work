@@ -17,7 +17,10 @@ import { Resolver } from "node:dns/promises";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
-import { mcpManifestSchema } from "@grasp-os/runtime/connector";
+import {
+  mcpManifestSchema,
+  mcpServerAddress,
+} from "@grasp-os/runtime/connector";
 import { connectorKeyHeaderSchema } from "@grasp-os/shared/connect";
 import type { ToolClass } from "@grasp-os/shared/connect";
 import { isRecord } from "@grasp-os/shared/json";
@@ -498,6 +501,32 @@ const clientOf = async (signIn: SignIn): Promise<Client | undefined> => {
 };
 
 /**
+ * Server address `address` as an entry declares it: its URL, and the
+ * settings in its query (`mcp.query`). A query that names a setting twice
+ * is no entry's, so it stays in the URL, which the manifest then refuses.
+ */
+const declaredAs = (
+  address: string
+): { url: string; query?: Record<string, string> } => {
+  const parsed = URL.parse(address);
+  // Credentials and a fragment stay in the URL too, for the manifest to
+  // refuse them, never to be dropped from a suggestion.
+  if (
+    parsed === null ||
+    parsed.search === "" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    address.includes("#")
+  ) {
+    return { url: address };
+  }
+  const query = Object.fromEntries(parsed.searchParams);
+  return Object.keys(query).length === [...parsed.searchParams].length
+    ? { url: `${parsed.origin}${parsed.pathname}`, query }
+    : { url: address };
+};
+
+/**
  * Why Grasp's app can't be pinned to `signIn` by the manifest's own rules
  * for `registration: "grasp"`, which are stricter than discovery's;
  * undefined when it can.
@@ -508,7 +537,7 @@ const unpinnable = (
 ): string | undefined =>
   mcpManifestSchema
     .safeParse({
-      url,
+      ...declaredAs(url),
       registration: "grasp",
       oauth: {
         issuer,
@@ -930,13 +959,18 @@ export const checkServer = async (
   }
 };
 
-/** The release's connectors that serve a vendor's MCP server, by name. */
+/**
+ * The release's connectors that serve a vendor's MCP server, by name, each
+ * at its address as connect reaches it, settings included.
+ */
 const builtIns = async (): Promise<Server[]> => {
   const { connectorManifests, connectorEntries } =
     await import("../apps/connect/build.ts");
   const manifests = await connectorManifests(connectorEntries());
   return manifests.flatMap(({ name, title, mcp }) =>
-    mcp === undefined ? [] : [{ name: title ?? name, url: mcp.url }]
+    mcp === undefined
+      ? []
+      : [{ name: title ?? name, url: mcpServerAddress(mcp) }]
   );
 };
 
@@ -967,19 +1001,30 @@ export const credentialIn = (
   };
 };
 
-/** Whether a connector can name its server by `url`, as the manifest has it. */
-const isAddress = (url: string): boolean =>
-  mcpManifestSchema.safeParse({ url, registration: "dcr" }).success;
+/**
+ * Whether a connector can name its server by `address`, as connect
+ * reaches it (`mcpServerAddress`): its URL as the manifest has it, and
+ * any settings an entry may fix, written as connect writes them.
+ */
+const isAddress = (address: string): boolean => {
+  const declared = declaredAs(address);
+  return (
+    mcpManifestSchema.safeParse({ ...declared, registration: "dcr" }).success &&
+    mcpServerAddress(declared) === address
+  );
+};
 
 /** Why `url` can't be a connector's server address, if it can't. */
 export const addressProblem = (url: string): string | undefined => {
   if (isAddress(url)) {
     return undefined;
   }
-  const written = URL.parse(url)?.href;
+  const parsed = URL.parse(url);
+  const written =
+    parsed === null ? undefined : mcpServerAddress(declaredAs(parsed.href));
   return written !== undefined && isAddress(written)
-    ? `Write the address as ${written}, the slash at its end included: a connector names its server exactly so.`
-    : "A server's address is an https URL without credentials, query or fragment.";
+    ? `Write the address as ${written}, the slash after its host included and its settings in name order: a connector names its server exactly so.`
+    : "A server's address is an https URL without credentials or fragment, with in its query only settings an entry may fix: plain names and values, each name once, none that signing in uses.";
 };
 
 const nodeFetch = globalThis.fetch;

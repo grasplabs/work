@@ -806,9 +806,102 @@ const pinnedSignInSchema = z.strictObject({
 });
 
 /**
+ * Names a server's address never fixes, compared in lower case: those
+ * signing in or the transport use themselves, or that would carry a
+ * credential. A bearer token in the query (RFC 6750 §2.3), the parameters
+ * of OAuth's and OpenID Connect's requests and answers (RFC 6749, 7009,
+ * 7521, 7636, 8707, 9207), the session of MCP's transports, and an API
+ * key's usual names.
+ */
+const reservedSettingNames: ReadonlySet<string> = new Set([
+  "access_token",
+  "api-key",
+  "api_key",
+  "apikey",
+  "client_assertion",
+  "client_assertion_type",
+  "client_id",
+  "client_secret",
+  "code",
+  "code_challenge",
+  "code_challenge_method",
+  "code_verifier",
+  "error",
+  "error_description",
+  "error_uri",
+  "grant_type",
+  "id_token",
+  "iss",
+  "key",
+  "mcp-session-id",
+  "redirect_uri",
+  "refresh_token",
+  "resource",
+  "response_mode",
+  "response_type",
+  "scope",
+  "session-id",
+  "session_id",
+  "sessionid",
+  "state",
+  "token",
+  "token_type_hint",
+]);
+
+/**
+ * Settings a release fixes in its server's address (`McpManifest`'s
+ * `query`): a few names, each with one value, every character one that
+ * stands for itself in a URL's query (RFC 3986 §3.4), so neither can
+ * end the pair, add another or leave the query.
+ */
+const addressSettingsSchema = z
+  .record(
+    z
+      .string()
+      .regex(/^[A-Za-z][\w.-]{0,63}$/u)
+      .refine(
+        (name) => !reservedSettingNames.has(name.toLowerCase()),
+        "A setting can't be one signing in or the transport uses itself"
+      ),
+    z.string().regex(/^[\w.~,-]{1,256}$/u)
+  )
+  .refine((settings) => {
+    const names = Object.keys(settings).map((name) => name.toLowerCase());
+    return (
+      names.length > 0 &&
+      names.length <= 16 &&
+      new Set(names).size === names.length
+    );
+  }, "From one to 16 settings, each name once, in any case");
+
+/**
+ * The address connect sends every request for `mcp`'s server to, and the
+ * resource its sign-in is for (RFC 9728 §3.3, RFC 8707 §2): its URL, and
+ * the settings its release fixes in the query, by name, as RFC 3986
+ * writes them, which the URL parser writes as they are. Its URL alone
+ * where it fixes none.
+ */
+export const mcpServerAddress = ({
+  url,
+  query,
+}: {
+  url: string;
+  query?: Readonly<Record<string, string>> | undefined;
+}): string =>
+  query === undefined || Object.keys(query).length === 0
+    ? url
+    : `${url}?${Object.keys(query)
+        .toSorted()
+        .map((name) => `${name}=${query[name] ?? ""}`)
+        .join("&")}`;
+
+/**
  * The vendor's own MCP server a connector serves (`defineConnector`'s
  * `mcp`): its URL, as the URL parser writes it, with no credentials,
- * query or fragment; how Grasp gets a client there; and where it sits.
+ * query or fragment; the settings its release fixes in its address
+ * (`query`), which connect puts on every request to it
+ * (`mcpServerAddress`) and nothing else adds, drops or changes: never
+ * one made from a URL; how Grasp gets a client there; and where it sits.
  * `dcr`: the server registers it (RFC 7591, or a client metadata
  * document). `client`: an admin enters the client its vendor issued,
  * kept as the connector's state, never in its source. `grasp`: Grasp's
@@ -841,6 +934,7 @@ export const mcpManifestSchema = z
         // not even empty ones.
         return url === `${parsed.origin}${parsed.pathname}`;
       }, "Not a server URL: as the URL parser writes it, without credentials, query or fragment"),
+    query: addressSettingsSchema.optional(),
     registration: z.union([
       z.literal("dcr"),
       z.literal("client"),
@@ -871,6 +965,14 @@ export const mcpManifestSchema = z
         : new URL(url).protocol === "https:",
     'A server takes https, or plain http inside the company\'s network (`network: "company"`), where it takes a key in a header'
   )
+  .refine(({ url, query }) => {
+    const address = mcpServerAddress({ url, query });
+    // Its URL's origin and path, its settings in the query alone.
+    return (
+      address.length <= connectorUrlMaxLength &&
+      URL.parse(address)?.href === address
+    );
+  }, "Not a server address: its URL with its settings, as the URL parser writes it")
   .refine(
     ({ registration, oauth }) =>
       registration === "client" ||
@@ -1043,6 +1145,14 @@ const manifestShape = z
     // the catalog lists it by its title. A group, categories or products,
     // which a routine is matched to, are a release's to say.
     "A connector made from a URL has no catalog entry of its own"
+  )
+  .refine(
+    ({ name, mcp }) =>
+      mcp?.query === undefined || !urlConnectorIdSchema.safeParse(name).success,
+    // An admin names a server by its URL alone, which has no query
+    // (shared connect.ts): settings in a server's address are a
+    // release's, never a company's.
+    "A connector made from a URL fixes no settings in its server's address"
   )
   .refine(
     ({ name, title, provider, catalog, mcp }) =>

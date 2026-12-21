@@ -497,6 +497,11 @@ const buildTestConnectors = async (): Promise<void> => {
       "fixtures/sample-mcp-client-pinned-connector.ts"
     ),
     path.join(import.meta.dirname, "fixtures/sample-mcp-grasp-connector.ts"),
+    path.join(import.meta.dirname, "fixtures/sample-mcp-settings-connector.ts"),
+    path.join(
+      import.meta.dirname,
+      "fixtures/sample-mcp-settings-key-connector.ts"
+    ),
     path.join(
       import.meta.dirname,
       "fixtures/sample-mcp-grasp-unrevoked-connector.ts"

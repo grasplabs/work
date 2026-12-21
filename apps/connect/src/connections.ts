@@ -17,6 +17,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { releaseManifest } from "./bundled-connectors.ts";
+import { offAddress, shownStatus } from "./connector-providers.ts";
 import { connections } from "./db/schema.ts";
 import { keptToolClasses } from "./tool-rules.ts";
 
@@ -30,7 +31,8 @@ export type Connection = typeof connections.$inferSelect;
  * connection only if the call acts for that person, and it is active. Never
  * more than the person (R5): a personal connection holds one person's own
  * account, so an App or agent acting for anyone else can't reach it, even
- * with a permission for it.
+ * with a permission for it. Its connector, if a built-in, is at the address
+ * the release names (`offAddress`).
  */
 export const usableConnection = async (
   db: D1Database,
@@ -55,6 +57,15 @@ export const usableConnection = async (
   if (connection.status !== "active") {
     throw connectErrors.create("connect.connection_inactive");
   }
+  // Nor is one whose connector is a built-in at an address the release no
+  // longer names: it is to be connected again, and nothing of it is used
+  // or changed until someone does (connector-providers.ts `offAddress`).
+  if (connection.serverKind === "connector") {
+    const off = await offAddress(db, [connection.server]);
+    if (off.size > 0) {
+      throw connectErrors.create("connect.connection_inactive");
+    }
+  }
   return connection;
 };
 
@@ -78,7 +89,9 @@ const paidToolsOf = (
 
 /**
  * A single read of the fields that decide access. Bind the IDs as one
- * list so two pages cannot describe states that never held together.
+ * list so two pages cannot describe states that never held together. Each
+ * status as shown (`shownStatus`): an active connection to a built-in at
+ * an address the release no longer names is to be connected again.
  */
 export const connectionAccess = async (
   env: Env,
@@ -92,16 +105,30 @@ export const connectionAccess = async (
   if (ids.length === 0) {
     return [];
   }
-  return await drizzle(env.DB)
+  const rows = await drizzle(env.DB)
     .select({
       id: connections.id,
       ownerUserId: connections.ownerUserId,
       status: connections.status,
+      serverKind: connections.serverKind,
+      server: connections.server,
     })
     .from(connections)
     .where(
       sql`${connections.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`
     );
+  // Its status as `connectionOwners` shows it.
+  const off = await offAddress(
+    env.DB,
+    rows.flatMap(({ serverKind, server }) =>
+      serverKind === "connector" ? [server] : []
+    )
+  );
+  return rows.map(({ id, ownerUserId, status, serverKind, server }) => ({
+    id,
+    ownerUserId,
+    status: shownStatus(status, serverKind === "connector" && off.has(server)),
+  }));
 };
 
 /**
@@ -112,7 +139,9 @@ export const connectionAccess = async (
  * the other addresses it receives mail at, which core records with the
  * mail a workflow run sends through it, and, for one to a connector, the
  * class of each tool it offers, by its list as kept; and which of its
- * tools are paid (`paidToolsOf`). Unknown IDs are left out.
+ * tools are paid (`paidToolsOf`). One whose connector is at an address
+ * the release no longer names is shown to be connected again, with no
+ * tool (connector-providers.ts `offAddress`). Unknown IDs are left out.
  */
 export const connectionOwners = async (
   env: Env,
@@ -144,19 +173,27 @@ export const connectionOwners = async (
     })
     .from(connections)
     .where(inArray(connections.id, ids));
-  const connectorClasses = await keptToolClasses(
-    db,
-    rows.filter(({ source }) => source === "connector")
-  );
+  const ofConnectors = rows.filter(({ source }) => source === "connector");
+  // One whose connector is at an address the release no longer names is
+  // to be connected again, and offers none of the tools kept there.
+  const [connectorClasses, off] = await Promise.all([
+    keptToolClasses(db, ofConnectors),
+    offAddress(
+      db,
+      ofConnectors.map(({ server }) => server)
+    ),
+  ]);
+  const keptClasses = (id: string, isOff: boolean) =>
+    isOff ? {} : (connectorClasses.get(id) ?? {});
   return rows.map(
     ({ accountAddresses, accountSenders, scope: _scope, server, ...row }) => {
+      const isOff = row.source === "connector" && off.has(server);
       const toolClasses =
-        row.source === "connector"
-          ? (connectorClasses.get(row.id) ?? {})
-          : undefined;
+        row.source === "connector" ? keptClasses(row.id, isOff) : undefined;
       const paidTools = paidToolsOf(server, toolClasses);
       return {
         ...row,
+        status: shownStatus(row.status, isOff),
         accountAddresses: accountAddresses ?? [],
         accountSenders: accountSenders ?? [],
         ...(toolClasses === undefined ? {} : { toolClasses }),

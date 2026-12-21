@@ -156,6 +156,8 @@ describe("a connector's logo from logo.dev", () => {
         "sample-chat": null,
         "sample-forms": null,
         "sample-notes": null,
+        "sample-ledger": null,
+        "sample-almanac": null,
         "sample-lookup": null,
         "sample-outreach": null,
         "sample-wiki": null,

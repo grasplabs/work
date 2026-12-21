@@ -17,6 +17,7 @@ import type { NativeConnector } from "./bundled-connectors.ts";
 import { outbound } from "./company-network.ts";
 import { pastAddressesAfter } from "./connections.ts";
 import {
+  atItsAddress,
   clientProviderOf,
   providerConfigFor,
   serverStands,
@@ -901,6 +902,12 @@ const activeConnection = async (
     connection === undefined
       ? undefined
       : await providerOf(env, connection, connector);
+  // Nothing of a built-in at an address the release no longer names is
+  // read or renewed: a release may have moved its row there since the
+  // caller read it at this one, with credentials for that address.
+  if (!atItsAddress(provider?.connector)) {
+    throw connectErrors.create("connect.connection_inactive");
+  }
   const row = await readRow(env.DB, connectionId);
   // A release may move a connector's server as its credential is read:
   // its provider and its tokens are of one server, or neither is used.

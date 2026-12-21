@@ -56,10 +56,14 @@ import { companyAddressOf, companyRoute, outbound } from "./company-network.ts";
 import type { Outbound } from "./company-network.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import { pastAddressesAfter } from "./connections.ts";
+import type { Connection } from "./connections.ts";
 import { manifestFor } from "./connector-lookup.ts";
 import {
+  atItsAddress,
   builtIn,
   connectorRow,
+  offAddress,
+  shownStatus,
   isConnectorId,
   prepareBuiltIn,
   providerConfigFor,
@@ -366,6 +370,19 @@ const refusingErased = async <T>(
 const serverStill = (server: ConnectorServer | undefined): SQL =>
   server === undefined ? sql`1` : serverStands(server);
 
+/**
+ * Refuses a connect act whose provider was read from a built-in's row at
+ * an address this release's entry doesn't name: another release's
+ * isolate may have moved the row back to its own address since this one
+ * moved it (`prepareBuiltIn`), and no sign-in is built, nor key checked,
+ * for an address this release doesn't name.
+ */
+const requireItsAddress = (provider: Pick<ProviderConfig, "connector">) => {
+  if (!atItsAddress(provider.connector)) {
+    throw connectionErrors.create("connection.provider_unavailable");
+  }
+};
+
 /** Starts a flow: the provider URL to send the person's browser to. */
 export const startConnection = async (
   env: Env,
@@ -401,6 +418,7 @@ export const startConnection = async (
   }
   await prepareBuiltIn(env, providerId, origin, enteredBy(person, entered));
   const { provider, client, vault } = await ready(env, providerId);
+  requireItsAddress(provider);
   await requireConnectable(env, provider, scope, person);
   // The directory's and the documents' connections read
   // for the organization: its own, never a person's.
@@ -1666,7 +1684,9 @@ const finishFlow = async (
     .select({ stateHash: oauthFlows.stateHash })
     .from(oauthFlows)
     .where(eq(oauthFlows.stateHash, flow.stateHash));
-  if (standing === undefined) {
+  // Nor is a code exchanged for a connector whose row is at an address
+  // its release no longer names: its token would be for that address.
+  if (standing === undefined || !atItsAddress(setUp.provider.connector)) {
     await refuse("connection.flow_invalid");
     throw connectionErrors.create("connection.flow_invalid");
   }
@@ -2145,6 +2165,7 @@ export const connectWithKey = async (
   ) {
     throw connectionErrors.create("connection.provider_unavailable");
   }
+  requireItsAddress(provider);
   const refuse: Refuse = async (
     reason,
     {
@@ -2234,7 +2255,29 @@ export const connectWithKey = async (
   );
 };
 
-/** The person's own connections and the shared ones, never disconnected ones. */
+/**
+ * Of `rows`, the connectors at an address the running release no longer
+ * names (connector-providers.ts `offAddress`): their active connections
+ * are shown as to be connected again (`shownStatus`), and stay stored as
+ * they are until someone does, as `isPinned` and `holdsServer` compare a
+ * stored fact with the release's entry without writing on it.
+ */
+const offAddressOf = async (
+  db: D1Database,
+  rows: readonly Pick<Connection, "serverKind" | "server">[]
+): Promise<Set<string>> =>
+  await offAddress(
+    db,
+    rows.flatMap(({ serverKind, server }) =>
+      serverKind === "connector" ? [server] : []
+    )
+  );
+
+/**
+ * The person's own connections and the shared ones, never disconnected
+ * ones; an active one whose connector is at an address the release no
+ * longer names as to be connected again (`offAddressOf`).
+ */
 export const listConnections = async (
   env: Env,
   request: unknown
@@ -2268,6 +2311,10 @@ export const listConnections = async (
       )
     )
     .orderBy(desc(connections.createdAt));
+  const off = await offAddressOf(
+    env.DB,
+    listed.map(({ row }) => row)
+  );
   return await Promise.all(
     listed.map(async ({ row, connectorName, url }) => ({
       id: row.id,
@@ -2278,7 +2325,10 @@ export const listConnections = async (
       name: await reachedName(env, { ...row, connectorName }),
       ...(url === null ? {} : { host: new URL(url).hostname }),
       scope: row.scope,
-      status: row.status,
+      status: shownStatus(
+        row.status,
+        row.serverKind === "connector" && off.has(row.server)
+      ),
       ownerUserId: row.ownerUserId,
       connectedBy: row.connectedBy,
       accountName: row.accountName,
@@ -2295,7 +2345,7 @@ export const listConnections = async (
  * snapshot (`ConnectApi.organizationConnections`). What a staff member
  * may read of each, and no more: never a token or the server's URL; of a
  * personal one, not whose it is or which account, only that someone
- * connected their own.
+ * connected their own. Its status as `listConnections` shows it.
  */
 export const organizationConnections = async (
   env: Env
@@ -2305,6 +2355,7 @@ export const organizationConnections = async (
     .from(connections)
     .where(ne(connections.status, "disconnected"))
     .orderBy(desc(connections.createdAt));
+  const off = await offAddressOf(env.DB, rows);
   return rows.flatMap((row) => {
     // Filtered above; the column's type doesn't know it.
     if (row.status === "disconnected") {
@@ -2317,7 +2368,10 @@ export const organizationConnections = async (
         source: row.serverKind,
         provider: row.provider,
         scope: row.scope,
-        status: row.status,
+        status: shownStatus(
+          row.status,
+          row.serverKind === "connector" && off.has(row.server)
+        ),
         connectedBy: shared ? row.connectedBy : null,
         accountName: shared ? row.accountName : null,
         createdAt: row.createdAt.toISOString(),

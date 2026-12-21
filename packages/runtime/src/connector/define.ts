@@ -723,6 +723,17 @@ interface McpServerDeclaration {
    */
   url: string;
   /**
+   * Settings the server takes in its address's query, such as a read-only
+   * mode, each name with one value: connect puts exactly these on every
+   * request to the server, ordered by name, and its sign-in is for the
+   * server at that address. Names are a letter then letters, digits, `_`,
+   * `.` or `-`; values letters, digits, `_`, `.`, `~`, `,` or `-`; none
+   * that signing in or the transport uses itself (`access_token`, `state`,
+   * `resource` and the like). Changing them in a release asks everyone to
+   * connect again.
+   */
+  query?: Readonly<Record<string, string>>;
+  /**
    * `company`: the server sits inside the company's own network, reached
    * through the deployment's company network; it takes a key in a header.
    */
