@@ -2347,6 +2347,74 @@ describe("a connector's definition", () => {
     });
   });
 
+  it("takes a pinned sign-in's own authorization parameters as a native sign-in's: none connect sets itself, in any case, each value a short printable one", () => {
+    const oauth = {
+      issuer: "https://auth.tracker.test",
+      authorizationEndpoint: "https://auth.tracker.test/authorize",
+      tokenEndpoint: "https://auth.tracker.test/token",
+    };
+    const takes = (authorizationParams: unknown): boolean =>
+      mcpManifestSchema.safeParse({
+        url: "https://mcp.tracker.test/mcp",
+        registration: "grasp",
+        oauth: { ...oauth, authorizationParams },
+      }).success;
+    // Every one connect writes in an authorization request, and those that
+    // could carry or widen them past connect.
+    const connects = [
+      "response_type",
+      "client_id",
+      "redirect_uri",
+      "scope",
+      "state",
+      "code_challenge",
+      "code_challenge_method",
+      "resource",
+      "client_secret",
+      "code_verifier",
+      "nonce",
+      "request",
+      "request_uri",
+      "response_mode",
+      "authorization_details",
+      "claims",
+      "Redirect_URI",
+      "STATE",
+    ];
+    expect({
+      prompt: takes({ prompt: "select_account" }),
+      two: takes({ prompt: "select_account consent", login: "octocat" }),
+      none: takes({}),
+      longest: takes({ prompt: "a".repeat(256) }),
+      // Escaped where it is written: a value, never a second parameter.
+      ampersand: takes({ prompt: "a&client_id=b" }),
+      connects: connects.filter((name) => takes({ [name]: "x" })),
+      empty: takes({ prompt: "" }),
+      tooLong: takes({ prompt: "a".repeat(257) }),
+      newline: takes({ prompt: "select_account\r\nx" }),
+      nul: takes({ prompt: "a\u0000b" }),
+      unicode: takes({ prompt: "sélect" }),
+      edgeSpace: takes({ prompt: " select_account" }),
+      notText: takes({ prompt: true }),
+      notAName: takes({ "x-prompt": "a" }),
+    }).toStrictEqual({
+      prompt: true,
+      two: true,
+      none: true,
+      longest: true,
+      ampersand: true,
+      connects: [],
+      empty: false,
+      tooLong: false,
+      newline: false,
+      nul: false,
+      unicode: false,
+      edgeSpace: false,
+      notText: false,
+      notAName: false,
+    });
+  });
+
   it("takes a pinned sign-in only as the URLs its vendor's metadata names, as written, on a DNS name", () => {
     const url = "https://mcp.tracker.test/mcp";
     const oauth = {

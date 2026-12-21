@@ -210,6 +210,19 @@ const paramNameSchema = z
     "A parameter connect sets itself"
   );
 
+/**
+ * Parameters a sign-in's authorization request adds to connect's own, by
+ * name: none connect sets itself (`reservedAuthorizationParams`), each value
+ * from 1 to 256 printable ASCII characters, spaces only between others.
+ * Connect writes each with `URLSearchParams.set`, which escapes what the
+ * query would read as its own, and its own values after them, so a value
+ * adds no second parameter and none replaces one of connect's.
+ */
+export const authorizationParamsSchema = z.record(
+  paramNameSchema,
+  z.string().regex(/^[!-~](?:[ -~]{0,254}[!-~])?$/u)
+);
+
 /** A scope token (RFC 6749 §3.3): `1*NQCHAR`. */
 export const scopeToken = /^[!#-[\]-~]+$/u;
 
@@ -456,9 +469,7 @@ const extraGrantSchema = z
       .strictObject({
         at: openTenantSchema,
         claim: claimNameSchema,
-        authorizationParams: z
-          .record(paramNameSchema, z.string().min(1).max(256))
-          .optional(),
+        authorizationParams: authorizationParamsSchema.optional(),
       })
       .optional(),
   })
@@ -496,9 +507,7 @@ const oauth2SignInSchema = z
     /** How the scopes are joined: RFC 6749 says a space; some apps a comma. */
     scopeSeparator: z.enum([" ", ","]).default(" "),
     /** Parameters the authorization request adds to connect's own. */
-    authorizationParams: z
-      .record(paramNameSchema, z.string().min(1).max(256))
-      .default({}),
+    authorizationParams: authorizationParamsSchema.default({}),
     /** How the client authenticates at the token endpoint (RFC 6749 §2.3.1). */
     clientAuthentication: z
       .enum(["client_secret_post", "client_secret_basic"])

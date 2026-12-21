@@ -2,6 +2,7 @@ import { connectionCallbackPath } from "@grasp-os/shared/connect";
 import type { AddBuiltConnector } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { catalog } from "../src/catalog.ts";
 import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
@@ -28,10 +29,13 @@ import {
   chatAgent,
   connectLinear,
   dns,
+  generatedConnector,
+  linear,
   linearItself,
   mcpInternet,
   sent,
   servers,
+  startLinear,
   urlConnectorId,
 } from "./mcp-connectors-harness.ts";
 import { appClients } from "./provider-config.ts";
@@ -96,6 +100,15 @@ import { racingDb } from "./racing-db.ts";
 //      as one written for an older pin, binds no client of Grasp's to any
 //      request until a sign-in learns the pinned one again. The company's
 //      client, where it takes the place of Grasp's, is held to the same pin.
+// GA9  The parameters a built-in's pinned sign-in adds to its authorization
+//      request (`mcp.oauth.authorizationParams`, such as an account
+//      picker's) replacing one of connect's own, adding another, or going
+//      where they weren't meant to. The manifest refuses a name connect
+//      sets and a value that isn't short printable text (runtime's
+//      define.test.ts); connect writes its own after them, each escaped,
+//      and only in the authorization request, never a token, renewal or
+//      revocation request; only the release's entry names them, whoever's
+//      client signs in, and an entry naming none asks as before.
 
 mcpInternet();
 const audit = auditEvents();
@@ -149,6 +162,10 @@ const vendorServer = (
 
 /** Sample notes' vendor's server. */
 const notesServer = (): LinearMcpFake => vendorServer(sampleNotesOrigin, grasp);
+
+/** Sample wiki's vendor's server. */
+const wikiServer = (): LinearMcpFake =>
+  vendorServer(sampleWikiOrigin, appClients["connector:sample-wiki"]);
 
 /** The client the company registered at the vendor, for its own callback at `origin`. */
 const companys = (server: LinearMcpFake, origin = clientOrigin) => {
@@ -381,6 +398,43 @@ const notesEvents = async (
     )
     .map(({ actor, detail }) => ({ actor: actor.type, ...detail }));
 };
+
+/**
+ * Each parameter of an authorization request's `url`, by name, with every
+ * value it is given: the client, the resource and any of a built-in's own
+ * as they are, every other one as `*`.
+ */
+const askedWith = (url: string) => {
+  const { searchParams } = new URL(url);
+  return Object.fromEntries(
+    [...new Set(searchParams.keys())].map((name) => [
+      name,
+      searchParams
+        .getAll(name)
+        .map((value) =>
+          ["client_id", "prompt", "resource"].includes(name) ? value : "*"
+        ),
+    ])
+  );
+};
+
+/** Each parameter connect writes itself, once, as `askedWith` shows it. */
+const connectsOwn = {
+  client_id: ["*"],
+  code_challenge: ["*"],
+  code_challenge_method: ["*"],
+  redirect_uri: ["*"],
+  resource: ["*"],
+  response_type: ["*"],
+  scope: ["*"],
+  state: ["*"],
+};
+
+/** How many requests in `requests` carry `text` in their URL, headers or body. */
+const carrying = (requests: typeof sent, text: string): number =>
+  requests.filter(({ url, headers, body }) =>
+    `${url}\n${JSON.stringify(headers)}\n${body}`.includes(text)
+  ).length;
 
 describe("a built-in that signs in with Grasp's own app at its vendor", () => {
   /**
@@ -728,10 +782,7 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
   });
 
   it("asks for sign-in again once the vendor refuses a renewal with its own code for a grant that is gone, renews that connection in place, and keeps it at any other code", async () => {
-    const server = vendorServer(
-      sampleWikiOrigin,
-      appClients["connector:sample-wiki"]
-    );
+    const server = wikiServer();
     answeringMetadata(
       server,
       "/.well-known/oauth-authorization-server",
@@ -1886,6 +1937,156 @@ describe("a built-in that signs in with Grasp's own app at its vendor", () => {
       asked: 0,
       kept: 0,
       registering: "ok",
+    });
+  });
+
+  it("GA9: asks the vendor with the parameters its built-in's entry names, each of connect's own once after them, whoever's client signs in, and in no other request", async () => {
+    const notes = notesServer();
+    const wiki = wikiServer();
+    const client = companys(notes, hostedOrigin);
+    const ada = someone("admin");
+    const anna = someone();
+    const annas = await start(anna);
+    const annasId = await finish(anna, notes.consent(annas.url));
+    await stale(annasId);
+    const renewal = await outcome(accessTokenFor(env, annasId));
+    const beforeDisconnect = sent.length;
+    await disconnect(env, { person: anna, connectionId: annasId });
+    // RFC 7009's request: a token, and no grant type.
+    const revokes = sent
+      .slice(beforeDisconnect)
+      .filter(({ body }) => new URLSearchParams(body).has("token"));
+    // Without Grasp's app, an admin enters the company's client.
+    const without = withoutGrasps();
+    const adas = await start(ada, { at: without, client });
+    const adasId = await finish(ada, notes.consent(adas.url), without);
+    // Sample wiki's entry names none.
+    const wikis = await start(anna, { provider: "sample-wiki" });
+    const wikisId = await finish(anna, wiki.consent(wikis.url));
+    expect({
+      grasps: askedWith(annas.url),
+      renewal,
+      revokes: revokes.length,
+      revokesCarrying: carrying(revokes, "select_account"),
+      companys: askedWith(adas.url),
+      adas: await stateOf(adasId),
+      wiki: askedWith(wikis.url),
+      wikis: await stateOf(wikisId),
+      // A token exchange, renewal or revoke sends none of them.
+      sentCarrying: carrying(sent, "select_account"),
+    }).toStrictEqual({
+      grasps: {
+        ...connectsOwn,
+        client_id: [grasp.id],
+        resource: [`${sampleNotesOrigin}/mcp`],
+        prompt: ["select_account"],
+      },
+      renewal: "ok",
+      revokes: 1,
+      revokesCarrying: 0,
+      companys: {
+        ...connectsOwn,
+        client_id: [client.id],
+        resource: [`${sampleNotesOrigin}/mcp`],
+        prompt: ["select_account"],
+      },
+      adas: { status: "active", tokens: 1 },
+      wiki: {
+        ...connectsOwn,
+        client_id: [appClients["connector:sample-wiki"].id],
+        resource: [`${sampleWikiOrigin}/mcp`],
+      },
+      wikis: { status: "active", tokens: 1 },
+      sentCarrying: 0,
+    });
+  });
+
+  it("GA9: asks with no parameter a stored manifest names for a connector made from a URL, whose sign-in only a release's entry could add to", async () => {
+    const client = { id: "acme-linear", secret: "acme-linear-secret" };
+    linear.registrations.push(
+      registration(client, `${clientOrigin}${connectionCallbackPath}`)
+    );
+    const { host } = new URL(linear.url);
+    const ada = someone("admin");
+    const { id } = await exports.default.addConnector(
+      generatedConnector(ada, {
+        name: "Linear",
+        url: linear.url,
+        auth: {
+          kind: "oauth",
+          client: { ...client, tokenHost: host, authorizationHost: host },
+        },
+      })
+    );
+    const asked = await startLinear(id, ada);
+    const row = await env.DB.prepare(
+      "SELECT version, issuer, authorization_endpoint AS authorizationEndpoint, token_endpoint AS tokenEndpoint, revocation_endpoint AS revocationEndpoint FROM connectors WHERE id = ?"
+    )
+      .bind(id)
+      .first<{
+        version: string;
+        issuer: string;
+        authorizationEndpoint: string;
+        tokenEndpoint: string;
+        revocationEndpoint: string | null;
+      }>();
+    const kept = await env.DB.prepare(
+      "SELECT manifest FROM connector_versions WHERE id = ?"
+    )
+      .bind(row?.version)
+      .first<string>("manifest");
+    const trigger = await env.DB.prepare(
+      "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'connector_versions_unchanged'"
+    ).first<string>("sql");
+    /**
+     * Its stored manifest, pinned at `tokenEndpoint` with an account
+     * picker, past the trigger that keeps a version as it was written.
+     */
+    const storing = async (tokenEndpoint: string) => {
+      const manifest = z
+        .looseObject({ mcp: z.looseObject({}) })
+        .parse(JSON.parse(kept ?? ""));
+      const change = env.DB.prepare(
+        "UPDATE connector_versions SET manifest = ? WHERE id = ?"
+      ).bind(
+        JSON.stringify({
+          ...manifest,
+          mcp: {
+            ...manifest.mcp,
+            oauth: {
+              issuer: row?.issuer,
+              authorizationEndpoint: row?.authorizationEndpoint,
+              tokenEndpoint,
+              ...(typeof row?.revocationEndpoint === "string"
+                ? { revocationEndpoint: row.revocationEndpoint }
+                : {}),
+              authorizationParams: { prompt: "select_account" },
+            },
+          },
+        }),
+        row?.version
+      );
+      await env.DB.batch([
+        env.DB.prepare("DROP TRIGGER connector_versions_unchanged"),
+        change,
+        env.DB.prepare(trigger ?? ""),
+      ]);
+    };
+    await storing(row?.tokenEndpoint ?? "");
+    const askedAfter = await startLinear(id, ada);
+    // That connect reads the stored manifest: a pin off its row's token
+    // endpoint stops its client.
+    await storing(`${offPin}/token`);
+    const offItsPin = await outcome(startLinear(id, ada));
+    const resource = [new URL(asked).searchParams.get("resource")];
+    expect({
+      asked: askedWith(asked),
+      askedAfter: askedWith(askedAfter),
+      offItsPin,
+    }).toStrictEqual({
+      asked: { ...connectsOwn, client_id: [client.id], resource },
+      askedAfter: { ...connectsOwn, client_id: [client.id], resource },
+      offItsPin: "connection.client_reentry_required",
     });
   });
 });

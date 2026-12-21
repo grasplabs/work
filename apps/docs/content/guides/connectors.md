@@ -865,7 +865,7 @@ export default defineConnector({
 - `"grasp"` uses Grasp's registered OAuth app from deployment env `APP_OAUTH_CLIENTS` under `connector:<id>` (falling back to `"client"` if unset). You must pin exact vendor metadata URLs in `oauth` (`issuer`, `authorizationEndpoint`, `tokenEndpoint`, optional `revocationEndpoint`) so Grasp's secret never reaches unexpected endpoints.
 - `{ header: "X-Api-Key" }` sends a per-user API key in that header.
 
-A pinned sign-in must match the vendor's metadata exactly, for Grasp's app and for a company's client alike: connect refuses any other issuer or endpoint before it sends the client's secret. A connector already set up at another sign-in stops using its client: users sign in again, after an admin re-enters the company's client where it uses one. Where `oauth` leaves out `revocationEndpoint`, one the vendor's metadata names is ignored and disconnecting only deletes the tokens in Grasp. If the vendor answers a dead refresh token with its own error codes instead of `invalid_grant`, list them in `oauth.invalidGrantErrors` so people are asked to sign in again. With a company's client and no `oauth`, a revocation endpoint is used only on the token endpoint's host. With `"dcr"`, Grasp revokes wherever the metadata says.
+A pinned sign-in must match the vendor's metadata exactly, for Grasp's app and for a company's client alike: connect refuses any other issuer or endpoint before it sends the client's secret. A connector already set up at another sign-in stops using its client: users sign in again, after an admin re-enters the company's client where it uses one. Where `oauth` leaves out `revocationEndpoint`, one the vendor's metadata names is ignored and disconnecting only deletes the tokens in Grasp. If the vendor answers a dead refresh token with its own error codes instead of `invalid_grant`, list them in `oauth.invalidGrantErrors` so people are asked to sign in again. If the vendor's authorization request takes a parameter people need, such as `prompt: "select_account"` to show its account picker at every sign-in, set it in `oauth.authorizationParams`: it is held as a native sign-in's `params` are (lowercase names, none Grasp sets itself, such as `client_id`, `redirect_uri`, `scope`, `state` or `resource`; printable values up to 256 characters) and sent with the authorization request only, whether Grasp's app or a company's client signs in. With a company's client and no `oauth`, a revocation endpoint is used only on the token endpoint's host. With `"dcr"`, Grasp revokes wherever the metadata says.
 
 ```ts notes.ts
 import { defineConnector } from "@grasp-os/sdk/connector";
@@ -882,6 +882,7 @@ export default defineConnector({
       authorizationEndpoint: "https://auth.notes.example/authorize",
       tokenEndpoint: "https://auth.notes.example/token",
       revocationEndpoint: "https://auth.notes.example/revoke",
+      authorizationParams: { prompt: "select_account" },
     },
   },
 });

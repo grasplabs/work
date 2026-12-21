@@ -1152,8 +1152,12 @@ const providerOf = async (
     ...(scopes === undefined && { noScopeOffered: true }),
     ...(mcp.scopes !== undefined && { grantWithin: new Set(mcp.scopes) }),
     scopeSeparator: " ",
-    // RFC 8707: every token is asked for this server alone.
-    authorizationParams: () => ({ resource: row.resource ?? row.url }),
+    // The release's own for a built-in, never a stored manifest's, before
+    // RFC 8707's: every token is asked for this server alone.
+    authorizationParams: () => ({
+      ...builtIn(row.id)?.mcp.oauth?.authorizationParams,
+      resource: row.resource ?? row.url,
+    }),
     tokenParams: { resource: row.resource ?? row.url },
     issuer: { id: issuer, inAnswers: row.issParameter === true },
     clientAuthentication,

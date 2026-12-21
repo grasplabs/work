@@ -45,6 +45,7 @@ import {
 } from "./protocol.ts";
 import type { syncModes } from "./protocol.ts";
 import {
+  authorizationParamsSchema,
   endpointHost,
   issuerUrlSchema,
   plainEndpointSchema,
@@ -799,7 +800,10 @@ export const isWhole = (
  * port, query or fragment. With no revocation endpoint pinned, one the
  * metadata names is never used. `invalidGrantErrors`: the vendor's own
  * error codes for a grant that is gone for good, where it answers one of
- * them rather than the standard's `invalid_grant`.
+ * them rather than the standard's `invalid_grant`. `authorizationParams`:
+ * parameters its authorization request adds to connect's own, held as a
+ * native sign-in's are, and sent only there, whoever's client signs in:
+ * only a built-in pins a sign-in, so only the release names them.
  */
 const pinnedSignInSchema = z.strictObject({
   issuer: issuerUrlSchema,
@@ -810,6 +814,7 @@ const pinnedSignInSchema = z.strictObject({
     .array(z.string().regex(/^[a-z0-9_]{1,64}$/u))
     .min(1)
     .optional(),
+  authorizationParams: authorizationParamsSchema.optional(),
 });
 
 /**
