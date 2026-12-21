@@ -76,6 +76,18 @@ export const nativeToolClasses: Readonly<
     "users.messages.update": "change-own",
     "users.sendMail": "reach-others",
   },
+  "shopify": {
+    "customers.get": "read-company",
+    "customers.list": "read-company",
+    "customers.search.list": "read-company",
+    "orders.get": "read-company",
+    "orders.list": "read-company",
+    "products.get": "read-company",
+    "products.list": "read-company",
+    "products.variants.list": "read-company",
+    "shop.show": "read-company",
+    "variants.get": "read-company",
+  },
 };
 
 /**

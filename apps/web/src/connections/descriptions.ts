@@ -39,6 +39,10 @@ export const ownDescriptions: Readonly<
       msg`Gmail, Google Calendar, and Drive files`,
       "Gmail, Google Calendar, and Drive files"
     ),
+    shopify: tagline(
+      msg`Look up orders, products, and customers`,
+      "Look up orders, products, and customers"
+    ),
   },
   connector: {
     agorapulse: tagline(

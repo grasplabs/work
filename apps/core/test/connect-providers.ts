@@ -44,6 +44,7 @@ import {
   sharePointControlUrl,
   sharePointLibrariesFake,
 } from "./sharepoint-libraries-fake.ts";
+import { shopifyFake } from "./shopify-fake.ts";
 import { stephenGoogleFake } from "./stephen-google-fake.ts";
 import { stephenGraphFake } from "./stephen-graph-fake.ts";
 
@@ -648,6 +649,7 @@ const driveSync = (${driveSyncFake.toString()})();
 const sharePointLibraries = (${sharePointLibrariesFake.toString()})();
 const sampleDeals = (${sampleDealsFake.toString()})();
 const sampleLogin = (${sampleLoginFake.toString()})();
+const shopify = (${shopifyFake.toString()})();
 const sampleHost = (${sampleHostFake.toString()})();
 const sampleLookup = (${sampleLookupFake.toString()})();
 const recorded = (${fixtureVendor.toString()})(${JSON.stringify(recordedExchanges)});
@@ -1251,6 +1253,10 @@ const handler = {
     const fromSampleLogin = await sampleLogin.answer(request, url);
     if (fromSampleLogin !== undefined) {
       return fromSampleLogin;
+    }
+    const fromShopify = shopify.answer(request, url);
+    if (fromShopify !== undefined) {
+      return fromShopify;
     }
     if (url.href === ${JSON.stringify(sampleHostControlUrl)}) {
       return sampleHost.control();

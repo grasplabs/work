@@ -31,6 +31,9 @@ import { fakeInternet } from "./internet.ts";
 /** The host an admin gives the sample app on a host of its own. */
 export const sampleHostHost = "erp.sample-host.test";
 
+/** The shop an admin gives the Shopify connector. */
+export const sampleShopHost = "acme-store.myshopify.com";
+
 /** More than the egress handler lets a connector read. */
 const floodBytes = maxEgressResponseBytes + 2 * 1024 * 1024;
 const floodChunk = new Uint8Array(64 * 1024);
@@ -98,6 +101,22 @@ const storage = (url: URL): Response => {
       return new Response("file");
     }
   }
+};
+
+/** The answer to a login of an app that signs in with a call, if `url` is one. */
+const loggedIn = ({ hostname, pathname }: URL): Response | undefined => {
+  if (hostname === sampleLoginApiHost && pathname === sampleLoginPath) {
+    return Response.json({ token: "a-session" });
+  }
+  if (hostname === sampleCookieHost && pathname === "/session/login") {
+    return new Response(null, {
+      status: 204,
+      headers: { "set-cookie": `${sampleCookieName}=a-session` },
+    });
+  }
+  return hostname === sampleShopHost && pathname === "/admin/oauth/access_token"
+    ? Response.json({ access_token: "a-session", expires_in: 86_399 })
+    : undefined;
 };
 
 /**
@@ -293,21 +312,9 @@ export const fakeSampleApi = () => {
     if (url.hostname === sampleHost) {
       return await answerItems(request.method, url);
     }
-    // The apps that sign in with a call: their logins.
-    if (
-      url.hostname === sampleLoginApiHost &&
-      url.pathname === sampleLoginPath
-    ) {
-      return Response.json({ token: "a-session" });
-    }
-    if (
-      url.hostname === sampleCookieHost &&
-      url.pathname === "/session/login"
-    ) {
-      return new Response(null, {
-        status: 204,
-        headers: { "set-cookie": `${sampleCookieName}=a-session` },
-      });
+    const session = loggedIn(url);
+    if (session !== undefined) {
+      return session;
     }
     // The app that declares events (sample-deals): its account lookup.
     if (

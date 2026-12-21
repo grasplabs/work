@@ -14131,6 +14131,10 @@ msgid "Look up meetings, notes, and call insights"
 msgstr "Consulta reuniones, notas y análisis de llamadas"
 
 #: src/connections/descriptions.ts
+msgid "Look up orders, products, and customers"
+msgstr "Consulta pedidos, productos y clientes"
+
+#: src/connections/descriptions.ts
 msgid "Look up research studies, results, and transcripts"
 msgstr "Consulta estudios, resultados y transcripciones"
 
