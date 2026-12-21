@@ -580,6 +580,9 @@ describe("installing Grasp's app at its vendor while connecting", () => {
       anotherHost: `https://vendor.example${path}`,
       lookalike: `https://evilmcp.sample-notes.test${path}`,
       parentOfIssuer: `https://sample-notes.test${path}`,
+      trailingDot: `https://mcp.sample-notes.test.${path}`,
+      rawUnicode: `https://mcp.s\u00E4mple-notes.test${path}`,
+      punycodeElsewhere: `https://mcp.xn--smple-notes-l8a.test${path}`,
       notText: 1,
     };
     const taken = {
@@ -749,6 +752,9 @@ describe("counting the installations of Grasp's app", () => {
       headersNever: await countOf(
         async (request) => {
           const never = Promise.withResolvers<Response>();
+          // The deadline may have passed while the harness read the
+          // request: an abort listener added after it would never run.
+          request.signal.throwIfAborted();
           request.signal.addEventListener("abort", () => {
             never.reject(new Error("The count's deadline passed."));
           });

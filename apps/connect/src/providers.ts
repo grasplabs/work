@@ -570,8 +570,10 @@ export const appClient = (
 
 /**
  * Grasp's app at a built-in's vendor, entry `key` of `APP_OAUTH_CLIENTS`,
- * read as `appClient` reads an app's: one with an `install` that isn't an
- * https address leaves it unset as any other broken entry does.
+ * read as `appClient` reads an app's: one whose `install` breaks an OAuth
+ * endpoint's rules (https on a DNS name, as the URL parser writes it, with
+ * no credentials, port, query or fragment) leaves it unset as any other
+ * broken entry does.
  */
 export const graspApp = (env: Env, key: string): GraspApp | undefined =>
   clientEntry(env, key, graspAppSchema);
