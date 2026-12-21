@@ -1575,6 +1575,7 @@ describe("a connector's definition", () => {
       ["notes.save", "POST /v1.0/teams/{t}/channels/{c}/messages"],
       ["notes.save", "POST /2010-04-01/Accounts/{a}/Messages.json"],
       ["notes.save", "POST /api/chat.meMessage"],
+      ["notes.save", "POST /tickets/{t}/comments.json"],
       ["notes.save", "PUT /v1.0/chats/{c}/mEssages"],
       ["notes.save", "POST /v1/rooms/{r}/{id}:dms"],
       ["notes.save", "POST /v1/spaces/{s}/messages:batchCreate"],
@@ -1657,6 +1658,9 @@ describe("a connector's definition", () => {
       ["notes.save", "POST /maps/{m}/pins"],
       ["notes.save", "POST /v1/boxes/{b}/messages/batchModify"],
       ["notes.save", "POST /v1/messages/{id}/create"],
+      // One of them, written as JSON, is edited as one without it is.
+      ["notes.save", "PATCH /tickets/{t}/comments/{id}"],
+      ["notes.save", "PATCH /tickets/{t}/comments/{id}.json"],
     ] as const) {
       expect(
         connectorWithTool(name, declared({ ...write, routes: [route] }))

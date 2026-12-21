@@ -615,6 +615,12 @@ describe("a tool with no spec to hold it to", () => {
           tool("deals.get", "GET /v1users/deals/{id}"),
           tool("orders.json.get", "GET /orders/{id}.json"),
           tool("orders.get", "GET /orders.json/{id}"),
+          tool("orders.get", "GET /.json"),
+          tool("orders.get", "GET /orders/..json"),
+          tool("orders.get", "GET /orders/...json"),
+          tool("orders.get", "GET /orders.JSON"),
+          tool("orders.get", "GET /orders.json.json"),
+          tool("orders.get", "GET /orders.xml"),
           {
             name: "deals.get",
             routes: [],
@@ -638,6 +644,12 @@ describe("a tool with no spec to hold it to", () => {
       "deals.get: GET /v1users/deals/{id} is named v1users.deals.get.",
       "orders.json.get: GET /orders/{id}.json is named orders.get.",
       "orders.get: The segment \"orders.json\" of /orders.json/{id} can't be part of a tool's name.",
+      "orders.get: The segment \".json\" of /.json can't be part of a tool's name.",
+      "orders.get: The segment \"..json\" of /orders/..json can't be part of a tool's name.",
+      "orders.get: The segment \"...json\" of /orders/...json can't be part of a tool's name.",
+      "orders.get: The segment \"orders.JSON\" of /orders.JSON can't be part of a tool's name.",
+      "orders.get: The segment \"orders.json\" of /orders.json.json can't be part of a tool's name.",
+      "orders.get: The segment \"orders.xml\" of /orders.xml can't be part of a tool's name.",
       "deals.get: It declares no route it is named from.",
     ]);
   });
