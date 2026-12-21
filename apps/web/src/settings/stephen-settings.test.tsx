@@ -56,7 +56,7 @@ const fakeConnections = () => {
         changedAt: null,
       },
     ],
-    apps: [{ app: "microsoft" }],
+    apps: [{ app: "microsoft", name: "Microsoft 365" }],
     teams: [sales, support],
   };
   const classes = new Map<CompanyToolClass, ToolClassAudience>(

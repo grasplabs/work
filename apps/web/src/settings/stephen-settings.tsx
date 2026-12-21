@@ -38,12 +38,7 @@ import {
 } from "@grasp-os/ui/components/sheet";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { Text } from "@grasp-os/ui/components/text";
-import {
-  Icon,
-  LayoutDashboardIcon,
-  MessageCircleIcon,
-  PlusIcon,
-} from "@grasp-os/ui/lib/icons";
+import { Icon, MessageCircleIcon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
@@ -56,8 +51,9 @@ import type { ReactNode } from "react";
 
 import { AgentFailure } from "../agents/agent-facts.tsx";
 import type { Change } from "../agents/use-agent-change.ts";
+import { ProviderMark } from "../connections/provider-mark.tsx";
 import { formatNumber } from "../format.ts";
-import { brands, placeMarks } from "../frame/brands.ts";
+import { placeMarks } from "../frame/brands.ts";
 import { SettingRow } from "../frame/setting-row.tsx";
 import { SettingsGroup } from "../frame/settings-group.tsx";
 import {
@@ -104,28 +100,19 @@ const classDescriptions = {
   "read-others": msg`Teams chats and meetings they were in: what others wrote and said there, summarised for them alone.`,
 } as const satisfies Record<CompanyToolClass, MessageDescriptor>;
 
-/** Apps by their connector's provider, as people know them. */
-const appNames: Readonly<Record<string, string>> = {
-  microsoft: "Microsoft 365",
-  google: "Google Workspace",
-};
-
 /** Places Stephen can be added to, by their chat platform. */
 const addable = ["teams", "slack"] as const;
 
-/** The product's marks for the places and apps on this page, by their id. */
-const marks: Readonly<Record<string, IconData>> = {
-  ...placeMarks,
-  microsoft: brands.microsoft.logo,
-  google: brands.google.logo,
-};
+// A place's mark is the product's own (`placeMarks`): the catalog names
+// no chat platform. An app's is the one the Connectors pages draw
+// (`ProviderMark`), beside the name core reads from the catalog.
 
-/** Whether the product has a mark for `key`. */
-const isBrand = (key: string): boolean => Object.hasOwn(marks, key);
+/** Whether the product has a mark for `place`. */
+const isBrand = (place: string): boolean => Object.hasOwn(placeMarks, place);
 
 /** A place's mark as an icon, for a row that takes one: a chat's for a place Grasp has no mark for. */
 const placeIcon = (place: string): IconData =>
-  marks[place] ?? MessageCircleIcon;
+  placeMarks[place] ?? MessageCircleIcon;
 
 const styles = stylex.create({
   block: { display: "block" },
@@ -224,11 +211,11 @@ const OpenRow = ({
   );
 };
 
-/** A brand's mark on a row, or nothing where Grasp has none. */
-const markOf = (key: string): ReactNode => {
-  const logo = marks[key];
+/** A place's mark on a row, or nothing where Grasp has none. */
+const markOf = (place: string): ReactNode => {
+  const logo = placeMarks[place];
   return logo === undefined ? undefined : (
-    <BrandIcon decorative logo={logo} name={key} tile={false} />
+    <BrandIcon decorative logo={logo} name={place} tile={false} />
   );
 };
 
@@ -495,22 +482,18 @@ export const StephenSettings = ({
         </FieldGroup>
       </SettingsGroup>
       <SettingsGroup
-        info={t`The systems he acts in, with each person's own sign-in, and how his actions there went when he was asked in chat apps, not in Grasp's own chat.`}
+        info={t`The systems he acts in, through the connections each person may use: their own, and those the company shares with them. Each shows how his actions there went when he was asked in chat apps, not in Grasp's own chat.`}
         title={t`Apps`}
       >
         <ItemGroup separated aria-label={t`Apps`}>
-          {reach.apps.map(({ app }) => {
-            const appName = appNames[app] ?? app;
-            return (
-              <OpenRow
-                key={app}
-                icon={isBrand(app) ? undefined : LayoutDashboardIcon}
-                line={usageOf(app)}
-                logo={markOf(app)}
-                name={appName}
-              />
-            );
-          })}
+          {reach.apps.map(({ app, name }) => (
+            <OpenRow
+              key={app}
+              line={usageOf(app)}
+              logo={<ProviderMark id={app} logo={null} name={name} size="xs" />}
+              name={name}
+            />
+          ))}
         </ItemGroup>
       </SettingsGroup>
       {workflows === null ? null : (

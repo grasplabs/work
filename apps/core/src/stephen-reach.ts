@@ -112,7 +112,7 @@ export const teamsDetail = (stored: string): Record<string, string> =>
 /** Settings › Stephen as the company has it now, for admins to read. */
 export const readStephenReach = async (env: Env): Promise<StephenReach> => {
   const db = drizzle(env.DB);
-  const [whole, places, companyTeams] = await Promise.all([
+  const [whole, places, companyTeams, catalog] = await Promise.all([
     db.select().from(stephenReach).where(eq(stephenReach.id, stephenId)).get(),
     db.select().from(stephenPlaces),
     db
@@ -120,7 +120,14 @@ export const readStephenReach = async (env: Env): Promise<StephenReach> => {
       .from(teams)
       .where(eq(teams.organizationId, organizationId))
       .orderBy(asc(teams.name), asc(teams.id)),
+    env.CONNECT.catalog(),
   ]);
+  // Each app by the name the Connectors pages show for it.
+  const nativeNames = new Map(
+    catalog.entries
+      .filter(({ source }) => source === "native")
+      .map(({ id, name }) => [id, name])
+  );
   const storedPlaces = new Map(places.map((row) => [row.place, row]));
   const placeNames = [
     ...new Set([...alwaysShown, ...storedPlaces.keys()]),
@@ -145,7 +152,10 @@ export const readStephenReach = async (env: Env): Promise<StephenReach> => {
     }),
     apps: [...nativeClasses.keys()]
       .toSorted((a, b) => a.localeCompare(b))
-      .map((app): StephenAppSetting => ({ app })),
+      .map((app): StephenAppSetting => ({
+        app,
+        name: nativeNames.get(app) ?? app,
+      })),
     teams: companyTeams,
   };
 };

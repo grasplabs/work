@@ -63,12 +63,14 @@ export interface StephenPlaceSetting {
 }
 
 /**
- * An app Stephen can act in, a native suite by its provider: what each of
- * its tools may do is chosen on each connection's page (GRA-2383), not
+ * An app Stephen can act in, a native connector by its provider: what each
+ * of its tools may do is chosen on each connection's page (GRA-2383), not
  * here.
  */
 export interface StephenAppSetting {
   app: string;
+  /** Its name in the catalog, as the Connectors pages show it; its provider where the catalog doesn't list it. */
+  name: string;
 }
 
 /** Settings › Stephen, as the company has it now. */

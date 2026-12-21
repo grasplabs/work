@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { nativeToolClasses } from "../src/native-tool-classes.gen.ts";
 import { stephenFor } from "../src/stephen-reach.ts";
 import { mockIdp } from "./idp.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
@@ -188,16 +189,31 @@ describe("Settings › Stephen", setUpTime, () => {
       classForSomeTeams: "connection.invalid",
       asClassForStephen: "connection.invalid",
     });
-    const settings = await admin.api.connections.stephenReach();
+    const [settings, { entries }] = await Promise.all([
+      admin.api.connections.stephenReach(),
+      admin.api.connections.catalog(),
+    ]);
+    // Every native connector of the release, by the name the catalog
+    // gives it, as the Connectors pages show it.
+    const catalogNames = new Map(
+      entries
+        .filter(({ source }) => source === "native")
+        .map(({ id, name }) => [id, name])
+    );
+    const native = Object.keys(nativeToolClasses)
+      .toSorted((a, b) => a.localeCompare(b))
+      .map((app) => ({ app, name: catalogNames.get(app) }));
     expect({
       changedBy: settings.changedBy,
       places: settings.places.map(({ changedBy }) => changedBy),
-      // The suites he acts in, with nothing narrowed per app.
+      // The apps he acts in, with nothing narrowed per app.
       apps: settings.apps,
+      someNative: native.length > 0,
     }).toStrictEqual({
       changedBy: null,
       places: [null],
-      apps: [{ app: "google" }, { app: "microsoft" }],
+      apps: native,
+      someNative: true,
     });
   });
 
