@@ -610,9 +610,6 @@ importers:
       '@earendil-works/pi-ai':
         specifier: 'catalog:'
         version: 1.6.1(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.1)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(undici@8.13.1)(ws@8.21.3)(zod@4.6.7)
-      '@grasp-os/runtime':
-        specifier: workspace:*
-        version: link:../../packages/runtime
       '@grasp-os/shared':
         specifier: workspace:*
         version: link:../../packages/shared

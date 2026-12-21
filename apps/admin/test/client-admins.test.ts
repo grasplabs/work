@@ -21,6 +21,7 @@ import {
   fetchClientAdmin,
   fetchClientAdmins,
   fetchClientSummaries,
+  fetchConnectorAsks,
 } from "../src/clients/org-functions.ts";
 import { clientSummaries } from "../src/clients/summary.ts";
 import { deployer } from "../src/deployer.ts";
@@ -368,6 +369,14 @@ describe("every client's admin snapshot", () => {
     ).rejects.toThrow("The server function answered 403");
     await expect(
       callServerFn(fetchClientAdmins, undefined, {
+        from: "https://elsewhere.test",
+      })
+    ).rejects.toThrow("The server function answered 403");
+    await expect(
+      callServerFn(fetchConnectorAsks, undefined, { email: null })
+    ).rejects.toThrow("The server function answered 403");
+    await expect(
+      callServerFn(fetchConnectorAsks, undefined, {
         from: "https://elsewhere.test",
       })
     ).rejects.toThrow("The server function answered 403");

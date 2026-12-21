@@ -1,4 +1,3 @@
-import { CopyButton } from "@grasp-os/ui/components/copy-button";
 /**
  * The apps the companies asked Grasp to add, as Grasp's catalog doesn't
  * have them, for every organization at once (`askedApps`): each app once,
@@ -14,6 +13,7 @@ import { CopyButton } from "@grasp-os/ui/components/copy-button";
  * catalog's batch command reads. A server's name and address are what a
  * company typed: text, never a link to it.
  */
+import { CopyButton } from "@grasp-os/ui/components/copy-button";
 import {
   Empty,
   EmptyDescription,
@@ -294,7 +294,8 @@ const ServerPlace = ({ server }: { server: SuggestedServer }) => (
     </Text>
     {server.copied ? null : (
       <Text as="span" color="muted" size="xs">
-        Not an https address, so not copied for the catalog
+        Not a plain https address on a public domain, so not copied for the
+        catalog
       </Text>
     )}
   </span>
@@ -406,8 +407,8 @@ const NotCopied = ({ servers }: { servers: readonly SuggestedServer[] }) => {
   return left === 0 ? null : (
     <PartNote>
       {left === 1
-        ? "Copy for the catalog leaves out 1 server, as its address isn’t an https address."
-        : `Copy for the catalog leaves out ${left} servers, as their addresses aren’t https addresses.`}
+        ? "Copy for the catalog leaves out 1 server, as its address isn’t a plain https address on a public domain."
+        : `Copy for the catalog leaves out ${left} servers, as their addresses aren’t plain https addresses on a public domain.`}
     </PartNote>
   );
 };

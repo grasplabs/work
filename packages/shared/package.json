@@ -201,6 +201,7 @@
     "./platform-limits": "./src/platform-limits.ts",
     "./poll-limits": "./src/poll-limits.ts",
     "./preview-reach": "./src/preview-reach.ts",
+    "./mcp-server-key": "./src/mcp-server-key.ts",
     "./private-hosts": "./src/private-hosts.ts",
     "./provision-probe": "./src/provision-probe.ts",
     "./public-domain": "./src/public-domain.ts",

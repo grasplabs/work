@@ -14,11 +14,11 @@
  * `xn--exmple-4nf.com`, by connect's own rule (`publicDomainOf`).
  */
 import "@tanstack/react-start/server-only";
-import { mcpServerKey } from "@grasp-os/runtime/connector";
 import type {
   ServersSuggested,
   SuggestedServer as ToolServer,
 } from "@grasp-os/shared/admin/admin-integrations";
+import { mcpServerKey } from "@grasp-os/shared/mcp-server-key";
 import { publicDomainOf } from "@grasp-os/shared/public-domain";
 
 import type { ListedAdmin } from "../clients/admin.ts";
@@ -46,7 +46,11 @@ export interface SuggestedServer {
   host: string | undefined;
   /** The registrable domain of its host (`publicDomainOf`); none for none. */
   domain: string | undefined;
-  /** Whether Copy for the catalog takes it: only an https address. */
+  /**
+   * Whether Copy for the catalog takes it: only an https address on a
+   * public domain with no sign-in details, query or fragment, which is all
+   * connect lets a company suggest and all the batch command adds.
+   */
   copied: boolean;
   /** Its name, as the first company to suggest it wrote it. */
   name: string;
@@ -72,9 +76,13 @@ export interface Suggested {
 }
 
 /**
- * `address` as the URL parser writes it, with its host and domain, keyed
- * as connect and the catalog's batch command know a server
- * (`mcpServerKey`); as given, and never copied, when it doesn't parse.
+ * `address` as the URL parser writes it, with its host and domain. One
+ * that is https with no sign-in details, query or fragment is keyed as
+ * connect and the catalog's batch command know a server (`mcpServerKey`),
+ * so a trailing slash makes no second server. Any other is a server of
+ * its own under a key no such address has, never folded into one a
+ * company could really suggest, and never copied: a core that sends one
+ * isn't saying what connect stored.
  */
 const placeOf = (
   address: string
@@ -82,21 +90,25 @@ const placeOf = (
   key: string;
 } => {
   const url = URL.parse(address);
-  return url === null
-    ? {
-        key: address,
-        address,
-        host: undefined,
-        domain: undefined,
-        copied: false,
-      }
-    : {
-        key: mcpServerKey(url.href),
-        address: url.href,
-        host: url.hostname === "" ? undefined : url.hostname,
-        domain: publicDomainOf(url),
-        copied: url.protocol === "https:",
-      };
+  if (url === null) {
+    return {
+      key: `as given ${address}`,
+      address,
+      host: undefined,
+      domain: undefined,
+      copied: false,
+    };
+  }
+  const plain =
+    url.protocol === "https:" && url.href === `${url.origin}${url.pathname}`;
+  const domain = publicDomainOf(url);
+  return {
+    key: plain ? mcpServerKey(url.href) : `as parsed ${url.href}`,
+    address: url.href,
+    host: url.hostname === "" ? undefined : url.hostname,
+    domain,
+    copied: plain && domain !== undefined,
+  };
 };
 
 /** Two strings by their code units: the same order in every browser and in the Worker. */
@@ -115,13 +127,16 @@ const notOneLine = /[\p{Cc}\u2028\u2029]+/gu;
 /** Characters that show nothing (format characters), which would hide what a name says. */
 const unseen = /\p{Cf}+/gu;
 
+/** What makes a spreadsheet read a pasted cell as a formula, at a name's start. */
+const formulaStart = /^[\s=+\-@]+/u;
+
 /**
  * `servers` as the lines the catalog's batch command reads, one a server
- * whose address is an https address: that address as the URL parser wrote
- * it, a tab, and its name on one line. Its category is a person's to fill
- * in.
+ * that is copied: its address as the URL parser wrote it, a tab, and its
+ * name on one line, without what a spreadsheet would run as a formula. Its
+ * category is a person's to fill in.
  */
-export const catalogLines = (servers: readonly SuggestedServer[]): string =>
+const catalogLines = (servers: readonly SuggestedServer[]): string =>
   servers
     .filter((server) => server.copied)
     .map(
@@ -129,6 +144,7 @@ export const catalogLines = (servers: readonly SuggestedServer[]): string =>
         `${server.address}\t${server.name
           .replaceAll(unseen, "")
           .replaceAll(notOneLine, " ")
+          .replace(formulaStart, "")
           .trim()}`
     )
     .join("\n");

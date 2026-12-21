@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import {
-  catalogLines,
   serversSuggested,
   suggestedServers,
 } from "../src/admin/integrations-suggested.ts";
@@ -232,44 +231,62 @@ describe("the servers every company suggested to the catalog", () => {
     });
   });
 
-  it("copies a line a server on https, its address as the URL parser writes it, a tab and its name on one line, in the list's order, listing the rest uncopied", () => {
+  it("copies a line a server on plain https at a public domain, its address as the URL parser writes it, a tab and its name on one line, in the list's order, listing the rest uncopied", () => {
     const { servers, catalog } = suggestedServers([
       suggesting("globex", [
         server(
-          "Ledger\tbooks\nand\u2028more\u200B\u202E",
+          "=+@Ledger\tbooks\nand\u2028more\u200B\u202E",
           "https://ledger.example.com/mcp",
-          2
+          3
         ),
-        server("Wiki", "https://wiki.example.org/mcp", 1),
-        // Line breaks and tabs the URL parser drops, and a fragment.
-        server("Tracker", "https://tracker.exa\nmple.com/m\tcp#\n# x", 3),
+        server("Wiki", "https://wiki.example.org/mcp", 2),
+        // Line breaks and tabs the URL parser drops.
+        server("Tracker", "https://tracker.exa\nmple.com/m\tcp", 4),
         // No URL at all: it would forge lines, a comment and a column.
         server(
           "Forged",
           "nothing\n# comment\nhttps://evil.example/mcp\tEvil",
-          4
+          5
         ),
-        server("Plain", "http://plain.example.com/mcp", 5),
+        server("Plain", "http://plain.example.com/mcp", 6),
+        // What connect lets no company suggest, so no core should send.
+        server("Fragment", "https://tracker.example.com/mcp#\n# x", 7),
+        server("Signed in", "https://user:key@wiki.example.org/mcp", 8),
+        server("Address", "https://127.0.0.1/mcp", 9),
+        server("Mail", "mailto:ops@example.com", 10),
+        server("Phone", "tel:ops@example.com", 11),
+      ]),
+      // Earlier than Ledger's, with a setting in its query: a server of
+      // its own, never the address Ledger is copied under.
+      suggesting("initech", [
+        server("Ledger", "https://ledger.example.com/mcp?toolsets=admin", 1),
       ]),
     ]);
 
     expect({
       catalog,
-      lines: catalogLines(servers),
       listed: servers.map(({ name, copied }) => ({ name, copied })),
     }).toStrictEqual({
       catalog: [
         "https://wiki.example.org/mcp\tWiki",
         "https://ledger.example.com/mcp\tLedger books and more",
-        "https://tracker.example.com/mcp##%20x\tTracker",
+        "https://tracker.example.com/mcp\tTracker",
       ].join("\n"),
-      lines: catalog,
       listed: [
+        { name: "Ledger", copied: false },
         { name: "Wiki", copied: true },
-        { name: "Ledger\tbooks\nand\u2028more\u200B\u202E", copied: true },
+        {
+          name: "=+@Ledger\tbooks\nand\u2028more\u200B\u202E",
+          copied: true,
+        },
         { name: "Tracker", copied: true },
         { name: "Forged", copied: false },
         { name: "Plain", copied: false },
+        { name: "Fragment", copied: false },
+        { name: "Signed in", copied: false },
+        { name: "Address", copied: false },
+        { name: "Mail", copied: false },
+        { name: "Phone", copied: false },
       ],
     });
   });

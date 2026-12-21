@@ -389,7 +389,7 @@ describe("the servers every company suggested to the catalog", () => {
       ),
       lookAlike: rows[1]?.textContent?.includes(`tools-hub.io${lookAlike}1`),
       plain: rows[2]?.textContent?.includes(
-        `${plain}Not an https address, so not copied for the catalog`
+        `${plain}Not a plain https address on a public domain, so not copied for the catalog`
       ),
       // What a company typed is text: no element of it, no link to it.
       planted: part?.querySelector("img") ?? null,
@@ -406,7 +406,7 @@ describe("the servers every company suggested to the catalog", () => {
         ),
       ],
       notCopied: part?.textContent?.includes(
-        "Copy for the catalog leaves out 1 server, as its address isn’t an https address."
+        "Copy for the catalog leaves out 1 server, as its address isn’t a plain https address on a public domain."
       ),
       notCounted: part?.textContent?.includes(
         "Not counted: Hooli and Umbrella, whose suggestions couldn’t be read just now."
