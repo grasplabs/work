@@ -58,6 +58,7 @@ import type {
   ApiKeyProviderConfig,
   ConnectorServer,
   OAuthClientCredentials,
+  OAuthProviderConfig,
   ProviderAccount,
   ProviderConfig,
 } from "./providers.ts";
@@ -467,8 +468,9 @@ const builtInTaking = (
  * the next time anyone signs in, and isolates of two releases serving one
  * database each ask for their own. Nothing a row, a company or a caller
  * holds can add a scope the entry doesn't list. No row is written where
- * it is `undefined` (`builtInState`), and one whose offer gives it is
- * learned again on the next connection (`holdsServer`).
+ * it is `undefined` (`builtInState`); a row that gives it, written by
+ * another release, is asked about again as someone connects
+ * (`offeredNow`).
  */
 const askedScopes = (
   offered: string | null,
@@ -480,6 +482,50 @@ const askedScopes = (
   }
   const asked = listed.filter((each) => named.includes(each));
   return asked.length === 0 ? undefined : asked;
+};
+
+/**
+ * `provider` as a sign-in now asks for it: as it is, unless its row's
+ * recorded offer holds none of the scopes its entry names
+ * (`noScopeOffered`). That row, written by another release or before the
+ * server offered what the entry lists, holds the server all the same, so
+ * the server's offer is read again here, for this sign-in alone: at the
+ * row's address, and only while its sign-in is still the one the row
+ * holds (issuer, endpoints and resource), whose client it uses. The
+ * listed scopes that offer holds are asked for; with none, or another
+ * sign-in, it throws `connection.sign_in_unsupported`.
+ *
+ * Nothing is written: the row keeps what was recorded, which only a
+ * sign-in's authorization request reads, and which a release without a
+ * list asks for as it is. So no connection, token, tool choice or held
+ * action changes for a scope, and two people connecting at once each ask
+ * the server on their own. Only a connect act reads it, as discovery for
+ * a new row does, never a read or a list.
+ */
+export const offeredNow = async <Provider extends OAuthProviderConfig>(
+  provider: Provider
+): Promise<Provider> => {
+  if (provider.noScopeOffered !== true) {
+    return provider;
+  }
+  const listed = builtIn(provider.id)?.mcp.scopes;
+  const server = provider.connector;
+  const found =
+    listed === undefined || server === undefined
+      ? undefined
+      : await discoverSignIn(new URL(server.url));
+  const scopes =
+    found !== undefined &&
+    found.issuer === server?.issuer &&
+    found.authorizationEndpoint === server.authorizationEndpoint &&
+    found.tokenEndpoint === server.tokenEndpoint &&
+    found.resource === provider.tokenParams?.resource
+      ? askedScopes(found.scopes, listed)
+      : undefined;
+  if (scopes === undefined) {
+    throw connectionErrors.create("connection.sign_in_unsupported");
+  }
+  return { ...provider, scopes, noScopeOffered: undefined };
 };
 
 /** The parts of a connector's row that say which server and client it holds. */
@@ -494,7 +540,6 @@ type HeldRow = Pick<
   | "authorizationEndpoint"
   | "tokenEndpoint"
   | "revocationEndpoint"
-  | "scopes"
 >;
 
 /** Whether `row` is for the server `mcp` names, signed in to as it says. */
@@ -516,13 +561,7 @@ const atServer = (row: HeldRow, mcp: McpManifest): boolean => {
  * and either at the sign-in the release pins, where it pins one. A row
  * Grasp's app signed in for holds it only so: once the release signs the
  * connector in another way, it moves, as its connections could use no
- * client of Grasp's. One whose entry names the scopes its sign-in asks
- * for holds it only while the offer its row learned holds one of them
- * (`askedScopes`): a row another release wrote where the server offered
- * none, or one this release's list has none of, moves on the next
- * connection, which learns the offer again, so a sign-in isn't refused
- * for good on what the server offered once. Its connections were granted
- * nothing the list names.
+ * client of Grasp's.
  */
 export const holdsServer = (
   row: HeldRow,
@@ -542,8 +581,7 @@ export const holdsServer = (
     atServer(row, mcp) &&
     (registration !== "client" || companys) &&
     (registration !== "grasp" || companys || graspsNow) &&
-    (row.registration !== "grasp" || graspsNow) &&
-    askedScopes(row.scopes, mcp.scopes) !== undefined
+    (row.registration !== "grasp" || graspsNow)
   );
 };
 

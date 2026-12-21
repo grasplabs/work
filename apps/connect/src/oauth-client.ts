@@ -111,6 +111,15 @@ export interface TokenSet {
    */
   scope?: string;
   /**
+   * Set where its answer has a `scope` that isn't a valid list (RFC 6749
+   * §3.3: scope tokens, one space between each): an empty string, a space
+   * at either end or doubled, a token outside the grammar, or no string.
+   * `scope` is then none, but the answer did say something of its grant,
+   * which a provider held to its entry's scopes can't read
+   * (`grantedAsAsked`). Never set where the answer has no `scope`.
+   */
+  scopeUnreadable?: true;
+  /**
    * Each host template's host, as the token response names it where the
    * provider's `hostsFrom` points; none unless every one fits its template.
    */
@@ -347,6 +356,10 @@ const tokenSet = (
     expiresAt: requestedAt + lifetimeSeconds(expiresIn) * 1000,
     idToken: typeof idToken === "string" ? idToken : undefined,
     scope: grantedScope(provider, scope),
+    ...(scope !== undefined &&
+      grantedScope(provider, scope) === undefined && {
+        scopeUnreadable: true,
+      }),
     hosts:
       provider.hostsFrom === undefined
         ? undefined

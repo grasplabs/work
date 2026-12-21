@@ -166,11 +166,11 @@ export interface OAuthProviderConfig {
   scopes: readonly string[];
   /**
    * Set where its catalog entry names the scopes its sign-in asks for and
-   * its server offers none of them (connector-providers.ts
+   * the offer its row recorded holds none of them (connector-providers.ts
    * `askedScopes`): a consent asking for none would leave the grant to
-   * the authorization server, so no sign-in is started
-   * (`connection.sign_in_unsupported`). Renewing and revoking a
-   * connection's tokens go on.
+   * the authorization server, so a sign-in reads the server's offer again
+   * first, and starts only with a listed scope it holds (`offeredNow`).
+   * Renewing and revoking a connection's tokens go on.
    */
   noScopeOffered?: true;
   /**
@@ -1087,15 +1087,23 @@ export const renewalHolds = (
  * An answer that lists none is refused there, and where the grant must be
  * listed (`grantListed`): nobody can tell what it holds. Where its entry
  * names the scopes its sign-in asks for (`grantWithin`), every scope the
- * answer lists is one of them, exactly.
+ * answer lists is one of them, exactly, and an answer whose `scope` isn't
+ * a valid list is refused; one with no `scope` was granted what it asked
+ * (RFC 6749 §5.1).
  */
 export const grantedAsAsked = (
   provider: OAuthProviderConfig,
-  { scope }: TokenSet
+  { scope, scopeUnreadable }: TokenSet
 ): boolean => {
   const { granted, grantListed = false, grantWithin } = provider;
   if (scope === undefined) {
-    return granted === undefined && !grantListed;
+    // An answer whose scope says something nobody can read is no answer
+    // of what was granted, where the entry names its scopes.
+    return (
+      granted === undefined &&
+      !grantListed &&
+      (grantWithin === undefined || scopeUnreadable !== true)
+    );
   }
   if (
     grantWithin !== undefined &&

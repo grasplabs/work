@@ -65,6 +65,7 @@ import {
   offAddress,
   shownStatus,
   isConnectorId,
+  offeredNow,
   prepareBuiltIn,
   providerConfigFor,
   supersededBy,
@@ -383,23 +384,6 @@ const requireItsAddress = (provider: Pick<ProviderConfig, "connector">) => {
   }
 };
 
-/**
- * Refuses a sign-in at a server that offers none of the scopes its entry
- * names (`noScopeOffered`): asked for no scope, the server would grant
- * what it chose, so an entry that names its sign-in's scopes is signed
- * in to with some of them or not at all. `prepareBuiltIn` neither keeps
- * nor writes such a row (connector-providers.ts `holdsServer`,
- * `builtInState`); this holds for one another release's isolate wrote
- * since, which is left as it is.
- */
-const requireOfferedScope = (
-  provider: Pick<OAuthProviderConfig, "noScopeOffered">
-) => {
-  if (provider.noScopeOffered === true) {
-    throw connectionErrors.create("connection.sign_in_unsupported");
-  }
-};
-
 /** Starts a flow: the provider URL to send the person's browser to. */
 export const startConnection = async (
   env: Env,
@@ -434,9 +418,12 @@ export const startConnection = async (
     throw connectionErrors.create("connection.provider_unavailable");
   }
   await prepareBuiltIn(env, providerId, origin, enteredBy(person, entered));
-  const { provider, client, vault } = await ready(env, providerId);
-  requireItsAddress(provider);
-  requireOfferedScope(provider);
+  const found = await ready(env, providerId);
+  requireItsAddress(found.provider);
+  // What it asks for now, where its row's recorded offer holds none of
+  // its entry's scopes: read again, for this sign-in alone.
+  const { client, vault } = found;
+  const provider = await offeredNow(found.provider);
   await requireConnectable(env, provider, scope, person);
   // The directory's and the documents' connections read
   // for the organization: its own, never a person's.
