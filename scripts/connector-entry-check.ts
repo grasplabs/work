@@ -564,61 +564,6 @@ interface Found {
   credential: Credential | undefined;
 }
 
-/** How a server whose sign-in is `usable` could be added, as one line. */
-const signInVerdict = (
-  url: string,
-  { signIn, client }: NonNullable<Found["usable"]>,
-  toolsRead: boolean
-): string => {
-  if (client !== "registered") {
-    return `connects in one click, by its metadata: no registration or sign-in was tried${toolsRead ? "" : ", and its tools were not read"}`;
-  }
-  const why = unpinnable(url, signIn);
-  return why === undefined
-    ? "needs Grasp's own registered app"
-    : `needs each company's own client, as Grasp's app can't be pinned to its sign-in (${why})`;
-};
-
-/** How the server could be added, as one line. */
-const verdictOf = ({
-  url,
-  first,
-  usable,
-  refusal,
-  list,
-  credential,
-}: Found): string => {
-  if (list !== undefined && "failed" in list && list.never) {
-    return `cannot be added: connect can't read its tools. ${list.failed}`;
-  }
-  const toolsRead = list !== undefined && "tools" in list;
-  if (usable !== undefined) {
-    return signInVerdict(url, usable, toolsRead);
-  }
-  // A key goes in its header whatever a server answers without one.
-  if (credential !== undefined && toolsRead) {
-    return "connects with a key in a header: its tools were read with the one given";
-  }
-  // Without one, an answer that asks for none doesn't say it takes none.
-  if (
-    refusal !== undefined &&
-    credential === undefined &&
-    first?.status === 200
-  ) {
-    return `may need a key: ${refusal.why}`;
-  }
-  if (refusal !== undefined) {
-    return refusal.unchecked === true
-      ? `could not check: ${refusal.why}`
-      : `cannot be added with a sign-in: ${refusal.why}`;
-  }
-  const challenge =
-    bearerChallenge(first?.challenge ?? "") === undefined
-      ? "401"
-      : "401, with a Bearer challenge";
-  return `may need a key: it asks for a credential (${challenge}) and has no OAuth metadata${credential === undefined ? "" : ". Its tools couldn't be read with the one given"}`;
-};
-
 /** Input properties that hold where a request goes, not a file's path. */
 const routeKeys: ReadonlySet<string> = new Set(["endpoint", "route"]);
 
@@ -857,19 +802,115 @@ const printable = (text: string): string =>
     (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`
   );
 
+/** How a server could be added, in words, and whether in one click. */
+interface Verdict {
+  text: string;
+  /** Whether a connector names it with `registration: "dcr"` and nothing more. */
+  oneClick: boolean;
+}
+
+/** A verdict that needs more than one click, or that refuses the server. */
+const notOneClick = (text: string): Verdict => ({ text, oneClick: false });
+
+/** How a server whose sign-in is `usable` could be added. */
+const signInVerdict = (
+  url: string,
+  { signIn, client }: NonNullable<Found["usable"]>,
+  toolsRead: boolean
+): Verdict => {
+  if (client !== "registered") {
+    return {
+      text: `connects in one click, by its metadata: no registration or sign-in was tried${toolsRead ? "" : ", and its tools were not read"}`,
+      oneClick: true,
+    };
+  }
+  const why = unpinnable(url, signIn);
+  return notOneClick(
+    why === undefined
+      ? "needs Grasp's own registered app"
+      : `needs each company's own client, as Grasp's app can't be pinned to its sign-in (${why})`
+  );
+};
+
 /**
- * Whether the server `found` connects in one click: a connector names it
- * with `registration: "dcr"`, and nothing more is needed to add it.
+ * Why the tools `listed` keep a server out of the catalog until a person
+ * has judged it, if they do: a catch-all tool does whatever its input
+ * says, paying, deleting or reaching other people included, and a server
+ * none of whose tools Grasp runs gives a company nothing.
  */
-const connectsInOneClick = ({ usable, list }: Found): boolean =>
-  usable !== undefined &&
-  usable.client !== "registered" &&
-  !(list !== undefined && "failed" in list && list.never);
+const toolsVerdict = (
+  listed: readonly ListedServerTool[]
+): Verdict | undefined => {
+  const { tools } = checkTools(listed);
+  const catchAll = tools.filter((tool) => tool.catchAll.length > 0);
+  if (catchAll.length > 0) {
+    return notOneClick(
+      `needs a person's judgement: ${names(catchAll.map(({ name }) => name))} ${catchAll.length === 1 ? "does" : "do"} whatever ${catchAll.length === 1 ? "its" : "their"} input says, which may pay, delete or reach other people`
+    );
+  }
+  return tools.every(({ shared }) => shared === "never")
+    ? notOneClick("cannot be added: Grasp runs none of its tools")
+    : undefined;
+};
+
+/** How the server could be added, and whether in one click. */
+const verdictOf = ({
+  url,
+  first,
+  usable,
+  refusal,
+  list,
+  credential,
+}: Found): Verdict => {
+  if (list !== undefined && "failed" in list && list.never) {
+    return notOneClick(
+      `cannot be added: connect can't read its tools. ${list.failed}`
+    );
+  }
+  const toolsRead = list !== undefined && "tools" in list;
+  const byTools = toolsRead ? toolsVerdict(list.tools) : undefined;
+  if (byTools !== undefined) {
+    return byTools;
+  }
+  if (usable !== undefined) {
+    return signInVerdict(url, usable, toolsRead);
+  }
+  // A key goes in its header whatever a server answers without one.
+  if (credential !== undefined && toolsRead) {
+    return notOneClick(
+      "connects with a key in a header: its tools were read with the one given"
+    );
+  }
+  // Without one, an answer that asks for none doesn't say it takes none.
+  if (
+    refusal !== undefined &&
+    credential === undefined &&
+    first?.status === 200
+  ) {
+    return notOneClick(`may need a key: ${refusal.why}`);
+  }
+  if (refusal !== undefined) {
+    return notOneClick(
+      refusal.unchecked === true
+        ? `could not check: ${refusal.why}`
+        : `cannot be added with a sign-in: ${refusal.why}`
+    );
+  }
+  const challenge =
+    bearerChallenge(first?.challenge ?? "") === undefined
+      ? "401"
+      : "401, with a Bearer challenge";
+  return notOneClick(
+    `may need a key: it asks for a credential (${challenge}) and has no OAuth metadata${credential === undefined ? "" : ". Its tools couldn't be read with the one given"}`
+  );
+};
 
 /** What a check of a server came to: its lines, and how it is added. */
 interface Checked {
   lines: string[];
   oneClick: boolean;
+  /** Whether its tools were read, and so judged by the verdict. */
+  toolsRead: boolean;
 }
 
 /** Checks one server through the global `fetch`, which `guardedFetch` is. */
@@ -889,6 +930,7 @@ const check = async (
           : `Verdict: could not check: the DNS lookup of ${host} failed`,
       ],
       oneClick: false,
+      toolsRead: false,
     };
   }
   let signIn: SignIn | undefined;
@@ -941,15 +983,17 @@ const check = async (
     list,
     credential,
   };
+  const verdict = verdictOf(found);
   return {
     lines: [
       `Answers: ${answerText(first?.status)}`,
       `Protocol version: ${versionText(list)}`,
       ...signInLines(found, facts, metadata),
       ...toolLines(found),
-      `Verdict: ${verdictOf(found)}`,
+      `Verdict: ${verdict.text}`,
     ],
-    oneClick: connectsInOneClick(found),
+    oneClick: verdict.oneClick,
+    toolsRead: list !== undefined && "tools" in list,
   };
 };
 
@@ -961,6 +1005,11 @@ export interface ServerReport {
   verdict: string;
   /** Whether it connects in one click (`registration: "dcr"`). */
   oneClick: boolean;
+  /**
+   * Whether its tools were read, and so judged by the verdict: a server
+   * that asks for a sign-in lists them only to one signed in.
+   */
+  toolsRead: boolean;
 }
 
 /**
@@ -977,7 +1026,7 @@ export const checkServer = async (
   const before = globalThis.fetch;
   globalThis.fetch = guardedFetch(new URL(url), network, seen);
   try {
-    const { lines, oneClick } = await check(url, credential, seen);
+    const { lines, oneClick, toolsRead } = await check(url, credential, seen);
     const shown = lines.map(printable);
     return {
       block: [
@@ -986,6 +1035,7 @@ export const checkServer = async (
       ].join("\n"),
       verdict: (shown.at(-1) ?? "").replace(/^Verdict: /u, ""),
       oneClick,
+      toolsRead,
     };
   } finally {
     globalThis.fetch = before;

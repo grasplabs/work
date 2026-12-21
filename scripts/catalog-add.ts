@@ -10,17 +10,23 @@
  * `#` are skipped.
  *
  * Each server is checked as scripts/connector-entry-check.ts checks it,
- * without a credential. One that connects in one click is added: its entry
- * in packages/connectors/<id>, its logo from Logo.dev where that one is
- * usable (scripts/built-in-logos.ts judges it; without one the web draws
- * its letter mark), and its contract lines in apps/connect/contracts.txt.
- * Any other, and one already in the catalog, is left out, and the table
- * says why. No tagline is written: the web words an app without one by its
- * category.
+ * without a credential, and added only where that check's verdict is that
+ * it connects in one click: its entry in packages/connectors/<id>, its logo
+ * from Logo.dev where that one is usable (scripts/built-in-logos.ts judges
+ * it; without one the web draws its letter mark), and its contract lines in
+ * apps/connect/contracts.txt. Any other, one already in the catalog, and
+ * one whose logo Logo.dev didn't answer for, is left out, and the table
+ * says why; an app is added whole or not at all, so a run again picks up
+ * where this one left off. No tagline is written: the web words an app
+ * without one by its category.
+ *
+ * A server that asks for a sign-in lists its tools only to one signed in,
+ * so the verdict can't judge its tools: the table says so for each, and
+ * each needs one run of the entry check signed in before it merges.
  *
  * It prints a table of what came of each app, and writes a page outside
  * the repo with every new logo on the ground the product draws it on, for
- * the review.
+ * the review. It exits with 1 where Logo.dev didn't answer.
  *
  *   LOGO_DEV_SECRET_KEY=… node scripts/catalog-add.ts <list.tsv>
  */
@@ -88,7 +94,9 @@ export interface Outcome {
   added: boolean;
   /** Why it wasn't added, or how it connects. */
   result: string;
-  /** Its logo, for one that was added. */
+  /** Whether its tools were read, for one that was checked. */
+  toolsRead: boolean | undefined;
+  /** Its logo, for one that connects in one click. */
   logo: FoundLogo | undefined;
 }
 
@@ -112,8 +120,8 @@ const rowOf = (line: string): Row | string => {
   if (columns.length < 3 || columns.length > 4) {
     return "give an address, a name and a category, and a brand domain if it isn't the server's, split by tabs";
   }
-  const [address = "", name = "", category = "", brand = ""] = columns;
-  const domain = brand === "" ? undefined : brand;
+  const [address = "", name = "", category = "", given = ""] = columns;
+  const domain = given === "" ? undefined : given;
   const problem = addressProblem(address);
   if (problem !== undefined) {
     return problem;
@@ -128,9 +136,10 @@ const rowOf = (line: string): Row | string => {
   if (!isGroup(category)) {
     return `the category is one of ${catalogGroups.join(", ")}`;
   }
+  const brand = domain === undefined ? null : URL.parse(`https://${domain}`);
   if (
     domain !== undefined &&
-    publicDomainOf(new URL(`https://${domain}`)) !== domain
+    (brand === null || publicDomainOf(brand) !== domain)
   ) {
     return "the brand domain is a registrable public domain, such as acme.com";
   }
@@ -275,6 +284,7 @@ export const addToCatalog = async (
         row,
         added: false,
         result: `not added: ${row.id} is in the catalog already`,
+        toolsRead: undefined,
         logo: undefined,
       });
       continue;
@@ -284,12 +294,13 @@ export const addToCatalog = async (
         row,
         added: false,
         result: `not added: ${served} serves this server already`,
+        toolsRead: undefined,
         logo: undefined,
       });
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- one server after another (`checkServer`)
-    const { verdict, oneClick } = await checkServer(
+    const { verdict, oneClick, toolsRead } = await checkServer(
       { name: row.name, url: row.address },
       place.network
     );
@@ -297,35 +308,50 @@ export const addToCatalog = async (
       row,
       added: oneClick,
       result: oneClick ? verdict : `not added: ${verdict}`,
+      toolsRead,
       logo: undefined,
     });
   }
-  const added = outcomes.filter((outcome) => outcome.added);
+  const oneClick = outcomes.filter((outcome) => outcome.added);
+  if (oneClick.length === 0) {
+    return outcomes;
+  }
   const logos = await lookUpLogos(
     place.logoKey,
-    added.flatMap(({ row }) => logoDomainOfRow(row) ?? [])
+    oneClick.flatMap(({ row }) => logoDomainOfRow(row) ?? [])
   );
+  for (const outcome of oneClick) {
+    const domain = logoDomainOfRow(outcome.row);
+    outcome.logo =
+      domain === undefined
+        ? {
+            image: undefined,
+            flaws: ["its server has no public domain"],
+            unanswered: false,
+          }
+        : logos.get(domain);
+    // Not added without its logo: a run again fetches it, rather than
+    // the app shipping with its letter mark for an outage.
+    if (outcome.logo?.unanswered === true) {
+      outcome.added = false;
+      outcome.result = `not added: its logo couldn't be fetched (${outcome.logo.flaws.join("; ")})`;
+    }
+  }
+  const added = oneClick.filter((outcome) => outcome.added);
+  if (added.length === 0) {
+    return outcomes;
+  }
   const folders: string[] = [];
   try {
-    for (const outcome of added) {
-      const { row } = outcome;
-      const domain = logoDomainOfRow(row);
-      outcome.logo =
-        domain === undefined
-          ? {
-              image: undefined,
-              flaws: ["its server has no public domain"],
-              unanswered: false,
-            }
-          : logos.get(domain);
+    for (const { row, logo } of added) {
       const folder = path.join(place.connectors, row.id);
       mkdirSync(folder);
       folders.push(folder);
       writeFileSync(path.join(folder, "index.ts"), entryOf(row), {
         flag: "wx",
       });
-      const image = outcome.logo?.image;
-      if (image !== undefined && outcome.logo?.flaws.length === 0) {
+      const image = logo?.image;
+      if (image !== undefined && logo?.flaws.length === 0) {
         writeFileSync(path.join(folder, "logo.png"), image, { flag: "wx" });
       }
     }
@@ -359,21 +385,46 @@ const logoText = ({ added, logo }: Outcome): string => {
     : "logo.png";
 };
 
+/** Whether an added app's tools were judged, in a few words. */
+const toolsText = ({ added, toolsRead }: Outcome): string => {
+  if (!added) {
+    return "";
+  }
+  return toolsRead === true ? "read" : "not read: needs a sign-in";
+};
+
+/** Whether any app's logo couldn't be fetched, which fails the run. */
+export const logoDevFailed = (outcomes: readonly Outcome[]): boolean =>
+  outcomes.some((outcome) => outcome.logo?.unanswered === true);
+
 /** The table of `outcomes`, a line each, its columns lined up. */
 export const tableOf = (outcomes: readonly Outcome[]): string => {
   const rows = [
-    ["App", "ID", "Logo", "Result"],
+    ["App", "ID", "Tools", "Logo", "Result"],
     ...outcomes.map((outcome) => [
       outcome.row.name,
       outcome.row.id,
+      toolsText(outcome),
       logoText(outcome),
       outcome.result,
     ]),
   ];
-  const widths = [0, 1, 2].map((column) =>
+  const widths = [0, 1, 2, 3].map((column) =>
     Math.max(...rows.map((row) => row[column]?.length ?? 0))
   );
-  const added = outcomes.filter((outcome) => outcome.added).length;
+  const added = outcomes.filter((outcome) => outcome.added);
+  const unread = added.filter((outcome) => outcome.toolsRead !== true).length;
+  const notes = [
+    `${added.length} of ${outcomes.length} added. Without a tagline, each shows its category.`,
+    ...(unread === 0
+      ? []
+      : [
+          `${unread} added without their tools read: check each signed in (node scripts/connector-entry-check.ts with MCP_CHECK_TOKEN) before the pull request merges.`,
+        ]),
+    ...(logoDevFailed(outcomes)
+      ? ["Logo.dev didn't answer for some: run again later to add them."]
+      : []),
+  ];
   return `${rows
     .map((row) =>
       row
@@ -381,9 +432,7 @@ export const tableOf = (outcomes: readonly Outcome[]): string => {
         .join("  ")
         .trimEnd()
     )
-    .join(
-      "\n"
-    )}\n\n${added} of ${outcomes.length} added. Without a tagline, each shows its category.\n`;
+    .join("\n")}\n\n${notes.join("\n")}\n`;
 };
 
 const escaped = (text: string): string =>
@@ -470,12 +519,17 @@ const main = async (): Promise<void> => {
     logoKey: logoDevKey(),
   });
   process.stdout.write(tableOf(outcomes));
-  const page = path.join(
-    mkdtempSync(path.join(tmpdir(), "catalog-add-")),
-    "logos.html"
-  );
-  writeFileSync(page, pageOf(outcomes));
-  process.stdout.write(`The new logos, to review: ${page}\n`);
+  if (outcomes.some((outcome) => outcome.added)) {
+    const page = path.join(
+      mkdtempSync(path.join(tmpdir(), "catalog-add-")),
+      "logos.html"
+    );
+    writeFileSync(page, pageOf(outcomes));
+    process.stdout.write(`The new logos, to review: ${page}\n`);
+  }
+  if (logoDevFailed(outcomes)) {
+    process.exitCode = 1;
+  }
 };
 
 if (import.meta.main) {

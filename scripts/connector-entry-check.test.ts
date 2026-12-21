@@ -334,14 +334,33 @@ const unreadIssuer = (signIn: string, verdict: string) => [
 ];
 
 /** Each server's verdict, with its credential. */
+/** Its tools without the catch-alls, which leave a server to a person. */
+const plainTools = tools.filter(
+  ({ name }) => name !== "call_api" && name !== "run"
+);
+
+const judged =
+  "needs a person's judgement: call_api, run do whatever their input says, which may pay, delete or reach other people";
+
 const verdictsWithCredential = {
   "a 403 without its key": [
-    networkOf({ [url]: mcp(undefined, 403) }),
+    networkOf({ [url]: mcp(listing(plainTools), 403) }),
     "connects with a key in a header: its tools were read with the one given",
   ],
   "a 400 without its key": [
-    networkOf({ [url]: mcp(undefined, 400) }),
+    networkOf({ [url]: mcp(listing(plainTools), 400) }),
     "connects with a key in a header: its tools were read with the one given",
+  ],
+  "catch-all tools": [networkOf({ [url]: mcp() }), judged],
+  "catch-all tools, behind a sign-in that takes one click": [
+    vendor(registers),
+    judged,
+  ],
+  "only tools Grasp never runs": [
+    networkOf({
+      [url]: mcp(listing([{ name: "delete_note", inputSchema: {} }])),
+    }),
+    "cannot be added: Grasp runs none of its tools",
   ],
   "more tools than connect reads": [
     vendor(
@@ -385,7 +404,7 @@ const verdictsWithCredential = {
     "cannot be added: connect can't read its tools. The server speaks no protocol",
   ],
   "a tool list read": [
-    vendor(registers),
+    vendor(registers, listing(plainTools)),
     "connects in one click, by its metadata: no registration or sign-in was tried",
   ],
   "a key it refuses, and no OAuth": [
@@ -706,7 +725,7 @@ describe(checkServer, () => {
         "  Refused by name: delete_note",
         "  Catch-all tools: call_api (takes any path), run (takes any action)",
         "  Left out, as connect can't read them: get_note, no_schema, odd_header",
-        "  Verdict: connects with a key in a header: its tools were read with the one given",
+        `  Verdict: ${judged}`,
       ].join("\n")
     );
     await expect(

@@ -13,7 +13,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { buildConnectors, connectorEntries } from "../apps/connect/build.ts";
 import { logoFlaws } from "./built-in-logos.ts";
-import { addToCatalog, pageOf, rowsOf, tableOf } from "./catalog-add.ts";
+import {
+  addToCatalog,
+  logoDevFailed,
+  pageOf,
+  rowsOf,
+  tableOf,
+} from "./catalog-add.ts";
 
 // Made-up vendors' MCP servers, their metadata and DNS, and a made-up
 // Logo.dev: what can go wrong, and what each test holds the command to:
@@ -99,6 +105,11 @@ describe(logoFlaws, () => {
       new Uint8Array(64),
       ["not a PNG that can be read"],
     ],
+    [
+      "a larger one than Logo.dev sends",
+      png(1025, 8, () => white),
+      ["larger than Logo.dev sends (1025×8)"],
+    ],
   ])("judges %s", (_what, image, flaws) => {
     expect(logoFlaws(image)).toStrictEqual(flaws);
   });
@@ -138,6 +149,8 @@ describe(rowsOf, () => {
           "http://mcp.example.com/mcp\tAlpha\tOther",
           "https://mcp.example.com/mcp\t1Up\tOther",
           "https://mcp.example.com/mcp\tAlpha\tOther\tmcp.example.com",
+          "https://mcp.example.com/mcp\tAlpha\tOther\thttps://acme.com",
+          "https://mcp.example.com/mcp\tAlpha\tOther\tacme .com",
           "https://mcp.example.com/mcp\tAlpha\tOther",
           "https://mcp.example.com/mcp/\tAlpha Two\tOther",
         ].join("\n")
@@ -149,7 +162,9 @@ describe(rowsOf, () => {
         "Line 3: A server's address is an https URL without credentials or fragment, with in its query only settings an entry may fix: plain names and values, each name once, none that signing in uses.",
         'Line 4: its ID would be "1up", which isn\'t one: an ID starts with a letter, and has at most 63 letters, digits and -',
         "Line 5: the brand domain is a registrable public domain, such as acme.com",
-        "Line 7: Alpha is in the list already",
+        "Line 6: the brand domain is a registrable public domain, such as acme.com",
+        "Line 7: the brand domain is a registrable public domain, such as acme.com",
+        "Line 9: Alpha is in the list already",
       ].join("\n")
     );
   });
@@ -203,11 +218,19 @@ const servers = new Map([
   ),
   // No way for a client to register: it needs Grasp's own app.
   ...vendorAt("https://mcp.example.org/mcp", "https://login.example.org", {}),
+  // A credential, and no OAuth metadata: it may take a key.
+  ["https://keyed.example.com/mcp", () => new Response(null, { status: 401 })],
+  ["https://inside.example.com/mcp", () => new Response(null, { status: 401 })],
 ]);
 
+/** The host that resolves inside a network, to nothing on the internet. */
+const insideHost = "inside.example.com";
+
 const network = {
-  addresses: async (_host: string, type: "A" | "AAAA") =>
-    await Promise.resolve(type === "A" ? ["203.0.114.7"] : []),
+  addresses: async (host: string, type: "A" | "AAAA") =>
+    await Promise.resolve(
+      type === "A" ? [host === insideHost ? "10.0.0.7" : "203.0.114.7"] : []
+    ),
   fetch: async (request: Request) =>
     await Promise.resolve(
       servers.get(request.url)?.() ?? new Response(null, { status: 404 })
@@ -217,23 +240,27 @@ const network = {
 const logoKey = "made-up-key";
 
 /**
- * Logo.dev, with a logo for each domain `logos` has: its API answers only
- * the key, and its image host only a request without it.
+ * Logo.dev, with a logo for each domain `logos` has, and down for each of
+ * `down`: its API answers only the key, and its image host only a request
+ * without it.
  */
 const logoDev =
-  (logos: Readonly<Record<string, Uint8Array>>) =>
+  (logos: Readonly<Record<string, Uint8Array>>, down: readonly string[] = []) =>
   async (...asked: Parameters<typeof fetch>): Promise<Response> => {
     const request = new Request(...asked);
     const url = new URL(request.url);
     const keyed = request.headers.get("authorization") === `Bearer ${logoKey}`;
     if (url.host === "api.logo.dev") {
       const domain = url.searchParams.get("domain") ?? "";
+      if (!keyed || down.includes(domain)) {
+        return new Response(null, { status: keyed ? 503 : 401 });
+      }
       return await Promise.resolve(
-        keyed && Object.hasOwn(logos, domain)
+        Object.hasOwn(logos, domain)
           ? Response.json({
               data: { url: `https://img.logo.dev/assets/${domain}.png` },
             })
-          : new Response(null, { status: keyed ? 404 : 401 })
+          : new Response(null, { status: 404 })
       );
     }
     const domain = url.pathname.slice("/assets/".length, -".png".length);
@@ -301,6 +328,8 @@ describe(addToCatalog, { timeout: 120_000 }, () => {
             "https://mcp.example.org/mcp\tGamma\tCRM",
             "https://mcp.example.edu/mcp/\tExisting Again\tOther",
             "https://mcp.example.com/other\tExisting\tOther",
+            "https://keyed.example.com/mcp\tKeyed\tOther",
+            `https://${insideHost}/mcp\tInside\tOther`,
           ].join("\n")
         ),
         { ...place, network, logoKey }
@@ -349,7 +378,7 @@ export default defineConnector({
 });
 `);
     expect(
-      ["gamma", "existing-again"].filter((id) =>
+      ["gamma", "existing-again", "keyed", "inside"].filter((id) =>
         existsSync(path.join(place.connectors, id))
       )
     ).toStrictEqual([]);
@@ -380,18 +409,22 @@ export default defineConnector({
   });
 
   it("prints what came of each app", () => {
-    expect(tableOf(outcomes)).toBe(
-      `${[
-        "App             ID              Logo                                                                   Result",
-        "Alpha Notes     alpha-notes     logo.png                                                               connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
-        "Beta Board      beta-board      letter mark: light on a clear ground: it vanishes on the light ground  connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
-        "Gamma           gamma                                                                                  not added: needs Grasp's own registered app",
-        "Existing Again  existing-again                                                                         not added: existing serves this server already",
-        "Existing        existing                                                                               not added: existing is in the catalog already",
-      ].join(
-        "\n"
-      )}\n\n2 of 5 added. Without a tagline, each shows its category.\n`
-    );
+    const oneClick =
+      "connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read";
+    expect(tableOf(outcomes).split("\n")).toStrictEqual([
+      "App             ID              Tools                      Logo                                                                   Result",
+      `Alpha Notes     alpha-notes     not read: needs a sign-in  logo.png                                                               ${oneClick}`,
+      `Beta Board      beta-board      not read: needs a sign-in  letter mark: light on a clear ground: it vanishes on the light ground  ${oneClick}`,
+      "Gamma           gamma                                                                                                             not added: needs Grasp's own registered app",
+      "Existing Again  existing-again                                                                                                    not added: existing serves this server already",
+      "Existing        existing                                                                                                          not added: existing is in the catalog already",
+      "Keyed           keyed                                                                                                             not added: may need a key: it asks for a credential (401) and has no OAuth metadata",
+      "Inside          inside                                                                                                            not added: cannot be added: its host doesn't resolve to public internet addresses alone",
+      "",
+      "2 of 7 added. Without a tagline, each shows its category.",
+      "2 added without their tools read: check each signed in (node scripts/connector-entry-check.ts with MCP_CHECK_TOKEN) before the pull request merges.",
+      "",
+    ]);
   });
 
   it("draws each added app's logo for the review, and why one is left to its letter mark", () => {
@@ -410,24 +443,148 @@ export default defineConnector({
   });
 });
 
-describe("an app Logo.dev has no logo for", { timeout: 120_000 }, () => {
-  it("is added without one, and says why", async () => {
+/** A JPEG's first bytes: what Logo.dev might send for a PNG asked for. */
+const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Uint8Array(60)]);
+
+/** What each of `ids` has of its entry and its logo, under `connectors`. */
+const filesOf = (connectors: string, ids: readonly string[]) =>
+  ids.map((id) =>
+    ["index.ts", "logo.png"].filter((file) =>
+      existsSync(path.join(connectors, id, file))
+    )
+  );
+
+const twoApps = rowsOf(
+  [
+    "https://mcp.example.com/mcp\tAlpha Notes\tProjects and tasks",
+    "https://mcp.example.net/mcp?read_only=true\tBeta Board\tDesign and media\texample.org",
+  ].join("\n")
+);
+
+describe("an app without a logo of Logo.dev's", { timeout: 120_000 }, () => {
+  it("is added without one where Logo.dev has none, or none that is a PNG, and says why", async () => {
     const place = await release();
-    vi.stubGlobal("fetch", logoDev({}));
+    vi.stubGlobal("fetch", logoDev({ "example.org": jpeg }));
+    try {
+      const outcomes = await addToCatalog(twoApps, {
+        ...place,
+        network,
+        logoKey,
+      });
+
+      expect(tableOf(outcomes)).toContain(
+        "letter mark: Logo.dev has none for example.com"
+      );
+      expect(tableOf(outcomes)).toContain(
+        "letter mark: not a PNG (image/jpeg)"
+      );
+      expect(pageOf(outcomes)).not.toContain("data:image");
+      expect(
+        filesOf(place.connectors, ["alpha-notes", "beta-board"])
+      ).toStrictEqual([["index.ts"], ["index.ts"]]);
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(place.folder, { recursive: true, force: true });
+    }
+  });
+
+  it("is left out where Logo.dev doesn't answer, and a run again adds it", async () => {
+    const place = await release();
+    const reviewed = readFileSync(place.contracts, "utf-8");
+    try {
+      vi.stubGlobal(
+        "fetch",
+        logoDev({ "example.com": navyOnWhite, "example.org": navyOnWhite }, [
+          "example.com",
+        ])
+      );
+      const first = await addToCatalog(twoApps, { ...place, network, logoKey });
+      const contractsOf = () =>
+        readFileSync(place.contracts, "utf-8")
+          .split("\n")
+          .map((line) => line.split(" ")[0]);
+
+      // Each app whole or not at all: Alpha Notes nowhere, Beta Board all.
+      expect({
+        failed: logoDevFailed(first),
+        results: first.map(({ added, result }) => [added, result]),
+        files: filesOf(place.connectors, ["alpha-notes", "beta-board"]),
+        contracts: contractsOf(),
+      }).toStrictEqual({
+        failed: true,
+        results: [
+          [
+            false,
+            "not added: its logo couldn't be fetched (Logo.dev answered 503: run again later)",
+          ],
+          [true, expect.stringContaining("connects in one click")],
+        ],
+        files: [[], ["index.ts", "logo.png"]],
+        contracts: [
+          "beta-board.connection",
+          ...reviewed.split("\n").map((line) => line.split(" ")[0]),
+        ],
+      });
+
+      vi.stubGlobal("fetch", logoDev({ "example.com": navyOnWhite }));
+      const again = await addToCatalog(twoApps, { ...place, network, logoKey });
+
+      expect({
+        failed: logoDevFailed(again),
+        added: again.map(({ added }) => added),
+        contracts: contractsOf(),
+      }).toStrictEqual({
+        failed: false,
+        added: [true, false],
+        contracts: [
+          "alpha-notes.connection",
+          "beta-board.connection",
+          ...reviewed.split("\n").map((line) => line.split(" ")[0]),
+        ],
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(place.folder, { recursive: true, force: true });
+    }
+  });
+
+  it("adds nothing where Logo.dev refuses the key", async () => {
+    const place = await release();
+    vi.stubGlobal("fetch", logoDev({ "example.com": navyOnWhite }));
+    try {
+      const outcomes = await addToCatalog(twoApps, {
+        ...place,
+        network,
+        logoKey: "a-key-it-refuses",
+      });
+
+      expect(outcomes.map(({ added }) => added)).toStrictEqual([false, false]);
+      expect(tableOf(outcomes)).toContain("Logo.dev answered 401");
+      expect(
+        filesOf(place.connectors, ["alpha-notes", "beta-board"])
+      ).toStrictEqual([[], []]);
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(place.folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a run that adds nothing", { timeout: 120_000 }, () => {
+  it("asks Logo.dev nothing and leaves the contract lines as they were", async () => {
+    const place = await release();
+    const reviewed = readFileSync(place.contracts, "utf-8");
+    const logoDevAsked = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", logoDevAsked);
     try {
       const outcomes = await addToCatalog(
-        rowsOf("https://mcp.example.com/mcp\tAlpha Notes\tProjects and tasks"),
+        rowsOf("https://mcp.example.org/mcp\tGamma\tCRM"),
         { ...place, network, logoKey }
       );
 
-      expect(tableOf(outcomes)).toContain(
-        "alpha-notes  letter mark: Logo.dev has none for example.com  connects in one click"
-      );
-      expect(
-        ["index.ts", "logo.png"].map((file) =>
-          existsSync(path.join(place.connectors, "alpha-notes", file))
-        )
-      ).toStrictEqual([true, false]);
+      expect(outcomes.map(({ added }) => added)).toStrictEqual([false]);
+      expect(logoDevAsked).not.toHaveBeenCalled();
+      expect(readFileSync(place.contracts, "utf-8")).toBe(reviewed);
     } finally {
       vi.unstubAllGlobals();
       rmSync(place.folder, { recursive: true, force: true });

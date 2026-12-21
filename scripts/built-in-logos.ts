@@ -24,11 +24,14 @@ import {
   LogoUnavailableError,
 } from "../apps/connect/src/logo-dev.ts";
 import { logoDomainOf } from "../apps/connect/src/logo-domain.ts";
-import { maxBuiltInLogoBytes } from "../apps/connect/src/logo-type.ts";
+import {
+  logoTypeOf,
+  maxBuiltInLogoBytes,
+} from "../apps/connect/src/logo-type.ts";
 
 /** What Logo.dev gave for a domain, and why it isn't saved, if it isn't. */
 export interface FoundLogo {
-  /** The image it gave, if it gave one. */
+  /** The PNG it gave, if it gave one. */
   image: Uint8Array | undefined;
   /** Why it isn't saved: none for a logo that is. */
   flaws: string[];
@@ -82,12 +85,20 @@ const contrastWithGround = (colour: readonly number[]): number => {
 const isSameColour = (one: readonly number[], other: readonly number[]) =>
   one.every((value, at) => Math.abs(value - (other[at] ?? 0)) <= sameColour);
 
-/** A PNG's width and height, from its header, before anything is decoded. */
-const sidesOf = (png: Uint8Array): [number, number] => {
+/**
+ * A PNG's width and height, from its header (its signature, then its IHDR
+ * chunk), before anything is decoded; none for bytes that don't start so.
+ */
+const sidesOf = (png: Uint8Array): [number, number] | undefined => {
+  if (
+    png.byteLength < 24 ||
+    logoTypeOf(png) !== "image/png" ||
+    new TextDecoder().decode(png.subarray(12, 16)) !== "IHDR"
+  ) {
+    return undefined;
+  }
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
-  return png.byteLength < 24
-    ? [0, 0]
-    : [view.getUint32(16), view.getUint32(20)];
+  return [view.getUint32(16), view.getUint32(20)];
 };
 
 /**
@@ -96,7 +107,11 @@ const sidesOf = (png: Uint8Array): [number, number] => {
  * light on nothing, so it vanishes. None for one that is fine.
  */
 export const logoFlaws = (png: Uint8Array): string[] => {
-  const [width, height] = sidesOf(png);
+  const sides = sidesOf(png);
+  if (sides === undefined) {
+    return ["not a PNG that can be read"];
+  }
+  const [width, height] = sides;
   if (width > maxReadSide || height > maxReadSide) {
     return [`larger than Logo.dev sends (${width}×${height})`];
   }
@@ -190,10 +205,15 @@ const lookUp = async (key: string, domain: string): Promise<FoundLogo> => {
       unanswered: false,
     };
   }
-  const image = logo.bytes;
+  // Only a PNG is ever saved, or shown for the review.
   if (logo.contentType !== "image/png") {
-    return { image, flaws: ["not a PNG"], unanswered: false };
+    return {
+      image: undefined,
+      flaws: [`not a PNG (${logo.contentType})`],
+      unanswered: false,
+    };
   }
+  const image = logo.bytes;
   const flaws = logoFlaws(image);
   if (image.byteLength > maxBuiltInLogoBytes) {
     flaws.push(`over ${maxBuiltInLogoBytes / 1024} KiB`);
