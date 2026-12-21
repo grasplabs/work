@@ -452,6 +452,36 @@ const builtInTaking = (
   return found;
 };
 
+/**
+ * The scopes a sign-in at a connector's server asks for: what its row
+ * learned the server `offered` (mcp-discovery.ts `signInOf`: its
+ * challenge's scopes, else every one its metadata lists; null for none),
+ * or, where its entry names the scopes its sign-in asks for (`listed`,
+ * the running release's), those of them the server offered, in the
+ * entry's order, compared exactly (RFC 6749 §3.3). `undefined` where it
+ * names some and the server offered none of them: no consent is asked
+ * then, as one asking for none would leave the grant to the server.
+ *
+ * Worked out on each read, never kept: the row keeps what the server
+ * offered, so a release that lists more or fewer asks for its own list
+ * the next time anyone signs in, and isolates of two releases serving one
+ * database each ask for their own. Nothing a row, a company or a caller
+ * holds can add a scope the entry doesn't list. No row is written where
+ * it is `undefined` (`builtInState`), and one whose offer gives it is
+ * learned again on the next connection (`holdsServer`).
+ */
+const askedScopes = (
+  offered: string | null,
+  listed: readonly string[] | undefined
+): string[] | undefined => {
+  const named = offered?.split(" ") ?? [];
+  if (listed === undefined) {
+    return named;
+  }
+  const asked = listed.filter((each) => named.includes(each));
+  return asked.length === 0 ? undefined : asked;
+};
+
 /** The parts of a connector's row that say which server and client it holds. */
 type HeldRow = Pick<
   ConnectorRow,
@@ -464,6 +494,7 @@ type HeldRow = Pick<
   | "authorizationEndpoint"
   | "tokenEndpoint"
   | "revocationEndpoint"
+  | "scopes"
 >;
 
 /** Whether `row` is for the server `mcp` names, signed in to as it says. */
@@ -485,7 +516,13 @@ const atServer = (row: HeldRow, mcp: McpManifest): boolean => {
  * and either at the sign-in the release pins, where it pins one. A row
  * Grasp's app signed in for holds it only so: once the release signs the
  * connector in another way, it moves, as its connections could use no
- * client of Grasp's.
+ * client of Grasp's. One whose entry names the scopes its sign-in asks
+ * for holds it only while the offer its row learned holds one of them
+ * (`askedScopes`): a row another release wrote where the server offered
+ * none, or one this release's list has none of, moves on the next
+ * connection, which learns the offer again, so a sign-in isn't refused
+ * for good on what the server offered once. Its connections were granted
+ * nothing the list names.
  */
 export const holdsServer = (
   row: HeldRow,
@@ -505,7 +542,8 @@ export const holdsServer = (
     atServer(row, mcp) &&
     (registration !== "client" || companys) &&
     (registration !== "grasp" || companys || graspsNow) &&
-    (row.registration !== "grasp" || graspsNow)
+    (row.registration !== "grasp" || graspsNow) &&
+    askedScopes(row.scopes, mcp.scopes) !== undefined
   );
 };
 
@@ -550,7 +588,12 @@ const givenClient = (
  * The sign-in a built-in's row is made or moved with: a key's header, or
  * the server's sign-in learned there, with the client it is given
  * (`givenClient`), or else one connect registers, for the deployment at
- * `origin`.
+ * `origin`. Throws `connection.sign_in_unsupported` where its entry names
+ * the scopes its sign-in asks for and the server offers none of them
+ * (`askedScopes`): before any client is registered, and before the row
+ * is written or moved, so a refusal leaves the row and every connection
+ * it holds as they were, and the next connection learns the server's
+ * offer again.
  */
 const builtInState = async (
   env: Env,
@@ -570,13 +613,11 @@ const builtInState = async (
   if (vault === undefined || origin === undefined) {
     throw connectionErrors.create("connection.provider_unavailable");
   }
-  return await signInRow(
-    vault,
-    name,
-    await discoverSignIn(new URL(mcpServerAddress(mcp)), given),
-    new URL(origin).origin,
-    given
-  );
+  const signIn = await discoverSignIn(new URL(mcpServerAddress(mcp)), given);
+  if (askedScopes(signIn.scopes, mcp.scopes) === undefined) {
+    throw connectionErrors.create("connection.sign_in_unsupported");
+  }
+  return await signInRow(vault, name, signIn, new URL(origin).origin, given);
 };
 
 type BuiltInState = Awaited<ReturnType<typeof builtInState>>;
@@ -1009,34 +1050,6 @@ const rowClient = async (
 };
 
 /**
- * The scopes a sign-in at a connector's server asks for: what its row
- * learned the server `offered` (mcp-discovery.ts `signInOf`: its
- * challenge's scopes, else every one its metadata lists; null for none),
- * or, where its entry names the scopes its sign-in asks for (`listed`,
- * the running release's), those of them the server offered, in the
- * entry's order, compared exactly (RFC 6749 §3.3). `undefined` where it
- * names some and the server offered none of them: no consent is asked
- * then, as one asking for none would leave the grant to the server.
- *
- * Worked out on each read, never kept: the row keeps what the server
- * offered, so a release that lists more or fewer asks for its own list
- * the next time anyone signs in, and isolates of two releases serving one
- * database each ask for their own. Nothing a row, a company or a caller
- * holds can add a scope the entry doesn't list.
- */
-const askedScopes = (
-  offered: string | null,
-  listed: readonly string[] | undefined
-): string[] | undefined => {
-  const named = offered?.split(" ") ?? [];
-  if (listed === undefined) {
-    return named;
-  }
-  const asked = listed.filter((each) => named.includes(each));
-  return asked.length === 0 ? undefined : asked;
-};
-
-/**
  * `row` as a provider connect signs in to, at the server its row holds
  * the sign-in of, reached as its manifest's `mcp` says.
  */
@@ -1099,6 +1112,7 @@ const providerOf = async (
     invalidGrantErrors: mcp.oauth?.invalidGrantErrors,
     scopes: scopes ?? [],
     ...(scopes === undefined && { noScopeOffered: true }),
+    ...(mcp.scopes !== undefined && { grantWithin: new Set(mcp.scopes) }),
     scopeSeparator: " ",
     // RFC 8707: every token is asked for this server alone.
     authorizationParams: () => ({ resource: row.resource ?? row.url }),

@@ -387,7 +387,10 @@ const requireItsAddress = (provider: Pick<ProviderConfig, "connector">) => {
  * Refuses a sign-in at a server that offers none of the scopes its entry
  * names (`noScopeOffered`): asked for no scope, the server would grant
  * what it chose, so an entry that names its sign-in's scopes is signed
- * in to with some of them or not at all.
+ * in to with some of them or not at all. `prepareBuiltIn` neither keeps
+ * nor writes such a row (connector-providers.ts `holdsServer`,
+ * `builtInState`); this holds for one another release's isolate wrote
+ * since, which is left as it is.
  */
 const requireOfferedScope = (
   provider: Pick<OAuthProviderConfig, "noScopeOffered">

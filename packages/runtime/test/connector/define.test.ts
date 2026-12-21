@@ -2701,6 +2701,20 @@ describe("a connector's definition", () => {
       mcp: { url, registration: "dcr", scopes: ["issues:read", "docs:read"] },
     });
     const madeFromUrl = `mcp_${"0".repeat(32)}`;
+    const keyed = () =>
+      defineConnector({
+        id: "tracker",
+        name: "Tracker",
+        mcp: {
+          url,
+          registration: { header: "X-Api-Key" },
+          // @ts-expect-error A server taking a key in a header names no scopes.
+          scopes: ["read"],
+        },
+      }).manifest;
+    expect(keyed).toThrow(
+      "Only a server signed in to with OAuth names the scopes its sign-in asks for"
+    );
     expect({
       kept: manifest.mcp?.scopes,
       // RFC 6749 §3.3: %x21 / %x23-5B / %x5D-7E, its whole printable range.

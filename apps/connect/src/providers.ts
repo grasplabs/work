@@ -173,6 +173,16 @@ export interface OAuthProviderConfig {
    * connection's tokens go on.
    */
   noScopeOffered?: true;
+  /**
+   * The scopes a consent's token answer may list, compared exactly (RFC
+   * 6749 §3.3), where its catalog entry names those its sign-in asks for:
+   * an answer listing any other is refused (`grantedAsAsked`,
+   * `connection.scopes_refused`); one listing none was granted what it
+   * asked (§5.1). A renewal isn't held to it: it asks for no scope, so its
+   * grant is the one consented to (§6), and one consented to under an
+   * older release, or before the entry named its scopes, goes on.
+   */
+  grantWithin?: ReadonlySet<string>;
   /** How the scope parameter joins `scopes`. */
   scopeSeparator: string;
   /**
@@ -1075,15 +1085,23 @@ export const renewalHolds = (
  * where it must hold no more (`granted`): every scope the provider's
  * answer lists among those allowed, and every one required among them.
  * An answer that lists none is refused there, and where the grant must be
- * listed (`grantListed`): nobody can tell what it holds.
+ * listed (`grantListed`): nobody can tell what it holds. Where its entry
+ * names the scopes its sign-in asks for (`grantWithin`), every scope the
+ * answer lists is one of them, exactly.
  */
 export const grantedAsAsked = (
   provider: OAuthProviderConfig,
   { scope }: TokenSet
 ): boolean => {
-  const { granted, grantListed = false } = provider;
+  const { granted, grantListed = false, grantWithin } = provider;
   if (scope === undefined) {
     return granted === undefined && !grantListed;
+  }
+  if (
+    grantWithin !== undefined &&
+    !scope.split(" ").every((each) => grantWithin.has(each))
+  ) {
+    return false;
   }
   if (granted === undefined) {
     return true;

@@ -1,9 +1,22 @@
-import { companyToolClasses } from "@grasp-os/shared/connect";
+import {
+  companyToolClasses,
+  connectionCallbackPath,
+} from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { callAs, clientOrigin, outcome, someone } from "./connect.ts";
+import { finishConnection, startConnection } from "../src/oauth.ts";
+import {
+  auditEvents,
+  callAs,
+  classesNow,
+  clientOrigin,
+  outcome,
+  someone,
+} from "./connect.ts";
+import { sampleRegisterClientOrigin } from "./fixtures/sample-mcp-scopes-client-connector.ts";
 import { sampleRegisterOrigin } from "./fixtures/sample-mcp-scopes-connector.ts";
+import { sampleRegisterGraspOrigin } from "./fixtures/sample-mcp-scopes-grasp-connector.ts";
 import { linearMcpFake } from "./linear-mcp-fake.ts";
 import type { LinearMcpFake } from "./linear-mcp-fake.ts";
 import {
@@ -16,6 +29,8 @@ import {
   servers,
   startLinear,
 } from "./mcp-connectors-harness.ts";
+import { appClients } from "./provider-config.ts";
+import { racingRead } from "./racing-db.ts";
 
 // A built-in whose catalog entry names the scopes its server's sign-in
 // asks for (`defineConnector`'s `mcp.scopes`): connect asks for exactly
@@ -30,26 +45,38 @@ import {
 //   in its `WWW-Authenticate` `scope`, which a client is told to ask for
 //   first. Only listed scopes are asked for, the challenge's or not.
 // - The vendor's server, by offering none of the listed scopes, or no
-//   scopes at all: a consent asking for none would let the authorization
-//   server grant what it chose. No sign-in is started.
+//   scopes at all, or only the listed ones in another case: a consent
+//   asking for none would let the authorization server grant what it
+//   chose. No sign-in is started, and nothing is registered or written
+//   before the refusal: no client at the vendor, no row, no move that
+//   would drop a connection, no client an admin entered kept or shown as
+//   set up. The next connection learns the server's offer again.
+// - The vendor's authorization server, through its token answer: lists a
+//   scope the entry doesn't, in any case. The sign-in is refused and the
+//   token revoked. An answer that lists none was granted what was asked
+//   (RFC 6749 §5.1).
 // - An entry's author: lists a scope the server doesn't offer. It isn't
 //   asked for; the rest are. Odd tokens, duplicates and an empty list are
 //   refused by the manifest's schema (runtime's define.test.ts).
 // - A stored row: holds every scope the server offered when it was made,
 //   as written by a release whose entry listed none, or listed others.
 //   The list narrows whatever the row holds, so isolates of two releases
-//   serving one database each ask for their own entry's list.
+//   serving one database each ask for their own entry's list. A row whose
+//   offer holds none of the listed scopes is learned again on the next
+//   connection, which moves it only where the server now offers one.
 // - A person or a caller: sends a scope, or tool classes, with the start
 //   of a sign-in, to widen what is asked. The request is a strict object
 //   with no scope, and classes narrow only a suite's consent.
 // - A renewal: connect asks for no scope when it renews (RFC 6749 §6: the
-//   grant stays as consented), so a renewal can't widen the grant either.
+//   grant stays as consented), so a renewal can't widen the grant either,
+//   and a connection an older release made goes on.
 // - The consent screen: shows what the authorization request asks for,
 //   which is the listed, offered scopes and nothing else.
 // An entry that lists no scopes asks for what its server offers, as
 // before.
 
 mcpInternet();
+const audit = auditEvents();
 
 /** The protected-resource metadata's path, at the Sample register's and Linear's. */
 const metadataPath = "/.well-known/oauth-protected-resource/mcp";
@@ -132,109 +159,324 @@ const flowsOf = async (userId: string) =>
     .bind(userId)
     .first("count");
 
-/** The scopes the Sample register's row keeps of its server's sign-in. */
-const rowScopes = async () =>
-  await env.DB.prepare(
-    "SELECT scopes FROM connectors WHERE id = 'sample-register'"
-  ).first("scopes");
+/** The scopes connector `id`'s row keeps of its server's sign-in; null for no row. */
+const rowScopes = async (id = "sample-register") =>
+  await env.DB.prepare("SELECT scopes FROM connectors WHERE id = ?")
+    .bind(id)
+    .first("scopes");
+
+/**
+ * `server`'s token endpoint answering a code's redemption with `scope` in
+ * place of the one it grants, or with none where it is undefined.
+ */
+const grantingInAnswer = (server: LinearMcpFake, scope?: string) => {
+  const { handle: own } = server;
+  const spy = vi.spyOn(server, "handle");
+  // On top of what `offering` made it answer, if anything.
+  const handle = spy.getMockImplementation() ?? own;
+  spy.mockImplementation(async (request) => {
+    const form = await request.clone().text();
+    const answer = await handle(request);
+    if (
+      new URL(request.url).pathname !== "/token" ||
+      new URLSearchParams(form).get("grant_type") !== "authorization_code" ||
+      !answer.ok
+    ) {
+      return answer;
+    }
+    const { scope: _, ...tokens }: Record<string, unknown> =
+      await answer.json();
+    return Response.json(scope === undefined ? tokens : { ...tokens, scope });
+  });
+};
+
+/** Signs `person` in to `connector` at `server`: the connection, or why it was refused. */
+const signIn = async (
+  server: LinearMcpFake,
+  person = someone(),
+  connector = "sample-register"
+): Promise<{ connectionId?: string; refused?: string }> => {
+  const { code, state, iss } = server.consent(
+    await startLinear(connector, person)
+  );
+  let connectionId: string | undefined;
+  const refused = await outcome(
+    exports.default
+      .finishConnection({ ...classesNow, person, state, code, iss })
+      .then(({ connectionId: made }) => {
+        connectionId = made;
+      })
+  );
+  return refused === "ok" ? { connectionId } : { refused };
+};
+
+/** What connect keeps of `person`'s connections and their tokens. */
+const keptFor = async (userId: string) => {
+  const { results } = await env.DB.prepare(
+    "SELECT c.status, (SELECT count(*) FROM connection_tokens t WHERE t.connection_id = c.id) AS tokens FROM connections c WHERE c.owner_user_id = ?"
+  )
+    .bind(userId)
+    .all();
+  return results;
+};
+
+/**
+ * Everything connect keeps of connection `id` and its connector `server`:
+ * what a refused sign-in must leave as it is.
+ */
+const storedOf = async (id: string, server: string) => {
+  const rows = async (query: string) => {
+    const { results } = await env.DB.prepare(query).bind(id).all();
+    return results;
+  };
+  return {
+    connection: await rows("SELECT * FROM connections WHERE id = ?1"),
+    tokens: await rows(
+      "SELECT * FROM connection_tokens WHERE connection_id = ?1"
+    ),
+    choices: await rows(
+      "SELECT * FROM connection_tool_choices WHERE connection_id = ?1 ORDER BY tool"
+    ),
+    held: await rows(
+      "SELECT * FROM pending_actions WHERE connection_id = ?1 ORDER BY id"
+    ),
+    connector: await env.DB.prepare("SELECT * FROM connectors WHERE id = ?")
+      .bind(server)
+      .first(),
+  };
+};
+
+/** `person`'s connection at `connectionId`, with a read allowed and a write held. */
+const withHeldWrite = async (
+  person: ReturnType<typeof someone>,
+  connectionId: string
+): Promise<void> => {
+  await callAs(chatAgent(person), {
+    connectionId,
+    action: "list_issues",
+    input: {},
+  });
+  await callAs(chatAgent(person), {
+    connectionId,
+    action: "save_issue",
+    input: { title: `Held ${crypto.randomUUID()}`, team: "Engineering" },
+  });
+};
+
+/** How the catalog shows connector `id`: its sign-in's host, and its company client. */
+const shownInCatalog = async (id: string) => {
+  const { entries } = await exports.default.catalog();
+  const entry = entries.find((each) => each.id === id);
+  return {
+    signInHost: entry?.signInHost,
+    companyClient: entry?.companyClient,
+  };
+};
+
+/** The actions of the events connect recorded of connector `id`. */
+const connectorEvents = async (id: string) => {
+  const events = await audit.events();
+  return events
+    .filter(({ target }) => target?.type === "connector" && target.id === id)
+    .map(({ action }) => action);
+};
 
 describe("a built-in whose entry names the scopes its sign-in asks for", () => {
-  it("asks for exactly the listed scopes when its server offers them all, and for the offered ones when it offers some", async () => {
-    const server = registerServer({
-      supported: ["read", "write", "projects:read"],
-      challenge: "read write projects:read",
-    });
-    const all = await asked();
-    // A server whose row is made where it offers only some of them.
-    await env.DB.prepare("DELETE FROM connectors").run();
-    offering(server, { supported: ["read", "write"], challenge: "read write" });
-    const some = await asked();
-
-    expect({ all, some, row: await rowScopes() }).toStrictEqual({
-      all: ["read projects:read"],
-      some: ["read"],
+  it.each([
+    {
+      offer: {
+        supported: ["read", "write", "projects:read"],
+        challenge: "read write projects:read",
+      },
+      asks: ["read projects:read"],
+      row: "read write projects:read",
+    },
+    {
+      offer: { supported: ["read", "write"], challenge: "read write" },
+      asks: ["read"],
       row: "read write",
-    });
-  });
-
-  it("never asks for a scope its server's challenge names that the entry doesn't list", async () => {
-    registerServer({
-      supported: ["read", "write"],
-      challenge: "read secrets:read write admin",
-    });
-
-    expect({ asked: await asked(), row: await rowScopes() }).toStrictEqual({
-      asked: ["read"],
+    },
+    {
+      offer: {
+        supported: ["read", "write"],
+        challenge: "read secrets:read write admin",
+      },
+      asks: ["read"],
       row: "read secrets:read write admin",
-    });
-  });
-
-  it("never asks for a scope its server's metadata comes to offer, before or after its row is made", async () => {
-    const server = registerServer();
-    const before = await asked();
-    offering(server, {
-      supported: ["read", "write", "secrets:read", "projects:read", "admin"],
-    });
-    // Its row is made again where the server names no scope in its
-    // challenge, only in its metadata.
-    await env.DB.prepare("DELETE FROM connectors").run();
-    const after = await asked();
-
-    expect({ before, after, row: await rowScopes() }).toStrictEqual({
-      before: ["read"],
-      after: ["read projects:read"],
+    },
+    {
+      offer: {
+        supported: ["read", "write", "secrets:read", "projects:read", "admin"],
+      },
+      asks: ["read projects:read"],
       row: "read write secrets:read projects:read admin",
-    });
-  });
+    },
+  ])(
+    "asks for exactly the listed scopes its server offers, never another it names in its challenge or metadata: $row",
+    async ({ offer, asks, row }) => {
+      registerServer(offer);
 
-  it("asks for its own list whatever scopes a row written by another release keeps", async () => {
-    registerServer();
-    // The row is made, as this release makes it.
-    await asked();
-    // As a release whose entry listed none, or other scopes, wrote it.
-    await env.DB.prepare(
-      "UPDATE connectors SET scopes = 'admin secrets:read projects:read write read' WHERE id = 'sample-register'"
-    ).run();
-    const wider = await asked();
-    await env.DB.prepare(
-      "UPDATE connectors SET scopes = 'secrets:read' WHERE id = 'sample-register'"
-    ).run();
-    const person = someone();
-    const none = await outcome(startLinear("sample-register", person));
+      expect({ asked: await asked(), row: await rowScopes() }).toStrictEqual({
+        asked: asks,
+        row,
+      });
+    }
+  );
 
-    expect({ wider, none, flows: await flowsOf(person.userId) }).toStrictEqual({
-      wider: ["read projects:read"],
-      none: "connection.sign_in_unsupported",
-      flows: 0,
-    });
-  });
-
-  it("starts no sign-in where its server offers none of the listed scopes, or names no scope at all", async () => {
+  it("refuses a first connection where its server offers none of the listed scopes, names none, or names them in another case, registering and writing nothing, and signs in once the server offers one", async () => {
     const server = registerServer({
       supported: ["write", "admin"],
       challenge: "write admin",
     });
     const anna = someone();
     const unlisted = await outcome(startLinear("sample-register", anna));
-    await env.DB.prepare("DELETE FROM connectors").run();
     offering(server, {});
+    const unnamed = await outcome(startLinear("sample-register", anna));
+    offering(server, { supported: ["READ"], challenge: "READ Projects:Read" });
+    const otherCase = await outcome(startLinear("sample-register", anna));
+    const refusedRow = await rowScopes();
+    const refusedRequests = sent.map(({ url }) => new URL(url).pathname);
+    offering(server, { supported: ["read", "write"], challenge: "read write" });
     const ben = someone();
-    const unnamed = await outcome(startLinear("sample-register", ben));
+    const connected = await signIn(server, ben);
 
     expect({
-      unlisted,
-      unnamed,
-      flows: [await flowsOf(anna.userId), await flowsOf(ben.userId)],
-      row: await rowScopes(),
-      authorizations: sent.filter(
-        ({ url }) => new URL(url).pathname === "/authorize"
+      refused: [unlisted, unnamed, otherCase],
+      flows: await flowsOf(anna.userId),
+      refusedRow,
+      registered: refusedRequests.filter((path) =>
+        ["/register", "/authorize", "/token"].includes(path)
       ),
+      connected: connected.refused ?? "ok",
+      registrations: server.registrations.length,
+      row: await rowScopes(),
+      ben: await keptFor(ben.userId),
     }).toStrictEqual({
-      unlisted: "connection.sign_in_unsupported",
-      unnamed: "connection.sign_in_unsupported",
-      flows: [0, 0],
-      row: null,
-      authorizations: [],
+      refused: [
+        "connection.sign_in_unsupported",
+        "connection.sign_in_unsupported",
+        "connection.sign_in_unsupported",
+      ],
+      flows: 0,
+      refusedRow: null,
+      registered: [],
+      connected: "ok",
+      registrations: 1,
+      row: "read write",
+      ben: [{ status: "active", tokens: 1 }],
+    });
+  });
+
+  it("never asks for a scope its server comes to offer after its row is made", async () => {
+    const server = registerServer();
+    const before = await asked();
+    offering(server, {
+      supported: ["read", "write", "secrets:read", "projects:read"],
+      challenge: "read write secrets:read projects:read",
+    });
+
+    expect({
+      before,
+      after: await asked(),
+      row: await rowScopes(),
+    }).toStrictEqual({ before: ["read"], after: ["read"], row: "read write" });
+  });
+
+  it("asks for its own list whatever scopes a row written by another release keeps", async () => {
+    registerServer();
+    await asked();
+    // As a release whose entry listed none, or other scopes, wrote it.
+    await env.DB.prepare(
+      "UPDATE connectors SET scopes = 'admin secrets:read projects:read write read' WHERE id = 'sample-register'"
+    ).run();
+
+    await expect(asked()).resolves.toStrictEqual(["read projects:read"]);
+  });
+
+  it("learns its server's offer again where its row's holds none of the listed scopes: refused with nothing changed while the server offers none, moved once it offers one", async () => {
+    const server = registerServer();
+    const anna = someone();
+    const { connectionId = "" } = await signIn(server, anna);
+    await withHeldWrite(anna, connectionId);
+    // As a release whose entry listed none wrote it, where its server
+    // offered none of this release's list.
+    await env.DB.prepare(
+      "UPDATE connectors SET scopes = 'write admin' WHERE id = 'sample-register'"
+    ).run();
+    const before = await storedOf(connectionId, "sample-register");
+    const eventsBefore = await connectorEvents("sample-register");
+    offering(server, {
+      supported: ["write", "admin"],
+      challenge: "write admin",
+    });
+    const ben = someone();
+    const refused = await outcome(startLinear("sample-register", ben));
+    const afterRefusal = await storedOf(connectionId, "sample-register");
+    const shownAfterRefusal = await shownInCatalog("sample-register");
+    const eventsAfterRefusal = await connectorEvents("sample-register");
+    offering(server, { supported: ["read", "write"], challenge: "read write" });
+    const askedOnceOffered = await asked();
+
+    expect({
+      heldBefore: before.held.length,
+      refused,
+      unchanged: afterRefusal,
+      shownAfterRefusal,
+      eventsAfterRefusal,
+      askedOnceOffered,
+      row: await rowScopes(),
+      anna: await keptFor(anna.userId),
+      events: await connectorEvents("sample-register"),
+    }).toStrictEqual({
+      heldBefore: 1,
+      refused: "connection.sign_in_unsupported",
+      unchanged: before,
+      shownAfterRefusal: { signInHost: undefined, companyClient: undefined },
+      eventsAfterRefusal: eventsBefore,
+      askedOnceOffered: ["read"],
+      row: "read write",
+      anna: [{ status: "needs_reauth", tokens: 0 }],
+      events: [...eventsBefore, "connector.moved"],
+    });
+  });
+
+  it("builds no sign-in where another release's isolate rewrites its row with an offer of none of the listed scopes as someone connects", async () => {
+    registerServer();
+    await asked();
+    const anna = someone();
+    // Just after this connect act found the row holding the server, as
+    // a release whose entry listed none writes it where its server
+    // offered none of this release's list.
+    const racing: Env = {
+      ...env,
+      DB: racingRead(
+        /^select .* from "connectors"/iu,
+        async () =>
+          await env.DB.prepare(
+            "UPDATE connectors SET scopes = 'write admin' WHERE id = 'sample-register'"
+          ).run(),
+        { skip: 1 }
+      ),
+    };
+
+    const started = await outcome(
+      startConnection(racing, {
+        person: anna,
+        provider: "sample-register",
+        scope: "personal",
+        origin: clientOrigin,
+        returnTo: "/connectors",
+      })
+    );
+
+    expect({
+      started,
+      flows: await flowsOf(anna.userId),
+      row: await rowScopes(),
+    }).toStrictEqual({
+      started: "connection.sign_in_unsupported",
+      flows: 0,
+      row: "write admin",
     });
   });
 
@@ -264,6 +506,32 @@ describe("a built-in whose entry names the scopes its sign-in asks for", () => {
       withClasses: ["read"],
     });
   });
+
+  it.each([
+    { answered: "read secrets:read", outcome: "connection.scopes_refused" },
+    { answered: "READ", outcome: "connection.scopes_refused" },
+    { answered: "read", outcome: "ok" },
+    { answered: undefined, outcome: "ok" },
+  ])(
+    "keeps a token whose answer lists only listed scopes, or none, and refuses and revokes one listing another: $answered",
+    async ({ answered, outcome: expected }) => {
+      const server = registerServer();
+      grantingInAnswer(server, answered);
+      const person = someone();
+      const { refused } = await signIn(server, person);
+      const kept = await keptFor(person.userId);
+
+      expect({
+        outcome: refused ?? "ok",
+        kept,
+        revoked: [...server.tokens.values()].map((token) => token.revoked),
+      }).toStrictEqual({
+        outcome: expected,
+        kept: expected === "ok" ? [{ status: "active", tokens: 1 }] : [],
+        revoked: [expected !== "ok"],
+      });
+    }
+  );
 
   it("is granted the listed scope, and renews its token without asking for any", async () => {
     const server = registerServer();
@@ -325,6 +593,145 @@ describe("a built-in whose entry names the scopes its sign-in asks for", () => {
   });
 });
 
+/** A client registered at a vendor's server, for `redirect`. */
+const registration = (
+  client: { id: string; secret: string },
+  redirect: string
+) => ({
+  clientId: client.id,
+  clientSecret: client.secret,
+  clientName: "Grasp",
+  redirectUris: [redirect],
+  grantTypes: ["authorization_code", "refresh_token"],
+  responseTypes: ["code"],
+  tokenEndpointAuthMethod: "client_secret_basic" as const,
+  applicationType: "web",
+});
+
+/** A vendor's server at `origin`, offering `offer`. */
+const vendorServer = (origin: string, offer: Offer): LinearMcpFake => {
+  const server = linearMcpFake(origin);
+  offering(server, offer);
+  servers.set(server.origin, async (request) => await server.handle(request));
+  dns.set(new URL(server.origin).hostname, ["34.120.10.7"]);
+  return server;
+};
+
+describe("a built-in that names its sign-in's scopes and takes the company's client", () => {
+  it("keeps no client an admin entered where its server offers none of the listed scopes, signs in with one once it does, and refuses another entered later without changing anything", async () => {
+    const id = "sample-register-client";
+    const server = vendorServer(sampleRegisterClientOrigin, {
+      supported: ["write"],
+      challenge: "write",
+    });
+    const redirect = `${clientOrigin}${connectionCallbackPath}`;
+    const first = { id: "acme-register", secret: "acme-register-secret" };
+    const second = { id: "acme-register-2", secret: "acme-register-secret-2" };
+    server.registrations.push(
+      registration(first, redirect),
+      registration(second, redirect)
+    );
+    const admin = someone("admin");
+    const startWith = async (client: typeof first) =>
+      await exports.default.startConnection({
+        person: admin,
+        provider: id,
+        scope: "shared",
+        origin: clientOrigin,
+        returnTo: "/connectors",
+        client,
+      });
+    const refusedFirst = await outcome(startWith(first));
+    const shownAfterRefusal = await shownInCatalog(id);
+    const eventsAfterRefusal = await connectorEvents(id);
+    const rowAfterRefusal = await rowScopes(id);
+    offering(server, { supported: ["read", "write"], challenge: "read write" });
+    const { url } = await startWith(first);
+    const { code, state, iss } = server.consent(url);
+    const { connectionId } = await exports.default.finishConnection({
+      ...classesNow,
+      person: admin,
+      state,
+      code,
+      iss,
+    });
+    await withHeldWrite(admin, connectionId);
+    const before = await storedOf(connectionId, id);
+    offering(server, { supported: ["write"], challenge: "write" });
+    const refusedSecond = await outcome(startWith(second));
+
+    expect({
+      heldBefore: before.held.length,
+      refusedFirst,
+      shownAfterRefusal,
+      eventsAfterRefusal,
+      rowAfterRefusal,
+      asked: askedAt(url),
+      refusedSecond,
+      unchanged: await storedOf(connectionId, id),
+      shown: await shownInCatalog(id),
+    }).toStrictEqual({
+      heldBefore: 1,
+      refusedFirst: "connection.sign_in_unsupported",
+      shownAfterRefusal: { signInHost: undefined, companyClient: "needed" },
+      eventsAfterRefusal: [],
+      rowAfterRefusal: null,
+      asked: ["read"],
+      refusedSecond: "connection.sign_in_unsupported",
+      unchanged: before,
+      shown: {
+        signInHost: new URL(sampleRegisterClientOrigin).host,
+        companyClient: "entered",
+      },
+    });
+  });
+});
+
+describe("a built-in that names its sign-in's scopes and signs in with Grasp's app", () => {
+  it("asks for the listed scope with Grasp's app, through the relay, and is granted it", async () => {
+    const app = { id: "grasp-sample-register", secret: "register-secret" };
+    const at: Env = {
+      ...env,
+      APP_OAUTH_CLIENTS: JSON.stringify({
+        ...appClients,
+        "connector:sample-register-grasp": app,
+      }),
+    };
+    const server = vendorServer(sampleRegisterGraspOrigin, {
+      supported: ["read", "write", "secrets:read"],
+      challenge: "read write secrets:read",
+    });
+    const relayOrigin = "https://auth.joingrasp.app";
+    server.registrations.push(
+      registration(app, `${relayOrigin}/callback/connections`)
+    );
+    const person = someone();
+    const { url } = await startConnection(at, {
+      person,
+      provider: "sample-register-grasp",
+      scope: "personal",
+      origin: "https://acme.joingrasp.app",
+      callbackOrigin: relayOrigin,
+      returnTo: "/connectors",
+    });
+    const { connectionId } = await finishConnection(at, {
+      ...classesNow,
+      person,
+      ...server.consent(url),
+    });
+
+    expect({
+      asked: askedAt(url),
+      client: new URL(url).searchParams.get("client_id"),
+      granted: await env.DB.prepare(
+        "SELECT granted_scopes FROM connection_tokens WHERE connection_id = ?"
+      )
+        .bind(connectionId)
+        .first("granted_scopes"),
+    }).toStrictEqual({ asked: ["read"], client: app.id, granted: "read" });
+  });
+});
+
 describe("a built-in whose entry names no scopes", () => {
   it("asks for every scope its server offers, its challenge's first, as before", async () => {
     offering(linearItself, {
@@ -335,5 +742,19 @@ describe("a built-in whose entry names no scopes", () => {
     await expect(asked("linear")).resolves.toStrictEqual([
       "read write secrets:read",
     ]);
+  });
+
+  it("keeps a token whose answer lists more scopes than it asked for, as before", async () => {
+    grantingInAnswer(linearItself, "read write secrets:read admin");
+    const person = someone();
+    const { refused } = await signIn(linearItself, person, "linear");
+
+    expect({
+      outcome: refused ?? "ok",
+      kept: await keptFor(person.userId),
+    }).toStrictEqual({
+      outcome: "ok",
+      kept: [{ status: "active", tokens: 1 }],
+    });
   });
 });
