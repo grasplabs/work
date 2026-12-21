@@ -1,4 +1,7 @@
-import { connectorManifestSchema } from "@grasp-os/runtime/connector";
+import {
+  connectorManifestSchema,
+  hostTemplateOf,
+} from "@grasp-os/runtime/connector";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -6,6 +9,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import bundled from "#connectors";
 
+import { releaseManifest } from "../src/bundled-connectors.ts";
 import { bearer } from "../src/credential.ts";
 import { connectionToolChoices, connections } from "../src/db/schema.ts";
 import type { EgressProps } from "../src/egress.ts";
@@ -79,8 +83,9 @@ export const isApp = (provider: string): provider is AppName =>
  * the app's own sign-in for an app, whose connector is the one it names;
  * the sample ERP's account through the company network; the sample
  * tenant app's at its own authorization server; the sample company app's
- * at the host its token response names; and an admin's shared one for an
- * app on a host of its own.
+ * at the host its token response names; an admin's shared one for an
+ * app on a host of its own; and an admin's shared one, with a value for
+ * each field, for a connector that signs in with fields.
  */
 export const connectionOf = async (
   server: string,
@@ -169,6 +174,38 @@ export const connectionOf = async (
           : { user, secret: "a-password" },
     });
     // Its login isn't what the test reads back.
+    api.sent.length = 0;
+    return { id: connectionId, person };
+  }
+  // A connector that signs in with fields an admin types: a shared
+  // connection with a value for each, at the company's own address under
+  // each host template's domain, its check answered as signed in.
+  const manifest = releaseManifest(server);
+  if (manifest?.signIn?.kind === "fields") {
+    const person = someone("admin");
+    const hosts = Object.fromEntries(
+      manifest.hosts.flatMap((declared) => {
+        const template = hostTemplateOf(declared);
+        return template === undefined
+          ? []
+          : [[declared, `acme.${template.suffix ?? "fields.test"}`]];
+      })
+    );
+    const { check, fields } = manifest.signIn;
+    let checked = check.url;
+    for (const [declared, host] of Object.entries(hosts)) {
+      checked = checked.replace(declared, host);
+    }
+    api.fieldChecks.set(new URL(checked).href, check.holds);
+    const { connectionId } = await exports.default.connectWithKey({
+      classes: classesNow.classes,
+      person,
+      provider,
+      scope: "shared",
+      fields: Object.fromEntries(fields.map((field) => [field, `a-${field}`])),
+      hosts,
+    });
+    // Its check isn't what the test reads back.
     api.sent.length = 0;
     return { id: connectionId, person };
   }
@@ -275,8 +312,7 @@ export const tools = bundled.flatMap(({ manifest }) => {
   // catalog to leave out alone (catalog.test.ts), whose one tool is the
   // sample login app's; and `sample-books`, there for a host under its
   // vendor's domain (egress-credentials.test.ts), whose account is looked
-  // up at a host this harness doesn't answer for, as `sample-hire`'s fields
-  // are checked (field-sign-in.test.ts).
+  // up at a host this harness doesn't answer for.
   if (
     !parsed.success ||
     parsed.data.mcp !== undefined ||
@@ -284,8 +320,7 @@ export const tools = bundled.flatMap(({ manifest }) => {
     parsed.data.name === "sample-pipedrive" ||
     parsed.data.name === "sample-places" ||
     parsed.data.name === "sample-login-host" ||
-    parsed.data.name === "sample-books" ||
-    parsed.data.name === "sample-hire"
+    parsed.data.name === "sample-books"
   ) {
     return [];
   }

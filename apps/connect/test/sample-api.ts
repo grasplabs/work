@@ -156,8 +156,28 @@ const answer = (method: string, url: URL, listing: number): Response => {
   }
 };
 
+/**
+ * A JSON body holding an account at `pointer` (RFC 6901), as a field
+ * sign-in's check asks: an array where a step is an index.
+ */
+const holding = (pointer: string): unknown => {
+  let body: unknown = "an-account";
+  for (const step of pointer.split("/").slice(1).toReversed()) {
+    const inner = body;
+    body = /^\d+$/u.test(step)
+      ? Array.from({ length: Number(step) + 1 }, () => inner)
+      : { [step.replaceAll("~1", "/").replaceAll("~0", "~")]: inner };
+  }
+  return body;
+};
+
 /** The sample provider and the rest of the internet, for each test in the file. */
 export const fakeSampleApi = () => {
+  /**
+   * The checks of field sign-ins it answers as signed in: each URL, and
+   * where its answer holds the account (connectors-harness.ts).
+   */
+  const fieldChecks = new Map<string, string>();
   const counters = {
     /** How many of the next item writes it answers 429, doing nothing. */
     rateLimited: 0,
@@ -212,6 +232,7 @@ export const fakeSampleApi = () => {
     counters.holdingLookups = 0;
     counters.listing = 1;
     held.length = 0;
+    fieldChecks.clear();
   });
   const answerItems = async (method: string, url: URL): Promise<Response> => {
     const isItems = itemsPath.test(url.pathname);
@@ -284,7 +305,14 @@ export const fakeSampleApi = () => {
     }
     return Response.json({ id: hash.slice(0, 16) }, lookup.answer);
   };
-  const { sent } = fakeInternet(async (request, url) => {
+  /** A field sign-in's check, as the vendor answers someone signed in. */
+  const answerCheck = (request: Request, url: URL): Response | undefined => {
+    const holds = fieldChecks.get(url.href);
+    return request.method === "GET" && holds !== undefined
+      ? Response.json(holding(holds))
+      : undefined;
+  };
+  const answerElse = async (request: Request, url: URL): Promise<Response> => {
     // The account a key is for, as a client's connector looks it up
     // (fixtures/client-probe/connector.ts): one of its own for each key.
     if (url.hostname === sampleHost && url.pathname === "/v1/whoami") {
@@ -344,6 +372,10 @@ export const fakeSampleApi = () => {
     return url.hostname.endsWith(".storage.test")
       ? storage(url)
       : new Response("Taken");
-  });
-  return Object.assign(counters, { sent, held });
+  };
+  const { sent } = fakeInternet(
+    async (request, url) =>
+      answerCheck(request, url) ?? (await answerElse(request, url))
+  );
+  return Object.assign(counters, { sent, held, fieldChecks });
 };
