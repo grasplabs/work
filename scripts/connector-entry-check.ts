@@ -505,7 +505,7 @@ const clientOf = async (signIn: SignIn): Promise<Client | undefined> => {
  * settings in its query (`mcp.query`). A query that names a setting twice
  * is no entry's, so it stays in the URL, which the manifest then refuses.
  */
-const declaredAs = (
+export const declaredAs = (
   address: string
 ): { url: string; query?: Record<string, string> } => {
   const parsed = URL.parse(address);
@@ -857,21 +857,39 @@ const printable = (text: string): string =>
     (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`
   );
 
+/**
+ * Whether the server `found` connects in one click: a connector names it
+ * with `registration: "dcr"`, and nothing more is needed to add it.
+ */
+const connectsInOneClick = ({ usable, list }: Found): boolean =>
+  usable !== undefined &&
+  usable.client !== "registered" &&
+  !(list !== undefined && "failed" in list && list.never);
+
+/** What a check of a server came to: its lines, and how it is added. */
+interface Checked {
+  lines: string[];
+  oneClick: boolean;
+}
+
 /** Checks one server through the global `fetch`, which `guardedFetch` is. */
 const check = async (
   url: string,
   credential: Credential | undefined,
   seen: Seen
-): Promise<string[]> => {
+): Promise<Checked> => {
   const server = new URL(url);
   const { exchanges } = seen;
   if (!(await isPublicName(server))) {
     const host = failedLookup(seen.lookups);
-    return [
-      host === undefined
-        ? "Verdict: cannot be added: its host doesn't resolve to public internet addresses alone"
-        : `Verdict: could not check: the DNS lookup of ${host} failed`,
-    ];
+    return {
+      lines: [
+        host === undefined
+          ? "Verdict: cannot be added: its host doesn't resolve to public internet addresses alone"
+          : `Verdict: could not check: the DNS lookup of ${host} failed`,
+      ],
+      oneClick: false,
+    };
   }
   let signIn: SignIn | undefined;
   try {
@@ -923,37 +941,52 @@ const check = async (
     list,
     credential,
   };
-  return [
-    `Answers: ${answerText(first?.status)}`,
-    `Protocol version: ${versionText(list)}`,
-    ...signInLines(found, facts, metadata),
-    ...toolLines(found),
-    `Verdict: ${verdictOf(found)}`,
-  ];
+  return {
+    lines: [
+      `Answers: ${answerText(first?.status)}`,
+      `Protocol version: ${versionText(list)}`,
+      ...signInLines(found, facts, metadata),
+      ...toolLines(found),
+      `Verdict: ${verdictOf(found)}`,
+    ],
+    oneClick: connectsInOneClick(found),
+  };
 };
 
+/** What a server says of itself, and how it could be added. */
+export interface ServerReport {
+  /** A block of lines, its verdict last. */
+  block: string;
+  /** The verdict alone. */
+  verdict: string;
+  /** Whether it connects in one click (`registration: "dcr"`). */
+  oneClick: boolean;
+}
+
 /**
- * What the server at `url` says of itself and how it could be added, as a
- * block of lines, its verdict last. Connect's discovery sends through the
- * global `fetch`, so that is the guarded one while this runs: check servers
- * one after another.
+ * What the server at `url` says of itself and how it could be added.
+ * Connect's discovery sends through the global `fetch`, so that is the
+ * guarded one while this runs: check servers one after another.
  */
 export const checkServer = async (
   { name, url }: Server,
   network: Network,
   credential?: Credential
-): Promise<string> => {
+): Promise<ServerReport> => {
   const seen: Seen = { exchanges: [], lookups: [] };
   const before = globalThis.fetch;
   globalThis.fetch = guardedFetch(new URL(url), network, seen);
   try {
-    const lines = await check(url, credential, seen);
-    return [
-      name ?? url,
-      ...[`Address: ${url}`, ...lines].map((line) => `  ${line}`),
-    ]
-      .map(printable)
-      .join("\n");
+    const { lines, oneClick } = await check(url, credential, seen);
+    const shown = lines.map(printable);
+    return {
+      block: [
+        printable(name ?? url),
+        ...[printable(`Address: ${url}`), ...shown].map((line) => `  ${line}`),
+      ].join("\n"),
+      verdict: (shown.at(-1) ?? "").replace(/^Verdict: /u, ""),
+      oneClick,
+    };
   } finally {
     globalThis.fetch = before;
   }
@@ -1032,7 +1065,7 @@ const nodeFetch = globalThis.fetch;
 /** This machine's resolver: each server it has gets five seconds, once. */
 const resolver = new Resolver({ timeout: 5000, tries: 1 });
 
-const internet: Network = {
+export const internet: Network = {
   fetch: async (request) => await nodeFetch(request),
   addresses: async (host, type) => {
     try {
@@ -1069,7 +1102,7 @@ const main = async (): Promise<void> => {
       : positionals.map((url) => ({ url }));
   for (const server of servers) {
     // oxlint-disable-next-line no-await-in-loop -- one server after another (`checkServer`)
-    const block = await checkServer(server, internet, credential);
+    const { block } = await checkServer(server, internet, credential);
     process.stdout.write(`${block}\n\n`);
   }
 };

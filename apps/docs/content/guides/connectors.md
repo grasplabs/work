@@ -79,7 +79,7 @@ Every built-in connector requires a `catalog` entry that controls how people fin
 - `tags` optionally lists search terms, such as `["Issue tracking", "Engineering"]`.
 - `products` optionally lists product names people search for, such as Outlook finding Microsoft 365.
 
-Store `logo.png` (up to 40 KiB) in the built-in connector's directory. Grasp ships it with the web app. For a vendor MCP server, logo lookup defaults to the public registrable domain of `mcp.url`. Set optional top-level `domain` to a bare brand domain (such as `"linear.app"`) when the brand differs from the MCP host. Grasp uses `domain` only to fetch the logo through Logo.dev. It grants no network access and does not affect sign-in.
+Store `logo.png` (up to 40 KiB) in the built-in connector's directory. Grasp ships it with the web app. A built-in connector without one shows the first letter of its name. For a vendor MCP server, logo lookup defaults to the public registrable domain of `mcp.url`. Set optional top-level `domain` to a bare brand domain (such as `"linear.app"`) when the brand differs from the MCP host. Grasp uses `domain` only to fetch the logo through Logo.dev. It grants no network access and does not affect sign-in.
 
 For a URL-added MCP server, Connect fetches the logo server-side through Logo.dev when a key is configured, sending only the public registrable domain without tenant subdomains, paths or queries. Company-network servers and private domains are never sent to Logo.dev. If no logo is available, Integrations shows the first letter of the connector's name.
 
@@ -933,6 +933,14 @@ Before adding a vendor MCP server to a release, inspect it from the repo root. S
 ```sh
 node scripts/connector-entry-check.ts https://mcp.tracker.example/mcp
 ```
+
+To add many vendor MCP servers at once, list one per line with tab-separated columns: the server address, the name, the catalog category and, only when the brand's domain differs from the server's, that domain for the logo. The connector's `id` is its name in lowercase words joined by `-`.
+
+```sh
+LOGO_DEV_SECRET_KEY=… node scripts/catalog-add.ts apps.tsv
+```
+
+The command checks each server like `connector-entry-check.ts`, without a credential. It adds only servers that connect in one click (`registration: "dcr"`) and are not yet in the catalog. For each one it writes the entry, the Logo.dev logo when usable, and the contract lines in `apps/connect/contracts.txt`. Logos that are too small, far from square, nearly empty, one colour, or light on a transparent ground are skipped, and the connector shows its letter mark instead. The command prints one table row per server and writes a local HTML page that shows each new logo on the light ground Grasp draws it on, for review. New connectors have no tagline, so Integrations describes them by their category.
 
 ## Generating tools from OpenAPI
 

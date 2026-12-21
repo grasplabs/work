@@ -16,14 +16,18 @@ const connectors = path.resolve(
 );
 
 describe("built-in connector logos", () => {
-  it("ships one local PNG per connector under its catalog ID", () => {
-    const ids = globSync(["*/index.ts", "*/package.json"], {
-      cwd: connectors,
-    }).map((file) => path.dirname(file));
-    const images = globSync("*/logo.png", { cwd: connectors });
-    expect(new Set(images.map((file) => path.dirname(file)))).toStrictEqual(
-      new Set(ids)
+  // A connector Logo.dev has no usable logo for ships none: the web draws
+  // its letter mark (provider-mark.tsx), as for a logo that doesn't load.
+  it("ships a local PNG only for a connector of the release, under its catalog ID", () => {
+    const ids = new Set(
+      globSync(["*/index.ts", "*/package.json"], {
+        cwd: connectors,
+      }).map((file) => path.dirname(file))
     );
+    const images = globSync("*/logo.png", { cwd: connectors });
+    expect(
+      images.map((file) => path.dirname(file)).filter((id) => !ids.has(id))
+    ).toStrictEqual([]);
     for (const file of images) {
       const id = path.dirname(file);
       const bytes = new Uint8Array(readFileSync(path.join(connectors, file)));

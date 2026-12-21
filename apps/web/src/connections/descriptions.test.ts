@@ -13,7 +13,7 @@ import {
 
 // What an app in the catalog is for: Grasp's own connectors, the suites and
 // the built-ins serving their vendor's MCP server, in a short tagline in the
-// page's language; a connector made from a URL has none.
+// page's language where it has one; a connector made from a URL has none.
 
 // The release's: each package under packages/connectors, by its provider as
 // the catalog lists it, and each connector serving a vendor's MCP server.
@@ -67,12 +67,18 @@ describe(descriptionOf, () => {
   });
 });
 
+// A connector of the release may have no tagline: lists word it by its
+// category and its page by a general sentence (integration-facts.ts).
+const worded = Object.entries(ownDescriptions).flatMap(([source, byId]) =>
+  Object.keys(byId ?? {}).map((id) => ({ source, id }))
+);
+
 describe("Grasp's own taglines", () => {
-  it("are one for each connector of the release, and for nothing else", () => {
-    const worded = Object.entries(ownDescriptions).flatMap(([source, byId]) =>
-      Object.keys(byId ?? {}).map((id) => keyOf({ source, id }))
+  it("are each for a connector of the release", () => {
+    const release = new Set(own.map(keyOf));
+    expect(worded.map(keyOf).filter((key) => !release.has(key))).toStrictEqual(
+      []
     );
-    expect(worded.toSorted()).toStrictEqual(own.map(keyOf).toSorted());
   });
 });
 
@@ -82,13 +88,13 @@ describe(matchedDescriptionOf, () => {
   });
 
   it("matches Grasp's own connectors in the English the English page shows, as well as in the page's language", () => {
-    const english = own.map(descriptionOf);
-    expect(own.map(matchedDescriptionOf)).toStrictEqual(
+    const english = worded.map(descriptionOf);
+    expect(worded.map(matchedDescriptionOf)).toStrictEqual(
       english.map((words) => `${words} ${words}`)
     );
     i18n.loadAndActivate({ locale: "de", messages: german });
-    expect(own.map(matchedDescriptionOf)).toStrictEqual(
-      own.map((entry, at) => `${descriptionOf(entry)} ${english[at]}`)
+    expect(worded.map(matchedDescriptionOf)).toStrictEqual(
+      worded.map((entry, at) => `${descriptionOf(entry)} ${english[at]}`)
     );
     expect(matchedDescriptionOf(madeFromUrl)).toBe("");
   });
