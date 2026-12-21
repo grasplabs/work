@@ -1281,6 +1281,18 @@ describe("the Connectors pages, back from a sign-in", () => {
       catalogOf(old)
     );
     const hiddenFromMember = said();
+    unmounted();
+    // Hidden from the company too: offering it again would connect no one,
+    // so the page says only where to go.
+    await shown(
+      oldAt,
+      [],
+      person(),
+      catalogOf(builtIn, { ...old, offered: false })
+    );
+    const notOffered = [...document.querySelectorAll('[data-slot="alert"]')]
+      .map((each) => wordsOf(each))
+      .filter((words) => /offered|catalog/u.test(words));
 
     expect({
       admin,
@@ -1290,7 +1302,11 @@ describe("the Connectors pages, back from a sign-in", () => {
       signIn,
       memberAdminConnects,
       hiddenFromMember,
+      notOffered,
     }).toStrictEqual({
+      notOffered: [
+        "Linear is now in Grasp's catalog.Connect it there, then remove this connector. Accounts connected here keep working until you remove it.Open Linear",
+      ],
       admin: {
         ...linked,
         words:

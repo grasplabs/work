@@ -165,7 +165,12 @@ const Notices = ({
   const whyNoConnectOf = useWhyNoConnect();
   const app = integration.name;
   const read = catalog.state === "ready";
-  const why = read ? whyNoConnectOf(integration, identity) : undefined;
+  // A built-in took its place: offering this one again connects no one,
+  // so only that notice speaks.
+  const why =
+    read && integration.supersededBy === undefined
+      ? whyNoConnectOf(integration, identity)
+      : undefined;
   return (
     <>
       <PageBanner
