@@ -4,6 +4,7 @@ import {
   filledHost,
   hostTemplateOf,
   openIdScopes,
+  plainEndpointSchema,
   signInHeaders,
   tenantKinds,
   withTenant,
@@ -505,16 +506,35 @@ const appClientSchema = z.strictObject({
 });
 
 /**
- * Grasp's client at the app `provider`, from `APP_OAUTH_CLIENTS`, by that
- * name only. A map that doesn't parse, or an entry that doesn't, leaves
- * that app unset, and is logged by its name, never its value. Read at
- * each sign-in and renewal, never kept: a secret Grasp replaces is the
- * one the next request sends.
+ * Grasp's app at the vendor of a built-in (`connector:<name>`): its
+ * client, and the vendor's page where the app is installed (`install`),
+ * which connect sends a person's browser to right after they signed in
+ * with the app, where it is installed nowhere they can reach yet
+ * (installations.ts). Held to an OAuth endpoint's rules: https on a DNS
+ * name, as the URL parser writes it, with no credentials, port, query or
+ * fragment; and on the host of the sign-in the built-in pins, or a name
+ * under it (connector-providers.ts `graspClientOf`). Rollout: a connect
+ * from before this field refuses an entry that has it, and leaves the app
+ * unset, so it goes into a stage's store only once every client of the
+ * stage runs a release that reads it.
  */
-export const appClient = (
+const graspAppSchema = appClientSchema.extend({
+  install: plainEndpointSchema.optional(),
+});
+export type GraspApp = z.infer<typeof graspAppSchema>;
+
+/**
+ * Entry `provider` of `APP_OAUTH_CLIENTS`, as `schema` reads it. A map
+ * that doesn't parse, or an entry that doesn't, leaves that app unset,
+ * and is logged by its name, never its value. Read at each sign-in and
+ * renewal, never kept: a secret Grasp replaces is the one the next
+ * request sends.
+ */
+const clientEntry = <Entry>(
   env: Env,
-  provider: string
-): OAuthClientCredentials | undefined => {
+  provider: string,
+  schema: z.ZodType<Entry>
+): Entry | undefined => {
   const raw = env.APP_OAUTH_CLIENTS;
   if (raw === undefined || raw === "") {
     return undefined;
@@ -533,13 +553,30 @@ export const appClient = (
   if (!Object.hasOwn(clients.data, provider)) {
     return undefined;
   }
-  const client = appClientSchema.safeParse(clients.data[provider]);
+  const client = schema.safeParse(clients.data[provider]);
   if (!client.success) {
     log.error("config.invalid", { var: "APP_OAUTH_CLIENTS", provider });
     return undefined;
   }
   return client.data;
 };
+
+/** Grasp's client at the app `provider`, from `APP_OAUTH_CLIENTS`, by that name only. */
+export const appClient = (
+  env: Env,
+  provider: string
+): OAuthClientCredentials | undefined =>
+  clientEntry(env, provider, appClientSchema);
+
+/**
+ * Grasp's app at a built-in's vendor, entry `key` of `APP_OAUTH_CLIENTS`,
+ * read as `appClient` reads an app's: one whose `install` breaks an OAuth
+ * endpoint's rules (https on a DNS name, as the URL parser writes it, with
+ * no credentials, port, query or fragment) leaves it unset as any other
+ * broken entry does.
+ */
+export const graspApp = (env: Env, key: string): GraspApp | undefined =>
+  clientEntry(env, key, graspAppSchema);
 
 /**
  * `account` as the account at the hosts a connection signed in with: one

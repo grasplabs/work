@@ -793,6 +793,16 @@ interface OAuthDeclaration {
 interface GraspAppDeclaration extends OAuthDeclaration {
   registration: "grasp";
   oauth: PinnedSignInDeclaration;
+  /**
+   * Where the vendor counts the installations of Grasp's app that the
+   * person who just signed in can reach: an HTTPS URL on the host of
+   * `oauth`'s issuer or a name under it, which connect GETs with their
+   * new token, and the JSON pointer to the number in its answer (`count`,
+   * such as `/total_count`). Where the count is zero, and the deployment
+   * names the app's install page, connect sends them there to install it,
+   * and back. Each token of the pointer is letters, digits and `_`.
+   */
+  installations?: { url: string; count: string };
 }
 
 /**

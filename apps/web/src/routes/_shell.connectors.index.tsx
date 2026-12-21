@@ -102,7 +102,8 @@ import type { Loaded } from "../load-from-core.tsx";
 // + opens the connect dialog. The search narrows every app.
 // What an admin still has to revoke by hand stands above. Core's callback
 // sends a flow that failed back here with `connectionError=<code>`, and one
-// that worked with `connection=<id>`.
+// that worked with `connection=<id>` (and `approval=pending` where Grasp's
+// app at the vendor still awaits an owner's approval).
 
 /** Which apps the pills narrow the page to: all, or one of these. */
 type Show = "connected" | "company" | "personal";
@@ -122,6 +123,8 @@ interface IntegrationsSearch {
   connectionRelease?: string;
   /** A connection a flow just made, when core sent it back here. */
   connection?: string;
+  /** Grasp's app at the vendor still awaits an owner's approval (core's callback). */
+  approval?: "pending";
 }
 
 /** How many apps are drawn at first, and with every step further down. */
@@ -395,9 +398,11 @@ const Others = ({
  */
 const Returned = ({
   connection,
+  pending,
   integrations,
 }: {
   connection: string | undefined;
+  pending: boolean;
   integrations: readonly Integration[];
 }) => {
   const navigate = useNavigate({ from: "/connectors/" });
@@ -421,11 +426,16 @@ const Returned = ({
       again={returned.again}
       app={connectedTo?.name ?? ""}
       connection={returned.connection}
+      pending={pending}
       reads={reads}
       onShown={() => {
         void navigate({
           replace: true,
-          search: (last) => ({ ...last, connection: undefined }),
+          search: (last) => ({
+            ...last,
+            connection: undefined,
+            approval: undefined,
+          }),
         });
       }}
     />
@@ -723,8 +733,15 @@ const Integrations = () => {
   const { catalog, connections, known, requests, toRevoke, uses } =
     Route.useLoaderData();
   const { identity } = Route.useRouteContext();
-  const { q, group, show, connectionError, connectionRelease, connection } =
-    Route.useSearch();
+  const {
+    q,
+    group,
+    show,
+    connectionError,
+    connectionRelease,
+    connection,
+    approval,
+  } = Route.useSearch();
   const { t, i18n } = useLingui();
   const listed = connections.state === "ready" ? connections.data : undefined;
   const integrations = integrationsOf(
@@ -820,7 +837,11 @@ const Integrations = () => {
             size="sm"
             title={kind ?? t`Connectors`}
           />
-          <Returned connection={connection} integrations={integrations} />
+          <Returned
+            connection={connection}
+            integrations={integrations}
+            pending={approval === "pending"}
+          />
           <Notices
             connectionError={connectionError}
             support={{ connectionRelease }}
@@ -891,6 +912,7 @@ export const Route = createFileRoute("/_shell/connectors/")({
       textOf(search.connectionRelease)
     ).data,
     connection: textOf(search.connection),
+    approval: search.approval === "pending" ? search.approval : undefined,
   }),
   // No `shouldReload`: the router reads the page again as it is entered,
   // when another admin may have connected, and not when only the search

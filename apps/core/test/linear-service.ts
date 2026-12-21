@@ -19,6 +19,7 @@ import {
   linearMcpFake,
   linearOrigin,
 } from "../../connect/test/linear-mcp-fake.ts";
+import { appClients } from "../../connect/test/provider-config.ts";
 
 /**
  * Where tests approve a sign-in at Linear: POST `{ url }`, the
@@ -36,9 +37,29 @@ export const linearPressOrigin = "https://mcp.linear-press.example";
 
 /**
  * Where connect's `sample-notes` fixture says its vendor's server is: the
- * built-in that signs in with Grasp's own app.
+ * built-in that signs in with Grasp's own app, which knows that app as
+ * registered for the stage's relay the tests use (connections.test.ts),
+ * and counts its installations at `/user/installations`.
  */
 const sampleNotesOrigin = "https://mcp.sample-notes.test";
+
+/** The page where Grasp's app at Sample notes' vendor is installed, as core's tests give connect. */
+export const sampleNotesInstallPage = `${sampleNotesOrigin}/apps/grasp-sample/installations/new`;
+
+/**
+ * Where tests set how many installations of Grasp's app Sample notes'
+ * vendor counts from now on: POST `{ count }`. One until a test says
+ * otherwise, so a sign-in elsewhere finds it installed.
+ */
+export const sampleNotesInstallationsUrl =
+  "https://linear-control.test/installations";
+
+const installationsRequestSchema = z.object({
+  count: z.number().int().min(0),
+});
+
+/** How many installations Sample notes' vendor counts now. */
+let sampleNotesInstallations = 1;
 
 /**
  * Linear's server where a search by an app's website looks for one: under
@@ -89,16 +110,47 @@ const toolCallSchema = z.object({
 
 const fakes = new Map<string, ReturnType<typeof linearMcpFake>>();
 
+/** The fake at `origin`, new: Sample notes' knows Grasp's app there. */
+const newFake = (origin: string): ReturnType<typeof linearMcpFake> => {
+  const fake = linearMcpFake(origin);
+  if (origin === sampleNotesOrigin) {
+    const app = appClients["connector:sample-notes"];
+    fake.registrations.push({
+      clientId: app.id,
+      clientSecret: app.secret,
+      clientName: "Grasp",
+      redirectUris: ["https://auth.joingrasp.app/callback/connections"],
+      grantTypes: ["authorization_code", "refresh_token"],
+      responseTypes: ["code"],
+      tokenEndpointAuthMethod: "client_secret_basic",
+      applicationType: "web",
+    });
+  }
+  return fake;
+};
+
 /** The fake at `url`'s origin, made on first use. */
 const fakeAt = (url: string): ReturnType<typeof linearMcpFake> => {
   const { origin } = new URL(url);
-  const fake = fakes.get(origin) ?? linearMcpFake(origin);
+  const fake = fakes.get(origin) ?? newFake(origin);
   fakes.set(origin, fake);
   return fake;
 };
 
 /** The `LINEAR` service's answer to `request`, in Node. */
 export const linearService = async (request: Request): Promise<Response> => {
+  if (request.url === sampleNotesInstallationsUrl) {
+    ({ count: sampleNotesInstallations } = installationsRequestSchema.parse(
+      await request.json()
+    ));
+    return new Response(null, { status: 204 });
+  }
+  if (
+    request.method === "GET" &&
+    request.url === `${sampleNotesOrigin}/user/installations`
+  ) {
+    return Response.json({ total_count: sampleNotesInstallations });
+  }
   if (request.url === linearConsentUrl) {
     const { url } = consentRequestSchema.parse(await request.json());
     return Response.json(fakeAt(url).consent(url));

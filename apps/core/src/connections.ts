@@ -35,6 +35,7 @@ import {
   connectorRequestSchema,
   connectorSuggestionSchema,
   connectorToolsRequestSchema,
+  isInstallState,
   publicServerUrlSchema,
   suiteToolsRequestSchema,
   releaseNameSchema,
@@ -45,7 +46,6 @@ import type {
   AppRequest,
   AppRequestInput,
   CatalogEntry,
-  Connected,
   CatalogSource,
   ConnectionScope,
   CatalogTool,
@@ -55,6 +55,8 @@ import type {
   ConnectionsApi,
   ConnectionToolChoices,
   ConnectorTools,
+  FlowFinished,
+  InstallReturn,
   ServerCheck,
   SuggestionState,
   ServerSearch,
@@ -141,7 +143,10 @@ import { inList } from "./db/d1.ts";
 import { errorResponse } from "./errors.ts";
 import { spendMonth } from "./model-spend.ts";
 import { nativeTenants } from "./native-tool-classes.gen.ts";
-import { startOAuthConnection } from "./oauth-relay.ts";
+import {
+  relayedAuthorizationUrl,
+  startOAuthConnection,
+} from "./oauth-relay.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
@@ -1777,6 +1782,37 @@ const supportParams = (env: Env): [string, string][] => {
 };
 
 /**
+ * Where a flow that `finished` goes on to, rather than back: the page where
+ * Grasp's app, which signed in, is installed, where connect counts no
+ * installation of it the person can reach, with its state put through the
+ * relay, so the person comes back through it as they came. None without a
+ * relay that signs it, which the vendor's setup address is.
+ */
+const installPageOf = async (
+  env: Env,
+  config: SignInConfig,
+  finished: FlowFinished
+): Promise<URL | undefined> => {
+  const { callbackOrigin } = config;
+  if (finished.install === undefined || callbackOrigin === undefined) {
+    return undefined;
+  }
+  try {
+    return new URL(
+      await relayedAuthorizationUrl(
+        env,
+        config.origin,
+        callbackOrigin,
+        finished.install
+      )
+    );
+  } catch {
+    // Connected all the same: back as any flow goes, uninstalled.
+    return undefined;
+  }
+};
+
+/**
  * The provider's redirect back, on the client's origin. The session cookie
  * comes along (a top-level navigation sends `SameSite=Lax` cookies), and
  * connect finishes the flow only for the person who started it, so a
@@ -1837,7 +1873,27 @@ export const handleConnectionCallback = async (
     await env.CONNECT.abandonFlow(state);
     return failed(authErrors.create("auth.unauthenticated").code);
   }
-  let finished: Connected & { returnTo: string };
+  // Back from installing Grasp's app at the vendor, after signing in with
+  // it: connected already, and back to where they started, saying where
+  // the vendor still counts no installation that an owner there has to
+  // approve it. Nothing but the state is read of what came back.
+  if (isInstallState(state)) {
+    let returned: InstallReturn;
+    try {
+      const person = await personOf(env, identity);
+      startedFrom = await env.CONNECT.flowReturn({ person, state });
+      returned = await env.CONNECT.finishInstall({ person, state });
+    } catch (error) {
+      return failed(errorCodeOf(error), true);
+    }
+    const back = onOrigin(config.origin, returned.returnTo) ?? integrationsPage;
+    back.searchParams.set("connection", returned.connectionId);
+    if (returned.installed === false) {
+      back.searchParams.set("approval", "pending");
+    }
+    return redirect(back);
+  }
+  let finished: FlowFinished;
   let askedAgain: boolean;
   try {
     const person = await personOf(env, identity);
@@ -1894,6 +1950,10 @@ export const handleConnectionCallback = async (
   }
   // A chat app may be waiting on it (channels/connect-own.ts).
   onConnected?.(identity.userId);
+  const installing = await installPageOf(env, config, finished);
+  if (installing !== undefined) {
+    return redirect(installing);
+  }
   const back = onOrigin(config.origin, finished.returnTo) ?? integrationsPage;
   back.searchParams.set("connection", finished.connectionId);
   return redirect(back);

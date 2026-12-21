@@ -13,7 +13,8 @@ import { ConnectedToast, returnedOf } from "./connected-toast.tsx";
 // What a flow ends on, once the provider sent the person back: a toast in
 // the corner, never a dialog, saying what was connected, whether again,
 // who may use it, and for a new one to a suite or an app, the reads that
-// connecting allowed, once.
+// connecting allowed, or that an owner at the app still has to approve
+// Grasp's app there, once.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -57,10 +58,12 @@ const returned = async (
   {
     app = "Microsoft 365",
     again = false,
+    pending = false,
     reads = 0,
   }: {
     app?: string;
     again?: boolean;
+    pending?: boolean;
     /** What was read of the reads connecting allowed, or still `unread`. */
     reads?: number | null | "unread";
   } = {}
@@ -82,6 +85,7 @@ const returned = async (
             again={again}
             app={app}
             connection={shown}
+            pending={pending}
             reads={read}
             onShown={() => {
               count.said += 1;
@@ -177,6 +181,18 @@ describe("what a connection ends on", () => {
     expect(toasts()).toStrictEqual([
       expect.stringMatching(
         /Microsoft 365 is connected.*Only you can use it\./u
+      ),
+    ]);
+  });
+
+  it("says an owner at the app still has to approve Grasp's app, when the vendor counts no installation yet", async () => {
+    await returned(
+      connection({ source: "connector", provider: "notes", name: "Notes" }),
+      { app: "Notes", pending: true }
+    );
+    expect(toasts()).toStrictEqual([
+      expect.stringMatching(
+        /Notes is connected.*An owner of your organization at Notes still has to approve Grasp's app\./u
       ),
     ]);
   });

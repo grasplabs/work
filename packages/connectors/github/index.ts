@@ -3,7 +3,8 @@ import { defineConnector } from "@grasp-os/sdk/connector";
 export default defineConnector({
   // Grasp's app there is a GitHub App: what it reaches is set where it is
   // registered, whatever scopes are asked, and an organization's private
-  // repositories only once that organization installs it. Its user tokens
+  // repositories only once that organization installs it, which connecting
+  // leads to where nothing has it yet (`installations`). Its user tokens
   // must expire: only those come with the refresh token a connection needs.
   // GitHub names no revocation endpoint. The server is free with an account;
   // only writes can cost, by starting the company's GitHub Actions or Copilot.
@@ -25,6 +26,12 @@ export default defineConnector({
       // browser is signed in to, with the authorization it remembers: they
       // could neither pick another account nor see what they approve.
       authorizationParams: { prompt: "select_account" },
+    },
+    // The app's installations the person's user token can reach; none,
+    // and connect sends them to install it.
+    installations: {
+      url: "https://api.github.com/user/installations",
+      count: "/total_count",
     },
   },
 });

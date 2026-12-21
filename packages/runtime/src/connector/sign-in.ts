@@ -1065,6 +1065,21 @@ export const signInHeaders = (
 export const endpointHost = (value: string): string | undefined =>
   urlOf(value)?.hostname;
 
+/**
+ * Whether `url` is at the vendor whose sign-in is at `issuer`: on the
+ * issuer's own host or a name under it (`api.vendor.com` for
+ * `vendor.com`), which only whoever holds the issuer's name can serve.
+ */
+export const atIssuersHost = (url: string, issuer: string): boolean => {
+  const host = endpointHost(url);
+  const issuerHost = endpointHost(issuer);
+  return (
+    host !== undefined &&
+    issuerHost !== undefined &&
+    (host === issuerHost || host.endsWith(`.${issuerHost}`))
+  );
+};
+
 /** An app's provider record: how a person signs in to it. */
 export const signInSchema = z.discriminatedUnion("kind", [
   oauth2SignInSchema,
