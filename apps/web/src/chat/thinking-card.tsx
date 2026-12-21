@@ -89,7 +89,7 @@ const styles = stylex.create({
   },
   // The picture as wide as the card, its height from its view box.
   picture: { display: "block", width: "100%", height: "auto" },
-  // A neuron's ink: plain, warm (the beat on it), or open (still being thought).
+  // A neuron's ink: plain, or warm (the beat on it).
   neuron: {
     color: colors.foreground,
     transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
@@ -97,7 +97,6 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   warm: { color: heat },
-  open: { color: colors.mutedForeground },
   faint: { opacity: 0.3 },
   // What moves as the shape moves on: the camera, a neuron growing where it stands.
   moving: {
@@ -191,7 +190,6 @@ const ShapeNeuron = ({
     <g
       {...stylex.props(
         styles.neuron,
-        !warm && neuron.state === "open" && styles.open,
         warm && styles.warm,
         faint && styles.faint
       )}

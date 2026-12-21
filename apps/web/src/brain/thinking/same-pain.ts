@@ -4,15 +4,7 @@ import type { ThinkingMove, ThinkingStep } from "@grasp-os/shared/thinking";
 import { BEAT, cut, inTurn, readFor, sayLength } from "./beats.ts";
 import type { BeatSay, ThinkingBeat } from "./beats.ts";
 import type { ShapeGround } from "./ground.ts";
-import {
-  CAPTION,
-  NAME,
-  PAIR_UNDER,
-  PHONE,
-  RING,
-  SAG,
-  TEAM_R,
-} from "./layout.ts";
+import { CAPTION, NAME, PAIR_UNDER, RING, SAG, TEAM_R } from "./layout.ts";
 import type {
   MapRoom,
   NeuronState,
@@ -285,9 +277,8 @@ const roomFor = (figure: SamePainFigure, room: MapRoom): Room => {
   const W = room.width;
   const H = room.height;
   const top = H / 2 - CAPTION.down - CAPTION.high / 2 - CAPTION.under;
-  // On a phone the way back stands at the foot of the room.
-  const bottom = -H / 2 + (W < PHONE.width ? PHONE.foot : 0);
-  const line = W < PHONE.small ? NAME.small : NAME.line;
+  const bottom = -H / 2;
+  const { line } = NAME;
   const r = Math.min(
     Math.max(Math.min(W, H) * TEAM_R.share, TEAM_R.least),
     TEAM_R.most

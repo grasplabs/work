@@ -331,9 +331,11 @@ export const useBrainSection = (
       : undefined;
   const isToolsSection = pathname === "/brain/sections/tools";
   const overview = pathname === "/brain" && spaceShown === undefined;
+  // The stem is the sources' space, which the tree leaves out: its address marks Sources.
+  const inStem = spaceShown === "stem";
   const activeTreeKey = isToolsSection
     ? "tools"
-    : (noteId ?? spaceShown ?? null);
+    : (noteId ?? (inStem ? undefined : spaceShown) ?? null);
   const admin = isAdmin(identity.role);
 
   return {
@@ -354,22 +356,30 @@ export const useBrainSection = (
     groups: [
       {
         id: "library",
-        rows: buildLibraryRows(pathname, sourceCount, admin, {
-          sources: t({
-            message: "Sources",
-            context: "the Brain's sources page",
-          }),
-          memories: t({
-            message: "Memories",
-            context: "the Brain's memories page",
-          }),
-          skills: t({ message: "Skills", context: "the Brain's skills page" }),
-          opportunities: t({
-            message: "Opportunities",
-            context: "the Brain's opportunities page",
-          }),
-          interviews: t`Interviews`,
-        }),
+        rows: buildLibraryRows(
+          inStem ? "/brain/sources" : pathname,
+          sourceCount,
+          admin,
+          {
+            sources: t({
+              message: "Sources",
+              context: "the Brain's sources page",
+            }),
+            memories: t({
+              message: "Memories",
+              context: "the Brain's memories page",
+            }),
+            skills: t({
+              message: "Skills",
+              context: "the Brain's skills page",
+            }),
+            opportunities: t({
+              message: "Opportunities",
+              context: "the Brain's opportunities page",
+            }),
+            interviews: t`Interviews`,
+          }
+        ),
       },
       {
         id: "spaces",

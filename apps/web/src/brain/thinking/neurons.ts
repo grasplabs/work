@@ -3,10 +3,9 @@ import { LIGHT } from "./layout.ts";
 
 // The neurons an answer's thinking card prints, from one set of
 // designs (grasplabs/prototype `lib/neuron-library.ts`): `DESIGNS` of each
-// kind, a cell (a soma, its first dendrite up and longest, the rest round
-// it, a twig or two each), a small cell (three short branches, for
-// something said), and a crowned cell (its dendrites over its upper half
-// only, so its name stands clear under it). A design is kept only if it is
+// kind, a small cell (three short branches, for something said) and a
+// crowned cell (a soma, its first dendrite up and longest, the rest over its
+// upper half only, a twig or two each, so its name stands clear under it). A design is kept only if it is
 // balanced and its branches stand apart, and a note always gets the same
 // one (`designFor`). How large, how fine it is printed and whether it is
 // hollow are the caller's; how lit and warm, the drawing's. And the nerves
@@ -17,7 +16,7 @@ import { LIGHT } from "./layout.ts";
 /** How many designs there are of each kind. */
 const DESIGNS = 30;
 
-type NeuronKind = "cell" | "small" | "crowned";
+type NeuronKind = "small" | "crowned";
 
 /** One line of dots along a curve from one point, bowing through another, to a third, tapering from `from` to `to`. */
 interface Curve {
@@ -57,25 +56,25 @@ const curveLength = (curve: Curve): number =>
   Math.hypot(curve.cx - curve.x1, curve.cy - curve.y1) +
   Math.hypot(curve.x2 - curve.cx, curve.y2 - curve.cy);
 
-/** The angle a branch leaves the soma at: the first up, the rest round it; crowned, over its upper half only. */
+/** The angle a branch leaves the soma at: small, round it; crowned, the first up and the rest over its upper half only. */
 const branchAngle = (
   kind: NeuronKind,
   branch: number,
   branches: number,
   random: () => number
 ): number => {
-  if (branch === 0 && kind !== "small") {
-    return Math.PI / 2 + (random() - 0.5) * 0.5;
-  }
-  if (kind === "crowned") {
+  if (kind === "small") {
     return (
-      Math.PI * 0.1 +
-      ((branch - 1) / Math.max(branches - 2, 1)) * Math.PI * 0.8 +
-      (random() - 0.5) * 0.3
+      (branch / branches) * Math.PI * 2 + Math.PI / 2 + (random() - 0.5) * 0.8
     );
   }
+  if (branch === 0) {
+    return Math.PI / 2 + (random() - 0.5) * 0.5;
+  }
   return (
-    (branch / branches) * Math.PI * 2 + Math.PI / 2 + (random() - 0.5) * 0.8
+    Math.PI * 0.1 +
+    ((branch - 1) / Math.max(branches - 2, 1)) * Math.PI * 0.8 +
+    (random() - 0.5) * 0.3
   );
 };
 
@@ -182,7 +181,6 @@ const wellMade = (design: Omit<NeuronDesign, "index">): boolean => {
 const library = new Map<NeuronKind, NeuronDesign[]>();
 
 const kindSeed: Record<NeuronKind, number> = {
-  cell: 0,
   small: 13,
   crowned: 29,
 };
@@ -213,16 +211,9 @@ const hash = (text: string): number => {
   return Math.abs(value);
 };
 
-/** The kind a neuron is drawn as: something said a small cell; one whose name stands under it crowned; else a cell. */
-export const neuronKind = (neuron: {
-  kind: string;
-  crown?: boolean;
-}): NeuronKind => {
-  if (neuron.kind === "gap" || neuron.kind === "statement") {
-    return "small";
-  }
-  return neuron.crown === true ? "crowned" : "cell";
-};
+/** The kind a neuron is drawn as: one whose name stands under it crowned (a team, a workflow); something said a small cell. */
+export const neuronKind = (neuron: { crown?: boolean }): NeuronKind =>
+  neuron.crown === true ? "crowned" : "small";
 
 /** The design a neuron is drawn with: of its kind, by its id, so a note always looks the same. */
 export const designFor = (id: string, kind: NeuronKind): NeuronDesign => {

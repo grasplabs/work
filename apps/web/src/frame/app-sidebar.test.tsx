@@ -542,6 +542,11 @@ describe("the sidebar's rows", () => {
       await go("/brain", { region: "parietal" });
     });
     const oldRegion = currentRows();
+    // The sources' space, as a note's crumb leads there: the tree leaves it out, Sources is current.
+    await act(async () => {
+      await go("/brain", { space: "stem" });
+    });
+    const stem = currentRows();
     await act(async () => {
       await go("/apps/invoices", { view: "code" });
     });
@@ -561,6 +566,7 @@ describe("the sidebar's rows", () => {
       space,
       deletedSpace,
       oldRegion,
+      stem,
       appCode,
       agent: currentRows(),
     }).toStrictEqual({
@@ -572,6 +578,7 @@ describe("the sidebar's rows", () => {
       space: { current: [true], label: "Company4" },
       deletedSpace: ["Brain"],
       oldRegion: ["Brain"],
+      stem: ["Sources"],
       appCode: ["Apps"],
       agent: ["Agents"],
     });

@@ -6,10 +6,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { testWorkspace } from "../test-workspace.ts";
 import { BEAT, readFor, sayLength } from "./beats.ts";
-import { cardView, linesOf, printed, VIEW } from "./card-print.ts";
+import { CARD_ROOM, cardView, linesOf, printed, VIEW } from "./card-print.ts";
 import { cardGround } from "./ground.ts";
 import { hoursAt, hoursBeats, hoursMap } from "./hours.ts";
 import type { FigureWork, HoursFigure } from "./hours.ts";
+import type { ThinkingMap } from "./layout.ts";
 import { thinkingIn, thinkingSchedule } from "./play.ts";
 import { samePainBeats } from "./same-pain.ts";
 import type { SamePainFigure } from "./same-pain.ts";
@@ -81,14 +82,25 @@ const [teams, said, together] = trace.map((_, at) =>
   samePain(figureAt(trace, at, ground))
 );
 
-/** Rooms from a phone's to a large monitor's. */
-const ROOMS = [
-  { width: 336, height: 484 },
-  { width: 430, height: 620 },
-  { width: 760, height: 560 },
-  { width: 1100, height: 760 },
-  { width: 1600, height: 900 },
-];
+/** The card's width on screen, from a phone's to a large monitor's. */
+const SHOWN = [300, 390, 600, 760];
+
+/** The neurons whose soma the card's camera leaves outside its picture, at `shown` pixels wide. */
+const outsideCard = (map: ThinkingMap, shown: number): string[] => {
+  const [x0 = 0, y0 = 0, zoom = 1, dx = 0, dy = 0] = [
+    ...cardView(map, shown).camera.matchAll(/-?\d+(?:\.\d+)?(?:e-?\d+)?/gu),
+  ].map(([number]) => Number(number));
+  return map.neurons
+    .filter((neuron) => {
+      const x = x0 + zoom * (neuron.x + dx);
+      const y = y0 + zoom * (-neuron.y + dy);
+      const r = zoom * neuron.r;
+      return (
+        x - r < 0 || x + r > VIEW.width || y - r < 0 || y + r > VIEW.height
+      );
+    })
+    .map(({ id }) => id);
+};
 
 describe("the same pain in more than one team", () => {
   it("looks only at what is in the brain", () => {
@@ -115,7 +127,7 @@ describe("the same pain in more than one team", () => {
       nerves:
         together === undefined
           ? undefined
-          : thinkingMap(together, { width: 1100, height: 760 }).nerves.length,
+          : thinkingMap(together, CARD_ROOM).nerves.length,
     }).toStrictEqual({
       read: ws.teams.map(({ id }) => id),
       readWords: [],
@@ -167,27 +179,29 @@ describe("the same pain in more than one team", () => {
     );
   });
 
-  it("lays out each step's teams, and the pair's words, inside the room, from a phone's to a large monitor's", () => {
+  it("lays out each step's teams, and the pair's words, inside the card's room and its picture, from a phone's to a large monitor's", () => {
     const everyTeam = ws.teams.map(({ id }) => id);
-    const laid = ROOMS.map((room) =>
-      [teams, said, together].map((figure) => {
-        const neurons =
-          figure === undefined ? [] : thinkingMap(figure, room).neurons;
-        return {
-          ids: neurons.map(({ id }) => id),
-          outside: neurons
-            .filter(
-              (neuron) =>
-                Math.abs(neuron.x) + neuron.r > room.width / 2 ||
-                Math.abs(neuron.y) + neuron.r > room.height / 2
-            )
-            .map(({ id }) => id),
-        };
-      })
-    );
-    const expected = [
-      { ids: everyTeam, outside: [] },
-      { ids: everyTeam, outside: [] },
+    const room = CARD_ROOM;
+    const laid = [teams, said, together].map((figure) => {
+      const map: ThinkingMap =
+        figure === undefined
+          ? { neurons: [], nerves: [] }
+          : thinkingMap(figure, room);
+      return {
+        ids: map.neurons.map(({ id }) => id),
+        outside: map.neurons
+          .filter(
+            (neuron) =>
+              Math.abs(neuron.x) + neuron.r > room.width / 2 ||
+              Math.abs(neuron.y) + neuron.r > room.height / 2
+          )
+          .map(({ id }) => id),
+        cut: SHOWN.flatMap((shown) => outsideCard(map, shown)),
+      };
+    });
+    expect(laid).toStrictEqual([
+      { ids: everyTeam, outside: [], cut: [] },
+      { ids: everyTeam, outside: [], cut: [] },
       {
         ids: [
           "team-service",
@@ -196,9 +210,9 @@ describe("the same pain in more than one team", () => {
           "st-email-mortgage",
         ],
         outside: [],
+        cut: [],
       },
-    ];
-    expect(laid).toStrictEqual(ROOMS.map(() => expected));
+    ]);
   });
 });
 
@@ -285,8 +299,9 @@ describe("where the hours go", () => {
   });
 
   it("grows each to its hours, steps what isn't known down to a quiet row at the foot, and stands in rows of three where a ring would crowd", () => {
-    const phone = hoursMap(weighed("hours"), { width: 336, height: 484 });
-    const wide = hoursMap(weighed("hours"), { width: 1600, height: 900 });
+    const many = Array.from({ length: 12 }, (_, at) => work(`w${at}`, at + 1));
+    const crowded = hoursMap({ ...weighed("hours"), works: many }, CARD_ROOM);
+    const wide = hoursMap(weighed("hours"), CARD_ROOM);
     const sized = (id: string): number =>
       wide.neurons.find((neuron) => neuron.id === id)?.r ?? 0;
     const foot = wide.neurons.filter((neuron) => neuron.quiet === true);
@@ -301,7 +316,7 @@ describe("where the hours go", () => {
             .map(({ y }) => y)
         ),
       rows: new Set(
-        phone.neurons
+        crowded.neurons
           .filter((neuron) => neuron.quiet !== true)
           .map(({ x }) => Math.round(x))
       ).size,
@@ -316,30 +331,31 @@ describe("where the hours go", () => {
     });
   });
 
-  it("keeps every workflow inside the room, from a phone's to a large monitor's", () => {
-    const laid = ROOMS.map((room) =>
-      [weighed("work"), weighed("hours"), weighed("most", ["d", "a", "b"])].map(
-        (figure) => {
-          const { neurons } = hoursMap(figure, room);
-          return {
-            ids: neurons.map(({ id }) => id),
-            outside: neurons
-              .filter(
-                (neuron) =>
-                  Math.abs(neuron.x) + neuron.r > room.width / 2 ||
-                  Math.abs(neuron.y) + neuron.r > room.height / 2
-              )
-              .map(({ id }) => id),
-          };
-        }
-      )
-    );
-    const expected = [
-      { ids: ["a", "b", "c", "d", "e", "f"], outside: [] },
-      { ids: ["a", "b", "d", "e", "c", "f"], outside: [] },
-      { ids: ["a", "b", "d"], outside: [] },
-    ];
-    expect(laid).toStrictEqual(ROOMS.map(() => expected));
+  it("keeps every workflow inside the card's room and its picture, from a phone's to a large monitor's", () => {
+    const room = CARD_ROOM;
+    const laid = [
+      weighed("work"),
+      weighed("hours"),
+      weighed("most", ["d", "a", "b"]),
+    ].map((figure) => {
+      const map = hoursMap(figure, room);
+      return {
+        ids: map.neurons.map(({ id }) => id),
+        outside: map.neurons
+          .filter(
+            (neuron) =>
+              Math.abs(neuron.x) + neuron.r > room.width / 2 ||
+              Math.abs(neuron.y) + neuron.r > room.height / 2
+          )
+          .map(({ id }) => id),
+        cut: SHOWN.flatMap((shown) => outsideCard(map, shown)),
+      };
+    });
+    expect(laid).toStrictEqual([
+      { ids: ["a", "b", "c", "d", "e", "f"], outside: [], cut: [] },
+      { ids: ["a", "b", "d", "e", "c", "f"], outside: [], cut: [] },
+      { ids: ["a", "b", "d"], outside: [], cut: [] },
+    ]);
   });
 });
 

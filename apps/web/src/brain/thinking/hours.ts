@@ -3,7 +3,7 @@ import type { ThinkingStep } from "@grasp-os/shared/thinking";
 import { BEAT, inTurn } from "./beats.ts";
 import type { BeatSay, ThinkingBeat } from "./beats.ts";
 import type { ShapeGround } from "./ground.ts";
-import { CAPTION, NAME, PAIR_UNDER, PHONE, RING, TEAM_R } from "./layout.ts";
+import { CAPTION, NAME, PAIR_UNDER, RING, TEAM_R } from "./layout.ts";
 import type { MapRoom, ThinkingMap, ThinkingNeuron } from "./layout.ts";
 
 // The shape of Grasp's thinking for where the hours go (grasplabs/
@@ -238,7 +238,6 @@ interface Measures {
 const measuresOf = (figure: HoursFigure, room: MapRoom): Measures => {
   const W = room.width;
   const H = room.height;
-  const line = W < PHONE.small ? NAME.small : NAME.line;
   const r = Math.min(
     Math.max(Math.min(W, H) * TEAM_R.share, TEAM_R.least),
     TEAM_R.most
@@ -247,13 +246,13 @@ const measuresOf = (figure: HoursFigure, room: MapRoom): Measures => {
     W,
     H,
     top: H / 2 - CAPTION.down - CAPTION.high / 2 - CAPTION.under,
-    foot: -H / 2 + (W < PHONE.width ? PHONE.foot : 0),
+    foot: -H / 2,
     r,
     // The ring makes room for the largest from the start, so the work grows where it stands.
     largest: r * WORK_R.most,
     reach: r * WORK_R.most * TEAM_R.reach,
     // Under its name, once weighed, a workflow says its hours.
-    named: NAME.gap + 3 * line + NAME.air,
+    named: NAME.gap + 3 * NAME.line + NAME.air,
     weighed: figure.move !== "work",
     peak: Math.max(0, ...figure.works.map(({ hours }) => hours ?? 0)),
   };

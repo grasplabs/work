@@ -76,12 +76,7 @@ const styles = stylex.create({
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,
   },
-  headActions: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["2"],
-    flexShrink: 0,
-  },
+  organize: { flexShrink: 0 },
   section: {
     display: "flex",
     flexDirection: "column",
@@ -334,18 +329,17 @@ export const SpacePage = ({
             </p>
           </div>
           {showOrganize ? (
-            <div {...stylex.props(styles.headActions)}>
-              <Button
-                onClick={() => {
-                  setOrganizeOpen(true);
-                }}
-                size="sm"
-                variant="ghost"
-              >
-                <Icon icon={PencilIcon} />
-                {t`Organize`}
-              </Button>
-            </div>
+            <Button
+              onClick={() => {
+                setOrganizeOpen(true);
+              }}
+              size="sm"
+              style={styles.organize}
+              variant="ghost"
+            >
+              <Icon icon={PencilIcon} />
+              {t`Organize`}
+            </Button>
           ) : null}
         </header>
       </div>
