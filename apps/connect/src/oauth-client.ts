@@ -347,6 +347,7 @@ const tokenSet = (
   if (typeof accessToken !== "string" || accessToken === "") {
     throw new OAuthResponseError(200);
   }
+  const granted = grantedScope(provider, scope);
   return {
     accessToken,
     refreshToken:
@@ -355,11 +356,9 @@ const tokenSet = (
         : undefined,
     expiresAt: requestedAt + lifetimeSeconds(expiresIn) * 1000,
     idToken: typeof idToken === "string" ? idToken : undefined,
-    scope: grantedScope(provider, scope),
+    scope: granted,
     ...(scope !== undefined &&
-      grantedScope(provider, scope) === undefined && {
-        scopeUnreadable: true,
-      }),
+      granted === undefined && { scopeUnreadable: true }),
     hosts:
       provider.hostsFrom === undefined
         ? undefined

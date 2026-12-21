@@ -50,7 +50,7 @@ import { racingRead } from "./racing-db.ts";
 //   chose. No sign-in is started, and nothing is registered or written
 //   before the refusal: no client at the vendor, no row, no move that
 //   would drop a connection, no client an admin entered kept or shown as
-//   set up. The next connection learns the server's offer again.
+//   set up. Once the server offers one, the next connection signs in.
 // - The vendor's authorization server, through its token answer: lists a
 //   scope the entry doesn't, in any case. The sign-in is refused and the
 //   token revoked. An answer that lists none was granted what was asked
@@ -61,9 +61,11 @@ import { racingRead } from "./racing-db.ts";
 // - A stored row: holds every scope the server offered when it was made,
 //   as written by a release whose entry listed none, or listed others.
 //   The list narrows whatever the row holds, so isolates of two releases
-//   serving one database each ask for their own entry's list. A row whose
-//   offer holds none of the listed scopes is learned again on the next
-//   connection, which moves it only where the server now offers one.
+//   serving one database each ask for their own entry's list. Where a
+//   row's offer holds none of the listed scopes, a sign-in reads the
+//   server's offer again for itself alone, only from the sign-in the row
+//   learned (issuer, endpoints, resource), and writes nothing: no row, no
+//   move, no connection dropped.
 // - A person or a caller: sends a scope, or tool classes, with the start
 //   of a sign-in, to widen what is asked. The request is a strict object
 //   with no scope, and classes narrow only a suite's consent.
@@ -395,6 +397,21 @@ describe("a built-in whose entry names the scopes its sign-in asks for", () => {
     });
   });
 
+  it("offers none where its server's challenge names an empty scope, whatever its metadata lists", async () => {
+    registerServer({ supported: ["read", "write"], challenge: "" });
+    const anna = someone();
+
+    expect({
+      refused: await outcome(startLinear("sample-register", anna)),
+      flows: await flowsOf(anna.userId),
+      row: await rowScopes(),
+    }).toStrictEqual({
+      refused: "connection.sign_in_unsupported",
+      flows: 0,
+      row: null,
+    });
+  });
+
   it("never asks for a scope its server comes to offer after its row is made", async () => {
     const server = registerServer();
     const before = await asked();
@@ -487,8 +504,32 @@ describe("a built-in whose entry names the scopes its sign-in asks for", () => {
   );
 
   it.each([
-    { why: "its server still offers none of them", stale: "write admin" },
-    { why: "its server's sign-in is no longer the row's", stale: "issuer" },
+    { why: "its server still offers none of them", stale: undefined },
+    {
+      why: "its server's issuer is no longer the row's",
+      stale: {
+        column: "issuer",
+        value: "https://auth.sample-register-old.test",
+      },
+    },
+    {
+      why: "its server's authorization endpoint is no longer the row's",
+      stale: {
+        column: "authorization_endpoint",
+        value: `${sampleRegisterOrigin}/old/authorize`,
+      },
+    },
+    {
+      why: "its server's token endpoint is no longer the row's",
+      stale: {
+        column: "token_endpoint",
+        value: `${sampleRegisterOrigin}/old/token`,
+      },
+    },
+    {
+      why: "its server's resource is no longer the row's",
+      stale: { column: "resource", value: `${sampleRegisterOrigin}/old/mcp` },
+    },
   ])(
     "refuses a sign-in, changing nothing, where its row's recorded offer holds none of the listed scopes and $why",
     async ({ stale }) => {
@@ -499,13 +540,18 @@ describe("a built-in whose entry names the scopes its sign-in asks for", () => {
       await env.DB.prepare(
         "UPDATE connectors SET scopes = NULL WHERE id = 'sample-register'"
       ).run();
-      if (stale === "issuer") {
-        // As learned from an issuer the server no longer names.
-        await env.DB.prepare(
-          "UPDATE connectors SET issuer = 'https://auth.sample-register-old.test' WHERE id = 'sample-register'"
-        ).run();
+      if (stale === undefined) {
+        offering(server, {
+          supported: ["write", "admin"],
+          challenge: "write admin",
+        });
       } else {
-        offering(server, { supported: ["write", "admin"], challenge: stale });
+        // As learned from a sign-in the server no longer names.
+        await env.DB.prepare(
+          `UPDATE connectors SET ${stale.column} = ? WHERE id = 'sample-register'`
+        )
+          .bind(stale.value)
+          .run();
       }
       const before = await storedOf(connectionId, "sample-register");
       const shownBefore = await shownInCatalog("sample-register");
@@ -583,6 +629,54 @@ describe("a built-in whose entry names the scopes its sign-in asks for", () => {
       refused: "connection.sign_in_unsupported",
       flows: 1,
       row: "write admin",
+    });
+  });
+
+  it("renews and disconnects a connection where its row's recorded offer holds none of the listed scopes, asking its server nothing", async () => {
+    const server = registerServer();
+    const anna = someone();
+    const { connectionId = "" } = await signIn(server, anna);
+    await env.DB.prepare(
+      "UPDATE connectors SET scopes = NULL WHERE id = 'sample-register'"
+    ).run();
+    await env.DB.prepare(
+      "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
+    )
+      .bind(connectionId)
+      .run();
+    const before = sent.length;
+    const read = await outcome(
+      callAs(chatAgent(anna), {
+        connectionId,
+        action: "list_issues",
+        input: {},
+      })
+    );
+    const disconnected = await exports.default.disconnect({
+      person: anna,
+      connectionId,
+    });
+    const after = sent.slice(before);
+    const paths = after.map(({ url }) => new URL(url).pathname);
+
+    expect({
+      read,
+      // Renewal and revocation share the fake's one endpoint.
+      renewed: after.filter(
+        ({ body }) =>
+          new URLSearchParams(body).get("grant_type") === "refresh_token"
+      ).length,
+      disconnected,
+      discovered: paths.filter((path) => path.startsWith("/.well-known/")),
+      revoked: [...server.tokens.values()].every(({ revoked }) => revoked),
+      row: await rowScopes(),
+    }).toStrictEqual({
+      read: "ok",
+      renewed: 1,
+      disconnected: { revoked: true },
+      discovered: [],
+      revoked: true,
+      row: null,
     });
   });
 
