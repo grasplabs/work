@@ -5,7 +5,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import {
   catalogLines,
-  domainOf,
   serversSuggested,
   suggestedServers,
 } from "../src/admin/integrations-suggested.ts";
@@ -96,22 +95,69 @@ describe("the servers every company suggested to the catalog", () => {
     ]);
   });
 
-  it("meets one server however its host was cased, by its address as the URL parser writes it", () => {
+  it("meets one server as connect and the catalog's batch know it, however its host was cased or its path ended, by the address suggested first", () => {
     const admins = [
+      suggesting("initech", [
+        server("Ledger", "https://ledger.example.com/mcp/", 3),
+      ]),
       suggesting("globex", [
         server("Ledger", "https://Ledger.Example.com/mcp", 2),
       ]),
+      suggesting("hooli", [
+        server("Ledger", "https://ledger.example.com/mcp//", 4),
+      ]),
+    ];
+    const { servers, catalog } = suggestedServers(admins);
+
+    expect({
+      listed: listed(admins),
+      catalog,
+      total: servers.length,
+    }).toStrictEqual({
+      listed: [
+        {
+          address: "https://ledger.example.com/mcp",
+          name: "Ledger",
+          by: ["globex", "initech", "hooli"],
+        },
+      ],
+      // One line: the batch refuses a run that names a server twice.
+      catalog: "https://ledger.example.com/mcp\tLedger",
+      total: 1,
+    });
+  });
+
+  it("lists the same order whatever order the companies come in, a tie in time going to the organization first by id", () => {
+    const admins = [
       suggesting("initech", [
-        server("Ledger", "https://ledger.example.com/mcp", 3),
+        server("Beta", "https://beta.example.com/mcp", 4),
+        server("Shared", "https://shared.example.com/mcp", 2),
+      ]),
+      suggesting("globex", [
+        server("Alpha", "https://alpha.example.com/mcp", 4),
+        server("Shared", "https://shared.example.com/mcp", 2),
       ]),
     ];
 
-    expect(listed(admins)).toStrictEqual([
-      {
-        address: "https://ledger.example.com/mcp",
-        name: "Ledger",
-        by: ["globex", "initech"],
-      },
+    expect([listed(admins), listed(admins.toReversed())]).toStrictEqual([
+      [
+        {
+          address: "https://shared.example.com/mcp",
+          name: "Shared",
+          by: ["globex", "initech"],
+        },
+        {
+          address: "https://alpha.example.com/mcp",
+          name: "Alpha",
+          by: ["globex"],
+        },
+        {
+          address: "https://beta.example.com/mcp",
+          name: "Beta",
+          by: ["initech"],
+        },
+      ],
+      listed(admins),
     ]);
   });
 
@@ -131,12 +177,30 @@ describe("the servers every company suggested to the catalog", () => {
     expect(cyrillic?.address).toBe("https://mcp.xn--exmple-4nf.com/mcp");
   });
 
-  it("has no domain for an address or a name under no public suffix", () => {
+  it("has no domain for an address, a name under no public suffix, a private or metadata host, or an address not on https, and no host where its address has none", () => {
+    const { servers } = suggestedServers([
+      suggesting("globex", [
+        server("A", "https://192.0.2.10/mcp", 1),
+        server("B", "https://[2001:db8::1]/mcp", 2),
+        server("C", "https://intranet/mcp", 3),
+        server("D", "https://ledger.internal/mcp", 4),
+        server("E", "https://metadata.google.internal/mcp", 5),
+        server("F", "http://ledger.example.com/mcp", 6),
+        server("G", "mailto:ops@example.com", 7),
+      ]),
+    ]);
+
     expect(
-      ["192.0.2.10", "[2001:db8::1]", "intranet", "ledger.internal"].map(
-        domainOf
-      )
-    ).toStrictEqual([undefined, undefined, undefined, undefined]);
+      servers.map(({ name, host, domain }) => ({ name, host, domain }))
+    ).toStrictEqual([
+      { name: "A", host: "192.0.2.10", domain: undefined },
+      { name: "B", host: "[2001:db8::1]", domain: undefined },
+      { name: "C", host: "intranet", domain: undefined },
+      { name: "D", host: "ledger.internal", domain: undefined },
+      { name: "E", host: "metadata.google.internal", domain: undefined },
+      { name: "F", host: "ledger.example.com", domain: undefined },
+      { name: "G", host: undefined, domain: undefined },
+    ]);
   });
 
   it("counts a company whose core or whose connect didn't answer as unread, never as one that suggested nothing", () => {
@@ -145,10 +209,17 @@ describe("the servers every company suggested to the catalog", () => {
       state: "unreachable",
       error: "timeout",
     };
+    // Still provisioning: it has no core to suggest anything with.
+    const notDeployed: ListedAdmin = {
+      client: company("wayne"),
+      state: "unreachable",
+      error: "not_deployed",
+    };
     const read = suggestedServers([
       suggesting("globex", []),
       suggesting("initech", null),
       unreachable,
+      notDeployed,
     ]);
 
     expect(read).toStrictEqual({
@@ -157,20 +228,50 @@ describe("the servers every company suggested to the catalog", () => {
         { org: "initech", orgName: "Initech" },
         { org: "umbrella", orgName: "Umbrella" },
       ],
+      catalog: "",
     });
   });
 
-  it("copies a line a server, its address, a tab and its name on one line, in the list's order", () => {
-    const { servers } = suggestedServers([
+  it("copies a line a server on https, its address as the URL parser writes it, a tab and its name on one line, in the list's order, listing the rest uncopied", () => {
+    const { servers, catalog } = suggestedServers([
       suggesting("globex", [
-        server("Ledger\tbooks\nand more", "https://ledger.example.com/mcp", 2),
+        server(
+          "Ledger\tbooks\nand\u2028more\u200B\u202E",
+          "https://ledger.example.com/mcp",
+          2
+        ),
         server("Wiki", "https://wiki.example.org/mcp", 1),
+        // Line breaks and tabs the URL parser drops, and a fragment.
+        server("Tracker", "https://tracker.exa\nmple.com/m\tcp#\n# x", 3),
+        // No URL at all: it would forge lines, a comment and a column.
+        server(
+          "Forged",
+          "nothing\n# comment\nhttps://evil.example/mcp\tEvil",
+          4
+        ),
+        server("Plain", "http://plain.example.com/mcp", 5),
       ]),
     ]);
 
-    expect(catalogLines(servers)).toBe(
-      "https://wiki.example.org/mcp\tWiki\nhttps://ledger.example.com/mcp\tLedger books and more"
-    );
+    expect({
+      catalog,
+      lines: catalogLines(servers),
+      listed: servers.map(({ name, copied }) => ({ name, copied })),
+    }).toStrictEqual({
+      catalog: [
+        "https://wiki.example.org/mcp\tWiki",
+        "https://ledger.example.com/mcp\tLedger books and more",
+        "https://tracker.example.com/mcp##%20x\tTracker",
+      ].join("\n"),
+      lines: catalog,
+      listed: [
+        { name: "Wiki", copied: true },
+        { name: "Ledger\tbooks\nand\u2028more\u200B\u202E", copied: true },
+        { name: "Tracker", copied: true },
+        { name: "Forged", copied: false },
+        { name: "Plain", copied: false },
+      ],
+    });
   });
 
   it("gives the admin's MCP each server by an id that says nothing a company wrote, in the page's order", () => {

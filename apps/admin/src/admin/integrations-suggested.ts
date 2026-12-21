@@ -1,21 +1,25 @@
 /**
  * The servers companies added by their address and suggested to Grasp's
  * catalog, as their cores say it (the snapshot's `suggested`, connect's
- * connector-suggestions.ts, GRA-2641): one per address across every
+ * connector-suggestions.ts, GRA-2641): one per server across every
  * company, so the servers most companies want become catalog apps first.
+ * Worked out on the admin's server (`fetchConnectorAsks`), as the Public
+ * Suffix List is too large for the browser.
  *
  * A server's name and address are what an admin at a company typed: shown
  * as text, never followed as a link, and to a model only as data. A
  * look-alike host (`notion.com.example.io`) is told apart by its
  * registrable domain, read from the host as the URL parser writes it,
  * punycode included, so `exаmple.com` with a Cyrillic а reads as
- * `xn--exmple-4nf.com`.
+ * `xn--exmple-4nf.com`, by connect's own rule (`publicDomainOf`).
  */
+import "@tanstack/react-start/server-only";
+import { mcpServerKey } from "@grasp-os/runtime/connector";
 import type {
   ServersSuggested,
   SuggestedServer as ToolServer,
 } from "@grasp-os/shared/admin/admin-integrations";
-import { parse } from "tldts";
+import { publicDomainOf } from "@grasp-os/shared/public-domain";
 
 import type { ListedAdmin } from "../clients/admin.ts";
 
@@ -33,19 +37,28 @@ export interface ServerSuggestion {
 
 /** A server suggested to Grasp's catalog, by however many companies. */
 export interface SuggestedServer {
-  /** Its address as the URL parser writes it: what the list is keyed by and what is copied. */
+  /**
+   * Its address as the first company to suggest it wrote it, as the URL
+   * parser writes it when it parses: what is shown, opened and copied.
+   */
   address: string;
-  /** Its host as the URL parser writes it, punycode included; none for an address that doesn't parse. */
+  /** Its host as the URL parser writes it, punycode included; none for an address without one. */
   host: string | undefined;
-  /** The registrable domain of its host, by the Public Suffix List's ICANN section; none for none. */
+  /** The registrable domain of its host (`publicDomainOf`); none for none. */
   domain: string | undefined;
+  /** Whether Copy for the catalog takes it: only an https address. */
+  copied: boolean;
   /** Its name, as the first company to suggest it wrote it. */
   name: string;
   /** The companies that suggested it, once each, in the order they did. */
   suggestions: ServerSuggestion[];
 }
 
-/** An organization whose suggestions couldn't be read: its core didn't answer, or its connect didn't. */
+/**
+ * An organization whose suggestions couldn't be read: its core didn't
+ * answer, or its connect didn't. Never one not deployed yet, which has no
+ * core to suggest anything.
+ */
 export interface UnreadSuggestions {
   org: string;
   orgName: string;
@@ -54,47 +67,87 @@ export interface UnreadSuggestions {
 export interface Suggested {
   servers: SuggestedServer[];
   unread: UnreadSuggestions[];
+  /** The servers Copy for the catalog takes, as the lines it copies (`catalogLines`). */
+  catalog: string;
 }
 
 /**
- * The registrable domain of `host`, by the Public Suffix List's ICANN
- * section, as connect checks it before a server may be suggested
- * (connect's logo-domain.ts): none for an address, or a name under no
- * public suffix.
+ * `address` as the URL parser writes it, with its host and domain, keyed
+ * as connect and the catalog's batch command know a server
+ * (`mcpServerKey`); as given, and never copied, when it doesn't parse.
  */
-export const domainOf = (host: string): string | undefined => {
-  const name = host.endsWith(".") ? host.slice(0, -1) : host;
-  const { domain, isIcann, isIp } = parse(name, {
-    allowPrivateDomains: false,
-    extractHostname: false,
-  });
-  return isIp !== true && isIcann === true && domain !== null
-    ? domain
-    : undefined;
-};
-
-/** `address` as the URL parser writes it, with its host and domain; as given when it doesn't parse. */
 const placeOf = (
   address: string
-): Pick<SuggestedServer, "address" | "host" | "domain"> => {
+): Pick<SuggestedServer, "address" | "host" | "domain" | "copied"> & {
+  key: string;
+} => {
   const url = URL.parse(address);
   return url === null
-    ? { address, host: undefined, domain: undefined }
-    : { address: url.href, host: url.hostname, domain: domainOf(url.hostname) };
+    ? {
+        key: address,
+        address,
+        host: undefined,
+        domain: undefined,
+        copied: false,
+      }
+    : {
+        key: mcpServerKey(url.href),
+        address: url.href,
+        host: url.hostname === "" ? undefined : url.hostname,
+        domain: publicDomainOf(url),
+        copied: url.protocol === "https:",
+      };
 };
+
+/** Two strings by their code units: the same order in every browser and in the Worker. */
+const byCodeUnits = (a: string, b: string): number =>
+  Number(a > b) - Number(a < b);
+
+/** Two suggestions by when they were made, then by the organization. */
+const byWhen = (
+  a: Pick<ServerSuggestion, "on" | "org">,
+  b: Pick<ServerSuggestion, "on" | "org">
+): number => Date.parse(a.on) - Date.parse(b.on) || byCodeUnits(a.org, b.org);
+
+/** Tabs, line breaks and other control characters, which would split a line of the catalog's batch. */
+const notOneLine = /[\p{Cc}\u2028\u2029]+/gu;
+
+/** Characters that show nothing (format characters), which would hide what a name says. */
+const unseen = /\p{Cf}+/gu;
+
+/**
+ * `servers` as the lines the catalog's batch command reads, one a server
+ * whose address is an https address: that address as the URL parser wrote
+ * it, a tab, and its name on one line. Its category is a person's to fill
+ * in.
+ */
+export const catalogLines = (servers: readonly SuggestedServer[]): string =>
+  servers
+    .filter((server) => server.copied)
+    .map(
+      (server) =>
+        `${server.address}\t${server.name
+          .replaceAll(unseen, "")
+          .replaceAll(notOneLine, " ")
+          .trim()}`
+    )
+    .join("\n");
 
 /**
  * Every server the answered companies suggested, once each: the one the
  * most companies suggested first, then the one suggested longest ago. A
  * company whose core didn't answer, or answered without its connect's
  * suggestions (`suggested` null), is `unread`, never one that suggested
- * nothing.
+ * nothing; one not deployed yet is neither.
  */
 export const suggestedServers = (admins: readonly ListedAdmin[]): Suggested => {
   const servers = new Map<string, SuggestedServer>();
   const unread: UnreadSuggestions[] = [];
   const suggestions: (ReturnType<typeof placeOf> & ServerSuggestion)[] = [];
   for (const admin of admins) {
+    if (admin.state === "unreachable" && admin.error === "not_deployed") {
+      continue;
+    }
     const suggested =
       admin.state === "answered" ? admin.snapshot.suggested : null;
     if (suggested === null) {
@@ -111,13 +164,21 @@ export const suggestedServers = (admins: readonly ListedAdmin[]): Suggested => {
       });
     }
   }
-  for (const { address, host, domain, ...suggestion } of suggestions.toSorted(
-    (a, b) => a.on.localeCompare(b.on)
+  for (const {
+    key,
+    address,
+    host,
+    domain,
+    copied,
+    ...suggestion
+  } of suggestions.toSorted(
+    (a, b) => byWhen(a, b) || byCodeUnits(a.address, b.address)
   )) {
-    const server = servers.get(address) ?? {
+    const server = servers.get(key) ?? {
       address,
       host,
       domain,
+      copied,
       name: suggestion.name,
       suggestions: [],
     };
@@ -125,36 +186,20 @@ export const suggestedServers = (admins: readonly ListedAdmin[]): Suggested => {
     if (!server.suggestions.some((each) => each.org === suggestion.org)) {
       server.suggestions.push(suggestion);
     }
-    servers.set(address, server);
+    servers.set(key, server);
   }
-  return {
-    servers: [...servers.values()].toSorted(
-      (a, b) =>
-        b.suggestions.length - a.suggestions.length ||
-        (a.suggestions[0]?.on ?? "").localeCompare(
-          b.suggestions[0]?.on ?? ""
-        ) ||
-        a.address.localeCompare(b.address)
-    ),
-    unread,
-  };
+  const listed = [...servers.values()].toSorted((a, b) => {
+    const [firstA, firstB] = [a.suggestions[0], b.suggestions[0]];
+    return (
+      b.suggestions.length - a.suggestions.length ||
+      (firstA === undefined || firstB === undefined
+        ? 0
+        : byWhen(firstA, firstB)) ||
+      byCodeUnits(a.address, b.address)
+    );
+  });
+  return { servers: listed, unread, catalog: catalogLines(listed) };
 };
-
-/** Tabs, line breaks and other control characters, which would split a line of the catalog's batch. */
-const notOneLine = /[\p{Cc}\u2028\u2029]+/gu;
-
-/**
- * `servers` as the lines the catalog's batch command reads, one a server:
- * its address, a tab, and its name on one line. Its category is a person's
- * to fill in.
- */
-export const catalogLines = (servers: readonly SuggestedServer[]): string =>
-  servers
-    .map(
-      (server) =>
-        `${server.address}\t${server.name.replaceAll(notOneLine, " ").trim()}`
-    )
-    .join("\n");
 
 /**
  * Every server suggested (`suggestedServers`), as the admin's MCP answers

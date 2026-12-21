@@ -14,6 +14,7 @@ import {
 import {
   act,
   answeredAdmin,
+  asksOf,
   gridRow,
   openAdmin,
   settle,
@@ -267,7 +268,7 @@ describe("the apps every company asked for", () => {
     const companies = [globex, initech];
     await openAdmin("/connectors", {
       fetchClientGrid: companies.map(({ client }) => client),
-      fetchClientAdmins: companies.map(({ admin }) => admin),
+      fetchConnectorAsks: asksOf(companies.map(({ admin }) => admin)),
       fetchClientSummaries: companies.map(({ admin }) => summaryOf(admin)),
       fetchPlatformSpend: null,
     });
@@ -349,23 +350,28 @@ describe("the servers every company suggested to the catalog", () => {
     { name: "Ledger", address: ledger, ago: 9 },
     { name: planted, address: lookAlike, ago: 2 },
   ]);
+  const plain = "http://plain.example.com/mcp";
   const initech = suggesting("Initech", [
     { name: "Books", address: ledger, ago: 4 },
+    { name: "Plain", address: plain, ago: 1 },
   ]);
   // Its core answered, but not its connect.
   const hooli = suggesting("Hooli", null);
   const umbrella = gridRow({ id: "umbrella", name: "Umbrella" });
+  // Still provisioning: no core to suggest anything with.
+  const wayne = gridRow({ id: "wayne", name: "Wayne" });
   const companies = [globex, initech, hooli];
   const answers = {
-    fetchClientGrid: [...companies.map(({ client }) => client), umbrella],
-    fetchClientAdmins: [
-      ...companies.map(({ admin }) => admin),
-      {
-        client: umbrella,
-        state: "unreachable" as const,
-        error: "timeout" as const,
-      },
+    fetchClientGrid: [
+      ...companies.map(({ client }) => client),
+      umbrella,
+      wayne,
     ],
+    fetchConnectorAsks: asksOf([
+      ...companies.map(({ admin }) => admin),
+      { client: umbrella, state: "unreachable", error: "timeout" },
+      { client: wayne, state: "unreachable", error: "not_deployed" },
+    ]),
     fetchClientSummaries: companies.map(({ admin }) => summaryOf(admin)),
     fetchPlatformSpend: null,
   };
@@ -382,21 +388,42 @@ describe("the servers every company suggested to the catalog", () => {
         `example.com${ledger}2Globex and Initech`
       ),
       lookAlike: rows[1]?.textContent?.includes(`tools-hub.io${lookAlike}1`),
+      plain: rows[2]?.textContent?.includes(
+        `${plain}Not an https address, so not copied for the catalog`
+      ),
       // What a company typed is text: no element of it, no link to it.
       planted: part?.querySelector("img") ?? null,
-      links: [...(part?.querySelectorAll("a") ?? [])].filter((link) =>
-        (link.getAttribute("href") ?? "").startsWith("https:")
-      ).length,
+      // Every link opens a server on this page, none leads to one.
+      links: [
+        ...new Set(
+          [...(part?.querySelectorAll("a") ?? [])].map((link) => {
+            const href = new URL(
+              link.getAttribute("href") ?? "",
+              window.location.href
+            );
+            return `${href.origin === window.location.origin ? "" : href.origin}${href.pathname} ${href.searchParams.get("server") ?? ""}`;
+          })
+        ),
+      ],
+      notCopied: part?.textContent?.includes(
+        "Copy for the catalog leaves out 1 server, as its address isn’t an https address."
+      ),
       notCounted: part?.textContent?.includes(
         "Not counted: Hooli and Umbrella, whose suggestions couldn’t be read just now."
       ),
       copied: await navigator.clipboard.readText(),
     }).toStrictEqual({
-      names: ["Ledger", planted],
+      names: ["Ledger", planted, "Plain"],
       ledger: true,
       lookAlike: true,
+      plain: true,
       planted: null,
-      links: 0,
+      links: [
+        `/connectors ${ledger}`,
+        `/connectors ${lookAlike}`,
+        `/connectors ${plain}`,
+      ],
+      notCopied: true,
       notCounted: true,
       copied: `${ledger}\tLedger\n${lookAlike}\t${planted}`,
     });
@@ -432,13 +459,16 @@ describe("the servers every company suggested to the catalog", () => {
     await openAdmin("/connectors", {
       ...answers,
       fetchClientGrid: [hooli.client],
-      fetchClientAdmins: [hooli.admin],
+      fetchConnectorAsks: asksOf([hooli.admin]),
       fetchClientSummaries: [summaryOf(hooli.admin)],
     });
     const part = serversPart()?.textContent ?? "";
 
     expect({
-      empty: part.includes("No servers suggested yet."),
+      // Only of those it could read.
+      empty: part.includes(
+        "No server suggested yet by the organizations that could be read."
+      ),
       copy: part.includes("Copy for the catalog"),
       notCounted: part.includes("Not counted: Hooli"),
     }).toStrictEqual({ empty: true, copy: false, notCounted: true });

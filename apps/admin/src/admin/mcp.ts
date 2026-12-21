@@ -273,11 +273,19 @@ const serverFor = (
       options.reads
     );
     const today = options.today?.() ?? new Date().toISOString().slice(0, 10);
+    const answer = callAdminTool(
+      name,
+      input,
+      views,
+      today,
+      apps,
+      NO_FLEET,
+      suggested
+    );
+    // The servers suggested name each organization they couldn't count
+    // themselves (`unread`), its connect's silence too: noted once.
     return resultOf(
-      withUnanswered(
-        callAdminTool(name, input, views, today, apps, NO_FLEET, suggested),
-        unanswered
-      )
+      name === "servers_suggested" ? answer : withUnanswered(answer, unanswered)
     );
   });
   return mcp;

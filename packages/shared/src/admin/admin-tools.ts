@@ -995,10 +995,14 @@ const ANSWERS: Record<AdminToolName, (asked: Asked) => AdminToolAnswer> = {
   },
   servers_suggested: ({ views, suggested, names }) => {
     const { servers, unread } = suggested;
+    const none =
+      unread.length > 0
+        ? "No company that could be read suggested a server for Grasp’s catalog."
+        : "No company suggested a server for Grasp’s catalog.";
     const lines =
       servers.length > 0
         ? servers.map((server) => suggestedLine(server, views, names))
-        : ["No company suggested a server for Grasp’s catalog."];
+        : [none];
     // Said, so an organization that couldn't be read isn't taken for one that suggested nothing.
     const notCounted =
       unread.length > 0

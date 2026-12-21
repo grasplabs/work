@@ -7,6 +7,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
+import { suggestedServers } from "../admin/integrations-suggested.ts";
 import { pipelineRead } from "../admin/pipeline-read.ts";
 import { adminCaller } from "./admin-call.ts";
 import { clientAdmin, clientAdmins, defaultAdminReadOptions } from "./admin.ts";
@@ -34,7 +35,7 @@ export const fetchClientSummaries = createServerFn({ method: "POST" }).handler(
  * Every client's admin snapshot, as its core answers the verified staff
  * member asking (whom its audit log records), or as not reachable now
  * (`clientAdmins`): for the pages that show what only the snapshot holds
- * (Home, Apps asked for, Ask Grasp), never for the frame, which reads
+ * (Home, Ask Grasp), never for the frame, which reads
  * summaries (`fetchClientSummaries`). A POST, though it reads: every
  * core's audit log records the read, as staff opening it, which a page
  * elsewhere mustn't make happen: Start's CSRF check (src/start.ts)
@@ -49,6 +50,25 @@ export const fetchClientAdmins = createServerFn({ method: "POST" }).handler(
       await adminCaller(env, await directoryOf(env)),
       defaultAdminReadOptions
     )
+);
+
+/**
+ * Every client's admin snapshot, as `fetchClientAdmins` reads them, with
+ * the servers the companies suggested to the catalog worked out here
+ * (`suggestedServers`), where the Public Suffix List their domains are
+ * read by is: for Apps asked for.
+ */
+export const fetchConnectorAsks = createServerFn({ method: "POST" }).handler(
+  async ({ context }) => {
+    const admins = await clientAdmins(
+      env,
+      context.staff,
+      await pipelineRead(env, context.accessToken, { kind: "grid" }),
+      await adminCaller(env, await directoryOf(env)),
+      defaultAdminReadOptions
+    );
+    return { admins, suggested: suggestedServers(admins) };
+  }
 );
 
 /**

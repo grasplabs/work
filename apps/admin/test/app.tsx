@@ -26,9 +26,11 @@ import {
   emptyAdminSnapshot,
   emptyAdminSummary,
 } from "../../deployer/test/snapshots.ts";
+import { suggestedServers } from "../src/admin/integrations-suggested.ts";
+import type { ConnectorAsks } from "../src/admin/org-loads.ts";
 import type { AnsweredAdmin } from "../src/admin/org-reads.ts";
 import type { ListBilling } from "../src/billing/billing.ts";
-import type { ClientAdmin } from "../src/clients/admin.ts";
+import type { ClientAdmin, ListedAdmin } from "../src/clients/admin.ts";
 import type { ClientSummary } from "../src/clients/summary.ts";
 import { getRouter } from "../src/router.tsx";
 import { FakeLiveSocket } from "./live-socket.ts";
@@ -104,6 +106,12 @@ export const answeredAdmin = (
     ...overrides,
   };
 };
+
+/** What `fetchConnectorAsks` answers for Apps asked for when the clients' cores answered as `admins`. */
+export const asksOf = (admins: readonly ListedAdmin[]): ConnectorAsks => ({
+  admins: [...admins],
+  suggested: suggestedServers(admins),
+});
 
 /**
  * A client's summary as `fetchClientSummaries` answers it: nothing begun,

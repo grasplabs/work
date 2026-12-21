@@ -6,10 +6,11 @@
  *
  * - The frame reads every client's summary (`fetchClientSummaries`, in
  *   src/routes/__root.tsx): counts only, which no core audits.
- * - A page that shows what only the snapshots hold (Apps asked for, Ask
- *   Grasp) reads every client's (`readEveryAdmin`), a few at a time, each
- *   core's audit log recording it, with only what a list shows of Stripe
- *   and nothing of Attio.
+ * - A page that shows what only the snapshots hold (Ask Grasp) reads
+ *   every client's (`readEveryAdmin`), a few at a time, each core's audit
+ *   log recording it, with only what a list shows of Stripe and nothing of
+ *   Attio; Apps asked for reads them with what the server works out of
+ *   them (`readConnectorAsks`).
  * - The open organization's page reads its own client alone, within a
  *   shorter deadline (`fetchClientAdmin`), so a slow client elsewhere
  *   never holds it up, with its customer in Stripe and its company in
@@ -26,6 +27,7 @@ import type { ClientAdmin, ListedAdmin } from "../clients/admin.ts";
 import {
   fetchClientAdmin,
   fetchClientAdmins,
+  fetchConnectorAsks,
 } from "../clients/org-functions.ts";
 import type { OrgRead, OrgReads } from "./org-reads.ts";
 import type { Deferred } from "./settled.tsx";
@@ -78,6 +80,27 @@ export const loadEveryAdmin = ({
   preload: boolean;
 }): { admins: Promise<ListedAdmin[] | null> | undefined } => ({
   admins: preload ? undefined : readEveryAdmin(),
+});
+
+/** What Apps asked for shows: every client, and the servers they suggested to the catalog. */
+export type ConnectorAsks = Awaited<ReturnType<typeof fetchConnectorAsks>>;
+
+/** Every client and the servers they suggested (`fetchConnectorAsks`); null when they couldn't be read at all. */
+const readConnectorAsks = async (): Promise<ConnectorAsks | null> => {
+  try {
+    return await fetchConnectorAsks();
+  } catch {
+    return null;
+  }
+};
+
+/** The loader of Apps asked for: as `loadEveryAdmin`, with the servers suggested. */
+export const loadConnectorAsks = ({
+  preload,
+}: {
+  preload: boolean;
+}): { asks: Promise<ConnectorAsks | null> | undefined } => ({
+  asks: preload ? undefined : readConnectorAsks(),
 });
 
 /** A client whose read failed without an answer, as one that didn't answer. */

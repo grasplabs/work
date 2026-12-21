@@ -8,10 +8,11 @@ import { CopyButton } from "@grasp-os/ui/components/copy-button";
  * in another order (src/admin/connector-find.tsx).
  *
  * Under them, the servers the companies added by their address and
- * suggested to the catalog (`suggestedServers`), each once with its
- * registrable domain over its address, opened the same way (`?server=`),
- * and copied as the lines the catalog's batch command reads. A server's
- * name and address are what a company typed: text, never a link to it.
+ * suggested to the catalog, as the admin's server works them out
+ * (`suggestedServers`), each once with its registrable domain over its
+ * address, opened the same way (`?server=`), and copied as the lines the
+ * catalog's batch command reads. A server's name and address are what a
+ * company typed: text, never a link to it.
  */
 import {
   Empty,
@@ -50,11 +51,12 @@ import { DataRows } from "./data-rows.tsx";
 import type { DataColumn, RowLook } from "./data-rows.tsx";
 import { askedApps } from "./integrations-asked.ts";
 import type { AskedApp } from "./integrations-asked.ts";
-import { catalogLines, suggestedServers } from "./integrations-suggested.ts";
 import type {
+  Suggested,
   SuggestedServer,
   UnreadSuggestions,
 } from "./integrations-suggested.ts";
+import type { ConnectorAsks } from "./org-loads.ts";
 import { EmptyPart, PagePart, PartNote } from "./page-part.tsx";
 import { AdminPage } from "./page.tsx";
 import type { Deferred } from "./settled.tsx";
@@ -290,6 +292,11 @@ const ServerPlace = ({ server }: { server: SuggestedServer }) => (
     <Text as="span" color="muted" size="xs" wrap="anywhere">
       {server.address}
     </Text>
+    {server.copied ? null : (
+      <Text as="span" color="muted" size="xs">
+        Not an https address, so not copied for the catalog
+      </Text>
+    )}
   </span>
 );
 
@@ -393,23 +400,33 @@ const NotCounted = ({ unread }: { unread: readonly UnreadSuggestions[] }) =>
     </PartNote>
   );
 
+/** How many servers Copy for the catalog leaves out, when it leaves any out. */
+const NotCopied = ({ servers }: { servers: readonly SuggestedServer[] }) => {
+  const left = servers.filter((server) => !server.copied).length;
+  return left === 0 ? null : (
+    <PartNote>
+      {left === 1
+        ? "Copy for the catalog leaves out 1 server, as its address isn’t an https address."
+        : `Copy for the catalog leaves out ${left} servers, as their addresses aren’t https addresses.`}
+    </PartNote>
+  );
+};
+
 /** Every server the companies suggested, one row each, with the lines to copy into the catalog's batch. */
 const ServersSuggested = ({
-  servers,
-  unread,
+  suggested: { servers, unread, catalog },
 }: {
-  servers: readonly SuggestedServer[];
-  unread: readonly UnreadSuggestions[];
+  suggested: Suggested;
 }) => (
   <PagePart
     action={
-      servers.length > 0 ? (
-        <CopyButton size="sm" value={catalogLines(servers)} variant="outline">
+      catalog === "" ? undefined : (
+        <CopyButton size="sm" value={catalog} variant="outline">
           Copy for the catalog
         </CopyButton>
-      ) : undefined
+      )
     }
-    description="Servers organizations added by their address and suggested for Grasp’s catalog. Each address is listed once; check its domain before adding it. Copy gives a line a server: its address, a tab, and its name."
+    description="Servers organizations added by their address and suggested for Grasp’s catalog. Each server is listed once; check its domain before adding it. Copy gives a line a server on https: its address, a tab, and its name."
     title="Servers companies suggested"
   >
     {servers.length > 0 ? (
@@ -423,8 +440,13 @@ const ServersSuggested = ({
         rows={servers}
       />
     ) : (
-      <EmptyPart>No servers suggested yet.</EmptyPart>
+      <EmptyPart>
+        {unread.length === 0
+          ? "No servers suggested yet."
+          : "No server suggested yet by the organizations that could be read."}
+      </EmptyPart>
     )}
+    <NotCopied servers={servers} />
     <NotCounted unread={unread} />
   </PagePart>
 );
@@ -438,39 +460,46 @@ export interface OpenOnPage {
 /** The page: the apps asked for, the servers suggested, and the one open. */
 const AppsAskedPage = ({
   admins,
+  suggested,
   open,
 }: {
   admins: readonly ListedAdmin[];
+  suggested: Suggested;
   open: OpenOnPage;
 }) => {
   const apps = askedApps(admins);
-  const { servers, unread } = suggestedServers(admins);
   return (
     <AdminPage description={appsAbout} title={appsTitle}>
       {apps.length > 0 ? <FoundApps apps={apps} /> : <NothingAsked />}
-      <ServersSuggested servers={servers} unread={unread} />
+      <ServersSuggested suggested={suggested} />
       <AppSheet apps={apps} open={open.app} />
-      <ServerSheet open={open.server} servers={servers} />
+      <ServerSheet open={open.server} servers={suggested.servers} />
     </AdminPage>
   );
 };
 
 /** The page, once the apps every company asked for are in: its title at once. */
 export const AppsAsked = ({
-  admins,
+  asks,
   open,
 }: {
-  admins: Deferred<ListedAdmin[] | null> | undefined;
+  asks: Deferred<ConnectorAsks | null> | undefined;
   open: OpenOnPage;
 }) => (
   <WithAdmins
-    admins={admins}
+    admins={asks}
     fallback={
       <AdminPage description={appsAbout} title={appsTitle}>
         <AdminsLoading />
       </AdminPage>
     }
   >
-    {(read) => <AppsAskedPage admins={read} open={open} />}
+    {(read) => (
+      <AppsAskedPage
+        admins={read.admins}
+        open={open}
+        suggested={read.suggested}
+      />
+    )}
   </WithAdmins>
 );

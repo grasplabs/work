@@ -14,6 +14,7 @@
   "dependencies": {
     "@cfworker/json-schema": "catalog:",
     "@earendil-works/pi-ai": "catalog:",
+    "@grasp-os/runtime": "workspace:*",
     "@grasp-os/shared": "workspace:*",
     "@grasp-os/ui": "workspace:*",
     "@modelcontextprotocol/sdk": "catalog:",
@@ -25,7 +26,6 @@
     "fflate": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "tldts": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

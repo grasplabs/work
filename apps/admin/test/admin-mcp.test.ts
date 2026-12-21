@@ -11,10 +11,12 @@ import { livePlacedClient, placedRelease } from "../../deployer/test/placed.ts";
 import { useStoreSecrets } from "../../deployer/test/secrets-store.ts";
 import { emptyAdminSnapshot } from "../../deployer/test/snapshots.ts";
 import { appKey, askedApps } from "../src/admin/integrations-asked.ts";
-import { suggestedServers } from "../src/admin/integrations-suggested.ts";
 import { adminMcp, servedTools } from "../src/admin/mcp.ts";
 import { organizationsOf } from "../src/admin/views.ts";
-import { fetchClientAdmins } from "../src/clients/org-functions.ts";
+import {
+  fetchClientAdmins,
+  fetchConnectorAsks,
+} from "../src/clients/org-functions.ts";
 import { adminDatabase as adminOwnDatabase } from "../src/db/act.ts";
 import { auditEvents } from "../src/db/schema.ts";
 import { mockCloudflare } from "./cloudflare.ts";
@@ -642,9 +644,9 @@ describe("the admin's MCP", () => {
     const { answer } = await asStaff(
       rpc("tools/call", { name: "servers_suggested", arguments: {} })
     );
-    // What the page reads, and the servers it lists of it
+    // What the page reads: the servers it lists
     // (src/admin/connectors.test.tsx shows them).
-    const read = await callServerFn(fetchClientAdmins, undefined, {
+    const read = await callServerFn(fetchConnectorAsks, undefined, {
       email: staff.email,
     });
     const text = answer.result?.content?.[0]?.text ?? "";
@@ -676,7 +678,7 @@ describe("the admin's MCP", () => {
       isError: answer.result?.isError,
       // The same servers as the page, in its order.
       addresses: structured.names.servers.map(({ address }) => address),
-      onPage: suggestedServers(read).servers.map(({ address }) => address),
+      onPage: read.suggested.servers.map(({ address }) => address),
       suggested: structured.servers.map(({ id, suggestedBy }) => ({
         id,
         suggestedBy: suggestedBy.map(({ organization }) => organization),
@@ -707,6 +709,77 @@ describe("the admin's MCP", () => {
       ],
       inText: [],
       plantedAsData: true,
+    });
+  });
+
+  it("names once each organization whose suggestions it couldn't count, and nothing of theirs as suggested", async () => {
+    const acme = await liveClient();
+    const silent = await liveClient();
+    const down = await liveClient();
+    acme.core.admin = {
+      ...readySnapshot("Acme"),
+      suggested: [
+        {
+          name: "Ledger",
+          address: "https://ledger.example.com/mcp",
+          suggestedAt: "2026-10-01T09:00:00.000Z",
+        },
+      ],
+    };
+    // Its core answered, but not its connect.
+    silent.core.admin = { ...readySnapshot("Silent"), suggested: null };
+    down.core.unhealthy = 1000;
+    const { answer } = await asStaff(
+      rpc("tools/call", { name: "servers_suggested", arguments: {} })
+    );
+    const text = answer.result?.content?.[0]?.text ?? "";
+    const structured = z
+      .object({
+        servers: z.array(
+          z.object({
+            id: z.string(),
+            suggestedBy: z.array(
+              z.object({ organization: z.string() }).loose()
+            ),
+          })
+        ),
+        unread: z.array(z.string()),
+        names: z
+          .object({
+            organizations: z.array(z.object({ name: z.string() }).loose()),
+            servers: z.array(z.object({ id: z.string() }).loose()),
+          })
+          .loose(),
+      })
+      .parse(answer.result?.structuredContent);
+    const notCounted = text
+      .split("\n")
+      .filter(
+        (line) => line.includes("not counted") || line.includes("Not counted")
+      );
+
+    expect({
+      suggestedBy: structured.servers.flatMap(({ suggestedBy }) =>
+        suggestedBy.map(({ organization }) => organization)
+      ),
+      servers: structured.names.servers.map(({ id }) => id),
+      unread: structured.unread.toSorted(byText),
+      // The unreachable one has no name the admin read: its id says it.
+      down: structured.names.organizations.some(
+        ({ name }) => name === down.name
+      ),
+      // One note, naming each of them.
+      notCounted: notCounted.length,
+      named: [silent.clientId, down.clientId].map((id) =>
+        notCounted.some((line) => line.includes(id))
+      ),
+    }).toStrictEqual({
+      suggestedBy: [acme.clientId],
+      servers: ["suggested-1"],
+      unread: [silent.clientId, down.clientId].toSorted(byText),
+      down: false,
+      notCounted: 1,
+      named: [true, true],
     });
   });
 

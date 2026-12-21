@@ -248,11 +248,11 @@ describe("what an answer names, as it goes to an outside model", () => {
         ...view.org.teams.map((team) => team.name),
         ...view.org.works.map((work) => work.name),
       ]),
-      ...SAMPLE_SUGGESTED.servers.flatMap((server) => [
-        server.name,
-        server.address,
-        server.domain ?? "",
-      ]),
+      ...SAMPLE_SUGGESTED.servers.flatMap((server) =>
+        [server.name, server.address, server.domain].filter(
+          (part): part is string => part !== null
+        )
+      ),
     ];
     for (const name of [...written, ...SAMPLE_ASKED.map((app) => app.app)]) {
       expect(named(text, name) ? name : null).toBeNull();
@@ -422,9 +422,24 @@ describe("the servers suggested for the catalog, in a chat", () => {
     });
   });
 
-  it("says so when nothing is suggested", () => {
-    expect(call("servers_suggested").text).toBe(
-      "No company suggested a server for Grasp’s catalog."
+  it("says so when nothing is suggested, and only of those it could read when some couldn't be", () => {
+    const someUnread = callAdminTool(
+      "servers_suggested",
+      {},
+      views,
+      today,
+      [],
+      undefined,
+      { servers: [], unread: ["veldkamp"] }
     );
+
+    expect([call("servers_suggested").text, someUnread.text]).toStrictEqual([
+      "No company suggested a server for Grasp’s catalog.",
+      [
+        "No company that could be read suggested a server for Grasp’s catalog.",
+        "",
+        "Not counted, as what they suggested couldn’t be read: veldkamp.",
+      ].join("\n"),
+    ]);
   });
 });

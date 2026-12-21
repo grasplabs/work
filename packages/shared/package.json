@@ -203,6 +203,7 @@
     "./preview-reach": "./src/preview-reach.ts",
     "./private-hosts": "./src/private-hosts.ts",
     "./provision-probe": "./src/provision-probe.ts",
+    "./public-domain": "./src/public-domain.ts",
     "./quiet-isolate": "./src/quiet-isolate.ts",
     "./quiet-loader": "./src/quiet-loader.ts",
     "./record-ids": "./src/record-ids.ts",
