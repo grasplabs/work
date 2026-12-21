@@ -253,6 +253,10 @@ msgstr "{app} is gekoppeld"
 msgid "{app} is connected again"
 msgstr "{app} is weer gekoppeld"
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "{app} is now in Grasp's catalog."
+msgstr "{app} staat nu in de catalogus van Grasp."
+
 #: src/connections/connect-dialog.tsx
 msgid "{app} needs your company's client first. Enter its client ID and secret."
 msgstr "{app} heeft eerst de client van je bedrijf nodig. Vul de client-ID en het geheim in."
@@ -6844,6 +6848,14 @@ msgstr "Eerst koppelen"
 msgid "Connect first: {systems}."
 msgstr "Koppel eerst: {systems}."
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "Connect it there from now on. Accounts connected here keep working."
+msgstr "Koppel het voortaan daar. Accounts die hier gekoppeld zijn, blijven werken."
+
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "Connect it there, then remove this connector. Accounts connected here keep working until you remove it."
+msgstr "Koppel het daar en verwijder daarna deze connector. Accounts die hier gekoppeld zijn, blijven werken tot je hem verwijdert."
+
 #: src/apps/app-integrations.tsx
 msgid "Connect it under Resources below to grant access."
 msgstr "Koppel deze hieronder bij Resources om toegang te geven."
@@ -12895,6 +12907,10 @@ msgstr "Het wordt nog niet aangeboden aan je bedrijf: bied het aan voordat je he
 msgid "It isn't offered to your company."
 msgstr "Het wordt niet aangeboden aan je bedrijf."
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "It isn't offered to your company. Accounts connected here keep working."
+msgstr "Het wordt niet aangeboden aan je bedrijf. Accounts die hier gekoppeld zijn, blijven werken."
+
 #: src/workflows/resource-params.tsx
 #: src/workflows/start-inputs.tsx
 msgid "It isn't published yet."
@@ -15137,6 +15153,10 @@ msgctxt "an entity the Brain first saw in this version"
 msgid "New"
 msgstr "Nieuw"
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "New accounts are connected there from now on. Accounts connected here keep working."
+msgstr "Nieuwe accounts worden voortaan daar gekoppeld. Accounts die hier gekoppeld zijn, blijven werken."
+
 #: src/agents/agent-empty.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent-chat.tsx
@@ -17128,6 +17148,10 @@ msgstr "Openen"
 msgctxt "opens the App that already covers an opportunity"
 msgid "Open"
 msgstr "Openen"
+
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "Open {app}"
+msgstr "{app} openen"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx

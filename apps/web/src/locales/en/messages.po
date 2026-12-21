@@ -253,6 +253,10 @@ msgstr "{app} is connected"
 msgid "{app} is connected again"
 msgstr "{app} is connected again"
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "{app} is now in Grasp's catalog."
+msgstr "{app} is now in Grasp's catalog."
+
 #: src/connections/connect-dialog.tsx
 msgid "{app} needs your company's client first. Enter its client ID and secret."
 msgstr "{app} needs your company's client first. Enter its client ID and secret."
@@ -6844,6 +6848,14 @@ msgstr "Connect first"
 msgid "Connect first: {systems}."
 msgstr "Connect first: {systems}."
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "Connect it there from now on. Accounts connected here keep working."
+msgstr "Connect it there from now on. Accounts connected here keep working."
+
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "Connect it there, then remove this connector. Accounts connected here keep working until you remove it."
+msgstr "Connect it there, then remove this connector. Accounts connected here keep working until you remove it."
+
 #: src/apps/app-integrations.tsx
 msgid "Connect it under Resources below to grant access."
 msgstr "Connect it under Resources below to grant access."
@@ -12895,6 +12907,10 @@ msgstr "It isn't offered to your company yet: offer it before connecting it."
 msgid "It isn't offered to your company."
 msgstr "It isn't offered to your company."
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "It isn't offered to your company. Accounts connected here keep working."
+msgstr "It isn't offered to your company. Accounts connected here keep working."
+
 #: src/workflows/resource-params.tsx
 #: src/workflows/start-inputs.tsx
 msgid "It isn't published yet."
@@ -15137,6 +15153,10 @@ msgctxt "an entity the Brain first saw in this version"
 msgid "New"
 msgstr "New"
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "New accounts are connected there from now on. Accounts connected here keep working."
+msgstr "New accounts are connected there from now on. Accounts connected here keep working."
+
 #: src/agents/agent-empty.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent-chat.tsx
@@ -17128,6 +17148,10 @@ msgstr "Open"
 msgctxt "opens the App that already covers an opportunity"
 msgid "Open"
 msgstr "Open"
+
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "Open {app}"
+msgstr "Open {app}"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx
