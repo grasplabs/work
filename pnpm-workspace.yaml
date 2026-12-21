@@ -72,6 +72,10 @@ catalog:
   "@orama/orama": 3.1.18
   # Signs the release upload to R2's S3 API (scripts/release).
   aws4fetch: 1.0.20
+  # Reads a catalog logo's pixels to judge it before it is saved
+  # (scripts/built-in-logos.ts).
+  pngjs: 7.0.0
+  "@types/pngjs": 6.0.5
   secretlint: 14.1.0
   # Reads the platform build's archive in the deploy, which takes it as
   # untrusted (scripts/platform-artifact.ts).

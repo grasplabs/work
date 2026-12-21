@@ -505,7 +505,7 @@ const clientOf = async (signIn: SignIn): Promise<Client | undefined> => {
  * settings in its query (`mcp.query`). A query that names a setting twice
  * is no entry's, so it stays in the URL, which the manifest then refuses.
  */
-const declaredAs = (
+export const declaredAs = (
   address: string
 ): { url: string; query?: Record<string, string> } => {
   const parsed = URL.parse(address);
@@ -563,61 +563,6 @@ interface Found {
   list: List | undefined;
   credential: Credential | undefined;
 }
-
-/** How a server whose sign-in is `usable` could be added, as one line. */
-const signInVerdict = (
-  url: string,
-  { signIn, client }: NonNullable<Found["usable"]>,
-  toolsRead: boolean
-): string => {
-  if (client !== "registered") {
-    return `connects in one click, by its metadata: no registration or sign-in was tried${toolsRead ? "" : ", and its tools were not read"}`;
-  }
-  const why = unpinnable(url, signIn);
-  return why === undefined
-    ? "needs Grasp's own registered app"
-    : `needs each company's own client, as Grasp's app can't be pinned to its sign-in (${why})`;
-};
-
-/** How the server could be added, as one line. */
-const verdictOf = ({
-  url,
-  first,
-  usable,
-  refusal,
-  list,
-  credential,
-}: Found): string => {
-  if (list !== undefined && "failed" in list && list.never) {
-    return `cannot be added: connect can't read its tools. ${list.failed}`;
-  }
-  const toolsRead = list !== undefined && "tools" in list;
-  if (usable !== undefined) {
-    return signInVerdict(url, usable, toolsRead);
-  }
-  // A key goes in its header whatever a server answers without one.
-  if (credential !== undefined && toolsRead) {
-    return "connects with a key in a header: its tools were read with the one given";
-  }
-  // Without one, an answer that asks for none doesn't say it takes none.
-  if (
-    refusal !== undefined &&
-    credential === undefined &&
-    first?.status === 200
-  ) {
-    return `may need a key: ${refusal.why}`;
-  }
-  if (refusal !== undefined) {
-    return refusal.unchecked === true
-      ? `could not check: ${refusal.why}`
-      : `cannot be added with a sign-in: ${refusal.why}`;
-  }
-  const challenge =
-    bearerChallenge(first?.challenge ?? "") === undefined
-      ? "401"
-      : "401, with a Bearer challenge";
-  return `may need a key: it asks for a credential (${challenge}) and has no OAuth metadata${credential === undefined ? "" : ". Its tools couldn't be read with the one given"}`;
-};
 
 /** Input properties that hold where a request goes, not a file's path. */
 const routeKeys: ReadonlySet<string> = new Set(["endpoint", "route"]);
@@ -857,21 +802,159 @@ const printable = (text: string): string =>
     (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`
   );
 
+/** How a server could be added, in words, and whether in one click. */
+interface Verdict {
+  text: string;
+  /** Whether a connector names it with `registration: "dcr"` and nothing more. */
+  oneClick: boolean;
+  /** Whether it refuses the server, or can't tell: its tools change neither. */
+  refuses: boolean;
+}
+
+/** A verdict that adds the server only with more than one click. */
+const needs = (text: string): Verdict => ({
+  text,
+  oneClick: false,
+  refuses: false,
+});
+
+/** A verdict that refuses the server, or can't tell how it could be added. */
+const refused = (text: string): Verdict => ({
+  text,
+  oneClick: false,
+  refuses: true,
+});
+
+/** How a server whose sign-in is `usable` could be added. */
+const signInVerdict = (
+  url: string,
+  { signIn, client }: NonNullable<Found["usable"]>,
+  toolsRead: boolean
+): Verdict => {
+  if (client !== "registered") {
+    return {
+      text: `connects in one click, by its metadata: no registration or sign-in was tried${toolsRead ? "" : ", and its tools were not read"}`,
+      oneClick: true,
+      refuses: false,
+    };
+  }
+  const why = unpinnable(url, signIn);
+  return needs(
+    why === undefined
+      ? "needs Grasp's own registered app"
+      : `needs each company's own client, as Grasp's app can't be pinned to its sign-in (${why})`
+  );
+};
+
+/** How the server could be added by how it connects, its tools aside. */
+const connectionVerdict = ({
+  url,
+  first,
+  usable,
+  refusal,
+  list,
+  credential,
+}: Found): Verdict => {
+  if (list !== undefined && "failed" in list && list.never) {
+    return refused(
+      `cannot be added: connect can't read its tools. ${list.failed}`
+    );
+  }
+  const toolsRead = list !== undefined && "tools" in list;
+  if (usable !== undefined) {
+    return signInVerdict(url, usable, toolsRead);
+  }
+  // A key goes in its header whatever a server answers without one.
+  if (credential !== undefined && toolsRead) {
+    return needs(
+      "connects with a key in a header: its tools were read with the one given"
+    );
+  }
+  // Without one, an answer that asks for none doesn't say it takes none.
+  if (
+    refusal !== undefined &&
+    credential === undefined &&
+    first?.status === 200
+  ) {
+    return refused(`may need a key: ${refusal.why}`);
+  }
+  if (refusal !== undefined) {
+    return refused(
+      refusal.unchecked === true
+        ? `could not check: ${refusal.why}`
+        : `cannot be added with a sign-in: ${refusal.why}`
+    );
+  }
+  const challenge =
+    bearerChallenge(first?.challenge ?? "") === undefined
+      ? "401"
+      : "401, with a Bearer challenge";
+  return refused(
+    `may need a key: it asks for a credential (${challenge}) and has no OAuth metadata${credential === undefined ? "" : ". Its tools couldn't be read with the one given"}`
+  );
+};
+
+/**
+ * How the server could be added, and whether in one click. Where its
+ * tools were read they may keep it out, but never hide why it is refused
+ * by how it connects: a server none of whose tools Grasp runs gives a
+ * company nothing, and a catch-all tool does whatever its input says,
+ * paying, deleting or reaching other people included, so it waits for a
+ * person's judgement.
+ */
+const verdictOf = (found: Found): Verdict => {
+  const connection = connectionVerdict(found);
+  const { list, usable } = found;
+  if (connection.refuses || list === undefined || !("tools" in list)) {
+    return connection;
+  }
+  const { tools } = checkTools(list.tools);
+  if (tools.every(({ shared }) => shared === "never")) {
+    return refused("cannot be added: Grasp runs none of its tools");
+  }
+  // A tool Grasp never runs does nothing, whatever its input says.
+  const catchAll = tools.filter(
+    (tool) => tool.catchAll.length > 0 && tool.shared !== "never"
+  );
+  if (catchAll.length === 0) {
+    return connection;
+  }
+  const judgement = `needs a person's judgement: ${names(catchAll.map(({ name }) => name))} ${catchAll.length === 1 ? "does" : "do"} whatever ${catchAll.length === 1 ? "its" : "their"} input says, which may pay, delete or reach other people`;
+  // What else it needs, where that is more than a click or a key.
+  return needs(
+    connection.oneClick || usable === undefined
+      ? judgement
+      : `${judgement}. It also ${connection.text}`
+  );
+};
+
+/** What a check of a server came to: its lines, and how it is added. */
+interface Checked {
+  lines: string[];
+  oneClick: boolean;
+  /** Whether its tools were read, and so judged by the verdict. */
+  toolsRead: boolean;
+}
+
 /** Checks one server through the global `fetch`, which `guardedFetch` is. */
 const check = async (
   url: string,
   credential: Credential | undefined,
   seen: Seen
-): Promise<string[]> => {
+): Promise<Checked> => {
   const server = new URL(url);
   const { exchanges } = seen;
   if (!(await isPublicName(server))) {
     const host = failedLookup(seen.lookups);
-    return [
-      host === undefined
-        ? "Verdict: cannot be added: its host doesn't resolve to public internet addresses alone"
-        : `Verdict: could not check: the DNS lookup of ${host} failed`,
-    ];
+    return {
+      lines: [
+        host === undefined
+          ? "Verdict: cannot be added: its host doesn't resolve to public internet addresses alone"
+          : `Verdict: could not check: the DNS lookup of ${host} failed`,
+      ],
+      oneClick: false,
+      toolsRead: false,
+    };
   }
   let signIn: SignIn | undefined;
   try {
@@ -923,37 +1006,60 @@ const check = async (
     list,
     credential,
   };
-  return [
-    `Answers: ${answerText(first?.status)}`,
-    `Protocol version: ${versionText(list)}`,
-    ...signInLines(found, facts, metadata),
-    ...toolLines(found),
-    `Verdict: ${verdictOf(found)}`,
-  ];
+  const verdict = verdictOf(found);
+  return {
+    lines: [
+      `Answers: ${answerText(first?.status)}`,
+      `Protocol version: ${versionText(list)}`,
+      ...signInLines(found, facts, metadata),
+      ...toolLines(found),
+      `Verdict: ${verdict.text}`,
+    ],
+    oneClick: verdict.oneClick,
+    toolsRead: list !== undefined && "tools" in list,
+  };
 };
 
+/** What a server says of itself, and how it could be added. */
+export interface ServerReport {
+  /** A block of lines, its verdict last. */
+  block: string;
+  /** The verdict alone. */
+  verdict: string;
+  /** Whether it connects in one click (`registration: "dcr"`). */
+  oneClick: boolean;
+  /**
+   * Whether its tools were read, and so judged by the verdict: a server
+   * that asks for a sign-in lists them only to one signed in.
+   */
+  toolsRead: boolean;
+}
+
 /**
- * What the server at `url` says of itself and how it could be added, as a
- * block of lines, its verdict last. Connect's discovery sends through the
- * global `fetch`, so that is the guarded one while this runs: check servers
- * one after another.
+ * What the server at `url` says of itself and how it could be added.
+ * Connect's discovery sends through the global `fetch`, so that is the
+ * guarded one while this runs: check servers one after another.
  */
 export const checkServer = async (
   { name, url }: Server,
   network: Network,
   credential?: Credential
-): Promise<string> => {
+): Promise<ServerReport> => {
   const seen: Seen = { exchanges: [], lookups: [] };
   const before = globalThis.fetch;
   globalThis.fetch = guardedFetch(new URL(url), network, seen);
   try {
-    const lines = await check(url, credential, seen);
-    return [
-      name ?? url,
-      ...[`Address: ${url}`, ...lines].map((line) => `  ${line}`),
-    ]
-      .map(printable)
-      .join("\n");
+    const { lines, oneClick, toolsRead } = await check(url, credential, seen);
+    const shown = lines.map(printable);
+    return {
+      block: [
+        printable(name ?? url),
+        ...[printable(`Address: ${url}`), ...shown].map((line) => `  ${line}`),
+      ].join("\n"),
+      verdict: (shown.at(-1) ?? "").replace(/^Verdict: /u, ""),
+      oneClick,
+      toolsRead,
+    };
   } finally {
     globalThis.fetch = before;
   }
@@ -1032,7 +1138,7 @@ const nodeFetch = globalThis.fetch;
 /** This machine's resolver: each server it has gets five seconds, once. */
 const resolver = new Resolver({ timeout: 5000, tries: 1 });
 
-const internet: Network = {
+export const internet: Network = {
   fetch: async (request) => await nodeFetch(request),
   addresses: async (host, type) => {
     try {
@@ -1069,7 +1175,7 @@ const main = async (): Promise<void> => {
       : positionals.map((url) => ({ url }));
   for (const server of servers) {
     // oxlint-disable-next-line no-await-in-loop -- one server after another (`checkServer`)
-    const block = await checkServer(server, internet, credential);
+    const { block } = await checkServer(server, internet, credential);
     process.stdout.write(`${block}\n\n`);
   }
 };

@@ -899,11 +899,13 @@ export interface ContractBaseline {
   update?: boolean;
 }
 
-/** One line per public contract, so a change names exactly what to review. */
-const checkContracts = (
-  manifests: readonly ConnectorManifest[],
-  { file, update = false }: ContractBaseline
-): void => {
+/**
+ * The contract lines of `manifests`, by contract: one per public contract,
+ * so a change names exactly what to review.
+ */
+export const contractLinesOf = (
+  manifests: readonly ConnectorManifest[]
+): Map<string, string> => {
   const lines = new Map<string, string>();
   const add = (id: string, value: unknown): void => {
     lines.set(id, `${id} ${sha256(canonicalText(value))}`);
@@ -924,7 +926,15 @@ const checkContracts = (
       add(`${name}.events.${event}`, definition);
     }
   }
+  return lines;
+};
 
+/** Checks `manifests`' contracts against the reviewed ones in `file`. */
+const checkContracts = (
+  manifests: readonly ConnectorManifest[],
+  { file, update = false }: ContractBaseline
+): void => {
+  const lines = contractLinesOf(manifests);
   const current = `${[...lines.values()].toSorted().join("\n")}\n`;
   if (update) {
     writeFileSync(file, current);

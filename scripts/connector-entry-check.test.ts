@@ -185,6 +185,12 @@ const document = { client_id_metadata_document_supported: true };
 
 /** Each server's verdict, without a credential. */
 const verdicts = {
+  // Its tools are read and a catch-all among them, but what it answers
+  // without a credential decides first.
+  "catch-all tools listed to anyone": [
+    networkOf({ [url]: listing(tools) }),
+    "may need a key: it answers 200 to a request without a credential",
+  ],
   "a client ID metadata document": [
     vendor(document),
     "connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
@@ -334,14 +340,74 @@ const unreadIssuer = (signIn: string, verdict: string) => [
 ];
 
 /** Each server's verdict, with its credential. */
+/** Its tools without the catch-alls, which leave a server to a person. */
+const plainTools = tools.filter(
+  ({ name }) => name !== "call_api" && name !== "run"
+);
+
+const judged =
+  "needs a person's judgement: call_api, run do whatever their input says, which may pay, delete or reach other people";
+
 const verdictsWithCredential = {
   "a 403 without its key": [
-    networkOf({ [url]: mcp(undefined, 403) }),
+    networkOf({ [url]: mcp(listing(plainTools), 403) }),
     "connects with a key in a header: its tools were read with the one given",
   ],
   "a 400 without its key": [
-    networkOf({ [url]: mcp(undefined, 400) }),
+    networkOf({ [url]: mcp(listing(plainTools), 400) }),
     "connects with a key in a header: its tools were read with the one given",
+  ],
+  "catch-all tools": [networkOf({ [url]: mcp() }), judged],
+  "catch-all tools, behind a sign-in that takes one click": [
+    vendor(registers),
+    judged,
+  ],
+  "only tools Grasp never runs": [
+    networkOf({
+      [url]: mcp(listing([{ name: "delete_note", inputSchema: {} }])),
+    }),
+    "cannot be added: Grasp runs none of its tools",
+  ],
+  // Grasp runs none of its tools, whatever else the one it has does.
+  "only tools Grasp never runs, a catch-all among them": [
+    networkOf({
+      [url]: mcp(
+        listing([
+          {
+            name: "delete_items",
+            inputSchema: {
+              type: "object",
+              properties: { action: { type: "string" } },
+            },
+          },
+        ])
+      ),
+    }),
+    "cannot be added: Grasp runs none of its tools",
+  ],
+  // A catch-all Grasp never runs leaves nothing to judge.
+  "a catch-all Grasp never runs, among tools it runs": [
+    networkOf({
+      [url]: mcp(
+        listing([
+          ...plainTools,
+          {
+            name: "delete_items",
+            inputSchema: {
+              type: "object",
+              properties: { action: { type: "string" } },
+            },
+          },
+        ]),
+        403
+      ),
+    }),
+    "connects with a key in a header: its tools were read with the one given",
+  ],
+  // The judgement doesn't hide what its sign-in needs besides.
+  "catch-all tools, behind a sign-in that needs Grasp's app": [
+    vendor({}),
+    `${judged}. It also needs Grasp's own registered app`,
   ],
   "more tools than connect reads": [
     vendor(
@@ -385,7 +451,7 @@ const verdictsWithCredential = {
     "cannot be added: connect can't read its tools. The server speaks no protocol",
   ],
   "a tool list read": [
-    vendor(registers),
+    vendor(registers, listing(plainTools)),
     "connects in one click, by its metadata: no registration or sign-in was tried",
   ],
   "a key it refuses, and no OAuth": [
@@ -523,12 +589,16 @@ const reports = {
   ],
 } as const;
 
+/** The verdict on a server, which is the block's last line. */
 const verdictOf = async (
   network: ReturnType<typeof networkOf>,
   key?: Credential
 ) => {
-  const block = await checkServer({ url }, network, key);
-  return block.split("Verdict: ")[1];
+  const { block, verdict, oneClick } = await checkServer({ url }, network, key);
+  expect(block.endsWith(`Verdict: ${verdict}`)).toBeTruthy();
+  // A connector names a server added in one click with `registration: "dcr"`.
+  expect(oneClick).toBe(verdict.startsWith("connects in one click"));
+  return verdict;
 };
 
 describe(checkServer, () => {
@@ -553,8 +623,10 @@ describe(checkServer, () => {
   it("reports a server that registers clients, without registering one or saying who asks", async () => {
     const network = vendor(registers);
 
-    await expect(checkServer({ name: "Vendor", url }, network)).resolves.toBe(
-      [
+    await expect(
+      checkServer({ name: "Vendor", url }, network)
+    ).resolves.toMatchObject({
+      block: [
         "Vendor",
         `  Address: ${url}`,
         "  Answers: yes, and asks for a sign-in or a key (401)",
@@ -570,8 +642,9 @@ describe(checkServer, () => {
         "  PKCE with S256: yes",
         "  Tools: not read, as no credential was given",
         "  Verdict: connects in one click, by its metadata: no registration or sign-in was tried, and its tools were not read",
-      ].join("\n")
-    );
+      ].join("\n"),
+      oneClick: true,
+    });
     expect(
       network.sent.map((each) => `${each.method} ${each.url}`)
     ).toStrictEqual([`POST ${url}`, `GET ${resourceUrl}`, `GET ${issuerUrl}`]);
@@ -585,7 +658,9 @@ describe(checkServer, () => {
   it.each(Object.entries(reports))(
     "reports on a server %s",
     async (_what, [network, lines]) => {
-      await expect(checkServer({ url }, network)).resolves.toBe(
+      const { block } = await checkServer({ url }, network);
+
+      expect(block).toBe(
         [url, ...[`Address: ${url}`, ...lines].map((line) => `  ${line}`)].join(
           "\n"
         )
@@ -620,7 +695,7 @@ describe(checkServer, () => {
   });
 
   it("shows the metadata of a sign-in connect refuses", async () => {
-    const block = await checkServer(
+    const { block } = await checkServer(
       { url },
       networkOf({
         [url]: challenged(
@@ -645,7 +720,7 @@ describe(checkServer, () => {
 
   it("pins Grasp's app to the sign-in of a server whose address fixes settings", async () => {
     const fixed = `${url}?mode=tools&read_only=true`;
-    const block = await checkServer(
+    const { block } = await checkServer(
       { url: fixed },
       networkOf({
         [fixed]: mcp(),
@@ -661,7 +736,7 @@ describe(checkServer, () => {
   });
 
   it("says why a client ID metadata document doesn't help", async () => {
-    const block = await checkServer(
+    const { block } = await checkServer(
       { url },
       vendor({
         ...document,
@@ -679,7 +754,7 @@ describe(checkServer, () => {
     const network = networkOf({
       [url]: mcp(listing([...tools, tool, tool])),
     });
-    const block = await checkServer({ url }, network, credential);
+    const { block } = await checkServer({ url }, network, credential);
 
     expect(block).toBe(
       [
@@ -697,7 +772,7 @@ describe(checkServer, () => {
         "  Refused by name: delete_note",
         "  Catch-all tools: call_api (takes any path), run (takes any action)",
         "  Left out, as connect can't read them: get_note, no_schema, odd_header",
-        "  Verdict: connects with a key in a header: its tools were read with the one given",
+        `  Verdict: ${judged}`,
       ].join("\n")
     );
     await expect(
@@ -706,7 +781,7 @@ describe(checkServer, () => {
         networkOf({ [url]: mcp(listing([tool, ...tools, tool].toReversed())) }),
         credential
       )
-    ).resolves.toBe(block);
+    ).resolves.toMatchObject({ block });
   });
 
   it("stays anonymous through an older server's handshake, its key sent nowhere else", async () => {
@@ -732,7 +807,7 @@ describe(checkServer, () => {
         }
       }
     });
-    const block = await checkServer({ url }, network, credential);
+    const { block } = await checkServer({ url }, network, credential);
     const keyed = network.sent.filter(
       ({ headers }) => headers[credential.header] !== undefined
     );
@@ -757,19 +832,19 @@ describe(checkServer, () => {
   });
 
   it("prints a server's words without their control characters", async () => {
-    await expect(
-      checkServer(
-        { url },
-        networkOf({
-          [url]: mcp(),
-          [resourceUrl]: json({
-            ...resource,
-            scopes_supported: ["\u001B[2Jx"],
-          }),
-          [issuerUrl]: json(authorizationServer),
-        })
-      )
-    ).resolves.toContain("Scopes: \\u{1b}[2Jx");
+    const { block } = await checkServer(
+      { url },
+      networkOf({
+        [url]: mcp(),
+        [resourceUrl]: json({
+          ...resource,
+          scopes_supported: ["\u001B[2Jx"],
+        }),
+        [issuerUrl]: json(authorizationServer),
+      })
+    );
+
+    expect(block).toContain("Scopes: \\u{1b}[2Jx");
   });
 });
 
