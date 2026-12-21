@@ -1,6 +1,11 @@
 import type { ConnectorTools, OfferedCatalog } from "@grasp-os/shared/connect";
+import { canConnect } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
-import { AlertTitle } from "@grasp-os/ui/components/alert";
+import {
+  AlertAction,
+  AlertDescription,
+  AlertTitle,
+} from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import { useLingui } from "@lingui/react/macro";
 import {
@@ -33,6 +38,7 @@ import {
   parseIntegrationKey,
 } from "../connections/integrations.ts";
 import type { Integration } from "../connections/integrations.ts";
+import { mayRemove } from "../connections/remove-connector.tsx";
 import {
   usePageChoices,
   useReadsAllowed,
@@ -83,9 +89,67 @@ const HeldNotLoaded = ({
 };
 
 /**
+ * On a server added by its address that a release now builds in
+ * (`supersededBy`): new accounts connect to the built-in, so it leads
+ * there, and tells whoever may remove this one to do so once they have.
+ * Its accounts keep working: nothing moves them. Where this person's
+ * catalog doesn't list the built-in (one hidden from members), it says
+ * so, with nowhere to go.
+ */
+const Superseded = ({
+  integration,
+  entries,
+}: {
+  integration: Integration;
+  entries: OfferedCatalog["entries"];
+}) => {
+  const { identity } = Route.useRouteContext();
+  const { t } = useLingui();
+  const by = integration.supersededBy;
+  const builtIn =
+    by === undefined
+      ? undefined
+      : entries.find((each) => each.source === "connector" && each.id === by);
+  const app = builtIn?.name ?? integration.name;
+  let then = t`It isn't offered to your company. Accounts connected here keep working.`;
+  if (builtIn !== undefined) {
+    if (mayRemove(integration, identity)) {
+      then = t`Connect it there, then remove this connector. Accounts connected here keep working until you remove it.`;
+    } else if (canConnect(builtIn, identity)) {
+      then = t`Connect it there from now on. Accounts connected here keep working.`;
+    } else {
+      then = t`New accounts are connected there from now on. Accounts connected here keep working.`;
+    }
+  }
+  return (
+    <PageBanner
+      cause={`connector-superseded:${integration.id}`}
+      shows={by !== undefined}
+    >
+      <AlertTitle>{t`${app} is now in Grasp's catalog.`}</AlertTitle>
+      <AlertDescription>{then}</AlertDescription>
+      {builtIn === undefined ? null : (
+        <AlertAction>
+          <Button asChild size="xs" variant="outline">
+            <Link
+              to="/connectors/$integration"
+              params={{
+                integration: integrationKey(builtIn.source, builtIn.id),
+              }}
+            >
+              {t`Open ${app}`}
+            </Link>
+          </Button>
+        </AlertAction>
+      )}
+    </PageBanner>
+  );
+};
+
+/**
  * Why the page can't say all it would: the catalog couldn't be read, it
- * doesn't list the app, its tools couldn't be read, or this person can't
- * connect it.
+ * doesn't list the app, a built-in took its place, its tools couldn't be
+ * read, or this person can't connect it.
  */
 const Notices = ({
   integration,
@@ -93,7 +157,7 @@ const Notices = ({
   tools,
 }: {
   integration: Integration;
-  catalog: Loaded<unknown>;
+  catalog: Loaded<OfferedCatalog>;
   tools: Loaded<unknown> | undefined;
 }) => {
   const { identity } = Route.useRouteContext();
@@ -101,7 +165,12 @@ const Notices = ({
   const whyNoConnectOf = useWhyNoConnect();
   const app = integration.name;
   const read = catalog.state === "ready";
-  const why = read ? whyNoConnectOf(integration, identity) : undefined;
+  // A built-in took its place: offering this one again connects no one,
+  // so only that notice speaks.
+  const why =
+    read && integration.supersededBy === undefined
+      ? whyNoConnectOf(integration, identity)
+      : undefined;
   return (
     <>
       <PageBanner
@@ -110,6 +179,9 @@ const Notices = ({
       >
         <AlertTitle>{why}</AlertTitle>
       </PageBanner>
+      {read ? (
+        <Superseded entries={catalog.data.entries} integration={integration} />
+      ) : null}
       <PageBanner
         cause={`connector-unlisted:${integration.id}`}
         shows={read && !integration.listed}

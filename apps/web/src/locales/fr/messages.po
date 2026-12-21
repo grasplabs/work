@@ -253,6 +253,10 @@ msgstr "{app} est connecté"
 msgid "{app} is connected again"
 msgstr "{app} est de nouveau connecté"
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "{app} is now in Grasp's catalog."
+msgstr "{app} est désormais dans le catalogue de Grasp."
+
 #: src/connections/connect-dialog.tsx
 msgid "{app} needs your company's client first. Enter its client ID and secret."
 msgstr "{app} a d’abord besoin du client de votre entreprise. Saisissez son ID client et son secret."
@@ -6844,6 +6848,14 @@ msgstr "Connectez d’abord"
 msgid "Connect first: {systems}."
 msgstr "Connectez d'abord : {systems}."
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "Connect it there from now on. Accounts connected here keep working."
+msgstr "Connectez-le désormais là-bas. Les comptes connectés ici continuent de fonctionner."
+
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "Connect it there, then remove this connector. Accounts connected here keep working until you remove it."
+msgstr "Connectez-le là-bas, puis supprimez ce connecteur. Les comptes connectés ici continuent de fonctionner jusqu’à ce que vous le supprimiez."
+
 #: src/apps/app-integrations.tsx
 msgid "Connect it under Resources below to grant access."
 msgstr "Connectez-le ci-dessous dans Ressources pour accorder l'accès."
@@ -12895,6 +12907,10 @@ msgstr "Il n’est pas encore proposé à votre entreprise : proposez-le avant d
 msgid "It isn't offered to your company."
 msgstr "Il n’est pas proposé à votre entreprise."
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "It isn't offered to your company. Accounts connected here keep working."
+msgstr "Il n’est pas proposé à votre entreprise. Les comptes connectés ici continuent de fonctionner."
+
 #: src/workflows/resource-params.tsx
 #: src/workflows/start-inputs.tsx
 msgid "It isn't published yet."
@@ -15137,6 +15153,10 @@ msgctxt "an entity the Brain first saw in this version"
 msgid "New"
 msgstr "Nouveau"
 
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "New accounts are connected there from now on. Accounts connected here keep working."
+msgstr "Les nouveaux comptes sont désormais connectés là-bas. Les comptes connectés ici continuent de fonctionner."
+
 #: src/agents/agent-empty.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/new-agent-chat.tsx
@@ -17128,6 +17148,10 @@ msgstr "Ouvrir"
 msgctxt "opens the App that already covers an opportunity"
 msgid "Open"
 msgstr "Ouvrir"
+
+#: src/routes/_shell.connectors.$integration.tsx
+msgid "Open {app}"
+msgstr "Ouvrir {app}"
 
 #: src/chat/connector-proposal-card.tsx
 #: src/connections/connector-form.tsx

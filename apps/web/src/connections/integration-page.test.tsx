@@ -1223,6 +1223,121 @@ describe("the Connectors pages, back from a sign-in", () => {
     expect(rows().join(" ")).toContain("Sign in again");
   });
 
+  it("tells everyone on a connector added by address that a built-in took its place, leading there, asking only whoever may remove it to, and offering no new account", async () => {
+    const builtIn = { ...linear, id: "linear" };
+    const old = { ...linear, supersededBy: "linear" };
+    const oldAt = `/connectors/connector:${linear.id}`;
+    /** What the page's notices say of the built-in, and where its link goes. */
+    const said = () => {
+      const banner = [...document.querySelectorAll('[data-slot="alert"]')].find(
+        (each) => each.textContent.includes("now in Grasp's catalog")
+      );
+      const to = banner?.querySelector("a")?.getAttribute("href");
+      return {
+        words: banner === undefined ? undefined : wordsOf(banner),
+        to: to === null || to === undefined ? to : decodeURIComponent(to),
+        connect: button("Connect") !== undefined,
+      };
+    };
+    const linked = {
+      to: "/connectors/connector:linear",
+      connect: false,
+    };
+
+    await shown(oldAt, [], person(), catalogOf(builtIn, old));
+    const admin = said();
+    await goTo?.(`${oldAt}?tab=settings`);
+    const adminSettings = said();
+    await press(link("Open Linear"));
+    const followed = {
+      title: document.querySelector("h1")?.textContent,
+      connect: button("Connect") !== undefined,
+      notice: said().words,
+    };
+    unmounted();
+    await shown(
+      oldAt,
+      [linearConnection({ status: "needs_reauth" })],
+      person({ role: "user" }),
+      catalogOf(builtIn, old)
+    );
+    const member = said();
+    // Signing in again to an account it holds still works, so it stays.
+    await goTo?.(`${oldAt}?tab=settings`);
+    const signIn = rows().join(" ").includes("Sign in again");
+    unmounted();
+    await shown(
+      oldAt,
+      [sharedLinear],
+      person({ role: "user" }),
+      catalogOf({ ...builtIn, sharedOnly: true }, old)
+    );
+    const memberAdminConnects = said();
+    unmounted();
+    await shown(
+      oldAt,
+      [linearConnection()],
+      person({ role: "user" }),
+      catalogOf(old)
+    );
+    const hiddenFromMember = said();
+    unmounted();
+    // Hidden from the company too: offering it again would connect no one,
+    // so the page says only where to go.
+    await shown(
+      oldAt,
+      [],
+      person(),
+      catalogOf(builtIn, { ...old, offered: false })
+    );
+    const notOffered = [...document.querySelectorAll('[data-slot="alert"]')]
+      .map((each) => wordsOf(each))
+      .filter((words) => /offered|catalog/u.test(words));
+
+    expect({
+      admin,
+      adminSettings,
+      followed,
+      member,
+      signIn,
+      memberAdminConnects,
+      hiddenFromMember,
+      notOffered,
+    }).toStrictEqual({
+      notOffered: [
+        "Linear is now in Grasp's catalog.Connect it there, then remove this connector. Accounts connected here keep working until you remove it.Open Linear",
+      ],
+      admin: {
+        ...linked,
+        words:
+          "Linear is now in Grasp's catalog.Connect it there, then remove this connector. Accounts connected here keep working until you remove it.Open Linear",
+      },
+      adminSettings: {
+        ...linked,
+        words:
+          "Linear is now in Grasp's catalog.Connect it there, then remove this connector. Accounts connected here keep working until you remove it.Open Linear",
+      },
+      followed: { title: "Linear", connect: true, notice: undefined },
+      member: {
+        ...linked,
+        words:
+          "Linear is now in Grasp's catalog.Connect it there from now on. Accounts connected here keep working.Open Linear",
+      },
+      signIn: true,
+      memberAdminConnects: {
+        ...linked,
+        words:
+          "Linear is now in Grasp's catalog.New accounts are connected there from now on. Accounts connected here keep working.Open Linear",
+      },
+      hiddenFromMember: {
+        to: undefined,
+        connect: false,
+        words:
+          "Linear is now in Grasp's catalog.It isn't offered to your company. Accounts connected here keep working.",
+      },
+    });
+  });
+
   it("reads a new shared account once on returning to the tab and stays in Settings", async () => {
     const connections: ListedConnection[] = [];
     await shown(
