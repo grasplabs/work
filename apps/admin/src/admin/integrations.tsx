@@ -427,7 +427,7 @@ const ServersSuggested = ({
         </CopyButton>
       )
     }
-    description="Servers organizations added by their address and suggested for Grasp’s catalog. Each server is listed once; check its domain before adding it. Copy gives a line a server on https: its address, a tab, and its name."
+    description="Servers organizations added by their address and suggested for Grasp’s catalog. Each server is listed once; check its domain before adding it. Copy gives one line for each server with a plain https address on a public domain: its address, a tab, and its name."
     title="Servers companies suggested"
   >
     {servers.length > 0 ? (
