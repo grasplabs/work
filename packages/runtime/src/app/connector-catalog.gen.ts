@@ -8,6 +8,264 @@ import type { JsonValue } from "../common/value-descriptor.ts";
  * actions: the arguments a call passes and the answer it gets back.
  */
 export interface ConnectorCatalog {
+  readonly "bouwmakers.budgets.id@1": {
+    readonly get: {
+      readonly input: { id: string };
+      readonly output: { answer: JsonValue };
+    };
+  };
+  readonly "bouwmakers.budgets@1": {
+    readonly list: {
+      readonly input: { creation_date_from?: string; creation_date_to?: string; current_page?: string; date_from?: string; date_to?: string; document_number?: string; id?: string; last_update_date_from?: string; last_update_date_to?: string; limit?: string; order_direction?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.calculationlines@1": {
+    readonly list: {
+      readonly input: { calculation_line_id?: string; cost_category_id?: string; current_page?: string; document_number?: string; limit?: string; order_direction?: string; project_id?: string; purchaseorder_line_id?: string; relation_id?: string; tax_rate_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.calculations.id@1": {
+    readonly get: {
+      readonly input: { id: string };
+      readonly output: { answer: JsonValue };
+    };
+  };
+  readonly "bouwmakers.calculations@1": {
+    readonly list: {
+      readonly input: { additionalwork_id?: string; calculation_id?: string; creation_date_from?: string; creation_date_to?: string; current_page?: string; document_number?: string; last_update_date_from?: string; last_update_date_to?: string; limit?: string; order_direction?: string; project_id?: string; relation_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.companies@1": {
+    readonly list: {
+      readonly input: { current_page?: string; id?: string; limit?: string; order_direction?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.costcategories@1": {
+    readonly list: {
+      readonly input: { blocked?: string; category_id?: string; cost_type_id?: string; current_page?: string; general_ledger_account?: string; limit?: string; order_direction?: string; parent_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.customfields.id@1": {
+    readonly get: {
+      readonly input: { id: string };
+      readonly output: { answer: JsonValue };
+    };
+  };
+  readonly "bouwmakers.customfields@1": {
+    readonly list: {
+      readonly input: { current_page?: string; limit?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.employees@1": {
+    readonly list: {
+      readonly input: { cost_category_id?: string; current_page?: string; date_of_employment_from?: string; date_of_employment_to?: string; date_of_termination_from?: string; date_of_termination_to?: string; employee_id?: string; limit?: string; order_direction?: string; relation_id?: string; status?: string; user_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.equipmentschedule@1": {
+    readonly list: {
+      readonly input: { current_page?: string; end_date_from?: string; end_date_to?: string; equipment_id_from?: string; equipment_id_to?: string; id_from?: string; id_to?: string; limit?: string; order_direction?: string; parent_id_from?: string; parent_id_to?: string; project_id_from?: string; project_id_to?: string; start_date_from?: string; start_date_to?: string; work_order_id_from?: string; work_order_id_to?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.fixedassets@1": {
+    readonly list: {
+      readonly input: { active?: string; current_page?: string; divestment_date_from?: string; divestment_date_to?: string; document_number?: string; id?: string; investment_date_from?: string; investment_date_to?: string; limit?: string; order_direction?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.generalledgeraccounts@1": {
+    readonly list: {
+      readonly input: { code_from?: string; code_to?: string; current_page?: string; limit?: string; order_direction?: string; type?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.generalledgerentries@1": {
+    readonly list: {
+      readonly input: { current_page?: string; date_from?: string; date_to?: string; document_number?: string; general_journal?: string; general_ledger_account?: string; id_from?: string; id_to?: string; limit?: string; order_direction?: string; project_id?: string; reconciliation_date_from?: string; reconciliation_date_to?: string; reference?: string; relation_id?: string; tax_rate_id?: string; type?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.leave@1": {
+    readonly list: {
+      readonly input: { current_page?: string; date_from?: string; date_to?: string; id?: string; limit?: string; order_direction?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.leaverequests@1": {
+    readonly list: {
+      readonly input: { current_page?: string; date_from_from?: string; date_from_to?: string; date_requested_from?: string; date_requested_to?: string; date_to_from?: string; date_to_to?: string; employee_id?: string; id?: string; last_update_date_from?: string; last_update_date_to?: string; limit?: string; order_direction?: string; state?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.projectentries@1": {
+    readonly list: {
+      readonly input: { additionalwork_id?: string; cost_category_id?: string; cost_type_id?: string; current_page?: string; date_from?: string; date_to?: string; document_number?: string; employee_id?: string; equipment_id?: string; general_journal?: string; general_ledger_account?: string; id_from?: string; id_to?: string; invoice_number?: string; limit?: string; order_direction?: string; project_id?: string; reference?: string; relation_id?: string; type?: string; work_order_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.projectinstallments@1": {
+    readonly list: {
+      readonly input: { additionalwork_id?: string; current_page?: string; date_invoiced_from?: string; date_invoiced_to?: string; date_to_invoice_from?: string; date_to_invoice_to?: string; id?: string; limit?: string; order_direction?: string; project_id?: string; request_sent_date_from?: string; request_sent_date_to?: string; tax_rate_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.projects.id@1": {
+    readonly get: {
+      readonly input: { id: string };
+      readonly output: { answer: JsonValue };
+    };
+  };
+  readonly "bouwmakers.projects@1": {
+    readonly list: {
+      readonly input: { creation_date_from?: string; creation_date_to?: string; current_page?: string; date_completed_from?: string; date_completed_to?: string; department_id?: string; end_date_from?: string; end_date_to?: string; external_code?: string; general_ledger_account?: string; id?: string; last_update_date_from?: string; last_update_date_to?: string; limit?: string; order_direction?: string; parent_id?: string; relation_id?: string; start_date_from?: string; start_date_to?: string; status_id?: string; type?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.projectstatuses@1": {
+    readonly list: {
+      readonly input: { code?: string; current_page?: string; id?: string; limit?: string; order_direction?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.purchaseinvoiceapprovals@1": {
+    readonly list: {
+      readonly input: { created_from?: string; created_to?: string; current_page?: string; document_number?: string; due_date_from?: string; due_date_to?: string; id?: string; invoice_date_from?: string; invoice_date_to?: string; invoice_id?: string; invoice_number?: string; limit?: string; order_direction?: string; relation_id?: string; relation_number?: string; status?: string; updated_from?: string; updated_to?: string; user_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.purchaseinvoicelines@1": {
+    readonly list: {
+      readonly input: { additionalwork_id?: string; cost_category_id?: string; current_page?: string; document_number?: string; execution_date_from?: string; execution_date_to?: string; general_ledger_account?: string; invoice_date_from?: string; invoice_date_to?: string; invoice_line_id?: string; invoice_number?: string; limit?: string; order_direction?: string; project_id?: string; relation_id?: string; status?: string; tax_rate_id?: string; work_order_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.purchaseinvoices.id@1": {
+    readonly get: {
+      readonly input: { id: string };
+      readonly output: { answer: JsonValue };
+    };
+  };
+  readonly "bouwmakers.purchaseinvoices@1": {
+    readonly list: {
+      readonly input: { creation_date_from?: string; creation_date_to?: string; current_page?: string; document_number?: string; due_date_from?: string; due_date_to?: string; invoice_date_from?: string; invoice_date_to?: string; invoice_id?: string; invoice_number?: string; is_paid?: string; last_update_date_from?: string; last_update_date_to?: string; limit?: string; order_direction?: string; relation_id?: string; relation_type?: string; status?: string; user_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.purchaseorderinvoicematching@1": {
+    readonly list: {
+      readonly input: { current_page?: string; document_number?: string; id_from?: string; id_to?: string; invoice_id?: string; invoice_number?: string; limit?: string; order_direction?: string; project_id?: string; purchaseorder_id?: string; purchaseorder_line_id?: string; relation_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.purchaseorderlines@1": {
+    readonly list: {
+      readonly input: { additionalwork_id?: string; cost_category_id?: string; creation_date_from?: string; creation_date_to?: string; current_page?: string; delivery_date_confirmed_from?: string; delivery_date_confirmed_to?: string; delivery_date_from?: string; delivery_date_to?: string; document_number?: string; limit?: string; order_direction?: string; project_id?: string; purchaseorder_line_id?: string; relation_id?: string; status?: string; submit_date_from?: string; submit_date_to?: string; user_id?: string; work_order_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.purchaseorderreceiptlines@1": {
+    readonly list: {
+      readonly input: { current_page?: string; document_number?: string; id_from?: string; id_to?: string; limit?: string; order_direction?: string; project_id?: string; purchaseorder_id?: string; purchaseorder_line_id?: string; receipt_date_from?: string; receipt_date_to?: string; receipt_id?: string; relation_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.purchaseorders@1": {
+    readonly list: {
+      readonly input: { creation_date_from?: string; creation_date_to?: string; current_page?: string; document_number?: string; last_update_date_from?: string; last_update_date_to?: string; limit?: string; order_direction?: string; project_id?: string; purchaseorder_id?: string; relation_id?: string; status?: string; submit_date_from?: string; submit_date_to?: string; user_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.quotations.id@1": {
+    readonly get: {
+      readonly input: { id: string };
+      readonly output: { answer: JsonValue };
+    };
+  };
+  readonly "bouwmakers.quotations@1": {
+    readonly list: {
+      readonly input: { additionalwork_id?: string; creation_date_from?: string; creation_date_to?: string; current_page?: string; document_number?: string; id?: string; last_update_date_from?: string; last_update_date_to?: string; limit?: string; order_direction?: string; project_id?: string; quote_date_from?: string; quote_date_to?: string; quote_id?: string; relation_id?: string; status?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.relations.id@1": {
+    readonly get: {
+      readonly input: { id: string };
+      readonly output: { answer: JsonValue };
+    };
+  };
+  readonly "bouwmakers.relations@1": {
+    readonly list: {
+      readonly input: { client_portal_active_until_from?: string; client_portal_active_until_to?: string; cost_category_id?: string; creation_date_from?: string; creation_date_to?: string; current_page?: string; department_id?: string; general_ledger_account?: string; id?: string; is_purchase?: string; is_sales?: string; last_update_date_from?: string; last_update_date_to?: string; limit?: string; order_direction?: string; parent_id?: string; portal_active_until_from?: string; portal_active_until_to?: string; relation_number?: string; relation_type?: string; tax_rate_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.resources@1": {
+    readonly list: {
+      readonly input: { cost_category_id?: string; current_page?: string; end_date_from?: string; end_date_to?: string; id?: string; limit?: string; order_direction?: string; project_id?: string; start_date_from?: string; start_date_to?: string; user_id?: string; work_order_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.salesinvoices.id@1": {
+    readonly get: {
+      readonly input: { id: string };
+      readonly output: { answer: JsonValue };
+    };
+  };
+  readonly "bouwmakers.salesinvoices@1": {
+    readonly list: {
+      readonly input: { current_page?: string; department_id?: string; due_date_from?: string; due_date_to?: string; invoice_date_from?: string; invoice_date_to?: string; invoice_id?: string; invoice_number?: string; is_paid?: string; last_reminder_sent_from?: string; last_reminder_sent_to?: string; last_update_date_from?: string; last_update_date_to?: string; limit?: string; order_direction?: string; relation_id?: string; send_date_from?: string; send_date_to?: string; status?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.schedules.id@1": {
+    readonly get: {
+      readonly input: { id: string };
+      readonly output: { answer: JsonValue };
+    };
+  };
+  readonly "bouwmakers.schedules@1": {
+    readonly list: {
+      readonly input: { current_page?: string; department_id?: string; end_date_from?: string; end_date_to?: string; limit?: string; order_direction?: string; project_id?: string; start_date_from?: string; start_date_to?: string; version_date_from?: string; version_date_to?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.taxrates@1": {
+    readonly list: {
+      readonly input: { code?: string; current_page?: string; general_ledger_account?: string; id?: string; last_update_date_from?: string; last_update_date_to?: string; limit?: string; order_direction?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.timesheetlines@1": {
+    readonly list: {
+      readonly input: { additionalwork_id?: string; approval_status?: string; cost_category_id?: string; current_page?: string; document_number?: string; employee_id?: string; limit?: string; order_direction?: string; project_id?: string; relation_id?: string; sheet_line_id?: string; status?: string; week_from?: string; week_to?: string; work_order_id?: string; year_from?: string; year_to?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.users@1": {
+    readonly list: {
+      readonly input: { current_page?: string; employee_id?: string; license_type?: string; limit?: string; order_direction?: string; user_id?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
+  readonly "bouwmakers.workorders.id@1": {
+    readonly get: {
+      readonly input: { id: string };
+      readonly output: { answer: JsonValue };
+    };
+  };
+  readonly "bouwmakers.workorders@1": {
+    readonly list: {
+      readonly input: { additionalwork_id?: string; creation_date_from?: string; creation_date_to?: string; current_page?: string; document_number?: string; end_date_from?: string; end_date_to?: string; id?: string; last_update_date_from?: string; last_update_date_to?: string; limit?: string; order_direction?: string; project_id?: string; relation_id?: string; send_date_from?: string; send_date_to?: string; start_date_from?: string; start_date_to?: string; status?: string };
+      readonly output: { items: Array<JsonValue>; next: string | null };
+    };
+  };
   readonly "google-workspace.calendar.calendars.events@1": {
     readonly create: {
       readonly input: { calendarId: string; description?: string; end: { dateTime: string; timeZone: string }; location?: string; start: { dateTime: string; timeZone: string }; summary: string; transparency?: "opaque" | "transparent" };

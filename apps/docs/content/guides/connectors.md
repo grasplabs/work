@@ -20,7 +20,7 @@ Prefer these options in order.
 2. **An OpenAPI-generated connector.** When the vendor publishes an OpenAPI 3.x or Swagger 2.0 spec, generate tools with `scripts/connector-openapi.ts` (or in Grasp chat from an uploaded spec for a client connector). See [Generating tools from OpenAPI](#generating-tools-from-openapi).
 3. **Hand-written tools** on `@grasp-os/sdk/connector`, covered across the rest of this guide.
 
-Each built-in connector lives in `packages/connectors/<id>/`. The entry point is `index.ts` for a vendor MCP server and `src/index.ts` for the Google Workspace and Microsoft 365 suites. Both OpenAPI-generated and hand-written release tools must follow [the mirror rule](#the-mirror-rule).
+Each built-in connector lives in `packages/connectors/<id>/`. The entry point is `index.ts` for a vendor MCP server and `src/index.ts` for a connector with tools of its own, such as the Google Workspace and Microsoft 365 suites. Both OpenAPI-generated and hand-written release tools must follow [the mirror rule](#the-mirror-rule).
 
 ## Isolation, credentials and policy limits
 

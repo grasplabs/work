@@ -192,12 +192,12 @@ describe("Settings › Stephen", setUpTime, () => {
     expect({
       changedBy: settings.changedBy,
       places: settings.places.map(({ changedBy }) => changedBy),
-      // The suites he acts in, with nothing narrowed per app.
+      // The native connectors he acts in, with nothing narrowed per app.
       apps: settings.apps,
     }).toStrictEqual({
       changedBy: null,
       places: [null],
-      apps: [{ app: "google" }, { app: "microsoft" }],
+      apps: [{ app: "bouwmakers" }, { app: "google" }, { app: "microsoft" }],
     });
   });
 

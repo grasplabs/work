@@ -3,12 +3,12 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 // What Grasp's own connectors are for, in the web's words: connect sends
-// no description for the release's connectors, the suites (`native`) and
-// the built-ins that serve their vendor's MCP server (`connector`). Each
-// reads in the person's language, as a short tagline (a few words,
-// never the app's name, no closing period). Keyed by the catalog's source,
-// then the connector's id, as the catalog names it. A connector made from
-// a URL has an id no release takes, and so none.
+// no description for the release's connectors, those that call their app's
+// own API (`native`) and those that serve their vendor's MCP server
+// (`connector`). Each reads in the person's language, as a short tagline
+// (a few words, never the app's name, no closing period). Keyed by the
+// catalog's source, then the connector's id, as the catalog names it. A
+// connector made from a URL has an id no release takes, and so none.
 
 /** A tagline of Grasp's own: shown in the page's language, matched in English too. */
 interface OwnDescription {
@@ -38,6 +38,10 @@ export const ownDescriptions: Readonly<
     google: tagline(
       msg`Gmail, Google Calendar, and Drive files`,
       "Gmail, Google Calendar, and Drive files"
+    ),
+    bouwmakers: tagline(
+      msg`Look up construction projects, invoices, and orders`,
+      "Look up construction projects, invoices, and orders"
     ),
   },
   connector: {
