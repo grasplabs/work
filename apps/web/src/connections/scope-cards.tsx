@@ -327,7 +327,10 @@ const ScopeCard = ({
 
 /**
  * An admin's choice of who uses the connection they make: just them, or
- * the company, as two cards to press.
+ * the company, as two cards to press. For an app they sign in to
+ * (`auth` "managed"), the company's card says that whatever is done
+ * through it is done as their account there; an app connected with a key
+ * may hold one that is no person's.
  */
 export const ScopeCards = ({
   scope,
@@ -337,13 +340,14 @@ export const ScopeCards = ({
 }: {
   scope: ConnectionScope;
   onScope: (scope: ConnectionScope) => void;
-  integration: Pick<Integration, "id" | "logo" | "name">;
+  integration: Pick<Integration, "id" | "logo" | "name" | "auth">;
   /** The admin's name (else their address), whose initial the pictures show. */
   person: string;
 }) => {
   const { t } = useLingui();
   const name = useId();
   const initial = initialOf(person);
+  const app = integration.name;
   return (
     <fieldset
       aria-label={t`Who uses it`}
@@ -368,7 +372,15 @@ export const ScopeCards = ({
         name={name}
         onScope={onScope}
         people={3}
-        summary={t`Shared in chats, Apps and workflows. You pick the teams and tools next.`}
+        summary={
+          integration.auth === "managed"
+            ? t({
+                message: `Shared in chats, Apps and workflows. You pick the teams and tools next. Everything done through it is done as your account at ${app}.`,
+                comment:
+                  "{app} is the name of the app being connected. The admin signs in with their own account there, and the company's use of the connection acts as that account.",
+              })
+            : t`Shared in chats, Apps and workflows. You pick the teams and tools next.`
+        }
         title={t`For the company`}
         value="shared"
       />

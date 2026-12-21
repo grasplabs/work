@@ -3805,6 +3805,11 @@ msgstr "An old format: save it as PDF or a newer file"
 msgid "An outside party's word"
 msgstr "An outside party's word"
 
+#. Said after connecting an app whose access an owner of the company's account there approves; app is the app's name.
+#: src/connections/connected-toast.tsx
+msgid "An owner of your organization at {app} still has to approve Grasp's app."
+msgstr "An owner of your organization at {app} still has to approve Grasp's app."
+
 #: src/brain/sources-page.tsx
 msgid "An upload"
 msgstr "An upload"
@@ -21736,6 +21741,11 @@ msgstr "Shared connections offer these actions. Check whether an existing App or
 #: src/connections/scope-cards.tsx
 msgid "Shared in chats, Apps and workflows. You pick the teams and tools next."
 msgstr "Shared in chats, Apps and workflows. You pick the teams and tools next."
+
+#. {app} is the name of the app being connected. The admin signs in with their own account there, and the company's use of the connection acts as that account.
+#: src/connections/scope-cards.tsx
+msgid "Shared in chats, Apps and workflows. You pick the teams and tools next. Everything done through it is done as your account at {app}."
+msgstr "Shared in chats, Apps and workflows. You pick the teams and tools next. Everything done through it is done as your account at {app}."
 
 #: src/agents/new-agent-steps.tsx
 msgid "Shared mail and files"

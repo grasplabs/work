@@ -101,7 +101,13 @@ type SharedSecret =
  * built-in that signs in with Grasp's app (`registration: "grasp"`), as
  * `connector:<name>`: one secret for them all, so a new app is an entry
  * in the store, never a change here or in connect (connect's
- * src/providers.ts and src/connector-providers.ts).
+ * src/providers.ts and src/connector-providers.ts). A `connector:<name>`
+ * entry may also name `install`, the https address where an owner at the
+ * vendor installs Grasp's app there (`{"id", "secret", "install"}`),
+ * which each stage's store holds for its own app. A connect from before
+ * it was read refuses an entry that names it, leaving that app unset: it
+ * goes into a stage's store only once every client of the stage runs a
+ * release that reads it.
  *
  * Grasp's AI provider keys go to connect alone, which makes every
  * provider call (connect's src/ai-providers.ts): never to core, which

@@ -5,7 +5,7 @@
  * `APP_OAUTH_CLIENTS` (test/provider-config.ts). Its vendor's
  * authorization request takes a parameter of its own, which it names to
  * show the vendor's account picker. Its server is a test's own
- * (mcp-built-ins-grasp-app.test.ts).
+ * (mcp-built-ins-grasp-app.test.ts, mcp-built-ins-install.test.ts).
  */
 import { defineConnector } from "@grasp-os/sdk/connector";
 
@@ -26,6 +26,12 @@ export default defineConnector({
       tokenEndpoint: `${sampleNotesOrigin}/token`,
       revocationEndpoint: `${sampleNotesOrigin}/token`,
       authorizationParams: { prompt: "select_account" },
+    },
+    // Where the vendor counts the installations of Grasp's app that a
+    // person can reach (mcp-built-ins-install.test.ts).
+    installations: {
+      url: `${sampleNotesOrigin}/user/installations`,
+      count: "/total_count",
     },
   },
 });

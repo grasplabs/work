@@ -888,6 +888,39 @@ export default defineConnector({
 });
 ```
 
+Some vendors' apps reach only what an owner there installed them on, and signing in doesn't install them. For such a vendor, a `"grasp"` connector names where the vendor counts the installations of Grasp's app that the person signing in can reach, in `installations`: an HTTPS `url` without query or fragment, on the host of `oauth.issuer` or a name under it, and `count`, the JSON pointer to the number in its answer (each part letters, digits or `_`).
+
+```ts docs.ts
+import { defineConnector } from "@grasp-os/sdk/connector";
+
+export default defineConnector({
+  id: "docs",
+  name: "Docs",
+  catalog: { category: "Files and documents" },
+  mcp: {
+    url: "https://mcp.docs.example/mcp",
+    registration: "grasp",
+    oauth: {
+      issuer: "https://docs.example/login",
+      authorizationEndpoint: "https://docs.example/login/authorize",
+      tokenEndpoint: "https://docs.example/login/token",
+    },
+    installations: {
+      url: "https://api.docs.example/user/installations",
+      count: "/total_count",
+    },
+  },
+});
+```
+
+- Right after someone signs in with Grasp's app, Grasp sends a `GET` to `url` with their new token. It follows no redirect and keeps nothing of the answer but the number at `count`.
+- If the number is zero, and the deployment names the app's install page (`install` beside the app's ID and secret in `APP_OAUTH_CLIENTS`), the person is sent there. They come back through the OAuth relay, which must be the app's setup address at the vendor. Grasp then counts again and takes them back to where they started.
+- Only that second count says whether the app is installed. Nothing the vendor adds to the address on the way back, such as an installation's ID, is read.
+- If the count is still zero, the person is told that an owner of their organization at the vendor still has to approve Grasp's app.
+- If either count fails or doesn't answer within a few seconds, connecting goes on as it would without one.
+- The connection made by signing in stays whatever happens on the install page. Connecting with a client the company entered counts nothing.
+- Connectors added from a URL, and those a company builds, can't declare `installations`.
+
 Mark paid MCP servers with `paid: true` or `paid: { except: [...] }`, listing only free tools so newly added or renamed vendor tools default to paid.
 
 ```ts lookup.ts

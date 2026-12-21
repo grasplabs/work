@@ -32,7 +32,9 @@ interface __BaseEnv_Env {
    * provider an app's record names. An app without an entry can't be
    * connected with OAuth. A built-in that signs in with Grasp's app at its
    * vendor (src/connector-providers.ts) is `connector:<id>`; without
-   * one, an admin enters the company's client.
+   * one, an admin enters the company's client. Its entry may add
+   * `"install"`, the https address where an owner at the vendor installs
+   * that app, which people are shown where they connect it.
    */
   APP_OAUTH_CLIENTS?: string;
   /**

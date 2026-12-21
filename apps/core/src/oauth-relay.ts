@@ -4,14 +4,15 @@ import { relayedClientOf, relayState } from "@grasp-os/shared/oauth-relay";
 
 /**
  * `authorizationUrl`, a provider's URL a connection of the deployment at
- * `origin` sends the browser to, with its `state` put through the relay
+ * `origin` sends the browser to (its sign-in, or the page where Grasp's
+ * app is installed after it), with its `state` put through the relay
  * (@grasp-os/shared/oauth-relay): this deployment's label, when, and the
  * MAC from its router secret in front. Throws when it can't be relayed:
  * without the router secret (which behind the router a core always has),
  * or without a state. Such a flow could never come back, so it never
  * starts.
  */
-const relayedAuthorizationUrl = async (
+export const relayedAuthorizationUrl = async (
   env: Pick<Env, "ROUTER_SECRET">,
   origin: string,
   callbackOrigin: string,

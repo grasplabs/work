@@ -17,7 +17,10 @@ import {
   disconnectSchema,
   anyTenant,
   finishConnectionSchema,
+  finishInstallSchema,
   flowReturnSchema,
+  installStatePrefix,
+  isInstallState,
   oauthFlowLifetimeMs,
   startConnectionSchema,
 } from "@grasp-os/shared/connect";
@@ -29,6 +32,8 @@ import type {
   ConnectionSummary,
   ConsentAsked,
   FinishConnection,
+  FlowFinished,
+  InstallReturn,
   OrganizationConnection,
 } from "@grasp-os/shared/connect";
 import {
@@ -62,6 +67,7 @@ import {
   atItsAddress,
   builtIn,
   connectorRow,
+  graspClientOf,
   offAddress,
   shownStatus,
   isConnectorId,
@@ -88,6 +94,7 @@ import {
 import { readDirectory } from "./directory.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { signedInSources } from "./events.ts";
+import { installAddress, isInstalled } from "./installations.ts";
 import {
   exchangeCode,
   maxAccountField,
@@ -111,6 +118,7 @@ import type {
 import { revokeAtProvider } from "./revocations.ts";
 import type { RevocationServer } from "./revocations.ts";
 import {
+  accessTokenFor,
   apiKeyExpiresAt,
   discardMint,
   firstTokens,
@@ -1627,6 +1635,68 @@ const signInRefusal = async (
     : "connection.provider_refused";
 };
 
+/**
+ * Where `flow`, which just made or mended `connectionId`, sends its person
+ * on to rather than back: the page where Grasp's app at its vendor is
+ * installed (installations.ts), with a state of its own for the way back,
+ * kept as a flow is, for the same person, scope and page to return to,
+ * its connection's ID sealed where a sign-in's verifier is. Only for a
+ * built-in that counts its app's installations, signed in to with Grasp's
+ * app rather than a client the company entered, where the deployment
+ * names the page, and the count with `accessToken` is none: a count that
+ * can't be read leaves the flow to end as any other.
+ */
+const installLeg = async (
+  env: Env,
+  vault: Vault,
+  flow: FlowRow,
+  connectionId: string,
+  accessToken: string
+): Promise<Pick<FlowFinished, "install">> => {
+  const check = builtIn(flow.provider)?.mcp.installations;
+  const install =
+    check === undefined
+      ? undefined
+      : graspClientOf(env, flow.provider)?.install;
+  const row =
+    install === undefined
+      ? undefined
+      : await connectorRow(env.DB, flow.provider);
+  if (
+    check === undefined ||
+    install === undefined ||
+    row?.registration !== "grasp" ||
+    (await isInstalled(check, accessToken, flow.provider)) !== false
+  ) {
+    return {};
+  }
+  const state = `${installStatePrefix}${randomToken()}`;
+  const stateHash = await sha256Hex(state);
+  try {
+    await refusingErased(
+      drizzle(env.DB)
+        .insert(oauthFlows)
+        .values({
+          stateHash,
+          // NULL, which fails the insert, for someone whose erasure began.
+          userId: sql`(SELECT ${flow.userId} WHERE NOT ${erasureBegan(flow.userId)})`,
+          provider: flow.provider,
+          scope: flow.scope,
+          tenant: flow.tenant,
+          // Where the vendor sends the browser back: the relay, as before.
+          redirectUri: flow.redirectUri,
+          returnTo: flow.returnTo,
+          verifier: await vault.seal(connectionId, flowContext(stateHash)),
+          expiresAt: new Date(Date.now() + oauthFlowLifetimeMs),
+        }),
+      "oauth_flows.user_id"
+    );
+  } catch {
+    return {};
+  }
+  return { install: installAddress(install, state) };
+};
+
 /** Finishes `flow`, taken, as `finishConnection` says. */
 const finishFlow = async (
   env: Env,
@@ -1642,7 +1712,7 @@ const finishFlow = async (
     FinishConnection,
     "code" | "error" | "iss" | "classes" | "sharedMailbox"
   >
-): Promise<Connected & { returnTo: string }> => {
+): Promise<FlowFinished> => {
   const refuse: Refuse = async (
     reason,
     {
@@ -1754,7 +1824,18 @@ const finishFlow = async (
   if (directory && !before.has(connectionId)) {
     await replaceEarlierDirectories(env, person, connectionId, refuse);
   }
-  return { connectionId, returnTo: flow.returnTo, startedReads };
+  return {
+    connectionId,
+    returnTo: flow.returnTo,
+    startedReads,
+    ...(await installLeg(
+      env,
+      setUp.vault,
+      flow,
+      connectionId,
+      tokens.accessToken
+    )),
+  };
 };
 
 /**
@@ -1767,7 +1848,7 @@ const finishFlow = async (
 export const finishConnection = async (
   env: Env,
   request: unknown
-): Promise<Connected & { returnTo: string }> => {
+): Promise<FlowFinished> => {
   const parsed = finishConnectionSchema.safeParse(request);
   if (!parsed.success) {
     const given: unknown =
@@ -1780,7 +1861,117 @@ export const finishConnection = async (
   const { person, state, ...answer } = parsed.data;
   const flow = await takeFlow(env, state);
   try {
-    return await finishFlow(env, person, flow, answer);
+    // A way back from installing redeems no code (`finishInstall`).
+    return await finishFlow(
+      env,
+      person,
+      isInstallState(state) ? undefined : flow,
+      answer
+    );
+  } finally {
+    if (flow !== undefined) {
+      await doneWith(env, flow);
+    }
+  }
+};
+
+/** `finishInstall` for `flow`, taken. */
+const installReturn = async (
+  env: Env,
+  person: ConnectionPerson,
+  flow: FlowRow | undefined
+): Promise<InstallReturn> => {
+  const refuse = async (
+    reason: "connection.flow_invalid" | "role.forbidden"
+  ): Promise<never> => {
+    await auditRefusal(env, person, "connection.connect", {
+      provider: flow?.provider ?? null,
+      scope: flow?.scope ?? null,
+      outcome: "refused",
+      reason,
+    });
+    throw reason === "role.forbidden"
+      ? roleErrors.create(reason)
+      : connectionErrors.create(reason);
+  };
+  const vault = await vaultFor(env);
+  if (
+    flow === undefined ||
+    vault === undefined ||
+    flow.expiresAt.getTime() <= Date.now() ||
+    flow.userId !== person.userId
+  ) {
+    return await refuse("connection.flow_invalid");
+  }
+  if (!mayManage(person, flow.scope)) {
+    return await refuse("role.forbidden");
+  }
+  const connectionId = await vault.open(
+    flow.verifier,
+    flowContext(flow.stateHash)
+  );
+  const connection = await drizzle(env.DB)
+    .select({
+      scope: connections.scope,
+      ownerUserId: connections.ownerUserId,
+    })
+    .from(connections)
+    .where(
+      and(
+        eq(connections.id, connectionId),
+        eq(connections.provider, flow.provider),
+        ne(connections.status, "disconnected")
+      )
+    )
+    .get();
+  if (
+    connection === undefined ||
+    connection.scope !== flow.scope ||
+    (connection.scope === "personal" &&
+      connection.ownerUserId !== person.userId)
+  ) {
+    return await refuse("connection.flow_invalid");
+  }
+  const check = builtIn(flow.provider)?.mcp.installations;
+  let installed: boolean | undefined;
+  if (check !== undefined) {
+    try {
+      installed = await isInstalled(
+        check,
+        await accessTokenFor(env, connectionId),
+        flow.provider
+      );
+    } catch {
+      // No token to count with: the connection says why where it is listed.
+      installed = undefined;
+    }
+  }
+  return { connectionId, returnTo: flow.returnTo, installed };
+};
+
+/**
+ * Finishes the way back from installing Grasp's app that `installLeg`
+ * sent `person` on: spends the state they came back with, then, for a
+ * live one of theirs, counts the app's installations again with the
+ * token of the connection it was for, if that connection still works and
+ * is one they may manage. Only that count says whether it is installed:
+ * nothing else the vendor put in the address is read. Any other state,
+ * spent, expired or someone else's, is `connection.flow_invalid`, audited,
+ * and changes nothing; the connection stays as it is whatever is counted.
+ */
+export const finishInstall = async (
+  env: Env,
+  request: unknown
+): Promise<InstallReturn> => {
+  const parsed = finishInstallSchema.safeParse(request);
+  if (!parsed.success) {
+    throw connectionErrors.create("connection.invalid");
+  }
+  const { person, state } = parsed.data;
+  // A sign-in's state is never taken here: its flow redeems a code.
+  const flow = isInstallState(state) ? await takeFlow(env, state) : undefined;
+  try {
+    return await installReturn(env, person, flow);
   } finally {
     if (flow !== undefined) {
       await doneWith(env, flow);

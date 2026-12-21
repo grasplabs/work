@@ -1023,6 +1023,9 @@ const connectorWithTool = (name: string, each: ReturnType<typeof tool>) => () =>
 const takenAt = (url: string, query?: unknown): boolean =>
   mcpManifestSchema.safeParse({ url, query, registration: "dcr" }).success;
 
+/** Where a vendor counts installations at `url`, and the pointer to the count. */
+const countedAt = (url: string, count = "/total_count") => ({ url, count });
+
 describe("a connector's definition", () => {
   it("refuses a read that sends a write, names a change, or tells people it calls its own", () => {
     const read = { readOnly: true, reach: "own" } as const;
@@ -2704,6 +2707,83 @@ describe("a connector's definition", () => {
       madeFromUrl: [
         "A connector made from a URL fixes no settings in its server's address",
       ],
+    });
+  });
+
+  it("counts Grasp's app's installations only for a server signed in to with it, on its issuer's host or a name under it, and never for one made from a URL", () => {
+    const oauth = {
+      issuer: "https://tracker.test/login",
+      authorizationEndpoint: "https://tracker.test/login/authorize",
+      tokenEndpoint: "https://tracker.test/login/token",
+    };
+    const server = {
+      url: "https://mcp.tracker.test/mcp",
+      registration: "grasp",
+      oauth,
+    };
+    const counted = (installations: unknown, change: object = {}): boolean =>
+      mcpManifestSchema.safeParse({ ...server, installations, ...change })
+        .success;
+    const { manifest } = defineConnector({
+      id: "tracker",
+      name: "Tracker",
+      mcp: {
+        ...server,
+        registration: "grasp",
+        installations: countedAt("https://api.tracker.test/user/installations"),
+      },
+    });
+    const madeFromUrl = `mcp_${"0".repeat(32)}`;
+    expect({
+      underIssuer: counted(
+        countedAt("https://api.tracker.test/user/installations")
+      ),
+      issuersHost: counted(countedAt("https://tracker.test/installations")),
+      nested: counted(countedAt("https://tracker.test/x", "/data/count_1")),
+      sibling: counted(countedAt("https://api.other.test/user/installations")),
+      lookalike: counted(countedAt("https://eviltracker.test/installations")),
+      suffixOnly: counted(countedAt("https://test/installations")),
+      plainHttp: counted(countedAt("http://api.tracker.test/installations")),
+      withQuery: counted(countedAt("https://api.tracker.test/i?per_page=1")),
+      withPort: counted(
+        countedAt("https://api.tracker.test:8443/installations")
+      ),
+      withCredentials: counted(countedAt("https://a:b@api.tracker.test/i")),
+      escapedPointer: counted(countedAt("https://api.tracker.test/i", "/a~1b")),
+      emptyPointer: counted(countedAt("https://api.tracker.test/i", "")),
+      rootPointer: counted(countedAt("https://api.tracker.test/i", "/")),
+      companyClient: counted(countedAt("https://api.tracker.test/i"), {
+        registration: "client",
+      }),
+      registered: counted(countedAt("https://api.tracker.test/i"), {
+        registration: "dcr",
+        oauth: undefined,
+      }),
+      kept: manifest.mcp?.installations,
+      madeFromUrl: connectorManifestSchema
+        .safeParse({ ...manifest, name: madeFromUrl, provider: madeFromUrl })
+        .error?.issues.some(
+          ({ message }) =>
+            message === "A connector made from a URL counts no installations"
+        ),
+    }).toStrictEqual({
+      underIssuer: true,
+      issuersHost: true,
+      nested: true,
+      sibling: false,
+      lookalike: false,
+      suffixOnly: false,
+      plainHttp: false,
+      withQuery: false,
+      withPort: false,
+      withCredentials: false,
+      escapedPointer: false,
+      emptyPointer: false,
+      rootPointer: false,
+      companyClient: false,
+      registered: false,
+      kept: countedAt("https://api.tracker.test/user/installations"),
+      madeFromUrl: true,
     });
   });
 

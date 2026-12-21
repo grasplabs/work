@@ -53,7 +53,7 @@ import {
 import type { GivenClient, PinnedSignIn, SignIn } from "./mcp-discovery.ts";
 import { McpError, modernMcpServer } from "./mcp.ts";
 import { giveUpOwed } from "./owed-revokes.ts";
-import { appClient, appProvider, providerFor } from "./providers.ts";
+import { appProvider, graspApp, providerFor } from "./providers.ts";
 import type {
   ApiKeyProviderConfig,
   ConnectorServer,
@@ -344,9 +344,15 @@ export interface EnteredClient {
  */
 const graspClientKey = (name: string): string => `connector:${name}`;
 
-/** Grasp's own app at a vendor, and the vendor's sign-in it is used at. */
+/**
+ * Grasp's own app at a vendor, the vendor's sign-in it is used at, and
+ * where an owner at the vendor installs it, where the deployment's entry
+ * names that (`install`): shown with the catalog entry while the app signs
+ * in with it.
+ */
 export interface GraspClient extends OAuthClientCredentials {
   pinned: PinnedSignIn;
+  install?: string;
 }
 
 /**
@@ -361,7 +367,7 @@ export const graspClientOf = (
   const mcp = builtIn(name)?.mcp;
   const client =
     mcp?.registration === "grasp"
-      ? appClient(env, graspClientKey(name))
+      ? graspApp(env, graspClientKey(name))
       : undefined;
   return mcp?.oauth === undefined || client === undefined
     ? undefined

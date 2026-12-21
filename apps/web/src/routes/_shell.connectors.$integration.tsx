@@ -54,7 +54,8 @@ import { useTabShown } from "../use-tab-shown.ts";
 // besides (its consent, who may read in the Brain what agents read through
 // it, the Apps and agents holding a permission for it). Either view says
 // why the page can't say all it would. A flow comes back here from the provider, through core's callback, with
-// `connection=<id>` (and `again=1` when it signed in again), and opens the
+// `connection=<id>` (and `again=1` when it signed in again, `approval=pending`
+// when Grasp's app there still awaits an owner's approval), and opens the
 // success toast.
 
 /** Which view of the app: its settings alone; its overview where unset. */
@@ -65,6 +66,8 @@ interface IntegrationSearch {
   connection?: string;
   /** The flow that made `connection` signed in again (connect-dialog.tsx). */
   again?: true;
+  /** Grasp's app at the vendor still awaits an owner's approval (core's callback). */
+  approval?: "pending";
 }
 
 /** Why the permissions Apps and agents hold can't be shown; nothing once they can. */
@@ -137,7 +140,7 @@ const IntegrationPage = ({
   const { held, tools, uses, connectorTools, brain, skills } =
     Route.useLoaderData();
   const { identity } = Route.useRouteContext();
-  const { tab, connection, again = false } = Route.useSearch();
+  const { tab, connection, again = false, approval } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const { t } = useLingui();
   const previous =
@@ -178,6 +181,7 @@ const IntegrationPage = ({
         again={again || returned.again}
         app={integration.name}
         connection={returned.connection}
+        pending={approval === "pending"}
         reads={reads}
         onShown={() => {
           void navigate({
@@ -186,6 +190,7 @@ const IntegrationPage = ({
               ...last,
               connection: undefined,
               again: undefined,
+              approval: undefined,
             }),
           });
         }}
@@ -317,6 +322,7 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
     connection:
       typeof search.connection === "string" ? search.connection : undefined,
     again: search.again === 1 || search.again === "1" ? true : undefined,
+    approval: search.approval === "pending" ? search.approval : undefined,
   }),
   loader: async ({ context: { core, identity }, params }) => {
     const parsed = parseIntegrationKey(params.integration);

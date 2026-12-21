@@ -905,6 +905,50 @@ export const flowReturnSchema = finishConnectionSchema.pick({
   state: true,
 });
 export type FlowReturn = z.input<typeof flowReturnSchema>;
+
+/**
+ * How a flow's state starts when it sends the person to install Grasp's
+ * app at its vendor, after they signed in with it, rather than to sign in:
+ * no sign-in's state has a dot (connect's are random base64url), so core's
+ * callback knows from the state alone which way the person comes back
+ * (`isInstallState`).
+ */
+export const installStatePrefix = "install.";
+
+/** Whether `state` sends a person to install Grasp's app and back. */
+export const isInstallState = (state: string): boolean =>
+  state.startsWith(installStatePrefix);
+
+/**
+ * `ConnectApi.finishInstall`'s request: the person, and the state they
+ * came back from installing with.
+ */
+export const finishInstallSchema = flowReturnSchema;
+export type FinishInstall = FlowReturn;
+
+/**
+ * What finishing a flow made: the connection, where its person goes back
+ * to, and, where Grasp's app at the vendor they signed in with is
+ * installed nowhere they can reach yet, its install page with the state
+ * that brings them back (`install`), which core sends them to instead.
+ */
+export interface FlowFinished extends Connected {
+  returnTo: string;
+  install?: string;
+}
+
+/**
+ * What coming back from installing Grasp's app found: the connection they
+ * signed in with, where to go back to, and whether the vendor now counts
+ * the app installed where they can reach it: `false` where it still
+ * counts none (they could only ask an owner, or left), unknown where the
+ * count couldn't be read.
+ */
+export interface InstallReturn {
+  connectionId: string;
+  returnTo: string;
+  installed: boolean | undefined;
+}
 /**
  * The release a deployment runs, as core's callback names it beside a
  * refusal (`connectionRelease`) to the person who started the flow: for
@@ -3385,9 +3429,14 @@ export interface ConnectApi
    * one only for its owner, or, if shared, an admin; anyone else, or any
    * other connection holding the account, is `connection.already_connected`.
    */
-  finishConnection: (
-    request: FinishConnection
-  ) => Promise<Connected & { returnTo: string }>;
+  finishConnection: (request: FinishConnection) => Promise<FlowFinished>;
+  /**
+   * Finishes the way back from installing Grasp's app that a flow's finish
+   * sent its person on (`FlowFinished.install`): spends its state, then
+   * counts the app's installations again with the connection's token. The
+   * connection stays as it is whatever the count says.
+   */
+  finishInstall: (request: FinishInstall) => Promise<InstallReturn>;
   sealedChatSecret: (
     binding: Pick<SealChatSecret, "userId" | "chatId" | "callId" | "target">
   ) => Promise<SealedChatSecret | undefined>;

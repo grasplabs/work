@@ -1,4 +1,4 @@
-import { connectErrors } from "@grasp-os/shared/connect";
+import { connectErrors, installStatePrefix } from "@grasp-os/shared/connect";
 import {
   readRelayRequest,
   relayStateValid,
@@ -172,6 +172,26 @@ describe("connecting an account", () => {
       )
     );
     expect(asked.filter((result) => result === "ok")).toStrictEqual([]);
+  });
+
+  it("takes a way back from installing an app at its vendor only where connect holds it for the person, whatever else it carries", async () => {
+    const anna = await person();
+    // The vendor's return, as anyone can type it: an installation's ID
+    // and a state of the form a way back has, which no flow holds.
+    const response = await backFromProvider(anna.session, {
+      installation_id: "1",
+      setup_action: "install",
+      state: `${installStatePrefix}${"A".repeat(43)}`,
+    });
+    expect({
+      status: response.status,
+      location: response.headers.get("location"),
+      connections: await anna.connections.list(),
+    }).toStrictEqual({
+      status: 303,
+      location: `${clientOrigin}/connectors?connectionError=connection.flow_invalid`,
+      connections: [],
+    });
   });
 
   it("attaches nothing when someone else's browser comes back with the flow (login swap)", async () => {

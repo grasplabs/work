@@ -908,6 +908,34 @@ export const mcpServerAddress = ({
         .join("&")}`;
 
 /**
+ * Where Grasp's own app at the vendor counts its installations that the
+ * person who just signed in with it can reach (`McpManifest`'s
+ * `installations`): connect GETs `url` with their token, and reads the
+ * number at `count`, a JSON pointer (RFC 6901) whose every token is a name
+ * of letters, digits and `_`, so none needs escaping. Above zero, the app
+ * is installed; any other answer is no count.
+ */
+const installationsSchema = z.strictObject({
+  url: plainEndpointSchema,
+  count: z.string().regex(/^(?:\/\w{1,64}){1,8}$/u),
+});
+
+/**
+ * Whether `url` is at the vendor whose sign-in is at `issuer`: on the
+ * issuer's own host or a name under it (`api.vendor.com` for
+ * `vendor.com`), which only whoever holds the issuer's name can serve.
+ */
+const atIssuersVendor = (url: string, issuer: string): boolean => {
+  const host = endpointHost(url);
+  const issuerHost = endpointHost(issuer);
+  return (
+    host !== undefined &&
+    issuerHost !== undefined &&
+    (host === issuerHost || host.endsWith(`.${issuerHost}`))
+  );
+};
+
+/**
  * The vendor's own MCP server a connector serves (`defineConnector`'s
  * `mcp`): its URL, as the URL parser writes it, with no credentials,
  * query or fragment; the settings its release fixes in its address
@@ -924,7 +952,11 @@ export const mcpServerAddress = ({
  * before anything is sent with it, so a server that names another host as
  * its sign-in never receives the client's secret. `grasp` always has it;
  * `client` wherever the vendor's endpoints are the same for every
- * company; no other does. `{ header }`:
+ * company; no other does. `installations`, with `grasp` alone: where its
+ * app's installations the person signing in can reach are counted, on
+ * its issuer's host or a name under it (`installationsSchema`), so
+ * connect sends them to the vendor's install page when there are none.
+ * `{ header }`:
  * each person's key goes in that header. `network: "company"`: inside
  * the company's own network, reached through the deployment's company
  * network at its URL's origin alone, so plain http is taken there, and
@@ -961,6 +993,7 @@ export const mcpManifestSchema = z
     oauth: pinnedSignInSchema.optional(),
     // Scope tokens (RFC 6749 §3.3), each once, at least one.
     scopes: scopeListSchema.min(1).optional(),
+    installations: installationsSchema.optional(),
     network: z.literal("company").optional(),
     paid: z
       .union([
@@ -1002,6 +1035,14 @@ export const mcpManifestSchema = z
     ({ registration, scopes }) =>
       scopes === undefined || typeof registration !== "object",
     "Only a server signed in to with OAuth names the scopes its sign-in asks for: a key in a header has none"
+  )
+  .refine(
+    ({ registration, oauth, installations }) =>
+      installations === undefined ||
+      (registration === "grasp" &&
+        oauth !== undefined &&
+        atIssuersVendor(installations.url, oauth.issuer)),
+    "Only a server signed in to with Grasp's app (`registration: \"grasp\"`) counts its installations (`installations`), on its issuer's host or a name under it"
   );
 export type McpManifest = z.output<typeof mcpManifestSchema>;
 export type McpManifestInput = z.input<typeof mcpManifestSchema>;
@@ -1185,6 +1226,14 @@ const manifestShape = z
     // What a sign-in may ask for is a release's to narrow, never a
     // company's: one made from a URL asks for what its server offers.
     "A connector made from a URL names no scopes for its sign-in"
+  )
+  .refine(
+    ({ name, mcp }) =>
+      mcp?.installations === undefined ||
+      !urlConnectorIdSchema.safeParse(name).success,
+    // Where a person's new token goes after signing in is a release's to
+    // say, never a company's: a URL an admin typed would receive it.
+    "A connector made from a URL counts no installations"
   )
   .refine(
     ({ name, title, provider, catalog, mcp }) =>

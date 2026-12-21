@@ -57,7 +57,10 @@ import type {
   RevocationsByHand,
   ErasePersonal,
   FinishConnection,
+  FinishInstall,
+  FlowFinished,
   FlowReturn,
+  InstallReturn,
   HeldCall,
   HeldIn,
   HeldOutcome,
@@ -197,6 +200,7 @@ import {
   disconnect,
   disconnectPersonal,
   finishConnection,
+  finishInstall,
   listConnections,
   organizationConnections,
   startConnection,
@@ -505,12 +509,14 @@ export default class Connect
     return await startConnection(this.env, request);
   }
 
-  async finishConnection(
-    request: FinishConnection
-  ): Promise<Connected & { returnTo: string }> {
+  async finishConnection(request: FinishConnection): Promise<FlowFinished> {
     const finished = await finishConnection(this.env, request);
     await keepToolList(this.env, finished.connectionId);
     return finished;
+  }
+
+  async finishInstall(request: FinishInstall): Promise<InstallReturn> {
+    return await finishInstall(this.env, request);
   }
 
   async sealedChatSecret(binding: unknown) {

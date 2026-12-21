@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ConnectDialog } from "./connect-dialog.tsx";
 import { integrationsOf } from "./integrations.ts";
+import type { Integration } from "./integrations.ts";
 
 // The connect dialog's steps against core's connections as the page
 // reaches them over RPC, faked: where each step stands as the admin goes
@@ -176,6 +177,19 @@ const type = async (
   await settled();
 };
 
+/** What the company's scope card says to an admin connecting `integration`. */
+const companyCardOf = async (integration: Integration | undefined) => {
+  await opened(someone("admin"), waitingForever, integration);
+  const said = document.querySelector(
+    `[id="${scopeRadio("For the company")?.getAttribute("aria-describedby") ?? ""}"]`
+  )?.textContent;
+  act(() => {
+    root?.unmount();
+  });
+  document.body.innerHTML = "";
+  return said;
+};
+
 describe("the connect dialog's steps", () => {
   afterEach(() => {
     act(() => {
@@ -224,6 +238,25 @@ describe("the connect dialog's steps", () => {
     expect({ chosen, scopes }).toStrictEqual({
       chosen: { personal: true, shared: false },
       scopes: ["personal"],
+    });
+  });
+
+  it("says on the company's card that the connection acts as the admin's account where they sign in, not where a key connects it", async () => {
+    const [notes, keyed] = integrationsOf(
+      [
+        entry("connector", "notes", "Notes"),
+        { ...entry("connector", "keyed", "Keyed"), auth: "key" as const },
+      ],
+      []
+    );
+    expect({
+      notes: await companyCardOf(notes),
+      keyed: await companyCardOf(keyed),
+    }).toStrictEqual({
+      notes:
+        "Shared in chats, Apps and workflows. You pick the teams and tools next. Everything done through it is done as your account at Notes.",
+      keyed:
+        "Shared in chats, Apps and workflows. You pick the teams and tools next.",
     });
   });
 
