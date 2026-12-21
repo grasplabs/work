@@ -218,7 +218,7 @@ const works = [
 const weighed = (
   move: HoursFigure["move"],
   most: string[] = []
-): HoursFigure => ({ shape: "hours", move, works, most, lit: [] });
+): HoursFigure => ({ shape: "hours", move, works, most });
 
 describe("where the hours go", () => {
   it("reads the brain's workflows, each with its note and its hours as the brain counts them", () => {
@@ -249,7 +249,6 @@ describe("where the hours go", () => {
           },
         ],
         most: [],
-        lit: ["email-triage", "client-onboarding"],
       },
       none: undefined,
     });
@@ -318,20 +317,29 @@ describe("where the hours go", () => {
   });
 
   it("keeps every workflow inside the room, from a phone's to a large monitor's", () => {
-    const outside = ROOMS.flatMap((room) =>
-      [
-        weighed("work"),
-        weighed("hours"),
-        weighed("most", ["d", "a", "b"]),
-      ].flatMap((figure) =>
-        hoursMap(figure, room).neurons.filter(
-          (neuron) =>
-            Math.abs(neuron.x) + neuron.r > room.width / 2 ||
-            Math.abs(neuron.y) + neuron.r > room.height / 2
-        )
+    const laid = ROOMS.map((room) =>
+      [weighed("work"), weighed("hours"), weighed("most", ["d", "a", "b"])].map(
+        (figure) => {
+          const { neurons } = hoursMap(figure, room);
+          return {
+            ids: neurons.map(({ id }) => id),
+            outside: neurons
+              .filter(
+                (neuron) =>
+                  Math.abs(neuron.x) + neuron.r > room.width / 2 ||
+                  Math.abs(neuron.y) + neuron.r > room.height / 2
+              )
+              .map(({ id }) => id),
+          };
+        }
       )
     );
-    expect(outside).toStrictEqual([]);
+    const expected = [
+      { ids: ["a", "b", "c", "d", "e", "f"], outside: [] },
+      { ids: ["a", "b", "d", "e", "c", "f"], outside: [] },
+      { ids: ["a", "b", "d"], outside: [] },
+    ];
+    expect(laid).toStrictEqual(ROOMS.map(() => expected));
   });
 });
 

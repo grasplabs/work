@@ -52,7 +52,6 @@ export interface FigureSaid {
   /** The statement's id. */
   id: string;
   teamId: string;
-  sourceId: string;
   text: string;
   /** It is the same pain as something another team said. */
   found: boolean;
@@ -63,7 +62,6 @@ export interface FigureWord {
   id: string;
   text: string;
   teamId: string;
-  sourceId: string;
 }
 
 /** A thread Grasp tries from something found to something another team said: it holds when that is the same pain. */
@@ -177,16 +175,14 @@ export const samePainAt = (
         .map((statement): FigureSaid => ({
           id: statement.id,
           teamId: statement.teamId,
-          sourceId: statement.sourceId,
           text: statement.text,
           found: foundIds.has(statement.id),
         }))
     : [];
-  const words = found.map(({ id, text, teamId, sourceId }): FigureWord => ({
+  const words = found.map(({ id, text, teamId }): FigureWord => ({
     id,
     text,
     teamId,
-    sourceId,
   }));
   const probes = step.move === "said" ? probesOf(teams, said) : [];
   return {

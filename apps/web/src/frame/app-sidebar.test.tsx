@@ -518,14 +518,20 @@ describe("the sidebar's rows", () => {
     await act(async () => {
       await go("/brain", Object.fromEntries(part.searchParams));
     });
-    // The current row is that part's own row (opened, its pages under it), named as the part.
+    // The current row is that part's own row (opened, its pages under it),
+    // named as the part. The tree remounts as it opens, so the part's link
+    // is found again in the row now current.
+    const partLink = `a[href="${part.pathname}${part.search}"]`;
+    const currentRow = reachable('[aria-current="page"]');
+    const shownPart = currentRow
+      .map((row) => (row.matches(partLink) ? row : row.querySelector(partLink)))
+      .find((link) => link !== null);
     const space = {
-      current: reachable('[aria-current="page"]').map(
-        (row) =>
-          row.matches(`a[href="${part.pathname}${part.search}"]`) ||
-          row.querySelector(`a[href="${part.pathname}${part.search}"]`) !== null
+      current: currentRow.map(
+        (row) => row.matches(partLink) || row.querySelector(partLink) !== null
       ),
-      label: partRow === undefined ? "" : heard(partRow),
+      label:
+        shownPart === undefined || shownPart === null ? "" : heard(shownPart),
     };
     // A deleted part's address, and the old map's, show the overview: the Brain's row.
     await act(async () => {

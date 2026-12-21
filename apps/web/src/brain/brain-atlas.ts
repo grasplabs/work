@@ -69,8 +69,8 @@ export interface Atlas {
   regions: AtlasRegion[];
   /** Every question still open, once, each in the one place it is counted (brain-counts.ts). */
   open: OpenQuestion[];
-  /** The tools, which belong to no region and have no state: their notes, and the questions about tools alone. */
-  tools: { notes: Note[]; open: OpenQuestion[] };
+  /** The questions about tools alone, which belong to no region. */
+  tools: { open: OpenQuestion[] };
   /** Each note's region; the company has none, as it is the whole brain, and neither have tools and gaps, which sit beside the work. */
   home: Map<string, RegionId>;
 }
@@ -318,7 +318,6 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
     }
   }
   const open = openQuestionsOf(ws, byId, home, teamOf);
-  const tools = brain.notes.filter((note) => note.kind === "tool");
 
   const regions = REGION_IDS.map((id): AtlasRegion => {
     const index = LOBES.indexOf(id);
@@ -343,7 +342,6 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
     regions,
     open,
     tools: {
-      notes: tools,
       open: open.filter((item) => item.place === TOOLS),
     },
     home,

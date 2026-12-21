@@ -156,9 +156,6 @@ const beatWords = (said: BeatSay, i18n: I18n): string => {
 
 /** Grasp's thinking as it plays at this moment. */
 interface PlayedThinking {
-  /** The step shown, -1 before the first, and when each began (ms since 1970). */
-  at: number;
-  began: number[];
   going: boolean;
   figure?: ThinkingFigure;
   beat?: ThinkingBeat & { since: number };
@@ -213,8 +210,6 @@ export const usePlayedThinking = (
   const figure = run.at >= 0 ? shapes[run.at] : undefined;
   const step = steps[run.at];
   return {
-    at: run.at,
-    began: run.began,
     going: run.going,
     ...(figure === undefined ? {} : { figure }),
     ...(beat === undefined

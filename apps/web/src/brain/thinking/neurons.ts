@@ -234,23 +234,6 @@ export const designFor = (id: string, kind: NeuronKind): NeuronDesign => {
   return design;
 };
 
-/** A design's dendrites, placed at a soma at x, y of radius r. */
-export const placed = (
-  design: NeuronDesign,
-  x: number,
-  y: number,
-  r: number
-): Curve[] =>
-  design.dendrites.map((each) => ({
-    ...each,
-    x1: x + each.x1 * r,
-    y1: y + each.y1 * r,
-    cx: x + each.cx * r,
-    cy: y + each.cy * r,
-    x2: x + each.x2 * r,
-    y2: y + each.y2 * r,
-  }));
-
 /** A soma that is still waiting is hollow: only this much of it, from its rim in, is printed. */
 const RIM = 0.34;
 
@@ -258,13 +241,13 @@ const RIM = 0.34;
  * A soma in `many` dots: the half of a sphere that faces you, spread
  * evenly so they gather at the rim, shaded as print, its outline swelling
  * a little as a cell's does; still waiting, only its rim. Each in the
- * soma's radius from its middle, y up, with its ink and tone.
+ * soma's radius from its middle, y up, with its ink.
  */
 export const somaDots = (
   design: NeuronDesign,
   many: number,
   waiting: boolean,
-  put: (x: number, y: number, ink: number, tone: number) => void
+  put: (x: number, y: number, ink: number) => void
 ): void => {
   const printed = waiting ? Math.round(many * RIM) : many;
   for (let at = 0; at < printed; at += 1) {
@@ -282,8 +265,7 @@ export const somaDots = (
     put(
       nx * uneven,
       ny * uneven,
-      (0.08 + 0.92 * (1 - light) ** 1.4) * (0.5 + 0.5 * towards),
-      (0.25 + 0.75 * light) * (0.3 + 0.7 * towards)
+      (0.08 + 0.92 * (1 - light) ** 1.4) * (0.5 + 0.5 * towards)
     );
   }
 };
@@ -292,11 +274,11 @@ export const somaDots = (
 export const somaCount = (r: number, step: number, most = 720): number =>
   Math.min(most, Math.round(((2 * Math.PI * r * r) / (step * step)) * 0.8));
 
-/** A dendrite in dots `step` apart, tapering. Each dot: where, its ink, its tone, and how far along. */
+/** A dendrite in dots `step` apart, tapering. Each dot: where, and its ink. */
 export const curveDots = (
   curve: Curve,
   step: number,
-  put: (x: number, y: number, ink: number, tone: number, along: number) => void
+  put: (x: number, y: number, ink: number) => void
 ): void => {
   const many = Math.max(3, Math.round(curveLength(curve) / (step * 0.8)));
   for (let at = 1; at <= many; at += 1) {
@@ -309,7 +291,7 @@ export const curveDots = (
       (1 - along) * (1 - along) * curve.y1 +
       2 * along * (1 - along) * curve.cy +
       along * along * curve.y2;
-    put(x, y, curve.from + (curve.to - curve.from) * along, 0.6, along);
+    put(x, y, curve.from + (curve.to - curve.from) * along);
   }
 };
 

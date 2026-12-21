@@ -6,7 +6,6 @@ import {
   nerveCurve,
   nerveDots,
   neuronKind,
-  placed,
   printAlpha,
   printPart,
   somaCount,
@@ -160,7 +159,7 @@ export const printed = (neuron: ThinkingNeuron, onScreen: number): Dot[] => {
     }
   );
   if (neuron.bare !== true) {
-    for (const dendrite of placed(design, 0, 0, 1)) {
+    for (const dendrite of design.dendrites) {
       curveDots(dendrite, step, (x, y, ink) => {
         dots.push({
           x,

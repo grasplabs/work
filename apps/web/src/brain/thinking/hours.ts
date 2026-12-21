@@ -35,8 +35,6 @@ export interface HoursFigure {
   works: FigureWork[];
   /** Once found: the ones that take most of the hours, in that order. */
   most: string[];
-  /** What stands out now: the work the step looks at. */
-  lit: string[];
 }
 
 const moves = new Set(["work", "hours", "most"]);
@@ -76,13 +74,11 @@ export const hoursAt = (
   if (works.length === 0) {
     return undefined;
   }
-  const here = named(step.notes).map(({ id }) => id);
   return {
     shape: "hours",
     move: step.move,
     works,
-    most: step.move === "most" ? here : [],
-    lit: here,
+    most: step.move === "most" ? named(step.notes).map(({ id }) => id) : [],
   };
 };
 
