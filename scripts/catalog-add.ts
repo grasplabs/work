@@ -390,10 +390,23 @@ const writeAdded = async (
     const folder = path.join(place.connectors, row.id);
     mkdirSync(folder, { recursive: true });
     const image = logo?.image;
+    // A run cut off here may have left a logo: only this run's stays.
+    rmSync(path.join(folder, "logo.png"), { force: true });
     if (image !== undefined && logo?.flaws.length === 0) {
       writeFileSync(path.join(folder, "logo.png"), image);
     }
-    writeFileSync(path.join(folder, "index.ts"), entryOf(row), { flag: "wx" });
+    // The entry makes it a catalog entry, so it lands whole, in one step.
+    const entry = path.join(folder, "index.ts");
+    const written = `${entry}.next`;
+    try {
+      writeFileSync(written, entryOf(row));
+      if (existsSync(entry)) {
+        throw new Error(`${row.id}: the catalog has this entry already`);
+      }
+      renameSync(written, entry);
+    } finally {
+      rmSync(written, { force: true });
+    }
   }
 };
 
@@ -520,7 +533,7 @@ export const markdownOf = (outcomes: readonly Outcome[]): string => {
           "",
           ...unread.map(
             ({ row }) =>
-              `- ${markdownText(row.name)}: \`node scripts/connector-entry-check.ts ${row.address}\``
+              `- ${markdownText(row.name)}: \`node scripts/connector-entry-check.ts '${row.address.replaceAll("'", "'\\''")}'\``
           ),
         ]),
     "",

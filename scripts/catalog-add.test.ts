@@ -491,8 +491,8 @@ export default defineConnector({
       "",
       "Each asks for a sign-in before it lists its tools. Check each signed in, with `MCP_CHECK_TOKEN` set to a test account's token, before this pull request merges:",
       "",
-      "- Alpha Notes: `node scripts/connector-entry-check.ts https://mcp.example.com/mcp`",
-      "- Beta Board: `node scripts/connector-entry-check.ts https://mcp.example.net/mcp?read_only=true`",
+      "- Alpha Notes: `node scripts/connector-entry-check.ts 'https://mcp.example.com/mcp'`",
+      "- Beta Board: `node scripts/connector-entry-check.ts 'https://mcp.example.net/mcp?read_only=true'`",
       "",
     ]);
   });
@@ -721,6 +721,25 @@ describe("a run cut off", { timeout: 120_000 }, () => {
           contracts: { file: place.contracts },
         })
       ).resolves.toHaveLength(3);
+    } finally {
+      vi.unstubAllGlobals();
+      rmSync(place.folder, { recursive: true, force: true });
+    }
+  });
+
+  it("with a logo in keeps none the run again didn't save", async () => {
+    const place = await release();
+    vi.stubGlobal("fetch", logoDev({ "example.com": navyOnWhite }));
+    try {
+      await addToCatalog(twoApps, { ...place, network, logoKey });
+      rmSync(path.join(place.connectors, "alpha-notes/index.ts"));
+      // Logo.dev knows no logo for it any more.
+      vi.stubGlobal("fetch", logoDev({}));
+      await addToCatalog(twoApps, { ...place, network, logoKey });
+
+      expect(
+        filesOf(place.connectors, ["alpha-notes", "beta-board"])
+      ).toStrictEqual([["index.ts"], ["index.ts"]]);
     } finally {
       vi.unstubAllGlobals();
       rmSync(place.folder, { recursive: true, force: true });

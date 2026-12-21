@@ -912,7 +912,10 @@ const verdictOf = (found: Found): Verdict => {
   if (tools.every(({ shared }) => shared === "never")) {
     return refused("cannot be added: Grasp runs none of its tools");
   }
-  const catchAll = tools.filter((tool) => tool.catchAll.length > 0);
+  // A tool Grasp never runs does nothing, whatever its input says.
+  const catchAll = tools.filter(
+    (tool) => tool.catchAll.length > 0 && tool.shared !== "never"
+  );
   if (catchAll.length === 0) {
     return connection;
   }

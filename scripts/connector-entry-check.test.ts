@@ -385,6 +385,25 @@ const verdictsWithCredential = {
     }),
     "cannot be added: Grasp runs none of its tools",
   ],
+  // A catch-all Grasp never runs leaves nothing to judge.
+  "a catch-all Grasp never runs, among tools it runs": [
+    networkOf({
+      [url]: mcp(
+        listing([
+          ...plainTools,
+          {
+            name: "delete_items",
+            inputSchema: {
+              type: "object",
+              properties: { action: { type: "string" } },
+            },
+          },
+        ]),
+        403
+      ),
+    }),
+    "connects with a key in a header: its tools were read with the one given",
+  ],
   // The judgement doesn't hide what its sign-in needs besides.
   "catch-all tools, behind a sign-in that needs Grasp's app": [
     vendor({}),
