@@ -22,19 +22,32 @@ const shippedNames: ReadonlySet<string> = new Set(
   releaseSkills.map(({ name }) => name)
 );
 
+/** `word` as a pattern: a dot alone is more to one than itself. */
+const literal = (word: string): string => word.replaceAll(".", "[.]");
+
 /**
  * Every word of `text` shaped as one of a connector's tools: led by one of
- * its prefixes (`notion-`, `drive.`), on word boundaries, wherever it
+ * its prefixes (`notion-`, `drive.`), or one of its tools' whole names
+ * where it has none (connector-tools.ts), on word boundaries, wherever it
  * stands (code, prose, quotes), but a shipped skill's name.
  */
-const toolsNamedIn = (text: string, prefixes: readonly string[]): string[] => {
-  // A prefix is letters, digits, hyphens and dots (connector-tools.ts): a
-  // dot alone is more to a pattern than itself.
-  const led = prefixes.map((prefix) => prefix.replaceAll(".", "[.]")).join("|");
-  const shaped = new RegExp(
-    `(?<![\\w.-])(?:${led})[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*`,
-    "gu"
-  );
+const toolsNamedIn = (
+  text: string,
+  { prefixes, tools }: { prefixes: readonly string[]; tools: readonly string[] }
+): string[] => {
+  // A prefix and a name are letters, digits, hyphens, dots and
+  // underscores (connector-tools.ts). A whole name ends where no word
+  // goes on: a dot that ends a sentence does.
+  const shaped =
+    prefixes.length > 0
+      ? new RegExp(
+          `(?<![\\w.-])(?:${prefixes.map(literal).join("|")})[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*`,
+          "gu"
+        )
+      : new RegExp(
+          `(?<![\\w.-])(?:${tools.map(literal).join("|")})(?![\\w-]|[.]\\w)`,
+          "gu"
+        );
   return [
     ...new Set(
       [...text.matchAll(shaped)]
@@ -83,9 +96,11 @@ describe("the skills this release ships", () => {
         served,
         tools: [
           ...new Set([
-            ...toolsNamedIn(skillBodyOf(text), served.prefixes),
+            ...toolsNamedIn(skillBodyOf(text), served),
             ...(needs?.tools ?? []).filter((tool) =>
-              served.prefixes.some((prefix) => tool.startsWith(prefix))
+              served.prefixes.length > 0
+                ? served.prefixes.some((prefix) => tool.startsWith(prefix))
+                : served.tools.includes(tool)
             ),
           ]),
         ],

@@ -677,6 +677,10 @@ export const ownDescriptions: Readonly<
       msg`Edit, personalize, and analyze interactive product demos`,
       "Edit, personalize, and analyze interactive product demos"
     ),
+    supabase: tagline(
+      msg`Read project databases, logs, and docs`,
+      "Read project databases, logs, and docs"
+    ),
     "ringcentral-chat": tagline(
       msg`Read and post team messages, notes, and tasks`,
       "Read and post team messages, notes, and tasks"

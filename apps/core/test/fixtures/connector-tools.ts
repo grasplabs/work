@@ -13,7 +13,10 @@ import { nativeToolClasses } from "../../src/native-tool-classes.gen.ts";
 /**
  * A connector's tool names, each starting with one of `prefixes` (letters,
  * digits, hyphens and dots), and where they come from: `recorded` is the
- * day a vendor's were, none for a native connector's.
+ * day a vendor's were, none for a native connector's. A server whose tools
+ * share no prefix (`list_tables`, `execute_sql`) has none, and its tools
+ * are told by their whole names: a misspelled one in a skill's text then
+ * goes unseen, but not one it requires.
  */
 interface ServedTools {
   prefixes: readonly string[];
@@ -31,7 +34,11 @@ interface ServedTools {
  * https://mcp.notion.com/mcp): every tool name the reference pages of Notion's MCP guide name, those its
  * FAQ's table leaves out included (the meeting-note tools), without the
  * four older names it says only cached lists still call
- * (`notion-list-recent-pages` and its siblings).
+ * (`notion-list-recent-pages` and its siblings). Supabase's
+ * (packages/connectors/supabase, serving https://mcp.supabase.com/mcp in
+ * read-only mode with its database, debugging and docs tools alone): those
+ * its MCP guide names for those groups that read-only mode lists, and
+ * `get_logs`, which its server lists where it has no `query_logs`.
  */
 export const servedTools: Readonly<Record<string, ServedTools>> = {
   google: {
@@ -129,6 +136,23 @@ export const servedTools: Readonly<Record<string, ServedTools>> = {
       "notion-upload-skill",
       "notion-view-version",
       "notion-wait-session",
+    ],
+  },
+  supabase: {
+    prefixes: [],
+    source:
+      "https://supabase.com/docs/guides/getting-started/mcp and its server's source",
+    recorded: "2026-12-21",
+    tools: [
+      "execute_sql",
+      "get_advisors",
+      "get_issues",
+      "get_logs",
+      "list_extensions",
+      "list_migrations",
+      "list_tables",
+      "query_logs",
+      "search_docs",
     ],
   },
 };

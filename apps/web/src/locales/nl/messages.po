@@ -18872,6 +18872,10 @@ msgstr "Alleen lezen"
 msgid "Read others' words"
 msgstr "Woorden van anderen lezen"
 
+#: src/connections/descriptions.ts
+msgid "Read project databases, logs, and docs"
+msgstr "Lees projectdatabases, logs en documentatie"
+
 #: src/activity/audit-words.ts
 msgid "Read records of a sensitive table"
 msgstr "Records van een gevoelige tabel gelezen"
