@@ -12,7 +12,9 @@ export default defineConnector({
   // migrations and the security and performance advisors; `analytics:read`
   // reads the logs. The docs search needs none. In read-only mode the server
   // also offers scopes no tool here uses, `secrets:read` among them, so
-  // they are left out.
+  // they are left out. Supabase names no revocation endpoint, so a
+  // disconnect or a refused grant drops the token here and cannot end it
+  // there.
   id: "supabase",
   name: "Supabase",
   catalog: { category: "Developer tools", tags: ["Databases"] },
