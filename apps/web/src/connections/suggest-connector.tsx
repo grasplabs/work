@@ -1,20 +1,20 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@grasp-os/ui/components/alert-dialog";
 import { Button } from "@grasp-os/ui/components/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@grasp-os/ui/components/dialog";
 import { KeyValueList } from "@grasp-os/ui/components/key-value";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
+import { useId } from "react";
 
 import type { Integration } from "./integrations.ts";
 import { useChange } from "./use-change.ts";
@@ -28,19 +28,8 @@ import { useChange } from "./use-change.ts";
 // asks nothing first. Core and connect check the role, the deployment and
 // the server again; the page offers it only where the catalog says it may.
 
-const styles = stylex.create({
-  // What it would send and the caution under the question, at the question's inset: an alert
-  // dialog lays out only its header and footer.
-  // An alert is as wide as what holds it: here, that less the inset.
-  part: {
-    width: "auto",
-    marginInline: space["6"],
-    marginBlockStart: space["4"],
-  },
-});
-
 /** What the page needs to offer it: the catalog's word that it may be suggested here. */
-type Suggestable = Integration & {
+export type Suggestable = Integration & {
   suggestion: NonNullable<Integration["suggestion"]>;
 };
 
@@ -51,67 +40,16 @@ export const maySuggest = (
 ): integration is Suggestable =>
   isAdmin(identity.role) && integration.suggestion !== undefined;
 
-/** The question: drawn anew each time it opens, so what it says of a failure is this time's. */
-const SuggestQuestion = ({
-  integration,
-  onDone,
-}: {
-  integration: Suggestable;
-  onDone: () => void;
-}) => {
-  const { failure, change } = useChange();
-  const { t } = useLingui();
-  return (
-    <>
-      <AlertDialogHeader>
-        <AlertDialogTitle>{t`Suggest this app to Grasp?`}</AlertDialogTitle>
-        <AlertDialogDescription>
-          {t`Grasp sees its name and address exactly as shown here, and may add it to the catalog for every company. Grasp never sees its keys, sign-ins or what people do with it, and sees suggestions only while Grasp support access is on.`}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <KeyValueList
-        items={[
-          { id: "name", label: t`Name`, value: integration.name },
-          {
-            id: "address",
-            label: t`Address`,
-            value: integration.suggestion.address,
-            mono: true,
-          },
-        ]}
-        style={styles.part}
-      />
-      <Alert style={styles.part} variant="warning">
-        <AlertTitle>{t`Don't suggest it if the address contains a key or your account's name.`}</AlertTitle>
-      </Alert>
-      {failure === undefined ? null : (
-        <Alert style={styles.part} variant="destructive">
-          <AlertTitle>{failure}</AlertTitle>
-        </Alert>
-      )}
-      <AlertDialogFooter>
-        <AlertDialogCancel>{t`Cancel`}</AlertDialogCancel>
-        {/* Work that runs before it closes: the question stays open, with core's reason, when it fails. */}
-        <Button
-          errorText={t`Not suggested`}
-          onClick={async () => {
-            const made = await change(async (session) => {
-              await session.connections.setSuggested(integration.id, true);
-            });
-            if (!made) {
-              throw new Error("Not suggested");
-            }
-            onDone();
-          }}
-        >
-          {t({ message: "Suggest", context: "suggest an app to Grasp" })}
-        </Button>
-      </AlertDialogFooter>
-    </>
-  );
-};
-
-/** The question Suggest to Grasp's catalog asks, opened by the page's Manage menu. */
+/**
+ * The question Suggest to Grasp's catalog asks, opened by the page's Manage
+ * menu, for the connector as it was when it opened: a refusal can take
+ * the catalog's word that it may be suggested away from the page behind,
+ * and the question stays to say why. Damsko's Dialog, as the decision's
+ * confirmation builds one: the name and address in its body, which alone
+ * scrolls however long the address, Cancel and Suggest always in view, and
+ * focus starting on Cancel. While core is asked, nothing closes it, so its
+ * answer is read; what it says of a failure goes as it closes.
+ */
 export const SuggestConnectorDialog = ({
   integration,
   open,
@@ -120,15 +58,71 @@ export const SuggestConnectorDialog = ({
   integration: Suggestable;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-}) => (
-  <AlertDialog onOpenChange={onOpenChange} open={open}>
-    <AlertDialogContent>
-      <SuggestQuestion
-        integration={integration}
-        onDone={() => {
-          onOpenChange(false);
-        }}
-      />
-    </AlertDialogContent>
-  </AlertDialog>
-);
+}) => {
+  const { busy, failure, change, clear } = useChange();
+  const { t } = useLingui();
+  const cancelId = useId();
+  return (
+    <Dialog
+      dismissible={!busy}
+      onOpenChange={(next) => {
+        if (!next) {
+          clear();
+        }
+        onOpenChange(next);
+      }}
+      open={open}
+    >
+      <DialogContent
+        initialFocus={`#${CSS.escape(cancelId)}`}
+        showCloseButton={false}
+      >
+        <DialogHeader>
+          <DialogTitle>{t`Suggest this app to Grasp?`}</DialogTitle>
+          <DialogDescription>
+            {t`Grasp sees its name and address exactly as shown here, and may add it to the catalog for every company. Grasp never sees its keys, sign-ins or what people do with it, and sees suggestions only while Grasp support access is on.`}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          <KeyValueList
+            items={[
+              { id: "name", label: t`Name`, value: integration.name },
+              {
+                id: "address",
+                label: t`Address`,
+                value: integration.suggestion.address,
+                mono: true,
+              },
+            ]}
+          />
+          <Alert live="off" variant="warning">
+            <AlertTitle>{t`Don't suggest it if the address contains a key or your account's name.`}</AlertTitle>
+          </Alert>
+          {failure === undefined ? null : (
+            <Alert variant="destructive">
+              <AlertTitle>{failure}</AlertTitle>
+            </Alert>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose disabled={busy} id={cancelId}>{t`Cancel`}</DialogClose>
+          {/* Work that runs before it closes: the question stays open, with core's reason, when it fails. */}
+          <Button
+            errorText={t`Not suggested`}
+            onClick={async () => {
+              const made = await change(async (session) => {
+                await session.connections.setSuggested(integration.id, true);
+              });
+              if (!made) {
+                throw new Error("Not suggested");
+              }
+              onOpenChange(false);
+            }}
+          >
+            {t({ message: "Suggest", context: "suggest an app to Grasp" })}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};

@@ -11,6 +11,7 @@ import { ConnectDialog, signInAgainTarget } from "./connect-dialog.tsx";
 import type { Integration } from "./integrations.ts";
 import { mayRemove, RemoveConnectorDialog } from "./remove-connector.tsx";
 import { maySuggest, SuggestConnectorDialog } from "./suggest-connector.tsx";
+import type { Suggestable } from "./suggest-connector.tsx";
 import { useChange } from "./use-change.ts";
 
 // What can be done to an app from its page, as its app parts offer it
@@ -46,7 +47,13 @@ export const useAppActions = ({
 }): { actions: AppActions; dialogs: ReactNode } => {
   const [native, setNative] = useState<Open>();
   const [removing, setRemoving] = useState(false);
-  const [suggesting, setSuggesting] = useState(false);
+  // The connector as Suggest opened its question, kept once it closes, so
+  // the question still says why core refused after the page behind no
+  // longer offers it, and its content stays drawn as it goes.
+  const [suggesting, setSuggesting] = useState<{
+    integration: Suggestable;
+    open: boolean;
+  }>();
   const { busy, change } = useChange();
   const removable = mayRemove(integration, identity);
   const connectable = canConnect(integration, identity);
@@ -85,18 +92,19 @@ export const useAppActions = ({
       setNative({});
     };
   }
-  // Suggesting asks first; stopping sends nothing, so it is done at once.
+  // Suggesting asks first; stopping sends nothing, so it is done at once,
+  // the menu showing it working until it is done.
   if (maySuggest(integration, identity)) {
     if (integration.suggestion.suggestedAt === null) {
       actions.onSuggest = () => {
-        setSuggesting(true);
+        setSuggesting({ integration, open: true });
       };
     } else {
-      actions.onStopSuggesting = () => {
+      actions.onStopSuggesting = async () => {
         if (busy) {
           return;
         }
-        void change(
+        await change(
           async (session) => {
             await session.connections.setSuggested(integration.id, false);
           },
@@ -126,13 +134,15 @@ export const useAppActions = ({
         newClient={native?.newClient === true}
         open={native !== undefined}
       />
-      {maySuggest(integration, identity) ? (
+      {suggesting === undefined ? null : (
         <SuggestConnectorDialog
-          integration={integration}
-          onOpenChange={setSuggesting}
-          open={suggesting}
+          integration={suggesting.integration}
+          onOpenChange={(open) => {
+            setSuggesting({ ...suggesting, open });
+          }}
+          open={suggesting.open}
         />
-      ) : null}
+      )}
       {removable ? (
         <RemoveConnectorDialog
           integration={integration}

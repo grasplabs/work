@@ -285,8 +285,8 @@ export interface AppActions {
   onDisconnect?: (app: App, connection?: AppConnection) => void;
   /** Suggest the app to Grasp's catalog (the host asks first). */
   onSuggest?: (app: App) => void;
-  /** Stop suggesting the app to Grasp's catalog, where it is suggested. */
-  onStopSuggesting?: (app: App) => void;
+  /** Stop suggesting the app to Grasp's catalog, where it is suggested: the menu shows it working until it ends. */
+  onStopSuggesting?: (app: App) => Promise<void>;
   /** Remove the app itself, with every account connected to it (the host asks first). */
   onRemove?: (app: App) => void;
   /**
@@ -316,8 +316,12 @@ export const ManageMenu = ({
   /** The trigger is a quiet ⋯ named Manage, where the line beside it already says the state (the page's head). */
   icon?: boolean;
 }) => {
-  const items: { label: string; run: (app: App) => void; danger?: boolean }[] =
-    [];
+  // An item whose run gives a Promise shows it working, the menu open, until it ends.
+  const items: {
+    label: string;
+    run: (app: App) => unknown;
+    danger?: boolean;
+  }[] = [];
   if (actions.onSignIn !== undefined) {
     items.push({ label: words.signInAgain, run: actions.onSignIn });
   }
@@ -327,18 +331,18 @@ export const ManageMenu = ({
   if (actions.onNewClient !== undefined) {
     items.push({ label: words.newClient, run: actions.onNewClient });
   }
+  if (actions.onSuggest !== undefined) {
+    items.push({ label: words.suggest, run: actions.onSuggest });
+  }
+  if (actions.onStopSuggesting !== undefined) {
+    items.push({ label: words.stopSuggesting, run: actions.onStopSuggesting });
+  }
   if (actions.onDisconnect !== undefined) {
     items.push({
       label: words.disconnect,
       run: actions.onDisconnect,
       danger: true,
     });
-  }
-  if (actions.onSuggest !== undefined) {
-    items.push({ label: words.suggest, run: actions.onSuggest });
-  }
-  if (actions.onStopSuggesting !== undefined) {
-    items.push({ label: words.stopSuggesting, run: actions.onStopSuggesting });
   }
   if (actions.onRemove !== undefined) {
     items.push({ label: words.remove, run: actions.onRemove, danger: true });
@@ -369,9 +373,7 @@ export const ManageMenu = ({
           <DropdownMenuItem
             key={item.label}
             variant={item.danger === true ? "destructive" : undefined}
-            onSelect={() => {
-              item.run(app);
-            }}
+            onSelect={() => item.run(app)}
           >
             {item.label}
           </DropdownMenuItem>
