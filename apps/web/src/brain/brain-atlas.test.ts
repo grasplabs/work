@@ -6,6 +6,7 @@ import {
   groupsOf,
   OTHER_TEAMS,
   LOBES,
+  spaceNamed,
   TEAM_FOLDER,
 } from "./brain-atlas.ts";
 import type { Atlas, AtlasRegion, RegionId } from "./brain-atlas.ts";
@@ -304,19 +305,25 @@ describe(atlasOf, () => {
       ).toBeTruthy();
     }
   });
+});
 
-  const between = (a: RegionId, b: RegionId) =>
-    brain.edges.filter(
-      ([from, to]) =>
-        (atlas.home.get(from) === a && atlas.home.get(to) === b) ||
-        (atlas.home.get(from) === b && atlas.home.get(to) === a)
-    ).length;
-
-  it("counts the links between regions from the brain's own edges", () => {
-    expect(region("parietal").links.stem).toBe(between("parietal", "stem"));
-    expect(region("parietal").links.occipital ?? 0).toBe(
-      between("parietal", "occipital")
-    );
-    expect(region("parietal").links.parietal).toBeUndefined();
+describe(spaceNamed, () => {
+  it("finds the space an address names, and none for one no space has, so the overview shows", () => {
+    const ws: Workspace = {
+      ...testWorkspace(),
+      teamGroups: [
+        { id: "group-front", name: "Front office", teamIds: ["team-service"] },
+      ],
+    };
+    const atlas = atlasOf(ws, buildBrain(ws));
+    expect({
+      named: spaceNamed(ws, atlas, "group-front")?.name,
+      deleted: spaceNamed(ws, atlas, "group-gone"),
+      notText: spaceNamed(ws, atlas, ["group-front"]),
+    }).toStrictEqual({
+      named: "Front office",
+      deleted: undefined,
+      notText: undefined,
+    });
   });
 });

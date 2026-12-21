@@ -1,13 +1,13 @@
+import { speakerOf } from "@grasp-os/shared/brain";
 import type { ChatMessage } from "@grasp-os/shared/chat";
+import { hoursPerWeek } from "@grasp-os/shared/thinking";
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
 import { describe, expect, it } from "vite-plus/test";
 
-import { atlasOf } from "../brain-atlas.ts";
-import { buildBrain } from "../brain.ts";
 import { testWorkspace } from "../test-workspace.ts";
 import { BEAT, readFor, sayLength } from "./beats.ts";
 import { cardView, linesOf, printed, VIEW } from "./card-print.ts";
-import { groundOf } from "./ground.ts";
+import { cardGround } from "./ground.ts";
 import { hoursAt, hoursBeats, hoursMap } from "./hours.ts";
 import type { FigureWork, HoursFigure } from "./hours.ts";
 import { thinkingIn, thinkingSchedule } from "./play.ts";
@@ -16,16 +16,40 @@ import type { SamePainFigure } from "./same-pain.ts";
 import { figureAt, paceOf, thinkingMap } from "./shapes.ts";
 import type { ThinkingFigure } from "./shapes.ts";
 
-// Grasp's thinking in the brain, as pure numbers: the same-pain shape
-// from a company's brain (its teams, what they said, in the brain's order,
-// only what is in it), what the brain says beat by beat and how long each
-// line stays up, where every neuron sits in rooms from a phone's to a large
+// Grasp's thinking in an answer's card, as pure numbers: the same-pain
+// shape from what core reads for it (its teams, what they said, in the
+// brain's order), what the brain says beat by beat and how long each line
+// stays up, where every neuron sits in rooms from a phone's to a large
 // monitor's, and when each step plays as the steps come.
 
 const ws = testWorkspace();
-const brain = buildBrain(ws);
-const atlas = atlasOf(ws, brain);
-const ground = groundOf(ws, brain, atlas);
+// What core's `brain.thinking` reads of the company: its teams, what each
+// said by who said it (`speakerOf`), and its workflows with their hours.
+const ground = cardGround({
+  teams: ws.teams.map(({ id, name }) => ({ id, name })),
+  statements: ws.statements.flatMap((statement) => {
+    const speaker = speakerOf(
+      ws.teams,
+      ws.sources.find(({ id }) => id === statement.sourceId)
+    );
+    return speaker === undefined
+      ? []
+      : [
+          {
+            id: statement.id,
+            text: statement.text,
+            kind: statement.kind,
+            sourceId: statement.sourceId,
+            teamId: speaker.team.id,
+          },
+        ];
+  }),
+  workflows: ws.workflows.map((workflow) => ({
+    id: workflow.id,
+    name: workflow.name,
+    hours: hoursPerWeek(workflow),
+  })),
+});
 
 const step = (
   move: ThinkingStep["move"],
@@ -105,19 +129,16 @@ describe("the same pain in more than one team", () => {
     }
     const reading = samePainBeats(teams);
     const looking = samePainBeats(said);
-    const map = thinkingMap(said, ROOMS[3] ?? { width: 1100, height: 760 });
     expect({
       lit: reading.map(({ lit }) => lit),
       kinds: looking.map(({ say }) => say.kind),
       last: looking.at(-1)?.say,
-      threadsAsSaid: looking.map(({ at }) => at),
       found: samePainBeats(together),
       lead: teams.lead,
     }).toStrictEqual({
       lit: teams.teams.map(({ id }) => [id]),
       kinds: said.probes.map(({ holds }) => (holds ? "same" : "other")),
       last: { kind: "same", team: "Mortgage advice" },
-      threadsAsSaid: map.probes.map(({ delay }) => delay),
       found: [],
       lead: readFor(trace[0]?.text.length ?? 0),
     });
@@ -144,33 +165,17 @@ describe("the same pain in more than one team", () => {
     );
   });
 
-  it("says who said what found as a team, with a role only five or more in it hold, never a name, and the words both teams used", () => {
-    expect({
-      // Each a team's one stakeholder: the team alone, as core's
-      // `brain.thinking` names them (`speakerOf`).
-      by: together?.words.map(({ by }) => by),
-      shared: together?.shared,
-    }).toStrictEqual({
-      by: ["Customer service", "Mortgage advice"],
-      shared: ["question", "forward"],
-    });
-  });
-
-  it("keeps every neuron and the line inside the room, from a phone's to a large monitor's", () => {
+  it("keeps every neuron inside the room, from a phone's to a large monitor's", () => {
     const outside = ROOMS.flatMap((room) =>
       [teams, said, together].flatMap((figure) => {
         if (figure === undefined) {
           return [];
         }
-        const map = thinkingMap(figure, room);
-        return [
-          ...map.neurons.filter(
-            (neuron) =>
-              Math.abs(neuron.x) + neuron.r > room.width / 2 ||
-              Math.abs(neuron.y) + neuron.r > room.height / 2
-          ),
-          ...(map.caption.width > room.width ? [map.caption] : []),
-        ];
+        return thinkingMap(figure, room).neurons.filter(
+          (neuron) =>
+            Math.abs(neuron.x) + neuron.r > room.width / 2 ||
+            Math.abs(neuron.y) + neuron.r > room.height / 2
+        );
       })
     );
     expect(outside).toStrictEqual([]);
@@ -214,13 +219,11 @@ describe("where the hours go", () => {
         works: [
           {
             id: "email-triage",
-            noteId: "cand-email",
             name: "Email triage",
             hours: null,
           },
           {
             id: "client-onboarding",
-            noteId: "cand-onboarding",
             name: "Client onboarding",
             hours: null,
           },

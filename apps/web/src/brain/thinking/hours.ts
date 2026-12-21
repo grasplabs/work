@@ -20,8 +20,6 @@ import type { MapRoom, ThinkingMap, ThinkingNeuron } from "./layout.ts";
 export interface FigureWork {
   /** The workflow's id. */
   id: string;
-  /** The brain's note for it, when it has one: what pointing at it opens. */
-  noteId?: string;
   name: string;
   /** Hours a week today; null while they are not known. */
   hours: number | null;
@@ -396,11 +394,9 @@ export const hoursMap = (figure: HoursFigure, room: MapRoom): ThinkingMap => {
     more: Partial<ThinkingNeuron> = {}
   ): ThinkingNeuron => ({
     id: each.id,
-    noteIds: each.noteId === undefined ? [] : [each.noteId],
     kind: "candidate",
     label: each.name,
     state: m.weighed && each.hours === null ? "waiting" : "known",
-    group: 0,
     r: m.weighed
       ? sizeOf(each.hours, m.peak, {
           most: m.largest,
@@ -470,12 +466,5 @@ export const hoursMap = (figure: HoursFigure, room: MapRoom): ThinkingMap => {
     neurons,
     names: { width: nameRoom, small: m.small },
     nerves: [],
-    probes: [],
-    said: Math.min(m.W - 32, 440),
-    caption: {
-      x: 0,
-      y: m.H / 2 - CAPTION.down,
-      width: Math.max(m.W - 32, 120),
-    },
   };
 };

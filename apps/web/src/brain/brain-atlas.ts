@@ -4,8 +4,6 @@ import { msg, t } from "@lingui/core/macro";
 import { formatList } from "../format.ts";
 import { openQuestionsOf, TOOLS } from "./brain-counts.ts";
 import type { OpenQuestion } from "./brain-counts.ts";
-import { brainLinks } from "./brain-links.ts";
-import type { BrainLink } from "./brain-links.ts";
 import type { Brain, Note } from "./brain.ts";
 
 /**
@@ -69,21 +67,10 @@ export interface AtlasRegion extends Region {
   waiting: string[];
   /** The questions still open that are counted here (brain-counts.ts). */
   open: OpenQuestion[];
-  /** How many links run from this region to each other one. */
-  links: Partial<Record<RegionId, number>>;
-}
-
-/** One end-to-end line of a link (`BrainLink`): from its piece of work to a team it joins, or from team to team when the work has no team. */
-export interface Nerve {
-  a: string;
-  b: string;
-  link: BrainLink;
 }
 
 export interface Atlas {
   regions: AtlasRegion[];
-  /** The links drawn as nerves, confirmed or proposed, each as the lines it runs along. */
-  nerves: Nerve[];
   /** Every question still open, once, each in the one place it is counted (brain-counts.ts). */
   open: OpenQuestion[];
   /** The tools, which belong to no region and have no state: their notes, and the questions about tools alone. */
@@ -239,6 +226,19 @@ export const spacesOf = (ws: Workspace, atlas: Atlas): BrainSpace[] => {
   ];
 };
 
+/**
+ * The space an address names (`/brain?space=`), as the Brain shows it: one of `spacesOf` with a
+ * name. None for an id no space has, such as a deleted one's: the address shows the overview.
+ */
+export const spaceNamed = (
+  ws: Workspace,
+  atlas: Atlas,
+  id: unknown
+): BrainSpace | undefined =>
+  typeof id === "string"
+    ? spacesOf(ws, atlas).find((each) => each.id === id && each.name !== "")
+    : undefined;
+
 /** The team a piece of work belongs to: its workflow's main team, else the first team that told of it. */
 export const teamOfWork = (ws: Workspace, note: Note): string | undefined => {
   const candidate = ws.candidates.find((each) => each.id === note.id);
@@ -346,20 +346,6 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
           ? note
           : { ...note, path: [TEAM_FOLDER, team] };
       });
-    const links: Partial<Record<RegionId, number>> = {};
-    for (const [from, to] of brain.edges) {
-      const a = home.get(from);
-      const b = home.get(to);
-      if (!a || !b || a === b) {
-        continue;
-      }
-      if (a === id) {
-        links[b] = (links[b] ?? 0) + 1;
-      }
-      if (b === id) {
-        links[a] = (links[a] ?? 0) + 1;
-      }
-    }
     return {
       ...nameOf(id, group, ws),
       ...(group === undefined ? {} : { group }),
@@ -367,21 +353,7 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
       notes,
       waiting: waitingIn(notes),
       open: open.filter((item) => item.place === id),
-      links,
     };
-  });
-  // A link runs from its piece of work to each other team it joins: the work sits in its own team's folder already.
-  const nerves = brainLinks(ws).flatMap((link): Nerve[] => {
-    const own = teamOf.get(link.work);
-    if (own !== undefined) {
-      return link.teams
-        .filter((team) => team !== own)
-        .map((team) => ({ a: link.work, b: team, link }));
-    }
-    return link.teams.slice(1).flatMap((team, index) => {
-      const from = link.teams[index];
-      return from === undefined ? [] : [{ a: from, b: team, link }];
-    });
   });
   return {
     regions,
@@ -391,6 +363,5 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
       open: open.filter((item) => item.place === TOOLS),
     },
     home,
-    nerves,
   };
 };

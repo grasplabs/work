@@ -228,8 +228,8 @@ export default defineConfig(({ command, isSsrBuild }) => {
           // router's docs: a split loader "introduces an additional trip to the
           // server before the data can be fetched"); a loader therefore imports
           // only small modules. A page whose loader reads with its own code
-          // (the Brain's atlas, which makes its dots first) keeps them together
-          // in its file, as its route says (`codeSplitGroupings`). What stands in its place (failed, not found,
+          // keeps them together in its file, as its route says
+          // (`codeSplitGroupings`). What stands in its place (failed, not found,
           // loading) comes with the app too: when a page's file can't be
           // fetched, as after a new release, the error that says so must not
           // need a file of its own. What a route checks before it loads

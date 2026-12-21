@@ -443,7 +443,7 @@ describe("the Brain's overview", () => {
 
   it("says when the Brain holds nothing yet", async () => {
     const ws = company();
-    const { host } = await shown(ws, { notes: [], edges: [] });
+    const { host } = await shown(ws, { notes: [] });
     expect({
       said: host.textContent?.includes("Nothing in the Brain yet"),
       searchShown: host.querySelector('input[type="search"]') !== null,

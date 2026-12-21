@@ -19,7 +19,6 @@ import type {
   ThinkingMap,
   ThinkingNerve,
   ThinkingNeuron,
-  ThinkingProbe,
 } from "./layout.ts";
 
 // The shape of Grasp's thinking for whether the same pain hurts more than
@@ -28,10 +27,9 @@ import type {
 // reaches out to each team in turn and pulls back, and the one between two
 // teams that said the same holds; then the ring lets go, the teams that
 // said it pull towards each other, and a nerve grows between them made of
-// what they said, each thing said a bead on it. Pointed at, a bead says its
-// words, with who said them as a role and a team, never a name, and the
-// words both teams used underlined. Nothing is ranked or sized by how much
-// was said: teams and what they said keep the brain's order. Pure.
+// what they said, each thing said a bead on it. Nothing is ranked or sized
+// by how much was said: teams and what they said keep the brain's order.
+// Pure.
 
 /** What a team says slows it down: what Grasp reads for the same pain. */
 const PAIN: ReadonlySet<StatementKind> = new Set<StatementKind>([
@@ -60,12 +58,10 @@ export interface FigureSaid {
   found: boolean;
 }
 
-/** Something found, as the shape shows its words: who said them, and where. */
+/** Something found, as the shape shows it: a bead on the nerve between the teams. */
 export interface FigureWord {
   id: string;
   text: string;
-  /** Who said it, as a role and a team: never a name. */
-  by: string;
   teamId: string;
   sourceId: string;
 }
@@ -96,8 +92,6 @@ export interface SamePainFigure {
   probes: FigureProbe[];
   /** The teams a nerve runs between: they said the same. */
   nerves: [string, string][];
-  /** The words found in what more than one team said, as stems. */
-  shared: string[];
   /** What stands out now: the notes the step looks at. */
   lit: string[];
 }
@@ -133,51 +127,6 @@ const probesOf = (
       : [{ from: from.id, to: to.id, holds: true }];
   });
   return [...misses, ...holds];
-};
-
-/** Words too common to say two teams speak of the same thing. */
-const COMMON = new Set(
-  "a an the and or but to for of in on at by with without from as is are was be been it its this that these those we i you they he she our my your their us me them so what which who when where why how all every each one half some any no not do does don’t don't have has had should would could can will just again already now then there here than too very more most way see".split(
-    " "
-  )
-);
-
-const possessive = /[’']s$/u;
-
-/** A word's stem, so "clients" and "client", "asking" and "asked" are one. */
-const stem = (word: string): string => {
-  const plain = word.toLowerCase().replace(possessive, "");
-  if (plain.length > 5 && plain.endsWith("ing")) {
-    return plain.slice(0, -3);
-  }
-  if (plain.length > 4 && plain.endsWith("ed")) {
-    return plain.slice(0, -2);
-  }
-  if (plain.length > 3 && plain.endsWith("s") && !plain.endsWith("ss")) {
-    return plain.slice(0, -1);
-  }
-  return plain;
-};
-
-const wordPattern = /[\p{L}\p{N}’']+/gu;
-const wordsIn = (text: string): string[] => text.match(wordPattern) ?? [];
-
-/** The stems that what more than one team said have in common, in the order first said. */
-const sharedStems = (words: readonly FigureWord[]): string[] => {
-  const teamsOf = new Map<string, Set<string>>();
-  const order: string[] = [];
-  for (const word of words) {
-    for (const each of wordsIn(word.text)) {
-      const key = stem(each);
-      if (!COMMON.has(each.toLowerCase()) && key.length >= 3) {
-        if (!teamsOf.has(key)) {
-          order.push(key);
-        }
-        teamsOf.set(key, (teamsOf.get(key) ?? new Set()).add(word.teamId));
-      }
-    }
-  }
-  return order.filter((key) => (teamsOf.get(key)?.size ?? 0) > 1);
 };
 
 /** The first step of this step's run in its shape: what those steps looked at stays in view. */
@@ -237,17 +186,12 @@ export const samePainAt = (
           found: foundIds.has(statement.id),
         }))
     : [];
-  const words = found.map((statement): FigureWord => {
-    const { teamId, who: role } = statement;
-    const team = ground.teams.find(({ id }) => id === teamId)?.name ?? "";
-    return {
-      id: statement.id,
-      text: statement.text,
-      by: role === undefined ? team : `${role} · ${team}`,
-      teamId,
-      sourceId: statement.sourceId,
-    };
-  });
+  const words = found.map(({ id, text, teamId, sourceId }): FigureWord => ({
+    id,
+    text,
+    teamId,
+    sourceId,
+  }));
   const pair = teams.filter((team) => team.involved);
   const nerves =
     step.move === "together"
@@ -279,7 +223,6 @@ export const samePainAt = (
     words,
     probes,
     nerves,
-    shared: sharedStems(words),
     lit,
   };
 };
@@ -288,10 +231,6 @@ export const samePainAt = (
 const PULL = { least: 104 };
 /** The pair found fills the room under the line: the largest a team gets, its share of how far apart they stand, how close they pull, and the room kept under the nerve for the words. */
 const PAIR_FOUND = { most: 76, share: 0.22, pull: 0.85, words: 96 };
-/** What was said, under the nerve: the widest its words get, and the room over them. */
-const QUOTES = { most: 440, over: 6 };
-/** How far a thread reaches that does not hold. */
-const THREADS = { least: 0.35, more: 0.3 };
 
 /** What the brain says as each thread runs: which team says the same, and which does not. */
 const threadSays = (figure: SamePainFigure): (BeatSay | null)[] => {
@@ -424,11 +363,9 @@ const teamNeuron = (
   r: number
 ): ThinkingNeuron => ({
   id: each.id,
-  noteIds: [each.id],
   kind: "team",
   label: each.name,
   state: each.state,
-  group: 0,
   r,
   x,
   y,
@@ -532,19 +469,14 @@ const pairOf = (
       const place = alongNerve(ax, bx, row, leftward ? 1 - share : share);
       return {
         id: word.id,
-        noteIds: [word.sourceId],
         kind: "statement",
         label: word.text,
         state: "known",
-        group: 0,
         r: beadR,
         x: place.x,
         y: place.y,
         bare: true,
         quiet: true,
-        by: word.by,
-        say: { x: 0, y: row - hang - QUOTES.over },
-        marks: figure.shared,
       };
     });
   });
@@ -554,8 +486,8 @@ const pairOf = (
 /**
  * The shape in a room of so many pixels, in pixels from the room's middle,
  * x to the right and y up, with the line along the top: the ring while
- * Grasp reads and looks, with the threads it tries between the teams; then
- * the pair that said the same, pulled together under the line.
+ * Grasp reads and looks; then the pair that said the same, pulled together
+ * under the line, what they said beads on the nerve between them.
  */
 export const samePainMap = (
   figure: SamePainFigure,
@@ -567,36 +499,9 @@ export const samePainMap = (
   const laid = pulled
     ? pairOf(figure, measures, room.width)
     : { ...ringOf(figure, measures, room.width), nerves: [] };
-  const place = new Map(
-    laid.neurons.map((neuron, index) => [neuron.id, index])
-  );
-  const teamOf = new Map(figure.said.map((each) => [each.id, each.teamId]));
-  const delays = threadDelays(figure);
-  const probes = figure.probes.flatMap((probe, index): ThinkingProbe[] => {
-    const from = place.get(teamOf.get(probe.from) ?? probe.from);
-    const to = place.get(teamOf.get(probe.to) ?? probe.to);
-    return from === undefined || to === undefined
-      ? []
-      : [
-          {
-            from,
-            to,
-            holds: probe.holds,
-            delay: delays[index] ?? 0,
-            reach: THREADS.least + (THREADS.more * ((index * 7) % 5)) / 4,
-          },
-        ];
-  });
   return {
     neurons: laid.neurons,
     nerves: laid.nerves,
-    probes,
     names: { width: laid.nameRoom, small: room.width < PHONE.small },
-    said: Math.min(room.width - 32, QUOTES.most),
-    caption: {
-      x: 0,
-      y: room.height / 2 - CAPTION.down,
-      width: Math.max(room.width - 32, 120),
-    },
   };
 };

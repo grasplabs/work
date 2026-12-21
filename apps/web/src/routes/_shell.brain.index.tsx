@@ -1,7 +1,7 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import { createFileRoute, useRouteContext } from "@tanstack/react-router";
 
-import { atlasOf, spacesOf } from "../brain/brain-atlas.ts";
+import { atlasOf, spaceNamed } from "../brain/brain-atlas.ts";
 import { useBrainData } from "../brain/brain-data.ts";
 import { BrainOverview } from "../brain/brain-overview.tsx";
 import { SpacePage } from "../brain/space-page.tsx";
@@ -27,12 +27,7 @@ const BrainIndexPage = () => {
   const { identity } = useRouteContext({ from: "/_shell" });
   const search = Route.useSearch();
   const atlas = atlasOf(workspace, brain);
-  const selected =
-    search.space === undefined
-      ? undefined
-      : spacesOf(workspace, atlas).find(
-          (candidate) => candidate.id === search.space && candidate.name !== ""
-        );
+  const selected = spaceNamed(workspace, atlas, search.space);
 
   if (selected !== undefined) {
     return (

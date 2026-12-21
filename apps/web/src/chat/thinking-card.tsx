@@ -11,7 +11,6 @@ import {
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
-import type { ReactElement } from "react";
 
 import { useLessMotion } from "../brain/less-motion.ts";
 import { useCardGround } from "../brain/thinking/card-ground.ts";
@@ -240,7 +239,7 @@ const ShapeNeuron = ({
 };
 
 /**
- * The card, once what it is drawn from is read; `instead` where the
+ * The card, once what it is drawn from is read; nothing where the
  * thinking has nothing to show. Its inputs stay the same from chunk to
  * chunk of the answer (the steps, what was read, when each step arrived),
  * so the compiler keeps the shape, its layout and each neuron's print, and
@@ -251,13 +250,11 @@ const Card = ({
   thinking,
   live,
   read,
-  instead,
 }: {
   chatId: string;
   thinking: ThinkingOf;
   live: boolean;
   read: ThinkingGround;
-  instead: ReactElement | null;
 }) => {
   const { i18n } = useLingui();
   const lessMotion = useLessMotion();
@@ -280,7 +277,7 @@ const Card = ({
   const shown = useWidth(picture, VIEW.width);
   const { figure } = played;
   if (figure === undefined) {
-    return instead;
+    return null;
   }
   const map = thinkingMap(figure, CARD_ROOM);
   const view = cardView(map, shown);
@@ -348,30 +345,20 @@ const Card = ({
 /**
  * An answer's thinking as a card: plays as
  * Grasp answers (`live`, each step as it reached the tab), else shows the
- * shape it ended in. `instead` while what it is drawn from is read, and
+ * shape it ended in. Nothing while what it is drawn from is read, nor
  * where that can't be read or the thinking has nothing to show.
  */
 export const ThinkingCard = ({
   chatId,
   thinking,
   live,
-  instead,
 }: {
   chatId: string;
   thinking: ThinkingOf;
   live: boolean;
-  instead: ReactElement | null;
 }) => {
   const read = useCardGround();
-  return read === undefined || read === null ? (
-    instead
-  ) : (
-    <Card
-      chatId={chatId}
-      instead={instead}
-      live={live}
-      read={read}
-      thinking={thinking}
-    />
+  return read === undefined || read === null ? null : (
+    <Card chatId={chatId} live={live} read={read} thinking={thinking} />
   );
 };

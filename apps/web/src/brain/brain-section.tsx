@@ -36,6 +36,7 @@ import { WayOut } from "../frame/way-out.tsx";
 import type { Outside } from "../frame/way-out.tsx";
 import {
   atlasOf,
+  spaceNamed,
   spacePageCount,
   spacesOf,
   TEAM_FOLDER,
@@ -323,9 +324,10 @@ export const useBrainSection = (
     });
   }
 
+  // The space the page shows: an id no space has shows the overview, so the overview is marked.
   const spaceShown =
-    pathname === "/brain" && typeof search.space === "string"
-      ? search.space
+    pathname === "/brain"
+      ? spaceNamed(workspace, atlas, search.space)?.id
       : undefined;
   const isToolsSection = pathname === "/brain/sections/tools";
   const overview = pathname === "/brain" && spaceShown === undefined;

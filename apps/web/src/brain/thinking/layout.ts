@@ -25,16 +25,10 @@ export const LIGHT: readonly [number, number, number] = (() => {
 export interface ThinkingNeuron {
   /** Its note's id. */
   id: string;
-  /** The notes it stands for. */
-  noteIds: string[];
   kind: NoteKind | "cluster";
   /** Its note's title, as short as it reads. */
   label: string;
-  /** The title in full, when the label leaves part of it off. */
-  title?: string;
   state: NeuronState;
-  /** The group it sits in. */
-  group: number;
   /** For an open question: the neuron it sits against. */
   beside?: number;
   /** Its soma's radius, in pixels. */
@@ -42,18 +36,12 @@ export interface ThinkingNeuron {
   /** Where it sits, in pixels from the middle of the room: x to the right, y up. */
   x: number;
   y: number;
-  /** For something found: who said it, as a role and a team. */
-  by?: string;
   /** Named only when pointed at: what was said, as a bead on the nerve. */
   quiet?: boolean;
   /** Its dendrites stand over it only, so its name stands clear under it. */
   crown?: boolean;
   /** No dendrites: a bead on a nerve. */
   bare?: boolean;
-  /** Where its words stand instead of under it, in the map's pixels: under the nerve it is a bead on. Its top middle. */
-  say?: { x: number; y: number };
-  /** The stems to underline in its words: the words both teams used. */
-  marks?: string[];
   /** For a workflow once Grasp has weighed it: its hours a week, said under its name; null while they are not known. */
   hours?: number | null;
 }
@@ -65,26 +53,12 @@ export interface ThinkingNerve {
   bow: number;
 }
 
-/** A thread Grasp tries, by its neurons' places: when it sets off after the step began (ms), and how far it reaches if it doesn't hold. */
-export interface ThinkingProbe {
-  from: number;
-  to: number;
-  holds: boolean;
-  delay: number;
-  reach: number;
-}
-
 /** The shape laid out in a room of pixels. */
 export interface ThinkingMap {
   neurons: ThinkingNeuron[];
   nerves: ThinkingNerve[];
-  probes: ThinkingProbe[];
   /** How wide a name under a neuron may be, and whether names are set a size smaller. */
   names: { width: number; small: boolean };
-  /** How wide the words under the nerve are, in pixels. */
-  said: number;
-  /** Where the line that says what Grasp does stands, in the map's pixels, and how wide it may be. */
-  caption: { x: number; y: number; width: number };
 }
 
 /** The line near the top: how far down its middle is, how high it is, and the room under it. */

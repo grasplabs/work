@@ -268,9 +268,11 @@ const openSteps = async () => {
   });
 };
 
-/** An answer's thinking, drawn as its card: the picture's card, if there is one. */
-const thinkingCard = () =>
-  document.querySelector('svg[viewBox="0 0 600 220"]')?.parentElement;
+/** Whether a card with a picture says exactly `text`: an answer's thinking, drawn. */
+const cardSays = (text: string): boolean =>
+  [...document.querySelectorAll("svg")].some(
+    (picture) => picture.parentElement?.textContent === text
+  );
 
 const lineFor = async (
   messages: readonly ChatMessage[],
@@ -2829,13 +2831,11 @@ describe(ChatThread, () => {
       await act(async () => {
         await Promise.resolve();
       });
-      expect(thinkingCard()).not.toBeNull();
+      // The step, and the workflow's name as its title and under it.
+      expect(
+        cardSays("Reading the workWeekly reportWeekly report")
+      ).toBeTruthy();
     });
-
-    // The step, and the workflow's name as its title and under it.
-    expect(thinkingCard()?.textContent).toBe(
-      "Reading the workWeekly reportWeekly report"
-    );
   });
 });
 

@@ -2447,12 +2447,7 @@ export const ChatThread = ({
     // Nothing until the card is there, nor where it can't be drawn.
     return (
       <Suspense fallback={null}>
-        <ThinkingCard
-          chatId={chatId}
-          instead={null}
-          live={turn.live}
-          thinking={thinking}
-        />
+        <ThinkingCard chatId={chatId} live={turn.live} thinking={thinking} />
       </Suspense>
     );
   };
