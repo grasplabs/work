@@ -68,6 +68,7 @@ export const dns = new Map<string, string[] | { A: Records; AAAA: Records }>();
 
 /** Every request that left connect but the DNS lookups, as sent, its body as text. */
 export const sent: {
+  method: string;
   url: string;
   headers: Record<string, string>;
   body: string;
@@ -126,6 +127,7 @@ export const mcpInternet = (): void => {
         return resolve(url);
       }
       sent.push({
+        method: request.method,
         url: url.href,
         headers: Object.fromEntries(request.headers),
         body: await request.clone().text(),

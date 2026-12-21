@@ -913,11 +913,12 @@ export default defineConnector({
 });
 ```
 
-- Right after someone signs in with Grasp's app, Grasp sends a `GET` to `url` with their new token. It follows no redirect and keeps nothing of the answer but the number at `count`.
-- If the number is zero, and the deployment names the app's install page (`install` beside the app's ID and secret in `APP_OAUTH_CLIENTS`), the person is sent there. They come back through the OAuth relay, which must be the app's setup address at the vendor. Grasp then counts again and takes them back to where they started.
+- Nothing is counted unless the deployment names the app's install page: `install` beside the app's ID and secret in `APP_OAUTH_CLIENTS`, an HTTPS address on the host of `oauth.issuer` or a name under it, with no credentials, port, query or fragment.
+- Where it does, Grasp sends a `GET` to `url` with the person's new token right after they sign in with Grasp's app. It follows no redirect, waits at most a few seconds for the whole answer, and keeps nothing of it but the number at `count`.
+- If the number is zero, the person is sent to the install page. They come back through the OAuth relay, which must be the app's setup address at the vendor. Grasp then counts again and takes them back to where they started.
 - Only that second count says whether the app is installed. Nothing the vendor adds to the address on the way back, such as an installation's ID, is read.
 - If the count is still zero, the person is told that an owner of their organization at the vendor still has to approve Grasp's app.
-- If either count fails or doesn't answer within a few seconds, connecting goes on as it would without one.
+- If either count fails or doesn't answer in time, connecting goes on as it would without one.
 - The connection made by signing in stays whatever happens on the install page. Connecting with a client the company entered counts nothing.
 - Connectors added from a URL, and those a company builds, can't declare `installations`.
 

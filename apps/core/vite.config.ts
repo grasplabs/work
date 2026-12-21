@@ -28,7 +28,10 @@ import {
   slackApp,
   teamsBot,
 } from "./test/connect-providers.ts";
-import { linearService } from "./test/linear-service.ts";
+import {
+  linearService,
+  sampleNotesInstallPage,
+} from "./test/linear-service.ts";
 import { logoDevTestKey } from "./test/logo-dev-fake.ts";
 import {
   npmService,
@@ -418,12 +421,15 @@ export const coreProject = (
                 // Entra there knows, and Google Workspace's, which the
                 // fake Google there knows (Stephen's eval on Google
                 // connects through it), and `sample-notes`'s, which signs
-                // in with Grasp's app at its vendor.
+                // in with Grasp's app at its vendor and names the page
+                // where that app is installed.
                 APP_OAUTH_CLIENTS: JSON.stringify({
                   microsoft: connectClient,
                   google: googleConnectClient,
-                  "connector:sample-notes":
-                    appClients["connector:sample-notes"],
+                  "connector:sample-notes": {
+                    ...appClients["connector:sample-notes"],
+                    install: sampleNotesInstallPage,
+                  },
                 }),
                 // The directory's own Google client (connect's providers.ts).
                 GOOGLE_DIRECTORY_CLIENT_ID: googleDirectoryClient.id,

@@ -43,6 +43,7 @@ import {
 import { randomToken, sha256Hex, toBase64Url } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
+  connectionsRelayPath,
   relayRedirectUri,
   relayedClientOf,
 } from "@grasp-os/shared/oauth-relay";
@@ -1643,17 +1644,23 @@ const signInRefusal = async (
  * its connection's ID sealed where a sign-in's verifier is. Only for a
  * built-in that counts its app's installations, signed in to with Grasp's
  * app rather than a client the company entered, where the deployment
- * names the page, and the count with `accessToken` is none: a count that
- * can't be read leaves the flow to end as any other.
+ * names the page, the flow came through the relay, which the vendor sends
+ * the browser back to, and the count with `accessToken` is none: a count
+ * that can't be read leaves the flow to end as any other. Kept only while
+ * the connector's row still holds the server and client the flow was
+ * finished with (`serverStill`): an admin entering the company's client
+ * meanwhile leaves no way back for Grasp's app.
  */
 const installLeg = async (
   env: Env,
-  vault: Vault,
+  { vault, provider }: Ready,
   flow: FlowRow,
   connectionId: string,
   accessToken: string
 ): Promise<Pick<FlowFinished, "install">> => {
-  const check = builtIn(flow.provider)?.mcp.installations;
+  const relayed =
+    URL.parse(flow.redirectUri)?.pathname === connectionsRelayPath;
+  const check = relayed ? builtIn(flow.provider)?.mcp.installations : undefined;
   const install =
     check === undefined
       ? undefined
@@ -1678,8 +1685,9 @@ const installLeg = async (
         .insert(oauthFlows)
         .values({
           stateHash,
-          // NULL, which fails the insert, for someone whose erasure began.
-          userId: sql`(SELECT ${flow.userId} WHERE NOT ${erasureBegan(flow.userId)})`,
+          // NULL, which fails the insert, for someone whose erasure
+          // began, or where the connector's row moved since.
+          userId: sql`(SELECT ${flow.userId} WHERE NOT ${erasureBegan(flow.userId)} AND ${serverStill(provider.connector)})`,
           provider: flow.provider,
           scope: flow.scope,
           tenant: flow.tenant,
@@ -1828,13 +1836,7 @@ const finishFlow = async (
     connectionId,
     returnTo: flow.returnTo,
     startedReads,
-    ...(await installLeg(
-      env,
-      setUp.vault,
-      flow,
-      connectionId,
-      tokens.accessToken
-    )),
+    ...(await installLeg(env, setUp, flow, connectionId, tokens.accessToken)),
   };
 };
 
@@ -1862,12 +1864,16 @@ export const finishConnection = async (
   const flow = await takeFlow(env, state);
   try {
     // A way back from installing redeems no code (`finishInstall`).
-    return await finishFlow(
-      env,
-      person,
-      isInstallState(state) ? undefined : flow,
-      answer
-    );
+    if (isInstallState(state)) {
+      await auditRefusal(env, person, "connection.connect", {
+        provider: flow?.provider ?? null,
+        scope: flow?.scope ?? null,
+        outcome: "refused",
+        reason: "connection.flow_invalid",
+      });
+      throw connectionErrors.create("connection.flow_invalid");
+    }
+    return await finishFlow(env, person, flow, answer);
   } finally {
     if (flow !== undefined) {
       await doneWith(env, flow);

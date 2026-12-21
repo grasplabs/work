@@ -8,9 +8,15 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { vendorServers } from "../../../packages/connectors/testing.ts";
+import type { Consent } from "../../connect/test/linear-mcp-fake.ts";
 import { requestGranted } from "./apps.ts";
 import { consentCode, tokensFor } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
+import {
+  linearConsentUrl,
+  sampleNotesInstallationsUrl,
+  sampleNotesInstallPage,
+} from "./linear-service.ts";
 import { logoDevDomain, logoDevPng, noLogoDomain } from "./logo-dev-fake.ts";
 import { addedConnector, appConnection } from "./mail-connection.ts";
 import { acmeTenant, clientOrigin, otherTenant } from "./sign-in-config.ts";
@@ -23,7 +29,7 @@ import {
   signedInWithRole,
   withSignIn,
 } from "./sign-in.ts";
-import { connectDb } from "./test-env.ts";
+import { connectDb, testBinding } from "./test-env.ts";
 
 // Connecting an account, through core: the person starts over `/rpc`, the
 // provider (a stand-in for Entra behind the real connect) sends the browser
@@ -435,6 +441,26 @@ describe("connecting an account", () => {
   });
 });
 
+const isFetcher = (value: unknown): value is Fetcher =>
+  typeof value === "object" && value !== null && "fetch" in value;
+
+/** The outside systems connect reaches, as tests drive them. */
+const installations = (): Fetcher => {
+  const fetcher = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(fetcher)) {
+    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
+  }
+  return fetcher;
+};
+
+/** Sets how many installations of Grasp's app Sample notes' vendor counts. */
+const countInstallations = async (count: number): Promise<void> => {
+  await installations().fetch(sampleNotesInstallationsUrl, {
+    method: "POST",
+    body: JSON.stringify({ count }),
+  });
+};
+
 describe("connecting an account in relay mode", () => {
   const hostedOrigin = "https://acme.joingrasp.app";
   const relayOrigin = "https://auth.joingrasp.app";
@@ -495,6 +521,116 @@ describe("connecting an account in relay mode", () => {
       location: `${hostedOrigin}/connectors?connection=${listed[0]?.id}`,
       connection: "active",
     });
+  });
+
+  /** A person's way through the relay back to this client, with `query`. */
+  const throughRelay = async (
+    session: string,
+    query: Record<string, string>
+  ) => {
+    const atRelay = new URL(`${relayOrigin}/callback/connections`);
+    for (const [name, value] of Object.entries(query)) {
+      atRelay.searchParams.set(name, value);
+    }
+    const relayed = readRelayRequest(atRelay, "production");
+    const signed =
+      relayed !== null && (await relayStateValid(env.ROUTER_SECRET, relayed));
+    const onward = new URL(
+      relayed === null ? hostedOrigin : relayTarget(atRelay, relayed)
+    );
+    const response = await backFromProvider(
+      session,
+      Object.fromEntries(onward.searchParams),
+      relayEnv
+    );
+    return {
+      signed,
+      inner: relayed?.state ?? "",
+      location: response.headers.get("location") ?? "",
+    };
+  };
+  /** Someone who signs in to Sample notes with Grasp's app, and where that ends. */
+  const signsIn = async () => {
+    const { session } = await signedInWithRole(idp, "user");
+    const { core } = await openRpc(session, {
+      origin: hostedOrigin,
+      coreEnv: relayEnv,
+    });
+    const { connections } = core.authenticate();
+    const { url } = await connections.start({
+      provider: "sample-notes",
+      scope: "personal",
+      returnTo: "/connectors",
+    });
+    const consented = await installations().fetch(linearConsentUrl, {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    });
+    const { code, state, iss } = await consented.json<Consent>();
+    const finished = await throughRelay(session, {
+      code,
+      state,
+      ...(iss === undefined ? {} : { iss }),
+    });
+    const page = new URL(finished.location);
+    const relayState = page.searchParams.get("state") ?? "";
+    // The vendor's return to its setup address: no code, its own values,
+    // and the state it was given.
+    const back = async () =>
+      await throughRelay(session, {
+        installation_id: "1",
+        setup_action: "install",
+        state: relayState,
+      });
+    return { connections, page, back };
+  };
+
+  it("sends someone who can reach no installation of Grasp's app on to its install page and back through the relay, connected, saying where an owner still has to approve it", async () => {
+    await connectDb()
+      .prepare("DELETE FROM connectors WHERE id = 'sample-notes'")
+      .run();
+    await countInstallations(0);
+    try {
+      const ada = await signsIn();
+      const ben = await signsIn();
+      const adas = await ada.back();
+      // An owner at the vendor installs it before Ben comes back.
+      await countInstallations(1);
+      const bens = await ben.back();
+      const [adasConnection] = await ada.connections.list();
+      const [bensConnection] = await ben.connections.list();
+      const relayedState = readRelayRequest(
+        new URL(
+          `${relayOrigin}/callback/connections?state=${encodeURIComponent(ada.page.searchParams.get("state") ?? "")}`
+        ),
+        "production"
+      )?.state;
+      expect({
+        page: `${ada.page.origin}${ada.page.pathname}`,
+        inner: relayedState?.startsWith(installStatePrefix),
+        adas,
+        bens,
+        statuses: [adasConnection?.status, bensConnection?.status],
+        bensInner: bens.inner.startsWith(installStatePrefix),
+      }).toStrictEqual({
+        page: sampleNotesInstallPage,
+        inner: true,
+        adas: {
+          signed: true,
+          inner: relayedState,
+          location: `${hostedOrigin}/connectors?connection=${adasConnection?.id}&approval=pending`,
+        },
+        bens: {
+          signed: true,
+          inner: bens.inner,
+          location: `${hostedOrigin}/connectors?connection=${bensConnection?.id}`,
+        },
+        bensInner: true,
+        statuses: ["active", "active"],
+      });
+    } finally {
+      await countInstallations(1);
+    }
   });
 
   it("signs the relay's state for a built-in that signs in with Grasp's own app, and never once it signs in with the company's client", async () => {

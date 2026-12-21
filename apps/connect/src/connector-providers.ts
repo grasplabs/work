@@ -1,4 +1,5 @@
 import {
+  atIssuersHost,
   connectorManifestSchema,
   isPaid,
   mcpServerAddress,
@@ -345,10 +346,11 @@ export interface EnteredClient {
 const graspClientKey = (name: string): string => `connector:${name}`;
 
 /**
- * Grasp's own app at a vendor, the vendor's sign-in it is used at, and
- * where an owner at the vendor installs it, where the deployment's entry
- * names that (`install`): shown with the catalog entry while the app signs
- * in with it.
+ * Grasp's own app at a vendor, the vendor's sign-in it is used at, and,
+ * where the deployment's entry names it (`install`), the vendor's page
+ * where the app is installed, which connect sends a person's browser to
+ * right after they signed in with it, where it is installed nowhere they
+ * can reach yet (oauth.ts `installLeg`).
  */
 export interface GraspClient extends OAuthClientCredentials {
   pinned: PinnedSignIn;
@@ -358,20 +360,28 @@ export interface GraspClient extends OAuthClientCredentials {
 /**
  * Grasp's own app at the vendor of built-in `name`, as the deployment has
  * it now, with the sign-in its manifest pins: none on-prem, or before the
- * vendor approved it.
+ * vendor approved it. An entry whose install page is off the pinned
+ * issuer's host and the names under it is refused whole, as a broken
+ * entry is: the page is the store's to name, the vendor the release's.
  */
 export const graspClientOf = (
   env: Env,
   name: string
 ): GraspClient | undefined => {
   const mcp = builtIn(name)?.mcp;
-  const client =
-    mcp?.registration === "grasp"
-      ? graspApp(env, graspClientKey(name))
-      : undefined;
-  return mcp?.oauth === undefined || client === undefined
-    ? undefined
-    : { ...client, pinned: mcp.oauth };
+  const key = graspClientKey(name);
+  const client = mcp?.registration === "grasp" ? graspApp(env, key) : undefined;
+  if (mcp?.oauth === undefined || client === undefined) {
+    return undefined;
+  }
+  if (
+    client.install !== undefined &&
+    !atIssuersHost(client.install, mcp.oauth.issuer)
+  ) {
+    log.error("config.invalid", { var: "APP_OAUTH_CLIENTS", provider: key });
+    return undefined;
+  }
+  return { ...client, pinned: mcp.oauth };
 };
 
 /**

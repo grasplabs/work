@@ -45,6 +45,7 @@ import {
 } from "./protocol.ts";
 import type { syncModes } from "./protocol.ts";
 import {
+  atIssuersHost,
   authorizationParamsSchema,
   endpointHost,
   issuerUrlSchema,
@@ -921,21 +922,6 @@ const installationsSchema = z.strictObject({
 });
 
 /**
- * Whether `url` is at the vendor whose sign-in is at `issuer`: on the
- * issuer's own host or a name under it (`api.vendor.com` for
- * `vendor.com`), which only whoever holds the issuer's name can serve.
- */
-const atIssuersVendor = (url: string, issuer: string): boolean => {
-  const host = endpointHost(url);
-  const issuerHost = endpointHost(issuer);
-  return (
-    host !== undefined &&
-    issuerHost !== undefined &&
-    (host === issuerHost || host.endsWith(`.${issuerHost}`))
-  );
-};
-
-/**
  * The vendor's own MCP server a connector serves (`defineConnector`'s
  * `mcp`): its URL, as the URL parser writes it, with no credentials,
  * query or fragment; the settings its release fixes in its address
@@ -1041,7 +1027,7 @@ export const mcpManifestSchema = z
       installations === undefined ||
       (registration === "grasp" &&
         oauth !== undefined &&
-        atIssuersVendor(installations.url, oauth.issuer)),
+        atIssuersHost(installations.url, oauth.issuer)),
     "Only a server signed in to with Grasp's app (`registration: \"grasp\"`) counts its installations (`installations`), on its issuer's host or a name under it"
   );
 export type McpManifest = z.output<typeof mcpManifestSchema>;

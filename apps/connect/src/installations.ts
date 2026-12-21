@@ -37,17 +37,33 @@ const valueAt = (value: unknown, pointer: string): unknown => {
 };
 
 /**
+ * How a count is timed: its clock, and how long it may take in all, the
+ * answer's headers and body together. Tests pass their own.
+ */
+export interface CountTiming {
+  now: () => number;
+  ms: number;
+}
+
+const realTiming: CountTiming = {
+  now: () => Date.now(),
+  ms: installationsDeadlineMs,
+};
+
+/**
  * Whether Grasp's app is installed anywhere the person whose `accessToken`
  * it is can reach, as `check` counts it: `true` above zero, `false` at
- * zero; unknown for anything else (another status, no number there, an
- * answer too long, no answer in time), so connecting never waits on it.
+ * zero; unknown for anything else (another status, no whole number of
+ * zero or more there, an answer too long, no answer within `timing.ms`,
+ * headers and body together), so connecting never waits on it.
  */
 export const isInstalled = async (
   check: NonNullable<McpManifest["installations"]>,
   accessToken: string,
-  connector: string
+  connector: string,
+  timing: CountTiming = realTiming
 ): Promise<boolean | undefined> => {
-  const signal = AbortSignal.timeout(installationsDeadlineMs);
+  const endsAt = timing.now() + timing.ms;
   try {
     const response = await fetch(check.url, {
       method: "GET",
@@ -58,19 +74,17 @@ export const isInstalled = async (
         "user-agent": "Grasp",
       },
       redirect: "manual",
-      signal,
+      signal: AbortSignal.timeout(timing.ms),
     });
     const body: ReadableStream<Uint8Array> | null = response.body;
-    if (response.status !== 200 || body === null) {
+    // What is left of the one deadline, for the body.
+    const left = endsAt - timing.now();
+    if (response.status !== 200 || body === null || left <= 0) {
       await body?.cancel();
       log.warn("installations.unread", { connector, status: response.status });
       return undefined;
     }
-    const bytes = await readAtMost(
-      body,
-      maxAnswerBytes,
-      installationsDeadlineMs
-    );
+    const bytes = await readAtMost(body, maxAnswerBytes, left);
     const count =
       bytes === undefined
         ? undefined

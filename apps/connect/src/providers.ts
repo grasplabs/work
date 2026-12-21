@@ -4,6 +4,7 @@ import {
   filledHost,
   hostTemplateOf,
   openIdScopes,
+  plainEndpointSchema,
   signInHeaders,
   tenantKinds,
   withTenant,
@@ -506,14 +507,19 @@ const appClientSchema = z.strictObject({
 
 /**
  * Grasp's app at the vendor of a built-in (`connector:<name>`): its
- * client, and where an owner at the vendor installs it (`install`), an
- * https address only, which is public: shown to people next to the app.
+ * client, and the vendor's page where the app is installed (`install`),
+ * which connect sends a person's browser to right after they signed in
+ * with the app, where it is installed nowhere they can reach yet
+ * (installations.ts). Held to an OAuth endpoint's rules: https on a DNS
+ * name, as the URL parser writes it, with no credentials, port, query or
+ * fragment; and on the host of the sign-in the built-in pins, or a name
+ * under it (connector-providers.ts `graspClientOf`). Rollout: a connect
+ * from before this field refuses an entry that has it, and leaves the app
+ * unset, so it goes into a stage's store only once every client of the
+ * stage runs a release that reads it.
  */
 const graspAppSchema = appClientSchema.extend({
-  install: z
-    .url({ protocol: /^https$/u })
-    .max(2048)
-    .optional(),
+  install: plainEndpointSchema.optional(),
 });
 export type GraspApp = z.infer<typeof graspAppSchema>;
 
