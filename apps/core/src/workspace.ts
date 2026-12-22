@@ -425,6 +425,12 @@ export class Workspace extends CoreObject {
    */
   #listChanges: Set<ChatId> | undefined;
 
+  /**
+   * Of those, the ones that left the ordinary list for a teammate's
+   * (`chatChanged`), which their rows no longer say.
+   */
+  readonly #leftOrdinary = new Set<ChatId>();
+
   /** Cached HMAC CryptoKey for deriving this person's opaque brief item IDs. */
   #briefKey: CryptoKey | undefined;
 
@@ -1429,10 +1435,12 @@ export class Workspace extends CoreObject {
    * that teammate (`ChatBinding.about`), as their own objects told last, by
    * the index on it (`chats_subject`), and none nothing was asked in: one
    * whose first question was refused is no chat to carry on in. Without,
-   * those of the ordinary list (`ordinary`). Read by the index on the list's order, so a page costs its rows, however many
-   * chats there are: SQLite plans the page after `before` as `SEARCH chats
+   * those of the ordinary list (`ordinary`). Read by the index on the
+   * list's order: SQLite plans the page after `before` as `SEARCH chats
    * USING INDEX chats_person (person_id=? AND (last_at,id)<(?,?))`, in
-   * the index's order, with no sort.
+   * the index's order, with no sort. So a page costs its rows and those it
+   * passes over between them (chats with a teammate, archived ones), not
+   * every chat there is.
    */
   chats(
     personId: string,
@@ -1544,6 +1552,12 @@ export class Workspace extends CoreObject {
       ((changed.moved || changed.turned) &&
         JSON.stringify(this.#summaryOf(this.#chat(chat.id))) !== shown)
     ) {
+      if (
+        chat.subjectKind !== "teammate" &&
+        this.#chat(chat.id).subjectKind === "teammate"
+      ) {
+        this.#leftOrdinary.add(chat.id);
+      }
       this.#listChanged(chat.id);
     }
     // Room again for what waits to be indexed: read it soon.
@@ -3863,6 +3877,7 @@ export class Workspace extends CoreObject {
    */
   #listChanged(...changed: ChatId[]): void {
     if (!listFollowed(this.ctx)) {
+      this.#leftOrdinary.clear();
       return;
     }
     if (this.#listChanges !== undefined) {
@@ -3876,6 +3891,7 @@ export class Workspace extends CoreObject {
     queueMicrotask(() => {
       this.#listChanges = undefined;
       pushList(this.ctx, (personId) => this.#changesOf(personId, told));
+      this.#leftOrdinary.clear();
     });
   }
 
@@ -3894,9 +3910,11 @@ export class Workspace extends CoreObject {
 
   /**
    * What of `personId`'s list chats `changed` changed: the row of each
-   * still in it, wherever it stands, and the ID of each that isn't
-   * (deleted, being deleted, archived, or with a teammate), with how many
-   * they archived.
+   * still in it, wherever it stands, and the ID of each that left it
+   * (deleted, being deleted, archived, or a teammate's from now on), with
+   * how many they archived. A chat that was a teammate's already was never
+   * in it, so a change to one is told as nothing gone: a search that found
+   * it would drop it. Its deletion is, for that search.
    */
   #changesOf(personId: string, changed: ReadonlySet<ChatId>): ChatListUpdate {
     const listed = this.#db
@@ -3912,11 +3930,23 @@ export class Workspace extends CoreObject {
       )
       .all()
       .map((chat) => this.#summaryOf(chat));
-    const kept = new Set(listed.map(({ id }) => id));
+    const elsewhere = this.#db
+      .select({ id: chats.id })
+      .from(chats)
+      .where(
+        and(
+          shownInGrasp(personId),
+          eq(chats.subjectKind, "teammate"),
+          inArray(chats.id, [...changed])
+        )
+      )
+      .all()
+      .filter(({ id }) => !this.#leftOrdinary.has(id));
+    const still = new Set([...listed, ...elsewhere].map(({ id }) => id));
     return {
       kind: "changed",
       chats: listed,
-      removed: [...changed].filter((id) => !kept.has(id)),
+      removed: [...changed].filter((id) => !still.has(id)),
       archived: this.#archivedCount(personId),
       searchComplete: this.#searchComplete(personId),
     };

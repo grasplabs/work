@@ -1962,7 +1962,8 @@ export interface ChatHistoryPage {
  * Then each change (`changed`): each chat whose row changed, whole (made,
  * renamed, asked in, answered, working or done, read, back from the
  * archive), however far down the list it is, and the IDs of those that
- * aren't in it (deleted, archived, or with a teammate). Both carry how many chats the person
+ * left it (deleted, archived, or a teammate's from now on; one with a
+ * teammate, never in it, once it is deleted). Both carry how many chats the person
  * archived, and whether search covers all they said. The list goes in
  * `listOrder`.
  */

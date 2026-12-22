@@ -1651,8 +1651,7 @@ const stopOf = (error: unknown): TurnStop => {
     case "permission.person_inactive": {
       return "person_inactive";
     }
-    case "teammate.not_found":
-    case "teammate.forbidden": {
+    case "teammate.not_found": {
       return "teammate_gone";
     }
     case "teammate.paused": {

@@ -1,4 +1,4 @@
-import { teammateIdSchema } from "@grasp-os/shared/teammates";
+import { teammateErrors, teammateIdSchema } from "@grasp-os/shared/teammates";
 
 import { teammateObject } from "./durable-objects.ts";
 import {
@@ -58,5 +58,13 @@ export const chatTeammate = async (
     return told;
   }
   const desk = teammateObject(env, key.teammateId);
-  return { ...told, playbook: await desk.instructions(personId, key) };
+  try {
+    return { ...told, playbook: await desk.instructions(personId, key) };
+  } catch (error) {
+    if (teammateErrors.codeOf(error) !== "teammate.forbidden") {
+      throw error;
+    }
+    // Theirs to read no more since `row` was: read again, as it is now.
+    return await chatTeammate(env, personId, id);
+  }
 };
