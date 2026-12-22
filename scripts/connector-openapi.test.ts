@@ -176,20 +176,24 @@ describe("the connector generator's script", () => {
     const given = [folder, "https://docs.hire.invalid/s", "--file", file];
     const listed = [...given, "--list", "entries"];
     const byOffset = ["--offset", "skip", "--limit", "size"];
-    const ends = [
-      await run([...given, "--methods", "GET,DELETE"]),
-      await run([...given, "--page", "sheet"]),
-      await run([...given, ...byOffset, "--most", "100"]),
-      await run([...listed, "--page", "sheet", ...byOffset, "--most", "100"]),
-      await run([...listed, ...byOffset]),
-      await run([...listed, ...byOffset, "--most", "100000"]),
-      await run([...listed, "--offset", "at", "--limit", "at", "--most", "9"]),
-      await run([...given, "--every-list"]),
-      await run([...listed, "--every-list"]),
-      await run([...listed, "--limit", "size", "--most", "9", "--every-list"]),
-      await run([...listed, ...byOffset, "--most", "2.5"]),
-      await run([...listed, ...byOffset, "--most", "ten"]),
-    ];
+    // Each refuses before it writes anything, so they run side by side in
+    // one folder, which the last check reads.
+    const ends = await Promise.all(
+      [
+        [...given, "--methods", "GET,DELETE"],
+        [...given, "--page", "sheet"],
+        [...given, ...byOffset, "--most", "100"],
+        [...listed, "--page", "sheet", ...byOffset, "--most", "100"],
+        [...listed, ...byOffset],
+        [...listed, ...byOffset, "--most", "100000"],
+        [...listed, "--offset", "at", "--limit", "at", "--most", "9"],
+        [...given, "--every-list"],
+        [...listed, "--every-list"],
+        [...listed, "--limit", "size", "--most", "9", "--every-list"],
+        [...listed, ...byOffset, "--most", "2.5"],
+        [...listed, ...byOffset, "--most", "ten"],
+      ].map(async (args) => await run(args))
+    );
     expect(ends.map(({ code }) => code)).toStrictEqual(ends.map(() => 1));
     expect(ends[0]?.stderr).toContain("No connector calls DELETE.");
     const unlisted = "--page and --offset page the lists --list names.";
