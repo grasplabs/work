@@ -116,13 +116,23 @@ const attachedFiles = new Map<
 /** Where each of the box's files went, by its ID in the box. */
 type Attached = typeof attachedFiles;
 
-/** What a new chat is first called: after its question's words, or of files alone the first one's name. */
+/**
+ * What a new chat is first called: after its question's words, from which
+ * core then names it (`named`), or of files alone after the first one with
+ * a name, which stays. A pasted picture may have none.
+ */
 const firstTitleOf = (
   question: string,
   files: readonly PendingFile[]
-): string =>
-  seedTitleOf(withoutFileReferences(question, files.length)) ||
-  seedTitleOf(files[0]?.file.name ?? question);
+): { title: string; named: boolean } => {
+  const words = seedTitleOf(withoutFileReferences(question, files.length));
+  const names = files.map(({ file }) => seedTitleOf(file.name));
+  return {
+    title:
+      words || (names.find((name) => name !== "") ?? seedTitleOf(question)),
+    named: words !== "",
+  };
+};
 
 /**
  * Attaches the box's files `carried` to `chatId`, one at a time in the
@@ -210,9 +220,10 @@ const noModelEfforts: Readonly<Record<string, ModelEfforts>> = {};
 export interface AskOptions {
   /**
    * The new chat a question starts, named by the page, as the question
-   * goes on its way: its page opens at once, and shows it.
+   * goes on its way: its page opens at once, and shows it. `named` where
+   * core then names it from the question's words.
    */
-  onChat?: (chatId: string) => void;
+  onChat?: (chatId: string, named: boolean) => void;
   /**
    * What the box's chat is about, in a subject's own slot
    * (chat-subject.ts): said as its first question makes it so
@@ -630,8 +641,9 @@ export const useAsk = (
     const key = questionKeyFor(before, askedAt(chatId));
     keepRepair(source, key);
     const draftText = fromBox ? text : question;
+    const { title, named: coreNames } = firstTitleOf(question, carried);
     const { chatId: askedIn, start } = chatFor(chatId, before, key, {
-      title: firstTitleOf(question, carried),
+      title,
       ...purpose,
     });
     if (start !== undefined) {
@@ -678,7 +690,7 @@ export const useAsk = (
       if (activeChat(slot) === undefined) {
         setActiveChat(askedIn, slot);
       }
-      onChat?.(askedIn);
+      onChat?.(askedIn, coreNames);
     };
     const askIn = async (session: Session): Promise<void> => {
       const fileIds = await attachAll(

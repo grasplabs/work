@@ -428,8 +428,10 @@ export const needsFileSpace = (before: string, after: string): boolean =>
   /\S$/u.test(before) && /^\S/u.test(after);
 
 /**
- * A question's words without the reference to each of its `files` files, one
- * for each: other bracketed text stays as it was written.
+ * A question's words without the reference to each of its `files` files: the
+ * first of each number. Someone who typed one of those themselves, before the
+ * file's own, loses theirs and keeps the file's. Any other bracketed text
+ * stays as it was written.
  */
 export const withoutFileReferences = (text: string, files: number): string => {
   let words = text;

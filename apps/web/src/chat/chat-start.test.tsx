@@ -2568,10 +2568,11 @@ describe("Chat's start", () => {
     });
   });
 
-  it("names a new chat of files alone after the first one", async () => {
+  it("names a new chat of files alone after the first one with a name, and waits for no better one", async () => {
     const { questions } = await shown();
     box().focus();
     await pickFiles(
+      new File(["picture"], " ", { type: "image/png" }),
       new File(["# Plan"], "plan.md", { type: "text/markdown" }),
       new File(["Notes"], "notes.txt", { type: "text/plain" })
     );
@@ -2579,6 +2580,12 @@ describe("Chat's start", () => {
     await settled();
 
     expect(questions[0]?.question.start?.title).toBe("plan.md");
+    // Its page says the name at once, not that one is coming.
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector('[data-slot="chat-page"] header')?.textContent
+      ).toContain("plan.md");
+    });
   });
 
   it("appends dropped files to a blurred draft and deletes just the selected namesake", async () => {

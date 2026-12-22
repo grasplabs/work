@@ -40,7 +40,7 @@ export const useNewChat = (
     offered?.efforts,
     undefined,
     {
-      onChat: (chatId) => {
+      onChat: (chatId, named) => {
         if (!alive.current) {
           return;
         }
@@ -50,7 +50,9 @@ export const useNewChat = (
           openChat("docked");
           return;
         }
-        openedStarting(chatId);
+        if (named) {
+          openedStarting(chatId);
+        }
         void navigate({
           ...chatLink(chatId),
           ...(place === "start" ? pageTransitionAs("chat-ask") : {}),

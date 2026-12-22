@@ -235,21 +235,31 @@ describe("a new chat's title", () => {
     );
     titlesAnswer(provider, says("Supplier contract changes"));
     const list = await followList(ann);
-    const askedWithFile = async (text: string, title: string) => {
+    const askedWithFiles = async (
+      text: string,
+      title: string,
+      others: string[] = []
+    ) => {
       const id = crypto.randomUUID();
       const key = crypto.randomUUID();
       const start = { key, title };
-      const file = await ann.api.chats.attachFile(
-        id,
-        { name: "contract.txt", bytes: new TextEncoder().encode("Net 30.") },
-        crypto.randomUUID(),
-        start
-      );
+      const attach = async (name: string) => {
+        const file = await ann.api.chats.attachFile(
+          id,
+          { name, bytes: new TextEncoder().encode("Net 30.") },
+          crypto.randomUUID(),
+          start
+        );
+        return file.id;
+      };
+      // The first makes the chat.
+      const first = await attach("contract.txt");
+      const files = [first, ...(await Promise.all(others.map(attach)))];
       await ann.api.chats.send(id, {
         text,
         model,
         key,
-        files: [file.id],
+        files,
         start,
       });
       await until(() => {
@@ -258,8 +268,12 @@ describe("a new chat's title", () => {
       return { id };
     };
 
-    const alone = await askedWithFile("[Attachment 1]", "contract.txt");
-    const withWords = await askedWithFile(
+    const alone = await askedWithFiles(
+      "[Attachment 1] [Attachment 2]",
+      "contract.txt",
+      ["annex.txt"]
+    );
+    const withWords = await askedWithFiles(
       "[Attachment 1] What changed in it?",
       "What changed in it?"
     );
