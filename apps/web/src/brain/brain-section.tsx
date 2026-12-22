@@ -36,6 +36,7 @@ import { WayOut } from "../frame/way-out.tsx";
 import type { Outside } from "../frame/way-out.tsx";
 import {
   atlasOf,
+  spaceNamed,
   spacePageCount,
   spacesOf,
   TEAM_FOLDER,
@@ -291,7 +292,7 @@ export const useBrainSection = (
     (note) => note.kind === "source"
   ).length;
 
-  // Every space by its own id, an empty one too: the map's four lobes are the map's alone.
+  // Every space by its own id, an empty one too: the atlas's four lobes are its own alone.
   const spaces: TreeNode[] = spacesOf(workspace, atlas)
     .filter((each) => each.id !== "stem" && each.name !== "")
     .map((each) => {
@@ -323,15 +324,18 @@ export const useBrainSection = (
     });
   }
 
-  const regionShown =
-    pathname === "/brain" && typeof search.region === "string"
-      ? search.region
+  // The space the page shows: an id no space has shows the overview, so the overview is marked.
+  const spaceShown =
+    pathname === "/brain"
+      ? spaceNamed(workspace, atlas, search.space)?.id
       : undefined;
   const isToolsSection = pathname === "/brain/sections/tools";
-  const overview = pathname === "/brain" && regionShown === undefined;
+  const overview = pathname === "/brain" && spaceShown === undefined;
+  // The stem is the sources' space, which the tree leaves out: its address marks Sources.
+  const inStem = spaceShown === "stem";
   const activeTreeKey = isToolsSection
     ? "tools"
-    : (noteId ?? regionShown ?? null);
+    : (noteId ?? (inStem ? undefined : spaceShown) ?? null);
   const admin = isAdmin(identity.role);
 
   return {
@@ -352,22 +356,30 @@ export const useBrainSection = (
     groups: [
       {
         id: "library",
-        rows: buildLibraryRows(pathname, sourceCount, admin, {
-          sources: t({
-            message: "Sources",
-            context: "the Brain's sources page",
-          }),
-          memories: t({
-            message: "Memories",
-            context: "the Brain's memories page",
-          }),
-          skills: t({ message: "Skills", context: "the Brain's skills page" }),
-          opportunities: t({
-            message: "Opportunities",
-            context: "the Brain's opportunities page",
-          }),
-          interviews: t`Interviews`,
-        }),
+        rows: buildLibraryRows(
+          inStem ? "/brain/sources" : pathname,
+          sourceCount,
+          admin,
+          {
+            sources: t({
+              message: "Sources",
+              context: "the Brain's sources page",
+            }),
+            memories: t({
+              message: "Memories",
+              context: "the Brain's memories page",
+            }),
+            skills: t({
+              message: "Skills",
+              context: "the Brain's skills page",
+            }),
+            opportunities: t({
+              message: "Opportunities",
+              context: "the Brain's opportunities page",
+            }),
+            interviews: t`Interviews`,
+          }
+        ),
       },
       {
         id: "spaces",

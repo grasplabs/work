@@ -4,13 +4,14 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   atlasOf,
   groupsOf,
+  isWaiting,
   OTHER_TEAMS,
   LOBES,
-  signalPaths,
+  spaceNamed,
   TEAM_FOLDER,
 } from "./brain-atlas.ts";
-import type { Atlas, AtlasRegion, RegionId } from "./brain-atlas.ts";
-import { inCompanyOrder, openAboutTool, openUnder } from "./brain-counts.ts";
+import type { AtlasRegion, RegionId } from "./brain-atlas.ts";
+import { openAboutTool, openUnder } from "./brain-counts.ts";
 import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
 
@@ -26,11 +27,6 @@ const asked = (id: string, about: string[]): Gap => ({
   sourceId: "src-service",
   about,
 });
-
-/** The questions still open in each region the company fills, and about the tools: each is counted once. */
-const openCounted = (counted: Atlas): number =>
-  inCompanyOrder(counted).reduce((sum, region) => sum + region.open.length, 0) +
-  counted.tools.open.length;
 
 describe(atlasOf, () => {
   const ws = testWorkspace();
@@ -167,10 +163,12 @@ describe(atlasOf, () => {
       gone: ["stem"],
       answered: [],
     });
-    // Each question still open, and the board's budget, which has no answer.
-    expect(openCounted(counted)).toBe(
-      named.gaps.filter((gap) => gap.closedAt === undefined).length + 1
-    );
+    // Each question still open once, and the board's budget, which has no answer.
+    const ids = counted.open.map((item) => item.id);
+    expect({ count: ids.length, once: new Set(ids).size }).toStrictEqual({
+      count: named.gaps.filter((gap) => gap.closedAt === undefined).length + 1,
+      once: ids.length,
+    });
   });
 
   it("counts a question under the team whose work it is about, or under what it is about", () => {
@@ -264,7 +262,6 @@ describe(atlasOf, () => {
       saidByFinance: counted.open.find(
         (item) => item.id === "gap-crm-finance-said"
       )?.place,
-      total: openCounted(counted),
     }).toStrictEqual({
       tools: ["gap-crm-allowed"],
       crm: 1,
@@ -272,7 +269,6 @@ describe(atlasOf, () => {
       front: "parietal",
       said: "stem",
       saidByFinance: counted.home.get("team-finance"),
-      total: counted.open.length,
     });
   });
 
@@ -283,54 +279,35 @@ describe(atlasOf, () => {
         (source) => source.teamIds?.includes("team-finance") !== true
       ),
     };
-    const counted = atlasOf(notInterviewed, buildBrain(notInterviewed));
-    const finance = counted.regions.find((each) => each.id === "occipital");
+    const built = buildBrain(notInterviewed);
+    const counted = atlasOf(notInterviewed, built);
+    const finance = built.notes.find((note) => note.id === "team-finance");
     expect({
-      waiting: finance?.waiting.includes("team-finance"),
+      waiting: finance !== undefined && isWaiting(finance),
       asked: counted.open.some((item) =>
         item.subjects.includes("team-finance")
       ),
     }).toStrictEqual({ waiting: true, asked: false });
   });
-
-  it("counts as waiting only what the note itself says is not there yet", () => {
-    for (const each of atlas.regions) {
-      expect(
-        each.waiting.every(
-          (id) =>
-            brain.notes
-              .find((note) => note.id === id)
-              ?.tags.includes("not-interviewed") === true
-        )
-      ).toBeTruthy();
-    }
-  });
-
-  const between = (a: RegionId, b: RegionId) =>
-    brain.edges.filter(
-      ([from, to]) =>
-        (atlas.home.get(from) === a && atlas.home.get(to) === b) ||
-        (atlas.home.get(from) === b && atlas.home.get(to) === a)
-    ).length;
-
-  it("counts the links between regions from the brain's own edges", () => {
-    expect(region("parietal").links.stem).toBe(between("parietal", "stem"));
-    expect(region("parietal").links.occipital ?? 0).toBe(
-      between("parietal", "occipital")
-    );
-    expect(region("parietal").links.parietal).toBeUndefined();
-  });
 });
 
-describe(signalPaths, () => {
-  const ws = testWorkspace();
-  const atlas = atlasOf(ws, buildBrain(ws));
-
-  it("runs each statement from the source that heard it, up the spine, to the teams and the work it is about", () => {
-    const paths = signalPaths(ws, atlas);
-    expect(paths.length).toBeGreaterThan(10);
-    expect(
-      paths.every((path) => path[0] === "stem" && path.length >= 2)
-    ).toBeTruthy();
+describe(spaceNamed, () => {
+  it("finds the space an address names, and none for one no space has, so the overview shows", () => {
+    const ws: Workspace = {
+      ...testWorkspace(),
+      teamGroups: [
+        { id: "group-front", name: "Front office", teamIds: ["team-service"] },
+      ],
+    };
+    const atlas = atlasOf(ws, buildBrain(ws));
+    expect({
+      named: spaceNamed(ws, atlas, "group-front")?.name,
+      deleted: spaceNamed(ws, atlas, "group-gone"),
+      notText: spaceNamed(ws, atlas, ["group-front"]),
+    }).toStrictEqual({
+      named: "Front office",
+      deleted: undefined,
+      notText: undefined,
+    });
   });
 });

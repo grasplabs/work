@@ -524,7 +524,7 @@ const SpacesEditor = ({
 /**
  * Permission-gated dialog for admins to rename, reorder, add, or remove Brain
  * spaces and move teams between them. Persists directly to core and refreshes
- * the Brain sidebar, Overview, and 3D Map.
+ * the Brain sidebar and Overview.
  */
 export const OrganizeSpacesDialog = ({
   open,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { seeded } from "../brain/reveal-motion.ts";
+import { seeded } from "../seeded.ts";
 import { directGlances } from "./card-glances.ts";
 import type { GlanceCard, Point } from "./card-glances.ts";
 

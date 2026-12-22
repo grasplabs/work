@@ -1,17 +1,14 @@
 import type { Source, Statement, Workspace } from "@grasp-os/shared/brain";
 import { describe, expect, it } from "vite-plus/test";
 
-import { atlasOf } from "./brain-atlas.ts";
 import { brainLinks } from "./brain-links.ts";
-import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
-import { groundOf } from "./thinking/ground.ts";
 import { labelOf } from "./witness.ts";
 
-// Who told a handover from which side, and who said what, as the brain
-// reads it (`speakerOf`): a source whose speaker's team a replaced kickoff
-// dropped (`speakerTeamMissing`) speaks for the teams it still names,
-// none of them its speaker's, so none is credited with what it said.
+// Who told a handover from which side, as the brain reads it
+// (`speakerOf`): a source whose speaker's team a replaced kickoff dropped
+// (`speakerTeamMissing`) speaks for the teams it still names, none of them
+// its speaker's, so none is credited with what it said.
 
 /** Two teams of their own, Zeta before Alpha in the company's order; five clerks in each. */
 const teams = ["team-zeta", "team-alpha"].map((id) => ({
@@ -68,8 +65,6 @@ const told = (sources: Source[]): Workspace => {
 
 /** What the brain makes of `ws`'s handover, and of who told it. */
 const readOf = (ws: Workspace) => {
-  const brain = buildBrain(ws);
-  const ground = groundOf(ws, brain, atlasOf(ws, brain));
   const link = brainLinks(ws).find(({ id }) =>
     id.startsWith("handover:cand-invoices:")
   );
@@ -82,12 +77,6 @@ const readOf = (ws: Workspace) => {
     labels: ws.sources
       .filter(({ id }) => id.startsWith("src-told-"))
       .map((source) => labelOf(ws, source)),
-    toldBy: ground.statements
-      .filter(({ id }) => id.startsWith("st-src-told-"))
-      .map(({ teamId, who }) => ({ teamId, who })),
-    teamsShown: ground.teams
-      .filter(({ id }) => id === "team-zeta" || id === "team-alpha")
-      .map(({ id }) => id),
   };
 };
 
@@ -106,8 +95,6 @@ describe("who told a handover", () => {
         bothSides: false,
       },
       labels: [undefined, "Clerk, Zeta"],
-      toldBy: [{ teamId: "team-zeta", who: "Clerk" }],
-      teamsShown: ["team-zeta", "team-alpha"],
     });
   });
 
@@ -123,11 +110,6 @@ describe("who told a handover", () => {
         bothSides: true,
       },
       labels: ["Clerk, Alpha", "Clerk, Zeta"],
-      toldBy: [
-        { teamId: "team-alpha", who: "Clerk" },
-        { teamId: "team-zeta", who: "Clerk" },
-      ],
-      teamsShown: ["team-zeta", "team-alpha"],
     });
   });
 });

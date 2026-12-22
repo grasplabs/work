@@ -144,7 +144,7 @@ export interface ChatAgent {
    * (`viewingShown`).
    */
   viewing?: { question: string; subject: QuestionSubject };
-  /** The tool that shows the turn's thinking in the brain (agent-thinking.ts), if it may. */
+  /** The tool that shows the turn's thinking in a card in its answer (agent-thinking.ts), if it may. */
   thinking?: ToolRegistration;
   web?: { prompt: string; tool: ToolRegistration } | undefined;
   /**

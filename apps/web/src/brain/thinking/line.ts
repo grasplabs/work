@@ -5,7 +5,7 @@ import { readFor } from "./beats.ts";
 import { later } from "./later.ts";
 import { thinkingSchedule } from "./play.ts";
 
-// The line over an answer while Grasp shows its thinking in the brain: it
+// The line over an answer while Grasp shows its thinking in its card: it
 // says each step as it comes, and each stays up as long as it takes to
 // read, however quickly the next one arrived (grasplabs/prototype
 // `components/chat/chat-message.tsx`, its working line).

@@ -1,20 +1,11 @@
-import type { Workspace } from "@grasp-os/shared/brain";
-import type {
-  ThinkingMove,
-  ThinkingShape,
-  ThinkingStep,
-} from "@grasp-os/shared/thinking";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import type { ThinkingMove, ThinkingStep } from "@grasp-os/shared/thinking";
 
-import type { MapRoom } from "../atlas-map.ts";
-import type { Atlas, RegionId } from "../brain-atlas.ts";
 import { beatsEnd, readFor } from "./beats.ts";
 import type { ThinkingBeat } from "./beats.ts";
 import type { ShapeGround } from "./ground.ts";
 import { hoursAt, hoursBeats, hoursMap } from "./hours.ts";
 import type { HoursFigure } from "./hours.ts";
-import type { ThinkingMap } from "./layout.ts";
+import type { MapRoom, ThinkingMap } from "./layout.ts";
 import { samePainAt, samePainBeats, samePainMap } from "./same-pain.ts";
 import type { SamePainFigure } from "./same-pain.ts";
 
@@ -29,31 +20,6 @@ import type { SamePainFigure } from "./same-pain.ts";
 
 /** What the brain shows at a step, in whichever shape. */
 export type ThinkingFigure = SamePainFigure | HoursFigure;
-
-/** Grasp's thinking as a view draws it: the shape, what Grasp does now, whether it is still at it, and when the step and its nerve began (ms since 1970). */
-export interface Thought {
-  figure: ThinkingFigure;
-  text: string;
-  going: boolean;
-  since: number;
-  nerveAt: number;
-  /** The beat the step is at: what lights up, the thread it runs and when it began. */
-  beat?: { lit: string[]; thread?: [string, string]; since: number };
-}
-
-/** What a picture of each shape is of, as the way back from it names it. */
-const TITLES: Record<ThinkingShape, MessageDescriptor> = {
-  "same-pain": msg`The same pain in more than one team`,
-  hours: msg`Where the hours go`,
-};
-
-/** What the picture of a thinking is of, by its first step's shape. */
-export const thinkingTitle = (
-  steps: readonly ThinkingStep[]
-): MessageDescriptor | undefined => {
-  const [first] = steps;
-  return first === undefined ? undefined : TITLES[first.shape];
-};
 
 /**
  * How long each move is shown at the least, however few its beats:
@@ -101,32 +67,3 @@ export const paceOf = (
   step: ThinkingStep,
   beats: readonly ThinkingBeat[]
 ): number => Math.max(PACE[step.move], beatsEnd(beats));
-
-/** The part of the brain a thinking is about, where the way back leads: the part that holds the teams it found, when one part holds them all; none for the whole brain, as for the hours, which span all the work. */
-export const aboutRegion = (
-  steps: readonly ThinkingStep[],
-  atlas: Atlas
-): RegionId | undefined => {
-  const last = steps.at(-1);
-  if (last?.shape !== "same-pain") {
-    return undefined;
-  }
-  const parts = new Set(last.notes.flatMap((id) => atlas.home.get(id) ?? []));
-  return parts.size === 1 ? [...parts][0] : undefined;
-};
-
-/** What a step teaches the brain, as links between two teams: once found, a link between each two teams that said the same, in the brain's order. */
-export const thinkingTeaches = (
-  step: ThinkingStep,
-  ws: Workspace
-): [string, string][] => {
-  if (step.shape !== "same-pain" || step.move !== "together") {
-    return [];
-  }
-  const teams = ws.teams
-    .filter((team) => step.notes.includes(team.id))
-    .map((team) => team.id);
-  return teams
-    .slice(1)
-    .map((id, index): [string, string] => [teams[index] ?? "", id]);
-};

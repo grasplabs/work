@@ -1,12 +1,11 @@
-import { LIGHT } from "../atlas-map.ts";
-import { seeded } from "../reveal-motion.ts";
+import { seeded } from "../../seeded.ts";
+import { LIGHT } from "./layout.ts";
 
-// The neurons the dive into Grasp's thinking prints, from one set of
+// The neurons an answer's thinking card prints, from one set of
 // designs (grasplabs/prototype `lib/neuron-library.ts`): `DESIGNS` of each
-// kind, a cell (a soma, its first dendrite up and longest, the rest round
-// it, a twig or two each), a small cell (three short branches, for
-// something said), and a crowned cell (its dendrites over its upper half
-// only, so its name stands clear under it). A design is kept only if it is
+// kind, a small cell (three short branches, for something said) and a
+// crowned cell (a soma, its first dendrite up and longest, the rest over its
+// upper half only, a twig or two each, so its name stands clear under it). A design is kept only if it is
 // balanced and its branches stand apart, and a note always gets the same
 // one (`designFor`). How large, how fine it is printed and whether it is
 // hollow are the caller's; how lit and warm, the drawing's. And the nerves
@@ -17,7 +16,7 @@ import { seeded } from "../reveal-motion.ts";
 /** How many designs there are of each kind. */
 const DESIGNS = 30;
 
-type NeuronKind = "cell" | "small" | "crowned";
+type NeuronKind = "small" | "crowned";
 
 /** One line of dots along a curve from one point, bowing through another, to a third, tapering from `from` to `to`. */
 interface Curve {
@@ -57,25 +56,25 @@ const curveLength = (curve: Curve): number =>
   Math.hypot(curve.cx - curve.x1, curve.cy - curve.y1) +
   Math.hypot(curve.x2 - curve.cx, curve.y2 - curve.cy);
 
-/** The angle a branch leaves the soma at: the first up, the rest round it; crowned, over its upper half only. */
+/** The angle a branch leaves the soma at: small, round it; crowned, the first up and the rest over its upper half only. */
 const branchAngle = (
   kind: NeuronKind,
   branch: number,
   branches: number,
   random: () => number
 ): number => {
-  if (branch === 0 && kind !== "small") {
-    return Math.PI / 2 + (random() - 0.5) * 0.5;
-  }
-  if (kind === "crowned") {
+  if (kind === "small") {
     return (
-      Math.PI * 0.1 +
-      ((branch - 1) / Math.max(branches - 2, 1)) * Math.PI * 0.8 +
-      (random() - 0.5) * 0.3
+      (branch / branches) * Math.PI * 2 + Math.PI / 2 + (random() - 0.5) * 0.8
     );
   }
+  if (branch === 0) {
+    return Math.PI / 2 + (random() - 0.5) * 0.5;
+  }
   return (
-    (branch / branches) * Math.PI * 2 + Math.PI / 2 + (random() - 0.5) * 0.8
+    Math.PI * 0.1 +
+    ((branch - 1) / Math.max(branches - 2, 1)) * Math.PI * 0.8 +
+    (random() - 0.5) * 0.3
   );
 };
 
@@ -182,7 +181,6 @@ const wellMade = (design: Omit<NeuronDesign, "index">): boolean => {
 const library = new Map<NeuronKind, NeuronDesign[]>();
 
 const kindSeed: Record<NeuronKind, number> = {
-  cell: 0,
   small: 13,
   crowned: 29,
 };
@@ -213,16 +211,9 @@ const hash = (text: string): number => {
   return Math.abs(value);
 };
 
-/** The kind a neuron is drawn as: something said a small cell; one whose name stands under it crowned; else a cell. */
-export const neuronKind = (neuron: {
-  kind: string;
-  crown?: boolean;
-}): NeuronKind => {
-  if (neuron.kind === "gap" || neuron.kind === "statement") {
-    return "small";
-  }
-  return neuron.crown === true ? "crowned" : "cell";
-};
+/** The kind a neuron is drawn as: one whose name stands under it crowned (a team, a workflow); something said a small cell. */
+export const neuronKind = (neuron: { crown?: boolean }): NeuronKind =>
+  neuron.crown === true ? "crowned" : "small";
 
 /** The design a neuron is drawn with: of its kind, by its id, so a note always looks the same. */
 export const designFor = (id: string, kind: NeuronKind): NeuronDesign => {
@@ -234,23 +225,6 @@ export const designFor = (id: string, kind: NeuronKind): NeuronDesign => {
   return design;
 };
 
-/** A design's dendrites, placed at a soma at x, y of radius r. */
-export const placed = (
-  design: NeuronDesign,
-  x: number,
-  y: number,
-  r: number
-): Curve[] =>
-  design.dendrites.map((each) => ({
-    ...each,
-    x1: x + each.x1 * r,
-    y1: y + each.y1 * r,
-    cx: x + each.cx * r,
-    cy: y + each.cy * r,
-    x2: x + each.x2 * r,
-    y2: y + each.y2 * r,
-  }));
-
 /** A soma that is still waiting is hollow: only this much of it, from its rim in, is printed. */
 const RIM = 0.34;
 
@@ -258,13 +232,13 @@ const RIM = 0.34;
  * A soma in `many` dots: the half of a sphere that faces you, spread
  * evenly so they gather at the rim, shaded as print, its outline swelling
  * a little as a cell's does; still waiting, only its rim. Each in the
- * soma's radius from its middle, y up, with its ink and tone.
+ * soma's radius from its middle, y up, with its ink.
  */
 export const somaDots = (
   design: NeuronDesign,
   many: number,
   waiting: boolean,
-  put: (x: number, y: number, ink: number, tone: number) => void
+  put: (x: number, y: number, ink: number) => void
 ): void => {
   const printed = waiting ? Math.round(many * RIM) : many;
   for (let at = 0; at < printed; at += 1) {
@@ -282,8 +256,7 @@ export const somaDots = (
     put(
       nx * uneven,
       ny * uneven,
-      (0.08 + 0.92 * (1 - light) ** 1.4) * (0.5 + 0.5 * towards),
-      (0.25 + 0.75 * light) * (0.3 + 0.7 * towards)
+      (0.08 + 0.92 * (1 - light) ** 1.4) * (0.5 + 0.5 * towards)
     );
   }
 };
@@ -292,11 +265,11 @@ export const somaDots = (
 export const somaCount = (r: number, step: number, most = 720): number =>
   Math.min(most, Math.round(((2 * Math.PI * r * r) / (step * step)) * 0.8));
 
-/** A dendrite in dots `step` apart, tapering. Each dot: where, its ink, its tone, and how far along. */
+/** A dendrite in dots `step` apart, tapering. Each dot: where, and its ink. */
 export const curveDots = (
   curve: Curve,
   step: number,
-  put: (x: number, y: number, ink: number, tone: number, along: number) => void
+  put: (x: number, y: number, ink: number) => void
 ): void => {
   const many = Math.max(3, Math.round(curveLength(curve) / (step * 0.8)));
   for (let at = 1; at <= many; at += 1) {
@@ -309,7 +282,7 @@ export const curveDots = (
       (1 - along) * (1 - along) * curve.y1 +
       2 * along * (1 - along) * curve.cy +
       along * along * curve.y2;
-    put(x, y, curve.from + (curve.to - curve.from) * along, 0.6, along);
+    put(x, y, curve.from + (curve.to - curve.from) * along);
   }
 };
 
@@ -340,76 +313,6 @@ export const printPart = (
     part = 0.1 + 0.16 * ink;
   }
   return Math.min(0.42, part * own);
-};
-
-/**
- * A nerve's times, in ms: a thread tried reaches in `tried`, waits `wait`
- * and pulls back in `back`; a nerve of the thinking grows in `nerve`; a
- * signal takes `signal` to run along one.
- */
-export const NERVE = {
-  tried: 650,
-  wait: 250,
-  back: 600,
-  nerve: 1400,
-  signal: 800,
-};
-
-/** A nerve at a moment: how far it has grown, how fresh it still is, where a signal runs (-1 none), and whether it is a thread tried. */
-interface NerveNow {
-  reach: number;
-  fresh: number;
-  signal: number;
-  tried: boolean;
-}
-
-/** A thread tried `age` ms after it set off: it reaches `share` of the way, waits and pulls back, and is gone after. */
-const triedNow = (
-  age: number,
-  grow: number,
-  share: number
-): NerveNow | null => {
-  if (age > grow + NERVE.wait + NERVE.back) {
-    return null;
-  }
-  let reach = 1 - ((age - grow - NERVE.wait) / NERVE.back) ** 2;
-  if (age < grow) {
-    reach = 1 - (1 - age / grow) ** 3;
-  } else if (age < grow + NERVE.wait) {
-    reach = 1;
-  }
-  return {
-    reach: share * reach,
-    fresh: Math.max(0, 1 - Math.max(0, age - grow - NERVE.wait) / NERVE.back),
-    signal: -1,
-    tried: true,
-  };
-};
-
-/**
- * A nerve `age` ms after it set off, `grow` long to reach: a thread tried
- * (`retracts`, the share of the way it reaches) reaches and pulls back; a
- * nerve stays lit, a signal running along it now and then. Nothing before
- * it sets off, and with less motion no thread tried and no signal.
- */
-export const nerveNow = (
-  age: number,
-  grow: number,
-  retracts: number | undefined,
-  still: boolean
-): NerveNow | null => {
-  if (age < 0) {
-    return null;
-  }
-  if (retracts !== undefined) {
-    return still ? null : triedNow(age, grow, retracts);
-  }
-  return {
-    reach: still ? 1 : 1 - (1 - Math.min(1, age / grow)) ** 3,
-    fresh: 1,
-    signal: still ? -1 : ((age - grow) / NERVE.signal) % 3,
-    tried: false,
-  };
 };
 
 /** A nerve's curve between two somas: from one's edge to the other's, bowing by `bow` of its length. */
@@ -460,90 +363,36 @@ const nervePoint = (curve: NerveCurve, along: number): [number, number] => {
   ];
 };
 
-/** How warm and bold a nerve's dot is, `along` its way. */
-const nerveLook = (
-  now: NerveNow,
-  along: number,
-  settled: number
-): { warmth: number; alpha: number; tip: number; passing: number } => {
-  const { reach, fresh, signal, tried } = now;
-  const tip =
-    reach < 1 || tried ? Math.exp(-(((reach - along) / 0.05) ** 2)) : 0;
-  const passing =
-    signal >= 0 && signal <= 1.2
-      ? Math.exp(-(((along - signal) / 0.06) ** 2))
-      : 0;
-  if (tried) {
-    return {
-      warmth: tip,
-      alpha: 0.14 + 0.28 * fresh + 0.3 * tip,
-      tip,
-      passing,
-    };
-  }
-  return {
-    warmth: Math.max(tip, passing, 0.6 * fresh),
-    alpha: settled + 0.55 * fresh + 0.3 * Math.max(tip, passing),
-    tip,
-    passing,
-  };
-};
-
 /**
- * A nerve in dots `unit` apart, as far as it has grown: a thread tried a
- * single fine strand, warm at its tip; a nerve two beaded strands side by
- * side, warm while fresh and where a signal passes, ending in a small
- * terminal. Each dot: where, how large, how bold and how warm.
+ * A nerve in dots `unit` apart: two beaded strands side by side, ending in
+ * a small terminal. Each dot: where, how large and how bold.
  */
 export const nerveDots = (
   curve: NerveCurve,
-  now: NerveNow,
   unit: number,
   settled: number,
-  put: (
-    x: number,
-    y: number,
-    radius: number,
-    alpha: number,
-    warmth: number
-  ) => void
+  put: (x: number, y: number, radius: number, alpha: number) => void
 ): void => {
   const { dx, dy, length } = curve;
+  const alpha = settled + 0.55;
   const many = Math.max(6, Math.round(length / (unit * 0.8)));
-  for (let at = 1; at <= many && at / many <= now.reach; at += 1) {
-    const along = at / many;
-    const [px, py] = nervePoint(curve, along);
-    const look = nerveLook(now, along, settled);
+  for (let at = 1; at <= many; at += 1) {
+    const [px, py] = nervePoint(curve, at / many);
     const bead = 0.75 + 0.25 * Math.sin(at * 1.1);
-    const size = now.tried
-      ? 0.16
-      : 0.24 + 0.16 * Math.max(look.tip, look.passing);
+    put(px, py, unit * 0.24 * 1.25, alpha * bead);
     put(
-      px,
-      py,
-      unit * size * (1 + 0.25 * now.fresh),
-      look.alpha * bead,
-      look.warmth
+      px - (dy / length) * unit * 1.15,
+      py + (dx / length) * unit * 1.15,
+      unit * 0.18,
+      alpha * 0.6
     );
-    if (!now.tried) {
-      put(
-        px - (dy / length) * unit * 1.15,
-        py + (dx / length) * unit * 1.15,
-        unit * 0.18,
-        look.alpha * 0.6,
-        look.warmth
-      );
-    }
   }
-  if (now.reach >= 1 && !now.tried) {
-    for (let bud = 0; bud < 6; bud += 1) {
-      put(
-        curve.x2 + Math.cos(bud * 1.047) * unit * 1.3,
-        curve.y2 + Math.sin(bud * 1.047) * unit * 1.3,
-        unit * 0.2,
-        settled + 0.55 * now.fresh,
-        0.6 * now.fresh
-      );
-    }
+  for (let bud = 0; bud < 6; bud += 1) {
+    put(
+      curve.x2 + Math.cos(bud * 1.047) * unit * 1.3,
+      curve.y2 + Math.sin(bud * 1.047) * unit * 1.3,
+      unit * 0.2,
+      alpha
+    );
   }
 };

@@ -37,7 +37,7 @@ export const crumbLink = (
   crumb: LinkedCrumb,
   props?: CrumbLinkProps
 ): ReactElement<Record<string, unknown>> => {
-  // A place on the brain's atlas: a region, a folder in it, a note there.
+  // A space of the Brain, by its id.
   if ("search" in crumb) {
     return <UnmarkedLink {...props} search={crumb.search} to="/brain" />;
   }

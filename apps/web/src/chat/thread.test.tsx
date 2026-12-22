@@ -268,25 +268,11 @@ const openSteps = async () => {
   });
 };
 
-/** The way to the brain under an answer, if there is one. */
-const findWay = () =>
-  document.querySelector<HTMLAnchorElement>('a[href^="/brain"]');
-
-/** The way to the brain under an answer, once whatever comes has come. */
-const wayToBrain = async () => {
-  await vi.waitFor(async () => {
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(findWay()).not.toBeNull();
-  });
-  const way = findWay();
-  return {
-    href: way?.getAttribute("href"),
-    text: way?.textContent,
-    picture: way?.querySelector("svg") !== null,
-  };
-};
+/** Whether a card with a picture says exactly `text`: an answer's thinking, drawn. */
+const cardSays = (text: string): boolean =>
+  [...document.querySelectorAll("svg")].some(
+    (picture) => picture.parentElement?.textContent === text
+  );
 
 const lineFor = async (
   messages: readonly ChatMessage[],
@@ -2808,7 +2794,7 @@ describe(ChatThread, () => {
     });
   });
 
-  it("carries an answer's thinking as a picture that opens the brain, and the way there where it can't be drawn", async () => {
+  it("carries an answer's thinking as a picture", async () => {
     const at = "2026-10-27T09:00:05.000Z";
     const thought: ChatMessage[] = [
       asked,
@@ -2816,7 +2802,7 @@ describe(ChatThread, () => {
         id: 2,
         role: "result",
         callId: "step",
-        text: "Shown in the brain.",
+        text: "Shown in the card in your answer.",
         failed: false,
         at,
         thinking: {
@@ -2836,12 +2822,6 @@ describe(ChatThread, () => {
         at,
       },
     ];
-    await thread(thought);
-    const unread = await wayToBrain();
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
     await thread(thought, null, [], {
       teams: [],
       statements: [],
@@ -2851,21 +2831,10 @@ describe(ChatThread, () => {
       await act(async () => {
         await Promise.resolve();
       });
-      expect(document.querySelector('a[href^="/brain"] svg')).not.toBeNull();
-    });
-
-    expect({ unread, drawn: await wayToBrain() }).toStrictEqual({
-      unread: {
-        href: "/brain?think=chat%3A1",
-        text: "See it in the brain",
-        picture: false,
-      },
-      drawn: {
-        href: "/brain?think=chat%3A1",
-        // The step, the workflow's name as its title and under it, the way.
-        text: "Reading the workWeekly reportWeekly reportSee it in the brain",
-        picture: true,
-      },
+      // The step, and the workflow's name as its title and under it.
+      expect(
+        cardSays("Reading the workWeekly reportWeekly report")
+      ).toBeTruthy();
     });
   });
 });

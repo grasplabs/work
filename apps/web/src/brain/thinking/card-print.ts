@@ -1,4 +1,4 @@
-import { seeded } from "../reveal-motion.ts";
+import { seeded } from "../../seeded.ts";
 import type { ThinkingMap, ThinkingNeuron } from "./layout.ts";
 import {
   curveDots,
@@ -6,7 +6,6 @@ import {
   nerveCurve,
   nerveDots,
   neuronKind,
-  placed,
   printAlpha,
   printPart,
   somaCount,
@@ -16,7 +15,7 @@ import {
 // Grasp's thinking as a small picture in an answer (grasplabs/prototype
 // `components/chat/thinking-card.tsx`), as pure numbers: the shape laid out
 // as the brain lays it out, looked at by a camera fitted to it, its
-// neurons printed from the brain's own designs as the dive prints them,
+// neurons printed from the brain's own designs,
 // and names kept the size they are on screen however close the camera
 // comes. Drawn by chat/thinking-card.tsx.
 
@@ -160,7 +159,7 @@ export const printed = (neuron: ThinkingNeuron, onScreen: number): Dot[] => {
     }
   );
   if (neuron.bare !== true) {
-    for (const dendrite of placed(design, 0, 0, 1)) {
+    for (const dendrite of design.dendrites) {
       curveDots(dendrite, step, (x, y, ink) => {
         dots.push({
           x,
@@ -192,15 +191,9 @@ export const nervesOf = (
       { x: to.x, y: -to.y, r: to.r },
       nerve.bow
     );
-    nerveDots(
-      curve,
-      { reach: 1, fresh: 1, signal: -1, tried: false },
-      SPACING / text,
-      0.32,
-      (x, y, r, alpha) => {
-        dots.push({ x, y, r, a: Math.min(alpha, 1) });
-      }
-    );
+    nerveDots(curve, SPACING / text, 0.32, (x, y, r, alpha) => {
+      dots.push({ x, y, r, a: Math.min(alpha, 1) });
+    });
     return [{ id: `${from.id}:${to.id}`, dots }];
   });
 

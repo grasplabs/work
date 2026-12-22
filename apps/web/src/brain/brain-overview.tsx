@@ -24,7 +24,6 @@ import {
   useScrollEdges,
 } from "@grasp-os/ui/hooks/use-scroll-edges";
 import {
-  BrainIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   FolderIcon,
@@ -59,7 +58,7 @@ import { PageCard } from "./page-card.tsx";
 // The Brain's own page (`/brain`), the company's knowledge as a shelf: the company's name in the
 // serif over what it is, then each space's pages as sheets of paper in their pockets
 // (page-card.tsx), as the Skills library draws its skills, then the Library, each of its
-// collections a folder (folder-card.tsx). The row under the title holds a search and the 3D map;
+// collections a folder (folder-card.tsx). The row under the title holds a search;
 // under it the spaces narrow the shelf, as the Connectors page's pills narrow its list. Browsing every space, each
 // space's pages stand in one row that scrolls sideways, so a space never wraps onto a second row;
 // one space chosen, or a search, lays its pages out in full, row under row.
@@ -490,7 +489,7 @@ const NoMatch = ({
 
 /**
  * The Brain's overview: the company's name and what it is, the row that narrows the shelf (its
- * spaces, a search, the 3D map), each space's pages as paper on a shelf, and the Library.
+ * spaces and a search), each space's pages as paper on a shelf, and the Library.
  */
 export const BrainOverview = ({
   atlas,
@@ -498,7 +497,6 @@ export const BrainOverview = ({
   workspace,
   admin,
   member,
-  onOpenMap,
 }: {
   atlas: Atlas;
   brain: Brain;
@@ -507,7 +505,6 @@ export const BrainOverview = ({
   admin: boolean;
   /** Staff can navigate the Library, but have no personal suggestions. */
   member: string | undefined;
-  onOpenMap: () => void;
 }) => {
   const { t } = useLingui();
   const companyLine = useCompanyLine(workspace, brain);
@@ -538,28 +535,20 @@ export const BrainOverview = ({
   // One space needs no choosing between spaces.
   const tabbed = shelves.length > 1;
 
-  const end = (
-    <>
-      {empty ? null : (
-        <InputGroup style={styles.search}>
-          <InputGroupAddon>
-            <Icon icon={SearchIcon} />
-          </InputGroupAddon>
-          <InputGroupInput
-            aria-label={t`Search pages`}
-            onValueChange={setQuery}
-            placeholder={t`Search pages`}
-            type="search"
-            value={query}
-          />
-          <InputGroupClear aria-label={t`Clear search`} />
-        </InputGroup>
-      )}
-      <Button onClick={onOpenMap} variant="outline">
-        <Icon icon={BrainIcon} />
-        {t`3D Map`}
-      </Button>
-    </>
+  const end = empty ? null : (
+    <InputGroup style={styles.search}>
+      <InputGroupAddon>
+        <Icon icon={SearchIcon} />
+      </InputGroupAddon>
+      <InputGroupInput
+        aria-label={t`Search pages`}
+        onValueChange={setQuery}
+        placeholder={t`Search pages`}
+        type="search"
+        value={query}
+      />
+      <InputGroupClear aria-label={t`Clear search`} />
+    </InputGroup>
   );
 
   const shelf = (
@@ -617,7 +606,7 @@ export const BrainOverview = ({
       <PageHeader
         description={companyLine}
         title={workspace.company.name || t`Company Knowledge`}
-        toolbar={<PageHeaderToolbar end={end} />}
+        {...(empty ? {} : { toolbar: <PageHeaderToolbar end={end} /> })}
       />
       {tabbed ? (
         <PillTabs

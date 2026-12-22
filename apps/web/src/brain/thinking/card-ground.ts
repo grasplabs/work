@@ -28,7 +28,7 @@ const readOnce = async (
       { repeatable: true }
     );
   } catch {
-    // The card says where to see it instead; the next card reads again.
+    // This card shows nothing; the next card reads again.
     reads.delete(core);
     return null;
   }

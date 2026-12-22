@@ -4,8 +4,6 @@ import { msg, t } from "@lingui/core/macro";
 import { formatList } from "../format.ts";
 import { openQuestionsOf, TOOLS } from "./brain-counts.ts";
 import type { OpenQuestion } from "./brain-counts.ts";
-import { brainLinks } from "./brain-links.ts";
-import type { BrainLink } from "./brain-links.ts";
 import type { Brain, Note } from "./brain.ts";
 
 /**
@@ -30,7 +28,7 @@ export type RegionId =
   | "stem";
 
 /** The regions in the order the brain's dots draw them: front to back and top to bottom, as the brain is seen from its side. */
-export const REGION_IDS: RegionId[] = [
+const REGION_IDS: RegionId[] = [
   "frontal",
   "parietal",
   "temporal",
@@ -65,29 +63,14 @@ export interface AtlasRegion extends Region {
   group?: TeamGroup;
   /** Where it stands in the company's order: the board first, its groups of teams as it orders them, what came in last. */
   order: number;
-  /** Notes whose own state says "not yet" (`isWaiting`): a team invited but not interviewed. */
-  waiting: string[];
-  /** The questions still open that are counted here (brain-counts.ts). */
-  open: OpenQuestion[];
-  /** How many links run from this region to each other one. */
-  links: Partial<Record<RegionId, number>>;
-}
-
-/** One end-to-end line of a link (`BrainLink`): from its piece of work to a team it joins, or from team to team when the work has no team. */
-export interface Nerve {
-  a: string;
-  b: string;
-  link: BrainLink;
 }
 
 export interface Atlas {
   regions: AtlasRegion[];
-  /** The links drawn as nerves, confirmed or proposed, each as the lines it runs along. */
-  nerves: Nerve[];
   /** Every question still open, once, each in the one place it is counted (brain-counts.ts). */
   open: OpenQuestion[];
-  /** The tools, which belong to no region and have no state: their notes, and the questions about tools alone. */
-  tools: { notes: Note[]; open: OpenQuestion[] };
+  /** The questions about tools alone, which belong to no region. */
+  tools: { open: OpenQuestion[] };
   /** Each note's region; the company has none, as it is the whole brain, and neither have tools and gaps, which sit beside the work. */
   home: Map<string, RegionId>;
 }
@@ -149,8 +132,8 @@ export const groupsOf = (ws: Workspace): TeamGroup[] => {
 /**
  * A space as the Brain's pages browse it (its sidebar, its shelf, a space's own page): the board,
  * each of the company's groups of teams by its own id, empty ones too, the teams in none, and what
- * came in. Unlike the map's regions (`groupsOf`), no group is ever folded into another for want of
- * a lobe.
+ * came in. Unlike the atlas's regions (`groupsOf`), no group is ever folded into another for want
+ * of a lobe.
  */
 export interface BrainSpace {
   /**
@@ -165,10 +148,6 @@ export interface BrainSpace {
   group?: TeamGroup;
   /** What it shows: each team and its work in the team's own folder (`TEAM_FOLDER`). */
   notes: Note[];
-  /** The questions still open that are counted here. */
-  open: OpenQuestion[];
-  /** The map's region it is drawn in, to open the map there; none while it holds no team. */
-  region?: RegionId;
 }
 
 /** The team whose folder a note sits in, in a lobe (`TEAM_FOLDER`). */
@@ -187,8 +166,6 @@ export const spacesOf = (ws: Workspace, atlas: Atlas): BrainSpace[] => {
     group?: TeamGroup
   ): BrainSpace => {
     const teams = new Set(teamIds);
-    const [first] = teamIds;
-    const drawn = first === undefined ? undefined : atlas.home.get(first);
     return {
       id,
       name,
@@ -202,10 +179,6 @@ export const spacesOf = (ws: Workspace, atlas: Atlas): BrainSpace[] => {
         const team = folderTeam(note);
         return team !== undefined && teams.has(team);
       }),
-      open: atlas.open.filter(
-        (item) => item.holder !== undefined && teams.has(item.holder)
-      ),
-      ...(drawn === undefined ? {} : { region: drawn }),
     };
   };
   const groups = ws.teamGroups.map((group) =>
@@ -230,8 +203,6 @@ export const spacesOf = (ws: Workspace, atlas: Atlas): BrainSpace[] => {
             name: shown.name,
             does: shown.does,
             notes: shown.notes,
-            open: shown.open,
-            region: id,
           },
         ];
   };
@@ -244,6 +215,19 @@ export const spacesOf = (ws: Workspace, atlas: Atlas): BrainSpace[] => {
     ...fixed("stem"),
   ];
 };
+
+/**
+ * The space an address names (`/brain?space=`), as the Brain shows it: one of `spacesOf` with a
+ * name. None for an id no space has, such as a deleted one's: the address shows the overview.
+ */
+export const spaceNamed = (
+  ws: Workspace,
+  atlas: Atlas,
+  id: unknown
+): BrainSpace | undefined =>
+  typeof id === "string"
+    ? spacesOf(ws, atlas).find((each) => each.id === id && each.name !== "")
+    : undefined;
 
 /** The team a piece of work belongs to: its workflow's main team, else the first team that told of it. */
 export const teamOfWork = (ws: Workspace, note: Note): string | undefined => {
@@ -264,10 +248,6 @@ const WAITING_TAG = "not-interviewed";
 /** Whether a note's own state says "not yet", else it is known: the one place the Brain's pages read a note's state from. */
 export const isWaiting = (note: Note): boolean =>
   note.kind !== "gap" && note.tags.includes(WAITING_TAG);
-
-/** The notes among `notes` still waiting, by id. */
-const waitingIn = (notes: Note[]): string[] =>
-  notes.filter((note) => isWaiting(note)).map((note) => note.id);
 
 /** The region a note lives in, and the team whose folder it sits in when it is in a lobe. */
 const placeOf = (
@@ -338,7 +318,6 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
     }
   }
   const open = openQuestionsOf(ws, byId, home, teamOf);
-  const tools = brain.notes.filter((note) => note.kind === "tool");
 
   const regions = REGION_IDS.map((id): AtlasRegion => {
     const index = LOBES.indexOf(id);
@@ -352,78 +331,19 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
           ? note
           : { ...note, path: [TEAM_FOLDER, team] };
       });
-    const links: Partial<Record<RegionId, number>> = {};
-    for (const [from, to] of brain.edges) {
-      const a = home.get(from);
-      const b = home.get(to);
-      if (!a || !b || a === b) {
-        continue;
-      }
-      if (a === id) {
-        links[b] = (links[b] ?? 0) + 1;
-      }
-      if (b === id) {
-        links[a] = (links[a] ?? 0) + 1;
-      }
-    }
     return {
       ...nameOf(id, group, ws),
       ...(group === undefined ? {} : { group }),
       order: ["frontal", ...LOBES, "stem"].indexOf(id),
       notes,
-      waiting: waitingIn(notes),
-      open: open.filter((item) => item.place === id),
-      links,
     };
-  });
-  // A link runs from its piece of work to each other team it joins: the work sits in its own team's folder already.
-  const nerves = brainLinks(ws).flatMap((link): Nerve[] => {
-    const own = teamOf.get(link.work);
-    if (own !== undefined) {
-      return link.teams
-        .filter((team) => team !== own)
-        .map((team) => ({ a: link.work, b: team, link }));
-    }
-    return link.teams.slice(1).flatMap((team, index) => {
-      const from = link.teams[index];
-      return from === undefined ? [] : [{ a: from, b: team, link }];
-    });
   });
   return {
     regions,
     open,
     tools: {
-      notes: tools,
       open: open.filter((item) => item.place === TOOLS),
     },
     home,
-    nerves,
   };
-};
-
-/**
- * The way each statement runs through the brain, as the regions it passes: from the source that
- * heard it, up the spine from the stem, to the teams it is about and the work it belongs to. What
- * the brain fires when it is seen whole: every pulse is something somebody said.
- */
-export const signalPaths = (ws: Workspace, atlas: Atlas): RegionId[][] => {
-  const paths: RegionId[][] = [];
-  for (const statement of ws.statements) {
-    const stops = [
-      statement.sourceId,
-      ...statement.teamIds,
-      statement.candidateId ?? "",
-    ];
-    const path: RegionId[] = [];
-    for (const stop of stops) {
-      const region = atlas.home.get(stop);
-      if (region && path.at(-1) !== region) {
-        path.push(region);
-      }
-    }
-    if (path.length >= 2) {
-      paths.push(path);
-    }
-  }
-  return paths;
 };

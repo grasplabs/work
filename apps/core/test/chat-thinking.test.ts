@@ -35,7 +35,7 @@ import type { Ids } from "./onboarding-team.ts";
 import { signedInApi } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
 
-// Grasp's thinking, shown in the brain while it answers (`show_thinking`,
+// Grasp's thinking, shown in a card in its answer (`show_thinking`,
 // src/agent-thinking.ts): the chat's agent names teams, what they said and
 // workflows, and core takes only what is in the brain as the asker may
 // read it, kept with the answer as steps the page plays. The model
@@ -326,7 +326,7 @@ describe("a step of thinking, checked", () => {
       now
     );
     expect(told.split("\n")).toStrictEqual([
-      "Shown in the brain.",
+      "Shown in the card in your answer.",
       "Their hours today, from the brain's own numbers (say a workflow's hours are not known yet where they are not):",
       "- Paying invoices: 10 h a week (told more than 180 days ago: confirm with the person it still holds before relying on it)",
       "- Weekly report: 10 h a week",
@@ -445,7 +445,7 @@ describe("show_thinking in a chat", slow, () => {
       // Asked as the model's input, never shown as the person's.
       askedForWords: [
         JSON.stringify(chats.provider.requests.at(-1)?.body).includes(
-          "You showed your thinking in the brain, but wrote no answer."
+          "You showed your thinking in a card, but wrote no answer."
         ),
         kept.some(
           (message) =>
@@ -463,14 +463,14 @@ describe("show_thinking in a chat", slow, () => {
       steps: await stepsShown(member, chat.id),
     }).toStrictEqual({
       told: [
-        { shown: true, first: "Shown in the brain." },
+        { shown: true, first: "Shown in the card in your answer." },
         {
           shown: false,
           first:
             "Not in the brain as the person may read it: st-nobody-said. Name a team by its id or its name, and what a team said by its statement id.",
         },
-        { shown: true, first: "Shown in the brain." },
-        { shown: true, first: "Shown in the brain." },
+        { shown: true, first: "Shown in the card in your answer." },
+        { shown: true, first: "Shown in the card in your answer." },
       ],
       askedForWords: [true, false],
       answer: ["Only Ops says tickets come in through Zendesk."],
@@ -555,7 +555,7 @@ describe("show_thinking in a chat", slow, () => {
       {
         shown: true,
         told: [
-          "Shown in the brain.",
+          "Shown in the card in your answer.",
           "Their hours today, from the brain's own numbers (say a workflow's hours are not known yet where they are not):",
           // Each told only how often they themselves do it.
           `- ${name}: hours not known yet`,

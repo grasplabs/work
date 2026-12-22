@@ -1,23 +1,19 @@
 import type { ChatMessage } from "@grasp-os/shared/chat";
-import { Link } from "@grasp-os/ui/components/link";
-import { Trans } from "@lingui/react/macro";
-import { Link as RouterLink } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { useLessMotion } from "../brain/less-motion.ts";
 import { useSteppedLine } from "../brain/thinking/line.ts";
 import { noteArrivals, useThinkingLog } from "../brain/thinking/log.ts";
-import { thinkAddress, thinkingIn } from "../brain/thinking/play.ts";
+import { thinkingIn } from "../brain/thinking/play.ts";
 import type { ThinkingOf } from "../brain/thinking/play.ts";
 
-// An answer that showed Grasp's thinking in the brain (`show_thinking`,
+// An answer that showed Grasp's thinking (`show_thinking`,
 // brain/thinking/*), in the thread: while Grasp works, the working line
-// over the answer says the step it is at, each up as long as it takes to read; once
-// done, the answer has "See it in the brain", which plays it again
-// there (grasplabs/prototype `components/chat/chat-message.tsx`). The
-// thread is on every page, in the chat dock: this reads only what the tab
-// saw of the thinking (log.ts, play.ts, line.ts), never how the brain draws
-// it (shapes.ts and what it imports), which loads with the brain.
+// over the answer says the step it is at, each up as long as it takes to
+// read. The thread is on every page, in the chat dock: this reads only
+// what the tab saw of the thinking (log.ts, play.ts, line.ts), never how
+// the card draws it (shapes.ts and what it imports), which loads with the
+// card (thinking-card.tsx).
 
 /** Each question's thinking, by the ID of the first answer to it. */
 export const useAnswerThinking = (
@@ -60,21 +56,3 @@ export const useThinkingStep = (
   const step = useSteppedLine(thinking?.steps ?? [], arrivals, useLessMotion());
   return step?.text ?? fallback;
 };
-
-/** A finished answer's thinking, played again in the brain. */
-export const SeeInBrain = ({
-  chatId,
-  thinking,
-}: {
-  chatId: string;
-  thinking: ThinkingOf;
-}) => (
-  <Link asChild variant="plain">
-    <RouterLink
-      search={{ think: thinkAddress(chatId, thinking.questionId) }}
-      to="/brain"
-    >
-      <Trans>See it in the brain</Trans>
-    </RouterLink>
-  </Link>
-);

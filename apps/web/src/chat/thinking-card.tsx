@@ -1,7 +1,5 @@
 import type { ThinkingGround } from "@grasp-os/shared/brain";
 import { Spinner } from "@grasp-os/ui/components/spinner";
-import { ArrowRightIcon, BrainIcon, Icon } from "@grasp-os/ui/lib/icons";
-import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -10,11 +8,9 @@ import {
   radius,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import type { ReactElement } from "react";
 
 import { useLessMotion } from "../brain/less-motion.ts";
 import { useCardGround } from "../brain/thinking/card-ground.ts";
@@ -32,20 +28,17 @@ import { roundHours } from "../brain/thinking/hours.ts";
 import { SAG } from "../brain/thinking/layout.ts";
 import type { ThinkingNeuron } from "../brain/thinking/layout.ts";
 import { useThinkingLog } from "../brain/thinking/log.ts";
-import { thinkAddress } from "../brain/thinking/play.ts";
 import type { ThinkingOf } from "../brain/thinking/play.ts";
 import { thinkingMap } from "../brain/thinking/shapes.ts";
 import { usePlayedThinking } from "../brain/thinking/use-thinking.ts";
 import { useWorkHoursText } from "../brain/thinking/work-hours.tsx";
 
 // Grasp's thinking where the question was asked (GRA-1283; grasplabs/
-// prototype `components/chat/thinking-card.tsx`): on any page but the
-// brain, an answer that thought in the brain carries a card, a small
-// picture of the shape with the same layout and the same beats as the
-// dive, the line over it saying what the brain does as it goes. The somas
-// are the brain's own dots under dotted dendrites, and the camera is
-// fitted to the shape and follows it. Once the thinking is done it shows
-// the finding; the whole card opens the brain, where it plays again.
+// prototype `components/chat/thinking-card.tsx`): an answer that showed
+// its thinking carries a card, a small picture of the shape, the line over
+// it saying what the brain does as it goes. The somas are the brain's own
+// dots under dotted dendrites, and the camera is fitted to the shape and
+// follows it. Once the thinking is done it shows the finding.
 
 /** The brain's warmth, as the brain's own pages draw it, in light and in dark. */
 const heat = "light-dark(oklch(0.627 0.183 36.26), oklch(0.68 0.19 38))";
@@ -56,7 +49,7 @@ const drawThread = stylex.keyframes({
 });
 
 const styles = stylex.create({
-  // The card around the drawing: a link to the brain.
+  // The card around the drawing.
   card: {
     display: "flex",
     flexDirection: "column",
@@ -69,17 +62,13 @@ const styles = stylex.create({
     paddingBlockEnd: space["2"],
     borderWidth: 1,
     borderStyle: "solid",
-    borderColor: { default: colors.border, ":hover": colors.borderStrongColor },
+    borderColor: colors.border,
     borderRadius: radius.xl,
     cornerShape: radius.shape,
     backgroundColor: colors.card,
     color: colors.foreground,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    textDecorationLine: "none",
-    transitionProperty: "border-color",
-    transitionDuration: duration.hover,
-    transitionTimingFunction: duration.ease,
   },
   head: {
     display: "flex",
@@ -98,20 +87,9 @@ const styles = stylex.create({
     WebkitLineClamp: 2,
     overflow: "hidden",
   },
-  foot: {
-    display: "flex",
-    alignItems: "center",
-    gap: space["2"],
-    paddingBlockStart: space["2"],
-    borderBlockStartWidth: 1,
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: colors.border,
-    color: colors.mutedForeground,
-  },
-  grow: { flexGrow: 1 },
   // The picture as wide as the card, its height from its view box.
   picture: { display: "block", width: "100%", height: "auto" },
-  // A neuron's ink: plain, warm (the beat on it), or open (still being thought).
+  // A neuron's ink: plain, or warm (the beat on it).
   neuron: {
     color: colors.foreground,
     transitionProperty: { default: "opacity", [media.reducedMotion]: "none" },
@@ -119,7 +97,6 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   warm: { color: heat },
-  open: { color: colors.mutedForeground },
   faint: { opacity: 0.3 },
   // What moves as the shape moves on: the camera, a neuron growing where it stands.
   moving: {
@@ -213,7 +190,6 @@ const ShapeNeuron = ({
     <g
       {...stylex.props(
         styles.neuron,
-        !warm && neuron.state === "open" && styles.open,
         warm && styles.warm,
         faint && styles.faint
       )}
@@ -261,7 +237,7 @@ const ShapeNeuron = ({
 };
 
 /**
- * The card, once what it is drawn from is read; `instead` where the
+ * The card, once what it is drawn from is read; nothing where the
  * thinking has nothing to show. Its inputs stay the same from chunk to
  * chunk of the answer (the steps, what was read, when each step arrived),
  * so the compiler keeps the shape, its layout and each neuron's print, and
@@ -272,13 +248,11 @@ const Card = ({
   thinking,
   live,
   read,
-  instead,
 }: {
   chatId: string;
   thinking: ThinkingOf;
   live: boolean;
   read: ThinkingGround;
-  instead: ReactElement | null;
 }) => {
   const { i18n } = useLingui();
   const lessMotion = useLessMotion();
@@ -301,7 +275,7 @@ const Card = ({
   const shown = useWidth(picture, VIEW.width);
   const { figure } = played;
   if (figure === undefined) {
-    return instead;
+    return null;
   }
   const map = thinkingMap(figure, CARD_ROOM);
   const view = cardView(map, shown);
@@ -309,11 +283,7 @@ const Card = ({
   const byId = new Map(map.neurons.map((neuron) => [neuron.id, neuron]));
   const [from, to] = (played.beat?.thread ?? []).map((id) => byId.get(id));
   return (
-    <Link
-      search={{ think: thinkAddress(chatId, thinking.questionId) }}
-      to="/brain"
-      {...stylex.props(styles.card, focusRing)}
-    >
+    <div {...stylex.props(styles.card)}>
       <span {...stylex.props(styles.head)}>
         {played.going ? <Spinner size="sm" /> : null}
         <span key={played.text} {...stylex.props(styles.line)}>
@@ -366,44 +336,27 @@ const Card = ({
           ))}
         </g>
       </svg>
-      <span {...stylex.props(styles.foot)}>
-        <Icon icon={BrainIcon} />
-        <span {...stylex.props(styles.grow)}>
-          <Trans>See it in the brain</Trans>
-        </span>
-        <Icon icon={ArrowRightIcon} />
-      </span>
-    </Link>
+    </div>
   );
 };
 
 /**
- * An answer's thinking as a card, on any page but the brain: plays as
+ * An answer's thinking as a card: plays as
  * Grasp answers (`live`, each step as it reached the tab), else shows the
- * shape it ended in. `instead` while what it is drawn from is read, and
+ * shape it ended in. Nothing while what it is drawn from is read, nor
  * where that can't be read or the thinking has nothing to show.
  */
 export const ThinkingCard = ({
   chatId,
   thinking,
   live,
-  instead,
 }: {
   chatId: string;
   thinking: ThinkingOf;
   live: boolean;
-  instead: ReactElement | null;
 }) => {
   const read = useCardGround();
-  return read === undefined || read === null ? (
-    instead
-  ) : (
-    <Card
-      chatId={chatId}
-      instead={instead}
-      live={live}
-      read={read}
-      thinking={thinking}
-    />
+  return read === undefined || read === null ? null : (
+    <Card chatId={chatId} live={live} read={read} thinking={thinking} />
   );
 };

@@ -2167,11 +2167,6 @@ msgstr "1 Visión"
 msgid "2 Inventory"
 msgstr "2 Inventario"
 
-#: src/brain/brain-overview.tsx
-#: src/routes/_shell.brain.index.tsx
-msgid "3D Map"
-msgstr "Mapa 3D"
-
 #: src/interview/countdown.tsx
 msgid "5 minutes left"
 msgstr "Quedan 5 minutos"
@@ -3407,7 +3402,6 @@ msgstr "Proveedores de IA"
 msgid "AI spend"
 msgstr "Gasto en IA"
 
-#: src/brain/atlas-overlays.tsx
 #: src/brain/brain-overview.tsx
 msgid "All"
 msgstr "Todo"
@@ -10476,10 +10470,6 @@ msgstr "Primera ejecución: {when}"
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
 msgstr "Primero te enseño muy rápido cómo funciona todo. Puedes hablarme con total naturalidad, como lo harías con un compañero."
 
-#: src/brain/atlas-overlays.tsx
-msgid "Fit and center"
-msgstr "Ajustar y centrar"
-
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Fit to the screen"
 msgstr "Ajustar a la pantalla"
@@ -14522,11 +14512,6 @@ msgstr "Gestiona personas, equipos y permisos, y puede hacer todo lo que hace un
 msgid "Manner: {manner}"
 msgstr "Estilo: {manner}"
 
-#: src/brain/space-page.tsx
-#: src/routes/_shell.brain.index.tsx
-msgid "Map"
-msgstr "Mapa"
-
 #: src/brain/interview-links.tsx
 msgid "Mark as sent"
 msgstr "Marcar como enviado"
@@ -17418,10 +17403,6 @@ msgstr "Abriendo {provider}"
 msgid "Opening the email…"
 msgstr "Abriendo el correo…"
 
-#: src/brain/note-reveal.tsx
-msgid "Opening the note"
-msgstr "Abriendo la nota"
-
 #: src/interview/lab.tsx
 #: src/interview/route.tsx
 msgid "Opening your conversation…"
@@ -17646,7 +17627,6 @@ msgid "Over"
 msgstr "Terminadas"
 
 #: src/routes/_shell.brain.$noteId.tsx
-#: src/routes/_shell.brain.index.tsx
 msgid "Overview"
 msgstr "Resumen"
 
@@ -17715,7 +17695,6 @@ msgid "Page: {name}"
 msgstr "Página: {name}"
 
 #: src/brain/space-page.tsx
-#: src/routes/_shell.brain.index.tsx
 msgid "Pages"
 msgstr "Páginas"
 
@@ -21343,11 +21322,6 @@ msgstr "Descubre cómo automatizar «{name}»"
 msgid "See it"
 msgstr "Verla"
 
-#: src/chat/answer-thinking.tsx
-#: src/chat/thinking-card.tsx
-msgid "See it in the brain"
-msgstr "Verlo en el cerebro"
-
 #: src/drafts/draft-history.tsx
 msgid "See this version"
 msgstr "Ver esta versión"
@@ -21887,7 +21861,6 @@ msgstr "Más breve"
 
 #: src/apps/app-data-model.tsx
 #: src/apps/apps-overview.tsx
-#: src/brain/atlas-overlays.tsx
 msgid "Show"
 msgstr "Mostrar"
 
@@ -23066,7 +23039,6 @@ msgstr "Pasos que intenta"
 msgid "Stick to your role. If your notes don’t cover something, say you don’t know or aren’t sure."
 msgstr "Cíñete a tu rol. Si tus notas no cubren algo, di que no lo sabes o que no estás seguro."
 
-#: src/brain/atlas-map.ts
 #: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
 #: src/routes/_shell.brain.$noteId.tsx
@@ -24238,10 +24210,6 @@ msgstr "El Brain ha dejado de sincronizar una conexión"
 msgid "The Brain's pages"
 msgstr "Las páginas del Brain"
 
-#: src/brain/atlas-overlays.tsx
-msgid "The brain's view"
-msgstr "Vista del cerebro"
-
 #: src/workflows/business-process.tsx
 msgid "The business process {name} serves"
 msgstr "El proceso de negocio al que sirve {name}"
@@ -24785,10 +24753,6 @@ msgstr "Los archivos propios de la ejecución"
 #: src/settings/event-sources.tsx
 msgid "The runs couldn't be loaded. Reload the page to try again."
 msgstr "No se han podido cargar las ejecuciones. Vuelve a cargar la página para intentarlo de nuevo."
-
-#: src/brain/thinking/shapes.ts
-msgid "The same pain in more than one team"
-msgstr "El mismo problema en más de un equipo"
 
 #: src/brain/brain-article/team-work.tsx
 msgid "The same pain in other teams"
@@ -27982,10 +27946,6 @@ msgstr "Ver a pantalla completa"
 msgid "View in Brain"
 msgstr "Ver en Brain"
 
-#: src/brain/note-actions.tsx
-msgid "View in map"
-msgstr "Ver en el mapa"
-
 #: src/drafts/publish-popover.tsx
 msgid "View live app"
 msgstr "Ver la aplicación publicada"
@@ -29145,10 +29105,6 @@ msgstr "Dónde lo encuentran las personas"
 #: src/apps/app-integrations.tsx
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
 msgstr "De dónde vienen los datos de la aplicación. Las que pide su código aparecen solas; añade cualquier otra que necesite. Añadir una no conecta nada."
-
-#: src/brain/thinking/shapes.ts
-msgid "Where the hours go"
-msgstr "Adónde van las horas"
 
 #: src/brain/work-knowledge.tsx
 msgid "Where the time goes"
@@ -30840,7 +30796,6 @@ msgstr "Tu mapa de trabajo"
 msgid "Yours"
 msgstr "Tuyos"
 
-#: src/brain/atlas-overlays.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom"
 msgstr "Zoom"
@@ -30849,13 +30804,11 @@ msgstr "Zoom"
 msgid "Zoom {percent}%"
 msgstr "Zoom {percent} %"
 
-#: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom in"
 msgstr "Acercar"
 
-#: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom out"
