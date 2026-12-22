@@ -461,6 +461,7 @@ const typeRules: readonly {
   // key (core's and connect's ai-providers.ts).
   { action: "ai_provider.tested", type: "action" },
   { action: "ai_provider", type: "config" },
+  { action: "personal_ai", type: "config" },
   // A directory's groups matched to teams, and its departments linked
   // (core's directory-groups.ts, directory-teams.ts); and the directory's
   // people read (directory-people.ts).

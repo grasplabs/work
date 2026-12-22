@@ -1,6 +1,6 @@
 /**
  * The AI providers connect reaches in core's tests (test/connect-providers.ts):
- * Anthropic, OpenAI, Mistral, OpenRouter and an organization's
+ * Anthropic, OpenAI, Gemini, Mistral, OpenRouter and an organization's
  * own OpenAI-compatible endpoint, each at its own host. Each answers the
  * replies a test planned for the key it is sent (`aiProvidersControlUrl`),
  * one per request, and refuses a key it has no plan for, as a provider
@@ -71,7 +71,8 @@ export const aiProvidersControlUrl = "https://ai-providers-control.test/";
 export const compatibleHost = "llm.acme-ai.test";
 
 /**
- * One planned reply: a refusal (`status`, with its `headers`), a whole
+ * One planned reply: a refusal (`status`, with its `headers`), whole or
+ * with its body breaking off partway (`cut`), a whole
  * stream (`sse`), a stream that sends `hold` and then nothing more until
  * its reader goes away, or, with `resume`, until a test releases it by
  * name and it sends the `rest` (a model pausing mid-answer), no answer at
@@ -80,7 +81,12 @@ export const compatibleHost = "llm.acme-ai.test";
  * (`release`, `releaseUrl`).
  */
 export type PlannedReply =
-  | { status: number; headers?: Record<string, string>; body?: unknown }
+  | {
+      status: number;
+      headers?: Record<string, string>;
+      body?: unknown;
+      cut?: true;
+    }
   | { sse: string }
   | { hold: string; resume?: { release: string; rest: string } }
   | { hang: true }
@@ -134,7 +140,7 @@ export interface ProviderRequest {
   path: string;
   headers: Record<string, string>;
   body: string;
-  /** The key it carried, from `x-api-key` or a bearer token. */
+  /** The key it carried, from an API key header or a bearer token. */
   key: string | null;
   /**
    * Set once its sender dropped it while it waited for an answer (`hang`),
@@ -152,6 +158,7 @@ export const aiProvidersFake = () => {
     "api.openai.com",
     "eu.api.openai.com",
     "api.mistral.ai",
+    "generativelanguage.googleapis.com",
     "api.elevenlabs.io",
     "api.eu.residency.elevenlabs.io",
     "openrouter.ai",
@@ -192,7 +199,9 @@ export const aiProvidersFake = () => {
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: its source is embedded
   const keyOf = (request: Request): string | null => {
     const apiKey =
-      request.headers.get("x-api-key") ?? request.headers.get("xi-api-key");
+      request.headers.get("x-api-key") ??
+      request.headers.get("xi-api-key") ??
+      request.headers.get("x-goog-api-key");
     if (apiKey !== null) {
       return apiKey;
     }
@@ -517,6 +526,23 @@ export const aiProvidersFake = () => {
     request: Request,
     seenAs: ProviderRequest
   ): Promise<Response> => {
+    if ("status" in reply && reply.cut === true) {
+      let begun = false;
+      const body = new ReadableStream<Uint8Array>({
+        pull: (controller) => {
+          if (begun) {
+            controller.error(new TypeError("The connection was reset."));
+            return;
+          }
+          begun = true;
+          controller.enqueue(encoder.encode('{"type":"error","er'));
+        },
+      });
+      return new Response(body, {
+        status: reply.status,
+        headers: { "content-type": "application/json", ...reply.headers },
+      });
+    }
     if ("status" in reply) {
       return Response.json(reply.body ?? refusal, {
         status: reply.status,

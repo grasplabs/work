@@ -1,5 +1,9 @@
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai/models";
+import type { ProviderTokens } from "@grasp-os/shared/admin-command";
+import { z } from "zod";
+
+import { jsonOf } from "./request-body.ts";
 
 // What a model request cost, in US dollars at its provider's list prices:
 // pi's own `calculateCost` over the usage the provider reported, which
@@ -9,6 +13,8 @@ import { calculateCost } from "@earendil-works/pi-ai/models";
 // which pi's catalog doesn't price, is added here as a tier
 // (`listPricesOf`). An estimate for an overview, never a bill: the
 // provider's invoice is the bill.
+
+export const nanosPerDollar = 1_000_000_000;
 
 /** A model's prices as pi's catalog gives them: US dollars per million tokens. */
 export type ListPrices = Model<Api>["cost"];
@@ -77,4 +83,58 @@ export const usageCost = (
     { ...usage, cost: { ...usage.cost } }
   );
   return Number.isFinite(total) && total > 0 ? total : 0;
+};
+
+const rate = z.number().nonnegative();
+const rates = {
+  input: rate,
+  output: rate,
+  cacheRead: rate,
+  cacheWrite: rate,
+};
+
+/** The prices a request on Grasp's AI was reserved at, as its row keeps
+ * them (`reserveRequest`). Anything else is not priced. */
+const frozenPricesSchema = z.strictObject({
+  version: z.literal(1),
+  usdPerMillion: z.strictObject({
+    ...rates,
+    tiers: z
+      .array(
+        z.strictObject({ ...rates, inputTokensAbove: z.int().nonnegative() })
+      )
+      .exactOptional(),
+  }),
+  // What pi's `calculateCost` charges for them.
+  cacheWriteHourMultiplier: z.literal(2),
+});
+
+/**
+ * What `used`, as the provider's records count it, cost at the prices
+ * `frozen` when the request was made, never today's, in billionths of a
+ * dollar; null where they can't be priced exactly.
+ */
+export const frozenListNanos = (
+  catalog: Model<Api>,
+  frozen: string | null,
+  used: ProviderTokens
+): number | null => {
+  const prices = frozenPricesSchema.safeParse(jsonOf(frozen ?? ""));
+  if (!prices.success) {
+    return null;
+  }
+  const { total } = calculateCost(
+    { ...catalog, cost: prices.data.usdPerMillion },
+    {
+      input: used.inputTokens - used.cacheReadTokens - used.cacheWriteTokens,
+      output: used.outputTokens,
+      cacheRead: used.cacheReadTokens,
+      cacheWrite: used.cacheWriteTokens,
+      cacheWrite1h: used.cacheWriteHourTokens,
+      totalTokens: used.inputTokens + used.outputTokens,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    }
+  );
+  const nanos = Math.round(total * nanosPerDollar);
+  return Number.isSafeInteger(nanos) ? nanos : null;
 };

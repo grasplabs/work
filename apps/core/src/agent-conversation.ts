@@ -25,7 +25,6 @@ import type { ChatRef } from "@grasp-os/shared/ids";
 import { chatIdSchema, workspaceIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { permissionErrors } from "@grasp-os/shared/permissions";
-import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
 import type { ChatSubject, Subject } from "@grasp-os/shared/subject";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
@@ -127,7 +126,6 @@ import {
 } from "./history-access.ts";
 import type { HistoryCache } from "./history-access.ts";
 import { allInOrder } from "./in-order.ts";
-import { chatTurnPurpose } from "./model-spend.ts";
 import { models } from "./models.ts";
 import type { AdmittedSession } from "./models.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
@@ -3190,8 +3188,9 @@ export class AgentConversation {
    * question of a turn of its own
    * is, for what still holds of it (its person, the chat's room, its
    * files). pi refuses one sent while a turn nobody asked for runs, which
-   * only reads, so never answers in the person's own scope. False when the
-   * turn takes no more.
+   * only reads, so never answers in the person's own scope, nor one that
+   * another account would pay for on its own (`agent.payer_changed`).
+   * False when the turn takes no more.
    */
   async #queueInto(
     chat: TurnChat,
@@ -3625,7 +3624,7 @@ export class AgentConversation {
     }
     // The agent acts for the chat's own person, as its facts hold it,
     // never for whoever asks, and only while they are still a member.
-    const { personId, via } = chat;
+    const { personId } = chat;
     // Taken before the first await, so a second question waits its turn.
     const live = this.#claimTurn(turnId);
     try {
@@ -3686,12 +3685,11 @@ export class AgentConversation {
       // request by the rules then. A question that names none (a chat
       // app's) has the default admitted first: with no AI provider,
       // nothing of its context is read.
-      const admitting = this.#admitModel(
-        parsed.data.model,
-        effort,
-        authority,
-        work,
-        via
+      const admitting = models(this.#env).admitChat(
+        scope,
+        { model: parsed.data.model, effort },
+        this.runs.sources(),
+        member
       );
       if (parsed.data.model === undefined) {
         await admitting;
@@ -3717,12 +3715,17 @@ export class AgentConversation {
       // Kept before any of it runs: what it writes is its approval's.
       this.binding.continued(approval, turnId);
       void this.#surface.tellList?.();
-      await this.#surface.turnStarted?.(parsed.data.text, listed, scope);
+      // Keep the seed title on a personal key. The automatic title goes
+      // to the organization's small model and would disclose the question.
+      if (asked.key.credential !== "personal") {
+        await this.#surface.turnStarted?.(parsed.data.text, listed, scope);
+      }
       const end = await this.run(
         {
           turnId: live.id,
           sentAt,
           scope,
+          modelKey: asked.key,
           question: turnQuestion(
             {
               ...parsed.data,
@@ -3829,29 +3832,6 @@ export class AgentConversation {
     return goesOn === undefined
       ? undefined
       : await this.work(async (harness) => await harness.lastScope());
-  }
-
-  /**
-   * Admits `model` for a turn of the chat as `authority`, in `work`, by the
-   * deployment's and its rules' say, with what the chat read so far
-   * (`ChatCodeRuns.sources`): the session admitted, for pi's setup of the
-   * same turn (`run`), which names the model, the default for none.
-   */
-  async #admitModel(
-    model: string | undefined,
-    effort: Question["effort"],
-    authority: Authority,
-    work: WorkContext,
-    via: ChatChannel
-  ): Promise<AdmittedSession> {
-    return await models(this.#env).admit({
-      ...(model === undefined ? {} : { model }),
-      effort,
-      purpose: chatTurnPurpose,
-      trigger: delegateActorOf(authority, via),
-      provenance: this.runs.sources(),
-      work: { authority, context: work },
-    });
   }
 
   /**

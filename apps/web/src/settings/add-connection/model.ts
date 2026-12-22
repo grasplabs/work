@@ -43,6 +43,8 @@ export interface AddConnectionChoice {
   /** The name given, or "" when none was. */
   name: string;
   address?: string;
+  /** An endpoint's output token limit, null for its own default. */
+  outputLimit: number | null;
 }
 
 /** Where the key step stands: at rest, connecting, refused, or connected. */

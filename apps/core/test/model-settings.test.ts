@@ -190,7 +190,7 @@ describe("model settings", { timeout: 60_000 }, () => {
     );
   });
 
-  it("offer the organization's chosen models, its default first, to admins and in chat, with one read of its providers and its settings", async () => {
+  it("offer the organization's chosen models, its default first, to admins and in chat, with one read of its providers, the owner’s key and its settings", async () => {
     await choose(euModel, anthropic);
     const coreEnv = envWith();
     await expect(settingsIn(coreEnv)).resolves.toMatchObject({
@@ -213,7 +213,7 @@ describe("model settings", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       offered: [euModel, anthropic],
       settings: 1,
-      connect: ["aiProviderRoutes"],
+      connect: ["aiProviderRoutes", "personalAiProviderKey"],
     });
   });
 

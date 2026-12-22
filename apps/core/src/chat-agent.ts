@@ -24,6 +24,7 @@ import {
   LiveDoc,
   ResetEntry,
   section,
+  ToolResultEntry,
   UserEntry,
 } from "@earendil-works/pi-durable";
 import type {
@@ -36,6 +37,7 @@ import type {
   EntryRecord,
   Extension,
   Harness,
+  HookApi,
   ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
@@ -224,9 +226,115 @@ export const noticeKind = "grasp.notice";
  */
 export const noteKind = "grasp.note";
 
-/** Whether `entry` starts a turn: a question, or pi's plain input. */
-const startsTurn = (entry: EntryRecord): boolean =>
-  entry.kind === questionKind || entry.kind === UserEntry.kind;
+/**
+ * Whether `entry` starts a turn: a question. pi's plain input doesn't: it
+ * is only ever what the run is told as it goes on from a response the
+ * model's limit cut off (`goOnText`), in the same turn.
+ */
+const startsTurn = (entry: EntryRecord): boolean => entry.kind === questionKind;
+
+/**
+ * What the model is told when its output limit cut a response off before
+ * it came to anything (`leftUnfinished`): it is sent none of the call or
+ * thinking cut off (`withoutCutParts`), and not told why, it would make the
+ * same long call again.
+ */
+export const goOnText =
+  "Your last response reached the model's output limit, so no tool call in it ran and nothing in it was saved. The person no longer sees any of it, so your answer must stand without it. Every step that finished before it still stands: don't repeat those. Grasp tells you this, not the person. Go on in smaller steps: think briefly, then make one short call at a time. Write one file per call, a long one first as a short version that works and then extended with edits, and split a long script into short ones.";
+
+/**
+ * How often a run goes on by itself after such a response: twice with no
+ * step done in between, as a model that can't get further won't on a third
+ * try, and six times for one question however far it gets, as each may
+ * have cost a whole answer's tokens. Then the response stands, and the chat
+ * says it reached its limit.
+ */
+const goesOn = { stuck: 2, question: 6 } as const;
+
+/** Whether `part` of a response says anything: text, and not only blank. */
+const hasWords = (part: AssistantMessage["content"][number]): boolean =>
+  part.type === "text" && part.text.trim() !== "";
+
+/**
+ * Whether the model's output limit ended `message` before it came to
+ * anything: in a tool call, which pi then never runs, or before a word of
+ * its answer, as it still thought. An answer cut off in its words is no
+ * such response: the person reads it as far as it came.
+ */
+const leftUnfinished = ({ stopReason, content }: AssistantMessage): boolean =>
+  stopReason === "length" &&
+  (content.some(({ type }) => type === "toolCall") ||
+    content.findLast((part) => part.type === "thinking" || hasWords(part))
+      ?.type !== "text");
+
+/**
+ * Whether the run may go on by itself once more (`goesOn`), counted from
+ * pi's history back to the question, so a restart counts on.
+ */
+const mayGoOn = async (api: HookApi, context: Context): Promise<boolean> => {
+  let went = 0;
+  let stuck = 0;
+  let stepped = false;
+  let cursor: Cursor | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- newest first, back to the question
+    const page = await api.entries(
+      { order: "descending" },
+      50,
+      cursor,
+      context
+    );
+    for (const entry of page.items) {
+      if (startsTurn(entry)) {
+        return true;
+      }
+      const [message] = entry.model ?? [];
+      if (UserEntry.is(entry)) {
+        went += 1;
+        stuck += stepped ? 0 : 1;
+        if (went >= goesOn.question || stuck >= goesOn.stuck) {
+          return false;
+        }
+      } else if (ToolResultEntry.is(entry) && message?.role === "toolResult") {
+        stepped ||= !message.isError;
+      }
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return true;
+};
+
+/**
+ * `messages` without what the model's limit cut off in a response: its tool
+ * calls, which never ran, with the results pi stands in for them; the
+ * thinking and blank text it then ends in; and the whole response when it
+ * was nothing else. A call cut off has half its arguments or none, which some
+ * providers' requests can't be built from (a script's call to an OpenAI
+ * model needs its `code`), so the chat could ask such a model nothing more;
+ * and a provider may refuse thinking that nothing follows.
+ */
+const withoutCutParts = (messages: readonly Message[]): Message[] => {
+  const kept: Message[] = [];
+  let cut = false;
+  for (const message of messages) {
+    // pi puts a call's result right after its response. By place, not by
+    // ID, as some providers give the calls of every response the same.
+    if (cut && message.role === "toolResult") {
+      continue;
+    }
+    cut = message.role === "assistant" && message.stopReason === "length";
+    if (message.role !== "assistant" || !cut) {
+      kept.push(message);
+      continue;
+    }
+    const said = message.content.filter(({ type }) => type !== "toolCall");
+    const content = said.slice(0, said.findLastIndex(hasWords) + 1);
+    if (content.length > 0) {
+      kept.push({ ...message, content });
+    }
+  }
+  return kept;
+};
 
 // What a run read reaches the model outside its step's result in a part
 // of a user message, in a tag that names the run: the recall before a
@@ -502,13 +610,14 @@ const runsIn = (message: Message): string[] => {
 };
 
 /**
- * Whether `message` is an answer the model wrote to the end: not one cut
- * off, failed or put off, nor one that only calls tools, whose results it
- * reads before it answers.
+ * Whether `message` is an answer of the model's: not one that failed, was
+ * put off or was cut off before it came to anything (`leftUnfinished`), nor
+ * one that only calls tools, whose results it reads before it answers.
  */
 const answers = (message: Message): boolean =>
   message.role === "assistant" &&
-  (message.stopReason === "stop" || message.stopReason === "length");
+  (message.stopReason === "stop" || message.stopReason === "length") &&
+  !leftUnfinished(message);
 
 /**
  * A direct skill call can repeat a card selected on an earlier turn.
@@ -1267,7 +1376,9 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
           beforeRequest: async ({ messages }) => {
             agent.asking();
             const sent = latestSections(
-              questionsShown(viewingShown(messages, agent.viewing))
+              questionsShown(
+                viewingShown(withoutCutParts(messages), agent.viewing)
+              )
             );
             return {
               messages:
@@ -1276,6 +1387,16 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
                   : await withPictures(sent, picture),
             };
           },
+          // pi takes a response its limit cut off for the run's answer.
+          // One that came to nothing goes on in the same run instead: pi
+          // keeps it and what the model is told in one commit, so a
+          // restart neither loses nor repeats it, a question queued
+          // meanwhile goes first, a stop ends it, and its next request
+          // passes every check any request does.
+          onYield: async (answer, api, context) =>
+            leftUnfinished(answer) && (await mayGoOn(api, context))
+              ? { kind: "continue" as const, continue: goOnText }
+              : undefined,
         }),
         // pi's summarizer reads the context as stored: declined while it
         // holds what is withheld, until the host withheld it; and while a

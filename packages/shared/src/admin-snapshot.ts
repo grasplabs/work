@@ -387,6 +387,10 @@ export type AdminGraspAiModel = z.output<typeof adminGraspAiModelSchema>;
 
 /** Grasp's AI for the company, as staff set it and as it runs now. */
 export const adminGraspAiSchema = z.object({
+  /** Only cores that accept staff changes to AI access report it. */
+  access: z
+    .object({ organization: z.boolean(), personal: z.boolean() })
+    .optional(),
   /**
    * Whose key the company's AI runs on, as its admins chose: `grasp` while
    * it runs on Grasp's AI. Only `grasp` means anything here, so one this
@@ -408,6 +412,24 @@ export const adminGraspAiSchema = z.object({
   limitChosen: z.boolean(),
   /** What its use of Grasp's AI came to this month, in US dollars at list prices. */
   spentUsd: z.number().min(0),
+  /**
+   * What a chat's request, which names no cap on its answer, reserves on
+   * `model` before it runs. It must fit in what the limit leaves after
+   * spend and other reservations. Not spend. Absent where no model runs,
+   * and from cores that don't reserve.
+   */
+  chatHoldUsd: z.number().nonnegative().optional(),
+  meter: z
+    .object({
+      heldUsd: z.number().nonnegative(),
+      reported: z.int().nonnegative(),
+      hits: z.int().nonnegative(),
+      inputTokens: z.int().nonnegative(),
+      cacheReadTokens: z.int().nonnegative(),
+      cacheWriteTokens: z.int().nonnegative(),
+      review: z.int().nonnegative(),
+    })
+    .optional(),
   /** Every model staff can choose, by provider, each provider's by name. */
   models: z.array(adminGraspAiModelSchema),
 });

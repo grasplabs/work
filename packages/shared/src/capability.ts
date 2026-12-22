@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import {
+  aiProviderIdSchema,
+  organizationProviderIdSchema,
+} from "./ai-providers.ts";
+import {
   companyToolClassSchema,
   companyToolClasses,
   toolClasses,
@@ -613,7 +617,7 @@ export const verifyWebIcon = async (
 // call, which connect makes with a credential it holds (connect's
 // ai-providers.ts). Core signs it only once the model gateway decided the
 // call (core's models.ts), for exactly that request: the credential (the
-// organization's or Grasp's), the provider, the host it goes to, the
+// organization's, Grasp's or a person's exact revision), the provider, host,
 // request's ID and the hash of its body. Made with the same key and scheme as a capability, under a
 // context of its own, so one never passes for the other. A grant isn't
 // kept as used: within its few seconds it could be sent again, but only
@@ -644,14 +648,7 @@ const providerGrant = z.strictObject({
   notAfter: z.int().nonnegative(),
   /** Whose key: the organization's own, or Grasp's for platform features. */
   credential: z.enum(["organization", "platform"]),
-  provider: z.enum([
-    "anthropic",
-    "openai",
-    "mistral",
-    "openrouter",
-    "openai-compatible",
-    "elevenlabs",
-  ]),
+  provider: aiProviderIdSchema,
   /** The host the request goes to, lowercase. */
   host: z.string().min(1).max(253),
   /** The gateway's ID for the request, for connect's log. */
@@ -672,6 +669,12 @@ const providerGrant = z.strictObject({
 export const modelGrantClaimsSchema = z.union([
   providerGrant,
   providerGrant.extend({
+    credential: z.literal("personal"),
+    provider: organizationProviderIdSchema,
+    userId: identifierSchema,
+    revision: z.uuid(),
+  }),
+  providerGrant.extend({
     provider: z.literal("vertex-decisions"),
     credential: z.literal("platform"),
     project: z.string().min(1),
@@ -690,7 +693,7 @@ export type ModelGrantScope = Pick<
   | "notAfter"
   | "body"
   | "method"
-> & { project?: string };
+> & { project?: string; userId?: string; revision?: string };
 
 /** Makes the grant for one provider request, valid to start for {@link capabilityTtlMs}. */
 export const signModelGrant = async (
@@ -706,6 +709,8 @@ export const signModelGrant = async (
     exp: now + capabilityTtlMs,
     notAfter: Math.min(scope.notAfter, now + modelGrantMaxStreamMs),
     credential: scope.credential,
+    ...(scope.userId === undefined ? {} : { userId: scope.userId }),
+    ...(scope.revision === undefined ? {} : { revision: scope.revision }),
     provider: scope.provider,
     host: scope.host.toLowerCase(),
     ...(scope.project === undefined ? {} : { project: scope.project }),

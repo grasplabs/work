@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { organizationProviderIdSchema } from "@grasp-os/shared/ai-providers";
 import type { CallHook, TargetCall } from "@grasp-os/shared/rpc-target";
 
 // Which call of a target a method runs for: noted around every call that
@@ -38,18 +39,35 @@ const verified = async (
   return value;
 };
 
+// Keep credentials out of audit provenance and the repeat-view hash,
+// even on refused calls. Only the chat and call IDs, or the provider's
+// catalog ID, distinguish these views (class names kept for staff-audit.ts).
+const recordedCall = (call: TargetCall): TargetCall => {
+  if (call.method === "submitSecret") {
+    return { ...call, args: call.args.slice(0, 2) };
+  }
+  if (
+    (call.method === "add" &&
+      call.target.constructor.name === "AiProvidersRpc") ||
+    (call.method === "save" && call.target.constructor.name === "PersonalAiRpc")
+  ) {
+    const [request] = call.args;
+    const provider =
+      typeof request === "object" && request !== null && "provider" in request
+        ? organizationProviderIdSchema.safeParse(request.provider).data
+        : undefined;
+    return { ...call, args: provider === undefined ? [] : [provider] };
+  }
+  return call;
+};
+
 /**
  * What every call of every target runs inside: its call, noted, and its
  * answer checked by what it registered (`checkedInCall`).
  */
 export const noteCall: CallHook = (call, run) => {
   const verifiers = new Set<() => Promise<void>>();
-  // No credential field (even one named clientId) may enter audit
-  // provenance or its repeat-view hash. Only the chat and call IDs distinguish views.
-  const recorded =
-    call.method === "submitSecret"
-      ? { ...call, args: call.args.slice(0, 2) }
-      : call;
+  const recorded = recordedCall(call);
   return calls.run({ call: recorded, verifiers }, () => {
     const answer = run();
     // A call that read no session (signed out, `ping`) answers as it is.

@@ -1,5 +1,6 @@
 import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import { agentErrors } from "@grasp-os/shared/agent";
+import { graspAi } from "@grasp-os/shared/ai-providers";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import type { WorkspaceId } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -14,6 +15,7 @@ import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { personOf } from "../src/connections.ts";
 import { callObject, chatSession, workspace } from "../src/durable-objects.ts";
 import { analysisPurpose } from "../src/turn-recall.ts";
+import { adminCommands } from "./admin-command.ts";
 import {
   activeTurnIn,
   askIn,
@@ -36,15 +38,25 @@ import {
 import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { followedChat } from "./chat-follow.ts";
+import {
+  platformAnthropicKey,
+  platformOpenAiKey,
+} from "./connect-providers.ts";
 import settledOnPi14 from "./fixtures/pi-1.4/settled.json" with { type: "json" };
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
 import { appConnection } from "./mail-connection.ts";
-import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
+import {
+  answeringProvider,
+  fakeProvider,
+  fakeProviderFor,
+  setAiSource,
+} from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { outcome as codeOf, signedInApi, signedInWithRole } from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
+import { connectDb } from "./test-env.ts";
 
 // A chat's own object (chat-session.ts), through its Workspace: pi-durable
 // keeps the chat's transcript there, on the object's SQLite in tables of
@@ -131,6 +143,7 @@ const sessionOf = (
       personId,
       via: "web",
     },
+    modelKey: { credential: "organization" as const },
     question: { text, model: asked, files: [] },
     shared: false,
     personal: true,
@@ -1094,6 +1107,197 @@ describe("a chat's ChatSession", () => {
       cut.release();
     }
   });
+
+  it("sends nothing more of a turn left running with no record of who pays for it, and takes the next question", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const cut = pausedReply(says("Never."), 0);
+    const { id, stub, provider, newChat } = await personalChatsOf(
+      userId,
+      cut.reply,
+      says("Answered now.")
+    );
+    const { chat } = await newChat();
+    const session = () =>
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
+    try {
+      // Sent as the page sends it; nothing asks after it.
+      void stub
+        .send(chat.id, userId, { text: "Hello?", model })
+        .catch(() => "settled");
+      await vi.waitFor(
+        () => {
+          expect(provider.requests).toHaveLength(1);
+        },
+        { timeout: 10_000 }
+      );
+      // Its record as a release that kept no payer left it.
+      const recorded = await runInDurableObject(
+        session(),
+        (_instance, state) => {
+          const { sql } = state.storage;
+          const named = () =>
+            sql
+              .exec<{ rows: number }>(
+                "SELECT count(*) AS rows FROM pi_document_revisions WHERE content LIKE '%modelKey%'"
+              )
+              .one().rows;
+          const before = named();
+          sql.exec(
+            "UPDATE pi_document_revisions SET content = replace(content, ?, '')",
+            String.raw`\"modelKey\":{\"credential\":\"organization\"},`
+          );
+          return { before: before > 0, after: named() };
+        }
+      );
+      expect(recorded).toStrictEqual({ before: true, after: 0 });
+      // The Workspace first, so nothing asks for the turn again, then the
+      // chat's object.
+      await restartObject(stub);
+      await restartObject(session());
+      await runDurableObjectAlarm(session());
+      await vi.waitFor(
+        async () => {
+          await expect(
+            workspace(env, id).chatSummary(chat.id, userId)
+          ).resolves.toMatchObject({ running: false });
+        },
+        { timeout: 15_000 }
+      );
+      const resent = provider.requests.length - 1;
+      const next = await askIn(workspace(env, id), chat.id, {
+        text: "Again?",
+        model,
+      });
+      expect({ resent, next: next.answer }).toStrictEqual({
+        resent: 0,
+        next: "Answered now.",
+      });
+    } finally {
+      cut.release();
+    }
+  });
+
+  it.each([
+    {
+      when: "staff revoked the organization's own keys",
+      runsOn: "own",
+      change: async () => {
+        await adminCommands().setAiAccess("organization", false);
+      },
+      code: "model.no_provider",
+    },
+    {
+      when: "the organization's provider is gone",
+      runsOn: "own",
+      change: async () => {
+        await connectDb().prepare("DELETE FROM ai_provider_keys").run();
+      },
+      code: "model.no_provider",
+    },
+    {
+      when: "the organization switched to Grasp's AI",
+      runsOn: "own",
+      change: async () => {
+        await setAiSource("grasp");
+      },
+      code: "model.not_allowed",
+    },
+    {
+      when: "Grasp's AI is past a limit staff lowered",
+      runsOn: "grasp",
+      change: async () => {
+        await adminCommands().setGraspLimit(1);
+      },
+      code: "model.grasp_limit_reached",
+    },
+    {
+      when: "staff revoked personal keys",
+      runsOn: "personal",
+      change: async () => {
+        await adminCommands().setAiAccess("personal", false);
+      },
+      code: "model.personal_unavailable",
+    },
+  ] as const)(
+    "ends a turn a restart left running with the gateway's reason once $when, sending nothing more of it",
+    async ({ runsOn, change, code }) => {
+      const { userId, api } = await signedInApi(idp, "user");
+      const personal = `test-personal-${crypto.randomUUID()}`;
+      const cut = pausedReply(says("Never."), 0);
+      const replies = [cut.reply];
+      const provider = await answeringProvider(() => replies.shift(), {
+        models: [model],
+        platformKeys: [personal, platformAnthropicKey, platformOpenAiKey],
+      });
+      const asked = runsOn === "grasp" ? graspAi.models[0].model : model;
+      const id = personalWorkspaceId(userId);
+      const chat = await workspace(env, id).createChat("Restarted", userId);
+      const session = () =>
+        chatSession(env, {
+          workspaceId: id,
+          chatId: chatIdSchema.parse(chat.id),
+        });
+      try {
+        if (runsOn === "grasp") {
+          await setAiSource("grasp");
+        }
+        if (runsOn === "personal") {
+          await adminCommands().setAiAccess("personal", true);
+          await api.personalAi.save(
+            { provider: "anthropic", key: personal, model, enabled: true },
+            null
+          );
+        }
+        void workspace(env, id)
+          .send(chat.id, userId, { text: "Hello?", model: asked })
+          .catch(() => "settled");
+        await vi.waitFor(
+          () => {
+            expect(provider.requests).toHaveLength(1);
+          },
+          { timeout: 10_000 }
+        );
+        await change();
+        // The Workspace first, so nothing asks for the turn again, then
+        // the chat's object.
+        await restartObject(workspace(env, id));
+        await restartObject(session());
+        await runDurableObjectAlarm(session());
+        await vi.waitFor(
+          async () => {
+            await expect(
+              workspace(env, id).chatSummary(chat.id, userId)
+            ).resolves.toMatchObject({ running: false });
+          },
+          { timeout: 15_000 }
+        );
+        const [record] = await turnRecordsOf(chat.id, 1);
+        expect({
+          record: { outcome: record?.outcome, code: record?.code },
+          requests: provider.requests.length,
+          // The chat takes a question again, refused for the same reason.
+          next: await codeOf(
+            workspace(env, id).send(chat.id, userId, {
+              text: "Again?",
+              model: asked,
+            })
+          ),
+        }).toStrictEqual({
+          record: { outcome: "failed", code },
+          requests: 1,
+          next: code,
+        });
+      } finally {
+        cut.release();
+        await env.DB.prepare(
+          "DELETE FROM org_settings WHERE kind IN ('ai_access_organization', 'ai_access_personal', 'ai_source', 'grasp_ai_limit')"
+        ).run();
+      }
+    }
+  );
 
   it("tries a pi that fails to open again later and later, then gives the turn up as failed, and takes the next question once storage recovers", async () => {
     const { userId } = await signedInWithRole(idp, "user");

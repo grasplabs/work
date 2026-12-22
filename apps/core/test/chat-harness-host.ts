@@ -311,6 +311,7 @@ export const withHostedHarness = async <T>(
         targets: undefined,
         approved: undefined,
       }),
+      modelKey: { credential: "organization" },
       question: { text, model, files: [] },
       shared: false,
       personal: true,

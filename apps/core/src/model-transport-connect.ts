@@ -11,13 +11,15 @@ import {
   aiRefusedHeader,
 } from "@grasp-os/shared/ai-providers";
 import type {
-  AiCredentialSource,
   AiProviderId,
   DecisionRoute,
   PlatformRoute,
 } from "@grasp-os/shared/ai-providers";
 import { signModelGrant } from "@grasp-os/shared/capability";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { identifierSchema } from "@grasp-os/shared/ids";
+import { personalAiRevisionSchema } from "@grasp-os/shared/personal-ai";
+import { z } from "zod";
 
 import { withOpenAiContent } from "./mistral-stream.ts";
 import { isRouteApi } from "./model-catalog.ts";
@@ -26,7 +28,7 @@ import type { TransportRoute } from "./model-transport.ts";
 import { withSharedPrefixCached } from "./prompt-cache.ts";
 
 // The provider's own API, reached through connect, which holds every key
-// (connect's ai-providers.ts): the organization's own, or Grasp's for
+// (connect's ai-providers.ts): a person's, the organization's, or Grasp's for
 // platform features. Core runs pi's adapter for the provider's API as for
 // any route, with a fetch that hands each request, as the adapter made it,
 // to connect over the `CONNECT` service binding (`modelFetch`), with a
@@ -40,18 +42,49 @@ import { withSharedPrefixCached } from "./prompt-cache.ts";
 // The SDKs' own retries are off (`streamRoute`): the gateway retries only a rate limit's refusal, within the call's
 // deadline (models.ts, `open`).
 
+/** A personal key is always addressed to its owner and the exact saved version. */
+export const modelCredentialSchema = z.union([
+  z.strictObject({ credential: z.enum(["organization", "platform"]) }),
+  z.strictObject({
+    credential: z.literal("personal"),
+    userId: identifierSchema,
+    revision: personalAiRevisionSchema,
+  }),
+]);
+export type ModelCredential = z.infer<typeof modelCredentialSchema>;
+
+/** Only the fields that bind a provider request to its key. */
+export const credentialOf = (target: ModelCredential): ModelCredential =>
+  target.credential === "personal"
+    ? {
+        credential: target.credential,
+        userId: target.userId,
+        revision: target.revision,
+      }
+    : { credential: target.credential };
+
+/** Whether both name the same payer, and for a person's key the same saved version. */
+export const sameCredential = (
+  a: ModelCredential,
+  b: ModelCredential
+): boolean =>
+  a.credential === "personal" && b.credential === "personal"
+    ? a.userId === b.userId && a.revision === b.revision
+    : a.credential === b.credential;
+
 /** Where an admitted call's requests go, and on whose key. */
-export interface ConnectTarget {
-  credential: AiCredentialSource;
+export type ConnectTarget = ModelCredential & {
   provider: AiProviderId;
   /** For an OpenAI-compatible endpoint, the base URL its key goes to. */
   baseUrl: string | null;
+  /** The longest answer whoever added such an endpoint set for it, if they did. */
+  maxOutputTokens?: number;
   /**
    * For Grasp's own key: where its project's region sends the requests
    * (`platformRouteOf`), in place of the provider's own host.
    */
   platform?: PlatformRoute;
-}
+};
 
 /**
  * The header `tagged` puts a provider request's ID in, which the route's
@@ -62,9 +95,6 @@ const providerRequestHeader = "x-grasp-provider-request";
 
 /** The header `tagged` puts the call's deadline in, likewise taken out. */
 const endsAtHeader = "x-grasp-ends-at";
-
-/** The provider's own ID for a request, as its log names it. */
-const requestIdHeaders = ["request-id", "x-request-id"] as const;
 
 /** The base URL `ref`'s requests go to, for `target`; none when it has none. */
 const baseUrlOf = (
@@ -96,6 +126,7 @@ const placeholderHeaders = (provider: AiProviderId): ProviderHeaders => {
     Authorization: null,
     "x-api-key": null,
     "xi-api-key": null,
+    "x-goog-api-key": null,
   };
   return keyHeader === "authorization"
     ? { ...none, Authorization: `Bearer ${aiCredentialPlaceholder}` }
@@ -261,7 +292,7 @@ const sendThroughConnect = async (
   method?: "GET"
 ): Promise<Response> => {
   const grant = await signModelGrant(env.CAPABILITY_SIGNING_KEY, {
-    credential: target.credential,
+    ...credentialOf(target),
     provider: target.provider,
     host,
     request: providerRequest,
@@ -391,7 +422,7 @@ export const connectSocket = async (
     throw new Error("The provider has no host of its own");
   }
   const grant = await signModelGrant(env.CAPABILITY_SIGNING_KEY, {
-    credential: target.credential,
+    ...credentialOf(target),
     provider: target.provider,
     host: url.hostname.toLowerCase(),
     request: providerRequest,
@@ -455,6 +486,24 @@ const connectFetch =
     });
   };
 
+/** The provider's own ID of a request, from its answer's headers. */
+const requestIdOf = (headers: Headers): string | undefined =>
+  headers.get("request-id") ?? headers.get("x-request-id") ?? undefined;
+
+/**
+ * `model` answering as itself alone. For some Claude models pi names others
+ * for Anthropic to answer with where the model declines, at other prices:
+ * the model chosen is the one asked and paid for, or the call is declined.
+ */
+const withoutModelFallbacks = (model: ModelRef["catalog"]) => {
+  const { compat } = model;
+  if (compat === undefined || !("allowedFallbackModels" in compat)) {
+    return model;
+  }
+  const { allowedFallbackModels: _others, ...own } = compat;
+  return { ...model, compat: own };
+};
+
 /**
  * The route to `ref` through connect, when it is `target`'s provider's: at
  * its fixed base URL, or the organization's for an OpenAI-compatible
@@ -484,7 +533,7 @@ export const connectRoute = (
   return {
     transport: "connect",
     model: {
-      ...ref.catalog,
+      ...withoutModelFallbacks(ref.catalog),
       api,
       baseUrl: base.replace(/\/+$/u, ""),
     },
@@ -506,10 +555,7 @@ export const connectRoute = (
       headers.set(endsAtHeader, String(endsAt));
       return { ...init, headers };
     },
-    logIdOf: (headers) =>
-      requestIdHeaders
-        .map((name) => headers[name])
-        .find((value) => value !== undefined),
+    logIdOf: requestIdOf,
   };
 };
 
@@ -517,9 +563,15 @@ const members = (json: string) =>
   json.replaceAll(/"(?:[^"\\]|\\.)*"/gu, "").split(":").length;
 
 /** Rebuild the SDK request with fixed headers before signing. No SDK key,
- * forwarding header or cookie crosses the binding. */
+ * forwarding header or cookie crosses the binding. `onAnswer` hears the
+ * status and the provider's request ID as soon as the headers come. */
 export const decisionFetch =
-  (env: ConnectEnv, route: DecisionRoute, sent: SentBy): typeof fetch =>
+  (
+    env: ConnectEnv,
+    route: DecisionRoute,
+    sent: SentBy,
+    onAnswer: (status: number, requestId: string | undefined) => void
+  ): typeof fetch =>
   async (input, init) => {
     const asked = new Request(input, init);
     if (asked.url !== route.url || asked.method !== "POST") {
@@ -544,6 +596,7 @@ export const decisionFetch =
       request,
       sent
     );
+    onAnswer(response.status, requestIdOf(response.headers));
     // A refusal ends the stage at the headers. Do not wait for, parse or
     // attach a provider's error body (which may repeat the mail) to an error.
     if (!response.ok) {

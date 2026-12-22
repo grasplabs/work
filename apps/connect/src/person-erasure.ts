@@ -20,6 +20,7 @@ import {
   idempotentCalls,
   oauthFlows,
   pendingActions,
+  personalAiProviderKeys,
 } from "./db/schema.ts";
 import { eraseIndexOf } from "./declared-syncs.ts";
 import { mayHoldIndex } from "./events.ts";
@@ -90,8 +91,8 @@ const anyLive = async (env: Env, ownerUserId: string): Promise<boolean> => {
 };
 
 /**
- * Marks `request`'s person's erasure begun (`erased_people`), and nothing
- * else (`ConnectApi.beginErasure`): every insert of a connection of theirs
+ * Marks their erasure begun and drops their personal AI key in the same
+ * transaction. Every insert of a connection or personal key of theirs
  * refuses them from then on, a flow already under way included.
  */
 export const beginErasure = async (
@@ -103,10 +104,16 @@ export const beginErasure = async (
     erasePersonalSchema,
     request
   );
-  await drizzle(env.DB)
-    .insert(erasedPeople)
-    .values({ userId: ownerUserId, beganAt: new Date() })
-    .onConflictDoNothing();
+  const db = drizzle(env.DB);
+  await db.batch([
+    db
+      .insert(erasedPeople)
+      .values({ userId: ownerUserId, beganAt: new Date() })
+      .onConflictDoNothing(),
+    db
+      .delete(personalAiProviderKeys)
+      .where(eq(personalAiProviderKeys.userId, ownerUserId)),
+  ]);
 };
 
 /**
@@ -124,10 +131,7 @@ export const erasePersonal = async (
     request
   );
   // Before anything else: from here on, connect makes nothing of theirs.
-  await drizzle(env.DB)
-    .insert(erasedPeople)
-    .values({ userId: ownerUserId, beganAt: new Date() })
-    .onConflictDoNothing();
+  await beginErasure(env, { ownerUserId });
   // Stopped, their flows spent and what waited for them dropped, as for
   // anyone removed: a revoke their provider wouldn't take is owed, tokens
   // kept, and asked again now with any owed since they were removed.

@@ -377,6 +377,19 @@ export const restartChat = async (
 };
 
 /**
+ * Tells the agent of `person`'s chat `chatId` `text`, as core does once
+ * something it asked for was decided (Workspace `noteChat`): no person
+ * reads it, and it asks for no answer.
+ */
+export const noteTo = async (
+  person: Person,
+  chatId: string,
+  text: string
+): Promise<void> => {
+  await objectOf(person, chatId).note(text, crypto.randomUUID());
+};
+
+/**
  * Runs the alarm of the object that runs `person`'s chat `chatId`, as the
  * runtime does once it is due: what wakes a chat nobody calls.
  */

@@ -150,6 +150,26 @@ export const pausedReply = (answer: Answer, at: number) => {
   };
 };
 
+/**
+ * Connect, as a chat's object reaches it, with `before` awaited before
+ * each call of its `method`, which may throw in the call's place.
+ */
+export const connectBefore = (
+  method: string,
+  before: () => Promise<void>
+): Env["CONNECT"] =>
+  new Proxy(env.CONNECT, {
+    get: (target, name): unknown => {
+      const value: unknown = Reflect.get(target, name);
+      return name === method && typeof value === "function"
+        ? async (...args: unknown[]): Promise<unknown> => {
+            await before();
+            return await Reflect.apply(value, target, args);
+          }
+        : value;
+    },
+  });
+
 export type WorkspaceStub = ReturnType<typeof workspace>;
 
 /**

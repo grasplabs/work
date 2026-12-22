@@ -5,18 +5,21 @@ import {
 } from "@grasp-os/shared/ai-providers";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
+import { waitUntil } from "cloudflare:workers";
 
 import { aiRoutesOf, graspAiOf, readAiSettings } from "./ai-model-choice.ts";
 import {
   decisionBatches,
   decisionDeadlineMs,
   decisionSpend,
+  decisionPrices,
   projectedDecisionSpend,
   readDecision,
 } from "./home-decision.ts";
 import type { InboxDecision } from "./home-decision.ts";
-import { graspAiMonth, spendMonth } from "./model-spend.ts";
+import { endUnanswered, reserveRequest, tookNothing } from "./model-meter.ts";
 import { decisionFetch } from "./model-transport-connect.ts";
+import type { UsageRecord } from "./model-usage.ts";
 import { keepingProvenance, recordResponse } from "./model-usage.ts";
 
 const purpose = "home.inbox.decision";
@@ -27,16 +30,42 @@ const approved = async (env: Env, url: string, signal: AbortSignal) => {
   if (source !== "grasp" || signal.aborted) {
     return false;
   }
-  const [routes, month] = await Promise.all([
-    aiRoutesOf(env),
-    graspAiMonth(env, spendMonth(env)),
-  ]);
+  const routes = await aiRoutesOf(env);
   return (
     routes.decisionUrl === url &&
     graspAiOf(routes, grasp) !== undefined &&
-    !month.reached &&
     !signal.aborted
   );
+};
+
+/** The most input a decision can be charged for, held against the monthly
+ * limit: Gemini Decision 2's input window
+ * (https://docs.cloud.google.com/gemini/platform/models/gemini/decision,
+ * read on 2026-12-22). The request's size bounds nothing the provider adds.
+ * A decision has no priced output. */
+const decisionWindowTokens = 262_144;
+
+// A D1 write can commit after the deadline, before anything is sent. One
+// that fails has released its own hold (`reserveRequest`).
+const releaseUnsent = async (
+  env: Env,
+  holding: ReturnType<typeof reserveRequest>
+) => {
+  const late = await holding.catch(() => null);
+  if (late) {
+    await endUnanswered(env, late, true);
+  }
+};
+
+/** Whether Grasp still pays, read once a batch has its hold: who pays may
+ * have changed while it waited for it. Not when that can't be told in time. */
+const stillPays = async (env: Env, stopped: Promise<never>) => {
+  try {
+    const { source } = await Promise.race([readAiSettings(env), stopped]);
+    return source === "grasp";
+  } catch {
+    return false;
+  }
 };
 
 const signalOf = (own: AbortSignal, caller?: AbortSignal) =>
@@ -98,7 +127,8 @@ export const decideInbox = async (
   let inputTokens = 0;
   let outputTokens = 0;
   let requests = 0;
-  let answered = 0;
+  const records: UsageRecord[] = [];
+  const model = `${provider}/${decisionModelId}`;
   try {
     // D1, binding discovery and module loading have no signal of their own.
     const stopped = whenAborted(signal);
@@ -117,14 +147,41 @@ export const decideInbox = async (
         return;
       }
       const reserve = projectedDecisionSpend(batch);
+      const holding = reserveRequest(env, model, {
+        prices: { ...decisionPrices, cacheRead: 0, cacheWrite: 0 },
+        reservedNanos: Math.ceil(
+          decisionWindowTokens * 1000 * decisionPrices.input
+        ),
+      });
+      const reservation = await Promise.race([holding, stopped]).catch(() => {
+        waitUntil(releaseUnsent(env, holding));
+      });
+      if (!reservation) {
+        controller.abort();
+        return;
+      }
+      const pays = await stillPays(env, stopped);
+      if (expired() || !pays) {
+        controller.abort();
+        waitUntil(endUnanswered(env, reservation, true));
+        return;
+      }
+      const { id } = reservation;
+      // Known from the headers on, also when the answer is never read.
+      let refused = false;
+      let providerRequestId: string | undefined;
       const google = createGoogleGenerativeAI({
         apiKey: aiCredentialPlaceholder,
         baseURL: route.baseURL,
-        fetch: decisionFetch(env, route, {
-          signal,
-          endsAt,
-          providerRequest: crypto.randomUUID(),
-        }),
+        fetch: decisionFetch(
+          env,
+          route,
+          { signal, endsAt, providerRequest: id },
+          (status, requestId) => {
+            refused = tookNothing(status);
+            providerRequestId = requestId;
+          }
+        ),
       });
       requests += 1;
       microDollars += reserve;
@@ -145,6 +202,7 @@ export const decideInbox = async (
           stopped,
         ]);
         if (expired()) {
+          waitUntil(endUnanswered(env, reservation, false, providerRequestId));
           return;
         }
         const result = readDecision(batch, policy, response);
@@ -156,20 +214,39 @@ export const decideInbox = async (
         inputTokens += usage.inputTokens;
         outputTokens += usage.outputTokens;
         microDollars += cost - reserve;
-        answered += 1;
+        records.push({
+          id,
+          model,
+          purpose,
+          credential: "platform",
+          feature: "organization",
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          cost: cost / 1_000_000,
+          estimated: false,
+          settlement: {
+            reservation,
+            ...(providerRequestId === undefined ? {} : { providerRequestId }),
+          },
+        });
         filtered.push(...result.filtered);
       } catch {
         controller.abort();
+        // The Home day keeps its own reserve either way (home-spend.ts).
+        waitUntil(endUnanswered(env, reservation, refused, providerRequestId));
         return;
       }
       await work();
     };
-    await Promise.all([work(), work()]);
+    await Promise.allSettled([work(), work()]);
   } catch {
     controller.abort();
   } finally {
     limit.clear();
   }
+  const answered = records.length;
   const success = !expired() && answered === batches.length;
   const failure =
     timedOut || limit.stopped() === "timeout" ? "timeout" : "failed";
@@ -178,56 +255,44 @@ export const decideInbox = async (
     const at = Date.now();
     const id = crypto.randomUUID();
     const cost = (decisionSpend(inputTokens, outputTokens) ?? 0) / 1_000_000;
-    await recordResponse(env, {
-      at,
-      spend: { trigger: call.trigger, work: { platform: "home_briefing" } },
-      entry: keepingProvenance(
-        call.provenance,
-        (provenance, provenanceDropped) => ({
-          actor: call.trigger,
-          provenance,
-          action: "model.call",
-          requestId: id,
-          model: {
-            provider,
-            model: decisionModelId,
-            inputTokens,
-            outputTokens,
-          },
-          cost: { amount: cost, currency: "USD" },
-          detail: {
-            purpose,
-            provenanceDropped,
-            policyVersion: policy.version,
-            requests,
-            answered,
-            filtered: success ? filtered.length : 0,
-            outcome,
-            ms: at - started,
-            credential: "platform",
-            transport: "connect",
-            region: route.location,
-          },
-        })
-      ),
-      ...(answered === 0
-        ? {}
-        : {
-            usage: {
-              id,
-              model: `${provider}/${decisionModelId}`,
-              purpose,
-              credential: "platform",
-              feature: "organization",
+    // Admission already holds the full amount. Keep settlement alive
+    // without holding the ordinary inbox refresh past its deadline.
+    waitUntil(
+      recordResponse(env, {
+        at,
+        spend: { trigger: call.trigger, work: { platform: "home_briefing" } },
+        entry: keepingProvenance(
+          call.provenance,
+          (provenance, provenanceDropped) => ({
+            actor: call.trigger,
+            provenance,
+            action: "model.call",
+            requestId: id,
+            model: {
+              provider,
+              model: decisionModelId,
               inputTokens,
               outputTokens,
-              cacheReadTokens: 0,
-              cacheWriteTokens: 0,
-              cost,
-              estimated: false,
             },
-          }),
-    });
+            cost: { amount: cost, currency: "USD" },
+            detail: {
+              purpose,
+              provenanceDropped,
+              policyVersion: policy.version,
+              requests,
+              answered,
+              filtered: success ? filtered.length : 0,
+              outcome,
+              ms: at - started,
+              credential: "platform",
+              transport: "connect",
+              region: route.location,
+            },
+          })
+        ),
+        usage: records,
+      })
+    );
   }
   return {
     filtered: success ? filtered.toSorted((a, b) => a - b) : [],

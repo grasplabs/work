@@ -72,6 +72,7 @@ const anaOut = {
 const aiOn = (source: "grasp" | "own", ready: boolean): AiReadiness => ({
   ready,
   listing: {
+    access: { organization: true, personal: false },
     source,
     grasp: {
       available: true,
@@ -82,6 +83,7 @@ const aiOn = (source: "grasp" | "own", ready: boolean): AiReadiness => ({
       small: { model: "openai/gpt-6-luna", name: "GPT-6 Luna" },
       whereItRuns: "Anthropic, United States",
       month: { spentUsd: 0, limitUsd: 100, reached: false },
+      chatsBlocked: null,
     },
     providers: [],
     offered: [],

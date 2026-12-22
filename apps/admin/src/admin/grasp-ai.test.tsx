@@ -50,6 +50,7 @@ const gpt = {
 /** Grasp's AI as Acme's Grasp says it, with `changes`: nobody chose, $42 used of the default $100. */
 const graspAiOf = (changes: Partial<AdminGraspAi> = {}): AdminGraspAi => ({
   source: "grasp",
+  access: { organization: false, personal: false },
   chosen: null,
   model: sonnet.model,
   defaultModel: sonnet.model,
@@ -59,6 +60,17 @@ const graspAiOf = (changes: Partial<AdminGraspAi> = {}): AdminGraspAi => ({
   models: [sonnet, opus, gpt],
   ...changes,
 });
+
+/** A month's meter with nothing reserved, reported or to review. */
+const unused = {
+  heldUsd: 0,
+  reported: 0,
+  hits: 0,
+  inputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  review: 0,
+};
 
 /** What `data` holds under `key`, as the page sent it. */
 const fieldOf = (data: unknown, key: string): unknown =>
@@ -117,13 +129,18 @@ const press = async (element: HTMLElement | undefined) => {
 };
 
 /** Sets `control`'s value as a person types it, through its own setter. */
-const typeInto = async (control: HTMLInputElement | null, value: string) => {
+const typeInto = async (
+  control: HTMLInputElement | HTMLTextAreaElement | null,
+  value: string
+) => {
   await act(() => {
     if (control === null) {
       return;
     }
     Reflect.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
+      control instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype,
       "value"
     )?.set?.call(control, value);
     control.dispatchEvent(new Event("input", { bubbles: true }));
@@ -183,6 +200,43 @@ const pickModel = async (name: string) => {
 const limitInput = (): HTMLInputElement | null =>
   main().querySelector('[data-slot="number-field-input"]');
 
+/** The field a reservation to end is named in: its ID, or its exception in the report. */
+const reservationInput = (): HTMLTextAreaElement | null =>
+  main().querySelector<HTMLTextAreaElement>(
+    'textarea[placeholder="Reservation ID or exception"]'
+  );
+
+/** The one confirmation asked before a reservation ends. */
+const confirmBox = (): HTMLElement | undefined =>
+  main().querySelector<HTMLElement>('[role="checkbox"]') ?? undefined;
+
+/** An exception of scripts/reconcile-grasp-ai.ts's report that can be settled, as it prints it. */
+const settleable = {
+  id: "3f2b8c1e-6a4d-4f7b-9c2e-5d8a1b0e7f63",
+  issue: "incompleteUsage",
+  state: "review",
+  priceVersion: 1,
+  heldNanos: 5_280_000_000,
+  providerRequestId: "msg_01",
+  match: "unique",
+  recordedUsage: {
+    inputTokens: 1000,
+    outputTokens: 1,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    cacheWriteHourTokens: 0,
+    listNanos: 2_010_000,
+  },
+  providerUsage: {
+    inputTokens: 12_000,
+    outputTokens: 350,
+    cacheReadTokens: 9000,
+    cacheWriteTokens: 2000,
+    cacheWriteHourTokens: 500,
+  },
+  recoverableListNanos: 13_300_000,
+};
+
 /** The bar of this month's use of the limit: how far it is, and what a screen reader hears. */
 const meter = () => {
   const bar = main().querySelector('[role="progressbar"]');
@@ -199,7 +253,29 @@ const usedAt = async (spentUsd: number) => {
   return meter();
 };
 
+const switches = () => main().querySelectorAll<HTMLElement>('[role="switch"]');
+
 describe("an organization's Grasp's AI", () => {
+  it("grants access to organization and personal keys independently", async () => {
+    const given = await openAiUse(graspAiOf());
+    await until(() => switches().length === 2);
+    expect(
+      [...switches()].map((item) => item.getAttribute("aria-checked"))
+    ).toStrictEqual(["false", "false"]);
+    await press(switches()[0]);
+    await press(switches()[1]);
+    expect(given).toStrictEqual([
+      {
+        type: "grasp_ai.access",
+        payload: { scope: "organization", allowed: true },
+      },
+      {
+        type: "grasp_ai.access",
+        payload: { scope: "personal", allowed: true },
+      },
+    ]);
+  });
+
   it("offers what its Grasp offers, by provider with list prices and where each runs, a provider without Grasp's key out of use and why, and saves the model picked as one command", async () => {
     const given = await openAiUse(graspAiOf());
     await until(() => modelChoice() !== null);
@@ -327,19 +403,19 @@ describe("an organization's Grasp's AI", () => {
     const underway = {
       ...(await usedAt(42)),
       said: says(
-        "Spent this month: $42.00 of $100 (42%). Requests on Grasp’s AI are blocked once the limit is reached until next month."
+        "Spent this month: $42.00 of $100 (42%). Each request must fit the remaining budget, including pending requests."
       ),
     };
     const near = {
       ...(await usedAt(85)),
       said: says(
-        "Spent this month: $85.00 of $100 (85%). Near the monthly limit. Requests on Grasp’s AI are blocked once the limit is reached until next month."
+        "Spent this month: $85.00 of $100 (85%). Near the monthly limit. Each request must fit the remaining budget, including pending requests."
       ),
     };
     const reached = {
       ...(await usedAt(130)),
       said: says(
-        "Spent this month: $130.00 of $100 (130%). Limit reached. Requests on Grasp’s AI are blocked until next month."
+        "Spent this month: $130.00 of $100 (130%). Limit reached. Raise the limit or wait for next month."
       ),
     };
 
@@ -348,6 +424,69 @@ describe("an organization's Grasp's AI", () => {
       near: { value: "85", heard: "$85.00 of $100", said: true },
       // The bar stops full; the words say how far past it is.
       reached: { value: "100", heard: "$130.00 of $100", said: true },
+    });
+  });
+
+  it("shows what is reserved and what the cache served apart from what was spent", async () => {
+    await openAiUse(
+      graspAiOf({
+        meter: {
+          heldUsd: 1.5,
+          reported: 40,
+          hits: 30,
+          inputTokens: 20_000,
+          cacheReadTokens: 15_000,
+          cacheWriteTokens: 2000,
+          review: 1,
+        },
+      })
+    );
+    await until(() => limitInput() !== null);
+
+    expect({
+      bar: meter(),
+      spent: says("Spent this month: $42.00 of $100 (42%)"),
+      held: says("$1.50 reserved. 1 request needs review."),
+      cache: says(
+        "Cache reads covered 75% of input tokens (15,000 of 20,000). 30 of 40 reported requests had a hit. 2,000 tokens were written to cache."
+      ),
+    }).toStrictEqual({
+      // The bar counts what was spent alone, not what is reserved.
+      bar: { value: "42", heard: "$42.00 of $100" },
+      spent: true,
+      held: true,
+      cache: true,
+    });
+  });
+
+  it("warns that chats can't start once what one reserves doesn't fit beside spend and other reservations, for the limit set and the one typed", async () => {
+    await openAiUse(
+      graspAiOf({
+        limitUsd: 50,
+        chatHoldUsd: 6,
+        meter: { ...unused, heldUsd: 3 },
+      })
+    );
+    await until(() => limitInput() !== null);
+    const warned = () => says("Chats on Claude Sonnet 5.5 can’t start");
+    const set = says(
+      "Chats on Claude Sonnet 5.5 can’t start with a $50 limit. Each chat request reserves $6.00 before it runs, and $5.00 is available after $42.00 spent and $3.00 already reserved. Reserved money isn’t spend: only the request’s actual cost counts once it is known. Set the limit to at least $51 or choose another model."
+    );
+
+    // $42 spent, $3 reserved and $6 for the chat: exactly $51.
+    await typeInto(limitInput(), "51");
+    const fits = warned();
+    await typeInto(limitInput(), "44");
+    const lower = says("can’t start with a $44 limit");
+    // Spend alone reached this one, which has its own warning.
+    await typeInto(limitInput(), "40");
+    const reached = warned();
+
+    expect({ set, fits, lower, reached }).toStrictEqual({
+      set: true,
+      fits: false,
+      lower: true,
+      reached: false,
     });
   });
 
@@ -380,6 +519,130 @@ describe("an organization's Grasp's AI", () => {
       over: { warned: false, said: false },
       given: [{ type: "grasp_ai.limit", payload: { limitUsd: 250 } }],
     });
+  });
+
+  it("releases one reservation by its ID only while requests need review, once staff confirm for that ID that the provider charged nothing", async () => {
+    const releaseOff = () => button("Release reservation")?.disabled;
+    await openAiUse(graspAiOf({ meter: { ...unused, heldUsd: 3 } }));
+    await until(() => limitInput() !== null);
+    const nothingToReview = reservationInput();
+
+    const given = await openAiUse(
+      graspAiOf({ meter: { ...unused, heldUsd: 3, review: 2 } })
+    );
+    await until(() => reservationInput() !== null);
+    const { id } = settleable;
+    await typeInto(reservationInput(), "3f2b8c1e");
+    const partial = {
+      said: says("Enter one reservation ID, or one incompleteUsage exception"),
+      off: releaseOff(),
+    };
+    await typeInto(reservationInput(), "9d1c7a52-0b3e-4c8f-a6d4-2e9f5b7c1a80");
+    const unconfirmed = releaseOff();
+    await press(confirmBox());
+    const confirmed = releaseOff();
+    // Another ID: the confirmation was for the one before.
+    await typeInto(reservationInput(), ` ${id} `);
+    const another = releaseOff();
+    await press(confirmBox());
+    await press(button("Release reservation"));
+
+    expect({
+      nothingToReview,
+      partial,
+      unconfirmed,
+      confirmed,
+      another,
+      given,
+      left: reservationInput()?.value,
+    }).toStrictEqual({
+      nothingToReview: null,
+      partial: { said: true, off: undefined },
+      unconfirmed: true,
+      confirmed: false,
+      another: true,
+      given: [
+        { type: "grasp_ai.release", payload: { id, confirmedUnbilled: true } },
+      ],
+      left: "",
+    });
+  });
+
+  it("settles a request the provider did charge for from its exception in the report, showing the provider's counts first and sending no price", async () => {
+    const given = await openAiUse(
+      graspAiOf({ meter: { ...unused, heldUsd: 5.28, review: 1 } })
+    );
+    await until(() => reservationInput() !== null);
+    await typeInto(reservationInput(), JSON.stringify(settleable, null, 2));
+    const shown = {
+      counts: says(
+        "The provider counted 12,000 input tokens (9,000 read from cache, 2,000 written to cache, 500 of those for one hour) and 350 output tokens."
+      ),
+      noCharge: says("It doesn’t charge the customer."),
+      off: button("Settle usage")?.disabled,
+    };
+    await press(confirmBox());
+    await press(button("Settle usage"));
+
+    const { id, providerRequestId, providerUsage } = settleable;
+    expect({ shown, given, left: reservationInput()?.value }).toStrictEqual({
+      shown: { counts: true, noCharge: true, off: true },
+      given: [
+        {
+          type: "grasp_ai.settle",
+          payload: {
+            id,
+            providerRequestId,
+            providerUsage,
+            confirmedUsage: true,
+          },
+        },
+      ],
+      left: "",
+    });
+  });
+
+  it.each([
+    ["another issue", { ...settleable, issue: "missingUsage" }],
+    ["no unique match", { ...settleable, match: "conflict" }],
+    ["nothing held", { ...settleable, heldNanos: 0 }],
+    ["no provider ID", { ...settleable, providerRequestId: null }],
+    [
+      "a provider ID longer than core keeps",
+      { ...settleable, providerRequestId: "x".repeat(129) },
+    ],
+    [
+      "no input",
+      {
+        ...settleable,
+        providerUsage: {
+          inputTokens: 0,
+          outputTokens: 350,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          cacheWriteHourTokens: 0,
+        },
+      },
+    ],
+    ["no provider counts", { ...settleable, providerUsage: null }],
+    ["no price", { ...settleable, recoverableListNanos: null }],
+    [
+      "more cached than read",
+      {
+        ...settleable,
+        providerUsage: { ...settleable.providerUsage, inputTokens: 1 },
+      },
+    ],
+    ["more than one exception", [settleable]],
+  ])("offers nothing to settle for an exception with %s", async (_, pasted) => {
+    await openAiUse(graspAiOf({ meter: { ...unused, review: 1 } }));
+    await until(() => reservationInput() !== null);
+    await typeInto(reservationInput(), JSON.stringify(pasted));
+
+    expect({
+      said: says("Enter one reservation ID, or one incompleteUsage exception"),
+      settle: button("Settle usage"),
+    }).toStrictEqual({ said: true, settle: undefined });
   });
 
   it("says plainly that the model staff chose can't run there, why, and what its calls go to instead, shows it as chosen, and saves the default picked over it", async () => {

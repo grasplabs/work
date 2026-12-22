@@ -195,6 +195,7 @@
     "./onboarding-summary": "./src/onboarding-summary.ts",
     "./packages": "./src/packages.ts",
     "./permissions": "./src/permissions.ts",
+    "./personal-ai": "./src/personal-ai.ts",
     "./person-columns": "./src/person-columns.ts",
     "./platform-ai": "./src/platform-ai.ts",
     "./platform-change": "./src/platform-change.ts",

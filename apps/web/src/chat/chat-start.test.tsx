@@ -90,6 +90,7 @@ const shown = async ({
   listed,
   models = Promise.resolve(["openai/gpt-5"]),
   modelsAgain = models,
+  personalUnavailable = false,
   efforts = {},
   sends = [],
   creates = [],
@@ -107,6 +108,7 @@ const shown = async ({
   models?: Promise<string[]>;
   /** What it says when the page asks again (Try again). */
   modelsAgain?: Promise<string[]>;
+  personalUnavailable?: boolean;
   /** The efforts each model that thinks takes, as core offers them. */
   efforts?: Record<string, ModelEfforts>;
   /** How each send goes, in turn, before they all go through: a failure throws. */
@@ -197,6 +199,7 @@ const shown = async ({
     offered: async () => {
       modelReads += 1;
       return {
+        personalUnavailable,
         models: await (modelReads === 1 ? models : modelsAgain),
         efforts,
       };
@@ -1487,6 +1490,13 @@ describe("Chat's start", () => {
         "send chat-1 What waits on me today?",
       ],
     });
+  });
+
+  it("sends a member with unavailable Personal AI to their own settings", async () => {
+    await shown({ models: Promise.resolve([]), personalUnavailable: true });
+    const notice = document.querySelector('[data-slot="no-provider-box"]');
+    expect(notice?.textContent).toContain("Personal AI is unavailable");
+    expect(notice?.getAttribute("href")).toBe("/settings/personal-ai");
   });
 
   it("keeps the box off with no AI provider: Home's starters are disabled and write nothing", async () => {

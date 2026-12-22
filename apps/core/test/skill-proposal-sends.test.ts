@@ -141,7 +141,7 @@ const changedBeforeRouting = (change: () => Promise<void>) => {
       }
       return (query: string) => {
         const prepared = target.prepare(query);
-        if (reads === undefined || !/from "org_settings"/u.test(query)) {
+        if (reads === undefined || !/from "org_settings"/iu.test(query)) {
           return prepared;
         }
         reads += 1;

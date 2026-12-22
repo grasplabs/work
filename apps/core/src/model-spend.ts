@@ -25,24 +25,17 @@ import { graspAiLimitKind, storedGraspLimitSchema } from "./ai-model-choice.ts";
 import { companyMidnightsBetween } from "./company-day.ts";
 import {
   apps,
+  graspAiMonths,
   modelUsage,
   orgSettings,
   workflowResourceRuns,
   workflowResources,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { nanosPerDollar } from "./model-prices.ts";
 
-// What the deployment's model calls spent, in US dollars at the providers'
-// list prices, for admins to read: in a UTC month, all together, per
-// workflow, per person and per App's model binding; the month's days
-// alone are the company's, in its time zone. Nothing limits it:
-// clients pay their providers on their own keys, and the overview is
-// read-only. Each response is recorded after it, as one `model_usage` row
-// (model-usage.ts), and the overview is a query over those rows, as the
-// usual gateways keep spend: metered after the response, never reserved
-// before it, so the accounting can never fail a call. A row whose write
-// failed is logged and missing from the overview; the provider's invoice
-// is the bill.
+// The overview includes estimates. Grasp AI admission counts reported
+// spend plus outstanding holds instead, with no user or internal key costs.
 
 /** What a call's spend is counted by. */
 export interface SpendInput {
@@ -543,16 +536,41 @@ export const graspAiSpent = async (
   month: string
 ): Promise<number> => {
   const [row] = await drizzle(env.DB)
-    .select({ total: sql<number | null>`sum(${modelUsage.cost})` })
-    .from(modelUsage)
-    .where(
-      and(
-        eq(modelUsage.period, month),
-        eq(modelUsage.credential, "platform"),
-        eq(modelUsage.feature, "organization")
-      )
-    );
-  return row?.total ?? 0;
+    .select()
+    .from(graspAiMonths)
+    .where(eq(graspAiMonths.period, month));
+  return (row?.spentNanos ?? 0) / nanosPerDollar;
+};
+
+/** How long a request may stay out before it needs looking into. */
+export const reviewAfterMs = 60 * 60 * 1000;
+
+/** Aggregate only counts for verified usage. A request still pending an
+ * hour after dispatch outlived the gateway and needs investigation just
+ * like an explicit unknown. Age alone never releases funds. */
+export const graspAiMeter = async (env: Pick<Env, "DB">, month: string) => {
+  const stale = Date.now() - reviewAfterMs;
+  const row = await drizzle(env.DB).get<{
+    heldNanos: number;
+    review: number;
+    reported: number;
+    hits: number;
+    inputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+  }>(sql`
+    SELECT coalesce(sum(r.held_nanos), 0) AS heldNanos,
+      count(*) FILTER (WHERE r.state = 'review' OR (r.state = 'pending' AND r.created_at < ${stale})) AS review,
+      count(*) FILTER (WHERE r.state = 'reported') AS reported,
+      count(*) FILTER (WHERE r.state = 'reported' AND u.cache_read_tokens > 0) AS hits,
+      coalesce(sum(u.input_tokens) FILTER (WHERE r.state = 'reported'), 0) AS inputTokens,
+      coalesce(sum(u.cache_read_tokens) FILTER (WHERE r.state = 'reported'), 0) AS cacheReadTokens,
+      coalesce(sum(u.cache_write_tokens) FILTER (WHERE r.state = 'reported'), 0) AS cacheWriteTokens
+    FROM grasp_ai_requests r LEFT JOIN model_usage u ON u.id = r.id
+    WHERE r.period = ${month}
+  `);
+  const { heldNanos, ...counts } = row;
+  return { ...counts, heldUsd: heldNanos / nanosPerDollar };
 };
 
 /**

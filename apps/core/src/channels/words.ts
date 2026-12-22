@@ -195,13 +195,13 @@ const lines = {
     fr: "L’IA n’est pas encore configurée pour votre entreprise. Contactez votre administrateur.",
     es: "La IA todavía no está configurada en tu empresa. Pregunta a tu administrador.",
   },
-  /** This month's AI from Grasp is used up: back next month, or the company's own provider. */
+  /** The request doesn't fit what is left of this month's limit on Grasp AI: a smaller one still may. */
   graspLimit: {
-    en: "Your company has used this month's AI allowance from Grasp. Ask your admin.",
-    nl: "Je bedrijf heeft het AI-tegoed van Grasp voor deze maand opgebruikt. Vraag het aan je beheerder.",
-    de: "Ihr Unternehmen hat das KI-Kontingent von Grasp für diesen Monat aufgebraucht. Wenden Sie sich an Ihren Admin.",
-    fr: "Votre entreprise a utilisé tout son quota d’IA de Grasp pour ce mois-ci. Contactez votre administrateur.",
-    es: "Tu empresa ha agotado la asignación de IA de Grasp de este mes. Pregunta a tu administrador.",
+    en: "This request could exceed your company's monthly Grasp AI limit. Try again later, or ask your admin.",
+    nl: "Met dit verzoek kan je bedrijf de maandlimiet voor Grasp AI overschrijden. Probeer het later opnieuw of vraag het aan je beheerder.",
+    de: "Diese Anfrage könnte das Monatslimit Ihres Unternehmens für Grasp AI überschreiten. Versuchen Sie es später noch einmal oder wenden Sie sich an Ihren Admin.",
+    fr: "Cette demande risque de dépasser la limite mensuelle de Grasp AI pour votre entreprise. Réessayez plus tard ou contactez votre administrateur.",
+    es: "Esta solicitud podría superar el límite mensual de Grasp AI de tu empresa. Vuelve a intentarlo más tarde o pregunta a tu administrador.",
   },
   /** The company's AI provider refuses its key. */
   keyRefused: {

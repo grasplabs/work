@@ -65,7 +65,7 @@ import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import { confirmHeldAppCall, declineHeldAppCall } from "./held-app-calls.ts";
-import { modelSettings, modelEffortsOf } from "./models.ts";
+import { chatModelSettings, modelSettings, modelEffortsOf } from "./models.ts";
 import { ownAgentsOn } from "./own-agents-switch.ts";
 import { stillOpenWhile } from "./page-callbacks.ts";
 import type { StillOpen } from "./page-callbacks.ts";
@@ -492,13 +492,16 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     }
   }
 
-  async offered(): Promise<OfferedModels> {
-    return await withPerson(this.#check, async () => {
-      const { models: allowed } = await modelSettings(this.#env);
+  async offered(scope?: "organization"): Promise<OfferedModels> {
+    return await withPerson(this.#check, async (person) => {
+      const settings =
+        scope === "organization" || person.staff
+          ? await modelSettings(this.#env)
+          : await chatModelSettings(this.#env, person.userId);
       return {
-        models: allowed,
+        ...settings,
         efforts: Object.fromEntries(
-          allowed.map((model) => [model, modelEffortsOf(model)])
+          settings.models.map((model) => [model, modelEffortsOf(model)])
         ),
       };
     });

@@ -84,6 +84,8 @@ const refusals: Readonly<Record<CommandRefusal, string>> = {
   "onboarding.interviews_kept": onboardingWords("onboarding.interviews_kept"),
   "grasp_ai.model_not_offered": graspAiWords("grasp_ai.model_not_offered"),
   "grasp_ai.no_key": graspAiWords("grasp_ai.no_key"),
+  "grasp_ai.hold_not_releasable": graspAiWords("grasp_ai.hold_not_releasable"),
+  "grasp_ai.hold_not_settleable": graspAiWords("grasp_ai.hold_not_settleable"),
   not_answered:
     "This organization’s Grasp didn’t respond. Try again in a moment.",
 };

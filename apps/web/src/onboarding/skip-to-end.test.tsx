@@ -104,6 +104,7 @@ const withTeam = flowOf(["welcome", "company", "leads", "interviews", "about"]);
 
 /** Grasp's AI with no model answering yet, its own system offered. */
 const noModel: AiProvidersListing = {
+  access: { organization: true, personal: false },
   source: "own",
   grasp: {
     available: true,
@@ -111,6 +112,7 @@ const noModel: AiProvidersListing = {
     small: { model: "openai/gpt-6-luna", name: "GPT-6 Luna" },
     whereItRuns: "Anthropic, United States",
     month: { spentUsd: 0, limitUsd: 100, reached: false },
+    chatsBlocked: null,
   },
   providers: [],
   offered: [],

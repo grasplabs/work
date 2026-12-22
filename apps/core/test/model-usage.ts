@@ -18,8 +18,8 @@ import {
 
 /** Whose usage a sum counts: whose key, and for whom. */
 export interface UsageFilter {
-  /** `organization` (the default) or `platform`, Grasp's own key. */
-  credential?: "organization" | "platform";
+  /** The organization (default), a person, or Grasp. */
+  credential?: "organization" | "personal" | "platform";
   personId?: string;
   feature?: string;
 }

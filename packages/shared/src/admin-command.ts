@@ -69,6 +69,26 @@ const workId = z.string().min(1).max(64);
 
 const none = z.strictObject({});
 
+const tokenCount = z.int().nonnegative();
+
+/**
+ * What a provider's own records say one request used: its input with the
+ * cache's reads and writes among it, and the one-hour writes among those.
+ */
+export const providerTokens = {
+  inputTokens: tokenCount,
+  outputTokens: tokenCount,
+  cacheReadTokens: tokenCount,
+  cacheWriteTokens: tokenCount,
+  cacheWriteHourTokens: tokenCount,
+};
+export type ProviderTokens = z.output<z.ZodObject<typeof providerTokens>>;
+
+/** Whether the cache's tokens fit where `providerTokens` says they are. */
+export const cacheTokensFit = (used: ProviderTokens): boolean =>
+  used.cacheReadTokens + used.cacheWriteTokens <= used.inputTokens &&
+  used.cacheWriteHourTokens <= used.cacheWriteTokens;
+
 /** Every command, by type, with what it carries. */
 const commandPayloads = {
   /** Where the agreements stand: until all are in, no link opens or goes out. */
@@ -121,6 +141,33 @@ const commandPayloads = {
   "grasp_ai.model": z.strictObject({ model: graspAiModelSchema }),
   /** The most the company's use of Grasp's AI may come to in a month, in whole US dollars. */
   "grasp_ai.limit": z.strictObject({ limitUsd: graspAiLimitSchema }),
+  /** Staff allow each kind of customer key independently. */
+  "grasp_ai.access": z.strictObject({
+    scope: z.enum(["organization", "personal"]),
+    allowed: z.boolean(),
+  }),
+  /**
+   * Gives back what one request on Grasp's AI holds of this month's limit,
+   * once staff saw in the provider's own records that it billed nothing:
+   * its exact ID, one at a time, never inferred.
+   */
+  "grasp_ai.release": z.strictObject({
+    id: z.uuid(),
+    confirmedUnbilled: z.literal(true),
+  }),
+  /**
+   * Counts one request on Grasp's AI whose answer broke off at what the
+   * provider's own records say it used, in place of core's estimate and of
+   * all it holds: the request and the record under its ID, both exact.
+   */
+  "grasp_ai.settle": z.strictObject({
+    id: z.uuid(),
+    providerRequestId: z.string().min(1).max(128),
+    providerUsage: z
+      .strictObject({ ...providerTokens, inputTokens: z.int().positive() })
+      .refine(cacheTokensFit, "Cache counts must be subsets of input"),
+    confirmedUsage: z.literal(true),
+  }),
 } as const;
 
 type CommandPayloads = typeof commandPayloads;
@@ -152,6 +199,9 @@ export const adminCommandSchema = z.discriminatedUnion("type", [
   commandOf("onboarding.flow"),
   commandOf("grasp_ai.model"),
   commandOf("grasp_ai.limit"),
+  commandOf("grasp_ai.access"),
+  commandOf("grasp_ai.release"),
+  commandOf("grasp_ai.settle"),
 ]);
 /** What the admin asks: a type and what it carries. */
 export type AdminCommand = z.input<typeof adminCommandSchema>;
@@ -193,6 +243,9 @@ export const adminCommandEnvelopeSchema = z.discriminatedUnion("type", [
   envelopeOf("onboarding.flow"),
   envelopeOf("grasp_ai.model"),
   envelopeOf("grasp_ai.limit"),
+  envelopeOf("grasp_ai.access"),
+  envelopeOf("grasp_ai.release"),
+  envelopeOf("grasp_ai.settle"),
 ]);
 export type AdminCommandEnvelope = z.output<typeof adminCommandEnvelopeSchema>;
 export type AdminCommandEnvelopeInput = z.input<
@@ -212,10 +265,14 @@ export const adminCommandErrors = defineErrorFamily({
     "That command is being applied right now. Try again in a moment.",
 });
 
-/** Why core didn't take a model chosen for Grasp's AI. */
+/** Why core didn't take a change staff made to Grasp's AI. */
 export const graspAiErrors = defineErrorFamily({
   "grasp_ai.model_not_offered":
     "That model isn't offered for Grasp's AI on this organization's release. Choose one from its list.",
   "grasp_ai.no_key":
     "Grasp has no key here for that model's provider. Choose a model of a provider Grasp has a key for.",
+  "grasp_ai.hold_not_releasable":
+    "Nothing was released. Only a reservation from this month, over an hour old and with no recorded usage, can be released. Check its ID.",
+  "grasp_ai.hold_not_settleable":
+    "Nothing was settled. Only a reservation from this month, over an hour old, with estimated usage and this provider request ID can be settled, at counts that cost no more than it holds. Check both IDs and the counts.",
 });

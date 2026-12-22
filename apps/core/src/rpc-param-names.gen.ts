@@ -179,7 +179,7 @@ export const rpcParamNames: ParamNames = {
     "list": ["options"],
     "listForSubject": ["subject","options"],
     "markRead": ["chatId","upTo"],
-    "offered": [],
+    "offered": ["scope"],
     "people": [],
     "rate": ["chatId","messageId","rating"],
     "remove": ["chatId"],
@@ -481,6 +481,12 @@ export const rpcParamNames: ParamNames = {
     "list": ["subject","status"],
     "request": ["request"],
     "revoke": ["id"],
+  },
+  "PersonalAiRpc": {
+    "get": [],
+    "remove": ["revision"],
+    "save": ["request","revision"],
+    "update": ["request"],
   },
   "SessionRpc": {
     "backdrop": [],

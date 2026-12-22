@@ -205,8 +205,21 @@ export const adminCommands = (coreEnv: Env = env) => ({
     await command({ type: "onboarding.stephen", payload: { setup } }, coreEnv),
   setFlow: async (flow: OnboardingFlow | null) =>
     await command({ type: "onboarding.flow", payload: { flow } }, coreEnv),
+  setAiAccess: async (scope: "organization" | "personal", allowed: boolean) =>
+    await command(
+      { type: "grasp_ai.access", payload: { scope, allowed } },
+      coreEnv
+    ),
   setGraspModel: async (model: string) =>
     await command({ type: "grasp_ai.model", payload: { model } }, coreEnv),
   setGraspLimit: async (limitUsd: number) =>
     await command({ type: "grasp_ai.limit", payload: { limitUsd } }, coreEnv),
+  releaseGraspHold: async (id: string) =>
+    await command(
+      { type: "grasp_ai.release", payload: { id, confirmedUnbilled: true } },
+      coreEnv
+    ),
+  settleGraspHold: async (
+    payload: Extract<AdminCommand, { type: "grasp_ai.settle" }>["payload"]
+  ) => await command({ type: "grasp_ai.settle", payload }, coreEnv),
 });

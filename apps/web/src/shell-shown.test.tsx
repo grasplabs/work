@@ -69,6 +69,7 @@ const settled = async (): Promise<void> => {
 
 /** The organization's providers: OpenAI, its key refused since an hour ago unless `fixed`. */
 const providersWith = (fixed: boolean): AiProvidersListing => ({
+  access: { organization: true, personal: false },
   source: "own",
   grasp: {
     available: false,
@@ -76,6 +77,7 @@ const providersWith = (fixed: boolean): AiProvidersListing => ({
     small: { model: "openai/gpt-6-luna", name: "GPT-6 Luna" },
     whereItRuns: "Anthropic, United States",
     month: { spentUsd: 0, limitUsd: 100, reached: false },
+    chatsBlocked: null,
   },
   providers: [
     {

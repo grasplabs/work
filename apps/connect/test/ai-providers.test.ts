@@ -19,6 +19,7 @@ import {
   aiGrantHeader,
   aiKeyErrors,
   aiRefusedHeader,
+  compatibleOutputTokensMax,
 } from "@grasp-os/shared/ai-providers";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import { signModelGrant } from "@grasp-os/shared/capability";
@@ -34,6 +35,7 @@ import {
   it,
   vi,
 } from "vite-plus/test";
+import { ZodError } from "zod";
 
 import { checkEndpoint } from "../src/ai-endpoint-guard.ts";
 import type { EndpointPolicy } from "../src/ai-endpoint-guard.ts";
@@ -181,9 +183,56 @@ const openAiGrant = async () =>
 const openAiHostGrant = async () =>
   await grantFor({ provider: "openai", host: "api.openai.com" });
 
+const personalKeyInput = (key = newKey()) => ({
+  provider: "openai",
+  model: "openai/gpt-5.4",
+  key,
+  enabled: true,
+});
+const savePersonalKey = async (
+  userId: string,
+  key = newKey(),
+  revision: string | null = null
+) => {
+  const saved = await connect().savePersonalAiProviderKey(
+    personalKeyInput(key),
+    userId,
+    revision
+  );
+  if (saved === null) {
+    throw new Error("Expected a personal key");
+  }
+  return saved;
+};
+/** An OpenAI-compatible endpoint's key, with an output limit when one is given. */
+const compatibleKeyInput = (maxOutputTokens?: number) => ({
+  provider: "openai-compatible" as const,
+  key: newKey(),
+  baseUrl: "https://llm.acme-ai.test/v1",
+  ...(maxOutputTokens !== undefined && { maxOutputTokens }),
+});
+/** Output limits no endpoint may have. */
+const refusedOutputLimits = [0, -1, 1.5, compatibleOutputTokensMax + 1];
+const personalGrant = async (userId: string, revision: string) =>
+  await grantFor({
+    credential: "personal",
+    provider: "openai",
+    host: "api.openai.com",
+    userId,
+    revision,
+  });
+const askWithPersonalKey = async (userId: string, revision: string) =>
+  refusalOf(
+    await connect().modelFetch(
+      modelRequest(openAiUrl),
+      await personalGrant(userId, revision)
+    )
+  );
+
 describe("AI providers in connect", () => {
   beforeEach(async () => {
     await env.DB.prepare("DELETE FROM ai_provider_keys").run();
+    await env.DB.prepare("DELETE FROM personal_ai_provider_keys").run();
     await env.DB.prepare("DELETE FROM audit_outbox").run();
     nextAnswer = () =>
       new Response("data: {}\n\n", {
@@ -198,6 +247,366 @@ describe("AI providers in connect", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  describe("a person's AI key", () => {
+    it("requires a person and revision together and only for a personal grant", async () => {
+      const personal = {
+        provider: "openai",
+        host: "api.openai.com",
+        credential: "personal",
+      } as const;
+      const userId = "first";
+      const revision = crypto.randomUUID();
+      await expect(grantFor({ ...personal, userId })).rejects.toThrow(ZodError);
+      await expect(grantFor({ ...personal, revision })).rejects.toThrow(
+        ZodError
+      );
+      await expect(
+        grantFor({ ...personal, credential: "organization", userId, revision })
+      ).rejects.toThrow(ZodError);
+    });
+
+    it("reveals only a mask and keeps personal keys out of organization routes and listings", async () => {
+      const key = newKey();
+      const first = await savePersonalKey("first", key);
+      await expect(
+        connect().personalAiProviderKey("first")
+      ).resolves.toStrictEqual(first);
+      expect(first.mask).toBe(`…${key.slice(-4)}`);
+      const routes = await connect().aiProviderRoutes();
+      expect([
+        routes.organization,
+        await connect().aiProviderKeys(),
+      ]).toStrictEqual([[], []]);
+      const stored = await env.DB.prepare(
+        "SELECT * FROM personal_ai_provider_keys"
+      ).all();
+      const events = await outboxed();
+      expect(JSON.stringify([first, stored.results, events])).not.toContain(
+        key
+      );
+      expect(JSON.stringify(events)).not.toContain(first.mask);
+    });
+
+    it("opens only the signed owner's revision, even with other keys for the same provider", async () => {
+      const key = newKey();
+      const first = await savePersonalKey("first", key);
+      const second = await savePersonalKey("second");
+      await connect().saveAiProviderKey(
+        { provider: "openai", key: newKey() },
+        byAdmin
+      );
+      await expect(askWithPersonalKey("first", second.revision)).resolves.toBe(
+        "no_credential"
+      );
+      await expect(askWithPersonalKey("second", first.revision)).resolves.toBe(
+        "no_credential"
+      );
+      await expect(askWithPersonalKey("first", first.revision)).resolves.toBe(
+        "sent"
+      );
+      // Moving the whole row under another person's ID cannot transfer its key.
+      await env.DB.prepare(
+        "UPDATE personal_ai_provider_keys SET user_id = 'third' WHERE user_id = 'first'"
+      ).run();
+      await expect(askWithPersonalKey("third", first.revision)).resolves.toBe(
+        "no_credential"
+      );
+      expect(sent.map(({ headers }) => headers.authorization)).toStrictEqual([
+        `Bearer ${key}`,
+      ]);
+    });
+
+    it("refuses grants after a pause, even those stamped with the paused revision", async () => {
+      const first = await savePersonalKey("first");
+      const api = connect();
+      await expect(
+        api.savePersonalAiProviderKey(personalKeyInput(), "first", null)
+      ).resolves.toBeNull();
+      const paused = await api.updatePersonalAiProviderKey(
+        "first",
+        first.revision,
+        first.model,
+        false
+      );
+      if (paused === null) {
+        throw new Error("Expected a paused key");
+      }
+      await expect(askWithPersonalKey("first", first.revision)).resolves.toBe(
+        "no_credential"
+      );
+      await expect(askWithPersonalKey("first", paused.revision)).resolves.toBe(
+        "no_credential"
+      );
+      await expect(
+        api.savePersonalAiProviderKey(
+          personalKeyInput(),
+          "first",
+          first.revision
+        )
+      ).resolves.toBeNull();
+      const events = await outboxed();
+      expect(events.map(({ action }) => action)).toStrictEqual([
+        "personal_ai.added",
+        "personal_ai.updated",
+      ]);
+    });
+
+    it("keeps a replacement through stale and cross-account edits and invalidates outstanding grants on removal", async () => {
+      const api = connect();
+      const first = await savePersonalKey("first");
+      const replacement = await savePersonalKey(
+        "first",
+        newKey(),
+        first.revision
+      );
+      const staleUpdate = await api.updatePersonalAiProviderKey(
+        "first",
+        first.revision,
+        first.model,
+        false
+      );
+      const staleRemoval = await api.removePersonalAiProviderKey(
+        "first",
+        first.revision
+      );
+      const otherRemoval = await api.removePersonalAiProviderKey(
+        "second",
+        replacement.revision
+      );
+      expect({ staleUpdate, staleRemoval, otherRemoval }).toStrictEqual({
+        staleUpdate: null,
+        staleRemoval: false,
+        otherRemoval: false,
+      });
+      await expect(askWithPersonalKey("first", first.revision)).resolves.toBe(
+        "no_credential"
+      );
+      await expect(
+        askWithPersonalKey("first", replacement.revision)
+      ).resolves.toBe("sent");
+      await api.removePersonalAiProviderKey("first", replacement.revision);
+      await expect(
+        askWithPersonalKey("first", replacement.revision)
+      ).resolves.toBe("no_credential");
+      const events = await outboxed();
+      expect(events.map(({ action }) => action)).toStrictEqual([
+        "personal_ai.added",
+        "personal_ai.replaced",
+        "personal_ai.removed",
+      ]);
+    });
+
+    it("keeps a personal key usable through vault rotation and drops it when erasure starts, even against a late save", async () => {
+      const userId = crypto.randomUUID();
+      const first = await savePersonalKey(userId);
+      const next = btoa("another-token-key-of-32-bytes!!!");
+      await resealAiProviderKeys({
+        ...env,
+        TOKEN_ENCRYPTION_KEY: next,
+        TOKEN_ENCRYPTION_KEY_PREVIOUS: env.TOKEN_ENCRYPTION_KEY,
+      });
+      const api = connect({ TOKEN_ENCRYPTION_KEY: next });
+      const token = await personalGrant(userId, first.revision);
+      expect(
+        refusalOf(await api.modelFetch(modelRequest(openAiUrl), token))
+      ).toBe("sent");
+      await api.beginErasure({ ownerUserId: userId });
+      await expect(api.personalAiProviderKey(userId)).resolves.toBeNull();
+      await expect(
+        api.savePersonalAiProviderKey(personalKeyInput(), userId, null)
+      ).resolves.toBeNull();
+      expect(
+        refusalOf(await api.modelFetch(modelRequest(openAiUrl), token))
+      ).toBe("no_credential");
+    });
+
+    it("is deleted once its owner is removed from the organization, and nobody else's is", async () => {
+      const first = await savePersonalKey("first");
+      const second = await savePersonalKey("second");
+      await connect().disconnectPersonal({
+        person: null,
+        ownerUserIds: ["first"],
+      });
+      await expect(
+        connect().personalAiProviderKey("first")
+      ).resolves.toBeNull();
+      await expect(askWithPersonalKey("first", first.revision)).resolves.toBe(
+        "no_credential"
+      );
+      await expect(askWithPersonalKey("second", second.revision)).resolves.toBe(
+        "sent"
+      );
+    });
+
+    it("applies the same endpoint guard and sends a compatible key only below its registered path", async () => {
+      const key = newKey();
+      const saveAt = async (baseUrl: string) =>
+        await connect().savePersonalAiProviderKey(
+          {
+            ...personalKeyInput(key),
+            provider: "openai-compatible",
+            model: "openai-compatible/local",
+            baseUrl,
+          },
+          "first",
+          null
+        );
+      await expect(outcome(saveAt("https://localhost/v1"))).resolves.toBe(
+        "ai_key.endpoint_refused"
+      );
+      const saved = await saveAt("https://llm.acme-ai.test/v1/");
+      if (saved === null) {
+        throw new Error("Expected a compatible key");
+      }
+      const token = await grantFor({
+        credential: "personal",
+        provider: "openai-compatible",
+        host: "llm.acme-ai.test",
+        userId: "first",
+        revision: saved.revision,
+      });
+      const send = async (version: string) =>
+        refusalOf(
+          await connect().modelFetch(
+            modelRequest(
+              `https://llm.acme-ai.test/${version}/chat/completions`
+            ),
+            token
+          )
+        );
+      await expect(send("v2")).resolves.toBe("path");
+      await expect(send("v1")).resolves.toBe("sent");
+      expect(sent.map(({ headers }) => headers.authorization)).toStrictEqual([
+        `Bearer ${key}`,
+      ]);
+    });
+
+    it("keeps a compatible endpoint's output limit through a pause and a change of model, until its owner changes or clears it", async () => {
+      const api = connect();
+      const model = "openai-compatible/local";
+      const first = await api.savePersonalAiProviderKey(
+        { ...compatibleKeyInput(4096), model, enabled: true },
+        "first",
+        null
+      );
+      let revision = first?.revision ?? "";
+      const update = async (
+        nextModel: string,
+        enabled: boolean,
+        limit?: number | null
+      ) => {
+        const updated = await api.updatePersonalAiProviderKey(
+          "first",
+          revision,
+          nextModel,
+          enabled,
+          limit
+        );
+        revision = updated?.revision ?? "";
+        return updated?.maxOutputTokens;
+      };
+      const limits = {
+        saved: first?.maxOutputTokens,
+        paused: await update(model, false),
+        resumed: await update(model, true),
+        otherModel: await update("openai-compatible/other", true),
+        changed: await update(model, true, compatibleOutputTokensMax),
+      };
+      // A change made from what was there before changes nothing.
+      const stale = await api.updatePersonalAiProviderKey(
+        "first",
+        first?.revision ?? "",
+        model,
+        true,
+        1
+      );
+      const kept = await api.personalAiProviderKey("first");
+      expect({
+        ...limits,
+        stale,
+        kept: kept?.maxOutputTokens,
+      }).toStrictEqual({
+        saved: 4096,
+        paused: 4096,
+        resumed: 4096,
+        otherModel: 4096,
+        changed: compatibleOutputTokensMax,
+        stale: null,
+        kept: compatibleOutputTokensMax,
+      });
+
+      await update(model, true, null);
+      await expect(
+        api.personalAiProviderKey("first")
+      ).resolves.not.toHaveProperty("maxOutputTokens");
+      const response = await api.modelFetch(
+        modelRequest("https://llm.acme-ai.test/v1/chat/completions"),
+        await grantFor({
+          credential: "personal",
+          provider: "openai-compatible",
+          host: "llm.acme-ai.test",
+          userId: "first",
+          revision,
+        })
+      );
+      expect(refusalOf(response)).toBe("sent");
+    });
+
+    it("refuses an output limit out of range or for a named provider, and keeps the key as it was", async () => {
+      const api = connect();
+      const named = await savePersonalKey("first");
+      const model = "openai-compatible/local";
+      const compatible = await api.savePersonalAiProviderKey(
+        { ...compatibleKeyInput(4096), model, enabled: true },
+        "second",
+        null
+      );
+      const refusals = await Promise.all([
+        outcome(
+          api.updatePersonalAiProviderKey(
+            "first",
+            named.revision,
+            named.model,
+            true,
+            4096
+          )
+        ),
+        outcome(
+          api.savePersonalAiProviderKey(
+            { ...personalKeyInput(), maxOutputTokens: 4096 },
+            "first",
+            named.revision
+          )
+        ),
+        ...refusedOutputLimits.flatMap((limit) => [
+          outcome(
+            api.updatePersonalAiProviderKey(
+              "second",
+              compatible?.revision ?? "",
+              model,
+              true,
+              limit
+            )
+          ),
+          outcome(
+            api.savePersonalAiProviderKey(
+              { ...compatibleKeyInput(limit), model, enabled: true },
+              "second",
+              compatible?.revision ?? ""
+            )
+          ),
+        ]),
+      ]);
+      expect(new Set(refusals)).toStrictEqual(new Set(["ai_key.invalid"]));
+      await expect(api.personalAiProviderKey("first")).resolves.toStrictEqual(
+        named
+      );
+      await expect(api.personalAiProviderKey("second")).resolves.toStrictEqual(
+        compatible
+      );
+    });
   });
 
   describe("a model request connect refuses before it leaves", () => {
@@ -269,6 +678,32 @@ describe("AI providers in connect", () => {
       );
 
       expect(refusals).toStrictEqual(elsewhere.map(() => "endpoint"));
+      expect(sent).toStrictEqual([]);
+    });
+
+    it("limits a Gemini key to streaming chat with the exact query and model path", async () => {
+      await connect().saveAiProviderKey(
+        { provider: "gemini", key: newKey() },
+        byAdmin
+      );
+      const host = "generativelanguage.googleapis.com";
+      const ask = async (path: string) =>
+        refusalOf(
+          await connect().modelFetch(
+            modelRequest(`https://${host}/v1beta/models/${path}`, {
+              headers: { "x-goog-api-key": aiCredentialPlaceholder },
+            }),
+            await grantFor({ provider: "gemini", host })
+          )
+        );
+      await expect(
+        Promise.all([
+          ask("gemini-3.8-flash:generateContent?alt=sse"),
+          ask("gemini-unknown:streamGenerateContent?alt=sse"),
+          ask("gemini-3.8-flash:streamGenerateContent?alt=sse&key=extra"),
+          ask("gemini-3.8-flash:streamGenerateContent"),
+        ])
+      ).resolves.toStrictEqual(["path", "path", "endpoint", "endpoint"]);
       expect(sent).toStrictEqual([]);
     });
 
@@ -452,6 +887,11 @@ describe("AI providers in connect", () => {
       ],
       ["openai", openAiUrl, "authorization"],
       [
+        "gemini",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse",
+        "x-goog-api-key",
+      ],
+      [
         "mistral",
         "https://api.mistral.ai/v1/chat/completions",
         "authorization",
@@ -467,9 +907,9 @@ describe("AI providers in connect", () => {
         const key = newKey();
         await connect().saveAiProviderKey({ provider, key }, byAdmin);
         const placeholder: Record<string, string> =
-          header === "x-api-key"
-            ? { "x-api-key": aiCredentialPlaceholder }
-            : { authorization: `Bearer ${aiCredentialPlaceholder}` };
+          header === "authorization"
+            ? { authorization: `Bearer ${aiCredentialPlaceholder}` }
+            : { [header]: aiCredentialPlaceholder };
 
         const response = await connect().modelFetch(
           modelRequest(url, {
@@ -499,7 +939,7 @@ describe("AI providers in connect", () => {
         }).toStrictEqual({
           status: 200,
           holders: [header],
-          key: header === "x-api-key" ? key : `Bearer ${key}`,
+          key: header === "authorization" ? `Bearer ${key}` : key,
           sent: [
             "anthropic-version",
             "content-type",
@@ -1589,6 +2029,43 @@ describe("AI providers in connect", () => {
       ).resolves.toBeFalsy();
     });
 
+    it("carries a compatible endpoint's output limit to core until it is saved without one, and refuses one out of range or for a named provider", async () => {
+      const api = connect();
+      const limits = async () => {
+        const [routes, keys] = await Promise.all([
+          api.aiProviderRoutes(),
+          api.aiProviderKeys(),
+        ]);
+        return [routes.organization, keys].map(([entry]) => entry);
+      };
+      await api.saveAiProviderKey(compatibleKeyInput(4096), byAdmin);
+      const refusals = await Promise.all([
+        outcome(
+          api.saveAiProviderKey(
+            { provider: "openai", key: newKey(), maxOutputTokens: 4096 },
+            byAdmin
+          )
+        ),
+        ...refusedOutputLimits.map(
+          async (limit) =>
+            await outcome(
+              api.saveAiProviderKey(compatibleKeyInput(limit), byAdmin)
+            )
+        ),
+      ]);
+      expect(new Set(refusals)).toStrictEqual(new Set(["ai_key.invalid"]));
+      await expect(limits()).resolves.toMatchObject([
+        { provider: "openai-compatible", maxOutputTokens: 4096 },
+        { provider: "openai-compatible", maxOutputTokens: 4096 },
+      ]);
+
+      await api.saveAiProviderKey(compatibleKeyInput(), byAdmin);
+      for (const entry of await limits()) {
+        expect(entry).toMatchObject({ provider: "openai-compatible" });
+        expect(entry).not.toHaveProperty("maxOutputTokens");
+      }
+    });
+
     it("survives a rotation of the token key: sealed again by the clock", async () => {
       const key = newKey();
       await connect().saveAiProviderKey(
@@ -1844,5 +2321,56 @@ describe("regional decisions on Grasp's service account", () => {
         cookie: null,
       })),
     });
+  });
+
+  it("says a request was never sent when Google gives no token, and leaves one the model did not answer unknown", async () => {
+    const { privateKey } = await generateKeyPair("RS256", {
+      extractable: true,
+    });
+    const api = connect({
+      ...settings,
+      VERTEX_DECISION_SERVICE_ACCOUNT: JSON.stringify({
+        type: "service_account",
+        project_id: project,
+        client_email: "service@example.test",
+        private_key: await exportPKCS8(privateKey),
+        private_key_id: crypto.randomUUID(),
+      }),
+    });
+    const endpoint = "https://oauth2.googleapis.com/token";
+    const tokens = [
+      () => new Response(null, { status: 503 }),
+      () => {
+        throw new TypeError("Unreachable");
+      },
+      () =>
+        Response.json({
+          access_token: "test-token",
+          expires_in: 3600,
+          token_type: "Bearer",
+        }),
+    ];
+    let asked = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const outgoing = new Request(input, init);
+      const token = outgoing.url === endpoint ? tokens.shift() : undefined;
+      if (token !== undefined) {
+        return await Promise.resolve(token());
+      }
+      asked += 1;
+      throw new TypeError("Unreachable");
+    });
+    const send = async () => {
+      const answered = await api.modelFetch(request(), await grant());
+      return { refusal: refusalOf(answered), status: answered.status, asked };
+    };
+    const refused = await send();
+    const down = await send();
+    const unanswered = await send();
+    expect([refused, down, unanswered]).toStrictEqual([
+      { refusal: "no_credential", status: 400, asked: 0 },
+      { refusal: "no_credential", status: 400, asked: 0 },
+      { refusal: "unreachable", status: 502, asked: 1 },
+    ]);
   });
 });

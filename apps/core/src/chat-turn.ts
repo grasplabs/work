@@ -10,7 +10,8 @@ import { withinTime } from "@grasp-os/shared/deadline";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { modelEfforts } from "@grasp-os/shared/models";
+import { modelEfforts, modelErrors } from "@grasp-os/shared/models";
+import type { ModelErrorCode } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
@@ -267,8 +268,15 @@ export const bothTargets = (
     ? (a ?? b)
     : a.filter((one) => b.some((other) => sameSubject(one, other)));
 
-/** What a turn its guard stopped ends with, as its person reads it. */
+/** Whether the gateway stopped the turn, by a code of its own (`TurnStop`). */
+const isGatewayStop = (stop: TurnStop): stop is ModelErrorCode =>
+  modelErrors.codeOf({ code: stop }) !== undefined;
+
+/** What a stopped turn ends with, as its person reads it. */
 export const turnStopError = (stop: TurnStop): Error => {
+  if (isGatewayStop(stop)) {
+    return modelErrors.create(stop);
+  }
   switch (stop) {
     case "history_revoked": {
       return agentErrors.create("agent.history_revoked");

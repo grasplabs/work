@@ -10,13 +10,14 @@
  * provider is faked.
  */
 import { aiProviderIdSchema } from "@grasp-os/shared/ai-providers";
-import type { AiProviderId } from "@grasp-os/shared/ai-providers";
+import type { AiProviderId, AiSource } from "@grasp-os/shared/ai-providers";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { aiModelsKind } from "../src/ai-model-choice.ts";
+import { aiModelsKind, aiSourceKind } from "../src/ai-model-choice.ts";
 import { orgSettings } from "../src/db/core/schema.ts";
+import { adminCommands } from "./admin-command.ts";
 import { bridgeUrl, compatibleHost } from "./ai-providers-fake.ts";
 import type { BridgeCommand, BridgedRequest } from "./ai-providers-fake.ts";
 import { relabelled } from "./drawing-labels.ts";
@@ -204,6 +205,28 @@ export const chooseModels = async (
       target: orgSettings.kind,
       set: { value, updatedAt: new Date() },
     });
+};
+
+/** Has the organization's AI run on `source`, as its admin's choice does. */
+export const setAiSource = async (source: AiSource): Promise<void> => {
+  const value = JSON.stringify({ source });
+  await drizzle(env.DB)
+    .insert(orgSettings)
+    .values({ kind: aiSourceKind, value, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: orgSettings.kind,
+      set: { value, updatedAt: new Date() },
+    });
+};
+
+/**
+ * Has the organization's calls go to its own models on a hosted
+ * deployment too, which starts on Grasp's AI: staff allow its keys, then
+ * its admin chooses them.
+ */
+export const chooseOwnAi = async (): Promise<void> => {
+  await adminCommands().setAiAccess("organization", true);
+  await setAiSource("own");
 };
 
 /**

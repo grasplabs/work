@@ -29,11 +29,12 @@ import {
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 // The key step of Add connection: a back control, the chosen provider's tile as its head, then its
 // address (an endpoint of your own), the key (masked, with show and hide, and Paste while it is
-// empty), an optional name where the host keeps one (`nameField`) and the link to where its keys are made. Connected, the form gives way to
+// empty), that endpoint's output limit, an optional name where the host keeps one (`nameField`) and the link to where its keys are made. Connected, the form gives way to
 // one line that says so. The sheet's foot holds Cancel and Connect, or Done.
 import * as stylex from "@stylexjs/stylex";
 import type { ClipboardEvent } from "react";
 
+import { isOutputLimit, OutputLimitField } from "../ai-provider-fields.tsx";
 import type { AddConnectionProvider, AddConnectionStatus } from "./model.ts";
 import { ProviderMark, ProviderWords } from "./parts.tsx";
 import type { AddConnectionWords } from "./words.ts";
@@ -43,6 +44,7 @@ export interface KeyStepValues {
   key: string;
   name: string;
   address: string;
+  outputLimit: number | null;
 }
 
 const styles = stylex.create({
@@ -104,7 +106,8 @@ export interface KeyStepProps {
   revealed: boolean;
   onReveal: () => void;
   onPaste: () => void;
-  onBack: () => void;
+  /** Back to every provider; left out where there is only this one. */
+  onBack?: (() => void) | undefined;
   onSubmit: () => void;
   /** The form's id, so Connect in the sheet's foot sends it. */
   formId: string;
@@ -188,6 +191,15 @@ const KeyFields = ({
         <FieldError match="valueMissing">{words.keyMissing}</FieldError>
         {status === "refused" && <FieldError match>{refusal}</FieldError>}
       </Field>
+      {provider.address === true && (
+        <OutputLimitField
+          disabled={working}
+          onValueChange={(outputLimit) => {
+            onValues({ ...values, outputLimit });
+          }}
+          value={values.outputLimit}
+        />
+      )}
       {nameField && (
         <Field name="name">
           <FieldLabel>
@@ -231,16 +243,18 @@ export const KeyStep = ({
   ...fields
 }: KeyStepProps) => (
   <div data-slot="add-connection-step" {...stylex.props(styles.step)}>
-    <Button
-      variant="ghost"
-      size="xs"
-      disabled={fields.status === "working"}
-      onClick={onBack}
-      style={styles.back}
-    >
-      <Icon icon={ChevronLeftIcon} />
-      {words.back}
-    </Button>
+    {onBack === undefined ? null : (
+      <Button
+        variant="ghost"
+        size="xs"
+        disabled={fields.status === "working"}
+        onClick={onBack}
+        style={styles.back}
+      >
+        <Icon icon={ChevronLeftIcon} />
+        {words.back}
+      </Button>
+    )}
     <Item variant="outline" size="sm">
       <ProviderMark provider={provider} />
       <ProviderWords provider={provider} />
@@ -256,7 +270,9 @@ export const KeyStep = ({
         aria-label={words.stepName(provider.name)}
         onSubmit={(event) => {
           event.preventDefault();
-          onSubmit();
+          if (isOutputLimit(fields.values.outputLimit)) {
+            onSubmit();
+          }
         }}
       >
         <div {...stylex.props(styles.form)}>

@@ -1,22 +1,26 @@
 /**
  * Grasp's AI for one organization, as Grasp's staff set it: the model its
  * own AI runs on while it runs on Grasp's key, and the most that may come
- * to in a month. Each is saved as one command (`grasp_ai.model`,
- * `grasp_ai.limit`, src/clients/commands.ts) to its core, which checks the
+ * to in a month. Staff also decide who may connect their own keys.
+ * Each change is one command to its core, which checks the
  * model against its own catalog and audits the change. What can be chosen
  * comes from that core's snapshot, so the page offers what the core it
  * talks to can run, whichever release each is on. The organization's own
  * admins see both in its Grasp and choose neither.
  */
 
+import { adminCommandSchema } from "@grasp-os/shared/admin-command";
+import type { AdminCommand } from "@grasp-os/shared/admin-command";
 import type { AdminGraspAi } from "@grasp-os/shared/admin-snapshot";
 import { graspAi } from "@grasp-os/shared/ai-providers";
 import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
+import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
 import type { ComboboxItems } from "@grasp-os/ui/components/combobox";
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldError,
   FieldLabel,
@@ -27,15 +31,24 @@ import {
   Section as Part,
   SectionHeader,
 } from "@grasp-os/ui/components/section-header";
+import { Switch } from "@grasp-os/ui/components/switch";
 import { Text } from "@grasp-os/ui/components/text";
+import { Textarea } from "@grasp-os/ui/components/textarea";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import { z } from "zod";
 
 import { providerName } from "./ai-status-words.ts";
 import { CommandFailure, useCommand } from "./commands.tsx";
 import { nearLimit } from "./platform-spend-sums.ts";
-import { dollars, dollarsWhole, formatPercent } from "./words.ts";
+import {
+  dollars,
+  dollarsWhole,
+  formatPercent,
+  plural,
+  whole,
+} from "./words.ts";
 
 const styles = stylex.create({
   parts: { display: "flex", flexDirection: "column", gap: space["6"] },
@@ -238,12 +251,28 @@ const isLimit = (limit: number | null): limit is number =>
 /** What the limit does now, said so that the bar's colour isn't the only sign. */
 const limitLine = (reached: boolean, near: boolean): string => {
   if (reached) {
-    return "Limit reached. Requests on Grasp’s AI are blocked until next month.";
+    return "Limit reached. Raise the limit or wait for next month.";
   }
-  return near
-    ? "Near the monthly limit. Requests on Grasp’s AI are blocked once the limit is reached until next month."
-    : "Requests on Grasp’s AI are blocked once the limit is reached until next month.";
+  return `${near ? "Near the monthly limit. " : ""}Each request must fit the remaining budget, including pending requests.`;
 };
+
+/** What pending requests hold and what the cache served, apart from what was spent. */
+const RequestMeter = ({
+  meter,
+}: {
+  meter: NonNullable<AdminGraspAi["meter"]>;
+}) => (
+  <>
+    <Text color="muted" size="sm">
+      {`${dollars(meter.heldUsd)} reserved. ${whole(meter.review)} ${plural(meter.review, "request needs", "requests need")} review. Usage is valued at list prices, before invoice reconciliation.`}
+    </Text>
+    {meter.inputTokens > 0 && (
+      <Text color="muted" size="sm">
+        {`Cache reads covered ${formatPercent(meter.cacheReadTokens / meter.inputTokens)} of input tokens (${whole(meter.cacheReadTokens)} of ${whole(meter.inputTokens)}). ${whole(meter.hits)} of ${whole(meter.reported)} reported ${plural(meter.reported, "request", "requests")} had a hit. ${whole(meter.cacheWriteTokens)} ${plural(meter.cacheWriteTokens, "token was", "tokens were")} written to cache.`}
+      </Text>
+    )}
+  </>
+);
 
 /**
  * This month's use of Grasp's AI against the limit that holds now, as a
@@ -280,8 +309,31 @@ const ThisMonth = ({ ai }: { ai: AdminGraspAi }) => {
       <Text color="muted" size="sm">
         {`Spent this month: ${dollars(ai.spentUsd)} of ${dollarsWhole(ai.limitUsd)} (${formatPercent(ai.spentUsd / ai.limitUsd)})${ai.limitChosen ? "" : " (default limit)"}. ${limitLine(reached, near)}`}
       </Text>
+      {ai.meter && <RequestMeter meter={ai.meter} />}
     </div>
   );
+};
+
+/**
+ * Why a chat can't start under `limitUsd` though the month's spend is
+ * still below it: what its request reserves doesn't fit in what is left.
+ * None while it fits, or once spend alone reached the limit, which the
+ * page says already.
+ */
+const chatHoldWords = (ai: AdminGraspAi, limitUsd: number): string | null => {
+  const { model, chatHoldUsd, spentUsd } = ai;
+  const heldUsd = ai.meter?.heldUsd ?? 0;
+  const needed = spentUsd + heldUsd + (chatHoldUsd ?? 0);
+  if (
+    model === null ||
+    chatHoldUsd === undefined ||
+    spentUsd >= limitUsd ||
+    needed <= limitUsd
+  ) {
+    return null;
+  }
+  const left = Math.max(0, limitUsd - spentUsd - heldUsd);
+  return `Chats on ${nameOf(ai, model)} can’t start with a ${dollarsWhole(limitUsd)} limit. Each chat request reserves ${dollars(chatHoldUsd)} before it runs, and ${dollars(left)} is available after ${dollars(spentUsd)} spent and ${dollars(heldUsd)} already reserved. Reserved money isn’t spend: only the request’s actual cost counts once it is known. Set the limit to at least ${dollarsWhole(Math.ceil(needed))} or choose another model.`;
 };
 
 /** Its monthly limit, against what this month came to, said before a lower one is saved. */
@@ -299,6 +351,7 @@ const LimitChoice = ({
   const changed = draft !== undefined && draft !== ai.limitUsd;
   const valid = isLimit(limit);
   const overAlready = changed && valid && ai.spentUsd >= limit;
+  const chatHold = valid ? chatHoldWords(ai, limit) : null;
   return (
     <div {...stylex.props(styles.part)}>
       <Field
@@ -332,6 +385,11 @@ const LimitChoice = ({
           </AlertDescription>
         </Alert>
       ) : null}
+      {chatHold === null ? null : (
+        <Alert live="polite" variant="warning">
+          <AlertDescription>{chatHold}</AlertDescription>
+        </Alert>
+      )}
       <CommandFailure failure={failure} />
       <div {...stylex.props(styles.row)}>
         <Button
@@ -370,6 +428,226 @@ const LimitChoice = ({
 };
 
 /**
+ * One exception of the reconciliation report that can be settled: usage
+ * core holds only an estimate of, matched to exactly one request in the
+ * provider's own records and priced by the report. What of it is sent is
+ * the command's to check.
+ */
+const settleableSchema = z.object({
+  id: z.unknown(),
+  issue: z.literal("incompleteUsage"),
+  match: z.literal("unique"),
+  heldNanos: z.int().positive(),
+  providerRequestId: z.unknown(),
+  providerUsage: z.unknown(),
+  recoverableListNanos: z.int().nonnegative(),
+});
+
+/** `text` as JSON; undefined when it isn't any. */
+const jsonOf = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+/** What staff confirm before a reservation ends, and the command it sends. */
+interface Recovery {
+  effect: string;
+  confirmation: string;
+  action: string;
+  command: AdminCommand;
+}
+
+/**
+ * How `text` ends one reservation: its ID alone releases it, a whole
+ * exception settles it with the provider's counts. Undefined for anything
+ * else; why is never said with what was pasted.
+ */
+const recoveryOf = (text: string): Recovery | undefined => {
+  const released = z.uuid().safeParse(text);
+  if (released.success) {
+    return {
+      effect:
+        "Releasing makes the reserved amount available again. It isn’t a refund and doesn’t change recorded spend. The request must be at least an hour old, but its age or missing usage doesn’t prove it was free.",
+      confirmation: "The provider confirmed it didn’t charge for this request",
+      action: "Release reservation",
+      command: {
+        type: "grasp_ai.release",
+        payload: { id: released.data, confirmedUnbilled: true },
+      },
+    };
+  }
+  const settled = settleableSchema.safeParse(jsonOf(text));
+  if (!settled.success) {
+    return undefined;
+  }
+  const { id, providerRequestId, providerUsage } = settled.data;
+  const { data: command } = adminCommandSchema.safeParse({
+    type: "grasp_ai.settle",
+    payload: { id, providerRequestId, providerUsage, confirmedUsage: true },
+  });
+  if (command?.type !== "grasp_ai.settle") {
+    return undefined;
+  }
+  const { providerUsage: usage } = command.payload;
+  return {
+    effect: `The provider counted ${whole(usage.inputTokens)} input tokens (${whole(usage.cacheReadTokens)} read from cache, ${whole(usage.cacheWriteTokens)} written to cache, ${whole(usage.cacheWriteHourTokens)} of those for one hour) and ${whole(usage.outputTokens)} output tokens. Settling records these counts as spend at list prices instead of the estimate, and ends the reservation. It doesn’t charge the customer.`,
+    confirmation: "These counts match the provider’s record of this request",
+    action: "Settle usage",
+    command,
+  };
+};
+
+/**
+ * Ends one reservation left for review, from the reconciliation report
+ * (scripts/reconcile-grasp-ai.ts): released when the provider charged
+ * nothing, settled when it did. Core checks either against what it holds
+ * and prices the counts itself.
+ */
+const EndReservation = ({ clientId }: { clientId: string }) => {
+  const { busy, failure, give } = useCommand(clientId);
+  const [typed, setTyped] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const text = typed.trim();
+  const recovery = recoveryOf(text);
+  const invalid = text !== "" && recovery === undefined;
+  return (
+    <div {...stylex.props(styles.part)}>
+      <Field data-invalid={invalid} disabled={busy} style={styles.model}>
+        <FieldLabel>End a reservation</FieldLabel>
+        <Textarea
+          autoComplete="off"
+          mono
+          onValueChange={(value) => {
+            setTyped(value);
+            // Confirmed for the request it named, not for another.
+            setConfirmed(false);
+          }}
+          placeholder="Reservation ID or exception"
+          rows={1}
+          spellCheck={false}
+          value={typed}
+        />
+        {invalid ? (
+          <FieldError match={true}>
+            Enter one reservation ID, or one incompleteUsage exception with a
+            unique match and a price.
+          </FieldError>
+        ) : null}
+        <FieldDescription>
+          From the reconciliation report’s exceptions. Enter the ID to release a
+          request the provider didn’t charge for, or paste a whole
+          incompleteUsage exception to settle one it did.
+        </FieldDescription>
+      </Field>
+      {recovery === undefined ? null : (
+        <>
+          <Text size="sm" style={styles.model}>
+            {recovery.effect}
+          </Text>
+          <Field disabled={busy} orientation="horizontal">
+            <Checkbox
+              checked={confirmed}
+              onCheckedChange={(checked) => {
+                setConfirmed(checked === true);
+              }}
+            />
+            <FieldLabel>{recovery.confirmation}</FieldLabel>
+          </Field>
+          <CommandFailure failure={failure} />
+          <div {...stylex.props(styles.row)}>
+            <Button
+              disabled={busy || !confirmed}
+              onClick={() => {
+                void (async () => {
+                  if (await give(recovery.command)) {
+                    setTyped("");
+                    setConfirmed(false);
+                  }
+                })();
+              }}
+              variant="outline"
+            >
+              {recovery.action}
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
+/** Each switch changes one permission, so concurrent changes to the other survive. */
+const AiAccessSettings = ({
+  clientId,
+  access,
+  own,
+}: {
+  clientId: string;
+  access: NonNullable<AdminGraspAi["access"]>;
+  own: boolean;
+}) => {
+  const { busy, failure, give } = useCommand(clientId);
+  return (
+    <Part aria-labelledby="ai-access">
+      <SectionHeader
+        id="ai-access"
+        title="AI provider access"
+        description="Grasp AI is the default. Allow this organization to connect its own provider keys."
+      />
+      <div {...stylex.props(styles.part)}>
+        <Field disabled={busy} orientation="horizontal" style={styles.model}>
+          <FieldContent>
+            <FieldLabel>Organization AI</FieldLabel>
+            <FieldDescription>
+              Admins can connect a shared key and choose models for everyone.
+            </FieldDescription>
+          </FieldContent>
+          <Switch
+            checked={access.organization}
+            onCheckedChange={(allowed) => {
+              void give({
+                type: "grasp_ai.access",
+                payload: { scope: "organization", allowed },
+              });
+            }}
+          />
+        </Field>
+        {own ? (
+          <Alert variant="warning">
+            <AlertDescription>
+              {access.organization
+                ? "This organization uses its own key. Turning off access pauses requests on that key until an admin selects Grasp AI or you restore access."
+                : "Requests on the organization’s key are paused. Restore access or ask an admin to select Grasp AI."}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        <Field disabled={busy} orientation="horizontal" style={styles.model}>
+          <FieldContent>
+            <FieldLabel>Personal AI</FieldLabel>
+            <FieldDescription>
+              Members can connect their own keys for personal use.
+            </FieldDescription>
+          </FieldContent>
+          <Switch
+            checked={access.personal}
+            onCheckedChange={(allowed) => {
+              void give({
+                type: "grasp_ai.access",
+                payload: { scope: "personal", allowed },
+              });
+            }}
+          />
+        </Field>
+        <CommandFailure failure={failure} />
+      </div>
+    </Part>
+  );
+};
+
+/**
  * An organization's Grasp's AI, as its Grasp says it is now (`graspAi`;
  * null when it couldn't read which keys Grasp has there).
  */
@@ -380,31 +658,43 @@ export const GraspAiSettings = ({
   clientId: string;
   graspAi: AdminGraspAi | null;
 }) => (
-  <Part aria-labelledby="grasp-ai">
-    <SectionHeader
-      description="The monthly limit applies to organization requests on Grasp’s keys. Organization admins can see the model and limit. Only Grasp staff can change them."
-      id="grasp-ai"
-      title="AI budget (USD)"
-    />
-    {ai === null ? (
-      <Alert variant="warning">
-        <AlertDescription>
-          Could not check which Grasp AI keys are available for this
-          organization right now. Try again in a moment.
-        </AlertDescription>
-      </Alert>
-    ) : null}
-    {ai === null ? null : (
-      <div {...stylex.props(styles.parts)}>
-        {ai.source === "grasp" ? null : (
-          <Text color="muted" size="sm">
-            This organization currently uses its own AI provider key. These
-            settings take effect if its admins switch to Grasp’s AI.
-          </Text>
-        )}
-        <ModelChoice ai={ai} clientId={clientId} />
-        <LimitChoice ai={ai} clientId={clientId} />
-      </div>
+  <>
+    {ai?.access === undefined ? null : (
+      <AiAccessSettings
+        clientId={clientId}
+        access={ai.access}
+        own={ai.source === "own"}
+      />
     )}
-  </Part>
+    <Part aria-labelledby="grasp-ai">
+      <SectionHeader
+        description="The monthly limit applies to organization requests on Grasp’s keys. Organization admins can see the model and limit. Only Grasp staff can change them."
+        id="grasp-ai"
+        title="AI budget (USD)"
+      />
+      {ai === null ? (
+        <Alert variant="warning">
+          <AlertDescription>
+            Could not check which Grasp AI keys are available for this
+            organization right now. Try again in a moment.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {ai === null ? null : (
+        <div {...stylex.props(styles.parts)}>
+          {ai.source === "grasp" ? null : (
+            <Text color="muted" size="sm">
+              These settings take effect if the organization switches to Grasp
+              AI.
+            </Text>
+          )}
+          <ModelChoice ai={ai} clientId={clientId} />
+          <LimitChoice ai={ai} clientId={clientId} />
+          {ai.meter !== undefined && ai.meter.review > 0 ? (
+            <EndReservation clientId={clientId} />
+          ) : null}
+        </div>
+      )}
+    </Part>
+  </>
 );

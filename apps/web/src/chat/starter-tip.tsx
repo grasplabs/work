@@ -20,6 +20,9 @@ export const useStarterReason = (
       ? t`Grasp can't be reached.`
       : t`Models didn't load.`;
   }
+  if (unavailable?.why === "personal") {
+    return unavailable.text;
+  }
   if (unavailable?.why === "provider") {
     return t`No AI provider connected.`;
   }

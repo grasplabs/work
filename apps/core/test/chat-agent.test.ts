@@ -5,6 +5,7 @@ import {
   fauxAssistantMessage,
   fauxProvider,
   fauxText,
+  fauxThinking,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import type { FauxResponseStep } from "@earendil-works/pi-ai/providers/faux";
@@ -16,7 +17,6 @@ import {
   InboxDoc,
   LiveDoc,
   MemoryStorage,
-  UserEntry,
 } from "@earendil-works/pi-durable";
 import type {
   Conversation,
@@ -36,6 +36,7 @@ import type { CodeRunEnd, TurnSkill } from "../src/agent.ts";
 import {
   chatAgent,
   changedConnections,
+  goOnText,
   guardedStream,
   mustWithhold,
   noteKind,
@@ -147,6 +148,10 @@ const call = (name: string, args: JsonObject) =>
   fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
 
 const says = (text: string) => fauxAssistantMessage(fauxText(text));
+
+/** A response the model's output limit cut off in `part`. */
+const cutOff = (part: Parameters<typeof fauxAssistantMessage>[0]) =>
+  fauxAssistantMessage(part, { stopReason: "length" });
 
 /** The word code reads that a chat may later no longer read. */
 const secretWord = "marigold";
@@ -369,9 +374,7 @@ const openChat = async (
   ) => {
     queue.push(...responses);
     return await opened.root.submit(
-      typeof question === "string"
-        ? { type: "input", content: question }
-        : { type: "input", content: question, entry: { kind: questionKind } },
+      { type: "input", content: question, entry: { kind: questionKind } },
       context
     );
   };
@@ -858,6 +861,96 @@ describe("what a chat can no longer read", () => {
     await chat.withheld();
     await chat.ask("Again?", [chat.reply(says("Withheld"))]);
     expect(JSON.stringify(chat.requests.at(-1))).not.toContain(secretWord);
+  });
+
+  it("withholds what the model wrote after a withheld result, past a response the limit cut off that its run went on from", async () => {
+    const chat = await openChat();
+    await chat.ask("Read", [
+      chat.reply(call("codemode", { code: readsSecretWord })),
+      chat.reply(cutOff(fauxToolCall("codemode", { code: "return" }))),
+      chat.reply(says(`It says ${secretWord}`)),
+    ]);
+    const wentOn = JSON.stringify(chat.requests.at(-1)).includes(goOnText);
+    chat.revoked.add("run-1");
+    await chat.withheld();
+    await chat.ask("Again?", [chat.reply(says("Withheld"))]);
+    expect({
+      wentOn,
+      secret: JSON.stringify(chat.requests.at(-1)).includes(secretWord),
+    }).toStrictEqual({ wentOn: true, secret: false });
+  });
+
+  it.each([
+    {
+      cut: "thinking and blank text",
+      parts: [fauxThinking("Which file first?"), fauxText("\n\n")],
+      sent: [],
+    },
+    {
+      cut: "words, then a call",
+      parts: [
+        fauxText("I'll write it now."),
+        fauxText("\n"),
+        fauxToolCall("codemode", { code: "return" }),
+      ],
+      sent: [[fauxText("I'll write it now.")]],
+    },
+  ])(
+    "goes on from a response the limit cut off in $cut, sending back only its words",
+    async ({ parts, sent }) => {
+      const chat = await openChat();
+      await chat.ask("Build it.", [
+        chat.reply(cutOff(parts)),
+        chat.reply(says("Done.")),
+      ]);
+      const request = chat.requests.at(-1) ?? [];
+      expect({
+        wentOn: JSON.stringify(request).includes(goOnText),
+        sent: request.flatMap((message) =>
+          message.role === "assistant" ? [message.content] : []
+        ),
+        results: resultsIn(request),
+      }).toStrictEqual({ wentOn: true, sent, results: [] });
+    }
+  );
+
+  it("withholds the first answer after a turn the limit kept from any, though the person's question came between", async () => {
+    const chat = await openChat();
+    const cut = () =>
+      chat.reply(cutOff(fauxToolCall("codemode", { code: "return" })));
+    await chat.ask("Read", [
+      chat.reply(call("codemode", { code: readsSecretWord })),
+      cut(),
+      cut(),
+      cut(),
+    ]);
+    const asked = chat.modelCalls();
+    await chat.ask("Try again.", [chat.reply(says(`It says ${secretWord}`))]);
+    chat.revoked.add("run-1");
+    await chat.withheld();
+    await chat.ask("Again?", [chat.reply(says("Withheld"))]);
+    expect({
+      asked,
+      secret: JSON.stringify(chat.requests.at(-1)).includes(secretWord),
+    }).toStrictEqual({ asked: 4, secret: false });
+  });
+
+  it("goes on from no response the limit cut off once what it read was revoked: the turn stops, and sends no request after", async () => {
+    const chat = await openChat();
+    let asked = 0;
+    await chat.ask("Read", [
+      chat.reply(call("codemode", { code: readsSecretWord })),
+      () => {
+        chat.revoked.add("run-1");
+        asked = chat.modelCalls();
+        return cutOff(fauxThinking("Which file first?"));
+      },
+      chat.reply(says("Stopped")),
+    ]);
+    expect({
+      stopped: chat.stopped.length,
+      sent: chat.modelCalls() - asked,
+    }).toStrictEqual({ stopped: 1, sent: 0 });
   });
 
   it("withholds a revoked recall a question carried, and what was written after it, once withheld", async () => {
@@ -1454,7 +1547,7 @@ describe("withholding around pi's compaction and queue", () => {
       at: "the question",
       question: `Did it go? ${"y".repeat(1500)}`,
       answer: `It went: ${secretWord}`,
-      kind: UserEntry.kind,
+      kind: questionKind,
     },
     {
       at: "the answer",

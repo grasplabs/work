@@ -166,11 +166,16 @@ export const AskOrCompose = ({
   const noProvider = boxOff(composer.models, composer.model);
   const { onRetry } = composer;
   const { writing, wrote } = useWriting();
-  const asked = asking !== undefined && typing !== asking.callId && !writing;
+  const asked =
+    composer.personalUnavailable !== true &&
+    asking !== undefined &&
+    typing !== asking.callId &&
+    !writing;
   // What the chat is about never goes: where the band over the box has no
   // place for it, it stands on its own.
   const { subject } = composer;
-  const bandless = asked || noProvider || offer !== undefined;
+  const hideOffer = asked || noProvider;
+  const bandless = hideOffer || offer !== undefined;
   // Type instead (or Escape) takes focus to the box; Back to the question,
   // to the question; once each is drawn.
   const room = useRef<HTMLDivElement>(null);
@@ -218,7 +223,7 @@ export const AskOrCompose = ({
       ref={room}
       {...stylex.props(styles.room)}
     >
-      <AskOfferSaid offer={asked || noProvider ? undefined : offer} />
+      <AskOfferSaid offer={hideOffer ? undefined : offer} />
       {bandless && subject?.scoped === true ? (
         <div {...stylex.props(styles.scope)}>
           {subject.line}

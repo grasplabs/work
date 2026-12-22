@@ -58,15 +58,19 @@ const styles = stylex.create({
 /** The box while no AI provider is connected: a link to connect one for `canConnect`, else a line. */
 export const NoProviderBox = ({
   canConnect,
+  personal,
   style,
 }: {
   canConnect: boolean;
+  personal: boolean;
   /** Layout only, as the box's own. */
   style?: LayoutStyle;
 }) => {
   const { t } = useLingui();
-  const words = t`Off until an AI provider is connected`;
-  if (!canConnect) {
+  const words = personal
+    ? t`Personal AI is unavailable. Check Settings › Personal AI.`
+    : t`Off until an AI provider is connected`;
+  if (!canConnect && !personal) {
     return (
       <p data-slot="no-provider-box" {...stylex.props(styles.box, style)}>
         <span {...stylex.props(styles.words)}>{words}</span>
@@ -75,9 +79,13 @@ export const NoProviderBox = ({
   }
   return (
     <Link
-      aria-label={t`Off until an AI provider is connected. Go to AI providers.`}
+      aria-label={
+        personal
+          ? words
+          : t`Off until an AI provider is connected. Go to AI providers.`
+      }
       data-slot="no-provider-box"
-      to="/settings/ai-providers"
+      to={personal ? "/settings/personal-ai" : "/settings/ai-providers"}
       {...stylex.props(styles.box, styles.link, focusRing, style)}
     >
       <span {...stylex.props(styles.words)}>{words}</span>

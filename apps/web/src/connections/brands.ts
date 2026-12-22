@@ -62,6 +62,7 @@ export const aiProviderLogos: Partial<
   Record<OrganizationProviderId, IconData>
 > = {
   anthropic: AnthropicLogo,
+  gemini: GoogleLogo,
   openai: OpenAiLogo,
   mistral: MistralLogo,
   openrouter: OpenRouterLogo,

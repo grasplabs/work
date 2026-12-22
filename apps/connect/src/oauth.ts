@@ -90,6 +90,7 @@ import {
   connectionTools,
   oauthFlows,
   pendingActions,
+  personalAiProviderKeys,
   tokenRevocations,
 } from "./db/schema.ts";
 import { readDirectory } from "./directory.ts";
@@ -2642,8 +2643,8 @@ export const disconnect = async (
 /**
  * Disconnects every personal connection of the people `ownerUserIds`, each
  * as `disconnect` does, spends the OAuth flows they still have open, so
- * none of them finishes into a new connection, and drops every action held
- * for them. For the admin who removed
+ * none of them finishes into a new connection, and drops their personal AI
+ * key and every action held for them. For the admin who removed
  * them, or for core itself (`person` null), which retries until a call
  * completes; core calls it only for people it removed. A flow already
  * past its spending when this runs can still finish; core's retry catches
@@ -2673,7 +2674,12 @@ export const disconnectPersonal = async (
   // The IDs as one JSON parameter: D1 binds at most 100 to a statement,
   // and a full list of owners is that many on its own.
   const owners = sql`(SELECT value FROM json_each(${JSON.stringify(ownerUserIds)}))`;
-  await db.delete(oauthFlows).where(sql`${oauthFlows.userId} IN ${owners}`);
+  await db.batch([
+    db.delete(oauthFlows).where(sql`${oauthFlows.userId} IN ${owners}`),
+    db
+      .delete(personalAiProviderKeys)
+      .where(sql`${personalAiProviderKeys.userId} IN ${owners}`),
+  ]);
   const owned = await db
     .select()
     .from(connections)

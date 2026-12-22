@@ -53,6 +53,7 @@ import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import {
+  chooseOwnAi,
   fakeProvider,
   fakeProviderFor,
   recallDecision,
@@ -323,6 +324,7 @@ describe("App writes held in one chat", () => {
         says("Sunny."),
       ]);
       const object = chatObjectOf(notes.chats.stub, notes.chat.id);
+      await chooseOwnAi();
       const restore = await setObjectEnv(object, {
         RUNTIME_PROFILE: "cloudflare",
         CONNECT: testBinding("DECISION_CONNECT"),

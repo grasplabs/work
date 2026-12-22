@@ -8,10 +8,13 @@ import {
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, beforeEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { removeSource } from "../src/brain/index.ts";
+import { graspAiRequests } from "../src/db/core/schema.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { homeBriefThreadDecisionSchema } from "../src/home-brief-cache.ts";
@@ -35,6 +38,7 @@ import { models } from "../src/models.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { allEvents } from "./audit-events.ts";
 import { platformOpenAiKey } from "./connect-providers.ts";
+import { afterHold } from "./grasp-ai-holds.ts";
 import { ownGmail, triaged } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { carrying, plan, release, sentCount } from "./platform-providers.ts";
@@ -852,6 +856,80 @@ describe("Home decision gateway", () => {
     });
     expect(result.microDollars).toBeGreaterThan(25);
   });
+
+  it.each([
+    {
+      name: "releases the hold when Google refuses",
+      reply: { status: 429 },
+      request: { state: "refused", heldNanos: 0 },
+    },
+    {
+      name: "keeps the hold for review when Google fails",
+      reply: { status: 503 },
+      // The whole window at $0.10 a million, not what this mail weighs.
+      request: { state: "review", heldNanos: 26_214_400 },
+    },
+    {
+      name: "settles an answer",
+      reply: { status: 200, body: valid },
+      request: { state: "reported", heldNanos: 0 },
+    },
+  ])("$name, with the provider's request ID", async ({ reply, request }) => {
+    const id = `goog-${crypto.randomUUID()}`;
+    await plan(token, [{ ...reply, headers: { "x-request-id": id } }]);
+    await models(hosted()).decide(call);
+    await vi.waitFor(async () => {
+      const [row] = await drizzle(env.DB)
+        .select()
+        .from(graspAiRequests)
+        .where(eq(graspAiRequests.providerRequestId, id));
+      expect(row).toMatchObject({ ...request, reservedNanos: 26_214_400 });
+    });
+  });
+
+  it.each([
+    { batch: "the first batch", count: 1 },
+    { batch: "a later batch", count: 3 },
+  ])(
+    "sends nothing for $batch when the organization switches to its own key as it takes its hold, and releases it",
+    async ({ count }) => {
+      const db = drizzle(env.DB);
+      await db.delete(graspAiRequests);
+      const before = await sentCount(token);
+      const sentSince = async () => (await sentCount(token)) - before;
+      await plan(
+        token,
+        Array.from({ length: count - 1 }, () => ({ status: 200, body: valid }))
+      );
+      // The switch lands once the last hold is taken, before anyone hears,
+      // and once every earlier batch went out.
+      let holds = 0;
+      const switching = afterHold(env.DB, async () => {
+        holds += 1;
+        if (holds === count) {
+          await vi.waitUntil(async () => (await sentSince()) === count - 1, {
+            interval: 5,
+          });
+          await fund("own");
+        }
+      });
+      const result = await models({ ...hosted(), DB: switching }).decide({
+        ...call,
+        items: Array.from({ length: count }, () => item),
+      });
+      expect(result.filtered).toStrictEqual([]);
+      await expect(sentSince()).resolves.toBe(count - 1);
+      await vi.waitFor(async () => {
+        const rows = await db.select().from(graspAiRequests);
+        const states = rows.map(({ state }) => state);
+        expect(states).toHaveLength(count);
+        expect(states).not.toContain("pending");
+        expect(rows).toContainEqual(
+          expect.objectContaining({ state: "refused", heldNanos: 0 })
+        );
+      });
+    }
+  );
 
   it("rejects a shadow call without both approval and explicit opt-in", async () => {
     const initial = await sentCount(token);

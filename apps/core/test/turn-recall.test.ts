@@ -99,6 +99,7 @@ import { appConnection } from "./mail-connection.ts";
 import { embedStatements, meantAs } from "./meaning-vectors.ts";
 import {
   answeringProvider,
+  chooseOwnAi,
   fakeProvider,
   recallDecision,
 } from "./model-provider.ts";
@@ -4326,6 +4327,7 @@ describe("the recall before a question hands over memories", setUpTime, () => {
       readers
     );
     const object = chatObjectOf(chat.stub, chat.chat.id);
+    await chooseOwnAi();
     await withEnv(
       { stub: object },
       {

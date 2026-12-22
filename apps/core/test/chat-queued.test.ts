@@ -13,6 +13,7 @@ import { AgentConversation } from "../src/agent-conversation.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
+import { adminCommands } from "./admin-command.ts";
 import {
   activeTurnIn,
   chatObjectOf,
@@ -25,10 +26,14 @@ import {
 } from "./agent-chat.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
-import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
+import {
+  answeringProvider,
+  fakeProvider,
+  fakeProviderFor,
+} from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { withMembershipReads } from "./object-db.ts";
-import { signedInApi, signedInWithRole } from "./sign-in.ts";
+import { outcome, signedInApi, signedInWithRole } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
 // A question sent while the chat's agent works on another is queued into
@@ -153,6 +158,26 @@ const keptOf = async (
   );
 };
 
+/** Has `person` pay for their own chats on `ownModel` with a key of theirs: its revision. */
+const choosesOwnKey = async (
+  person: Person,
+  ownModel: string,
+  key = `test-personal-${crypto.randomUUID()}`,
+  replaces: string | null = null
+): Promise<string> => {
+  await adminCommands().setAiAccess("personal", true);
+  const saved = await person.api.personalAi.save(
+    {
+      provider: ownModel.startsWith("openai/") ? "openai" : "anthropic",
+      model: ownModel,
+      key,
+      enabled: true,
+    },
+    replaces
+  );
+  return saved.revision;
+};
+
 describe("a question sent while the agent answers", slow, () => {
   it("takes a credential continuation only as its own private turn", async () => {
     const ann = await signedInApi(idp, "user");
@@ -259,6 +284,125 @@ describe("a question sent while the agent answers", slow, () => {
       await settled(tab);
       expect(asked(tab)).toStrictEqual(["France?", "Germany?"]);
       expect(JSON.stringify(provider.requests)).toContain(secretRef);
+    } finally {
+      first.release();
+    }
+  });
+
+  // The turn's model answers what is queued into it, so a question meant
+  // for the person's own key must not join a turn the organization pays
+  // for, nor one on a key they since replaced.
+  it.each([
+    { on: "the same model", personalModel: model },
+    { on: "another provider's model", personalModel: "openai/gpt-5.4" },
+  ])(
+    "never joins the organization's turn once its person chose their own key for $on",
+    async ({ personalModel }) => {
+      const ann = await signedInApi(idp, "user");
+      const first = pausedReply(says("Paris."), 2);
+      const provider = await fakeProvider(first.reply);
+      const chat = await startedChat(ann, "Capitals");
+      const tab = await follow(ann, chat.id);
+      try {
+        await ann.api.chats.send(chat.id, { text: "France?", model });
+        await first.reached;
+        await choosesOwnKey(ann, personalModel);
+        await expect(
+          outcome(
+            ann.api.chats.send(chat.id, {
+              text: "My private plan?",
+              model: personalModel,
+            })
+          )
+        ).resolves.toBe("agent.payer_changed");
+        first.release();
+        await settled(tab);
+        expect({
+          asked: asked(tab),
+          everQueued: tab.everQueued(),
+          reached: JSON.stringify([
+            provider.requests,
+            provider.analyses,
+            provider.titles,
+          ]).includes("My private plan?"),
+        }).toStrictEqual({
+          asked: ["France?"],
+          everQueued: [],
+          reached: false,
+        });
+      } finally {
+        first.release();
+      }
+    }
+  );
+
+  it("joins a turn on its person's own key only while that key is the one saved", async () => {
+    const ann = await signedInApi(idp, "user");
+    const first = pausedReply(says("Paris."), 2);
+    const replies = [first.reply];
+    const key = `test-personal-${crypto.randomUUID()}`;
+    await answeringProvider(() => replies.shift(), {
+      models: [model],
+      // Answered in the same script, as a key of Grasp's is.
+      platformKeys: [key],
+    });
+    const revision = await choosesOwnKey(ann, model, key);
+    const chat = await startedChat(ann, "Capitals");
+    const tab = await follow(ann, chat.id);
+    try {
+      await ann.api.chats.send(chat.id, { text: "France?", model });
+      await first.reached;
+      await ann.api.chats.send(chat.id, { text: "Germany?", model });
+      await vi.waitFor(() => {
+        expect(tab.queued()).toStrictEqual(["Germany?"]);
+      });
+      await choosesOwnKey(ann, model, undefined, revision);
+      await expect(
+        outcome(ann.api.chats.send(chat.id, { text: "Spain?", model }))
+      ).resolves.toBe("agent.payer_changed");
+      expect(tab.everQueued()).toStrictEqual(["Germany?"]);
+    } finally {
+      await ann.api.chats.cancel(chat.id);
+      first.release();
+    }
+  });
+
+  it("still joins a turn of a chat app's conversation, which never runs on a person's key", async () => {
+    const ann = await signedInApi(idp, "user");
+    const first = pausedReply(says("Paris."), 2);
+    await fakeProvider(first.reply, says("Berlin."));
+    const chat = await startedChat(ann, "Capitals");
+    const id = personalWorkspaceId(ann.userId);
+    const session = chatObjectOf(workspace(env, id), chat.id);
+    const running = session.run({
+      turnId: "turn-teams",
+      sentAt: Date.now(),
+      scope: {
+        workspaceId: id,
+        agentId: chatAgentId,
+        chatId: chatIdSchema.parse(chat.id),
+        personId: ann.userId,
+        via: "teams",
+        ownChat: true,
+      },
+      modelKey: { credential: "organization" },
+      question: { text: "France?", model, files: [] },
+      shared: false,
+      personal: true,
+      context: { skills: [] },
+    });
+    try {
+      await first.reached;
+      await choosesOwnKey(ann, model);
+      await expect(
+        queueIn(session, "turn-teams", {
+          id: "question-b",
+          text: "Germany?",
+          files: [],
+        })
+      ).resolves.toBeTruthy();
+      first.release();
+      await expect(running).resolves.toMatchObject({ answer: "Berlin." });
     } finally {
       first.release();
     }
@@ -622,6 +766,7 @@ describe("a question sent while the agent answers", slow, () => {
         personId: userId,
         via: "web",
       },
+      modelKey: { credential: "organization" as const },
       question: { text: "First?", model, files: [] },
       shared: false,
       personal: true,
@@ -704,6 +849,7 @@ describe("a question sent while the agent answers", slow, () => {
         personId: userId,
         via: "web",
       },
+      modelKey: { credential: "organization" as const },
       question: { text: "First?", model, files: [] },
       shared: false,
       personal: true,

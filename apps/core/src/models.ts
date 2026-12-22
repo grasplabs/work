@@ -19,6 +19,7 @@ import {
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
+import type { ProviderTokens } from "@grasp-os/shared/admin-command";
 import {
   agentConfigPath,
   agentConversationPath,
@@ -29,7 +30,7 @@ import {
   platformRouteOf,
 } from "@grasp-os/shared/ai-providers";
 import type {
-  AiProviderId,
+  AiAccess,
   AiProviderRoutes,
   PlatformRoute,
   ProviderTrouble,
@@ -39,6 +40,7 @@ import {
   auditEventSchema,
   auditIdentifierMaxLength,
   createAuditEvent,
+  delegateActorOf,
 } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import { deadline, idleDeadline } from "@grasp-os/shared/deadline";
@@ -70,6 +72,8 @@ import type { Speech } from "@grasp-os/shared/voice";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
+import { chatAuthority, chatContext } from "./agent-scope.ts";
+import type { AgentScope } from "./agent-scope.ts";
 import {
   aiRoutesOf,
   graspAiOf,
@@ -83,16 +87,33 @@ import { allInOrder } from "./in-order.ts";
 import { catalogWindowOf, parseModelRef } from "./model-catalog.ts";
 import type { ModelRef } from "./model-catalog.ts";
 import { decideInbox } from "./model-decisions.ts";
+import {
+  answerCapOf,
+  canStart,
+  countedAs,
+  endUnanswered,
+  isCount,
+  quoteModel,
+  reserveRequest,
+  tookNothing,
+  usageCounter,
+} from "./model-meter.ts";
+import type { Reservation } from "./model-meter.ts";
 import { usageCost } from "./model-prices.ts";
 import { judgeCall } from "./model-rules.ts";
 import type { Refusal } from "./model-rules.ts";
-import { graspAiMonth, spendMonth } from "./model-spend.ts";
+import { chatTurnPurpose } from "./model-spend.ts";
 import {
+  credentialOf,
   connectRequest,
   connectSocket,
   connectRoute,
+  sameCredential,
 } from "./model-transport-connect.ts";
-import type { ConnectTarget } from "./model-transport-connect.ts";
+import type {
+  ConnectTarget,
+  ModelCredential,
+} from "./model-transport-connect.ts";
 import { failureOfResponse, streamRoute } from "./model-transport.ts";
 import type {
   RequestCache,
@@ -101,6 +122,8 @@ import type {
 } from "./model-transport.ts";
 import { keepingProvenance, recordResponse } from "./model-usage.ts";
 import type { ProviderNote, UsageRecord } from "./model-usage.ts";
+import { personalChatChoice } from "./personal-ai.ts";
+import { personalWorkspaceId } from "./personal-workspace.ts";
 import { platformAi } from "./platform-ai.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
 import {
@@ -137,16 +160,10 @@ import type { AgentRef, HearingRef, VoiceRef } from "./voice-models.ts";
 // response used and cost are the gateway's, the same whatever the
 // transport.
 //
-// Spend is metered after each response, as the usual gateways do: the
-// request goes straight to the provider, and once it answered, what it
-// used and cost (pi's `calculateCost`, at list prices) is written in the
-// same batch as its audit event, in the background (model-usage.ts).
-// Nothing is reserved or counted before a request, so the accounting can
-// never fail or hold up a call: clients pay their providers on their own
-// keys, and the spend overview is an overview (model-spend.ts). A
-// provider's rate limit is its own (`model.rate_limited`), and a workflow
-// run's model calls are held by its own limits (`maxModelCalls`, and its
-// lineage's host calls).
+// Each Grasp AI dispatch reserves against the organization's monthly
+// limit before Connect sees it. Customer keys and Grasp's internal work
+// only contribute to the spend overview. All three use the same pricing
+// and cache counts after the provider answers.
 
 /**
  * The most tokens a request's answer may take: the call's cap, never above
@@ -186,7 +203,8 @@ const statesOwnMaximum = ({ maxTokens, contextWindow }: Model<Api>): boolean =>
  * whose input and cap pass the window, by their own count of the input,
  * and OpenRouter prices a request at its cap before it routes it, which a
  * key's limit or a small balance can refuse (402). Only chat completions
- * reach such models (model-catalog.ts).
+ * reach such models (model-catalog.ts). An agent loop's request to an
+ * OpenAI-compatible endpoint may go without one too (`loopAnswerCap`).
  */
 const withoutAnswerCap = (route: TransportRoute): TransportRoute => ({
   ...route,
@@ -203,6 +221,20 @@ const withoutAnswerCap = (route: TransportRoute): TransportRoute => ({
     return uncapped;
   },
 });
+
+/**
+ * How an agent loop's request (a chat's, a builder's) that names no cap of
+ * its own caps its answer on an organization's or a person's own endpoint:
+ * at what they set for it, else not at all. The endpoint says nothing of
+ * its models' maximum, so the catalog's is only assumed
+ * (`compatibleModel`): never a reason to cut an answer short, nor to hold
+ * the limit they set to it. pi still fits a cap into the window.
+ */
+const loopAnswerCap = ({
+  ref,
+  endpointLimit,
+}: Pick<Route, "ref" | "endpointLimit">): number | "none" | undefined =>
+  ref.provider === "openai-compatible" ? (endpointLimit ?? "none") : undefined;
 
 /**
  * How long a call read whole (`call`) may take, retries included, when it
@@ -247,6 +279,26 @@ const maxRetries = 2;
  */
 const rateLimitWaitMs = 60_000;
 
+/** The organization's providers and Grasp's, from connect; failed when unread. */
+const routesOrFailed = async (env: Env): Promise<AiProviderRoutes> => {
+  try {
+    return await aiRoutesOf(env);
+  } catch (error) {
+    // Never a guess: without connect's word, no key is known to use.
+    log.error("model.routes_unreadable", errorFields(error));
+    throw modelErrors.create("model.failed");
+  }
+};
+
+/** The organization and platform routes, and which keys may be used. */
+const routedBy = async (env: Env) => {
+  const [routes, settings] = await allInOrder([
+    routesOrFailed(env),
+    readAiSettings(env),
+  ]);
+  return { routes, ...settings };
+};
+
 /** The models the organization's calls may use now. */
 export interface ModelsNow {
   /**
@@ -261,11 +313,28 @@ export interface ModelsNow {
  * (the default, a chat's choices, a binding's approval).
  */
 export const modelSettings = async (env: Env): Promise<ModelsNow> => {
-  const [routes, { choice, source, grasp }] = await Promise.all([
-    aiRoutesOf(env),
-    readAiSettings(env),
-  ]);
+  const { routes, choice, source, grasp } = await routedBy(env);
   return { models: usableModels(routes, choice, source, grasp) };
+};
+
+/** A chat can use the enabled personal model alone, or the organization's list. */
+export const chatModelSettings = async (env: Env, userId: string) => {
+  const { routes, choice, source, grasp, access } = await routedBy(env);
+  const {
+    route: personal,
+    available,
+    invalid,
+  } = await personalChatChoice(env, userId, access);
+  if (invalid === true) {
+    return { models: [], personalAvailable: true, personalUnavailable: true };
+  }
+  return {
+    models:
+      personal === undefined
+        ? usableModels(routes, choice, source, grasp)
+        : [personal.model],
+    ...(available ? { personalAvailable: true } : {}),
+  };
 };
 
 /**
@@ -731,13 +800,12 @@ const receivedChars = ({ content }: AssistantMessage): number => {
  * transport, the provider, the provider's region and whose key, and on
  * Grasp's key which of its features it is for. Identifiers only.
  */
-interface Way {
+type Way = ModelCredential & {
   transport: string;
   provider: string;
   region: string;
-  credential: "organization" | "platform";
   feature?: PlatformAiFeature;
-}
+};
 
 /** A call the gateway took: its model, and the way it goes. */
 interface Admitted {
@@ -764,11 +832,19 @@ interface Route extends Admitted {
    */
   fallbacks: readonly string[];
   /**
+   * The longest answer whoever added this OpenAI-compatible endpoint set
+   * for it, which an agent loop's request asks for (`loopAnswerCap`); none
+   * leaves it to the endpoint.
+   */
+  endpointLimit?: number | undefined;
+  /**
    * Whether a provider request of this call may already have been billed
    * (an answer came, or a request's fate is unknown): from then on the
    * call never falls back (`fallbackOf`). Set as its requests end.
    */
   billed?: boolean;
+  /** The first dispatch uses admission's check of access and payer. Recheck after a wait or answer. */
+  dispatched?: boolean;
   /** Core's env, to record each response. */
   env: Env;
   /** The caller's last check before each provider request (`ModelCall.beforeSend`). */
@@ -804,6 +880,15 @@ type RequestFate = "refused" | "maybe_billed";
 
 /** What the gateway said about a request, once it answered. */
 interface GatewayResponse {
+  reservation?: Reservation;
+  dispatchRefusal?:
+    | "model.grasp_limit_reached"
+    | "model.personal_unavailable"
+    | "model.not_allowed";
+  /** The cap on the answer in the request being sent (`answerCapOf`). */
+  answerCap?: number | undefined;
+  /** What the provider's own events count, once whole (`usageCounter`). */
+  counted?: ProviderTokens | undefined;
   status: number | undefined;
   logId: string | undefined;
   /** Characters of the request's body as sent; 0 before it was. */
@@ -974,10 +1059,7 @@ const requestFateOf = (
   if (provider === "anthropic" && status === 529 && refusal.overloaded) {
     return "refused";
   }
-  // Timeouts and conflicts may describe work already in progress.
-  return status >= 400 && status < 500 && status !== 408 && status !== 409
-    ? "refused"
-    : "maybe_billed";
+  return tookNothing(status) ? "refused" : "maybe_billed";
 };
 
 /** A `retry-after` in whole seconds, as opposed to a date. */
@@ -1065,6 +1147,75 @@ const watchedBody = (answered: Response, onBytes: () => void): Response => {
   return new Response(body, answered);
 };
 
+/** Staff access and who pays, read again for a send that no longer follows
+ * right on its admission (`stale`): a retry, which reuses its route, and one
+ * that waited for its hold. Connect independently checks a personal key's
+ * revision at dispatch. */
+const checkDispatchAccess = async (
+  route: Route,
+  response: GatewayResponse,
+  stale: boolean
+) => {
+  const { credential, feature } = route.way;
+  if (
+    !stale ||
+    // Grasp's own features are Grasp's to pay for, whatever is chosen.
+    (credential === "platform" && feature !== "organization")
+  ) {
+    return;
+  }
+  const { access, source, choice } = await readAiSettings(route.env);
+  const allowed = {
+    personal: access.personal,
+    // No choice is left without access or a readable source.
+    organization:
+      route.via.kind === "test"
+        ? access.organization
+        : source === "own" && choice !== null,
+    platform: source === "grasp",
+  };
+  if (!allowed[credential]) {
+    response.dispatchRefusal =
+      credential === "personal"
+        ? "model.personal_unavailable"
+        : "model.not_allowed";
+    throw modelErrors.create(response.dispatchRefusal);
+  }
+};
+
+/**
+ * What a provider's refusal says, and the refusal to pass on. One whose
+ * body broke off still has its status and headers: it says nothing more,
+ * and goes on without the body nobody could read.
+ */
+const readRefusal = async (
+  answered: Response
+): Promise<{ refusal: ProviderRefusal; passed: Response }> => {
+  try {
+    const refusal = refusalOf(await answered.clone().text());
+    return { refusal, passed: answered };
+  } catch {
+    return { refusal: refusalOf(""), passed: new Response(null, answered) };
+  }
+};
+
+/** The ID of the request about to be sent, and on Grasp's AI its hold. */
+const reserveDispatch = async (
+  { env, way, call, ref }: Route,
+  response: GatewayResponse
+): Promise<{ id: string; reservation?: Reservation }> => {
+  if (way.credential !== "platform" || way.feature !== "organization") {
+    return { id: crypto.randomUUID() };
+  }
+  const quote = quoteModel(ref, response.answerCap);
+  const reservation = await reserveRequest(env, call.model, quote);
+  if (!reservation) {
+    response.dispatchRefusal = "model.grasp_limit_reached";
+    throw new Error("Grasp AI limit reached");
+  }
+  return { id: reservation.id, reservation };
+};
+
 /**
  * Opens one request through the gateway: the model's answer as it streams
  * in, and the gateway's response once it came. pi reports a failed request
@@ -1081,12 +1232,15 @@ const open = async (
     waitsUntil,
     onBytes,
     cache,
+    loop = false,
   }: {
     signal: AbortSignal;
     endsAt: number;
     waitsUntil: number;
     onBytes?: () => void;
     cache?: RequestCache;
+    /** Whether an agent loop asks: a chat's turn, a builder (`loopAnswerCap`). */
+    loop?: boolean;
   }
 ) => {
   const { endpoint, call } = route;
@@ -1117,15 +1271,29 @@ const open = async (
       });
       throw new Error("The model request's host isn't its route's");
     }
-    // The caller's last word, with nothing awaited after it before the
-    // request is sent: refused or cancelled, it is never sent.
-    await route.reauthorize?.();
+    // Before anything is held: a retry another account pays for now, or
+    // one cancelled, takes no hold, and is never refused for the limit.
     signal.throwIfAborted();
-    route.beforeSend?.();
-    const id = crypto.randomUUID();
+    await checkDispatchAccess(route, response, route.dispatched === true);
+    const { id, reservation } = await reserveDispatch(route, response);
+    try {
+      // The hold was waited for, and only the limit decides it: who pays
+      // may have changed meanwhile, on the first request as on a retry.
+      await checkDispatchAccess(route, response, reservation !== undefined);
+      // The caller's last word, with nothing awaited after it before the
+      // request is sent: refused or cancelled, it is never sent.
+      await route.reauthorize?.();
+      signal.throwIfAborted();
+      route.beforeSend?.();
+      route.dispatched = true;
+    } catch (error) {
+      if (reservation) {
+        await endUnanswered(route.env, reservation, true);
+      }
+      throw error;
+    }
     response.sentChars = typeof init?.body === "string" ? init.body.length : 0;
-    // Until a refusal is read, even a broken error body leaves this
-    // request's fate unknown.
+    // Unknown until an answer's status says otherwise.
     const request = response.requests.push("maybe_billed") - 1;
     let answered;
     try {
@@ -1134,6 +1302,9 @@ const open = async (
       onBytes?.();
       answered = await endpoint.fetch(input, endpoint.tagged(init, id, endsAt));
     } catch (error) {
+      if (reservation) {
+        await endUnanswered(route.env, reservation, false);
+      }
       // Not answered at all: down, unless its caller cut it off. It may
       // have been taken on.
       response.failure = signal.aborted
@@ -1143,7 +1314,7 @@ const open = async (
     }
     response.refusal = undefined;
     if (!answered.ok) {
-      const refusal = refusalOf(await answered.clone().text());
+      const { refusal, passed } = await readRefusal(answered);
       // A prompt the content policy turned away is refused as itself,
       // whatever its status: never a key refused, nor a rate limit.
       const failure: TransportFailure = refusal.declined
@@ -1163,10 +1334,21 @@ const open = async (
         answered.status,
         refusal
       );
+      if (reservation) {
+        await endUnanswered(
+          route.env,
+          reservation,
+          response.requests[request] === "refused",
+          endpoint.logIdOf(answered.headers)
+        );
+      }
       response.refusal = refusal;
-      return answered;
+      return passed;
     }
     response.failure = undefined;
+    if (reservation) {
+      response.reservation = reservation;
+    }
     response.answering = id;
     return onBytes === undefined ? answered : watchedBody(answered, onBytes);
   };
@@ -1197,48 +1379,55 @@ const open = async (
       // oxlint-disable-next-line no-await-in-loop -- one after another
       answered = await sendOnce(input, init);
     }
+    // Google's adapter omits onResponse on success. All adapters use this fetch.
+    response.status = answered.status;
+    response.logId = endpoint.logIdOf(answered.headers);
     return answered;
   };
   const { model } = route;
-  const maxTokens = answerTokens(call, model);
+  const cap =
+    answerTokens(call, model) ??
+    (loop ? loopAnswerCap(route) : undefined) ??
+    (statesOwnMaximum(model) ? undefined : "none");
+  const sending = cap === "none" ? withoutAnswerCap(endpoint) : endpoint;
+  const metered =
+    route.way.credential === "platform" && route.way.feature === "organization";
+  const countedBy = usageCounter(route.ref);
   const events = await streamRoute(
-    maxTokens === undefined && !statesOwnMaximum(model)
-      ? withoutAnswerCap(endpoint)
-      : endpoint,
+    metered
+      ? {
+          ...sending,
+          onPayload: (payload) => {
+            const sent = sending.onPayload?.(payload) ?? payload;
+            response.answerCap = answerCapOf(sent);
+            return sent;
+          },
+        }
+      : sending,
     context,
     {
       fetch: measured,
-      maxTokens,
+      maxTokens: cap === "none" ? undefined : cap,
       // Without a level pi turns reasoning off.
       reasoning: thinkingOf(model, call.effort),
       signal,
       cache,
-      onResponse: ({ status, headers }) => {
-        response.status = status;
-        response.logId = endpoint.logIdOf(headers);
-      },
+      ...(metered
+        ? {
+            onProviderStreamEvent: (event) => {
+              response.counted = countedBy(event);
+            },
+          }
+        : {}),
     }
   );
   return { events, response };
 };
 
-/** Sends one request through the gateway and waits for the whole answer. */
-const send = async (request: Request): Promise<Sent> => {
-  const { system, messages, signal, endsAt, waitsUntil } = request;
-  const { events, response } = await open(
-    request,
-    normalizeContext({ systemPrompt: system, messages }),
-    { signal, endsAt, waitsUntil }
-  );
-  const answer = await events.result();
-  return { answer, ...response };
-};
-
 /**
  * The HTTP status at the start of pi's text for a refused request, in each
  * adapter's form: `429 {…}`, `429: {…}` or `OpenAI API error (429): {…}`.
- * pi fails such a request before `onResponse`, so this is the only place
- * the status is.
+ * An adapter may also report an error after the response began.
  */
 const failedStatusPattern =
   /^(?:OpenAI API error \()?(?<status>[1-5]\d{2})(?:\):|:)?\s/u;
@@ -1414,6 +1603,23 @@ interface Used {
   estimated: boolean;
 }
 
+const countOf = (value: unknown): number => (isCount(value) ? value : 0);
+
+/** `usage` with a count that isn't one as none: it is never recorded. */
+const countsOf = (usage: Usage): Usage => {
+  const cacheWrite = countOf(usage.cacheWrite);
+  return {
+    ...usage,
+    input: countOf(usage.input),
+    output: countOf(usage.output),
+    cacheRead: countOf(usage.cacheRead),
+    cacheWrite,
+    ...(usage.cacheWrite1h === undefined
+      ? {}
+      : { cacheWrite1h: Math.min(countOf(usage.cacheWrite1h), cacheWrite) }),
+  };
+};
+
 /**
  * What a request used, as the provider counted it, and where it didn't,
  * an estimate. A request the provider began to answer and that then
@@ -1427,13 +1633,22 @@ interface Used {
  * more than was counted, at {@link estimatedCharsPerToken} characters a
  * token, priced at the model's list prices. A request that got no
  * response is counted as nothing: the provider may not have taken it.
+ * On Grasp's AI the provider's own events decide (`usageCounter`): an
+ * answer that failed with its counts whole, such as one the model declined,
+ * is exact, and one missing any count, or whose counts pi didn't take in
+ * before it failed, is an estimate.
  */
 const usedBy = ({ ref }: Pick<Route, "ref">, sent: Sent): Used => {
-  const { answer, status } = sent;
-  const { usage } = answer;
+  const { answer, status, reservation, counted } = sent;
+  const usage = countsOf(answer.usage);
   const responded = status !== undefined && status >= 200 && status < 300;
   const promptCounted = inputTokens(usage) > 0;
-  const estimating = responded && (hasFailed(answer) || !promptCounted);
+  const uncounted = reservation !== undefined && !countedAs(counted, usage);
+  const estimating =
+    responded &&
+    (reservation === undefined
+      ? hasFailed(answer) || !promptCounted
+      : uncounted);
   // The estimate is of the prompt's own tokens, never the cache's.
   const input =
     estimating && !promptCounted ? estimatedTokens(sent.sentChars) : 0;
@@ -1451,7 +1666,7 @@ const usedBy = ({ ref }: Pick<Route, "ref">, sent: Sent): Used => {
     cacheWriteTokens: usage.cacheWrite,
     outputTokens: used.output,
     cost: costOf(ref, used),
-    estimated: input + output > 0,
+    estimated: uncounted || input + output > 0,
   };
 };
 
@@ -1600,7 +1815,7 @@ const failureTroubles: Readonly<
 };
 
 /**
- * What a failed request on the organization's own key showed of its
+ * What a failed request on a person's or the organization's key showed of its
  * provider, by the HTTP class seen, never a guess at why
  * (`ProviderTrouble`): it refused the key (401, 403); it limited the
  * request (429, an account's rate or spending limit); or it didn't answer
@@ -1618,7 +1833,7 @@ const troubleOf = (
 ): ProviderTrouble | undefined => {
   const { failure, requests, answering } = sent;
   if (
-    route.way.credential !== "organization" ||
+    route.way.credential === "platform" ||
     stopped === "cancelled" ||
     (stopped === undefined && answerFaultOf(sent) !== undefined)
   ) {
@@ -1649,6 +1864,9 @@ const healthOf = (
   stopped: Stopped | undefined
 ): ProviderNote | undefined => {
   const { provider, credential } = route.way;
+  if (credential === "personal") {
+    return undefined;
+  }
   if (outcome !== "failed") {
     return outcome === "cancelled" ? undefined : { provider, credential };
   }
@@ -1698,6 +1916,16 @@ const record = async (
       ? undefined
       : {
           id: answering,
+          ...(sent.reservation
+            ? {
+                settlement: {
+                  reservation: sent.reservation,
+                  ...(logId === undefined ? {} : { providerRequestId: logId }),
+                  cacheWriteHourTokens:
+                    countsOf(sent.answer.usage).cacheWrite1h ?? 0,
+                },
+              }
+            : {}),
           model: call.model,
           purpose: call.purpose,
           credential: way.credential,
@@ -1792,23 +2020,33 @@ const refuse = async (
  * as long as a step waits for its AI at all (`aiKeyHoldMsOf`,
  * workflows/host.ts): past that the step fails.
  */
-const refuseAtLimit = async (
-  env: Env,
-  call: Session,
-  provider: AiProviderId
-): Promise<never> => {
-  log.warn("model.refused", { reason: "model.grasp_limit_reached" });
-  await keepAuditEvent(
-    env,
-    drizzle(env.DB),
-    refusedEntry(call, { code: "model.grasp_limit_reached" })
-  );
-  throw modelErrors.create("model.grasp_limit_reached", {
+const dispatchError = async (
+  { env, call, ref, billed }: Route,
+  code: NonNullable<GatewayResponse["dispatchRefusal"]>
+) => {
+  log.warn("model.refused", { reason: code });
+  await keepAuditEvent(env, drizzle(env.DB), refusedEntry(call, { code }));
+  return modelErrors.create(code, {
     model: call.model,
-    provider,
-    trouble: "limiting",
-    unbilled: true,
+    provider: ref.provider,
+    ...(code === "model.grasp_limit_reached" ? { trouble: "limiting" } : {}),
+    unbilled: billed !== true,
   });
+};
+
+/** Sends one request through the gateway and waits for the whole answer. */
+const send = async (request: Request): Promise<Sent> => {
+  const { system, messages, signal, endsAt, waitsUntil } = request;
+  const { events, response } = await open(
+    request,
+    normalizeContext({ systemPrompt: system, messages }),
+    { signal, endsAt, waitsUntil }
+  );
+  const answer = await events.result();
+  if (response.dispatchRefusal !== undefined) {
+    throw await dispatchError(request, response.dispatchRefusal);
+  }
+  return { answer, ...response };
 };
 
 /** `fields` parsed with `schema`, or refused as an invalid call. */
@@ -1826,7 +2064,8 @@ const parseCall = <Schema extends z.ZodType>(
 /**
  * How a call is let through to a model:
  * - `chosen`: an ordinary call, to one of the models the organization's
- *   admins chose, of an AI provider it connected, with its key.
+ *   admins chose, or the owner's one personal model for their own chat.
+ *   `admitChat` alone supplies that owner's ID from the chat's scope.
  * - `test`: an admin's test of a provider the organization connected
  *   (ai-providers.ts): any of that provider's models, with its key.
  * - `opportunityMap`: a call writing the opportunity map (onboarding/
@@ -1843,12 +2082,12 @@ const parseCall = <Schema extends z.ZodType>(
  *   (`expected`) goes to that one or nowhere (`SmallModelChangedError`).
  */
 type Via =
-  | { kind: "chosen" }
+  | { kind: "chosen"; chatUserId?: string; expectedKey?: ModelCredential }
   | { kind: "test"; provider: ConnectTarget["provider"] }
   | { kind: "opportunityMap" }
   | { kind: "small"; expected?: string | undefined };
 
-const chosenVia: Via = { kind: "chosen" };
+const chosenVia = { kind: "chosen" } as const;
 
 /**
  * Thrown in place of a small call whose caller reckoned with another model
@@ -1878,6 +2117,8 @@ interface Routing {
   way: Way;
   /** The models to fall back to, in order (`Route.fallbacks`). */
   fallbacks: readonly string[];
+  /** The longest answer set for the endpoint (`Route.endpointLimit`). */
+  endpointLimit?: number;
 }
 
 /**
@@ -1902,13 +2143,17 @@ const connectRouting = async (
       transport: endpoint.transport,
       provider: target.provider,
       region: target.platform?.region ?? aiProviders[target.provider].region,
-      credential: target.credential,
+      ...credentialOf(target),
       // A text call on Grasp's key is the organization's own, on Grasp's
       // AI (`graspRouting`), which it pays Grasp for, or a feature of
       // Grasp's own (`mapRouting`), which Grasp pays for.
       ...(target.credential === "platform" ? { feature } : {}),
     },
     fallbacks,
+    ...(target.provider === "openai-compatible" &&
+    target.maxOutputTokens !== undefined
+      ? { endpointLimit: target.maxOutputTokens }
+      : {}),
   };
 };
 
@@ -1922,17 +2167,6 @@ const connectRouting = async (
  */
 const mayFallBack = ({ binding, trigger }: Asked): boolean =>
   binding === undefined && trigger.type !== "app";
-
-/** The organization's providers and Grasp's, from connect; failed when unread. */
-const routesOrFailed = async (env: Env): Promise<AiProviderRoutes> => {
-  try {
-    return await aiRoutesOf(env);
-  } catch (error) {
-    // Never a guess: without connect's word, no key is known to use.
-    log.error("model.routes_unreadable", errorFields(error));
-    throw modelErrors.create("model.failed");
-  }
-};
 
 /**
  * Where an organization's own call goes on Grasp's AI: to its one model
@@ -1962,13 +2196,6 @@ const graspRouting = async (
   }
   if (platform === undefined) {
     throw modelErrors.create("model.unconfigured");
-  }
-  // Grasp pays the provider first: past this month's limit nothing more
-  // goes out on its key. Counted from what answered calls cost, so a
-  // call already out when the limit is reached still ends.
-  const month = await graspAiMonth(env, spendMonth(env));
-  if (month.reached) {
-    return await refuseAtLimit(env, call, grasp.provider);
   }
   const target = {
     credential: "platform",
@@ -2072,26 +2299,89 @@ const mapRoutingOf = async (
   };
 };
 
-/**
- * What a call is routed by, read at once: the organization's providers,
- * from connect, and its AI settings, but for an admin's test, which goes
- * by the providers alone. Connect's failure is the one told, as when it
- * was read before the database.
- */
-const routedBy = async (env: Env, via: Via) => {
-  const [routes, settings] = await Promise.allSettled([
-    routesOrFailed(env),
-    via.kind === "test"
-      ? { choice: null, source: "own" as const, small: null, grasp: null }
-      : readAiSettings(env),
-  ]);
-  if (routes.status === "rejected") {
-    throw routes.reason;
+/** No personal selection means use the organization. A broken or changed
+ * selection must fail without trying another provider or key. */
+const personalRouting = async (
+  env: Env,
+  asked: Asked,
+  via: Via,
+  access: AiAccess
+) => {
+  if (via.kind !== "chosen" || via.chatUserId === undefined) {
+    return null;
   }
-  if (settings.status === "rejected") {
-    throw settings.reason;
+  const userId = via.chatUserId;
+  const { route: personal, invalid } = await personalChatChoice(
+    env,
+    userId,
+    access
+  );
+  if (
+    invalid === true ||
+    (personal === undefined && via.expectedKey?.credential === "personal")
+  ) {
+    if (asked.model === undefined) {
+      throw modelErrors.create("model.personal_unavailable");
+    }
+    return await refuse(
+      env,
+      { ...asked, model: asked.model },
+      { code: "model.personal_unavailable" }
+    );
   }
-  return { routes: routes.value, ...settings.value };
+  if (personal === undefined) {
+    return null;
+  }
+  const call = { ...asked, model: asked.model ?? personal.model };
+  const ref = parseModelRef(call.model);
+  if (ref === undefined || call.model !== personal.model) {
+    return await refuse(env, call, { code: "model.not_allowed" });
+  }
+  const target = { credential: "personal" as const, userId, ...personal };
+  return {
+    call,
+    ref,
+    routing: await connectRouting(env, call, ref, target, []),
+  };
+};
+
+/** Only a permitted organization provider can serve the organization's
+ * models. An admin's test may also name one not yet selected. */
+const organizationRouting = async (
+  env: Env,
+  call: Session,
+  ref: ModelRef | undefined,
+  settings: Awaited<ReturnType<typeof routedBy>>,
+  via: Via,
+  chosen: string[]
+) => {
+  const { routes } = settings;
+  const provider = aiProviderIdSchema.safeParse(ref?.provider).data;
+  const connected = routes.organization.find(
+    (route) => route.provider === provider
+  );
+  const at = chosen.indexOf(call.model);
+  if (
+    !settings.access.organization ||
+    (via.kind === "chosen" && at === -1) ||
+    (via.kind === "test" && provider !== via.provider) ||
+    ref === undefined ||
+    connected === undefined
+  ) {
+    return await refuse(env, call, { code: "model.not_allowed" });
+  }
+  const target = { credential: "organization" as const, ...connected };
+  return {
+    call,
+    ref,
+    routing: await connectRouting(
+      env,
+      call,
+      ref,
+      target,
+      via.kind === "chosen" && mayFallBack(call) ? chosen.slice(at + 1) : []
+    ),
+  };
 };
 
 /**
@@ -2114,7 +2404,12 @@ const routingOf = async (
   ) {
     throw modelErrors.create("model.invalid_call");
   }
-  const { routes, choice, source, small, grasp } = await routedBy(env, via);
+  const settings = await routedBy(env);
+  const { routes, choice, source, small, grasp, access } = settings;
+  const personal = await personalRouting(env, asked, via, access);
+  if (personal !== null) {
+    return personal;
+  }
   const chosen = usableModels(routes, choice, source, grasp);
   const model =
     via.kind === "small"
@@ -2126,55 +2421,17 @@ const routingOf = async (
   requireExpected(via, model);
   const call = { ...asked, model };
   const ref = parseModelRef(model);
-  const provider = aiProviderIdSchema.safeParse(ref?.provider).data;
-  const connected = routes.organization.find(
-    (route) => route.provider === provider
-  );
-  if (via.kind === "test") {
-    if (
-      ref === undefined ||
-      connected === undefined ||
-      connected.provider !== via.provider
-    ) {
-      return await refuse(env, call, { code: "model.not_allowed" });
-    }
-    const target = { credential: "organization" as const, ...connected };
-    return {
-      call,
-      ref,
-      routing: await connectRouting(env, call, ref, target, []),
-    };
-  }
-  if (chosen.length === 0) {
+  if (via.kind !== "test" && chosen.length === 0) {
     return await refuse(env, call, {
       code: "model.no_provider",
       because: "model",
     });
   }
-  if (source === "grasp") {
+  if (via.kind !== "test" && source === "grasp") {
     const to = { chosen: grasp, small: via.kind === "small" };
     return { call, ...(await graspRouting(env, call, routes, ref, to)) };
   }
-  const at = chosen.indexOf(call.model);
-  if (
-    (via.kind !== "small" && at === -1) ||
-    ref === undefined ||
-    connected === undefined
-  ) {
-    return await refuse(env, call, { code: "model.not_allowed" });
-  }
-  const target = { credential: "organization" as const, ...connected };
-  return {
-    call,
-    ref,
-    routing: await connectRouting(
-      env,
-      call,
-      ref,
-      target,
-      via.kind === "chosen" && mayFallBack(call) ? chosen.slice(at + 1) : []
-    ),
-  };
+  return await organizationRouting(env, call, ref, settings, via, chosen);
 };
 
 /**
@@ -2196,6 +2453,17 @@ const admit = async (
       : routingOf(env, asked, via),
     judgeCall(env, asked),
   ]);
+  // A turn outlives settings changes and may be resumed after a restart.
+  // Never send its next prompt to a different payer, even on the same model.
+  const key = via.kind === "chosen" ? via.expectedKey : undefined;
+  if (key !== undefined && !sameCredential(key, routing.way)) {
+    return await refuse(env, call, {
+      code:
+        key.credential === "personal"
+          ? "model.personal_unavailable"
+          : "model.not_allowed",
+    });
+  }
   const { endpoint } = routing;
   try {
     createAuditEvent(
@@ -2227,6 +2495,7 @@ const admit = async (
     endpoint,
     via,
     fallbacks: routing.fallbacks,
+    endpointLimit: routing.endpointLimit,
     env,
   };
 };
@@ -2278,7 +2547,14 @@ const fallbackOf = async (
   }
   let admitted: Route;
   try {
-    admitted = await admit(env, { ...route.call, model: next }, route.via);
+    admitted = await admit(
+      env,
+      { ...route.call, model: next },
+      {
+        kind: "chosen",
+        expectedKey: credentialOf(route.way),
+      }
+    );
   } catch (error) {
     if (
       modelErrors.codeOf(error) === undefined &&
@@ -2324,13 +2600,18 @@ const troubleError = (
   waitSeconds: number | undefined,
   unbilled: boolean
 ) =>
-  modelErrors.create(troubleCodes[trouble], {
-    model: route.call.model,
-    provider: route.way.provider,
-    trouble,
-    ...(waitSeconds === undefined ? {} : { retryAfterSeconds: waitSeconds }),
-    ...(unbilled ? { unbilled: true } : {}),
-  });
+  modelErrors.create(
+    route.way.credential === "personal" && trouble === "refused"
+      ? "model.personal_key_failed"
+      : troubleCodes[trouble],
+    {
+      model: route.call.model,
+      provider: route.way.provider,
+      trouble,
+      ...(waitSeconds === undefined ? {} : { retryAfterSeconds: waitSeconds }),
+      ...(unbilled ? { unbilled: true } : {}),
+    }
+  );
 
 /**
  * What a failed request failed of, which the call's error and the stream's
@@ -2662,7 +2943,7 @@ const chargedAnswer = (
 ): AssistantMessage => {
   const { answer } = sent;
   const used = usedBy(route, sent);
-  const { usage } = answer;
+  const usage = countsOf(answer.usage);
   return {
     ...answer,
     usage: {
@@ -2725,6 +3006,14 @@ const streamFailureMessage = (
   if (trouble === undefined) {
     return failureMessage(failure);
   }
+  if (route.way.credential === "personal") {
+    if (trouble === "refused") {
+      return "Your provider refused your personal key (model.personal_key_failed).";
+    }
+    if (sent.failure?.kind === "quota") {
+      return "Your personal AI account is out of credit (model.personal_out_of_credit).";
+    }
+  }
   return trouble === "limiting" && sent.failure?.kind === "quota"
     ? outOfCreditEnd
     : troubleMessages[trouble];
@@ -2768,6 +3057,18 @@ const relayEvents = async (
   let partial: AssistantMessage | undefined;
   for await (const event of events) {
     if (event.type === "error") {
+      if (response.dispatchRefusal !== undefined) {
+        const error = await dispatchError(route, response.dispatchRefusal);
+        out.push({
+          type: "error",
+          reason: "error",
+          error: failedAnswer(
+            route.model,
+            `The model call was refused (${modelErrors.codeOf(error)}).`
+          ),
+        });
+        return undefined;
+      }
       const sent: Sent = { answer: event.error, ...response };
       const stopped = limit.stopped();
       // Still streaming when the ceiling came: cut off at a limit, as a
@@ -2943,6 +3244,7 @@ const relay = async (
           waitsUntil,
           onBytes: limit.touch,
           cache,
+          loop: true,
         }),
         out,
         limit
@@ -4091,32 +4393,48 @@ export type AgentSession = ModelNamed<
 >;
 
 /**
- * An agent loop's session as the gateway admitted it (`models(env).admit`),
+ * An agent loop's session as the gateway admitted it (`models(env).admitChat`),
  * for the loop it is set up for (`models(env).loopOf`): only the gateway
  * makes one, and it holds nothing a caller could change.
  */
 export interface AdmittedSession {
   /** The model as a call names it: the session's, or the default. */
   readonly name: string;
+  readonly key: ModelCredential;
 }
 
 /** What the gateway admitted for each session it handed out (`AdmittedSession`). */
 const admittedSessions = new WeakMap<
   AdmittedSession,
-  { session: Session; model: Model<Api> }
+  { session: Session; model: Model<Api>; via: Via }
 >();
 
 /** Admits `fields` for an agent loop, refused before the loop keeps or sends anything. */
 const admitSession = async (
   env: Env,
-  fields: AgentSession
+  fields: AgentSession,
+  via: Extract<Via, { kind: "chosen" }> = chosenVia
 ): Promise<AdmittedSession> => {
-  const { call: session, model } = await admit(
-    env,
-    parseCall(sessionSchema, fields)
-  );
-  const admitted: AdmittedSession = Object.freeze({ name: session.model });
-  admittedSessions.set(admitted, { session, model });
+  const route = await admit(env, parseCall(sessionSchema, fields), via);
+  const { call: session, model, way } = route;
+  if (
+    way.credential === "platform" &&
+    way.feature === "organization" &&
+    !(await canStart(env, route.ref))
+  ) {
+    throw await dispatchError(route, "model.grasp_limit_reached");
+  }
+  const key = Object.freeze(credentialOf(way));
+  const admitted: AdmittedSession = Object.freeze({ name: session.model, key });
+  admittedSessions.set(admitted, {
+    session,
+    model,
+    via: {
+      kind: "chosen",
+      expectedKey: key,
+      ...(key.credential === "personal" ? { chatUserId: key.userId } : {}),
+    },
+  });
   return admitted;
 };
 
@@ -4135,7 +4453,7 @@ const loopOf = (
   if (held === undefined) {
     throw modelErrors.create("model.invalid_call");
   }
-  const { session, model } = held;
+  const { session, model, via } = held;
   return {
     model,
     name: session.model,
@@ -4161,7 +4479,7 @@ const loopOf = (
           sessionId: options?.sessionId,
           retention: options?.cacheRetention,
         },
-        chosenVia,
+        via,
         onWait
       );
       return out;
@@ -4177,6 +4495,13 @@ const agentModel = async (
   onWait: Route["onWait"]
 ): Promise<AgentModel> =>
   loopOf(env, await admitSession(env, fields), provenance, onWait);
+
+/** The one place a person's own key can pay: their private chat in Grasp's web app. */
+const isPrivateWebChat = (scope: Omit<AgentScope, "runId">): boolean =>
+  scope.ownChat === true &&
+  scope.shared !== true &&
+  scope.via === "web" &&
+  scope.workspaceId === personalWorkspaceId(scope.personId);
 
 /**
  * The model gateway for core: `await models(env).call({ model, input,
@@ -4195,7 +4520,7 @@ const agentModel = async (
  * and audited like a call's. A request fails once its
  * provider goes silent for too long, never for how long it streams, and
  * `onWait` is told while one waits on a rate limit or another model
- * answers instead (`ModelWait`). `admit` and `loopOf` are the same
+ * answers instead (`ModelWait`). `admitChat` and `loopOf` are the same
  * in two: the session admitted up front, then its loop, for a caller that
  * admits before it sets the loop up (a chat's turn, agent-conversation.ts).
  *
@@ -4232,6 +4557,24 @@ export const models = (env: Env) => ({
   ): Promise<ModelAnswer<Output>> =>
     await callModel(env, call, { kind: "small", expected }),
   /**
+   * A small call that carries the words of a chat's turn (`turn`). On the
+   * person's own key it goes to their one model, so what they said there
+   * reaches no other payer. Any other turn's goes as `small`.
+   */
+  smallInTurn: async <Output = undefined>(
+    turn: AdmittedSession | null,
+    call: Omit<CallFields<Output>, "model">
+  ): Promise<ModelAnswer<Output>> => {
+    if (turn?.key.credential !== "personal") {
+      return await callModel(env, call, { kind: "small" });
+    }
+    const held = admittedSessions.get(turn);
+    if (held === undefined) {
+      throw modelErrors.create("model.invalid_call");
+    }
+    return await callModel(env, { ...call, model: turn.name }, held.via);
+  },
+  /**
    * An admin's test of a provider the organization connected: a call to
    * any of its models with the organization's key, whether or not chosen,
    * metered and audited like any (ai-providers.ts).
@@ -4246,10 +4589,59 @@ export const models = (env: Env) => ({
     provenance: () => readonly string[] = () => [],
     onWait?: (wait: ModelWait | null) => void
   ): Promise<AgentModel> => await agentModel(env, session, provenance, onWait),
-  /** An agent loop's session, admitted now, for `loopOf` (`agent` in two). */
-  admit: async (session: AgentSession): Promise<AdmittedSession> =>
-    await admitSession(env, session),
-  /** The loop of a session `admit` admitted: the rest of `agent`. */
+  /**
+   * Whose key would pay for a question asked in `scope` now. None where
+   * no person's key can pay, so nobody's choice there changes who does.
+   */
+  chatPayer: async (
+    scope: Omit<AgentScope, "runId">
+  ): Promise<ModelCredential | undefined> => {
+    if (!isPrivateWebChat(scope)) {
+      return undefined;
+    }
+    const { access, source } = await readAiSettings(env);
+    const { personId: userId } = scope;
+    const { route, invalid } = await personalChatChoice(env, userId, access);
+    if (invalid === true) {
+      throw modelErrors.create("model.personal_unavailable");
+    }
+    return route === undefined
+      ? { credential: source === "grasp" ? "platform" : "organization" }
+      : { credential: "personal", userId, revision: route.revision };
+  },
+  /** Only a turn of the owner's private web chat can choose their key.
+   * Neither the purpose nor the actor of an arbitrary call grants access. */
+  admitChat: async (
+    scope: Omit<AgentScope, "runId">,
+    {
+      model,
+      effort,
+    }: { model: string | undefined; effort?: ModelEffort | undefined },
+    provenance: string[],
+    by: { staff: boolean } | { key: ModelCredential }
+  ): Promise<AdmittedSession> => {
+    const authority = chatAuthority(scope);
+    const own =
+      isPrivateWebChat(scope) &&
+      ("staff" in by ? !by.staff : by.key.credential === "personal");
+    return await admitSession(
+      env,
+      {
+        ...(model === undefined ? {} : { model }),
+        effort,
+        purpose: chatTurnPurpose,
+        trigger: delegateActorOf(authority, scope.via),
+        provenance,
+        work: { authority, context: chatContext(scope) },
+      },
+      {
+        kind: "chosen",
+        ...(own ? { chatUserId: scope.personId } : {}),
+        ...("key" in by ? { expectedKey: by.key } : {}),
+      }
+    );
+  },
+  /** The loop of a session `admitChat` admitted: the rest of `agent`. */
   loopOf: (
     admitted: AdmittedSession,
     provenance: () => readonly string[] = () => [],

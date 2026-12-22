@@ -61,7 +61,7 @@ export interface TransportRoute {
     endsAt: number
   ) => RequestInit;
   /** The ID the endpoint logged the request under, from its response's headers. */
-  logIdOf: (headers: Record<string, string>) => string | undefined;
+  logIdOf: (headers: Headers) => string | undefined;
 }
 
 /**
@@ -132,10 +132,7 @@ export interface StreamOptions {
    * markers). Unset, pi's default: a short cache, and no key.
    */
   cache?: RequestCache;
-  onResponse: (response: {
-    status: number;
-    headers: Record<string, string>;
-  }) => void;
+  onProviderStreamEvent?: SimpleStreamOptions["onProviderStreamEvent"];
 }
 
 /**
@@ -152,6 +149,8 @@ export const streamRoute = async (
   return adapter(route.model, context, {
     fetch: options.fetch,
     headers: route.headers,
+    // pi's Google adapter requires the placeholder as an SDK option too.
+    apiKey: route.headers["x-goog-api-key"] ?? undefined,
     maxTokens: options.maxTokens,
     // pi's provider SDKs never retry: the gateway retries only what can't
     // have been billed (models.ts).
@@ -161,6 +160,6 @@ export const streamRoute = async (
     sessionId: options.cache?.sessionId,
     cacheRetention: options.cache?.retention,
     onPayload: route.onPayload,
-    onResponse: options.onResponse,
+    onProviderStreamEvent: options.onProviderStreamEvent,
   });
 };

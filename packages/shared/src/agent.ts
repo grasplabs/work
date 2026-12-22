@@ -61,6 +61,9 @@ export const agentErrors = defineErrorFamily({
     "Change who can use the company's first agent, and what it may do, on its own page under Access.",
   "agent.busy":
     "Grasp is still answering in this chat. Wait for it to finish, or stop it.",
+  // A question for a turn that another account pays for.
+  "agent.payer_changed":
+    "Your AI settings changed since Grasp started this answer. Finish or stop it, then send your message again.",
   "agent.nothing_to_continue":
     "The last answer in this chat wasn't cut off, so there's nothing to continue.",
   "agent.conversation_answering":

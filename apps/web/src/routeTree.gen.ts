@@ -46,6 +46,7 @@ import { Route as ShellSettingsAuditRouteImport } from './routes/_shell.settings
 import { Route as ShellSettingsBillingRouteImport } from './routes/_shell.settings.billing'
 import { Route as ShellSettingsInstructionsRouteImport } from './routes/_shell.settings.instructions'
 import { Route as ShellSettingsMembersRouteImport } from './routes/_shell.settings.members'
+import { Route as ShellSettingsPersonalAiRouteImport } from './routes/_shell.settings.personal-ai'
 import { Route as ShellSettingsProfileRouteImport } from './routes/_shell.settings.profile'
 import { Route as ShellSettingsSecurityRouteImport } from './routes/_shell.settings.security'
 import { Route as ShellSettingsStephenRouteImport } from './routes/_shell.settings.stephen'
@@ -251,6 +252,11 @@ const ShellSettingsMembersRoute = ShellSettingsMembersRouteImport.update({
   path: '/members',
   getParentRoute: () => ShellSettingsRoute,
 } as any)
+const ShellSettingsPersonalAiRoute = ShellSettingsPersonalAiRouteImport.update({
+  id: '/personal-ai',
+  path: '/personal-ai',
+  getParentRoute: () => ShellSettingsRoute,
+} as any)
 const ShellSettingsProfileRoute = ShellSettingsProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -371,6 +377,7 @@ export interface FileRoutesByFullPath {
   '/settings/billing': typeof ShellSettingsBillingRoute
   '/settings/instructions': typeof ShellSettingsInstructionsRoute
   '/settings/members': typeof ShellSettingsMembersRoute
+  '/settings/personal-ai': typeof ShellSettingsPersonalAiRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
   '/settings/stephen': typeof ShellSettingsStephenRoute
@@ -424,6 +431,7 @@ export interface FileRoutesByTo {
   '/settings/billing': typeof ShellSettingsBillingRoute
   '/settings/instructions': typeof ShellSettingsInstructionsRoute
   '/settings/members': typeof ShellSettingsMembersRoute
+  '/settings/personal-ai': typeof ShellSettingsPersonalAiRoute
   '/settings/profile': typeof ShellSettingsProfileRoute
   '/settings/security': typeof ShellSettingsSecurityRoute
   '/settings/stephen': typeof ShellSettingsStephenRoute
@@ -481,6 +489,7 @@ export interface FileRoutesById {
   '/_shell/settings/billing': typeof ShellSettingsBillingRoute
   '/_shell/settings/instructions': typeof ShellSettingsInstructionsRoute
   '/_shell/settings/members': typeof ShellSettingsMembersRoute
+  '/_shell/settings/personal-ai': typeof ShellSettingsPersonalAiRoute
   '/_shell/settings/profile': typeof ShellSettingsProfileRoute
   '/_shell/settings/security': typeof ShellSettingsSecurityRoute
   '/_shell/settings/stephen': typeof ShellSettingsStephenRoute
@@ -538,6 +547,7 @@ export interface FileRouteTypes {
     | '/settings/billing'
     | '/settings/instructions'
     | '/settings/members'
+    | '/settings/personal-ai'
     | '/settings/profile'
     | '/settings/security'
     | '/settings/stephen'
@@ -591,6 +601,7 @@ export interface FileRouteTypes {
     | '/settings/billing'
     | '/settings/instructions'
     | '/settings/members'
+    | '/settings/personal-ai'
     | '/settings/profile'
     | '/settings/security'
     | '/settings/stephen'
@@ -647,6 +658,7 @@ export interface FileRouteTypes {
     | '/_shell/settings/billing'
     | '/_shell/settings/instructions'
     | '/_shell/settings/members'
+    | '/_shell/settings/personal-ai'
     | '/_shell/settings/profile'
     | '/_shell/settings/security'
     | '/_shell/settings/stephen'
@@ -945,6 +957,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellSettingsMembersRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
+    '/_shell/settings/personal-ai': {
+      id: '/_shell/settings/personal-ai'
+      path: '/personal-ai'
+      fullPath: '/settings/personal-ai'
+      preLoaderRoute: typeof ShellSettingsPersonalAiRouteImport
+      parentRoute: typeof ShellSettingsRoute
+    }
     '/_shell/settings/profile': {
       id: '/_shell/settings/profile'
       path: '/profile'
@@ -1100,6 +1119,7 @@ interface ShellSettingsRouteChildren {
   ShellSettingsBillingRoute: typeof ShellSettingsBillingRoute
   ShellSettingsInstructionsRoute: typeof ShellSettingsInstructionsRoute
   ShellSettingsMembersRoute: typeof ShellSettingsMembersRoute
+  ShellSettingsPersonalAiRoute: typeof ShellSettingsPersonalAiRoute
   ShellSettingsProfileRoute: typeof ShellSettingsProfileRoute
   ShellSettingsSecurityRoute: typeof ShellSettingsSecurityRoute
   ShellSettingsStephenRoute: typeof ShellSettingsStephenRoute
@@ -1115,6 +1135,7 @@ const ShellSettingsRouteChildren: ShellSettingsRouteChildren = {
   ShellSettingsBillingRoute: ShellSettingsBillingRoute,
   ShellSettingsInstructionsRoute: ShellSettingsInstructionsRoute,
   ShellSettingsMembersRoute: ShellSettingsMembersRoute,
+  ShellSettingsPersonalAiRoute: ShellSettingsPersonalAiRoute,
   ShellSettingsProfileRoute: ShellSettingsProfileRoute,
   ShellSettingsSecurityRoute: ShellSettingsSecurityRoute,
   ShellSettingsStephenRoute: ShellSettingsStephenRoute,

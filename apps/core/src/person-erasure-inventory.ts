@@ -199,6 +199,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // Spend is recorded by ID: a person's usage is keyed by their user ID,
   // never their name or address.
   "core.model_usage": { kept: "accounting, by ID" },
+  // Each request on Grasp's AI: its cost and the provider's own ID of it.
+  // Only its usage row, by the same ID, says whose it was.
+  "core.grasp_ai_requests": { kept: "accounting, by the request's ID" },
+  "core.grasp_ai_months": { none: "an organization's monthly sums" },
   // A turn's times and counts, by its chat's ref, whose workspace is its
   // person's by ID (`person:<id>`), as a usage row names them: no name or
   // words, swept with the usage rows (model-usage.ts).
