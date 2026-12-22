@@ -260,7 +260,7 @@ const TrayFile = ({
   const { t } = useLingui();
   const [failed, setFailed] = useState(false);
   const picture = !failed && isPicture(file);
-  const src = useOwnPicture(picture ? file.file : undefined, () => {
+  const { url } = useOwnPicture(picture ? file.file : undefined, () => {
     setFailed(true);
   });
   const { id, name } = file;
@@ -271,7 +271,7 @@ const TrayFile = ({
       style={!picture && styles.chip}
     >
       <AttachmentMedia
-        src={picture ? src : undefined}
+        src={picture ? url : undefined}
         type={fileMediaType(name)}
       />
       {picture ? (
