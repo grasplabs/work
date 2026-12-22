@@ -286,6 +286,14 @@ export interface WorkflowCtx<
   readonly sleep: (duration: Duration, options: StepOptions) => Promise<void>;
   /** Durably pauses the run until `until`, in ms since the epoch. */
   readonly sleepUntil: (until: number, options: StepOptions) => Promise<void>;
+  /**
+   * Records that the run ends at this step, and gives `result` back for
+   * the handler to return: `return await ctx.end(result, { step: "declined" })`.
+   */
+  readonly end: <Result>(
+    result: Result,
+    options: StepOptions
+  ) => Promise<Result>;
 }
 
 /** What `defineWorkflow` takes. */

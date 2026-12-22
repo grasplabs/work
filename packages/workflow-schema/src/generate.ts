@@ -43,7 +43,7 @@ import type {
 // result a `const` named after its step (`const invoice = await
 // ctx.connections.stripe.invoices.create({ … }, { step: "invoice" })`), an
 // `if` an `if`, a loop a `for … of`, a `try` a `try`, a raise a thrown
-// `AppError`. Every `ctx` call journals itself under the step it names, so
+// `AppError`, an end a `return`, a prepared value a `const` with no call. Every `ctx` call journals itself under the step it names, so
 // no wrapper and no thunk stands around it; expressions are evaluated in
 // the code as written, again on replay, which reads the same journaled
 // values (workflow.ts's threat model). The line map (`spans`,
@@ -1062,6 +1062,46 @@ class Generator {
     });
   }
 
+  /**
+   * An early end: the handler's own `return`, which no `try` or loop
+   * around it holds back, once `ctx.end` journaled that the run ended here.
+   */
+  #end(step: Placed<Extract<Step, { type: "end" }>>, depth: number): void {
+    this.#task({
+      id: step.id,
+      kind: "end",
+      pointer: step.pointer,
+      steps: ["task"],
+    });
+    const code =
+      step.result === undefined
+        ? "null"
+        : this.#value(step.result, `${step.pointer}/result`).code;
+    this.#guarded(step, depth, (at) => {
+      this.#line(
+        at,
+        `return await ctx.end(${code}, { step: ${literal(step.id)} });`
+      );
+    });
+  }
+
+  /**
+   * A prepared value: a `const` of its code, with no task, as nothing of it
+   * is the host's to hold. Its type is `any`, as every value generated code
+   * reads (`Read`): expression-scope.ts types what reads it.
+   */
+  #prepare(
+    step: Placed<Extract<Step, { type: "value" }>>,
+    depth: number
+  ): void {
+    const guard = this.#guard(step);
+    const { code } = this.#value(step.value, `${step.pointer}/value`);
+    this.#line(
+      depth,
+      `const ${step.id}: any = ${guard === undefined ? code : `${guard} ? ${code} : null`};`
+    );
+  }
+
   #step(
     step: Step,
     pointer: string,
@@ -1104,6 +1144,14 @@ class Generator {
       }
       case "raise": {
         this.#raise({ ...step, pointer }, depth);
+        break;
+      }
+      case "end": {
+        this.#end({ ...step, pointer }, depth);
+        break;
+      }
+      case "value": {
+        this.#prepare({ ...step, pointer }, depth);
         break;
       }
       default: {

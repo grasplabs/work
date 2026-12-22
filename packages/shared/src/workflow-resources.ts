@@ -912,6 +912,9 @@ export const workflowDraftEditSchema = z.strictObject({
 });
 
 /** Most bindings a test run's start answers for. */
+/** Most steps a definition has, at every level together. */
+export const maxDefinitionSteps = 200;
+
 export const maxCandidateFixtures = 64;
 
 /** Most bytes of a test run's fixtures, as JSON text, all answers together. */

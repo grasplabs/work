@@ -141,7 +141,8 @@ export type ProblemCode =
   | "workflow.too_many_expressions"
   | "workflow.duration_too_long"
   | "workflow.reserved_error_code"
-  | "workflow.invalid_error";
+  | "workflow.invalid_error"
+  | "end.missing_result";
 
 /** A problem with a workflow: what, where it is, and how to fix it. */
 export interface Problem {
@@ -193,6 +194,11 @@ export interface CheckedWorkflow {
   readonly roots: ReadonlySet<string>;
   /** The roots each expression reads, by the pointer of its `{ $expr }`. */
   readonly reads: ReadonlyMap<string, ReadonlySet<string>>;
+  /**
+   * What its early ends still lack of the result they must give: always
+   * empty but for a draft's check, which draws it so it can be filled in.
+   */
+  readonly incomplete: readonly Problem[];
 }
 
 export type CheckResult =
@@ -467,6 +473,8 @@ interface Walk {
   /** `memberPathsOf` the document: each connection's actions' member paths. */
   readonly memberPaths: ReadonlyMap<string, ReadonlyMap<string, string>>;
   readonly problems: Problem[];
+  /** What early ends still lack (`CheckedWorkflow.incomplete`). */
+  readonly incomplete: Problem[];
   readonly expressions: Map<string, CheckedCode>;
   readonly placeholders: Map<string, string>;
   readonly answers: Map<string, ValueDescriptor>;
@@ -478,6 +486,8 @@ interface Walk {
   readonly reads: Map<string, ReadonlySet<string>>;
   /** Each declared key of the state, by its compiled schema. */
   readonly state: Map<string, ValueSchema<unknown, unknown>>;
+  /** What a run ends with, compiled: none when its schema was refused. */
+  returns: ValueSchema<unknown, unknown> | undefined;
   count: number;
 }
 
@@ -519,7 +529,7 @@ const refusalOf = (
   if (walk.stepIds.has(read.root)) {
     if (!walk.resultSteps.has(read.root)) {
       return {
-        message: `\`${read.root}\` has no result to read: only a call, generate, decide or waitForEvent step has one.`,
+        message: `\`${read.root}\` has no result to read: only a call, generate, decide, waitForEvent or value step has one.`,
         remedy: "Read the result of a step that has one.",
       };
     }
@@ -858,14 +868,15 @@ const isLiteral = (value: Value): value is Value & Json => {
  */
 const unfitOf = (
   schema: ValueSchema<unknown, unknown>,
-  value: Json
+  value: Json,
+  at: readonly (string | number)[] = []
 ): string | undefined => {
   const result = schema["~standard"].validate(value);
   if (result instanceof Promise || result.issues === undefined) {
     return undefined;
   }
   const [issue] = result.issues;
-  const path = (issue?.path ?? []).join(".");
+  const path = [...at, ...(issue?.path ?? [])].join(".");
   return `${path === "" ? "" : `\`${path}\`: `}${issue?.message ?? "not of its schema"}`;
 };
 
@@ -1173,6 +1184,153 @@ const checkGenerate = (
   checkState(walk, step.state, pointer, place);
 };
 
+/** A part of a result: its key, its schema and what stands there, if anything. */
+type ResultPart = readonly [string | number, ValueDescriptor, Value?];
+
+/**
+ * The parts of `value`, of `descriptor`, each checked on its own: an
+ * object's fields, and the items of a list or record that holds an
+ * expression. None where a run alone can tell what fits.
+ */
+const partsOf = (descriptor: ValueDescriptor, value: Value): ResultPart[] => {
+  if (value === null || typeof value !== "object") {
+    return [];
+  }
+  if (isValueList(value)) {
+    return descriptor.kind === "array"
+      ? value.map((item: Value, index) => [index, descriptor.item, item])
+      : [];
+  }
+  const given: Readonly<Record<string, Value>> = value;
+  if (descriptor.kind === "object") {
+    return Object.entries(descriptor.fields).map(([name, field]) => [
+      name,
+      field,
+      Object.hasOwn(given, name) ? given[name] : undefined,
+    ]);
+  }
+  return descriptor.kind === "record"
+    ? Object.entries(given).map(([name, item]) => [
+        name,
+        descriptor.value,
+        item,
+      ])
+    : [];
+};
+
+/**
+ * Why what `value` writes out, at `path` of a result, isn't of
+ * `descriptor`, if it isn't: each part of it that holds no expression, as
+ * an expression's value is only known at run time. A required field it
+ * lacks goes to `lacks` where that is given.
+ */
+const unfitPartOf = (
+  descriptor: ValueDescriptor,
+  value: Value,
+  path: readonly (string | number)[],
+  lacks?: (path: readonly (string | number)[]) => void
+): string | undefined => {
+  if (isExpression(value)) {
+    return undefined;
+  }
+  const fields =
+    descriptor.kind === "object" && isPlainObject(value)
+      ? descriptor.fields
+      : undefined;
+  if (fields === undefined && isLiteral(value)) {
+    const schema = schemaFromDescriptor(JSON.stringify(descriptor));
+    return unfitOf(schema, value, path);
+  }
+  const unknown =
+    fields === undefined
+      ? undefined
+      : Object.keys(value ?? {}).find((name) => !Object.hasOwn(fields, name));
+  if (unknown !== undefined) {
+    return `\`${[...path, unknown].join(".")}\` isn't one of its fields.`;
+  }
+  for (const [key, part, held] of partsOf(descriptor, value)) {
+    const at = [...path, key];
+    if (held !== undefined) {
+      const unfit = unfitPartOf(part, held, at, lacks);
+      if (unfit !== undefined) {
+        return unfit;
+      }
+    } else if (part.presence === "required") {
+      if (lacks === undefined) {
+        return `\`${at.join(".")}\` is missing.`;
+      }
+      lacks(at);
+    }
+  }
+  return undefined;
+};
+
+/**
+ * What a run ends with, `result` at `pointer`: what it writes out must fit
+ * `returns` before any step can run. An expression's value is checked at
+ * run time.
+ */
+const checkResult = (
+  walk: Walk,
+  result: Value,
+  pointer: string,
+  place: Place,
+  lacks?: (path: readonly (string | number)[]) => void
+): void => {
+  const unfit =
+    walk.returns === undefined
+      ? undefined
+      : unfitPartOf(walk.returns.descriptor, result, [], lacks);
+  if (unfit !== undefined) {
+    problem(
+      walk,
+      pointer,
+      "workflow.result_type",
+      `The result doesn't match \`returns\`: ${unfit}`,
+      "Change the result or its declared schema."
+    );
+  }
+  checkValue(walk, result, pointer, place, false);
+};
+
+/**
+ * An early end gives a result only where the workflow declares one. What it
+ * still lacks of it leaves the workflow incomplete (`CheckedWorkflow`).
+ */
+const checkEnd = (
+  walk: Walk,
+  step: Extract<Step, { type: "end" }>,
+  pointer: string,
+  place: Place
+): void => {
+  const at = join(pointer, "result");
+  if (walk.document.returns === undefined) {
+    if (step.result !== undefined) {
+      problem(
+        walk,
+        at,
+        "workflow.not_allowed",
+        "The workflow declares no `returns`, so it ends with no result.",
+        "Remove `result`, or declare `returns` and the workflow's own `result`."
+      );
+    }
+    return;
+  }
+  const lacks = (path: readonly (string | number)[]): void => {
+    walk.incomplete.push({
+      code: "end.missing_result",
+      pointer: join(at, ...path),
+      message: `\`${step.id}\` needs \`${["result", ...path].join(".")}\`.`,
+      remedy: "Give it a value of the shape `returns` declares.",
+    });
+  };
+  if (step.result === undefined) {
+    lacks([]);
+  } else {
+    checkResult(walk, step.result, at, place, lacks);
+  }
+};
+
 /** A list of steps' checks, as `checkSteps` makes them (lists nest). */
 type ListCheck = (
   steps: readonly Step[],
@@ -1327,6 +1485,17 @@ const checkStep = (
     }
     case "raise": {
       checkRaise(walk, step, pointer);
+      break;
+    }
+    case "end": {
+      checkEnd(walk, step, pointer, place);
+      break;
+    }
+    case "value": {
+      const at = join(pointer, "value");
+      checkValue(walk, step.value, at, place, false);
+      // Held as a value is: no deeper than one the host takes.
+      checkCallDepth(walk, step.value, at, 2);
       break;
     }
     default: {
@@ -1486,50 +1655,43 @@ const stepIdsOf = (
   return { stepIds, resultSteps };
 };
 
-/** Literal results must fit before any step can run. Expressions are checked at run time. */
-const checkResult = (walk: Walk): ValueDescriptor | undefined => {
-  const { document } = walk;
-  const returns = compiledSchema(
-    walk,
-    document.returns ?? noReturns,
-    document.returns === undefined ? "" : "/returns"
-  );
-  if (document.result !== undefined) {
-    if (returns !== undefined && isLiteral(document.result)) {
-      const unfit = unfitOf(returns, document.result);
-      if (unfit !== undefined) {
-        problem(
-          walk,
-          "/result",
-          "workflow.result_type",
-          `The result doesn't match \`returns\`: ${unfit}`,
-          "Change the result or its declared schema."
-        );
-      }
-    }
-    checkValue(
+/** Each parameter's type, as an SDK descriptor; a sensitive one's holds no value. */
+const checkParams = (walk: Walk): Map<string, ValueDescriptor> => {
+  const paramDescriptors = new Map<string, ValueDescriptor>();
+  for (const [name, param] of Object.entries(walk.document.params ?? {})) {
+    const descriptor = checkSchema(
       walk,
-      document.result,
-      "/result",
-      {
-        steps: new Set(
-          document.steps.flatMap(({ id, type }) =>
-            resultStepTypes.has(type) ? [id] : []
-          )
-        ),
-        error: false,
-        item: false,
-        output: false,
-        retrying: false,
-      },
-      false
+      param.type,
+      join("/params", name, "type")
     );
+    if (
+      descriptor !== undefined &&
+      isSensitive(param) &&
+      holdsValue(descriptor)
+    ) {
+      problem(
+        walk,
+        join("/params", name, "type"),
+        "workflow.sensitive",
+        "A sensitive parameter's type holds a value: a default, a literal or an enum's values.",
+        "Leave its type without a default, a literal or an enum, so its value is set only where parameter values are kept; or declare it with `sensitive: false`."
+      );
+    } else if (descriptor !== undefined) {
+      paramDescriptors.set(name, descriptor);
+    }
   }
-  return returns?.descriptor;
+  return paramDescriptors;
 };
 
-/** Checks `json`, a workflow's document as parsed JSON. */
-export const checkWorkflow = (json: unknown): CheckResult => {
+/**
+ * Checks `json`, a workflow's document as parsed JSON. What an early end
+ * still lacks refuses it, but as a `draft`, which passes with that beside
+ * it (`CheckedWorkflow.incomplete`) for whoever asks to refuse.
+ */
+export const checkWorkflow = (
+  json: unknown,
+  { draft = false }: { readonly draft?: boolean } = {}
+): CheckResult => {
   const shape = shapeProblems(json);
   if (shape.length > 0) {
     return { ok: false, problems: shape.slice(0, maxProblems) };
@@ -1561,6 +1723,7 @@ export const checkWorkflow = (json: unknown): CheckResult => {
     members: new Map(),
     memberPaths: memberPathsOf(document),
     problems: [],
+    incomplete: [],
     expressions: new Map(),
     placeholders: new Map(),
     answers: new Map(),
@@ -1568,31 +1731,10 @@ export const checkWorkflow = (json: unknown): CheckResult => {
     roots: new Set(),
     reads: new Map(),
     state: new Map(),
+    returns: undefined,
     count: 0,
   };
-  const paramDescriptors = new Map<string, ValueDescriptor>();
-  for (const [name, param] of Object.entries(params)) {
-    const descriptor = checkSchema(
-      walk,
-      param.type,
-      join("/params", name, "type")
-    );
-    if (
-      descriptor !== undefined &&
-      isSensitive(param) &&
-      holdsValue(descriptor)
-    ) {
-      problem(
-        walk,
-        join("/params", name, "type"),
-        "workflow.sensitive",
-        "A sensitive parameter's type holds a value: a default, a literal or an enum's values.",
-        "Leave its type without a default, a literal or an enum, so its value is set only where parameter values are kept; or declare it with `sensitive: false`."
-      );
-    } else if (descriptor !== undefined) {
-      paramDescriptors.set(name, descriptor);
-    }
-  }
+  const paramDescriptors = checkParams(walk);
   checkAliases(walk);
   checkAppMembers(walk);
   checkGuardNames(walk);
@@ -1610,6 +1752,12 @@ export const checkWorkflow = (json: unknown): CheckResult => {
     output: false,
     retrying: false,
   };
+  // Before the steps: an early end's result is held to it too.
+  walk.returns = compiledSchema(
+    walk,
+    document.returns ?? noReturns,
+    document.returns === undefined ? "" : "/returns"
+  );
   checkSteps(walk, document.steps, "/steps", top, 1);
   if (walk.count > formatLimits.steps) {
     problem(
@@ -1620,7 +1768,14 @@ export const checkWorkflow = (json: unknown): CheckResult => {
       "Split it into workflows of their own."
     );
   }
-  const returns = checkResult(walk);
+  if (document.result !== undefined) {
+    const steps = new Set(
+      document.steps.flatMap(({ id, type }) =>
+        resultStepTypes.has(type) ? [id] : []
+      )
+    );
+    checkResult(walk, document.result, "/result", { ...top, steps });
+  }
   if (walk.expressions.size > sealedBuildLimits.expressions) {
     problem(
       walk,
@@ -1630,7 +1785,14 @@ export const checkWorkflow = (json: unknown): CheckResult => {
       "Compute a list in one expression rather than each of its items."
     );
   }
-  if (walk.problems.length > 0 || args === undefined || returns === undefined) {
+  if (!draft) {
+    walk.problems.push(...walk.incomplete);
+  }
+  if (
+    walk.problems.length > 0 ||
+    args === undefined ||
+    walk.returns === undefined
+  ) {
     return { ok: false, problems: walk.problems.slice(0, maxProblems) };
   }
   return {
@@ -1641,12 +1803,17 @@ export const checkWorkflow = (json: unknown): CheckResult => {
       expressions: walk.expressions,
       placeholders: walk.placeholders,
       answers: walk.answers,
-      contract: { args, returns, params: paramDescriptors },
+      contract: {
+        args,
+        returns: walk.returns.descriptor,
+        params: paramDescriptors,
+      },
       state: new Map(
         [...walk.state].map(([key, schema]) => [key, schema.descriptor])
       ),
       roots: walk.roots,
       reads: walk.reads,
+      incomplete: walk.incomplete.slice(0, maxProblems),
     },
   };
 };

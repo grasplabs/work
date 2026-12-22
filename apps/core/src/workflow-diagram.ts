@@ -39,6 +39,17 @@ const appOf = (step: Step, known: StepApps): DiagramApp | null => {
   return "app" in step ? (known.apps.get(step.app) ?? null) : null;
 };
 
+/** What of Grasp's own `step` calls, if it does: by the binding it names, never by its action. */
+const builtinOf = (step: Step): Pick<DiagramTask, "builtin"> => {
+  if (step.type !== "call") {
+    return {};
+  }
+  if ("brain" in step) {
+    return { builtin: "brain" };
+  }
+  return "files" in step ? { builtin: "files" } : {};
+};
+
 /** The document's App permissions, by alias, as a step's detail reads them. */
 type AppsOf = Bindings["apps"];
 
@@ -75,9 +86,11 @@ const detailOf = (step: Step, apps: AppsOf): string | null => {
     case "raise": {
       return step.error.code;
     }
+    case "end":
     case "forEach":
     case "if":
-    case "try": {
+    case "try":
+    case "value": {
       return null;
     }
     default: {
@@ -95,6 +108,14 @@ const scopeKinds = new Map<string, DiagramScope["kind"]>([
   ["do", "each"],
 ]);
 
+/** What the list `kind` of `step` is called, if anything. */
+const scopeName = (step: Step, kind: DiagramScope["kind"]): string | null => {
+  if (kind === "then" && step.type === "if") {
+    return step.case ?? null;
+  }
+  return kind === "each" ? "item" : null;
+};
+
 const tasksOf = (
   steps: readonly Step[],
   pointer: string,
@@ -107,10 +128,11 @@ const tasksOf = (
       id: step.id,
       pointer: at,
       kind: step.type,
-      label: step.title ?? null,
+      label: step.title ?? (step.type === "if" ? step.case : null) ?? null,
       detail: detailOf(step, apps),
       guarded: step.if !== undefined,
       app: appOf(step, known),
+      ...builtinOf(step),
       scopes: stepListsOf(step).flatMap(({ path, steps: inner }) => {
         const kind = scopeKinds.get(path);
         return kind === undefined
@@ -118,8 +140,8 @@ const tasksOf = (
           : [
               {
                 kind,
+                name: scopeName(step, kind),
                 // A loop's steps run for each item, while its `while` holds.
-                name: kind === "each" ? "item" : null,
                 guarded: step.type === "forEach" && step.while !== undefined,
                 tasks: tasksOf(inner, `${at}/${path}`, apps, known),
               },

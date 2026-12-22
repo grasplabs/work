@@ -38,6 +38,7 @@ import type { WorkflowBindings } from "./workflow.ts";
 // | an event wait | `enter`, with a match only: `{ key }`; `task`: the wait (`engine.listen`) |
 // | a sleep | `task`: the sleep |
 // | a sleep until a deadline | `enter`: `{ output: null, until }`; `task`: the sleep |
+// | an early end | `task`: `{ output: null }`, the result being the run's |
 // | the run's result | `workflow:output`: `{ output }` |
 
 /**
@@ -484,6 +485,21 @@ export const journaledCtx = (
     });
   };
 
+  const end = async <Result>(
+    result: Result,
+    options: StepOptions
+  ): Promise<Result> => {
+    const { step, part } = named(options);
+    return await exclusive(step, async () => {
+      await engine.do(
+        part("task"),
+        {},
+        async () => await Promise.resolve({ output: null })
+      );
+      return result;
+    });
+  };
+
   // The state the run's start froze, read only as its declared keys whose
   // values fit (a value an older version kept may not), each other one
   // undefined.
@@ -515,6 +531,7 @@ export const journaledCtx = (
     ["ai", ai],
     ["sleep", sleep],
     ["sleepUntil", sleepUntil],
+    ["end", end],
   ]);
 
   const recordResult = async (step: string, result: unknown): Promise<Json> => {

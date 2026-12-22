@@ -236,3 +236,40 @@ describe("an expression's guards", () => {
     });
   });
 });
+
+/** No step's call has a contract. */
+const noOutput = (): ValueDescriptor | undefined => undefined;
+
+describe("a prepared value's type", () => {
+  it("names the fields it writes out, `any` for what an expression gives, and `null` where its `if` skips it", () => {
+    const { scope } = expressionTypeRequest(
+      checked(
+        followedBy(
+          {
+            id: "invoice",
+            type: "value",
+            value: {
+              total: { $expr: "args.deadline * 2" },
+              labels: ["new", null],
+            },
+          },
+          {
+            id: "note",
+            type: "value",
+            if: { $expr: 'args.who === "Ada"' },
+            value: "Hello",
+          }
+        )
+      ),
+      noOutput
+    );
+    expect({
+      invoice: scope.steps.invoice,
+      note: scope.steps.note,
+    }).toStrictEqual({
+      invoice:
+        '{ readonly "labels": readonly (string | null)[]; readonly "total": any; }',
+      note: "(string) | null",
+    });
+  });
+});

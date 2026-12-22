@@ -535,7 +535,16 @@ expression that skips it (its result is then \`null\`).
 - \`raise\`: \`{ error: { code, message, details? } }\` fails the run with the workflow's own error, an
   \`AppError\`: \`code\` dotted lower-case segments in a namespace of its own (\`invoice.rejected\`), never
   the platform's (\`workflow\`, \`connect\`, \`permission\`...).
-Only \`call\`, \`generate\`, \`decide\` and \`waitForEvent\` steps have a result. Values are JSON; any part may be
+- \`end\`: \`{ result? }\` ends the run here as completed, from inside any branch, loop, try or catch: for a valid
+  outcome with nothing left to do (declined, a duplicate), where \`raise\` is for an error. \`result\` is what the run
+  ends with, given exactly when the workflow declares \`returns\` and matching it; the workflow's own \`result\` stays,
+  for runs that reach the last step. Saving reads later steps as if the run might not have ended or raised: where an \`if\`
+  ends it on a missing value, put the rest in its \`else\`, or read \`found?.id\` after it;
+- \`value\`: \`{ value }\` prepares a value several later steps read by its ID (\`{ "id": "total", "type": "value",
+  "value": { "$expr": "args.net * 1.21" } }\`, then \`total\`): any JSON, with expressions in any part, never a
+  sensitive parameter. Used once, write the expression where it is needed instead.
+Neither takes \`state\` or a test fixture.
+Only \`call\`, \`generate\`, \`decide\`, \`waitForEvent\` and \`value\` steps have a result. Values are JSON; any part may be
 an expression \`{ "$expr": "extract.total" }\`, a JavaScript expression over \`args\`, \`params\`, an
 earlier step's result by its ID (\`extract.total\`), \`run.id\`, \`run.startedAt\` (when the run started,
 in ms since the epoch: a scheduled run finds its day or week from it, as an expression has no
@@ -547,7 +556,7 @@ computed name, and never \`constructor\`, \`prototype\` or \`__proto__\`. It may
 \`JSON.stringify(value)\` and \`JSON.parse(text)\`, each on one value and nothing more. A string is
 always text, never interpolated. At least one step to publish, at most ${formatLimits.steps} in all.
 A workflow has no code of its own: a calculation is an expression
-(\`{ "$expr": "args.lines.filter((line) => line.total > 0)" }\`), a branch an \`if\`, and failing the run
+(\`{ "$expr": "args.lines.filter((line) => line.total > 0)" }\`), a branch an \`if\`, ending it early an \`end\`, and failing the run
 on purpose a \`raise\`.
 Never write judgement, an outside system or a person's approval as an expression: when the catalog
 has no contract for such a step, say which one (its kind, input and output) an admin

@@ -24,7 +24,7 @@ export interface DiagramTask {
   id: string;
   /** JSON Pointer to it in the definition. */
   pointer: string;
-  /** Its step type (`call`, `generate`, `decide`, `waitForEvent`, `wait`, `forEach`, `if`, `try`, `raise`). */
+  /** Its step type (`call`, `generate`, `decide`, `waitForEvent`, `wait`, `forEach`, `if`, `try`, `raise`, `end`, `value`). */
   kind: string;
   /** Its `title`, if any: display text only. */
   label: string | null;
@@ -38,6 +38,8 @@ export interface DiagramTask {
   guarded: boolean;
   /** The app a `call` step acts in, where it is known ({@link DiagramApp}); null otherwise. */
   app: DiagramApp | null;
+  /** What of Grasp's own a `call` step reaches instead of an app: the Brain, or the run's files. Absent on any other step. */
+  builtin?: "brain" | "files";
   scopes: DiagramScope[];
 }
 
@@ -47,7 +49,7 @@ export interface DiagramTask {
  */
 export interface DiagramScope {
   kind: "then" | "else" | "try" | "catch" | "each";
-  /** A case's or branch's name, a loop's item variable. */
+  /** The name of the path an `if`'s `then` is (its `case`), a loop's item variable. */
   name: string | null;
   /** Whether a case's `when`, or a loop's `while`, decides at run time. */
   guarded: boolean;
