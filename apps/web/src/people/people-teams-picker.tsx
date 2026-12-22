@@ -15,6 +15,7 @@ import {
 import { CircleUserIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
+import type { ReactElement } from "react";
 
 import type { Session } from "../core.ts";
 import { choiceFace } from "../drafts/share-access.tsx";
@@ -102,6 +103,7 @@ export const PeopleTeamsPicker = ({
   candidates,
   holding,
   disabled,
+  trigger,
   onOpen,
   onPick,
 }: {
@@ -110,6 +112,8 @@ export const PeopleTeamsPicker = ({
   /** The keys of everyone held now (`subjectKey`), left out of the list. */
   holding: ReadonlySet<string>;
   disabled: boolean;
+  /** The button that opens it, where the page has one of its own: whoever is picked, to pick another. */
+  trigger?: ReactElement;
   /** When the list opens: the moment to read the candidates, if the page reads them then. */
   onOpen?: () => void;
   onPick: (subject: PickedSubject) => void;
@@ -175,12 +179,14 @@ export const PeopleTeamsPicker = ({
       open={open}
     >
       <PopoverTrigger asChild>
-        <Button disabled={disabled} size="sm" variant="outline">
-          <Icon icon={PlusIcon} />
-          {label}
-        </Button>
+        {trigger ?? (
+          <Button disabled={disabled} size="sm" variant="outline">
+            <Icon icon={PlusIcon} />
+            {label}
+          </Button>
+        )}
       </PopoverTrigger>
-      <PopoverContent align="end">
+      <PopoverContent align={trigger === undefined ? "end" : "start"}>
         <Command
           filter={false}
           inputValue={typed}

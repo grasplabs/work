@@ -76,6 +76,7 @@ const fakeMembers = (
 ) => {
   const asked: unknown[][] = [];
   let kept = initial;
+  let refused: { id: string; why: string } | undefined;
   const nameOf = ({ type, id }: SubjectMemberRef): string =>
     (type === "team" ? offering.teams : offering.people).find(
       (each) => each.id === id
@@ -95,6 +96,9 @@ const fakeMembers = (
     ): Promise<SubjectMember> => {
       await Promise.resolve();
       asked.push(["add", member.type, member.id, member.role]);
+      if (member.id === refused?.id) {
+        throw new Error(refused.why);
+      }
       const added: SubjectMember = {
         type: member.type,
         id: member.id,
@@ -122,6 +126,10 @@ const fakeMembers = (
   return {
     session: { apps: { members }, workflowResources: { members } },
     asked,
+    /** Refuses to share it with `id`, saying `why`; without one, nobody any more. */
+    refuse: (id?: string, why = "") => {
+      refused = id === undefined ? undefined : { id, why };
+    },
   };
 };
 
@@ -288,6 +296,36 @@ describe("Sharing an App or a workflow", () => {
         ["add", "team", "team-sales", "user"],
       ],
       listed: ["Ann", "Sales (team)"],
+    });
+  });
+
+  it("shows who got access where the next of those added is refused, says why, and tries again only for who is left", async () => {
+    const { session, asked, refuse } = fakeMembers();
+    refuse("user-bo", "Bo can't be given access.");
+    await shown(session, app("builder"));
+
+    await openPicker();
+    await pickOption("Ann");
+    await pickOption("Bo");
+    await press(button("Add"));
+    const failed = {
+      listed: listed(),
+      left: [button("Remove Ann"), button("Remove Bo")].map(
+        (chip) => chip !== undefined
+      ),
+      said: document.body.textContent.includes("Bo can't be given access."),
+    };
+    refuse();
+    await press(button("Add"));
+
+    expect({ failed, asked, listed: listed() }).toStrictEqual({
+      failed: { listed: ["Ann"], left: [false, true], said: true },
+      asked: [
+        ["add", "person", "user-ann", "user"],
+        ["add", "person", "user-bo", "user"],
+        ["add", "person", "user-bo", "user"],
+      ],
+      listed: ["Ann", "Bo"],
     });
   });
 

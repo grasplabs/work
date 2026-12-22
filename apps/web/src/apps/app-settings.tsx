@@ -541,14 +541,13 @@ const AccessRow = ({
     rest === 0
       ? named
       : [...named, t`${plural(rest, { one: "# more", other: "# more" })}`];
-  // The badge names whom it is shared with once a version is live, as the
-  // App's bar says it; before then, or archived, the names stand beside it.
+  // The badge says whom it is shared with, or that nobody is, once a version
+  // is live, as the App's bar says it; before then, or archived, that stands
+  // beside it.
   const live = app.currentVersion !== null && !app.archived;
   let summary: string | undefined;
-  if (members.length === 0) {
-    summary = t`Not shared yet`;
-  } else if (!live) {
-    summary = formatList(who);
+  if (!live) {
+    summary = members.length === 0 ? t`Not shared yet` : formatList(who);
   }
   const label = buildsApp(app) ? t`Manage` : t`See all`;
   return (

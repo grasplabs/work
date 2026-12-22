@@ -312,12 +312,7 @@ export const PlanCard = ({
               />
             ))}
             <Part
-              does={
-                <Trans>
-                  Only you see it while you try it. You share it when it&apos;s
-                  right.
-                </Trans>
-              }
+              does={<Trans>Try it first. Share it when it&apos;s ready.</Trans>}
               icon={UsersIcon}
               kind={<Trans>Who gets it</Trans>}
               name={plan.who}

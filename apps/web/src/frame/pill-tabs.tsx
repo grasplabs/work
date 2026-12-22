@@ -1,4 +1,5 @@
-import { focusRing } from "@grasp-os/ui/lib/styles";
+import { useScrollEdges } from "@grasp-os/ui/hooks/use-scroll-edges";
+import { edgeFade, focusRing, scrollbarHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -22,9 +23,9 @@ import { formatNumber } from "../format.ts";
 // that switches views or filters in place, with roving tabindex and arrow / Home / End keys.
 // Its panel becomes a tab stop (with Damsko's focus ring) only when it holds no focusable
 // content, matching Damsko's `TabsContent`. It stays on one horizontally scrollable row
-// (never wrapping), with padding for focus rings and 44px coarse-pointer touch targets so
-// pills neither clip nor overlap, and a max label width with ellipsis that preserves the
-// full accessible name.
+// (never wrapping) that fades at a side with more beyond it, with padding for focus rings and
+// 44px coarse-pointer touch targets so pills neither clip nor overlap, and a max label width
+// with ellipsis that preserves the full accessible name.
 
 /**
  * One pill in `PillTabs`: its value, its visible label, optional accessible name,
@@ -117,13 +118,8 @@ const styles = stylex.create({
   // and line the first pill's words, not its edge, up with the page's title and content: a
   // chosen first pill's fill stands out to the left of them.
   list: {
-    display: "flex",
-    flexWrap: "nowrap",
-    alignItems: "center",
-    gap: space[1],
     minWidth: 0,
     overflowX: "auto",
-    scrollbarWidth: "none",
     paddingInline: space[1],
     marginInlineStart: `calc(-1 * (${space[1]} + ${space[3]}))`,
     marginInlineEnd: `calc(-1 * ${space[1]})`,
@@ -135,6 +131,15 @@ const styles = stylex.create({
       default: `calc(-1 * ${space[1]})`,
       [COARSE]: `calc((${size.controlSm} - ${size.tapTarget}) / 2)`,
     },
+  },
+  // The pills in one box as wide as they are, so `useScrollEdges` hears when
+  // one of them changes size, as its count comes in.
+  track: {
+    display: "flex",
+    flexWrap: "nowrap",
+    alignItems: "center",
+    gap: space[1],
+    width: "max-content",
   },
   tab: {
     position: "relative",
@@ -265,7 +270,7 @@ export const PillTabs = <T extends string>({
   panelStyle,
 }: PillTabsProps<T>) => {
   const id = useId();
-  const list = useRef<HTMLDivElement>(null);
+  const edges = useScrollEdges();
   const panelRef = useRef<HTMLDivElement>(null);
   const tabId = (each: T) => `${id}-tab-${each}`;
   const panelId = `${id}-panel`;
@@ -313,8 +318,8 @@ export const PillTabs = <T extends string>({
     }
     event.preventDefault();
     onChange(chosen.value);
-    list.current
-      ?.querySelector<HTMLElement>(`#${CSS.escape(tabId(chosen.value))}`)
+    event.currentTarget
+      .querySelector<HTMLElement>(`#${CSS.escape(tabId(chosen.value))}`)
       ?.focus();
   };
   const tablist = (
@@ -322,42 +327,44 @@ export const PillTabs = <T extends string>({
       <div
         aria-label={label}
         onKeyDown={move}
-        ref={list}
+        ref={edges}
         role="tablist"
         // Focusable by script only: the chosen tab is the row's one tab stop.
         tabIndex={-1}
-        {...stylex.props(styles.list)}
+        {...stylex.props(styles.list, scrollbarHidden, edgeFade)}
       >
-        {tabs.map((each) => {
-          const selected = each.value === value;
-          return (
-            <button
-              aria-controls={
-                children !== undefined && selected ? panelId : undefined
-              }
-              aria-label={each.ariaLabel}
-              aria-selected={selected}
-              id={tabId(each.value)}
-              key={each.value}
-              onClick={() => {
-                onChange(each.value);
-              }}
-              role="tab"
-              tabIndex={selected ? 0 : -1}
-              type="button"
-              {...stylex.props(styles.tab, selected && styles.chosen)}
-            >
-              {each.leading}
-              <span {...stylex.props(styles.label)}>{each.label}</span>
-              {each.count === undefined ? null : (
-                <span {...stylex.props(styles.count)}>
-                  {formatNumber(each.count)}
-                </span>
-              )}
-              {each.extra}
-            </button>
-          );
-        })}
+        <div role="presentation" {...stylex.props(styles.track)}>
+          {tabs.map((each) => {
+            const selected = each.value === value;
+            return (
+              <button
+                aria-controls={
+                  children !== undefined && selected ? panelId : undefined
+                }
+                aria-label={each.ariaLabel}
+                aria-selected={selected}
+                id={tabId(each.value)}
+                key={each.value}
+                onClick={() => {
+                  onChange(each.value);
+                }}
+                role="tab"
+                tabIndex={selected ? 0 : -1}
+                type="button"
+                {...stylex.props(styles.tab, selected && styles.chosen)}
+              >
+                {each.leading}
+                <span {...stylex.props(styles.label)}>{each.label}</span>
+                {each.count === undefined ? null : (
+                  <span {...stylex.props(styles.count)}>
+                    {formatNumber(each.count)}
+                  </span>
+                )}
+                {each.extra}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

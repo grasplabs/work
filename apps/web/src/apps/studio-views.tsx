@@ -1,19 +1,14 @@
 import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@grasp-os/ui/components/toggle-group";
-import {
   AppWindowIcon,
   CodeIcon,
   DatabaseIcon,
-  Icon,
   SettingsIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 
+import { StudioTabs } from "../frame/studio-tabs.tsx";
 import { preloadAppCode } from "./app-code-load.ts";
 import type { WorkspaceView } from "./app-workspace.tsx";
 import { useWorkspaceSearch } from "./workspace-search.ts";
@@ -37,21 +32,6 @@ const icons: Readonly<Record<WorkspaceView, IconData>> = {
   settings: SettingsIcon,
 };
 
-const styles = stylex.create({
-  // One row whatever the room: the bar's start gives way round it.
-  views: { flexShrink: 0 },
-  withVersion: {
-    display: { default: "inline", "@container bar (width < 84rem)": "none" },
-  },
-  // A view's word, which gives way to its icon where the bar is narrow.
-  word: {
-    display: {
-      default: "inline",
-      "@container bar (width < 64rem)": "none",
-    },
-  },
-});
-
 /** The workspace's views, the one shown (`view`) pressed. */
 export const StudioViews = ({
   view,
@@ -70,14 +50,14 @@ export const StudioViews = ({
     settings: t({ message: "General", context: "an app's workspace view" }),
   };
   return (
-    <ToggleGroup
-      aria-label={t({ message: "Views", context: "an app's workspace views" })}
-      onValueChange={(value) => {
-        const picked = order.find((each) => each === value[0]);
-        // Pressing the view shown again lifts it: it stays.
-        if (picked === undefined || picked === view) {
-          return;
-        }
+    <StudioTabs
+      order={order}
+      icons={icons}
+      names={names}
+      view={view}
+      withVersion={withVersion}
+      preload={{ code: preloadAppCode }}
+      onPick={(picked) => {
         void navigate({
           replace: true,
           search: {
@@ -87,27 +67,6 @@ export const StudioViews = ({
           },
         });
       }}
-      style={styles.views}
-      value={[view]}
-    >
-      {order.map((each) => (
-        <ToggleGroupItem
-          aria-label={names[each]}
-          key={each}
-          value={each}
-          // Code's file comes as its view is pointed at, ahead of the press.
-          {...(each === "code"
-            ? { onFocus: preloadAppCode, onPointerEnter: preloadAppCode }
-            : {})}
-        >
-          <Icon icon={icons[each]} />
-          <span
-            {...stylex.props(withVersion ? styles.withVersion : styles.word)}
-          >
-            {names[each]}
-          </span>
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
+    />
   );
 };

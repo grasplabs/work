@@ -11,6 +11,7 @@ import {
   AlertTitle,
 } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
+import { DialogTrigger } from "@grasp-os/ui/components/dialog";
 import { PopoverTrigger } from "@grasp-os/ui/components/popover";
 import { toast } from "@grasp-os/ui/components/toast";
 import { useAction } from "@grasp-os/ui/hooks/use-action";
@@ -25,30 +26,36 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
+import type { ComponentProps } from "react";
 
 import { AppLinkDialog } from "../apps/app-own-link.tsx";
 import { groupOf, groupOrder } from "../apps/draft-changes.tsx";
 import type { FileGroup } from "../apps/draft-changes.tsx";
 import { formatList } from "../format.ts";
 import { useCore } from "../use-core.ts";
+import { useNarrow } from "../use-narrow.ts";
 import { ConfirmChange, useDraftChange } from "./draft-history.tsx";
 import type { Asked } from "./draft-history.tsx";
 import { isConflict, publishFailureText } from "./publish-errors.ts";
 import { PublishPopover } from "./publish-popover.tsx";
 import { usePublishable } from "./publish-review.ts";
-import type { Publishable, Review } from "./publish-review.ts";
+import type { Publishable, Review, Worked } from "./publish-review.ts";
 import { ShareDialog, SharePopover } from "./share-dialog.tsx";
 import type { Shared, SharePanelProps } from "./share-dialog.tsx";
+import type { MembersRead } from "./sharing.tsx";
 import { hasChanges } from "./use-draft.ts";
+import type { DraftUnread } from "./use-draft.ts";
 
 // The end of the bar of an App's workspace and of a workflow's page alike
 // (`ShareWithTeam`): Share, then Publish, highlighted when there are changes. A
-// workflow's bar keeps Publish alone: its sidebar has Sharing.
+// workflow's bar keeps Publish's word down to a phone's width, and its menu
+// has Share at every width (workflows/workflow-menu.tsx).
 //
 // Share opens beside its button (share-dialog.tsx): who can open it, its link,
 // and whom it is shared with, as its Sharing settings list them.
 //
-// Publish opens beside its own (publish-popover.tsx): where it stands (live,
+// Publish opens beside its own, a workflow's as a sheet on a phone
+// (publish-popover.tsx): where it stands (live,
 // or not yet), an App's address, who can open it, and how the check of its
 // changes stands, with what an admin approves first and what stops it, with
 // Fix with Grasp. Publish makes the changes only the builders see what
@@ -99,12 +106,17 @@ const changeSummaries = (changes: AppReview): string[] =>
 // The bar's width (item-shell.tsx names it) below which Share folds into
 // Publish so centered preview controls stay clear in every locale.
 const NARROW_BAR = "@container bar (width < 42rem)";
+// A workflow's bar centers nothing, so its Publish keeps its word down to a
+// phone's width; under this the word no longer fits beside its views and menu.
+const PHONE_BAR = "@container bar (width < 24.25rem)";
 
 const styles = stylex.create({
-  // Where the bar (item-shell.tsx) narrows, Share folds into Publish and
-  // Publish is its icon alone, so the bar keeps one row.
+  // Where the bar (item-shell.tsx) narrows, Share folds into Publish (and a
+  // workflow's menu) and Publish is its icon alone, so the bar keeps one row.
   wide: { display: { default: "contents", [NARROW_BAR]: "none" } },
   narrow: { display: { default: "none", [NARROW_BAR]: "contents" } },
+  word: { display: { default: "contents", [PHONE_BAR]: "none" } },
+  icon: { display: { default: "none", [PHONE_BAR]: "contents" } },
   strip: { flexShrink: 0 },
 });
 
@@ -168,7 +180,18 @@ const usePublishing = (
         async (session) => await session.drafts.publish(subject, revision)
       );
       onPublished();
-      if (await refreshedAfterPublish(router)) {
+      const refreshed = await refreshedAfterPublish(router);
+      if (subject.kind === "workflow") {
+        // Not that it is live: an admin may still have to approve what it
+        // uses, which its page says once it has read that.
+        if (refreshed) {
+          toast.success(t`${name} is published`);
+        } else {
+          toast.warning(
+            t`${name} is published. Reload the page to see the changes.`
+          );
+        }
+      } else if (refreshed) {
         toast.success(t`${name} is live`);
       } else {
         toast.warning(t`${name} is live. Reload the page to see the changes.`);
@@ -207,13 +230,63 @@ const usePublishing = (
 // A fresh review supersedes the canvas's check of the same draft. The
 // button still opens the review when it explains why publishing has to wait.
 const publishBlocked = (
-  { read, review }: Publishable,
+  { read, review, unfinished, unsaved }: Publishable,
+  changed: boolean,
+  draftRead: true | DraftUnread | undefined,
   running: boolean,
   draftBlocked: boolean
 ): boolean =>
-  running ||
-  read?.state === "failed" ||
-  (review === undefined ? draftBlocked : !review.passed);
+  typeof draftRead === "object" ||
+  (changed &&
+    (running ||
+      read?.state === "failed" ||
+      unfinished ||
+      unsaved?.state === "stuck" ||
+      (review === undefined ? draftBlocked : !review.passed)));
+
+/** The button that opens Publish: its word, or its icon where the bar is too narrow for it. */
+const PublishButtons = ({
+  kind,
+  sheet,
+  blocked,
+  ...button
+}: {
+  kind: Shared["subject"]["kind"];
+  /** Whether Publish is a sheet, as PublishPopover has it. */
+  sheet: boolean;
+  blocked: boolean;
+} & Pick<
+  ComponentProps<typeof Button>,
+  "disabled" | "onFocus" | "onPointerEnter" | "status" | "variant" | "tooltip"
+>) => {
+  const { t } = useLingui();
+  const workflow = kind === "workflow";
+  const Trigger = sheet ? DialogTrigger : PopoverTrigger;
+  return (
+    <>
+      <span {...stylex.props(workflow ? styles.word : styles.wide)}>
+        <Trigger asChild>
+          <Button {...button} size="sm">
+            {workflow
+              ? t({
+                  message: "Publish",
+                  context:
+                    "the button in a workflow's bar: one short word, as a phone has little room",
+                })
+              : t`Publish`}
+          </Button>
+        </Trigger>
+      </span>
+      <span {...stylex.props(workflow ? styles.icon : styles.narrow)}>
+        <Trigger asChild>
+          <Button {...button} aria-label={t`Publish`} size="icon-sm">
+            <Icon icon={blocked ? TriangleAlertIcon : UploadIcon} />
+          </Button>
+        </Trigger>
+      </span>
+    </>
+  );
+};
 
 /**
  * The end of the bar of an App's workspace and of a workflow's page:
@@ -222,39 +295,49 @@ const publishBlocked = (
  * stands, an App's address, who can open it and whether its changes pass
  * their check, to publish them: the changes only its builders see become
  * what everyone it is shared with opens. Where the bar is narrow Share
- * folds into Publish (its Who can open it), and Publish is its icon alone,
+ * folds into Publish (its Who can open it), and an App's Publish is its icon alone,
  * so the bar keeps one row.
  */
 export const ShareWithTeam = ({
   shared,
   app,
   draft,
+  unread,
   members,
   running,
   onShared,
-  alone = false,
   draftBlocked = false,
+  worked,
 }: {
-  /** Publish alone in the bar, where the page offers Share elsewhere (a workflow's sidebar). */
-  alone?: boolean;
   shared: Shared;
   /** The App, on an App's page: its address. */
   app?: App;
   /** Its draft, as read last; none while it is read. */
   draft: DraftRead | undefined;
-  /** Whom it is shared with now. */
-  members: readonly SubjectMember[];
+  /** Why there is none, where it couldn't be read: Publish says so, and reads it again. */
+  unread?: DraftUnread | undefined;
+  /** Whom it is shared with now, as the page read it. */
+  members: MembersRead;
   /** Whether Grasp is working on it, or checking it. */
   running: boolean;
   /** A workflow's canvas already knows this revision failed its check. */
   draftBlocked?: boolean;
-  /** Told once it was shared or published from here. */
+  /** The draft on a workflow's canvas, where its builder changes it. */
+  worked?: Worked;
+  /**
+   * Told once it was shared or published from here, its check found a later
+   * draft than `draft`, Publish or Share opened, or the person asked to read again
+   * the draft or whom it is shared with: the page reads both again.
+   */
   onShared?: () => void;
 }) => {
   const { t } = useLingui();
   const [publishing, setPublishing] = useState(false);
+  // On a phone a workflow's Publish is a sheet, as starting a run is.
+  const phone = useNarrow();
+  const sheet = phone && shared.subject.kind === "workflow";
   // Where Share is open: off its button in the bar, or as a dialog from
-  // Publish, which a narrow bar and a workflow's have alone.
+  // Publish, which a narrow bar has alone.
   const [sharing, setSharing] = useState<"bar" | "dialog">();
   // Whether Publish opens once Share's dialog is gone: opened beside it, the
   // focus the dialog gives back would close it.
@@ -274,7 +357,9 @@ export const ShareWithTeam = ({
     shared.subject,
     draft,
     running,
-    publishing || (heading !== undefined && heading === draft?.revision)
+    publishing || (heading !== undefined && heading === draft?.revision),
+    told,
+    worked
   );
   const { status, failure, publish, clear } = usePublishing(shared, draft, {
     onPublished: told,
@@ -287,6 +372,8 @@ export const ShareWithTeam = ({
   const openPublish = (): void => {
     clear();
     setPublishing(true);
+    // It says who can open it, which another session may have changed.
+    told();
   };
   const sharePanel: SharePanelProps = {
     app,
@@ -306,9 +393,17 @@ export const ShareWithTeam = ({
     onShared: told,
     shared,
   };
-  const blocked = changed && publishBlocked(publishable, running, draftBlocked);
+  const draftRead = draft === undefined ? unread : true;
+  const blocked = publishBlocked(
+    publishable,
+    changed,
+    draftRead,
+    running,
+    draftBlocked
+  );
   const publishButton = {
-    disabled: draft === undefined,
+    // Open, it stays in reach while the draft is read again.
+    disabled: draftRead === undefined && !publishing,
     onFocus: headFor,
     onPointerEnter: headFor,
     status,
@@ -318,31 +413,34 @@ export const ShareWithTeam = ({
         : "outline",
     tooltip: blocked ? t`Open Publish to see what’s holding it up.` : undefined,
   } as const;
-  const icon = blocked ? TriangleAlertIcon : UploadIcon;
   return (
     <>
-      {alone ? null : (
-        <span {...stylex.props(styles.wide)}>
-          <SharePopover
-            {...sharePanel}
-            onOpenChange={(open) => {
-              setSharing(open ? "bar" : undefined);
-            }}
-            open={sharing === "bar"}
-          >
-            <Button size="sm" variant="outline">
-              {t`Share`}
-            </Button>
-          </SharePopover>
-        </span>
-      )}
+      <span {...stylex.props(styles.wide)}>
+        <SharePopover
+          {...sharePanel}
+          onOpenChange={(open) => {
+            setSharing(open ? "bar" : undefined);
+            if (open) {
+              // As Publish does; the dialog opens from what that read.
+              told();
+            }
+          }}
+          open={sharing === "bar"}
+        >
+          <Button size="sm" variant="outline">
+            {t`Share`}
+          </Button>
+        </SharePopover>
+      </span>
       <PublishPopover
         app={app}
         asIs={asIs}
         busy={status === "loading"}
         canPublish={canPublish}
+        draftRead={draftRead}
         failure={failure}
         members={members}
+        onReadAgain={told}
         onFix={() => {
           setPublishing(false);
           publishable.fix();
@@ -373,21 +471,14 @@ export const ShareWithTeam = ({
         publishable={publishable}
         running={running}
         shared={shared}
+        sheet={sheet}
       >
-        <span {...stylex.props(styles.wide)}>
-          <PopoverTrigger asChild>
-            <Button {...publishButton} size="sm">
-              {t`Publish`}
-            </Button>
-          </PopoverTrigger>
-        </span>
-        <span {...stylex.props(styles.narrow)}>
-          <PopoverTrigger asChild>
-            <Button {...publishButton} aria-label={t`Publish`} size="icon-sm">
-              <Icon icon={icon} />
-            </Button>
-          </PopoverTrigger>
-        </span>
+        <PublishButtons
+          sheet={sheet}
+          kind={shared.subject.kind}
+          blocked={blocked}
+          {...publishButton}
+        />
       </PublishPopover>
       <ShareDialog
         {...sharePanel}
@@ -435,12 +526,12 @@ export const UnpublishedChanges = ({
   subject: ChatSubject;
   draft: Draft;
   running: boolean;
-  /** Told once the changes were shared or undone. */
+  /** Told once the changes were undone, or their check found a later draft. */
   onChanged: () => void;
 }) => {
   const { t } = useLingui();
   // Read while the line shows, as it says what the check found.
-  const publishable = usePublishable(subject, draft, running, true);
+  const publishable = usePublishable(subject, draft, running, true, onChanged);
   const [asked, setAsked] = useState<Asked>();
   const undo = useDraftChange(subject, draft.revision, onChanged);
   const { review } = publishable;
@@ -454,7 +545,7 @@ export const UnpublishedChanges = ({
   );
   return (
     <section
-      aria-label={t`Changes only you see`}
+      aria-label={t`Unpublished changes`}
       {...stylex.props(styles.strip)}
     >
       <Alert
@@ -463,10 +554,10 @@ export const UnpublishedChanges = ({
       >
         <AlertTitle>
           {subject.kind === "workflow"
-            ? t`Changes only you see`
+            ? t`Unpublished changes`
             : t`${plural(changed, {
-                one: "# change only you see",
-                other: "# changes only you see",
+                one: "# unpublished change",
+                other: "# unpublished changes",
               })}`}
         </AlertTitle>
         <AlertDescription>

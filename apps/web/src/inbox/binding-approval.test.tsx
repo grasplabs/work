@@ -94,7 +94,7 @@ describe("App and workflow bindings on Home", () => {
   it("approves a binding with exactly the target chosen, for the version shown, and keeps the card while another waits", async () => {
     const { asked } = await openHome({ items: [item], who: admin });
     await choose("anthropic/claude");
-    await press(button("Approve summary"));
+    await press(button("Approve permission for summary"));
     await vi.waitFor(() => {
       expect(said()).toBe("Approved: summary of Quotes.");
     });
@@ -113,7 +113,7 @@ describe("App and workflow bindings on Home", () => {
           input: {
             alias: "summary",
             target: { kind: "model", model: "anthropic/claude" },
-            reviewed: { version: 2 },
+            reviewed: { version: 2, approval: null },
           },
         },
       ],
@@ -126,7 +126,10 @@ describe("App and workflow bindings on Home", () => {
     await openHome({ items: [item], who: admin });
 
     expect({
-      approve: [button("Approve crm"), button("Approve docs")],
+      approve: [
+        button("Approve permission for crm"),
+        button("Approve permission for docs"),
+      ],
       grant: document.body.textContent.includes(
         "Nothing this workflow has access to can be used for this. Give the workflow the access it needs, or try again later."
       ),
@@ -167,15 +170,79 @@ describe("App and workflow bindings on Home", () => {
     });
   });
 
-  it("says why core refused an approval on the card, as an alert", async () => {
-    await openHome({ items: [item], who: admin, refuse: "approveBinding" });
-    await press(button("Approve summary"));
+  it("tells whom a workflow asks to decide, who can no longer answer among them, and approves whom it asks once the admin adds them", async () => {
+    const asking: BindingApprovalItem = {
+      ...item,
+      pending: {
+        ...item.pending,
+        bindings: [
+          {
+            alias: "review",
+            kind: "decision",
+            contractId: "grasp/approval",
+            offered: [],
+            asks: {
+              alias: "review",
+              asked: [
+                { decider: "person:u-eva", name: "Eva", state: "uncovered" },
+                { decider: "role:admin", name: null, state: "uncovered" },
+                { decider: "person:u-left", name: null, state: "gone" },
+              ],
+              chosenByRun: false,
+            },
+          },
+        ],
+      },
+    };
+    const { asked } = await openHome({ items: [asking], who: admin });
+    const text = document.body.textContent;
+    await press(
+      [...document.querySelectorAll("button")].find(
+        (each) => each.textContent.trim() === "Add everyone it asks"
+      )
+    );
+    await press(button("Approve permission for review"));
+    await vi.waitFor(() => {
+      expect(said()).toBe("Approved: review of Quotes.");
+    });
+
+    expect(text).toContain(
+      "This workflow asks: Eva and Everyone with the Admin role"
+    );
+    expect(text).toContain("It also asks someone who can no longer answer.");
+    expect(asked.approveBinding).toStrictEqual([
+      {
+        subject: workflow,
+        input: {
+          alias: "review",
+          target: {
+            kind: "decision",
+            deciders: ["person:u-eva", "role:admin"],
+          },
+          reviewed: { version: 2, approval: null },
+        },
+      },
+    ]);
+  });
+
+  it("says on the card, as an alert, that another admin changed it first, and reads it again rather than approve over them", async () => {
+    const { asked } = await openHome({
+      items: [item],
+      who: admin,
+      refuse: "approveBinding",
+    });
+    await press(button("Approve permission for summary"));
     await vi.waitFor(() => {
       expect(
         document.querySelectorAll("[data-home-item] [role='alert']")
       ).toHaveLength(1);
     });
 
-    expect(said()).toBe("");
+    await vi.waitFor(() => {
+      expect(said()).toBe(
+        "Someone else changed this at the same time. Check how it is now before you approve it again."
+      );
+    });
+    expect(asked.approveBinding).toHaveLength(1);
   });
 });

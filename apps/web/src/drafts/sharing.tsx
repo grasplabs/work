@@ -44,7 +44,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 
-import { useCoreRead } from "../apps/use-core-read.ts";
+import { useCoreRead, useHeldCoreRead } from "../apps/use-core-read.ts";
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import type { Session } from "../core.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -74,6 +74,14 @@ const membersOf = (
 ): SubjectMembersApi =>
   kind === "app" ? session.apps.members : session.workflowResources.members;
 
+/**
+ * Whom something is shared with, as a page read it: undefined while it is
+ * read; `reading`, an earlier read, held while it is read again.
+ */
+export type MembersRead =
+  | (Loaded<SubjectMember[]> & { reading?: boolean })
+  | undefined;
+
 /** Whom `subject` is shared with. */
 const readMembers = async (
   session: Session,
@@ -82,35 +90,35 @@ const readMembers = async (
 
 /**
  * The read of whom `subject` is shared with, read again each time it is
- * shared from the page (`shares`, one more each time), the last one held
- * while it is; none to read without a subject (someone it isn't read
- * for). Undefined only until the first read lands, failed or not.
+ * shared from the page, or asked for again (`shares`, one more each time),
+ * the last one held while it is, and marked so; none to read without a subject (someone it isn't read
+ * for). Undefined while it is read with none held, the first time or after
+ * one that failed: a failure is never held as if nobody had it, nor over
+ * the read that tries again.
  */
 export const useMembersRead = (
   subject: ChatSubject | undefined,
   shares = 0
-): Loaded<SubjectMember[]> | undefined => {
+): MembersRead => {
   const scope =
     subject === undefined ? "none" : `${subject.kind}:${subject.id}`;
-  return useCoreRead(
+  const { loaded, current } = useHeldCoreRead(
     `${scope}/${shares}`,
     async (session) =>
       subject === undefined ? [] : await readMembers(session, subject),
     scope
   );
+  if (current) {
+    return loaded;
+  }
+  return loaded?.state === "ready" ? { ...loaded, reading: true } : undefined;
 };
 
-/**
- * Whom `subject` is shared with (`useMembersRead`): undefined while it is
- * read, or when it couldn't be.
- */
-export const useMembers = (
-  subject: ChatSubject | undefined,
-  shares = 0
-): readonly SubjectMember[] | undefined => {
-  const read = useMembersRead(subject, shares);
-  return read?.state === "ready" ? read.data : undefined;
-};
+/** Whom it is shared with, once known: undefined while it is read, or when it couldn't be. */
+export const membersKnown = (
+  read: MembersRead
+): readonly SubjectMember[] | undefined =>
+  read?.state === "ready" ? read.data : undefined;
 
 /**
  * Who uses it by name, as its status says it: the teams and people it is
@@ -364,7 +372,7 @@ const ShareWith = ({
   onChanged,
 }: SharedMembers & {
   removeOnly?: boolean;
-  /** Told once whom it is shared with changed. */
+  /** Told whom it is shared with may have changed, to read it again. */
   onChanged: () => void;
 }) => {
   const { t } = useLingui();
@@ -386,9 +394,9 @@ const ShareWith = ({
         }
       );
     });
-    if (done) {
-      onChanged();
-    }
+    // Whatever came of it: of several shared at once, one that was refused
+    // may follow others that went through.
+    onChanged();
     return done;
   };
   const gone = removing === undefined ? "" : named(removing);
@@ -538,6 +546,8 @@ export const StopSharingWithEveryone = ({
           if (done && leaves) {
             await router.navigate({
               to: subject.kind === "app" ? "/apps" : "/workflows",
+              // No longer theirs to stay on, whatever they typed there.
+              ignoreBlocker: true,
             });
           }
           await router.invalidate({ sync: true });

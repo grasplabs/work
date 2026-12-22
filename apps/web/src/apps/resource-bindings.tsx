@@ -890,7 +890,12 @@ export const ResourceBindings = ({
         async (session) =>
           await session.bindingApprovals.approve(
             { type: "app", id: app },
-            { alias, target, reviewed: { version: reviewed } }
+            {
+              alias,
+              target,
+              // Listed as it waits: nothing served it.
+              reviewed: { version: reviewed, approval: null },
+            }
           )
       );
     };

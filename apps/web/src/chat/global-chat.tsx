@@ -42,7 +42,12 @@ import { pendingAsk } from "./asked-questions-data.ts";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import type { ChatNames } from "./chat-details.ts";
-import { closeChat, openChat, useChatLayout } from "./chat-layout.ts";
+import {
+  closeChat,
+  crowdedQuery,
+  openChat,
+  useChatLayout,
+} from "./chat-layout.ts";
 import type { ChatPlacement } from "./chat-layout.ts";
 import {
   allows,
@@ -59,6 +64,7 @@ import {
   isAbout,
   newAgentSlot,
   newAppSlot,
+  newWorkflowSlot,
   slotOf,
   subjectOf,
   subjectWords,
@@ -158,6 +164,9 @@ const useChatWords = (): ChatWords => {
   const slot = useShownSlot();
   if (slot === newAppSlot) {
     return { title: t`New app`, placeholder: t`Describe your app` };
+  }
+  if (slot === newWorkflowSlot) {
+    return { title: t`New workflow`, placeholder: t`Describe your workflow` };
   }
   if (slot === newAgentSlot) {
     return { title: t`New agent`, placeholder: t`Tell your agent what to do` };
@@ -616,7 +625,7 @@ const useGlobalChatValue = () => {
   const placement = placedAt(
     presence,
     layout.placement,
-    slot === newAppSlot || page !== undefined
+    [newAppSlot, newWorkflowSlot].includes(slot) || page !== undefined
   );
   const open = layout.open && allows(presence, placement);
   // The dock on a subject's own chat, on its page: turned to it, and opened
@@ -895,13 +904,22 @@ export const useChatToggles = (): boolean => {
 /**
  * Whether this viewport and page open the chat from the right edge rather than
  * a top-right corner button (`mode`), and whether the edge opener is shown now
- * (`available`, only while closed). Uses a single `matchMedia` subscription.
+ * (`available`, only while closed). A workflow whose window has no room for
+ * its chat beside it starts with it closed (`useCanvasFirst`), so there the
+ * way back to it is the button in sight, never an edge to find.
  */
 export const useChatEdge = (): { mode: boolean; available: boolean } => {
   const chat = use(GlobalChatContext);
   const hover = useMediaQuery("(hover: hover) and (pointer: fine)");
+  const crowded = useMediaQuery(crowdedQuery);
+  const page = chat?.page;
+  const cleared =
+    crowded &&
+    page?.at === "building" &&
+    subjectOf(page.slot)?.kind === "workflow";
   const mode =
     hover &&
+    !cleared &&
     chat !== null &&
     chat.available &&
     chat.roomBeside &&

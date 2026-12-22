@@ -73,10 +73,12 @@ export const RunBookmarkAction = ({
     }
   };
   let label = <Trans>Check again</Trans>;
+  // The run's own result is there: only its copy in Brain, which arrives
+  // after the run ends, isn't, or couldn't be checked.
   let description = (
     <Trans>
-      This result is unavailable to save. If the run just finished, check again
-      in a moment.
+      This result can&apos;t be saved in Brain right now. After a run ends, it
+      can take a moment to get there.
     </Trans>
   );
   if (available) {

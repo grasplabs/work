@@ -365,7 +365,7 @@ const AdminBannerActions = ({
                 {
                   alias: only.alias,
                   target: singleModelOffer.target,
-                  reviewed: { version },
+                  reviewed: { version, approval: null },
                 }
               );
               onDone(t`Approved AI access`);

@@ -21,12 +21,17 @@ import { HomeCorner } from "../home/home-corner.tsx";
 import { coreStandIn } from "../test-core.ts";
 import {
   closeChat,
+  crowdedQuery,
   openChat,
   resetChatLayout,
   useChatLayout,
 } from "./chat-layout.ts";
 import { chatPresence } from "./chat-presence.ts";
-import { GlobalChatProvider, useGlobalChat } from "./global-chat.tsx";
+import {
+  GlobalChatProvider,
+  useChatAbout,
+  useGlobalChat,
+} from "./global-chat.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -45,8 +50,12 @@ const identity: Identity = {
 const matchesQuery = (
   query: string,
   narrow: boolean,
-  fineHover: boolean
+  fineHover: boolean,
+  crowded: boolean
 ): boolean => {
+  if (query === crowdedQuery) {
+    return crowded || narrow;
+  }
   if (query === "(max-width: 767px)") {
     return narrow;
   }
@@ -68,9 +77,12 @@ interface FakeMediaList {
 const stubMatchMedia = ({
   narrow = false,
   fineHover = true,
+  crowded = false,
 }: {
   narrow?: boolean;
   fineHover?: boolean;
+  /** A window a phone's isn't, with no room for a chat beside a canvas. */
+  crowded?: boolean;
 } = {}) => {
   const state = { narrow, fineHover };
   const listeners = new Map<string, Set<EventListener>>();
@@ -84,7 +96,7 @@ const stubMatchMedia = ({
     const queryListeners = new Set<EventListener>();
     listeners.set(query, queryListeners);
     const list: FakeMediaList = {
-      matches: matchesQuery(query, state.narrow, state.fineHover),
+      matches: matchesQuery(query, state.narrow, state.fineHover, crowded),
       media: query,
       onchange: null,
       addEventListener: (type, listener) => {
@@ -122,7 +134,12 @@ const stubMatchMedia = ({
         state.fineHover = next.fineHover;
       }
       for (const [query, list] of lists) {
-        const updated = matchesQuery(query, state.narrow, state.fineHover);
+        const updated = matchesQuery(
+          query,
+          state.narrow,
+          state.fineHover,
+          crowded
+        );
         if (list.matches !== updated) {
           list.matches = updated;
           list.dispatchEvent(new Event("change"));
@@ -195,18 +212,29 @@ const StateProbe = () => {
   );
 };
 
+/** The page of a workflow or an App, for who builds it. */
+const Building = ({ kind }: { kind: "workflow" | "app" }) => {
+  useChatAbout({ kind, id: `${kind}-1` }, "Invoices", {
+    at: "building",
+    handedOver: undefined,
+  });
+  return <h1>Invoices</h1>;
+};
+
 const renderFrame = async ({
   entry = "/apps",
   narrow = false,
   fineHover = true,
+  crowded = false,
   withTune = false,
 }: {
+  crowded?: boolean;
   entry?: string;
   narrow?: boolean;
   fineHover?: boolean;
   withTune?: boolean;
 } = {}) => {
-  const media = stubMatchMedia({ narrow, fineHover });
+  const media = stubMatchMedia({ narrow, fineHover, crowded });
   const core = stubCore();
   const rootRoute = createRootRouteWithContext<{ core: CoreConnection }>()({
     component: Outlet,
@@ -247,6 +275,13 @@ const renderFrame = async ({
     path: "/apps",
     component: () => <h1>Apps</h1>,
   });
+  const builtRoutes = (["workflow", "app"] as const).map((kind) =>
+    createRoute({
+      getParentRoute: () => shellRoute,
+      path: `/${kind}`,
+      component: () => <Building kind={kind} />,
+    })
+  );
   const fullChatRoute = createRoute({
     getParentRoute: () => shellRoute,
     path: "/",
@@ -255,7 +290,7 @@ const renderFrame = async ({
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
-      shellRoute.addChildren([appsRoute, fullChatRoute]),
+      shellRoute.addChildren([appsRoute, fullChatRoute, ...builtRoutes]),
     ]),
     context: { core },
     history: createMemoryHistory({ initialEntries: [entry] }),
@@ -292,6 +327,14 @@ const chatState = () => {
     open: probe?.dataset.open,
     placement: probe?.dataset.placement,
   };
+};
+
+/** Takes the page down, for another to be opened after it. */
+const leave = (): void => {
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
 };
 
 describe("ChatEdge", () => {
@@ -414,6 +457,21 @@ describe("ChatEdge", () => {
         '[data-slot="sidebar-inset"] [data-slot="chat-toggle"]'
       )
     ).not.toBeNull();
+  });
+
+  it("keeps the button in sight on a workflow whose window has no room for its chat, and the edge on an App's, which never clears it", async () => {
+    const seen: Record<string, ReturnType<typeof viewportSnapshot>> = {};
+    for (const entry of ["/workflow", "/app"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      await renderFrame({ entry, crowded: true });
+      seen[entry] = viewportSnapshot();
+      leave();
+    }
+
+    expect(seen).toMatchObject({
+      "/workflow": { hasEdge: false, hasCorner: true },
+      "/app": { hasEdge: true, hasCorner: false },
+    });
   });
 
   it("supports keyboard focus, shortcut toggling, and Apple shortcut label", async () => {

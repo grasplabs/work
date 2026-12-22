@@ -9,25 +9,12 @@ import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
-import { ItemShell } from "../frame/item-shell.tsx";
-import { ownCard } from "../frame/own-card.stylex.ts";
+import { ItemShell } from "./item-shell.tsx";
+import { ownCard } from "./own-card.stylex.ts";
 
-// An App's workspace as a studio (app-workspace.tsx), on the window's
-// ground as Bolt's is: the page draws the frame's card itself
-// (frame/own-card.stylex.ts), so its bar stands on the ground beside the
-// sidebar, with no card or line round it, and the card is the stage under
-// it, the App on it: one card, exactly where every other page's stands,
-// its corners, edge and ground. The App as its people use it is the bar's
-// Preview (studio-views.tsx): the studio never folds away.
-//
-// An App opened from another page arrives with its card where that page's
-// was, the whole height, with no fade between them (navigation.ts), and the
-// card's top glides down as the bar's row opens from nothing to its height
-// over it, in the time of a panel opening (`motionVars.open`); the card
-// itself never fades, only the bar's strip comes in, from a little above
-// where it stands. Under reduced motion it is instant (`motionVars` is 0s
-// there): nothing slides or grows. Under lg, where the frame's page is the
-// window's whole width, so is the stage, as every page's is.
+// Apps and workflows use the same frame and bar. The feature supplies
+// the views, actions and stage contents. With reduced motion the bar
+// opens immediately and the stage remains visible throughout.
 
 /** The bar's row opening from nothing as the studio comes. */
 const unfold = stylex.keyframes({ from: { gridTemplateRows: "0fr" } });
@@ -90,7 +77,7 @@ const styles = stylex.create({
   },
 });
 
-/** The App's workspace as a studio: its bar (`bar`) on the window's ground, then the stage (`children`), the frame's one card. */
+/** A studio workspace: its bar (`bar`) on the window's ground, then the stage (`children`), the frame's one card. */
 export const StudioShell = ({
   bar,
   children,

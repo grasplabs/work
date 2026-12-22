@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from "react";
+import { nothing } from "@grasp-os/ui/lib/utils";
+import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 
 import type { PanelPlacement } from "../frame/panels/float-window.tsx";
@@ -148,6 +149,44 @@ export const closeChat = (): void => {
     expanded: false,
     ...(current().expanded ? { width: chatWidth.initial } : {}),
   });
+};
+
+/**
+ * Open beside a studio on entry, leaving later choices to the person.
+ * Read the layout at mount, after the preceding page has given it back.
+ * The creation page can otherwise close the new draft's dock on the way out.
+ */
+export const useStudioChat = (openOnEntry: boolean): void => {
+  const initial = useRef(openOnEntry);
+  useEffect(() => {
+    if (!initial.current || current().open) {
+      return nothing;
+    }
+    openChat();
+    return closeChat;
+  }, []);
+};
+
+/** Narrower than this, a chat docked beside a workflow's canvas leaves no room to see a step and its next. */
+export const crowdedQuery = "(max-width: 1199px)";
+
+/**
+ * Starts a workflow's page on what it is about where the chat would cover
+ * or crowd it (`narrow`), however the chat was left elsewhere: on entry, and
+ * as the window narrows. The person opens it from the bar, and it stays.
+ * `keep` is a chat the page was opened for.
+ */
+export const useCanvasFirst = (narrow: boolean, keep: boolean): void => {
+  const clear = useEffectEvent(() => {
+    if (!keep && current().open) {
+      closeChat();
+    }
+  });
+  useEffect(() => {
+    if (narrow) {
+      clear();
+    }
+  }, [narrow]);
 };
 
 /** Closes a full-screen chat overlay when the person navigates to a page. */

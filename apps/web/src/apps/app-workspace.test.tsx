@@ -739,7 +739,7 @@ const sheetButton = (name: string): HTMLButtonElement => {
 
 /** Who Share says can open the App, and whether it offers to add someone. */
 const audience = () => ({
-  chosen: ["Only me", "Only the owner", "People & teams"].filter((name) =>
+  chosen: ["Not shared", "People & teams"].filter((name) =>
     [...(sheet()?.querySelectorAll("[aria-pressed=true]") ?? [])].some(
       (each) => each.textContent === name
     )
@@ -858,7 +858,7 @@ const placeholder = (): string | null | undefined =>
 
 /** The line under the bar of changes only the builders see, if shown. */
 const changesLine = (): HTMLElement | null =>
-  document.querySelector('section[aria-label="Changes only you see"]');
+  document.querySelector('section[aria-label="Unpublished changes"]');
 
 /** The versions available in Preview, with the selected one marked. */
 const previewVersions = (): string[] =>
@@ -4723,6 +4723,34 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("names in Publish and in Share whom the App was shared with elsewhere since the page read them", async () => {
+    const fake = fakeApps();
+    await opened(
+      fake.apps,
+      builder,
+      "chat-shared-elsewhere",
+      async () => await Promise.resolve(watching()),
+      undefined,
+      async () => await Promise.resolve(draftOf("invoice-desk")),
+      undefined,
+      async () => await Promise.resolve(changesOf())
+    );
+    await settled();
+    // Another session's, which this page isn't told of.
+    const elsewhere = { type: "team", id: "t-fin" } as const;
+    await fake.apps.members.add("invoice-desk", { ...elsewhere, role: "user" });
+    await press(publishButton());
+    const published = facts();
+    await press(publishButton());
+    await fake.apps.members.remove("invoice-desk", elsewhere);
+    await press(shareButton());
+
+    expect({ published, shared: audience() }).toStrictEqual({
+      published: ["No address yet", "Finance team", "Checks passed"],
+      shared: { chosen: ["Not shared"], adds: false },
+    });
+  });
+
   it("keeps the check of the draft's newest revision when the check of an older one lands after it", async () => {
     let send: ((update: ChatUpdate) => void) | undefined;
     let draft = draftOf("invoice-desk");
@@ -4945,7 +4973,7 @@ describe(AppWorkspace, () => {
     }).toStrictEqual({
       // Publish is the page's main action, never Share.
       before: { highlighted: false },
-      first: { chosen: ["Only me"], adds: false },
+      first: { chosen: ["Not shared"], adds: false },
       shown: {
         title: "Share Invoices",
         audience: { chosen: ["People & teams"], adds: true },
@@ -4970,11 +4998,11 @@ describe(AppWorkspace, () => {
     await settled();
 
     await press(shareButton());
-    const alone = says("Only you can open it.");
+    const alone = says("Only you and the admins can open it.");
     await press(sheetButton("People & teams"));
     const found = says("They'll find it under Apps once it is published.");
     // Nobody was added: back at once, with nothing to ask.
-    await press(sheetButton("Only me"));
+    await press(sheetButton("Not shared"));
 
     expect({
       alone,
@@ -4984,12 +5012,12 @@ describe(AppWorkspace, () => {
     }).toStrictEqual({
       alone: true,
       found: true,
-      back: { chosen: ["Only me"], adds: false },
+      back: { chosen: ["Not shared"], adds: false },
       asked: false,
     });
   });
 
-  it("asks before Only me takes everyone's access away, and takes it only on a yes", async () => {
+  it("asks before Not shared takes everyone's access away, and takes it only on a yes", async () => {
     withTopLayer();
     const fake = fakeApps({
       sharedWith: [memberOf("team", "t-fin"), memberOf("person", "p-bo")],
@@ -4999,14 +5027,14 @@ describe(AppWorkspace, () => {
 
     await press(shareButton());
     const first = audience();
-    await press(sheetButton("Only me"));
+    await press(sheetButton("Not shared"));
     const asks = {
       title: stopQuestion()?.querySelector("h2")?.textContent,
       says: says("2 people and teams can no longer open it, and their open"),
     };
     await answerStop("Cancel");
     const kept = { ...audience(), calls: [...fake.calls] };
-    await press(sheetButton("Only me"));
+    await press(sheetButton("Not shared"));
     await answerStop("Stop sharing");
     await settled();
 
@@ -5021,7 +5049,7 @@ describe(AppWorkspace, () => {
       asks: { title: "Stop sharing with everyone?", says: true },
       kept: { chosen: ["People & teams"], adds: true, calls: [] },
       calls: ["unshare team:t-fin", "unshare person:p-bo"],
-      after: { chosen: ["Only me"], adds: false },
+      after: { chosen: ["Not shared"], adds: false },
     });
   });
 
@@ -5041,7 +5069,7 @@ describe(AppWorkspace, () => {
     await settled();
 
     await press(shareButton());
-    await press(sheetButton("Only the owner"));
+    await press(sheetButton("Not shared"));
     const told = says(
       "2 people and teams can no longer open it, and that includes you."
     );
@@ -5076,7 +5104,7 @@ describe(AppWorkspace, () => {
     await settled();
 
     await press(shareButton());
-    await press(sheetButton("Only me"));
+    await press(sheetButton("Not shared"));
     await answerStop("Stop sharing");
     await settled();
 
@@ -5116,7 +5144,7 @@ describe(AppWorkspace, () => {
     await settled();
 
     await press(shareButton());
-    await press(sheetButton("Only me"));
+    await press(sheetButton("Not shared"));
     await answerStop("Stop sharing");
     const cancel = [...(stopQuestion()?.querySelectorAll("button") ?? [])].find(
       (each) => nameOf(each) === "Cancel"
@@ -5141,7 +5169,7 @@ describe(AppWorkspace, () => {
       asked: stopQuestion() !== null,
     }).toStrictEqual({
       busy: { cancel: true, asked: true, share: true },
-      after: { chosen: ["Only me"], adds: false },
+      after: { chosen: ["Not shared"], adds: false },
       asked: false,
     });
   });
@@ -5631,7 +5659,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("shows the line of changes only you see once it is shared and something changed", async () => {
+  it("shows the line of unpublished changes once it is shared and something changed", async () => {
     const seen: Record<string, unknown> = {};
     const cases = {
       notShared: fakeApps({ currentVersion: null }),
@@ -5671,7 +5699,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("says under the bar how many changes only you see and of what, and publishes them with the bar's Publish", async () => {
+  it("says under the bar how many unpublished changes there are and of what, and publishes them with the bar's Publish", async () => {
     const fake = fakeApps({ sharedWith: [memberOf("team", "t-fin")] });
     let drafted = true;
     const published: unknown[][] = [];
@@ -5726,7 +5754,7 @@ describe(AppWorkspace, () => {
     await press(panelButton("Publish changes"));
 
     expect({
-      count: line.includes("2 changes only you see"),
+      count: line.includes("2 unpublished changes"),
       what: line.includes("2 pages"),
       showing: line.includes("You’re seeing your version."),
       main,
@@ -5749,7 +5777,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("says under the bar there is a change only you see when only the App's data model changed", async () => {
+  it("says under the bar there is an unpublished change when only the App's data model changed", async () => {
     await opened(
       fakeApps({ sharedWith: [memberOf("team", "t-fin")] }).apps,
       builder,
@@ -5765,12 +5793,12 @@ describe(AppWorkspace, () => {
     await settled();
 
     const line =
-      document.querySelector('[aria-label="Changes only you see"]')
+      document.querySelector('section[aria-label="Unpublished changes"]')
         ?.textContent ?? "";
-    expect(line).toContain("1 change only you see");
+    expect(line).toContain("1 unpublished change");
   });
 
-  it("undoes the changes only you see from the line under the bar, once the person confirms", async () => {
+  it("undoes the unpublished changes from the line under the bar, once the person confirms", async () => {
     const fake = fakeApps({ sharedWith: [memberOf("team", "t-fin")] });
     await opened(
       fake.apps,
@@ -6028,7 +6056,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("says what changes only you see over the preview before the preview shows, however late who uses the App is read, so the line never comes in over a preview in use", async () => {
+  it("says what is unpublished over the preview before the preview shows, however late who uses the App is read, so the line never comes in over a preview in use", async () => {
     const core = new PreviewingCore(undefined, deskOfVersion1);
     socketsTo(core);
     const fake = fakeApps({ sharedWith: [memberOf("team", "t-fin")] });

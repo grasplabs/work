@@ -112,6 +112,10 @@ const fakeDrafts = (revision: number) => {
       now += 1;
       tell?.({ revision: now });
     },
+    /** A write the watch isn't told of, or not yet. */
+    writeUntold: () => {
+      now += 1;
+    },
     /**
      * Tells the watch the build of the preview at the revision now, its
      * entry `entry`, as core does a watch that asked for builds; one that
@@ -157,6 +161,9 @@ const settled = async (): Promise<void> => {
 const number = (value: string | undefined): number | undefined =>
   value === undefined ? undefined : Number(value);
 
+/** The revision the page's own save makes, the next after the one it opens at. */
+const savedAt = 4;
+
 /**
  * What the page knows of the draft, as `useDraft` says it: the revision it
  * hands on, the revision of the draft it read, and a way to say the chat's
@@ -168,7 +175,7 @@ const followed = async (
 ) => {
   const Page = () => {
     const [worked, setWorked] = useState<readonly ChatWork[]>(noChatWork);
-    const { draft, revision, told } = useDraft(subject, worked, options);
+    const { draft, revision, told, wrote } = useDraft(subject, worked, options);
     const preview = told?.built?.preview;
     const entry =
       preview !== undefined && "refresh" in preview
@@ -198,6 +205,15 @@ const followed = async (
         >
           Worked
         </button>
+        <button
+          data-save=""
+          onClick={() => {
+            wrote(savedAt);
+          }}
+          type="button"
+        >
+          Save
+        </button>
       </>
     );
   };
@@ -223,6 +239,14 @@ const followed = async (
       };
     },
     built: () => document.querySelector("output")?.dataset.built,
+    /** The page's own save, which core answered with `savedAt`. */
+    save: async () => {
+      await act(async () => {
+        document.querySelector<HTMLElement>("[data-save]")?.click();
+        await Promise.resolve();
+      });
+      await settled();
+    },
     worked: async () => {
       await act(async () => {
         document.querySelector("button")?.click();
@@ -247,6 +271,14 @@ const openNext = async () => {
   });
   await settled();
   return whichShown();
+};
+
+/** Takes the page down, for another to be opened after it. */
+const leave = (): void => {
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
 };
 
 describe(useDraft, () => {
@@ -284,6 +316,44 @@ describe(useDraft, () => {
       whileRead: { revision: 4, read: 3 },
       after: { revision: 4, read: 4 },
       asked: [3, 4],
+    });
+  });
+
+  it("reads once for the page's own save, whether the watch tells of it before, after or never", async () => {
+    const asked: Record<string, number[]> = {};
+    for (const order of ["before", "after", "never"]) {
+      const fake = fakeDrafts(savedAt - 1);
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      const page = await followed(fake);
+      if (order === "before") {
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await act(async () => {
+          fake.write();
+          await Promise.resolve();
+        });
+      } else {
+        fake.writeUntold();
+      }
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await page.save();
+      if (order === "after") {
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await act(async () => {
+          fake.tell(savedAt);
+          await Promise.resolve();
+        });
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await settled();
+      }
+      expect(page.seen()).toStrictEqual({ revision: savedAt, read: savedAt });
+      asked[order] = fake.asked;
+      leave();
+    }
+
+    expect(asked).toStrictEqual({
+      before: [3, 4],
+      after: [3, 4],
+      never: [3, 4],
     });
   });
 
