@@ -480,6 +480,8 @@ export interface PromptInputMenuChipProps {
   children: ReactNode;
   /** Its name, when its words do not say all of it ("Model: Opus 5.5. Change model"). */
   "aria-label"?: string;
+  /** Its words whole, under a resting pointer and on keyboard focus, where they are cut or folded. */
+  tooltip?: ReactNode;
   /** Layout only. */
   style?: LayoutStyle;
 }
@@ -4531,6 +4533,7 @@ export const PromptInputActionMenuTrigger = ({
 export const PromptInputMenuChip = ({
   children,
   "aria-label": ariaLabel,
+  tooltip,
   style,
 }: PromptInputMenuChipProps) => {
   const off = usePromptInput()?.disabled ?? false;
@@ -4538,7 +4541,13 @@ export const PromptInputMenuChip = ({
     // The chip draws the fill in its own round shape, so the Button draws none of its own.
     <span {...stylex.props(styles.chipRoom)}>
       <DropdownMenuTrigger asChild disabled={off} aria-label={ariaLabel}>
-        <Button variant="ghost" size="xs" disabled={off} style={style}>
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={off}
+          tooltip={tooltip}
+          style={style}
+        >
           <span {...stylex.props(styles.chip)}>
             {children}
             <span aria-hidden="true" {...stylex.props(styles.chipChevron)}>

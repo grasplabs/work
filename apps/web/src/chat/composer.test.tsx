@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { withSessionOn } from "../test-core.ts";
 import { Composer } from "./composer.tsx";
@@ -21,8 +21,8 @@ const nothing = () => {
   // Nothing is typed or sent here.
 };
 
-/** The names of the box's controls, in their order, by the side they stand at. */
-const controlsOf = async (compact: boolean) => {
+/** The box, on a page of its own. */
+const boxOf = async (compact: boolean): Promise<HTMLElement> => {
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
@@ -61,6 +61,12 @@ const controlsOf = async (compact: boolean) => {
     );
     await router.load();
   });
+  return host;
+};
+
+/** The names of the box's controls, in their order, by the side they stand at. */
+const controlsOf = async (compact: boolean) => {
+  const host = await boxOf(compact);
   return [...host.querySelectorAll('[data-slot="prompt-input-tools"]')].map(
     (side) =>
       [...side.querySelectorAll("button")].map(
@@ -83,4 +89,28 @@ describe("the box's controls", () => {
       ["Model: GPT-5. Change model", "Dictate", "Send"],
     ]);
   });
+
+  it.each([
+    ["in one row", true],
+    ["in a row of their own", false],
+  ])(
+    "tell the model's name on focus, as a narrow box folds it to its mark, %s",
+    async (_, compact) => {
+      const host = await boxOf(compact);
+      act(() => {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+        );
+        host
+          .querySelector<HTMLElement>('button[aria-label^="Model: "]')
+          ?.focus();
+      });
+
+      await vi.waitFor(() => {
+        expect(
+          document.querySelector('[role="tooltip"][data-open]')?.textContent
+        ).toBe("GPT-5");
+      });
+    }
+  );
 });
