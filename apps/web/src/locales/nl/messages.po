@@ -1062,6 +1062,10 @@ msgstr "{label} weigert je sleutel sinds {since}."
 msgid "{label} isn't answering since {since}."
 msgstr "{label} antwoordt niet sinds {since}."
 
+#: src/onboarding/ai-choice.tsx
+msgid "{label} refused that key. Check it in your provider’s console and paste it again."
+msgstr "{label} weigerde die sleutel. Controleer hem in de console van je provider en plak hem opnieuw."
+
 #: src/settings/ai-providers.tsx
 msgid "{label} refused this key"
 msgstr "{label} heeft deze sleutel geweigerd"
@@ -13214,6 +13218,10 @@ msgstr "De details zijn nu niet beschikbaar. Je kunt dit verzoek alleen annulere
 msgid "Its host and port are the one address Grasp reaches inside your network, and plain HTTP is allowed there. An IP address is safer than a name, which trusts your company's own DNS. It signs in with a key in a header, and only admins connect it, as a shared connection."
 msgstr "De host en poort zijn het ene adres dat Grasp binnen je netwerk bereikt, en gewone HTTP is daar toegestaan. Een IP-adres is veiliger dan een naam, die op de eigen DNS van je bedrijf vertrouwt. Hij logt in met een sleutel in een header, en alleen beheerders koppelen hem, als gedeelde koppeling."
 
+#: src/settings/add-connection/words.ts
+msgid "Its key was accepted and saved."
+msgstr "De sleutel is geaccepteerd en opgeslagen."
+
 #: src/connections/request-app-dialog.tsx
 msgid "Its link"
 msgstr "De link"
@@ -13225,10 +13233,6 @@ msgstr "De live versie heeft geen parameters."
 #: src/chat/delete-chat-dialog.tsx
 msgid "Its messages are deleted for good, and every change its agent holds for you is rejected. What the agent did stays in the audit log."
 msgstr "De berichten worden definitief verwijderd en elke wijziging die de agent voor je vasthoudt, wordt afgewezen. Wat de agent deed, blijft in het auditlog."
-
-#: src/settings/add-connection/words.ts
-msgid "Its models are ready to use."
-msgstr "De modellen zijn klaar voor gebruik."
 
 #: src/apps/app-tiles.tsx
 msgid "Its owner or an admin can delete it."
@@ -13467,6 +13471,14 @@ msgstr "Sleutel …{last}"
 #: src/settings/ai-providers.tsx
 msgid "Key …{last} · {region}"
 msgstr "Sleutel …{last} · {region}"
+
+#: src/settings/ai-providers.tsx
+msgid "Key accepted and saved."
+msgstr "Sleutel geaccepteerd en opgeslagen."
+
+#: src/settings/ai-providers.tsx
+msgid "Key accepted and saved. {model} is now in your chats."
+msgstr "Sleutel geaccepteerd en opgeslagen. {model} staat nu in je chats."
 
 #: src/settings/ai-providers.tsx
 msgid "Key ends in {last}"
@@ -24017,6 +24029,10 @@ msgid "That key didn't work. Paste another one."
 msgstr "Die sleutel werkte niet. Plak een andere."
 
 #: src/error-words.ts
+msgid "That key is for another provider. Check which one you picked."
+msgstr "Die sleutel is van een andere aanbieder. Controleer welke je hebt gekozen."
+
+#: src/error-words.ts
 msgid "That may not have worked. Check in the app itself, and do it there if it's missing."
 msgstr "Dat is misschien niet gelukt. Kijk in de app zelf en doe het daar als het ontbreekt."
 
@@ -24712,8 +24728,12 @@ msgid "The key its server takes. Grasp keeps it sealed and never shows it again.
 msgstr "De sleutel die de server aanneemt. Grasp bewaart hem verzegeld en toont hem nooit meer."
 
 #: src/settings/ai-providers.tsx
-msgid "The key was saved without a check: the endpoint has no list of models."
-msgstr "De sleutel is zonder controle opgeslagen: het endpoint heeft geen lijst met modellen."
+msgid "The key was saved without a check. Check again tries it with a real request."
+msgstr "De sleutel is zonder controle opgeslagen. ‘Opnieuw controleren’ probeert hem met een echt verzoek."
+
+#: src/onboarding/ai-choice.tsx
+msgid "The key was saved, but it can’t answer yet. {reason}"
+msgstr "De sleutel is opgeslagen, maar kan nog niet antwoorden. {reason}"
 
 #: src/onboarding/ai-choice.tsx
 msgid "The key was saved, but no model was set. Paste it again to finish."
@@ -26128,6 +26148,10 @@ msgstr "Dit is niet jouw mailbox en je hebt er via Grasp geen toegang toe gekreg
 #: src/error-words.ts
 msgid "This item requires a decision and cannot be dismissed."
 msgstr "Dit item vraagt om een beslissing en kan niet worden verborgen."
+
+#: src/error-words.ts
+msgid "This key changed while it was checked, so nothing was saved. Try again."
+msgstr "Deze sleutel is tijdens de controle gewijzigd, dus er is niets opgeslagen. Probeer het opnieuw."
 
 #: src/error-words.ts
 #: src/pages/page-links.ts
@@ -29869,14 +29893,6 @@ msgstr "Samenwerken met anderen"
 #: src/brain/brain-article/team-work.tsx
 msgid "Works in"
 msgstr "Werkt in"
-
-#: src/settings/ai-providers.tsx
-msgid "Works. Saved."
-msgstr "Werkt. Opgeslagen."
-
-#: src/settings/ai-providers.tsx
-msgid "Works. Saved. {model} is now in your chats."
-msgstr "Werkt. Opgeslagen. {model} staat nu in je chats."
 
 #: src/workflows/run-page.tsx
 msgctxt "a workflow's builder tools"

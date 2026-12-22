@@ -870,6 +870,10 @@ export const aiProviderErrors = defineErrorFamily({
   "ai_provider.key_refused": "That key didn't work. Paste another one.",
   "ai_provider.check_unavailable":
     "Couldn't check the key just now. Try again.",
+  "ai_provider.key_other_provider":
+    "That key is for another provider. Check which one you picked.",
+  "ai_provider.key_changed":
+    "This key changed while it was checked, so nothing was saved. Try again.",
   "ai_provider.model_setup_failed":
     "The key was saved. Choose a model in Settings.",
   "ai_provider.endpoint_refused":
@@ -933,6 +937,10 @@ export const aiKeyErrors = defineErrorFamily({
   "ai_key.invalid": "This isn't a valid key for this AI provider.",
   "ai_key.refused": "That key didn't work. Paste another one.",
   "ai_key.check_unavailable": "Couldn't check the key just now. Try again.",
+  "ai_key.other_provider":
+    "That key is for another provider. Check which one you picked.",
+  "ai_key.changed":
+    "This key changed while it was checked, so nothing was saved. Try again.",
   "ai_key.endpoint_refused":
     "This address can't be used. Use a public address that starts with https://.",
   "ai_key.vault_unavailable":
@@ -940,24 +948,39 @@ export const aiKeyErrors = defineErrorFamily({
   "ai_key.failed": "The key couldn't be saved or removed. Try again.",
 });
 
+/** What connect found of a key before it is kept. */
+export interface AiProviderKeyCheck {
+  /** Whether the provider proved the key: false where it can't be asked. */
+  proven: boolean;
+  /**
+   * The `updatedAt` of the key it would replace, null where the provider
+   * had none. A save given it writes only while that still holds.
+   */
+  replaces: number | null;
+}
+
 /**
  * What core reaches in connect for AI providers, over the `CONNECT`
  * service binding. No method returns a key.
  */
 export interface AiProviderConnectApi {
   /**
-   * Checks a candidate with its provider without keeping it: true where the
-   * provider proved it, false where a custom endpoint can't be asked. A key
-   * refused, or a check that failed, throws.
+   * Checks a candidate with its provider without keeping it. A key refused,
+   * or a check that failed, throws.
    */
-  checkAiProviderKey: (request: AiProviderKeySave) => Promise<boolean>;
+  checkAiProviderKey: (
+    request: AiProviderKeySave
+  ) => Promise<AiProviderKeyCheck>;
   /**
    * Seals and keeps the organization's key for a provider, replacing any,
    * and records it for the audit log in the same write, in `by`'s name.
+   * With `replaces` (`AiProviderKeyCheck`), only over that save, or over
+   * none: a key saved or removed since stays as it is (`ai_key.changed`).
    */
   saveAiProviderKey: (
     request: AiProviderKeySave,
-    by: AuditActor
+    by: AuditActor,
+    replaces?: number | null
   ) => Promise<AiProviderKey>;
   /**
    * Deletes the organization's key for a provider, recorded for the audit

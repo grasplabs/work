@@ -592,10 +592,11 @@ const ManageKey = ({
         onDone();
         return "";
       }
-      setChecked({ is: "working" });
+      // Accepted is not yet working: the dot waits for a call or a check.
+      setChecked({ is: "unused" });
       return model === null
-        ? t`Works. Saved.`
-        : t`Works. Saved. ${model} is now in your chats.`;
+        ? t`Key accepted and saved.`
+        : t`Key accepted and saved. ${model} is now in your chats.`;
     } catch (error) {
       // Nothing was saved, so the key in use keeps its state at the top;
       // under the field only what to do next.
@@ -2027,7 +2028,7 @@ export const AiProvidersSettings = ({
         if (!added.checked) {
           set.caveat = true;
           setNotice(
-            t`The key was saved without a check: the endpoint has no list of models.`
+            t`The key was saved without a check. Check again tries it with a real request.`
           );
         }
       } catch (error) {

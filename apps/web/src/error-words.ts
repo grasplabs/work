@@ -558,6 +558,8 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "organization.logo_too_wide": msg`Choose an image of at most 4096 by 4096 pixels.`,
   "ai_provider.key_refused": msg`That key didn't work. Paste another one.`,
   "ai_provider.check_unavailable": msg`Couldn't check the key just now. Try again.`,
+  "ai_provider.key_other_provider": msg`That key is for another provider. Check which one you picked.`,
+  "ai_provider.key_changed": msg`This key changed while it was checked, so nothing was saved. Try again.`,
   "ai_provider.model_setup_failed": msg`The key was saved. Choose a model in Settings.`,
   "ai_provider.endpoint_refused": msg`This address can't be used. Use a public address that starts with https://.`,
   "ai_provider.not_connected": msg`That AI provider isn't connected.`,

@@ -21,6 +21,7 @@ import type {
   AiProviderAdded,
   AiProviderId,
   AiProviderKey,
+  AiProviderKeyCheck,
   AiProviderListed,
   AiProviderModel,
   AiProviderRoutes,
@@ -193,6 +194,12 @@ export const providerKeyRefusal = (error: unknown): Error => {
   }
   if (code === "ai_key.check_unavailable") {
     return aiProviderErrors.create("ai_provider.check_unavailable");
+  }
+  if (code === "ai_key.other_provider") {
+    return aiProviderErrors.create("ai_provider.key_other_provider");
+  }
+  if (code === "ai_key.changed") {
+    return aiProviderErrors.create("ai_provider.key_changed");
   }
   if (code === "ai_key.endpoint_refused") {
     return aiProviderErrors.create("ai_provider.endpoint_refused");
@@ -538,16 +545,15 @@ const pruneChoice = async (env: Env, by: Identity): Promise<void> => {
 };
 
 /**
- * Leave custom models, existing selections and a full fallback list alone.
- * A replaced key (`replaced`) starts a model only while no default is
- * chosen: then it finishes what an earlier save didn't, and otherwise the
- * models stay as the admins set them.
+ * The provider's first featured model becomes the default while none is
+ * chosen, so chats answer once a key is in; a custom endpoint's models are
+ * named by the organization. A chosen default stays, and nothing is added
+ * to the fallbacks: where a chat may go is an admin's choice to make.
  */
 const addStartingModel = async (
   env: Env,
   by: Identity,
-  listedProvider: AiProviderListed,
-  replaced: boolean
+  listedProvider: AiProviderListed
 ): Promise<AiProviderModel | null> => {
   const { provider, models: offered } = listedProvider;
   const first = featuredModels[provider].find((id) =>
@@ -565,22 +571,13 @@ const addStartingModel = async (
       defaultModel: null,
       fallbacks: [],
     };
-    if (
-      (replaced && defaultModel !== null) ||
-      [defaultModel, ...fallbacks].some(
-        (id) => id !== null && parseModelRef(id)?.provider === provider
-      )
-    ) {
+    if (defaultModel !== null) {
       return null;
     }
-    if (defaultModel === null) {
-      return { defaultModel: starting.model, fallbacks };
-    }
-    const next = aiModelChoiceSchema.safeParse({
-      defaultModel,
-      fallbacks: [...fallbacks, starting.model],
-    });
-    return next.success ? next.data : null;
+    return {
+      defaultModel: starting.model,
+      fallbacks: fallbacks.filter((id) => id !== starting.model),
+    };
   });
   if (!added) {
     return null;
@@ -606,30 +603,30 @@ const addProvider = async (
     );
   }
   const add = parsed.data;
-  let checked: boolean;
+  let check: AiProviderKeyCheck;
   try {
-    checked = await env.CONNECT.checkAiProviderKey(add);
+    check = await env.CONNECT.checkAiProviderKey(add);
   } catch (error) {
     throw providerKeyRefusal(error);
   }
   await requireOwnAdminNow(env, by);
   let saved: AiProviderKey;
   try {
-    saved = await env.CONNECT.saveAiProviderKey(add, actorOf(by));
+    // Only over the key the check found: a slow check overwrites nothing.
+    saved = await env.CONNECT.saveAiProviderKey(
+      add,
+      actorOf(by),
+      check.replaces
+    );
   } catch (error) {
     throw providerKeyRefusal(error);
   }
   drainConnectOutboxSoon(env);
   try {
-    await keyReplaced(env, add.provider, checked);
+    await keyReplaced(env, add.provider);
     const provider = listed(saved, await providerHealthOf(env));
-    const addedModel = await addStartingModel(
-      env,
-      by,
-      provider,
-      saved.addedAt !== saved.updatedAt
-    );
-    return { ...provider, addedModel, checked };
+    const addedModel = await addStartingModel(env, by, provider);
+    return { ...provider, addedModel, checked: check.proven };
   } catch (error) {
     // Connect already committed its key and audit. Never roll them back.
     // The error's name alone: nothing here quotes the key.

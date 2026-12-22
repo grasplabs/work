@@ -1062,6 +1062,10 @@ msgstr "{label} is refusing your key since {since}."
 msgid "{label} isn't answering since {since}."
 msgstr "{label} isn't answering since {since}."
 
+#: src/onboarding/ai-choice.tsx
+msgid "{label} refused that key. Check it in your provider’s console and paste it again."
+msgstr "{label} refused that key. Check it in your provider’s console and paste it again."
+
 #: src/settings/ai-providers.tsx
 msgid "{label} refused this key"
 msgstr "{label} refused this key"
@@ -13214,6 +13218,10 @@ msgstr "Its details can't be shown right now, so you can only cancel this reques
 msgid "Its host and port are the one address Grasp reaches inside your network, and plain HTTP is allowed there. An IP address is safer than a name, which trusts your company's own DNS. It signs in with a key in a header, and only admins connect it, as a shared connection."
 msgstr "Its host and port are the one address Grasp reaches inside your network, and plain HTTP is allowed there. An IP address is safer than a name, which trusts your company's own DNS. It signs in with a key in a header, and only admins connect it, as a shared connection."
 
+#: src/settings/add-connection/words.ts
+msgid "Its key was accepted and saved."
+msgstr "Its key was accepted and saved."
+
 #: src/connections/request-app-dialog.tsx
 msgid "Its link"
 msgstr "Its link"
@@ -13225,10 +13233,6 @@ msgstr "Its live version has no parameters."
 #: src/chat/delete-chat-dialog.tsx
 msgid "Its messages are deleted for good, and every change its agent holds for you is rejected. What the agent did stays in the audit log."
 msgstr "Its messages are deleted for good, and every change its agent holds for you is rejected. What the agent did stays in the audit log."
-
-#: src/settings/add-connection/words.ts
-msgid "Its models are ready to use."
-msgstr "Its models are ready to use."
 
 #: src/apps/app-tiles.tsx
 msgid "Its owner or an admin can delete it."
@@ -13467,6 +13471,14 @@ msgstr "Key …{last}"
 #: src/settings/ai-providers.tsx
 msgid "Key …{last} · {region}"
 msgstr "Key …{last} · {region}"
+
+#: src/settings/ai-providers.tsx
+msgid "Key accepted and saved."
+msgstr "Key accepted and saved."
+
+#: src/settings/ai-providers.tsx
+msgid "Key accepted and saved. {model} is now in your chats."
+msgstr "Key accepted and saved. {model} is now in your chats."
 
 #: src/settings/ai-providers.tsx
 msgid "Key ends in {last}"
@@ -24017,6 +24029,10 @@ msgid "That key didn't work. Paste another one."
 msgstr "That key didn't work. Paste another one."
 
 #: src/error-words.ts
+msgid "That key is for another provider. Check which one you picked."
+msgstr "That key is for another provider. Check which one you picked."
+
+#: src/error-words.ts
 msgid "That may not have worked. Check in the app itself, and do it there if it's missing."
 msgstr "That may not have worked. Check in the app itself, and do it there if it's missing."
 
@@ -24712,8 +24728,12 @@ msgid "The key its server takes. Grasp keeps it sealed and never shows it again.
 msgstr "The key its server takes. Grasp keeps it sealed and never shows it again."
 
 #: src/settings/ai-providers.tsx
-msgid "The key was saved without a check: the endpoint has no list of models."
-msgstr "The key was saved without a check: the endpoint has no list of models."
+msgid "The key was saved without a check. Check again tries it with a real request."
+msgstr "The key was saved without a check. Check again tries it with a real request."
+
+#: src/onboarding/ai-choice.tsx
+msgid "The key was saved, but it can’t answer yet. {reason}"
+msgstr "The key was saved, but it can’t answer yet. {reason}"
 
 #: src/onboarding/ai-choice.tsx
 msgid "The key was saved, but no model was set. Paste it again to finish."
@@ -26128,6 +26148,10 @@ msgstr "This isn't your mailbox and you haven't been given access to it through 
 #: src/error-words.ts
 msgid "This item requires a decision and cannot be dismissed."
 msgstr "This item requires a decision and cannot be dismissed."
+
+#: src/error-words.ts
+msgid "This key changed while it was checked, so nothing was saved. Try again."
+msgstr "This key changed while it was checked, so nothing was saved. Try again."
 
 #: src/error-words.ts
 #: src/pages/page-links.ts
@@ -29869,14 +29893,6 @@ msgstr "Working with others"
 #: src/brain/brain-article/team-work.tsx
 msgid "Works in"
 msgstr "Works in"
-
-#: src/settings/ai-providers.tsx
-msgid "Works. Saved."
-msgstr "Works. Saved."
-
-#: src/settings/ai-providers.tsx
-msgid "Works. Saved. {model} is now in your chats."
-msgstr "Works. Saved. {model} is now in your chats."
 
 #: src/workflows/run-page.tsx
 msgctxt "a workflow's builder tools"

@@ -259,15 +259,13 @@ export const providerHealthOf = async (
 
 /**
  * Notes that the organization replaced `provider`'s key: what the old
- * key's refusals left, its run of failures and the last one, says nothing
- * of the new key, so it goes until a request with that one fails. A key
- * saved without a check (`checked` false) takes the old one's last success
- * with it: nothing says the new one works.
+ * key's calls left, its last success, its run of failures and the last
+ * one, says nothing of the new key, so it goes until a call with that one
+ * works or fails.
  */
 export const keyReplaced = async (
   env: Pick<Env, "DB">,
-  provider: string,
-  checked: boolean
+  provider: string
 ): Promise<void> => {
   await drizzle(env.DB)
     .update(providerHealth)
@@ -277,7 +275,7 @@ export const keyReplaced = async (
       lastFailedAt: null,
       lastFailure: null,
       lastStatus: null,
-      ...(checked ? {} : { lastOkAt: null }),
+      lastOkAt: null,
     })
     .where(
       and(

@@ -410,6 +410,8 @@ const settingsCodes: [string, string][] = [
     "ai_provider.failed": true,
     "ai_provider.key_refused": true,
     "ai_provider.check_unavailable": true,
+    "ai_provider.key_other_provider": true,
+    "ai_provider.key_changed": true,
     "ai_provider.model_setup_failed": true,
   }),
   // Connect's answers to core, which core says as `ai_provider.*`.
@@ -420,6 +422,8 @@ const settingsCodes: [string, string][] = [
     "ai_key.failed": false,
     "ai_key.refused": false,
     "ai_key.check_unavailable": false,
+    "ai_key.other_provider": false,
+    "ai_key.changed": false,
   }),
   ...personCodes(auditErrors, {
     "audit.invalid": false,

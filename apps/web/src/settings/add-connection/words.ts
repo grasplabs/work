@@ -48,7 +48,7 @@ export const useAddConnectionWords = () => {
     refused: t`That key didn't work.`,
     /** The success state's title, its line and its one action. */
     connectedTitle: (name: string) => t`${name} is connected`,
-    connectedDetail: t`Its models are ready to use.`,
+    connectedDetail: t`Its key was accepted and saved.`,
     done: t`Done`,
   };
 };

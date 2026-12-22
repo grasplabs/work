@@ -230,6 +230,13 @@ const askWithPersonalKey = async (userId: string, revision: string) =>
     )
   );
 
+/** Anthropic's error, by its type. */
+const anthropicError = (type: string) => ({ error: { type } });
+
+/** A provider's JSON answer with `status`. */
+const says = (status: number, body: unknown) => () =>
+  Response.json(body, { status });
+
 /** Google's error, which comes as a 400 whatever is wrong. */
 const googles = (reason: string) => () =>
   Response.json({ error: { details: [{ reason }] } }, { status: 400 });
@@ -1033,17 +1040,18 @@ describe("AI providers in connect", () => {
   describe("a key checked before it is kept", () => {
     const endpoint = "https://llm.acme-ai.test/v1/";
 
-    /** A check of a new key at `provider`: core's answer, or why it was refused. */
+    /** A check of a new key at `provider`: whether it was proven, or why it was refused. */
     const checked = async (
       provider: AiProviderKeySave["provider"],
       key: string = newKey()
     ): Promise<boolean | string> => {
       try {
-        return await connect().checkAiProviderKey({
+        const { proven } = await connect().checkAiProviderKey({
           provider,
           key,
           ...(provider === "openai-compatible" ? { baseUrl: endpoint } : {}),
         });
+        return proven;
       } catch (error) {
         return aiKeyErrors.codeOf(error) ?? String(error);
       }
@@ -1083,7 +1091,8 @@ describe("AI providers in connect", () => {
       const kept = await connect().aiProviderKeys();
 
       expect({ answers, kept }).toStrictEqual({
-        answers: [true, true, true, true, true, true],
+        // An endpoint of one's own may list its models to anyone.
+        answers: [true, true, true, true, true, false],
         kept: [],
       });
       expect(
@@ -1136,8 +1145,7 @@ describe("AI providers in connect", () => {
 
       expect(answers).toStrictEqual([
         "ai_key.refused",
-        "ai_key.refused",
-        ...Array.from({ length: 6 }, () => "ai_key.check_unavailable"),
+        ...Array.from({ length: 7 }, () => "ai_key.check_unavailable"),
       ]);
     });
 
@@ -1156,6 +1164,74 @@ describe("AI providers in connect", () => {
       ]);
     });
 
+    it("saves unchecked a key its provider won't let list models, and takes a 403 for nothing else", async () => {
+      const openAiScope = {
+        error: {
+          message:
+            "You have insufficient permissions. Missing scopes: api.model.read.",
+        },
+      };
+
+      const answers = [
+        await answering(says(403, openAiScope)),
+        await answering(says(401, openAiScope)),
+        await answering(says(403, openAiScope), "openai-compatible"),
+        await answering(
+          says(403, anthropicError("permission_error")),
+          "anthropic"
+        ),
+        await answering(says(403, anthropicError("forbidden")), "anthropic"),
+        await answering(
+          says(401, anthropicError("authentication_error")),
+          "anthropic"
+        ),
+        await answering(says(403, {}), "openai-compatible"),
+      ];
+
+      expect(answers).toStrictEqual([
+        false,
+        false,
+        false,
+        false,
+        "ai_key.check_unavailable",
+        "ai_key.refused",
+        "ai_key.check_unavailable",
+      ]);
+    });
+
+    it("logs a failed check by its provider, outcome and status, never the key", async () => {
+      const warned = vi.spyOn(console, "warn");
+      const key = newKey();
+      nextAnswer = () => new Response("secret words", { status: 401 });
+
+      await checked("openai", key);
+      const logged = JSON.stringify(warned.mock.calls);
+
+      expect(logged).toContain("ai.key_check_failed");
+      expect(logged).toContain("401");
+      expect(logged).not.toContain(key);
+      expect(logged).not.toContain("secret words");
+    });
+
+    it("sends no provider a key that is plainly another's, but takes any at an endpoint of one's own", async () => {
+      nextAnswer = () => Response.json({ data: [] });
+
+      const answers = [
+        await checked("openai", `sk-ant-${newKey()}`),
+        await checked("anthropic", `sk-proj-${newKey()}`),
+        await checked("mistral", `sk-or-v1-${newKey()}`),
+        await checked("openrouter", `AIza${newKey()}`),
+      ];
+      const sentBefore = sent.length;
+      const own = await checked("openai-compatible", `sk-ant-${newKey()}`);
+
+      expect({ answers, sentBefore, own }).toStrictEqual({
+        answers: Array.from({ length: 4 }, () => "ai_key.other_provider"),
+        sentBefore: 0,
+        own: false,
+      });
+    });
+
     it("never follows a redirect with the key", async () => {
       nextAnswer = () =>
         new Response(null, {
@@ -1172,6 +1248,14 @@ describe("AI providers in connect", () => {
     });
 
     it("says it couldn't check an endpoint of one's own that lists no models, and still refuses every other failure there", async () => {
+      // A sign-in page at a mistyped address is no list.
+      await expect(
+        answering(
+          () => new Response("<html>Sign in</html>"),
+          "openai-compatible"
+        )
+      ).resolves.toBe("ai_key.check_unavailable");
+
       const answers: (boolean | string)[] = [];
       for (const status of [404, 405, 401, 500]) {
         nextAnswer = () => new Response(null, { status });

@@ -1265,7 +1265,8 @@ describe("AI providers", { timeout: 60_000 }, () => {
           requests.map(({ host, method, path }) => `${method} ${host}${path}`)
         ),
       }).toStrictEqual({
-        refused: ["ai_provider.key_refused", "ai_provider.key_refused"],
+        // A 403 alone says nothing of the key: it couldn't be checked.
+        refused: ["ai_provider.key_refused", "ai_provider.check_unavailable"],
         masks: [`…${kept.slice(-4)}`],
         // The check alone: no prompt, and nothing after it.
         sent: [
@@ -1367,7 +1368,96 @@ describe("AI providers", { timeout: 60_000 }, () => {
       });
     });
 
-    it("keeps a checked key once, and starts the organization's models with a new provider's first featured model, evicting none", async () => {
+    it("saves a key its provider won't let list models, and says it wasn't checked", async () => {
+      const { admin: by } = await admin();
+      const restricted = newKey();
+      await planChecks(restricted, [
+        {
+          status: 403,
+          body: {
+            error: { message: "Missing scopes: api.model.read." },
+          },
+        },
+      ]);
+
+      const saved = await by.api.aiProviders.add({
+        provider: "openai",
+        key: restricted,
+      });
+      const { providers } = await by.api.aiProviders.list();
+
+      expect({
+        checked: saved.checked,
+        masks: providers.map(({ mask }) => mask),
+      }).toStrictEqual({
+        checked: false,
+        masks: [`…${restricted.slice(-4)}`],
+      });
+    });
+
+    it("never sends a provider a key that is plainly another's", async () => {
+      const { admin: by } = await admin();
+      const key = `sk-ant-${newKey()}`;
+
+      const refused = await outcome(
+        by.api.aiProviders.add({ provider: "openai", key })
+      );
+      const { providers } = await by.api.aiProviders.list();
+
+      expect({
+        refused,
+        providers,
+        sent: [...(await checksCarrying(key)), ...(await carrying(key))],
+      }).toStrictEqual({
+        refused: "ai_provider.key_other_provider",
+        providers: [],
+        sent: [],
+      });
+    });
+
+    it.each(["saved", "removed", "first saved"] as const)(
+      "leaves a key %s while a slow check ran as it is",
+      async (meanwhile) => {
+        const { admin: by } = await admin();
+        if (meanwhile !== "first saved") {
+          await by.api.aiProviders.add({ provider: "openai", key: newKey() });
+        }
+        const slow = newKey();
+        const name = `check-${crypto.randomUUID()}`;
+        await planChecks(slow, [{ release: name }]);
+        const adding = watched(
+          by.api.aiProviders.add({ provider: "openai", key: slow })
+        );
+        onTestFinished(async () => {
+          await release(name);
+          await adding.done;
+        });
+        await vi.waitFor(
+          async () => {
+            await expect(checksCarrying(slow)).resolves.toHaveLength(1);
+          },
+          { timeout: 10_000, interval: 20 }
+        );
+
+        const newer = newKey();
+        await (meanwhile === "removed"
+          ? by.api.aiProviders.remove("openai")
+          : by.api.aiProviders.add({ provider: "openai", key: newer }));
+        await release(name);
+        const late = await adding.done;
+        const { providers } = await by.api.aiProviders.list();
+
+        expect({
+          late,
+          masks: providers.map(({ mask }) => mask),
+        }).toStrictEqual({
+          late: "ai_provider.key_changed",
+          masks: meanwhile === "removed" ? [] : [`…${newer.slice(-4)}`],
+        });
+      }
+    );
+
+    it("keeps a checked key once, and starts the organization's models with the first provider's first featured model alone", async () => {
       const { admin: by } = await admin();
 
       const first = await by.api.aiProviders.add({
@@ -1380,8 +1470,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         key: newKey(),
       });
       const afterSecond = await by.api.aiProviders.list();
-      // The admin takes the second provider's model out again: a new key
-      // for it leaves that so.
+      // A new key for a provider leaves the choice as it is too.
       await by.api.aiProviders.setModels({
         defaultModel: first.addedModel?.model ?? "",
         fallbacks: [],
@@ -1404,13 +1493,11 @@ describe("AI providers", { timeout: 60_000 }, () => {
         ),
         sealed: sealed.results.map(({ provider }) => provider),
       }).toStrictEqual({
-        added: [featuredModels.openai[0], featuredModels.anthropic[0], null],
+        // A second provider joins nothing until an admin chooses its model.
+        added: [featuredModels.openai[0], null, null],
         choices: [
           { defaultModel: featuredModels.openai[0], fallbacks: [] },
-          {
-            defaultModel: featuredModels.openai[0],
-            fallbacks: [featuredModels.anthropic[0]],
-          },
+          { defaultModel: featuredModels.openai[0], fallbacks: [] },
           { defaultModel: featuredModels.openai[0], fallbacks: [] },
         ],
         sealed: ["anthropic", "openai"],
@@ -2466,7 +2553,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       });
     });
 
-    it("says nothing of the old key's success once a key saved without a check replaces it", async () => {
+    it("says nothing of the old key's success once another key replaces it", async () => {
       await connected(compatibleCase);
       const { admin: by } = await admin();
       const statusNow = async () => {

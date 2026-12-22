@@ -1,6 +1,7 @@
 import { aiGrantHeader } from "@grasp-os/shared/ai-providers";
 import type {
   AiProviderKey,
+  AiProviderKeyCheck,
   AiProviderRoutes,
 } from "@grasp-os/shared/ai-providers";
 import type { WebhookOutcome } from "@grasp-os/shared/app-webhooks";
@@ -803,15 +804,16 @@ export default class Connect
   // sealed here and never answered back, and every model request core's
   // gateway decided, sent on with the credential its grant names.
 
-  async checkAiProviderKey(request: unknown): Promise<boolean> {
+  async checkAiProviderKey(request: unknown): Promise<AiProviderKeyCheck> {
     return await checkAiProviderKey(this.env, request);
   }
 
   async saveAiProviderKey(
     request: unknown,
-    by: unknown
+    by: unknown,
+    replaces?: unknown
   ): Promise<AiProviderKey> {
-    return await saveAiProviderKey(this.env, request, by);
+    return await saveAiProviderKey(this.env, request, by, replaces);
   }
 
   async removeAiProviderKey(

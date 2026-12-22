@@ -222,10 +222,6 @@ const fakeAiProviders = ({
       }
       addedYet = true;
       saves += 1;
-      // A replaced key starts a model only while no default is chosen.
-      const replacing =
-        providers.some(({ provider }) => provider === request.provider) &&
-        (choice?.defaultModel ?? null) !== null;
       const added = {
         ...listed(
           request.provider,
@@ -241,26 +237,21 @@ const fakeAiProviders = ({
       if (modelSetupFails) {
         throw aiProviderErrors.create("ai_provider.model_setup_failed");
       }
-      const chosen =
-        choice === null ? [] : [choice.defaultModel, ...choice.fallbacks];
       const starting = featuredModels[request.provider]
         .map((model) =>
           catalogs[request.provider].find((each) => each.model === model)
         )
         .find((each) => each !== undefined);
       if (
-        replacing ||
         starting === undefined ||
-        chosen.some(
-          (model) => model?.startsWith(`${request.provider}/`) === true
-        )
+        (choice !== null && choice.defaultModel !== null)
       ) {
         return { ...added, addedModel: null, checked: check !== "unlisted" };
       }
-      choice =
-        choice?.defaultModel === null || choice === null
-          ? { defaultModel: starting.model, fallbacks: choice?.fallbacks ?? [] }
-          : { ...choice, fallbacks: [...choice.fallbacks, starting.model] };
+      choice = {
+        defaultModel: starting.model,
+        fallbacks: choice?.fallbacks ?? [],
+      };
       return { ...added, addedModel: starting, checked: check !== "unlisted" };
     },
     test: async (
@@ -1069,7 +1060,7 @@ describe("Settings › AI providers", () => {
     expect({
       rows: rows.map((row) => row.includes("Anthropic")),
       said: text().includes("The key was saved. Choose a model in Settings."),
-      ready: text().includes("Its models are ready to use."),
+      ready: text().includes("Its key was accepted and saved."),
     }).toStrictEqual({ rows: [false, true], said: true, ready: false });
   });
 
@@ -1643,10 +1634,10 @@ describe("Settings › AI providers", () => {
 
     const reopened = openDialog()?.textContent ?? "";
     expect({
-      worked: worked.includes("Working · key ends in a3f2"),
+      worked: worked.includes("Key accepted and saved."),
       open: openDialog() !== null,
       reopened: reopened.includes("Key ends in a3f2"),
-      said: reopened.includes("Works. Saved."),
+      said: reopened.includes("Key accepted and saved."),
     }).toStrictEqual({
       worked: true,
       open: true,
@@ -1655,7 +1646,7 @@ describe("Settings › AI providers", () => {
     });
   });
 
-  it("says a key saved without a check, and calls it working nowhere", async () => {
+  it("says a key saved without a check, and calls it accepted nowhere", async () => {
     const { api } = fakeAiProviders({
       connected: [{ provider: "openai-compatible" }],
       check: "unlisted",
@@ -1669,10 +1660,10 @@ describe("Settings › AI providers", () => {
     });
     expect({
       said: text().includes(
-        "The key was saved without a check: the endpoint has no list of models."
+        "The key was saved without a check. Check again tries it with a real request."
       ),
-      works: text().includes("Works. Saved."),
-    }).toStrictEqual({ said: true, works: false });
+      accepted: text().includes("Key accepted and saved."),
+    }).toStrictEqual({ said: true, accepted: false });
   });
 
   it("deletes only the key its dialog shows: one someone saved since stays, and the page says nothing was deleted", async () => {

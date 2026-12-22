@@ -1,5 +1,7 @@
+import { featuredModels } from "@grasp-os/shared/ai-providers";
 import type {
   AiProviderAdded,
+  AiProviderTest,
   AiProvidersListing,
   OrganizationProviderId,
 } from "@grasp-os/shared/ai-providers";
@@ -28,6 +30,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { failureMessage } from "../chat/failure.ts";
 import { aiProviderLogos } from "../connections/brands.ts";
 import { codeOf } from "../error-words.ts";
 import { TopError } from "../frame/top-error.tsx";
@@ -101,6 +104,14 @@ const styles = stylex.create({
   },
 });
 
+/** The model to start on: the provider's first featured one it offers. */
+const firstModel = (
+  offered: AiProvidersListing["offered"][number]
+): string | undefined =>
+  featuredModels[offered.provider].find((model) =>
+    offered.models.some((each) => each.model === model)
+  );
+
 /** An endpoint of the organization's own names its model, which the block does not ask for. */
 const keyed = (provider: OrganizationProviderId) =>
   provider !== "openai-compatible";
@@ -111,7 +122,12 @@ const regionOf = (whereItRuns: string): string | undefined => {
   return region;
 };
 
-/** Core checks the key and selects the starting model in one call. */
+/**
+ * Core checks the key and keeps it in one call. The setup then asks it one
+ * tiny question before anything runs on it: a key without credit passes the
+ * check. A model that answers is the one chosen here, as the admin picked
+ * this provider to think with.
+ */
 const useConnect = (listing: AiProvidersListing | undefined) => {
   const { t } = useLingui();
   const { run } = useCoreAction();
@@ -126,12 +142,12 @@ const useConnect = (listing: AiProvidersListing | undefined) => {
     if (offered === undefined || !keyed(offered.provider)) {
       throw new Error(t`Choose a provider.`);
     }
-    const { provider } = offered;
+    const { provider, label } = offered;
     let failure: string | undefined;
     // The key is in, only its model isn't: saved again, it sets one.
     let unfinished = false;
-    const saved = await run(
-      async (session) => {
+    const tested = await run(
+      async (session): Promise<AiProviderTest> => {
         let added: AiProviderAdded;
         try {
           added = await session.aiProviders.add({ provider, key });
@@ -139,21 +155,42 @@ const useConnect = (listing: AiProvidersListing | undefined) => {
           unfinished = codeOf(error) === "ai_provider.model_setup_failed";
           throw error;
         }
+        const model = added.addedModel?.model ?? firstModel(offered);
+        const answer = await session.aiProviders.test(provider, model);
+        if (!answer.ok) {
+          return answer;
+        }
+        // Core chose it already where nothing was chosen.
+        const current = listing?.choice?.defaultModel;
+        if (
+          added.addedModel === null &&
+          model !== undefined &&
+          current?.startsWith(`${provider}/`) !== true
+        ) {
+          await session.aiProviders.setModels({ defaultModel: model });
+        }
         if (listing?.source === "grasp") {
           await session.aiProviders.setSource("own");
         }
-        return added;
+        return answer;
       },
       (reason) => {
         failure = reason;
       }
     );
-    if (saved === undefined) {
+    if (tested === undefined) {
       throw new Error(
         unfinished
           ? t`The key was saved, but no model was set. Paste it again to finish.`
           : (failure ?? t`That didn’t go through. Try again.`)
       );
+    }
+    if (!tested.ok) {
+      const reason =
+        tested.code === "model.provider_key_failed"
+          ? t`${label} refused that key. Check it in your provider’s console and paste it again.`
+          : failureMessage(tested.code);
+      throw new Error(t`The key was saved, but it can’t answer yet. ${reason}`);
     }
   };
 };

@@ -1062,6 +1062,10 @@ msgstr "{label} refuse votre clé depuis {since}."
 msgid "{label} isn't answering since {since}."
 msgstr "{label} ne répond plus depuis {since}."
 
+#: src/onboarding/ai-choice.tsx
+msgid "{label} refused that key. Check it in your provider’s console and paste it again."
+msgstr "{label} a refusé cette clé. Vérifiez-la dans la console de votre fournisseur et collez-la à nouveau."
+
 #: src/settings/ai-providers.tsx
 msgid "{label} refused this key"
 msgstr "{label} a refusé cette clé"
@@ -13214,6 +13218,10 @@ msgstr "Les détails sont indisponibles pour le moment. Vous pouvez uniquement a
 msgid "Its host and port are the one address Grasp reaches inside your network, and plain HTTP is allowed there. An IP address is safer than a name, which trusts your company's own DNS. It signs in with a key in a header, and only admins connect it, as a shared connection."
 msgstr "Son hôte et son port sont la seule adresse que Grasp atteint dans votre réseau, et le HTTP simple y est autorisé. Une adresse IP est plus sûre qu’un nom, qui se fie au DNS de votre entreprise. Il se connecte avec une clé dans un en-tête, et seuls les administrateurs le connectent, comme connexion partagée."
 
+#: src/settings/add-connection/words.ts
+msgid "Its key was accepted and saved."
+msgstr "Sa clé a été acceptée et enregistrée."
+
 #: src/connections/request-app-dialog.tsx
 msgid "Its link"
 msgstr "Son lien"
@@ -13225,10 +13233,6 @@ msgstr "Sa version en ligne n'a aucun paramètre."
 #: src/chat/delete-chat-dialog.tsx
 msgid "Its messages are deleted for good, and every change its agent holds for you is rejected. What the agent did stays in the audit log."
 msgstr "Ses messages sont supprimés définitivement, et chaque modification que son agent retient pour vous est rejetée. Ce que l’agent a fait reste dans le journal d’audit."
-
-#: src/settings/add-connection/words.ts
-msgid "Its models are ready to use."
-msgstr "Ses modèles sont prêts à l'emploi."
 
 #: src/apps/app-tiles.tsx
 msgid "Its owner or an admin can delete it."
@@ -13467,6 +13471,14 @@ msgstr "Clé …{last}"
 #: src/settings/ai-providers.tsx
 msgid "Key …{last} · {region}"
 msgstr "Clé …{last} · {region}"
+
+#: src/settings/ai-providers.tsx
+msgid "Key accepted and saved."
+msgstr "Clé acceptée et enregistrée."
+
+#: src/settings/ai-providers.tsx
+msgid "Key accepted and saved. {model} is now in your chats."
+msgstr "Clé acceptée et enregistrée. {model} est maintenant dans vos discussions."
 
 #: src/settings/ai-providers.tsx
 msgid "Key ends in {last}"
@@ -24017,6 +24029,10 @@ msgid "That key didn't work. Paste another one."
 msgstr "Cette clé n’a pas fonctionné. Collez-en une autre."
 
 #: src/error-words.ts
+msgid "That key is for another provider. Check which one you picked."
+msgstr "Cette clé est celle d’un autre fournisseur. Vérifiez celui que vous avez choisi."
+
+#: src/error-words.ts
 msgid "That may not have worked. Check in the app itself, and do it there if it's missing."
 msgstr "Cela n’a peut-être pas fonctionné. Vérifiez dans l’app elle-même, et faites-le là si cela manque."
 
@@ -24712,8 +24728,12 @@ msgid "The key its server takes. Grasp keeps it sealed and never shows it again.
 msgstr "La clé que son serveur accepte. Grasp la conserve scellée et ne l’affiche plus jamais."
 
 #: src/settings/ai-providers.tsx
-msgid "The key was saved without a check: the endpoint has no list of models."
-msgstr "La clé a été enregistrée sans vérification : le point de terminaison n’a pas de liste de modèles."
+msgid "The key was saved without a check. Check again tries it with a real request."
+msgstr "La clé a été enregistrée sans vérification. « Vérifier à nouveau » l’essaie avec une vraie requête."
+
+#: src/onboarding/ai-choice.tsx
+msgid "The key was saved, but it can’t answer yet. {reason}"
+msgstr "La clé a été enregistrée, mais elle ne peut pas encore répondre. {reason}"
 
 #: src/onboarding/ai-choice.tsx
 msgid "The key was saved, but no model was set. Paste it again to finish."
@@ -26128,6 +26148,10 @@ msgstr "Ce n’est pas votre boîte mail et vous n’y avez pas reçu accès via
 #: src/error-words.ts
 msgid "This item requires a decision and cannot be dismissed."
 msgstr "Cet élément demande une décision et ne peut pas être ignoré."
+
+#: src/error-words.ts
+msgid "This key changed while it was checked, so nothing was saved. Try again."
+msgstr "Cette clé a changé pendant sa vérification : rien n’a été enregistré. Réessayez."
 
 #: src/error-words.ts
 #: src/pages/page-links.ts
@@ -29869,14 +29893,6 @@ msgstr "Travailler avec les autres"
 #: src/brain/brain-article/team-work.tsx
 msgid "Works in"
 msgstr "Travaille dans"
-
-#: src/settings/ai-providers.tsx
-msgid "Works. Saved."
-msgstr "Fonctionne. Enregistrée."
-
-#: src/settings/ai-providers.tsx
-msgid "Works. Saved. {model} is now in your chats."
-msgstr "Fonctionne. Enregistrée. {model} est maintenant dans vos discussions."
 
 #: src/workflows/run-page.tsx
 msgctxt "a workflow's builder tools"
