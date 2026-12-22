@@ -49,6 +49,10 @@ export const ownDescriptions: Readonly<
       msg`Look up ledger balances, journal entries, and contacts`,
       "Look up ledger balances, journal entries, and contacts"
     ),
+    sevdesk: tagline(
+      msg`Look up contacts, orders, receipts, and transactions`,
+      "Look up contacts, orders, receipts, and transactions"
+    ),
   },
   connector: {
     agorapulse: tagline(
