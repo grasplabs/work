@@ -46,6 +46,7 @@ import {
   ChatPanelsBeside,
   useChatCover,
 } from "./panels/chat-panels-beside.tsx";
+import { sidebarTriggerPlace } from "./sidebar-trigger-place.ts";
 
 /**
  * How far in from the card's end its corner buttons stand (the chat's):
@@ -97,7 +98,6 @@ const styles = stylex.create({
   // On a phone the menu's button is #2503's Menu button, a ghost Button:
   // in the chat button's ink, not the sidebar's greys (site-header.tsx).
   menu: {
-    display: "flex",
     "--damsko-sidebar-secondary-foreground": {
       default: null,
       [media.maxSm]: colors.foreground,
@@ -185,6 +185,7 @@ export const FloatingSidebarTrigger = ({
     <span
       inert={away}
       {...stylex.props(
+        sidebarTriggerPlace,
         styles.menu,
         !force && styles.belowBanners,
         away && styles.menuAway

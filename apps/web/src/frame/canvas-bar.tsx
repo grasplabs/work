@@ -6,7 +6,6 @@ import {
   media,
   radius,
   shadow,
-  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -16,6 +15,7 @@ import { useSidebarAway, WayBack } from "./back-pill.tsx";
 import { canvasBar } from "./canvas-bar.stylex.ts";
 import type { LinkedCrumb } from "./crumb.tsx";
 import { useOwnSidebarTrigger } from "./header-presence.tsx";
+import { sidebarTriggerPlace } from "./sidebar-trigger-place.ts";
 
 // A canvas runs to the top of the page's card, with no bar across it: what
 // a bar would hold floats over its corners in two small groups, drawn as
@@ -72,15 +72,6 @@ const styles = stylex.create({
   // The page's name at the group's end, clear of its round corner.
   named: { paddingInlineEnd: space["3"] },
   end: { flexShrink: 0, marginInlineStart: "auto" },
-  // The sidebar's button is larger under a finger, for its press alone: the
-  // group stays as high as the canvas's own tools.
-  trigger: {
-    display: "flex",
-    flexShrink: 0,
-    alignItems: "center",
-    width: size.sidebarIconButton,
-    height: size.controlSm,
-  },
 });
 
 /** The start of a canvas's page and its actions, floating over it, or on a line of their own over a page beside it. */
@@ -119,7 +110,7 @@ export const CanvasBar = ({
           {...stylex.props(group, title !== undefined && styles.named)}
         >
           {away ? (
-            <span {...stylex.props(styles.trigger)}>
+            <span {...stylex.props(sidebarTriggerPlace)}>
               <SidebarTrigger />
             </span>
           ) : null}

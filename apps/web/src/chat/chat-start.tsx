@@ -20,6 +20,7 @@ import { Link, useRouteContext } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { useOwnSidebarTrigger } from "../frame/header-presence.tsx";
+import { sidebarTriggerPlace } from "../frame/sidebar-trigger-place.ts";
 import { useMinute } from "../use-minute.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
 import { useChatList } from "./chat-list.ts";
@@ -182,7 +183,6 @@ const styles = stylex.create({
     insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
     insetInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
     zIndex: 1,
-    display: "flex",
     transitionProperty: "opacity, visibility",
     transitionDuration: motionVars.sidebarFold,
     transitionTimingFunction: duration.easeDrawer,
@@ -332,7 +332,11 @@ export const ChatStart = () => {
   const trigger = (
     <span
       inert={!away}
-      {...stylex.props(styles.trigger, !away && styles.triggerAway)}
+      {...stylex.props(
+        sidebarTriggerPlace,
+        styles.trigger,
+        !away && styles.triggerAway
+      )}
     >
       <SidebarTrigger />
     </span>

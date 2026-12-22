@@ -15,6 +15,7 @@ import type { ReactNode } from "react";
 import { useSidebarAway, WayBack } from "./back-pill.tsx";
 import type { LinkedCrumb } from "./crumb.tsx";
 import { useOwnSidebarTrigger } from "./header-presence.tsx";
+import { sidebarTriggerPlace } from "./sidebar-trigger-place.ts";
 
 // The shell's bar container (item-shell.tsx): the 3-column centered grid stays
 // active down to 30rem (so 1280-1344px laptops with a docked chat keep true
@@ -124,11 +125,11 @@ const styles = stylex.create({
     marginInlineStart: `calc(-1 * ${space["1"]})`,
   },
   trigger: {
-    display: "flex",
-    flexShrink: 0,
+    // It widens into its place from its start, as the sidebar folds.
+    justifyContent: { default: "flex-start", [media.pointerCoarse]: "center" },
     width: {
       default: 0,
-      [media.maxLg]: "auto",
+      [media.maxLg]: size.sidebarIconButton,
       [stylex.when.ancestor(FOLDED, sidebarWrapperMarker)]:
         size.sidebarIconButton,
     },
@@ -365,7 +366,10 @@ export const SiteHeader = ({
           wraps && styles.wrappingStart
         )}
       >
-        <span inert={!away} {...stylex.props(styles.trigger)}>
+        <span
+          inert={!away}
+          {...stylex.props(sidebarTriggerPlace, styles.trigger)}
+        >
           <SidebarTrigger />
         </span>
         <div {...stylex.props(styles.where)}>
