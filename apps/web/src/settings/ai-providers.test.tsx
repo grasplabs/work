@@ -1,13 +1,16 @@
 // @vitest-environment happy-dom
 import {
-  organizationProviderIds,
+  aiProviderErrors,
   aiProviders,
+  featuredModels,
+  organizationProviderIds,
 } from "@grasp-os/shared/ai-providers";
 import type {
   AiModelChoice,
   AiModelChoiceNow,
   AiPlatformUse,
   AiProviderAdd,
+  AiProviderAdded,
   OrganizationProviderId,
   AiProviderListed,
   AiProvidersListing,
@@ -87,9 +90,10 @@ const fakeAiProviders = ({
   chatsBlocked = null,
   switchFails = false,
   switchHeld = Promise.resolve(),
-  savedDuringTest,
-  chosenAfterRead,
-  readFailsAfterTest = false,
+  check = "works",
+  addHeld = Promise.resolve(),
+  modelSetupFails = false,
+  readFailsAfterAdd = false,
   small: initialSmall = null,
 }: {
   /** The model chosen for small tasks; none for Automatic. */
@@ -105,13 +109,23 @@ const fakeAiProviders = ({
   switchFails?: boolean;
   /** What core's answer to a switch waits for. */
   switchHeld?: Promise<unknown>;
-  /** A key another admin saves for the same provider while a test runs. */
-  savedDuringTest?: string;
-  /** A default another admin chooses just after the page reads the choice, once a key passed its test. */
-  chosenAfterRead?: AiModelChoice;
-  /** The page's first read after a key passed its test fails. */
-  readFailsAfterTest?: boolean;
-  connected?: { provider: OrganizationProviderId; status?: AiProviderStatus }[];
+  /**
+   * How core's check of a new key with its provider goes, before it is
+   * saved. An endpoint of one's own is saved without a check.
+   */
+  check?: "works" | "refused" | "unavailable";
+  /** What core's answer to an add waits for. */
+  addHeld?: Promise<unknown>;
+  /** Core saved the key but couldn't add its starting model to the chats. */
+  modelSetupFails?: boolean;
+  /** The page's first read after a key was added fails. */
+  readFailsAfterAdd?: boolean;
+  connected?: {
+    provider: OrganizationProviderId;
+    status?: AiProviderStatus;
+    /** When its key was saved; before everything recorded, unless given. */
+    savedAt?: number;
+  }[];
   choice?: AiModelChoiceNow | null;
   tested?: AiProviderTest;
   platform?: AiPlatformUse[];
@@ -136,14 +150,14 @@ const fakeAiProviders = ({
     status,
     models: catalogs[provider],
   });
-  let providers = connected.map(({ provider, status }) =>
-    listed(provider, "sk-old-key-0000", null, status)
-  );
+  let providers = connected.map(({ provider, status, savedAt }) => {
+    const saved = listed(provider, "sk-old-key-0000", null, status);
+    return savedAt === undefined ? saved : { ...saved, updatedAt: savedAt };
+  });
   let choice: AiModelChoiceNow | null = initial;
   let small = initialSmall;
-  let testedYet = false;
-  let chooseAfterRead = chosenAfterRead;
-  let failRead = readFailsAfterTest;
+  let addedYet = false;
+  let failRead = readFailsAfterAdd;
   /** Whether `model` is of a provider connected, and still in its catalog. */
   const offeredNow = (model: string) =>
     providers.some((provider) =>
@@ -160,7 +174,7 @@ const fakeAiProviders = ({
   const api = {
     list: async (): Promise<AiProvidersListing> => {
       await Promise.resolve();
-      if (testedYet && failRead) {
+      if (addedYet && failRead) {
         failRead = false;
         throw new Error("The read failed.");
       }
@@ -197,16 +211,24 @@ const fakeAiProviders = ({
         },
         platform,
       };
-      if (testedYet && chooseAfterRead !== undefined) {
-        choice = chooseAfterRead;
-        chooseAfterRead = undefined;
-      }
       return listing;
     },
-    add: async (request: AiProviderAdd): Promise<AiProviderListed> => {
+    // As core adds: the key checked with its provider first, kept only once
+    // it works, and the provider's first featured model it serves added to
+    // the chats where the provider is new and none of its models is chosen.
+    add: async (request: AiProviderAdd): Promise<AiProviderAdded> => {
       await Promise.resolve();
       asked.push(["add", request]);
+      await addHeld;
+      if (check === "refused") {
+        throw aiProviderErrors.create("ai_provider.key_refused");
+      }
+      if (check === "unavailable") {
+        throw aiProviderErrors.create("ai_provider.check_unavailable");
+      }
+      addedYet = true;
       saves += 1;
+      const checked = request.provider !== "openai-compatible";
       const added = {
         ...listed(
           request.provider,
@@ -219,7 +241,25 @@ const fakeAiProviders = ({
         ...providers.filter(({ provider }) => provider !== request.provider),
         added,
       ];
-      return added;
+      if (modelSetupFails) {
+        throw aiProviderErrors.create("ai_provider.model_setup_failed");
+      }
+      const starting = featuredModels[request.provider]
+        .map((model) =>
+          catalogs[request.provider].find((each) => each.model === model)
+        )
+        .find((each) => each !== undefined);
+      if (
+        starting === undefined ||
+        (choice !== null && choice.defaultModel !== null)
+      ) {
+        return { ...added, addedModel: null, checked };
+      }
+      choice = {
+        defaultModel: starting.model,
+        fallbacks: choice?.fallbacks ?? [],
+      };
+      return { ...added, addedModel: starting, checked };
     },
     test: async (
       provider: OrganizationProviderId,
@@ -227,26 +267,11 @@ const fakeAiProviders = ({
     ): Promise<AiProviderTest> => {
       await Promise.resolve();
       asked.push(["test", provider, model]);
-      testedYet = true;
-      if (savedDuringTest !== undefined) {
-        saves += 1;
-        providers = [
-          ...providers.filter((each) => each.provider !== provider),
-          listed(provider, savedDuringTest, null),
-        ];
-      }
       return tested;
     },
-    setModels: async (
-      next: AiModelChoice,
-      onlyIfNone?: boolean
-    ): Promise<void> => {
+    setModels: async (next: AiModelChoice): Promise<void> => {
       await Promise.resolve();
       asked.push(["models", next]);
-      // As core sets: with `onlyIfNone`, only while no default is chosen.
-      if (onlyIfNone === true && (choice?.defaultModel ?? null) !== null) {
-        return;
-      }
       choice = next;
     },
     setSmallModel: async (next: string | null): Promise<void> => {
@@ -511,15 +536,34 @@ const choice = (label: string): HTMLElement => {
   return found;
 };
 
+/** Puts `value` in `field`, and React hears it. */
+const typed = (field: HTMLInputElement, value: string): void => {
+  const prototype = Reflect.getPrototypeOf(field) ?? {};
+  Reflect.getOwnPropertyDescriptor(prototype, "value")?.set?.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+};
+
 /** Sets `value` in `field`, as React hears a person type it. */
 const enter = async (field: HTMLInputElement, value: string): Promise<void> => {
   await act(async () => {
-    const prototype = Reflect.getPrototypeOf(field) ?? {};
-    Reflect.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
-      field,
-      value
-    );
-    field.dispatchEvent(new Event("input", { bubbles: true }));
+    typed(field, value);
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** Pastes `value` into `field`, as the keys do: the event, then the words. */
+const paste = async (field: HTMLInputElement, value: string): Promise<void> => {
+  await act(async () => {
+    const data = new DataTransfer();
+    data.setData("text", value);
+    const event = new ClipboardEvent("paste", {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: data,
+    });
+    field.dispatchEvent(event);
+    typed(field, value);
     await Promise.resolve();
   });
   await settled();
@@ -546,11 +590,17 @@ const pick = async (label: string, name: string): Promise<void> => {
   await press(option);
 };
 
-/** The dialog's button named `name`. */
+/** The dialog open now, if any. */
+const openDialog = (): Element | null =>
+  document.querySelector('[role="dialog"]');
+
+/** The dialog's button named `name`, by its words or its label. */
 const dialogButton = (name: string): HTMLButtonElement => {
   const found = [
     ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
-  ].find((each) => wordsOf(each) === name);
+  ].find(
+    (each) => wordsOf(each) === name || each.getAttribute("aria-label") === name
+  );
   if (found === undefined) {
     throw new TypeError(`No ${name} in the dialog`);
   }
@@ -616,9 +666,7 @@ const shownIn = (control: Element): string =>
 /** The hold's confirmation, which a click on it opens: its yes. */
 const confirmation = async (): Promise<HTMLElement> =>
   await vi.waitFor(() => {
-    const yes = document.querySelector<HTMLElement>(
-      '[data-agent-confirm="Delete key"]'
-    );
+    const yes = document.querySelector<HTMLElement>("[data-agent-confirm]");
     if (yes === null) {
       throw new TypeError("No confirmation");
     }
@@ -649,29 +697,39 @@ const openRouting = async (): Promise<void> => {
   }
 };
 
-/** Opens `label`'s Manage dialog, where its key is tested, replaced and deleted. */
+/** Opens `label`'s Manage dialog, where its key is checked, replaced and removed. */
 const manage = async (label: string): Promise<void> => {
   await press(button(`Manage ${label}`));
 };
 
-/** Tests `label`'s key from its Manage dialog. */
+/** Checks `label`'s key again from its Manage dialog. */
 const testKey = async (label: string): Promise<void> => {
   await manage(label);
-  await press(dialogButton("Test"));
+  await press(dialogButton("Check again"));
 };
 
-/** Deletes `label`'s key from its Manage dialog: a click on the hold asks, and its yes deletes. */
+/** Removes `label`'s key from its Manage dialog: a click on the hold asks, and its yes removes. */
 const deleteKey = async (label: string): Promise<void> => {
   await manage(label);
-  await press(dialogButton("Delete key"));
+  await press(dialogButton("Remove key"));
   await press(await confirmation());
+};
+
+/** Sends `key` from the key field labelled `label`, as Enter does once it is typed in. */
+const sendKey = async (label: string, key: string): Promise<void> => {
+  const field = textField(label);
+  await enter(field, key);
+  await act(async () => {
+    field.form?.requestSubmit();
+    await Promise.resolve();
+  });
+  await settled();
 };
 
 /** Replaces `label`'s key in its Manage dialog. */
 const replaceKey = async (label: string, key: string): Promise<void> => {
   await manage(label);
-  await enter(textField("New key"), key);
-  await press(dialogButton("Replace key"));
+  await sendKey("New key", key);
 };
 
 /** The page's text, without its markup. */
@@ -713,6 +771,7 @@ describe("Settings › AI providers", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("saves one personal key and changes its model without sending the key again", async () => {
@@ -865,7 +924,7 @@ describe("Settings › AI providers", () => {
     ]);
   });
 
-  it("connects the first provider from its tile: adds the key, tests it, starts on its main model, and shows only its mask on the connected row", async () => {
+  it("connects the first provider from its tile in one add, which core checks, and shows only its mask and the model the chats start on", async () => {
     const { api, asked } = fakeAiProviders();
     await shown(api);
     // Nothing connected: the providers as tiles, and the endpoint on its own line.
@@ -903,15 +962,14 @@ describe("Settings › AI providers", () => {
       asked,
       listed: row.includes("OpenAI"),
       masked: row.includes("•••• a3f2"),
+      main: shownIn(choice("Main model")),
     }).toStrictEqual({
-      asked: [
-        ["add", { provider: "openai", key: pastedKey }],
-        ["test", "openai", undefined],
-        // No default chosen yet: the first of its main models it serves.
-        ["models", { defaultModel: "openai/gpt-5.4", fallbacks: [] }],
-      ],
+      // Core checks the key with OpenAI before it keeps it: nothing else is asked.
+      asked: [["add", { provider: "openai", key: pastedKey }]],
       listed: true,
       masked: true,
+      // The model core started the chats on, with the key.
+      main: "GPT-5.4",
     });
     // The key itself is nowhere on the page: not in its text or markup, nor in a field.
     expect({
@@ -922,14 +980,8 @@ describe("Settings › AI providers", () => {
     }).toStrictEqual({ markup: false, fields: false });
   });
 
-  it("keeps no key its provider refuses: says why under the key, and removes it again", async () => {
-    const { api, asked } = fakeAiProviders({
-      tested: {
-        ok: false,
-        model: "anthropic/claude-haiku-4-5",
-        code: "model.provider_key_failed",
-      },
-    });
+  it("keeps no key its provider refuses: says why under the key, and clears it", async () => {
+    const { api, asked } = fakeAiProviders({ check: "refused" });
     await shown(api);
 
     await press(button("Anthropic"));
@@ -946,39 +998,62 @@ describe("Settings › AI providers", () => {
       .map((each) => (each === null ? "" : wordsOf(each)));
     expect({
       asked,
-      why: described.includes("It refused the key."),
+      why: described.includes("That key didn't work. Paste another one."),
       // A key that did not work is not kept in the page.
       cleared: key.value,
       connected: document.querySelector('ul[aria-label="Connected providers"]'),
     }).toStrictEqual({
-      asked: [
-        ["add", { provider: "anthropic", key: pastedKey }],
-        ["test", "anthropic", undefined],
-        ["remove", "anthropic"],
-      ],
+      asked: [["add", { provider: "anthropic", key: pastedKey }]],
       why: true,
       cleared: "",
       connected: null,
     });
   });
 
-  it("starts on its main model only while none is chosen: a default another admin chose meanwhile stays", async () => {
-    const theirs = { defaultModel: "openai/gpt-4.1", fallbacks: [] };
-    const { api } = fakeAiProviders({ chosenAfterRead: theirs });
+  it("says a key that couldn't be checked was not saved, and to try again, never that it is wrong", async () => {
+    const { api, asked } = fakeAiProviders({ check: "unavailable" });
     await shown(api);
 
-    await press(button("OpenAI"));
+    await press(button("Anthropic"));
     await enter(textField("Key"), pastedKey);
     await press(button("Connect"));
-    const { choice: kept } = await api.list();
 
-    expect(kept).toStrictEqual(theirs);
+    expect({
+      asked,
+      said: text().includes("Couldn't check the key just now. Try again."),
+      wrong: text().includes("That key didn't work."),
+      connected: document.querySelector('ul[aria-label="Connected providers"]'),
+    }).toStrictEqual({
+      asked: [["add", { provider: "anthropic", key: pastedKey }]],
+      said: true,
+      wrong: false,
+      connected: null,
+    });
   });
 
-  it("shows a working key as connected when what follows its test fails, and says it failed", async () => {
+  it("keeps a checked key when the page's read after it fails, and says the read failed", async () => {
     const { api } = fakeAiProviders({
       connected: [{ provider: "openai" }],
-      readFailsAfterTest: true,
+      readFailsAfterAdd: true,
+    });
+    await shown(api);
+
+    await press(button("Add a provider"));
+    await press(button("Anthropic"));
+    await enter(textField("Key"), pastedKey);
+    await press(button("Connect"));
+    const { providers } = await api.list();
+
+    expect({
+      kept: providers.map(({ provider }) => provider),
+      said: text().includes("The read failed."),
+    }).toStrictEqual({ kept: ["openai", "anthropic"], said: true });
+  });
+
+  it("shows a saved key as connected when its model couldn't join the chats, and says to choose one", async () => {
+    const { api } = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      modelSetupFails: true,
     });
     await shown(api);
 
@@ -993,29 +1068,10 @@ describe("Settings › AI providers", () => {
       ),
     ].map((row) => row.textContent ?? "");
     expect({
-      connected: text().includes("Anthropic is connected"),
       rows: rows.map((row) => row.includes("Anthropic")),
-      said: text().includes("The read failed."),
-    }).toStrictEqual({ connected: true, rows: [false, true], said: true });
-  });
-
-  it("removes only the key it tested: one another admin saved meanwhile stays connected", async () => {
-    const { api } = fakeAiProviders({
-      tested: {
-        ok: false,
-        model: "anthropic/claude-haiku-4-5",
-        code: "model.provider_key_failed",
-      },
-      savedDuringTest: "sk-ant-another-admins-key-b7c9",
-    });
-    await shown(api);
-
-    await press(button("Anthropic"));
-    await enter(textField("Key"), pastedKey);
-    await press(button("Connect"));
-    const { providers } = await api.list();
-
-    expect(providers.map(({ mask }) => mask)).toStrictEqual(["…b7c9"]);
+      said: text().includes("The key was saved. Choose a model in Settings."),
+      ready: text().includes("Its key was accepted and saved."),
+    }).toStrictEqual({ rows: [false, true], said: true, ready: false });
   });
 
   it("limits an endpoint's answers as it is connected, keeps the limit when its key is replaced, and leaves it to the provider once blank", async () => {
@@ -1038,11 +1094,14 @@ describe("Settings › AI providers", () => {
     await press(button("Connect"));
 
     await replaceKey("OpenAI Compatible", pastedKey);
+    await escape();
+    await vi.waitFor(() => {
+      expect(openDialog()).toBeNull();
+    });
     await manage("OpenAI Compatible");
     const kept = limit().value;
     await enter(limit(), "");
-    await enter(textField("New key"), pastedKey);
-    await press(dialogButton("Replace key"));
+    await sendKey("New key", pastedKey);
 
     expect({ sentEarly, kept, asked }).toStrictEqual({
       sentEarly: [],
@@ -1083,7 +1142,7 @@ describe("Settings › AI providers", () => {
     expect(document.body.innerHTML).not.toContain(pastedKey);
   });
 
-  it("adds another provider in the Add a provider sheet: the rest by where they run, its key tested, then connected", async () => {
+  it("adds another provider in the Add a provider sheet: the rest by where they run, its key checked by core, then connected", async () => {
     const { api, asked } = fakeAiProviders({
       connected: [{ provider: "openai" }],
     });
@@ -1145,10 +1204,7 @@ describe("Settings › AI providers", () => {
       masked: rows.some((row) => row.includes("•••• a3f2")),
       kept: document.body.innerHTML.includes(pastedKey),
     }).toStrictEqual({
-      asked: [
-        ["add", { provider: "anthropic", key: pastedKey }],
-        ["test", "anthropic", undefined],
-      ],
+      asked: [["add", { provider: "anthropic", key: pastedKey }]],
       connected: true,
       rows: [true, true],
       masked: true,
@@ -1164,17 +1220,13 @@ describe("Settings › AI providers", () => {
     expect({
       asked: asked.length,
       why: text().includes("Anthropic is connected already."),
-    }).toStrictEqual({ asked: 2, why: true });
+    }).toStrictEqual({ asked: 1, why: true });
   });
 
-  it("keeps no key its provider refuses in the Add a provider sheet: says why under the key, and removes it again", async () => {
+  it("keeps no key its provider refuses in the Add a provider sheet: says why under the key, and clears it", async () => {
     const { api, asked } = fakeAiProviders({
       connected: [{ provider: "openai" }],
-      tested: {
-        ok: false,
-        model: "anthropic/claude-haiku-4-5",
-        code: "model.provider_key_failed",
-      },
+      check: "refused",
     });
     await shown(api);
 
@@ -1196,15 +1248,11 @@ describe("Settings › AI providers", () => {
     expect({
       asked,
       invalid: key.getAttribute("aria-invalid"),
-      why: described.includes("It refused the key."),
+      why: described.includes("That key didn't work. Paste another one."),
       cleared: key.value,
       rows: rows.map((row) => row.includes("Anthropic")),
     }).toStrictEqual({
-      asked: [
-        ["add", { provider: "anthropic", key: pastedKey }],
-        ["test", "anthropic", undefined],
-        ["remove", "anthropic"],
-      ],
+      asked: [["add", { provider: "anthropic", key: pastedKey }]],
       invalid: "true",
       why: true,
       cleared: "",
@@ -1224,13 +1272,13 @@ describe("Settings › AI providers", () => {
     }).toStrictEqual({ said: true, buttons: 0 });
   });
 
-  it("tests a provider with one call, says Works on the button, or Failed and why", async () => {
+  it("checks a saved key again with one call, and says it works or why not", async () => {
     const working = fakeAiProviders({ connected: [{ provider: "openai" }] });
     await shown(working.api);
     await testKey("OpenAI");
     expect(working.asked).toStrictEqual([["test", "openai", undefined]]);
     await vi.waitFor(() => {
-      expect(text()).toContain("Works");
+      expect(text()).toContain("Working · key ends in 0000");
     });
 
     act(() => {
@@ -1245,7 +1293,7 @@ describe("Settings › AI providers", () => {
     await testKey("OpenAI");
     await vi.waitFor(() => {
       expect(text()).toContain(
-        "Test failed: Grasp couldn't get an answer from the AI model. Try again."
+        "Not working · Grasp couldn't get an answer from the AI model. Try again."
       );
     });
   });
@@ -1277,6 +1325,19 @@ describe("Settings › AI providers", () => {
           },
         },
         { provider: "mistral" },
+        {
+          // Failed before the key now kept was saved: the old key's.
+          provider: "gemini",
+          status: {
+            lastOkAt: null,
+            lastFailedAt: at,
+            lastFailure: "auth",
+            lastStatus: 401,
+            failingClass: null,
+            failingSince: null,
+          },
+          savedAt: at + 1,
+        },
       ],
     });
     await shown(api);
@@ -1290,7 +1351,13 @@ describe("Settings › AI providers", () => {
       working: (rows[0] ?? "").includes("Working"),
       failing: /It refused the key\..*Not working/u.test(rows[1] ?? ""),
       unused: (rows[2] ?? "").includes("Not used yet"),
-    }).toStrictEqual({ working: true, failing: true, unused: true });
+      replaced: (rows[3] ?? "").includes("Not used yet"),
+    }).toStrictEqual({
+      working: true,
+      failing: true,
+      unused: true,
+      replaced: true,
+    });
   });
 
   it("chooses the main model, then orders its fallbacks", async () => {
@@ -1494,7 +1561,7 @@ describe("Settings › AI providers", () => {
     });
   });
 
-  it("replaces a key, and deletes it once the admin confirms the hold", async () => {
+  it("replaces a key, and removes it once the admin confirms the hold", async () => {
     const { api, asked } = fakeAiProviders({
       connected: [{ provider: "openai" }],
     });
@@ -1504,8 +1571,12 @@ describe("Settings › AI providers", () => {
     expect(text()).toContain("•••• a3f2");
     expect(document.body.innerHTML).not.toContain(pastedKey);
 
+    await escape();
+    await vi.waitFor(() => {
+      expect(openDialog()).toBeNull();
+    });
     await manage("OpenAI");
-    await press(dialogButton("Delete key"));
+    await press(dialogButton("Remove key"));
     expect(asked.filter(([what]) => what === "remove")).toStrictEqual([]);
     await press(await confirmation());
 
@@ -1514,6 +1585,115 @@ describe("Settings › AI providers", () => {
       ["remove", "openai"],
     ]);
     expect(text()).toContain("Use an OpenAI-compatible endpoint");
+  });
+
+  it("sends a pasted key at once, and only once where Enter follows the paste", async () => {
+    const held = Promise.withResolvers<boolean>();
+    const { api, asked } = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      addHeld: held.promise,
+    });
+    await shown(api);
+    await press(button("Add a provider"));
+    await press(button("Anthropic"));
+    const field = textField("Key");
+
+    await paste(field, pastedKey);
+    await act(async () => {
+      field.form?.requestSubmit();
+      await Promise.resolve();
+    });
+    await settled();
+    await act(async () => {
+      held.resolve(true);
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      asked,
+      connected: text().includes("Anthropic is connected"),
+      again: text().includes("connected already"),
+    }).toStrictEqual({
+      asked: [["add", { provider: "anthropic", key: pastedKey }]],
+      connected: true,
+      again: false,
+    });
+  });
+
+  it("keeps the key in place where the one pasted over it is refused, and says why under the field", async () => {
+    const { api, asked } = fakeAiProviders({
+      connected: [{ provider: "openai" }],
+      check: "refused",
+    });
+    await shown(api);
+    await manage("OpenAI");
+
+    await paste(textField("New key"), pastedKey);
+
+    const { providers } = await api.list();
+    expect({
+      asked,
+      why: text().includes("That key didn't work. Paste another one."),
+      field: textField("New key").value,
+      kept: providers.map(({ mask }) => mask),
+    }).toStrictEqual({
+      asked: [["add", { provider: "openai", key: pastedKey }]],
+      why: true,
+      field: "",
+      kept: ["…0000"],
+    });
+  });
+
+  it("opens Manage from how the provider stands each time, and lets an earlier success close no later dialog", async () => {
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ["setTimeout", "clearTimeout"],
+    });
+    const { api } = fakeAiProviders({ connected: [{ provider: "openai" }] });
+    await shown(api);
+
+    await replaceKey("OpenAI", pastedKey);
+    const worked = openDialog()?.textContent ?? "";
+    // Closed before its own close comes, and opened again.
+    await escape();
+    await vi.waitFor(() => {
+      expect(openDialog()).toBeNull();
+    });
+    await manage("OpenAI");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    const reopened = openDialog()?.textContent ?? "";
+    expect({
+      worked: worked.includes("Key accepted and saved."),
+      open: openDialog() !== null,
+      reopened: reopened.includes("Key ends in a3f2"),
+      said: reopened.includes("Key accepted and saved."),
+    }).toStrictEqual({
+      worked: true,
+      open: true,
+      reopened: true,
+      said: false,
+    });
+  });
+
+  it("says a key saved without a check, and calls it accepted nowhere", async () => {
+    const { api } = fakeAiProviders({
+      connected: [{ provider: "openai-compatible" }],
+    });
+    await shown(api);
+
+    await replaceKey("OpenAI Compatible", pastedKey);
+
+    await vi.waitFor(() => {
+      expect(openDialog()).toBeNull();
+    });
+    expect({
+      said: text().includes("The key was saved without a check."),
+      accepted: text().includes("Key accepted and saved."),
+    }).toStrictEqual({ said: true, accepted: false });
   });
 
   it("deletes only the key its dialog shows: one someone saved since stays, and the page says nothing was deleted", async () => {
@@ -1526,7 +1706,7 @@ describe("Settings › AI providers", () => {
       provider: "openai",
       key: "sk-another-admins-new-key-b7c9",
     });
-    await press(dialogButton("Delete key"));
+    await press(dialogButton("Remove key"));
     await press(await confirmation());
 
     const { providers } = await api.list();
@@ -1639,8 +1819,12 @@ describe("Settings › AI providers", () => {
     await manage("OpenAI Compatible");
     const before = textField("Output token limit").value;
     maxOutputTokens = 2000;
-    // The test reads the providers again.
-    await press(dialogButton("Test"));
+    // The check reads the providers again.
+    await press(dialogButton("Check again"));
+    await escape();
+    await vi.waitFor(() => {
+      expect(openDialog()).toBeNull();
+    });
     await manage("OpenAI Compatible");
 
     expect({
@@ -1649,7 +1833,7 @@ describe("Settings › AI providers", () => {
     }).toStrictEqual({ before: "1,000", after: "2,000" });
   });
 
-  it("shows no earlier test's failure for a key that replaced the one tested", async () => {
+  it("shows no earlier check's failure for a key that replaced the one checked", async () => {
     const { api } = fakeAiProviders({
       connected: [{ provider: "openai" }],
       tested: { ok: false, model: "openai/gpt-5-mini", code: "model.failed" },
@@ -1657,12 +1841,12 @@ describe("Settings › AI providers", () => {
     await shown(api);
     await testKey("OpenAI");
     await vi.waitFor(() => {
-      expect(text()).toContain("Test failed");
+      expect(text()).toContain("Not working");
     });
 
-    await replaceKey("OpenAI", pastedKey);
+    await sendKey("New key", pastedKey);
 
-    expect(text()).not.toContain("Test failed");
+    expect(text()).not.toContain("Not working");
   });
 
   it("switches the organization's AI to Grasp's AI and back, each only once confirmed, saying what it does for everyone", async () => {

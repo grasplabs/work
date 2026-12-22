@@ -22,6 +22,7 @@ import {
 import type {
   AiProviderId,
   AiProviderKey,
+  AiProviderKeyCheck,
   AiProviderKeySave,
   AiProviderRoutes,
   AiRefusal,
@@ -39,6 +40,7 @@ import {
   personalAiUpdateSchema,
 } from "@grasp-os/shared/personal-ai";
 import type { PersonalAiProviderKey } from "@grasp-os/shared/personal-ai";
+import { boundedText } from "@grasp-os/shared/request-body";
 import { and, eq, like, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -92,6 +94,17 @@ type ProviderClaims = Exclude<
 // - A key changed with no trace: a save or removal and its audit event
 //   are one write (connect's audit outbox, which core drains), so one is
 //   never kept without the other.
+// - A wrong or dead key replacing a working one: a pasted key is asked
+//   about first (`checkAiProviderKey`), by one read with no prompt, on the
+//   route a saved key takes, redirects refused. The provider's body is read
+//   only to tell why it refused and is never passed back, stored or logged;
+//   the log keeps the provider, the outcome and the status. A key that
+//   starts as only another provider's do is refused before it is sent.
+//   Where the answer can't prove a key (a custom endpoint, whose list may
+//   be public, missing or closed, or a key without permission to list
+//   models) it is saved, and said to be saved without a check. A save that
+//   follows a check writes only over the key the check found (`replaces`),
+//   so a slow check never overwrites a newer key or brings back a removed one.
 // - A key sent somewhere else: only to its provider's own host, or the
 //   organization's registered base URL for a custom endpoint (checked by
 //   src/ai-endpoint-guard.ts when it is saved and again on every request),
@@ -346,6 +359,17 @@ const outboxedWhere = (
     );
 };
 
+/** A check and a save must agree on exactly where this key can go. */
+const candidateOf = (env: Env, request: unknown) => {
+  const parsed = aiProviderKeySaveSchema.safeParse(request);
+  if (!parsed.success) {
+    throw aiKeyErrors.create("ai_key.invalid");
+  }
+  const { provider, key, maxOutputTokens = null } = parsed.data;
+  const baseUrl = checkedBaseUrl(env, parsed.data);
+  return { provider, key, baseUrl, maxOutputTokens };
+};
+
 /**
  * Seals and keeps the organization's key for a provider, replacing the one
  * it had; for an OpenAI-compatible endpoint, with the base URL it goes to.
@@ -355,15 +379,15 @@ const outboxedWhere = (
 export const saveAiProviderKey = async (
   env: Env,
   request: unknown,
-  by: unknown
+  by: unknown,
+  replaces?: unknown
 ): Promise<AiProviderKey> => {
-  const parsed = aiProviderKeySaveSchema.safeParse(request);
-  if (!parsed.success) {
+  const found = aiKeySavedAtSchema.nullable().optional().safeParse(replaces);
+  if (!found.success) {
     throw aiKeyErrors.create("ai_key.invalid");
   }
   const actor = changerOf(by);
-  const { provider, key, maxOutputTokens = null } = parsed.data;
-  const baseUrl = checkedBaseUrl(env, parsed.data);
+  const { provider, key, baseUrl, maxOutputTokens } = candidateOf(env, request);
   const vault = await vaultFor(env);
   if (vault === undefined) {
     throw aiKeyErrors.create("ai_key.vault_unavailable");
@@ -381,40 +405,71 @@ export const saveAiProviderKey = async (
       endpointHost: baseUrl === null ? null : new URL(baseUrl).hostname,
     },
   });
-  const row = await writing(provider, async () => {
+  const kept = {
+    sealed,
+    mask: maskOf(key),
+    baseUrl,
+    maxOutputTokens,
+  };
+  const insert = db
+    .insert(aiProviderKeys)
+    .values({ provider, ...kept, createdAt: now, updatedAt: now });
+  // `updatedAt` names a save for the compare-and-set of the next one and of
+  // a removal, so a replacement never keeps it, even in the same millisecond.
+  const replacing = {
+    ...kept,
+    updatedAt: sql`max(${now.getTime()}, ${aiProviderKeys.updatedAt} + 1)`,
+  };
+  /**
+   * Over the key of that save alone (`savedAt`), else over none: nothing is
+   * written, nor recorded, where someone saved or removed one since.
+   */
+  const writeOver = async (savedAt: number | null) => {
+    if (savedAt === null) {
+      const [_added, added] = await db.batch([
+        outboxedWhere(db, entry("ai_provider.added"), sql`NOT ${had}`),
+        insert.onConflictDoNothing().returning(),
+      ]);
+      return added;
+    }
+    const same = sql`${aiProviderKeys.provider} = ${provider} AND ${eq(aiProviderKeys.updatedAt, new Date(savedAt))}`;
+    const [_replaced, replaced] = await db.batch([
+      outboxedWhere(
+        db,
+        entry("ai_provider.replaced"),
+        sql`EXISTS (SELECT 1 FROM ${aiProviderKeys} WHERE ${same})`
+      ),
+      db.update(aiProviderKeys).set(replacing).where(same).returning(),
+    ]);
+    return replaced;
+  };
+  /** Over whatever is there. */
+  const writeAnyway = async () => {
     // Which event is decided by the row as the batch finds it, before
     // the write: a concurrent save is one or the other, never both.
     const [_added, _replaced, written] = await db.batch([
       outboxedWhere(db, entry("ai_provider.added"), sql`NOT ${had}`),
       outboxedWhere(db, entry("ai_provider.replaced"), had),
-      db
-        .insert(aiProviderKeys)
-        .values({
-          provider,
-          sealed,
-          mask: maskOf(key),
-          baseUrl,
-          maxOutputTokens,
-          createdAt: now,
-          updatedAt: now,
-        })
+      insert
         .onConflictDoUpdate({
           target: aiProviderKeys.provider,
-          set: {
-            sealed,
-            mask: maskOf(key),
-            baseUrl,
-            maxOutputTokens,
-            updatedAt: now,
-          },
+          set: replacing,
         })
         .returning(),
     ]);
-    const [kept] = written;
-    if (kept === undefined) {
-      throw new Error("The key's row wasn't written");
+    return written;
+  };
+  const row = await writing(provider, async () => {
+    const [written] =
+      found.data === undefined
+        ? await writeAnyway()
+        : await writeOver(found.data);
+    if (written === undefined) {
+      throw aiKeyErrors.create(
+        found.data === undefined ? "ai_key.failed" : "ai_key.changed"
+      );
     }
-    return kept;
+    return written;
   });
   log.info("ai.key_saved", { provider });
   return keyOf(row);
@@ -927,6 +982,18 @@ interface Destination {
   base: URL;
 }
 
+/** The same destination for an organization's candidate and its saved key. */
+const organizationBase = (
+  provider: AiProviderId,
+  baseUrl: string | null
+): URL | undefined => {
+  if (baseUrl !== null) {
+    return new URL(baseUrl);
+  }
+  const host = aiProviderHost(provider);
+  return host === undefined ? undefined : new URL(`https://${host}`);
+};
+
 /** The key and where it may go, for `claims`; none when there is no key. */
 const destinationOf = async (
   env: Env,
@@ -953,13 +1020,8 @@ const destinationOf = async (
   if (found === undefined) {
     return undefined;
   }
-  if (found.baseUrl !== null) {
-    return { key: found.key, base: new URL(found.baseUrl) };
-  }
-  const host = aiProviderHost(provider);
-  return host === undefined
-    ? undefined
-    : { key: found.key, base: new URL(`https://${host}`) };
+  const base = organizationBase(provider, found.baseUrl);
+  return base === undefined ? undefined : { key: found.key, base };
 };
 
 /**
@@ -998,20 +1060,236 @@ const sendsToBase = (
 
 /** The request's headers for the provider, the key in its one header. */
 const headersFor = (
-  request: Request,
+  incoming: Headers,
   provider: AiProviderId,
-  key: string
+  key: string,
+  forwardedHost?: string
 ): Headers => {
   const headers = new Headers();
   for (const name of forwardedHeaders) {
-    const value = request.headers.get(name);
+    const value = incoming.get(name);
     if (value !== null) {
       headers.set(name, value);
     }
   }
   const { keyHeader } = aiProviders[provider];
   headers.set(keyHeader, keyHeader === "authorization" ? `Bearer ${key}` : key);
+  if (forwardedHost !== undefined) {
+    headers.set("x-forwarded-host", forwardedHost);
+  }
   return headers;
+};
+
+const modelList = z.object({ data: z.array(z.unknown()) });
+/** An endpoint of one's own may list its models bare, as Together AI does. */
+const compatibleModelList = z.union([modelList, z.array(z.unknown())]);
+const geminiModelList = z.object({ models: z.array(z.unknown()) });
+const openRouterKey = z.object({ data: z.object({ label: z.string() }) });
+const geminiError = z.object({
+  error: z.object({
+    details: z.array(z.object({ reason: z.string().optional() })),
+  }),
+});
+
+/** The read that proves a key, and what its answer must look like. */
+const keyChecks = {
+  anthropic: { path: "/v1/models", answer: modelList },
+  openai: { path: "/v1/models", answer: modelList },
+  mistral: { path: "/v1/models", answer: modelList },
+  gemini: { path: "/v1beta/models", answer: geminiModelList },
+  openrouter: { path: "/api/v1/key", answer: openRouterKey },
+} as const;
+
+/** A reply's JSON, read only to tell what it is; none when it is too long. */
+const answeredJson = async (response: Response): Promise<unknown> => {
+  const body = await boundedText(response, 2 * 1024 * 1024);
+  if (body === undefined) {
+    return undefined;
+  }
+  const json: unknown = JSON.parse(body);
+  return json;
+};
+
+const openAiError = z.object({
+  error: z.object({ message: z.string() }),
+});
+const anthropicError = z.object({
+  error: z.object({ type: z.string() }),
+});
+const invalidKeyError = z.object({
+  error: z.object({ code: z.literal("invalid_api_key") }),
+});
+
+/**
+ * Prefixes only one provider's keys start with, as its own documentation
+ * shows them.
+ */
+const keyPrefixes = [
+  ["sk-ant-", "anthropic"],
+  ["sk-or-v1-", "openrouter"],
+  ["sk-proj-", "openai"],
+  ["AIza", "gemini"],
+] as const;
+
+/**
+ * Whether the key is plainly another provider's. A custom endpoint takes
+ * any: it may well speak for one of these.
+ */
+const isAnothersKey = (provider: AiProviderId, key: string): boolean =>
+  provider !== "openai-compatible" &&
+  keyPrefixes.some(
+    ([prefix, owner]) => owner !== provider && key.startsWith(prefix)
+  );
+
+/**
+ * What a refusal says of the key. `forbidden`: the list is closed to the
+ * key, which may still answer chats. `wrong`: the provider said the key is
+ * bad. `unknown`: anything else, which proves nothing.
+ *
+ * - OpenAI, and an endpoint speaking its API: a restricted key without the
+ *   permission is told it misses the scope `api.model.read`.
+ * - Anthropic: `permission_error` (403, or a 401 that says so).
+ * - Google: a wrong key is a 400 whose reason is `API_KEY_INVALID`; its
+ *   other 400s, such as a region it doesn't serve, prove nothing.
+ * - Mistral and OpenRouter document no refusal that is only about listing.
+ * - An endpoint of one's own may answer 403 for a path it doesn't open,
+ *   while its completions work: closed, unless it says `invalid_api_key`,
+ *   OpenAI's code for a wrong key.
+ *
+ * A 401 is otherwise a wrong key; a 403 never is by itself.
+ */
+const refusalOf = async (
+  provider: AiProviderId,
+  response: Response
+): Promise<"forbidden" | "wrong" | "unknown"> => {
+  const { status } = response;
+  if (provider === "gemini" && status === 400) {
+    const reply = geminiError.safeParse(await answeredJson(response));
+    const invalid =
+      reply.success &&
+      reply.data.error.details.some(
+        ({ reason }) => reason === "API_KEY_INVALID"
+      );
+    return invalid ? "wrong" : "unknown";
+  }
+  if (status !== 401 && status !== 403) {
+    await response.body?.cancel();
+    return "unknown";
+  }
+  let body: unknown;
+  try {
+    body = await answeredJson(response);
+  } catch {
+    // Not JSON: the status alone says what it says.
+  }
+  if (provider === "openai" || provider === "openai-compatible") {
+    const reply = openAiError.safeParse(body);
+    if (reply.success && reply.data.error.message.includes("api.model.read")) {
+      return "forbidden";
+    }
+  }
+  if (provider === "anthropic") {
+    const reply = anthropicError.safeParse(body);
+    if (reply.success && reply.data.error.type === "permission_error") {
+      return "forbidden";
+    }
+  }
+  if (status === 401) {
+    return "wrong";
+  }
+  if (provider !== "openai-compatible") {
+    return "unknown";
+  }
+  return invalidKeyError.safeParse(body).success ? "wrong" : "forbidden";
+};
+
+/**
+ * A read without a prompt or tokens, over the same route as a saved key:
+ * the provider's model list (`keyChecks`). OpenRouter lists models
+ * publicly, so ask for the current key there.
+ * Never follow a redirect or pass back the provider's body or error.
+ *
+ * `proven` is false where the key can't be proven without spending: an
+ * endpoint of the organization's own, whose list may be public (200),
+ * missing (404 or 405) or closed (403), and a key its provider won't let
+ * list models.
+ * `replaces` is the save the key would take the place of, none where the
+ * provider has no key, for `saveAiProviderKey`.
+ */
+export const checkAiProviderKey = async (
+  env: Env,
+  request: unknown
+): Promise<AiProviderKeyCheck> => {
+  const { provider, key, baseUrl } = candidateOf(env, request);
+  const url = organizationBase(provider, baseUrl);
+  if (url === undefined) {
+    throw aiKeyErrors.create("ai_key.endpoint_refused");
+  }
+  if (isAnothersKey(provider, key)) {
+    throw aiKeyErrors.create("ai_key.other_provider");
+  }
+  const custom = provider === "openai-compatible";
+  const check = custom
+    ? {
+        path: `${url.pathname.replace(/\/$/u, "")}/models`,
+        answer: compatibleModelList,
+      }
+    : keyChecks[provider];
+  url.pathname = check.path;
+  const sending = sendingOf(env, url, provider);
+  if (sending === "refused") {
+    throw aiKeyErrors.create("ai_key.check_unavailable");
+  }
+  // Read before the provider is asked: a key saved or removed while it
+  // answers is then left as it is.
+  const [current] = await drizzle(env.DB)
+    .select({ updatedAt: aiProviderKeys.updatedAt })
+    .from(aiProviderKeys)
+    .where(eq(aiProviderKeys.provider, provider));
+  const replaces = current?.updatedAt.getTime() ?? null;
+  const probe = new Headers();
+  if (provider === "anthropic") {
+    probe.set("anthropic-version", "2023-06-01");
+  }
+  const headers = headersFor(probe, provider, key, sending.forwardedHost);
+  let wrong = false;
+  let status: number | undefined;
+  try {
+    const response = await aiRoute(env).fetch(sending.to, {
+      method: "GET",
+      headers,
+      redirect: "manual",
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    });
+    ({ status } = response);
+    if (status === 200) {
+      // A login page or an error wrapped in a 200 proves nothing.
+      if (check.answer.safeParse(await answeredJson(response)).success) {
+        return { proven: !custom, replaces };
+      }
+    } else if (custom && (status === 404 || status === 405)) {
+      await response.body?.cancel();
+      return { proven: false, replaces };
+    } else {
+      const refusal = await refusalOf(provider, response);
+      if (refusal === "forbidden") {
+        return { proven: false, replaces };
+      }
+      wrong = refusal === "wrong";
+    }
+  } catch {
+    // An exception can quote the request or the response. Discard both.
+  }
+  // Never the key, the address, or anything the provider said.
+  log.warn("ai.key_check_failed", {
+    provider,
+    outcome: wrong ? "refused" : "unavailable",
+    status,
+  });
+  throw aiKeyErrors.create(
+    wrong ? "ai_key.refused" : "ai_key.check_unavailable"
+  );
 };
 
 /** The provider's response as core may read it: its status, body and few headers. */
@@ -1255,10 +1533,12 @@ const sendProviderRequest = async (
   if (sending === "refused") {
     return refused("endpoint", claims);
   }
-  const headers = headersFor(request, claims.provider, key);
-  if (sending.forwardedHost !== undefined) {
-    headers.set("x-forwarded-host", sending.forwardedHost);
-  }
+  const headers = headersFor(
+    request.headers,
+    claims.provider,
+    key,
+    sending.forwardedHost
+  );
   const startedAt = Date.now();
   const asked = await request.arrayBuffer();
   if ((await sha256HexOfBytes(asked)) !== claims.body) {

@@ -21,6 +21,7 @@ import {
   aiRefusedHeader,
   compatibleOutputTokensMax,
 } from "@grasp-os/shared/ai-providers";
+import type { AiProviderKeySave } from "@grasp-os/shared/ai-providers";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import { signModelGrant } from "@grasp-os/shared/capability";
 import type { ModelGrantScope } from "@grasp-os/shared/capability";
@@ -33,6 +34,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vite-plus/test";
 import { ZodError } from "zod";
@@ -228,6 +230,17 @@ const askWithPersonalKey = async (userId: string, revision: string) =>
       await personalGrant(userId, revision)
     )
   );
+
+/** Anthropic's error, by its type. */
+const anthropicError = (type: string) => ({ error: { type } });
+
+/** A provider's JSON answer with `status`. */
+const says = (status: number, body: unknown) => () =>
+  Response.json(body, { status });
+
+/** Google's error, which comes as a 400 whatever is wrong. */
+const googles = (reason: string) => () =>
+  Response.json({ error: { details: [{ reason }] } }, { status: 400 });
 
 describe("AI providers in connect", () => {
   beforeEach(async () => {
@@ -1025,6 +1038,289 @@ describe("AI providers in connect", () => {
     });
   });
 
+  describe("a key checked before it is kept", () => {
+    const endpoint = "https://llm.acme-ai.test/v1/";
+
+    /** A check of a new key at `provider`: whether it was proven, or why it was refused. */
+    const checked = async (
+      provider: AiProviderKeySave["provider"],
+      key: string = newKey()
+    ): Promise<boolean | string> => {
+      try {
+        const { proven } = await connect().checkAiProviderKey({
+          provider,
+          key,
+          ...(provider === "openai-compatible" ? { baseUrl: endpoint } : {}),
+        });
+        return proven;
+      } catch (error) {
+        return aiKeyErrors.codeOf(error) ?? String(error);
+      }
+    };
+
+    /** A check while the provider answers `answer`. */
+    const answering = async (
+      answer: () => Response,
+      provider: AiProviderKeySave["provider"] = "openai"
+    ) => {
+      nextAnswer = answer;
+      return await checked(provider);
+    };
+
+    it("asks each provider by a read that spends nothing, with the key in that provider's header, and keeps nothing", async () => {
+      nextAnswer = (request) => {
+        const { hostname } = new URL(request.url);
+        if (hostname === "openrouter.ai") {
+          return Response.json({ data: { label: "A key" } });
+        }
+        return Response.json(
+          hostname === "generativelanguage.googleapis.com"
+            ? { models: [] }
+            : { data: [] }
+        );
+      };
+      const key = newKey();
+
+      const answers = [
+        await checked("anthropic", key),
+        await checked("openai", key),
+        await checked("mistral", key),
+        await checked("openrouter", key),
+        await checked("gemini", key),
+        await checked("openai-compatible", key),
+      ];
+      const kept = await connect().aiProviderKeys();
+
+      expect({ answers, kept }).toStrictEqual({
+        // An endpoint of one's own may list its models to anyone.
+        answers: [true, true, true, true, true, false],
+        kept: [],
+      });
+      expect(
+        sent.map(({ method, host, path, headers, body }) => ({
+          method,
+          host,
+          path,
+          key:
+            headers["x-api-key"] ??
+            headers["x-goog-api-key"] ??
+            headers.authorization,
+          version: headers["anthropic-version"],
+          body,
+        }))
+      ).toStrictEqual(
+        [
+          ["api.anthropic.com", "/v1/models", key, "2023-06-01"],
+          ["api.openai.com", "/v1/models", `Bearer ${key}`],
+          ["api.mistral.ai", "/v1/models", `Bearer ${key}`],
+          ["openrouter.ai", "/api/v1/key", `Bearer ${key}`],
+          ["generativelanguage.googleapis.com", "/v1beta/models", key],
+          ["llm.acme-ai.test", "/v1/models", `Bearer ${key}`],
+        ].map(([host, path, sentKey, version]) => ({
+          method: "GET",
+          host,
+          path,
+          key: sentKey,
+          version,
+          body: "",
+        }))
+      );
+    });
+
+    it("refuses a key the provider refuses, and proves none by an answer that isn't the list it asked for", async () => {
+      const answers = [
+        await answering(() => new Response(null, { status: 401 })),
+        await answering(() => new Response(null, { status: 403 })),
+        await answering(() => new Response(null, { status: 404 })),
+        await answering(() => new Response(null, { status: 500 })),
+        await answering(() => new Response("<html>Sign in</html>")),
+        await answering(() =>
+          Response.json({ data: [], more: "x".repeat(2 * 1024 * 1024) })
+        ),
+        // A public list proves nothing of a key.
+        await answering(() => Response.json({ data: [] }), "openrouter"),
+        await answering(() => {
+          throw new Error("unreachable");
+        }),
+      ];
+
+      expect(answers).toStrictEqual([
+        "ai_key.refused",
+        ...Array.from({ length: 7 }, () => "ai_key.check_unavailable"),
+      ]);
+    });
+
+    it("takes Gemini's word that a key is wrong from the reason, not the status alone", async () => {
+      const answers = [
+        await answering(googles("API_KEY_INVALID"), "gemini"),
+        await answering(googles("SOMETHING_ELSE"), "gemini"),
+        await answering(() => new Response(null, { status: 400 }), "gemini"),
+        // Another provider's list isn't Google's.
+        await answering(() => Response.json({ data: [] }), "gemini"),
+      ];
+
+      expect(answers).toStrictEqual([
+        "ai_key.refused",
+        ...Array.from({ length: 3 }, () => "ai_key.check_unavailable"),
+      ]);
+    });
+
+    it("saves unchecked a key its provider won't let list models, and takes a 403 for nothing else", async () => {
+      const openAiScope = {
+        error: {
+          message:
+            "You have insufficient permissions. Missing scopes: api.model.read.",
+        },
+      };
+
+      const answers = [
+        await answering(says(403, openAiScope)),
+        await answering(says(401, openAiScope)),
+        await answering(says(403, openAiScope), "openai-compatible"),
+        await answering(
+          says(403, anthropicError("permission_error")),
+          "anthropic"
+        ),
+        await answering(says(403, anthropicError("forbidden")), "anthropic"),
+        await answering(
+          says(401, anthropicError("authentication_error")),
+          "anthropic"
+        ),
+        // An endpoint of one's own that calls the key invalid.
+        await answering(
+          says(403, { error: { code: "invalid_api_key" } }),
+          "openai-compatible"
+        ),
+        // Unexplained at a built-in provider: nothing to go by.
+        await answering(says(403, {})),
+      ];
+
+      expect(answers).toStrictEqual([
+        false,
+        false,
+        false,
+        false,
+        "ai_key.check_unavailable",
+        "ai_key.refused",
+        "ai_key.refused",
+        "ai_key.check_unavailable",
+      ]);
+    });
+
+    it("logs a failed check by its provider, outcome and status, never the key", async () => {
+      const warned = vi.spyOn(console, "warn");
+      const key = newKey();
+      nextAnswer = () => new Response("secret words", { status: 401 });
+
+      await checked("openai", key);
+      const logged = JSON.stringify(warned.mock.calls);
+
+      expect(logged).toContain("ai.key_check_failed");
+      expect(logged).toContain("401");
+      expect(logged).not.toContain(key);
+      expect(logged).not.toContain("secret words");
+    });
+
+    it("sends no provider a key that is plainly another's, but takes any at an endpoint of one's own", async () => {
+      nextAnswer = () => Response.json({ data: [] });
+
+      const answers = [
+        await checked("openai", `sk-ant-${newKey()}`),
+        await checked("anthropic", `sk-proj-${newKey()}`),
+        await checked("mistral", `sk-or-v1-${newKey()}`),
+        await checked("openrouter", `AIza${newKey()}`),
+      ];
+      const sentBefore = sent.length;
+      const own = await checked("openai-compatible", `sk-ant-${newKey()}`);
+
+      expect({ answers, sentBefore, own }).toStrictEqual({
+        answers: Array.from({ length: 4 }, () => "ai_key.other_provider"),
+        sentBefore: 0,
+        own: false,
+      });
+    });
+
+    it("never follows a redirect with the key", async () => {
+      nextAnswer = () =>
+        new Response(null, {
+          status: 307,
+          headers: { location: "https://attacker.example/v1/models" },
+        });
+
+      const answer = await checked("openai-compatible");
+
+      expect({ answer, asked: sent.map(({ host }) => host) }).toStrictEqual({
+        answer: "ai_key.check_unavailable",
+        asked: ["llm.acme-ai.test"],
+      });
+    });
+
+    it("says it couldn't check an endpoint of one's own that lists no models or won't say, and still refuses every other failure there", async () => {
+      // A sign-in page at a mistyped address is no list.
+      await expect(
+        answering(
+          () => new Response("<html>Sign in</html>"),
+          "openai-compatible"
+        )
+      ).resolves.toBe("ai_key.check_unavailable");
+
+      // A bare array is a list too, as Together AI's is.
+      const answers: (boolean | string)[] = [
+        await answering(
+          () => Response.json([{ id: "a-model" }]),
+          "openai-compatible"
+        ),
+      ];
+      for (const status of [404, 405, 403, 401, 500]) {
+        nextAnswer = () => new Response(null, { status });
+        // oxlint-disable-next-line no-await-in-loop -- one answer at a time
+        answers.push(await checked("openai-compatible"));
+      }
+
+      expect(answers).toStrictEqual([
+        false,
+        false,
+        false,
+        false,
+        "ai_key.refused",
+        "ai_key.check_unavailable",
+      ]);
+    });
+
+    it("writes and records nothing where another key was saved since the check, even within one millisecond", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      nextAnswer = () => Response.json({ data: [] });
+      await connect().saveAiProviderKey(
+        { provider: "openai", key: newKey() },
+        byAdmin
+      );
+      const slow = { provider: "openai", key: newKey() } as const;
+      const { replaces } = await connect().checkAiProviderKey(slow);
+      const newer = newKey();
+      await connect().saveAiProviderKey(
+        { provider: "openai", key: newer },
+        byAdmin
+      );
+
+      await expect(
+        outcome(connect().saveAiProviderKey(slow, byAdmin, replaces))
+      ).resolves.toBe("ai_key.changed");
+
+      const kept = await connect().aiProviderKeys();
+      const events = await outboxed();
+      expect({
+        masks: kept.map(({ mask }) => mask),
+        actions: events.map(({ action }) => action),
+      }).toStrictEqual({
+        masks: [`…${newer.slice(-4)}`],
+        actions: ["ai_provider.added", "ai_provider.replaced"],
+      });
+    });
+  });
+
   describe("an on-prem relay for the providers' requests", () => {
     const mistralUrl = "https://api.mistral.ai/v1/chat/completions";
 
@@ -1099,6 +1395,30 @@ describe("AI providers in connect", () => {
         {
           host: "localhost",
           path: "/v1/chat/completions",
+          forwardedHost: "api.mistral.ai",
+        },
+      ]);
+    });
+
+    it("checks a new key through the relay too", async () => {
+      nextAnswer = () => Response.json({ data: [] });
+
+      await connect({
+        RUNTIME_PROFILE: "workerd",
+        AI_PRIVATE_HOSTS: "localhost",
+        AI_PROVIDER_ORIGIN: "http://localhost:8790",
+      }).checkAiProviderKey({ provider: "mistral", key: newKey() });
+
+      expect(
+        sent.map(({ host, path, headers }) => ({
+          host,
+          path,
+          forwardedHost: headers["x-forwarded-host"],
+        }))
+      ).toStrictEqual([
+        {
+          host: "localhost",
+          path: "/v1/models",
           forwardedHost: "api.mistral.ai",
         },
       ]);

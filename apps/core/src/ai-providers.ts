@@ -6,6 +6,7 @@ import {
   aiProviderErrors,
   aiSmallModelSchema,
   aiSourceSchema,
+  featuredModels,
   graspAi,
   organizationProviderIdSchema,
   organizationProviderIds,
@@ -17,9 +18,12 @@ import type {
   AiModelChoiceNow,
   AiPlatformUse,
   AiProviderAdd,
+  AiProviderAdded,
   AiProviderId,
   AiProviderKey,
+  AiProviderKeyCheck,
   AiProviderListed,
+  AiProviderModel,
   AiProviderRoutes,
   AiProvidersApi,
   AiProvidersListing,
@@ -31,11 +35,11 @@ import type {
 } from "@grasp-os/shared/ai-providers";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
-import { log } from "@grasp-os/shared/log";
+import { errorName, log } from "@grasp-os/shared/log";
 import { modelErrors } from "@grasp-os/shared/models";
 import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { and, eq, sql } from "drizzle-orm";
+import { and, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -185,6 +189,18 @@ const listed = (
 /** Connect's refusal of a key, in the words of this API. */
 export const providerKeyRefusal = (error: unknown): Error => {
   const code = aiKeyErrors.codeOf(error);
+  if (code === "ai_key.refused") {
+    return aiProviderErrors.create("ai_provider.key_refused");
+  }
+  if (code === "ai_key.check_unavailable") {
+    return aiProviderErrors.create("ai_provider.check_unavailable");
+  }
+  if (code === "ai_key.other_provider") {
+    return aiProviderErrors.create("ai_provider.key_other_provider");
+  }
+  if (code === "ai_key.changed") {
+    return aiProviderErrors.create("ai_provider.key_changed");
+  }
   if (code === "ai_key.endpoint_refused") {
     return aiProviderErrors.create("ai_provider.endpoint_refused");
   }
@@ -338,36 +354,6 @@ const listing = async (env: Env): Promise<AiProvidersListing> => {
   };
 };
 
-/**
- * Adds or replaces the provider's key in connect, which audits it in the
- * same write, in the admin's name. A new key ends what the old one's
- * refusals said: the provider no longer reads as failing
- * (`keyReplaced`), and every workflow run held for a working
- * key tries again at once (`wakeAiWaits`).
- */
-const addProvider = async (
-  env: Env,
-  by: Identity,
-  request: unknown
-): Promise<AiProviderListed> => {
-  await requireOwnAdminNow(env, by);
-  const parsed = aiProviderAddSchema.safeParse(request);
-  if (!parsed.success) {
-    throw aiProviderErrors.create("ai_provider.invalid");
-  }
-  const add: AiProviderAdd = parsed.data;
-  let saved: AiProviderKey;
-  try {
-    saved = await env.CONNECT.saveAiProviderKey(add, actorOf(by));
-  } catch (error) {
-    throw providerKeyRefusal(error);
-  }
-  drainConnectOutboxSoon(env);
-  await keyReplaced(env, add.provider);
-  await wakeAiWaits(env);
-  return listed(saved, await providerHealthOf(env));
-};
-
 /** The model a test of `provider` asks: the one named, or its small model. */
 const testModelOf = (
   provider: AiProviderId,
@@ -440,9 +426,8 @@ const testProvider = async (
 /**
  * Keeps `value` as the organization's setting of `kind` while `by` is
  * still one of its admins: the write and its audit event (`event`, in
- * their name) in one batch, recorded only when it changed, and over a
- * setting kept already only while `onlyOver` holds of it. Whether it
- * changed.
+ * their name) in one batch. Only while `condition` holds, on insert as
+ * well as update. Whether it changed.
  */
 const writeSetting = async (
   env: Env,
@@ -450,7 +435,7 @@ const writeSetting = async (
   kind: string,
   value: string,
   event: Pick<AuditEntry, "action" | "detail">,
-  options?: { onlyOver?: SQL; useGrasp?: boolean }
+  options?: { condition?: SQL; useGrasp?: boolean }
 ): Promise<boolean> => {
   const now = Date.now();
   const db = drizzle(env.DB);
@@ -464,7 +449,7 @@ const writeSetting = async (
       updatedAt: sql<Date>`${now}`.as("updated_at"),
     })
     .from(sql`(SELECT 1)`)
-    .where(authorized);
+    .where(and(authorized, options?.condition));
   const [written] = await auditedBatch(env, db, [
     db
       .insert(orgSettings)
@@ -472,7 +457,7 @@ const writeSetting = async (
       .onConflictDoUpdate({
         target: orgSettings.kind,
         set: { value, updatedAt: new Date(now) },
-        setWhere: and(sql`${orgSettings.value} <> ${value}`, options?.onlyOver),
+        setWhere: sql`${orgSettings.value} <> ${value}`,
       }),
     outboxedIfChanged(db, {
       ...event,
@@ -492,17 +477,16 @@ const writeSetting = async (
   return false;
 };
 
-/**
- * Keeps `choice` as the organization's models (`writeSetting`); with
- * `onlyIfNone`, only while no default is chosen, in the same write.
- */
+// A scalar subquery yields NULL when the row is absent. SQLite's IS
+// compares that case too, so two first keys cannot overwrite each other.
+const storedChoiceValue = sql`(SELECT ${orgSettings.value} FROM ${orgSettings} WHERE ${orgSettings.kind} = ${aiModelsKind})`;
+
 const writeChoice = async (
   env: Env,
   by: Identity,
   choice: AiModelChoiceNow,
-  onlyIfNone = false
-): Promise<void> => {
-  const { defaultModel, fallbacks } = choice;
+  condition?: SQL
+): Promise<boolean> =>
   await writeSetting(
     env,
     by,
@@ -510,93 +494,161 @@ const writeChoice = async (
     JSON.stringify(choice),
     {
       action: "ai_provider.models_set",
-      detail: { defaultModel, fallbacks: fallbacks.join(" ") },
+      detail: {
+        defaultModel: choice.defaultModel,
+        fallbacks: choice.fallbacks.join(" "),
+      },
     },
-    onlyIfNone
-      ? {
-          onlyOver: sql`json_extract(${orgSettings.value}, '$.defaultModel') IS NULL`,
-        }
-      : undefined
+    { condition }
   );
-};
 
-/** How often a prune is tried while other writes keep getting there first. */
-const pruneAttempts = 5;
+/** Recompute over the latest choice whenever another admin got there first. */
+const choiceAttempts = 5;
 
-/**
- * Takes every model of a provider the organization no longer has
- * connected, as connect says now, out of its choice, while `by` is still
- * one of its admins: a default of one is none until an admin chooses
- * another. The write lands only while the stored choice is the one read
- * (compare and set), so a save another admin made meanwhile is pruned in
- * turn, never overwritten; tried again while one keeps getting there
- * first. Its audit event in the same batch, recorded only when it landed.
- */
-const pruneChoice = async (env: Env, by: Identity): Promise<void> => {
-  for (let attempt = 0; attempt < pruneAttempts; attempt += 1) {
+const reviseChoice = async (
+  env: Env,
+  by: Identity,
+  revise: (
+    choice: AiModelChoiceNow | null,
+    routes: AiProviderRoutes
+  ) => AiModelChoiceNow | null
+): Promise<boolean> => {
+  for (let attempt = 0; attempt < choiceAttempts; attempt += 1) {
     // oxlint-disable-next-line no-await-in-loop -- again only after a conflict
     const stored = await readStoredChoice(env);
-    if (stored === null) {
-      return;
-    }
     // oxlint-disable-next-line no-await-in-loop -- again only after a conflict
-    const kept = choiceNow(await aiRoutesOf(env), stored.choice);
+    const next = revise(stored?.choice ?? null, await aiRoutesOf(env));
     if (
-      kept === null ||
-      JSON.stringify(kept) === JSON.stringify(stored.choice)
+      next === null ||
+      JSON.stringify(next) === JSON.stringify(stored?.choice)
     ) {
-      return;
+      return false;
     }
-    const value = JSON.stringify(kept);
-    const db = drizzle(env.DB);
     // oxlint-disable-next-line no-await-in-loop -- again only after a conflict
-    const [written] = await auditedBatch(env, db, [
-      db
-        .update(orgSettings)
-        .set({ value, updatedAt: new Date() })
-        .where(
-          and(
-            eq(orgSettings.kind, aiModelsKind),
-            eq(orgSettings.value, stored.value),
-            mayManageProviders(env, by)
-          )
-        ),
-      outboxedIfChanged(db, {
-        actor: actorOf(by),
-        action: "ai_provider.models_set",
-        target: { type: "organization_ai", id: aiModelsKind },
-        detail: {
-          defaultModel: kept.defaultModel,
-          fallbacks: kept.fallbacks.join(" "),
-        },
-      }),
-    ]);
-    if (written.meta.changes > 0) {
-      return;
-    }
-    // Unchanged since it was read means access was revoked. Otherwise
-    // another write got there first.
-    // oxlint-disable-next-line no-await-in-loop -- again only after a conflict
-    const now = await readStoredChoice(env);
-    if (now?.value === stored.value) {
-      throw roleErrors.create("role.forbidden");
+    const written = await writeChoice(
+      env,
+      by,
+      next,
+      sql`${storedChoiceValue} IS ${stored?.value ?? null}`
+    );
+    if (written) {
+      return true;
     }
   }
-  log.error("ai_models.prune_conflict", { attempts: pruneAttempts });
+  log.error("ai_models.choice_conflict", { attempts: choiceAttempts });
   throw aiProviderErrors.create("ai_provider.failed");
+};
+
+/** Take out models of providers no longer connected, including a removed default. */
+const pruneChoice = async (env: Env, by: Identity): Promise<void> => {
+  await reviseChoice(env, by, (choice, routes) => choiceNow(routes, choice));
+};
+
+/**
+ * The provider's first featured model becomes the default while none is
+ * chosen, so chats answer once a key is in; a custom endpoint's models are
+ * named by the organization. A chosen default stays, and nothing is added
+ * to the fallbacks: where a chat may go is an admin's choice to make.
+ */
+const addStartingModel = async (
+  env: Env,
+  by: Identity,
+  listedProvider: AiProviderListed
+): Promise<AiProviderModel | null> => {
+  const { provider, models: offered } = listedProvider;
+  const first = featuredModels[provider].find((id) =>
+    offered.some(({ model }) => model === id)
+  );
+  const starting = offered.find(({ model }) => model === first);
+  if (starting === undefined) {
+    return null;
+  }
+  const added = await reviseChoice(env, by, (choice, routes) => {
+    if (!isConnectedModel(routes, starting.model)) {
+      return null;
+    }
+    const { defaultModel, fallbacks } = choiceNow(routes, choice) ?? {
+      defaultModel: null,
+      fallbacks: [],
+    };
+    if (defaultModel !== null) {
+      return null;
+    }
+    return {
+      defaultModel: starting.model,
+      fallbacks: fallbacks.filter((id) => id !== starting.model),
+    };
+  });
+  if (!added) {
+    return null;
+  }
+  // As for a manual choice, a provider may have gone during the write.
+  await pruneChoice(env, by);
+  return starting;
+};
+
+/** Check before replacing the key. A slow check may outlive admin rights. */
+const addProvider = async (
+  env: Env,
+  by: Identity,
+  request: unknown
+): Promise<AiProviderAdded> => {
+  await requireOwnAdminNow(env, by);
+  const parsed = aiProviderAddSchema.safeParse(request);
+  if (!parsed.success) {
+    throw aiProviderErrors.create(
+      parsed.error.issues.some((issue) => issue.path[0] === "key")
+        ? "ai_provider.key_refused"
+        : "ai_provider.invalid"
+    );
+  }
+  const add = parsed.data;
+  let check: AiProviderKeyCheck;
+  try {
+    check = await env.CONNECT.checkAiProviderKey(add);
+  } catch (error) {
+    throw providerKeyRefusal(error);
+  }
+  await requireOwnAdminNow(env, by);
+  let saved: AiProviderKey;
+  try {
+    // Only over the key the check found: a slow check overwrites nothing.
+    saved = await env.CONNECT.saveAiProviderKey(
+      add,
+      actorOf(by),
+      check.replaces
+    );
+  } catch (error) {
+    throw providerKeyRefusal(error);
+  }
+  drainConnectOutboxSoon(env);
+  try {
+    await keyReplaced(env, add.provider);
+    const provider = listed(saved, await providerHealthOf(env));
+    const addedModel = await addStartingModel(env, by, provider);
+    return { ...provider, addedModel, checked: check.proven };
+  } catch (error) {
+    // Connect already committed its key and audit. Never roll them back.
+    // The error's name alone: nothing here quotes the key.
+    log.error("ai_provider.model_setup_failed", {
+      provider: add.provider,
+      errorName: errorName(error),
+    });
+    throw aiProviderErrors.create("ai_provider.model_setup_failed");
+  } finally {
+    await wakeAiWaits(env);
+  }
 };
 
 /**
  * Sets the organization's models, each one of a provider it connected,
  * while `by` is one of its own admins: the write and its audit event in
- * one batch, recorded only when it changed. With `onlyIfNone`, only while
- * no default is chosen: one another admin chose meanwhile stays.
+ * one batch, recorded only when it changed.
  */
 const setModels = async (
   env: Env,
   by: Identity,
-  input: unknown,
-  onlyIfNone: unknown
+  input: unknown
 ): Promise<void> => {
   await requireOwnAdminNow(env, by);
   const parsed = aiModelChoiceSchema.safeParse(input);
@@ -615,7 +667,7 @@ const setModels = async (
   ) {
     throw aiProviderErrors.create("ai_provider.model_unavailable");
   }
-  await writeChoice(env, by, { defaultModel, fallbacks }, onlyIfNone === true);
+  await writeChoice(env, by, { defaultModel, fallbacks });
   // A provider removed since the check above leaves none of its models.
   await pruneChoice(env, by);
 };
@@ -733,7 +785,7 @@ export class AiProvidersRpc extends CoreRpcTarget implements AiProvidersApi {
     });
   }
 
-  async add(request: AiProviderAdd): Promise<AiProviderListed> {
+  async add(request: AiProviderAdd): Promise<AiProviderAdded> {
     return await withPerson(
       this.#check,
       async (person) => await addProvider(this.#env, person, request)
@@ -747,12 +799,9 @@ export class AiProvidersRpc extends CoreRpcTarget implements AiProvidersApi {
     );
   }
 
-  async setModels(
-    choice: z.input<typeof aiModelChoiceSchema>,
-    onlyIfNone?: boolean
-  ): Promise<void> {
+  async setModels(choice: z.input<typeof aiModelChoiceSchema>): Promise<void> {
     await withPerson(this.#check, async (person) => {
-      await setModels(this.#env, person, choice, onlyIfNone);
+      await setModels(this.#env, person, choice);
     });
   }
 

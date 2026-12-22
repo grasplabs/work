@@ -1066,6 +1066,10 @@ msgstr "{label} antwoordt niet sinds {since}."
 msgid "{label} refused that key. Check it in your provider’s console and paste it again."
 msgstr "{label} weigerde die sleutel. Controleer hem in de console van je provider en plak hem opnieuw."
 
+#: src/settings/ai-providers.tsx
+msgid "{label} refused this key"
+msgstr "{label} heeft deze sleutel geweigerd"
+
 #: src/frame/ui-words.tsx
 msgid "{label}, {current}. Switch to {next}"
 msgstr "{label}, {current}. Wissel naar {next}"
@@ -6025,6 +6029,7 @@ msgstr "Chats met Grasp"
 
 #: ../research/client/results.tsx
 #: src/brain/run-bookmark.tsx
+#: src/settings/ai-providers.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Check again"
 msgstr "Opnieuw controleren"
@@ -6175,11 +6180,16 @@ msgstr "Teams en apps bekijken"
 msgid "Checking the app…"
 msgstr "App controleren…"
 
+#: src/settings/paste-key.tsx
+msgid "Checking the key…"
+msgstr "De sleutel wordt gecontroleerd…"
+
 #: src/frame/page-states.tsx
 msgid "Checking whether Grasp can be reached"
 msgstr "Controleren of Grasp bereikbaar is"
 
 #: src/home/home-corner.tsx
+#: src/settings/ai-providers.tsx
 msgid "Checking…"
 msgstr "Controleren…"
 
@@ -7021,7 +7031,6 @@ msgstr "Bezig met koppelen…"
 
 #: src/apps/app-access-requests.tsx
 #: src/home/home-item-text.ts
-#: src/settings/ai-providers.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Connection"
 msgstr "Verbinding"
@@ -7453,6 +7462,10 @@ msgstr "Kon niet uploaden"
 #: src/frame/ui-words.tsx
 msgid "Could not upload {name}."
 msgstr "Kon {name} niet uploaden."
+
+#: src/error-words.ts
+msgid "Couldn't check the key just now. Try again."
+msgstr "We konden de sleutel nu niet controleren. Probeer het opnieuw."
 
 #: src/agents/agent-page.tsx
 msgid "Couldn't delete"
@@ -7915,7 +7928,6 @@ msgstr "Definitie"
 #: src/chat/chat-window.tsx
 #: src/chat/delete-chat-dialog.tsx
 #: src/chat/sidebar-chats.tsx
-#: src/settings/ai-providers.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/personal-ai.tsx
@@ -7972,7 +7984,6 @@ msgstr "Definitief verwijderen"
 msgid "Delete it"
 msgstr "Verwijderen"
 
-#: src/settings/ai-providers.tsx
 #: src/settings/personal-ai.tsx
 msgid "Delete key"
 msgstr "Sleutel verwijderen"
@@ -7981,10 +7992,6 @@ msgstr "Sleutel verwijderen"
 #: src/interview/closed.tsx
 msgid "Delete my interview"
 msgstr "Mijn interview verwijderen"
-
-#: src/settings/ai-providers.tsx
-msgid "Delete the {label} key?"
-msgstr "De {label}-sleutel verwijderen?"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Delete the trigger"
@@ -8030,10 +8037,6 @@ msgstr "Je interview verwijderen?"
 #: src/settings/personal-ai.tsx
 msgid "Delete your Personal AI key?"
 msgstr "Je sleutel voor persoonlijke AI verwijderen?"
-
-#: src/settings/ai-providers.tsx
-msgid "Deleted"
-msgstr "Verwijderd"
 
 #: src/frame/ui-words.tsx
 msgctxt "a file"
@@ -8114,7 +8117,6 @@ msgid "Deleted. What the Brain kept of it is being removed."
 msgstr "Verwijderd. Wat het Brein ervan bewaarde, wordt nu verwijderd."
 
 #: src/apps/app-remove.tsx
-#: src/settings/ai-providers.tsx
 #: src/settings/chat-accounts.tsx
 #: src/settings/teams.tsx
 msgid "Deleting"
@@ -10086,7 +10088,6 @@ msgstr "mislukt"
 
 #: src/activity/audit-event.tsx
 #: src/brain/opportunity-figures.tsx
-#: src/settings/ai-providers.tsx
 #: src/workflows/workflow-diagram.tsx
 msgid "Failed"
 msgstr "Mislukt"
@@ -10530,6 +10531,10 @@ msgstr "Vijf of meer mensen vroegen Stephen “{wording}” en hij wist het niet
 #: src/workflows/run-panel.tsx
 msgid "Fix it in the workflow"
 msgstr "Herstel het in de workflow"
+
+#: src/settings/ai-providers.tsx
+msgid "Fix the output token limit first, then paste the key again."
+msgstr "Pas eerst de limiet voor uitvoertokens aan en plak dan de sleutel opnieuw."
 
 #: src/apps/app-workspace.tsx
 #: src/drafts/publish-popover.tsx
@@ -12116,9 +12121,12 @@ msgctxt "an app's settings section"
 msgid "History"
 msgstr "Geschiedenis"
 
-#: src/settings/ai-providers.tsx
 #: src/settings/personal-ai.tsx
 msgid "Hold to delete the key"
+msgstr "Ingedrukt houden om de sleutel te verwijderen"
+
+#: src/settings/ai-providers.tsx
+msgid "Hold to remove the key"
 msgstr "Ingedrukt houden om de sleutel te verwijderen"
 
 #: src/activity/audit-log.tsx
@@ -13210,6 +13218,10 @@ msgstr "De details zijn nu niet beschikbaar. Je kunt dit verzoek alleen annulere
 msgid "Its host and port are the one address Grasp reaches inside your network, and plain HTTP is allowed there. An IP address is safer than a name, which trusts your company's own DNS. It signs in with a key in a header, and only admins connect it, as a shared connection."
 msgstr "De host en poort zijn het ene adres dat Grasp binnen je netwerk bereikt, en gewone HTTP is daar toegestaan. Een IP-adres is veiliger dan een naam, die op de eigen DNS van je bedrijf vertrouwt. Hij logt in met een sleutel in een header, en alleen beheerders koppelen hem, als gedeelde koppeling."
 
+#: src/settings/add-connection/words.ts
+msgid "Its key was accepted and saved."
+msgstr "De sleutel is geaccepteerd en opgeslagen."
+
 #: src/connections/request-app-dialog.tsx
 msgid "Its link"
 msgstr "De link"
@@ -13221,10 +13233,6 @@ msgstr "De live versie heeft geen parameters."
 #: src/chat/delete-chat-dialog.tsx
 msgid "Its messages are deleted for good, and every change its agent holds for you is rejected. What the agent did stays in the audit log."
 msgstr "De berichten worden definitief verwijderd en elke wijziging die de agent voor je vasthoudt, wordt afgewezen. Wat de agent deed, blijft in het auditlog."
-
-#: src/settings/add-connection/words.ts
-msgid "Its models are ready to use."
-msgstr "De modellen zijn klaar voor gebruik."
 
 #: src/apps/app-tiles.tsx
 msgid "Its owner or an admin can delete it."
@@ -13448,6 +13456,7 @@ msgstr "Gehouden: {statement}"
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
+#: src/settings/paste-key.tsx
 #: src/settings/personal-ai.tsx
 #: src/workflows/kept-state.tsx
 msgid "Key"
@@ -13462,6 +13471,18 @@ msgstr "Sleutel …{last}"
 #: src/settings/ai-providers.tsx
 msgid "Key …{last} · {region}"
 msgstr "Sleutel …{last} · {region}"
+
+#: src/settings/ai-providers.tsx
+msgid "Key accepted and saved."
+msgstr "Sleutel geaccepteerd en opgeslagen."
+
+#: src/settings/ai-providers.tsx
+msgid "Key accepted and saved. {model} is now in your chats."
+msgstr "Sleutel geaccepteerd en opgeslagen. {model} staat nu in je chats."
+
+#: src/settings/ai-providers.tsx
+msgid "Key ends in {last}"
+msgstr "Sleutel eindigt op {last}"
 
 #: src/activity/audit-event.tsx
 #: src/apps/resource-bindings.tsx
@@ -15100,8 +15121,8 @@ msgid "Name"
 msgstr "Naam"
 
 #: src/settings/ai-providers.tsx
-msgid "Name a model it serves, under AI providers, to test it."
-msgstr "Geef onder AI-aanbieders een model op dat hij aanbiedt om hem te testen."
+msgid "Name a model it serves, under AI providers, to check it."
+msgstr "Geef onder AI-aanbieders een model op dat het endpoint aanbiedt, om de sleutel te controleren."
 
 #: src/agents/agent-orb-picker.tsx
 msgid "Name and look"
@@ -16197,7 +16218,6 @@ msgstr "Niet gekoppeld"
 msgid "Not copied"
 msgstr "Niet gekopieerd"
 
-#: src/settings/ai-providers.tsx
 #: src/settings/teams.tsx
 #: src/workflows/delete-workflow.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -16309,6 +16329,7 @@ msgid "Not read: no connection"
 msgstr "Niet gelezen: geen verbinding"
 
 #: src/routes/_shell.settings.members.tsx
+#: src/settings/ai-providers.tsx
 #: src/settings/guests.tsx
 msgid "Not removed"
 msgstr "Niet verwijderd"
@@ -16335,7 +16356,6 @@ msgstr "Nu even niet"
 
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx
-#: src/settings/ai-providers.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/team-members-dialog.tsx
 #: src/settings/workspace-name.tsx
@@ -16438,6 +16458,10 @@ msgstr "Niet geverifieerd"
 #: src/settings/ai-providers.tsx
 msgid "Not working"
 msgstr "Werkt niet"
+
+#: src/settings/ai-providers.tsx
+msgid "Not working · {reason}"
+msgstr "Werkt niet · {reason}"
 
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
@@ -17908,10 +17932,6 @@ msgstr "Plak er meerdere tegelijk, gescheiden door komma's of regels."
 #: src/settings/ai-providers.tsx
 msgid "Paste the key."
 msgstr "Plak de sleutel."
-
-#: src/settings/ai-providers.tsx
-msgid "Paste the new key."
-msgstr "Plak de nieuwe sleutel."
 
 #: src/onboarding/people-add.tsx
 msgid "Paste their work email addresses, as many as you like."
@@ -19557,6 +19577,7 @@ msgstr "Vandaag herinnerd"
 #: src/interview/transcript-looks.tsx
 #: src/interview/transcript.tsx
 #: src/routes/_shell.settings.members.tsx
+#: src/settings/ai-providers.tsx
 #: src/settings/guests.tsx
 msgid "Remove"
 msgstr "Verwijderen"
@@ -19668,6 +19689,10 @@ msgstr "Verwijder de toegang van Grasp in de instellingen van {app}, bij de geko
 msgid "Remove it"
 msgstr "Verwijderen"
 
+#: src/settings/ai-providers.tsx
+msgid "Remove key"
+msgstr "Sleutel verwijderen"
+
 #: src/apps/app-own-link.tsx
 msgid "Remove link"
 msgstr "Link verwijderen"
@@ -19687,6 +19712,10 @@ msgstr "Spaties aan het begin en eind weghalen"
 #: src/apps/app-data-model.tsx
 msgid "Remove table"
 msgstr "Tabel verwijderen"
+
+#: src/settings/ai-providers.tsx
+msgid "Remove the {label} key?"
+msgstr "De sleutel van {label} verwijderen?"
 
 #: src/connections/remove-connector.tsx
 msgid "Remove the {name} connector?"
@@ -19734,6 +19763,7 @@ msgid "removed"
 msgstr "verwijderd"
 
 #: src/routes/_shell.settings.members.tsx
+#: src/settings/ai-providers.tsx
 msgid "Removed"
 msgstr "Verwijderd"
 
@@ -19816,6 +19846,7 @@ msgid "Removed."
 msgstr "Verwijderd."
 
 #: src/routes/_shell.settings.members.tsx
+#: src/settings/ai-providers.tsx
 msgid "Removing"
 msgstr "Bezig met verwijderen"
 
@@ -19878,10 +19909,6 @@ msgstr "Vervangen"
 #: src/settings/ai-providers.tsx
 msgid "Replace key"
 msgstr "Sleutel vervangen"
-
-#: src/settings/ai-providers.tsx
-msgid "Replace the key for {label}"
-msgstr "Sleutel voor {label} vervangen"
 
 #: src/activity/audit-words.ts
 msgid "Replaced a Personal AI key"
@@ -20852,7 +20879,6 @@ msgstr "Plekken opslaan"
 
 #: src/apps/blueprints.tsx
 #: src/frame/ui-words.tsx
-#: src/settings/ai-providers.tsx
 msgid "Saved"
 msgstr "Opgeslagen"
 
@@ -20933,7 +20959,6 @@ msgstr "Opgeslagen in het geheugen"
 #: src/apps/blueprints.tsx
 #: src/brain/goals-editor.tsx
 #: src/frame/ui-words.tsx
-#: src/settings/ai-providers.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/team-members-dialog.tsx
 msgid "Saving"
@@ -23817,7 +23842,6 @@ msgctxt "what the Brain remembers about something"
 msgid "Terms"
 msgstr "Voorwaarden"
 
-#: src/settings/ai-providers.tsx
 #: src/settings/event-source-activity.tsx
 msgid "Test"
 msgstr "Testen"
@@ -23825,10 +23849,6 @@ msgstr "Testen"
 #: src/apps/test-data.tsx
 msgid "Test data emptied"
 msgstr "Testgegevens leeggemaakt"
-
-#: src/settings/ai-providers.tsx
-msgid "Test failed: {testFailure}"
-msgstr "Test mislukt: {testFailure}"
 
 #: src/interview/sound-check.tsx
 msgid "Test microphone"
@@ -23849,10 +23869,6 @@ msgstr "Websites en netwerken testen vanaf locaties wereldwijd"
 #: src/activity/audit-words.ts
 msgid "Tested an AI provider's key"
 msgstr "De sleutel van een AI-aanbieder getest"
-
-#: src/settings/ai-providers.tsx
-msgid "Testing"
-msgstr "Testen"
 
 #: src/brain/brain.ts
 msgctxt "workflow status"
@@ -24004,9 +24020,21 @@ msgstr "Dat kan een interview niet aannemen."
 msgid "That isn't their name as it stands now. Check who you're erasing, and type their name exactly."
 msgstr "Dat is niet hun naam zoals die nu luidt. Controleer wie je wist, en typ de naam precies over."
 
+#: src/onboarding/ai-choice.tsx
+msgid "That key can’t answer yet, so it wasn’t kept. {reason}"
+msgstr "Die sleutel kan nog niet antwoorden en is daarom niet bewaard. {reason}"
+
 #: src/settings/add-connection/words.ts
 msgid "That key didn't work."
 msgstr "Die sleutel werkte niet."
+
+#: src/error-words.ts
+msgid "That key didn't work. Paste another one."
+msgstr "Die sleutel werkte niet. Plak een andere."
+
+#: src/error-words.ts
+msgid "That key is for another provider. Check which one you picked."
+msgstr "Die sleutel is van een andere aanbieder. Controleer welke je hebt gekozen."
 
 #: src/error-words.ts
 msgid "That may not have worked. Check in the app itself, and do it there if it's missing."
@@ -24703,6 +24731,22 @@ msgstr "Het item"
 msgid "The key its server takes. Grasp keeps it sealed and never shows it again."
 msgstr "De sleutel die de server aanneemt. Grasp bewaart hem verzegeld en toont hem nooit meer."
 
+#: src/settings/ai-providers.tsx
+msgid "The key was saved without a check."
+msgstr "De sleutel is zonder controle opgeslagen."
+
+#: src/onboarding/ai-choice.tsx
+msgid "The key was saved, but it can’t answer yet. {reason}"
+msgstr "De sleutel is opgeslagen, maar kan nog niet antwoorden. {reason}"
+
+#: src/onboarding/ai-choice.tsx
+msgid "The key was saved, but no model was set. Paste it again to finish."
+msgstr "De sleutel is opgeslagen, maar er is geen model ingesteld. Plak hem nog eens om het af te ronden."
+
+#: src/error-words.ts
+msgid "The key was saved. Choose a model in Settings."
+msgstr "De sleutel is opgeslagen. Kies een model in Instellingen."
+
 #: src/routes/_shell.settings.profile.tsx
 msgid "The language Grasp speaks to you"
 msgstr "De taal waarin Grasp met je praat"
@@ -24843,6 +24887,10 @@ msgstr "Het voorbeeld is niet gestart"
 #: src/pages/frame-status.tsx
 msgid "The preview started again to stay fast after many changes."
 msgstr "De preview is opnieuw gestart om na veel wijzigingen snel te blijven."
+
+#: src/settings/paste-key.tsx
+msgid "The provider gave no reason."
+msgstr "De provider gaf geen reden."
 
 #: src/home/home-item-details.ts
 msgid "The provider refused access, so nothing new from there reaches the Brain. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
@@ -26106,6 +26154,10 @@ msgid "This item requires a decision and cannot be dismissed."
 msgstr "Dit item vraagt om een beslissing en kan niet worden verborgen."
 
 #: src/error-words.ts
+msgid "This key changed while it was checked, so nothing was saved. Try again."
+msgstr "Deze sleutel is tijdens de controle gewijzigd, dus er is niets opgeslagen. Probeer het opnieuw."
+
+#: src/error-words.ts
 #: src/pages/page-links.ts
 msgid "This link can't be opened."
 msgstr "Deze link kan niet geopend worden."
@@ -26320,10 +26372,6 @@ msgstr "Dit plan is er niet meer, of het is al gebouwd."
 #: src/error-words.ts
 msgid "This plan needs a connection that isn't set up yet. Connect it, then choose Build it."
 msgstr "Dit plan heeft een koppeling nodig die nog niet is ingesteld. Koppel die en kies dan Bouwen."
-
-#: src/onboarding/ai-choice.tsx
-msgid "This provider has no model to offer yet."
-msgstr "Deze provider heeft nog geen model om aan te bieden."
 
 #: src/error-words.ts
 msgid "This question is already closed."
@@ -29814,6 +29862,10 @@ msgctxt "a step's state"
 msgid "Working"
 msgstr "Bezig"
 
+#: src/settings/ai-providers.tsx
+msgid "Working · key ends in {last}"
+msgstr "Werkt · sleutel eindigt op {last}"
+
 #. One of several words for thinking that follow each other while Grasp works on an answer. Any short, calm word or phrase for thinking will do, different from the others.
 #: src/chat/working-words.tsx
 msgid "Working it out"
@@ -29841,10 +29893,6 @@ msgstr "Werkt {topic} uit"
 #: src/interview/role.tsx
 msgid "Working with others"
 msgstr "Samenwerken met anderen"
-
-#: src/settings/ai-providers.tsx
-msgid "Works"
-msgstr "Werkt"
 
 #: src/brain/brain-article/team-work.tsx
 msgid "Works in"

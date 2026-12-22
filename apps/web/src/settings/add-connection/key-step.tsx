@@ -28,13 +28,14 @@ import {
 } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 // The key step of Add connection: a back control, the chosen provider's tile as its head, then its
-// address (an endpoint of your own), the key (masked, with show and hide, and Paste while it is
-// empty), that endpoint's output limit, an optional name where the host keeps one (`nameField`) and the link to where its keys are made. Connected, the form gives way to
+// address and output limit (an endpoint of your own), the key (masked, with show and hide, and Paste
+// while it is empty; a paste sends the form, so the key comes after what goes with it), an optional name where the host keeps one (`nameField`) and the link to where its keys are made. Connected, the form gives way to
 // one line that says so. The sheet's foot holds Cancel and Connect, or Done.
 import * as stylex from "@stylexjs/stylex";
 import type { ClipboardEvent } from "react";
 
 import { isOutputLimit, OutputLimitField } from "../ai-provider-fields.tsx";
+import { submitOnPaste } from "../paste-key.tsx";
 import type { AddConnectionProvider, AddConnectionStatus } from "./model.ts";
 import { ProviderMark, ProviderWords } from "./parts.tsx";
 import type { AddConnectionWords } from "./words.ts";
@@ -150,6 +151,15 @@ const KeyFields = ({
           <FieldError match="typeMismatch">{words.addressWrong}</FieldError>
         </Field>
       )}
+      {provider.address === true && (
+        <OutputLimitField
+          disabled={working}
+          onValueChange={(outputLimit) => {
+            onValues({ ...values, outputLimit });
+          }}
+          value={values.outputLimit}
+        />
+      )}
       {/* Invalid only when refused: left out, not false, so the browser's own check still says a missing key. */}
       <Field
         name="key"
@@ -172,6 +182,8 @@ const KeyFields = ({
             onPaste={(event: ClipboardEvent<HTMLInputElement>) => {
               event.preventDefault();
               onValues({ ...values, key: pasted(event) });
+              // The paste is the press: connected and checked at once.
+              submitOnPaste(event);
             }}
             onValueChange={(key: string) => {
               onValues({ ...values, key });
@@ -191,15 +203,6 @@ const KeyFields = ({
         <FieldError match="valueMissing">{words.keyMissing}</FieldError>
         {status === "refused" && <FieldError match>{refusal}</FieldError>}
       </Field>
-      {provider.address === true && (
-        <OutputLimitField
-          disabled={working}
-          onValueChange={(outputLimit) => {
-            onValues({ ...values, outputLimit });
-          }}
-          value={values.outputLimit}
-        />
-      )}
       {nameField && (
         <Field name="name">
           <FieldLabel>

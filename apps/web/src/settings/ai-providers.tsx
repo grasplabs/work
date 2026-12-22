@@ -1,14 +1,13 @@
 import {
   aiProviders,
   compatibleModelNamePattern,
-  featuredModels,
 } from "@grasp-os/shared/ai-providers";
 import type {
   AiModelChoice,
   AiModelChoiceNow,
+  AiProviderAdded,
   AiProviderListed,
   AiProvidersListing,
-  AiProviderStatus,
   AiSmallModelListed,
   AiSource,
   GraspAiListed,
@@ -28,6 +27,7 @@ import {
 import { Badge } from "@grasp-os/ui/components/badge";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
+import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import {
   Collapsible,
   CollapsibleContent,
@@ -37,21 +37,11 @@ import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
 import {
   Dialog,
   DialogBody,
-  DialogClose,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@grasp-os/ui/components/dialog";
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@grasp-os/ui/components/field";
-import { Form } from "@grasp-os/ui/components/form";
+import { FieldGroup } from "@grasp-os/ui/components/field";
 import { HoldButton } from "@grasp-os/ui/components/hold-button";
 import { Input } from "@grasp-os/ui/components/input";
 import {
@@ -70,6 +60,11 @@ import {
 } from "@grasp-os/ui/components/progress";
 import type { ProgressVariant } from "@grasp-os/ui/components/progress";
 import { Text } from "@grasp-os/ui/components/text";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
 import { useAction } from "@grasp-os/ui/hooks/use-action";
 import {
   CableIcon,
@@ -77,23 +72,24 @@ import {
   ChevronUpIcon,
   GlobeIcon,
   Icon,
+  RefreshCwIcon,
   XIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
-import { useId, useState } from "react";
-import type { ReactNode } from "react";
+import { useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
 import { failureMessage } from "../chat/failure.ts";
 import { changeFailureText } from "../core-dropped-error.ts";
 import type { Session } from "../core.ts";
-import { failureText } from "../error-words.ts";
+import { codeOf, failureText } from "../error-words.ts";
 import { formatDollars } from "../format.ts";
 import {
   BrandChatGpt,
@@ -109,7 +105,6 @@ import { AddConnection } from "./add-connection/add-connection.tsx";
 import {
   compatiblePrefix,
   keyStarts,
-  KeyInput,
   isOutputLimit,
   modelItems,
   ModelPicker,
@@ -117,6 +112,7 @@ import {
   providerRequest,
   useOrganizationAiDisabled,
 } from "./ai-provider-fields.tsx";
+import { PasteKey, submitOnPaste } from "./paste-key.tsx";
 import { ReadOnlyRow } from "./read-only-row.tsx";
 import {
   FactRow,
@@ -138,8 +134,8 @@ import { useSaveWords } from "./workspace-name.tsx";
 // (core's `aiProviders`, @grasp-os/shared/ai-providers), which pay for its
 // model calls: each a row with its mark, its name over its key as dots and
 // its last four, how its calls go, and Manage, where its key is tested,
-// replaced or deleted in a small dialog. Another provider is added in the library's Add connection sheet, its key tested as it is
-// added (an endpoint's once a model it serves is named). A key is pasted
+// replaced or deleted in a small dialog. The Add connection sheet checks
+// a provider's key before saving it. A key is pasted
 // once into a password field, goes straight to core and on to connect,
 // which seals it, and is never back on the page. Then the one choice most
 // organizations make: the main model (core's default model), the providers'
@@ -205,6 +201,42 @@ const styles = stylex.create({
   control: { width: "100%" },
   ends: { display: "flex", alignItems: "center", gap: space["2"] },
   named: { display: "inline-flex", alignItems: "center", gap: space["2"] },
+  // Where a provider's key stands: one line under its name.
+  keyStatus: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: space["2"],
+    rowGap: space["1"],
+    minHeight: size.controlSm,
+    // Its controls are quiet: muted words and icons, no fill at rest.
+    [ghostVars.ink]: colors.mutedForeground,
+  },
+  dot: {
+    flexShrink: 0,
+    width: "0.5rem",
+    height: "0.5rem",
+    borderRadius: radius.full,
+    backgroundColor: colors.mutedForeground,
+  },
+  // The words and Check again stay together on one line.
+  keyWords: { display: "flex", alignItems: "center", gap: space["2"] },
+  keyText: { whiteSpace: "nowrap" },
+  // No footer under it: the body keeps the dialog's own room at its foot,
+  // as it has at its sides (Damsko's body leaves that to a footer).
+  keyBody: { marginBlockEnd: `calc(${space["6"]} - ${space["2"]})` },
+  // Remove key at the line's end, its words flush with the content's edge
+  // (its padding pulled back; no state words, which Damsko centres in the
+  // room the widest takes: the spinner, then the dialog, say how it went).
+  // On a phone it takes a line of its own, still at the end.
+  removeKey: {
+    marginInlineStart: "auto",
+    marginInlineEnd: `calc(-1 * ${space["3"]})`,
+  },
+  dotWorking: { backgroundColor: colors.success },
+  dotFailed: { backgroundColor: colors.destructive },
+  // Takes no box of its own: it only hears a paste.
+  contents: { display: "contents" },
   inline: {
     display: "flex",
     alignItems: "center",
@@ -281,9 +313,10 @@ const hasMark = (provider: OrganizationProviderId): boolean =>
 /** How a provider's calls went lately: a word for its badge, and why where they fail. */
 const useStatus = () => {
   const { t, i18n } = useLingui();
-  return (
-    status: AiProviderStatus | null
-  ): {
+  return ({
+    status,
+    updatedAt,
+  }: Pick<AiProviderListed, "status" | "updatedAt">): {
     word: string;
     tone: "success" | "destructive" | "default";
     why?: string;
@@ -292,7 +325,12 @@ const useStatus = () => {
     if (status === null) {
       return unused;
     }
-    const { lastOkAt, lastFailedAt, lastFailure } = status;
+    // What was recorded before this key was saved was the old key's.
+    const since = (at: number | null) =>
+      at !== null && at >= updatedAt ? at : null;
+    const lastOkAt = since(status.lastOkAt);
+    const lastFailedAt = since(status.lastFailedAt);
+    const { lastFailure } = status;
     if (
       lastOkAt !== null &&
       (lastFailedAt === null || lastOkAt >= lastFailedAt)
@@ -347,9 +385,9 @@ const nameOf = (
 const reasonOf = (error: unknown): string => changeFailureText(error);
 
 /** `work`, refused with why in the person's words: core's refusal, or the provider's. */
-const withReason = async (work: Promise<void>): Promise<void> => {
+const withReason = async <T,>(work: Promise<T>): Promise<T> => {
   try {
-    await work;
+    return await work;
   } catch (error) {
     throw new Error(reasonOf(error), { cause: error });
   }
@@ -363,201 +401,308 @@ const testFailureText = (code: string, i18n: I18n): string => {
   return short === undefined ? failureMessage(code) : i18n._(short);
 };
 
-/** Test: one tiny call; working, then Works, or Failed and why under the name. */
-const useTest = (
+/**
+ * Checks a provider's key with one tiny call: undefined when it works,
+ * else why not, in this page's words. Core's own refusal of the check, or
+ * no answer, throws, said as any other failure is.
+ */
+const useCheckKey = (
   provider: OrganizationProviderId,
+  label: string,
   model: string | undefined
 ) => {
-  const { t, i18n } = useLingui();
+  const { i18n, t } = useLingui();
   const core = useCore();
   const router = useRouter();
-  return useAction(
-    async () => {
-      // Core's refusal of the test itself, or no answer, said with its
-      // reference as any other failure is: never core's English as is.
-      const outcome = await core
-        .withSession(
-          async (session) => await session.aiProviders.test(provider, model)
-        )
-        .catch((error: unknown) => {
-          throw new Error(failureText(error), { cause: error });
-        });
-      // How its calls go is read again: the test was one.
-      void router.invalidate();
-      if (!outcome.ok) {
-        throw new Error(testFailureText(outcome.code, i18n));
-      }
-    },
-    { loadingText: t`Testing`, successText: t`Works`, errorText: t`Failed` }
+  return async (): Promise<string | undefined> => {
+    const outcome = await core
+      .withSession(
+        async (session) => await session.aiProviders.test(provider, model)
+      )
+      .catch((error: unknown) => {
+        throw new Error(failureText(error), { cause: error });
+      });
+    // How its calls go is read again: the check was one.
+    void router.invalidate();
+    if (outcome.ok) {
+      return undefined;
+    }
+    // The saved key itself refused: said with whose refusal it was.
+    return outcome.code === "model.provider_key_failed"
+      ? t`${label} refused this key`
+      : testFailureText(outcome.code, i18n);
+  };
+};
+
+/** Where a provider's key stands, as its dialog says at the top. */
+type KeyState =
+  | { is: "working" }
+  | { is: "failed"; reason?: string | undefined }
+  | { is: "checking" }
+  | { is: "unused" };
+
+/** Where the key stands by how its calls went lately (`useStatus`). */
+const keyStateOf = ({
+  tone,
+  why,
+}: ReturnType<ReturnType<typeof useStatus>>): KeyState => {
+  if (tone === "success") {
+    return { is: "working" };
+  }
+  return tone === "destructive"
+    ? { is: "failed", reason: why }
+    : { is: "unused" };
+};
+
+/** The words of where a key stands, its last four where it works or waits. */
+const useKeyWords = () => {
+  const { t } = useLingui();
+  return (state: KeyState, last: string): string => {
+    if (state.is === "checking") {
+      return t`Checking…`;
+    }
+    if (state.is === "working") {
+      return t`Working · key ends in ${last}`;
+    }
+    // No call with it yet: what the page knows is which key it is.
+    if (state.is === "unused") {
+      return t`Key ends in ${last}`;
+    }
+    const { reason } = state;
+    return reason === undefined ? t`Not working` : t`Not working · ${reason}`;
+  };
+};
+
+/**
+ * One line under a provider's name: a dot and where its key stands, and
+ * Check again beside it. With no model to ask (an endpoint of one's own
+ * before one is named), what to do instead.
+ */
+const KeyStatus = ({
+  state,
+  last,
+  canCheck,
+  onCheck,
+  children,
+}: {
+  state: KeyState;
+  last: string;
+  canCheck: boolean;
+  onCheck: () => void;
+  /** Remove key, quiet, at the line's end. */
+  children: ReactNode;
+}) => {
+  const { t } = useLingui();
+  const wordsOf = useKeyWords();
+  const cannot = t`Name a model it serves, under AI providers, to check it.`;
+  return (
+    <div {...stylex.props(styles.keyStatus)}>
+      <span {...stylex.props(styles.keyWords)}>
+        <span
+          aria-hidden="true"
+          {...stylex.props(
+            styles.dot,
+            state.is === "working" && styles.dotWorking,
+            state.is === "failed" && styles.dotFailed
+          )}
+        />
+        <output {...stylex.props(canCheck && styles.keyText)}>
+          <Text as="span" color="muted" size="sm">
+            {canCheck ? wordsOf(state, last) : cannot}
+          </Text>
+        </output>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              aria-label={t`Check again`}
+              disabled={!canCheck || state.is === "checking"}
+              onClick={onCheck}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <Icon icon={RefreshCwIcon} />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{canCheck ? t`Check again` : cannot}</TooltipContent>
+        </Tooltip>
+      </span>
+      {children}
+    </div>
   );
 };
 
 /** Saves a new key at the provider's own address, with an endpoint's output limit. */
-type Replace = (key: string, outputLimit: number | null) => Promise<void>;
+type Replace = (key: string, outputLimit: number | null) => Promise<Saved>;
 
-/** Managing a provider: test it, replace its key, or delete it with a hold. */
-const KeyDialog = ({
+/**
+ * What Manage shows of a provider: where its key stands, with Check again;
+ * a new key, checked with its provider before it is saved; and Remove key,
+ * with a hold. A key the provider refuses leaves the old one in place, as
+ * core keeps one key a provider. An endpoint of one's own has its output
+ * limit above the key, saved with the key pasted below it. It is there only while the dialog is, so
+ * each opening starts from how the provider stands then.
+ */
+const ManageKey = ({
   provider,
-  open,
-  onOpenChange,
+  onDone,
   onReplace,
   onDelete,
-  test,
   testModel,
-  testFailure,
+  checkKey,
 }: {
   provider: AiProviderListed;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  /** Closes the dialog. */
+  onDone: () => void;
+  /** Checks and saves the key: the chat model it set, by name, or null. */
   onReplace: Replace;
   onDelete: () => Promise<void>;
-  /** Test, one tiny call: its button's state lives with the row, so the row says how it went. */
-  test: ReturnType<typeof useTest>;
+  /** The model a check asks; null when there is none to ask yet. */
   testModel: string | undefined | null;
-  testFailure: string | undefined;
+  /** One tiny call: undefined when the key works, else why not (`useCheckKey`). */
+  checkKey: () => Promise<string | undefined>;
 }) => {
   const { t } = useLingui();
-  const formId = useId();
-  const [key, setKey] = useState("");
-  const savedLimit = provider.maxOutputTokens ?? null;
-  const [outputLimit, setOutputLimit] = useState(savedLimit);
+  const statusOf = useStatus();
+  // What a check here found; until one, how its calls went lately.
+  const [checked, setChecked] = useState<KeyState>();
   const { label } = provider;
-  const save = useAction(
-    async () => {
-      await onReplace(key, outputLimit);
-      setKey("");
-      onOpenChange(false);
-    },
-    { loadingText: t`Saving`, successText: t`Saved`, errorText: t`Not saved` }
+  const last = provider.mask.replace("…", "");
+  const state = checked ?? keyStateOf(statusOf(provider));
+  const endpoint = provider.provider === "openai-compatible";
+  const [outputLimit, setOutputLimit] = useState(
+    provider.maxOutputTokens ?? null
   );
-  const remove = useAction(
-    async () => {
-      await onDelete();
-      onOpenChange(false);
-    },
-    {
-      loadingText: t`Deleting`,
-      successText: t`Deleted`,
-      errorText: t`Not deleted`,
+  const recheck = async (): Promise<void> => {
+    setChecked({ is: "checking" });
+    try {
+      const reason = await checkKey();
+      setChecked(
+        reason === undefined ? { is: "working" } : { is: "failed", reason }
+      );
+    } catch (error) {
+      setChecked({ is: "failed", reason: reasonOf(error) });
     }
-  );
-  const failed = save.error ?? remove.error;
-  // Why it can't be tested, or why its test failed: nothing while all is well.
-  const testHelp =
-    testModel === null
-      ? t`Name a model it serves, under AI providers, to test it.`
-      : testFailure;
+  };
+  // Core checks the key before it saves it, in the one add: nothing is
+  // tested again here (Check again does that) and nothing is rolled back.
+  const check = async (key: string): Promise<string> => {
+    if (!isOutputLimit(outputLimit)) {
+      throw new Error(
+        t`Fix the output token limit first, then paste the key again.`
+      );
+    }
+    try {
+      const { model, caveat } = await onReplace(key, outputLimit);
+      // The page says it: nothing to read here, so the dialog closes.
+      if (caveat) {
+        return "";
+      }
+      // Accepted is not yet working: the dot waits for a call or a check.
+      setChecked({ is: "unused" });
+      return model === null
+        ? t`Key accepted and saved.`
+        : t`Key accepted and saved. ${model} is now in your chats.`;
+    } catch (error) {
+      // Nothing was saved, so the key in use keeps its state at the top;
+      // under the field only what to do next.
+      throw new Error(reasonOf(error), { cause: error });
+    }
+  };
+  // Why the last removal failed, said under the field.
+  const [kept, setKept] = useState<string>();
+  // Throws where it failed, so the button never says it removed the key.
+  const remove = async (): Promise<void> => {
+    setKept(undefined);
+    try {
+      await onDelete();
+    } catch (error) {
+      setKept(reasonOf(error));
+      throw error;
+    }
+    onDone();
+  };
   return (
-    <Dialog
-      onOpenChange={(next) => {
-        setKey("");
-        setOutputLimit(savedLimit);
-        onOpenChange(next);
-      }}
-      open={open}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            <span {...stylex.props(styles.named)}>
-              <Mark provider={provider.provider} />
-              {label}
-            </span>
-          </DialogTitle>
-        </DialogHeader>
-        <DialogBody>
-          {/* Whether the key works, then a new one: a dialog's fields, not a card's rows. */}
-          <Field orientation="horizontal">
-            <FieldContent>
-              <FieldLabel>{t`Connection`}</FieldLabel>
-              {testHelp === undefined ? null : (
-                <FieldDescription>{testHelp}</FieldDescription>
-              )}
-            </FieldContent>
-            <Button
-              disabled={testModel === null}
-              onClick={() => {
-                void test.run();
-              }}
-              size="sm"
-              status={test.status}
-              variant="outline"
-              errorText={test.labels.error}
-              loadingText={test.labels.loading}
-              successText={test.labels.success}
-            >
-              {t`Test`}
-            </Button>
-          </Field>
-          <Form
-            aria-label={t`Replace the key for ${label}`}
-            id={formId}
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (isOutputLimit(outputLimit)) {
-                void save.run();
-              }
-            }}
-          >
-            <Field>
-              <FieldLabel>{t`New key`}</FieldLabel>
-              <KeyInput
-                onValueChange={setKey}
-                provider={provider.provider}
-                value={key}
-              />
-              {provider.provider === "openai-compatible" ? (
-                <FieldDescription>
-                  {t`To change only the output token limit, paste the current key again.`}
-                </FieldDescription>
-              ) : null}
-              <FieldError match="valueMissing">{t`Paste the new key.`}</FieldError>
-            </Field>
-            {provider.provider === "openai-compatible" ? (
-              <OutputLimitField
-                onValueChange={setOutputLimit}
-                value={outputLimit}
-              />
-            ) : null}
-            {failed === null || failed === undefined ? null : (
-              <Alert variant="destructive">{reasonOf(failed)}</Alert>
-            )}
-          </Form>
-        </DialogBody>
-        <DialogFooter>
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          <span {...stylex.props(styles.named)}>
+            <Mark provider={provider.provider} />
+            {label}
+          </span>
+        </DialogTitle>
+        <KeyStatus
+          canCheck={testModel !== null}
+          last={last}
+          onCheck={() => {
+            void recheck();
+          }}
+          state={state}
+        >
           <HoldButton
-            errorText={t`Not deleted`}
             labels={{
-              holdTo: () => t`Hold to delete the key`,
-              ask: () => t`Delete the ${label} key?`,
-              confirm: t`Delete`,
+              holdTo: () => t`Hold to remove the key`,
+              ask: () => t`Remove the ${label} key?`,
+              confirm: t`Remove`,
               cancel: t`Cancel`,
             }}
-            loadingText={t`Deleting`}
-            onConfirm={async () => {
-              await remove.run();
-            }}
-            successText={t`Deleted`}
-            variant="destructive"
+            errorText={t`Not removed`}
+            loadingText={t`Removing`}
+            onConfirm={remove}
+            successText={t`Removed`}
+            size="sm"
+            style={styles.removeKey}
+            variant="ghost"
           >
-            {t`Delete key`}
+            {t`Remove key`}
           </HoldButton>
-          <DialogClose>{t`Cancel`}</DialogClose>
-          <Button
-            form={formId}
-            status={save.status}
-            type="submit"
-            errorText={save.labels.error}
-            loadingText={save.labels.loading}
-            successText={save.labels.success}
-          >
-            {t`Replace key`}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </KeyStatus>
+      </DialogHeader>
+      <DialogBody style={styles.keyBody}>
+        {endpoint ? (
+          <OutputLimitField
+            onValueChange={setOutputLimit}
+            value={outputLimit}
+          />
+        ) : null}
+        <PasteKey
+          check={check}
+          description={
+            endpoint
+              ? t`To change only the output token limit, paste the current key again.`
+              : undefined
+          }
+          label={t`New key`}
+          onWorked={onDone}
+          placeholder={keyStarts[provider.provider]}
+        />
+        {kept === undefined ? null : (
+          <Alert variant="destructive">{kept}</Alert>
+        )}
+      </DialogBody>
+    </>
   );
 };
+
+/** Managing a provider, in a dialog over Settings. */
+const KeyDialog = ({
+  open,
+  onOpenChange,
+  ...managed
+}: Omit<ComponentProps<typeof ManageKey>, "onDone"> & {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) => (
+  <Dialog onOpenChange={onOpenChange} open={open}>
+    <DialogContent>
+      <ManageKey
+        {...managed}
+        onDone={() => {
+          onOpenChange(false);
+        }}
+      />
+    </DialogContent>
+  </Dialog>
+);
 
 /** One connected provider: its mark, its name over its key's last four, how its calls go, and Manage. */
 const ProviderRow = ({
@@ -577,15 +722,16 @@ const ProviderRow = ({
   const { t } = useLingui();
   const statusOf = useStatus();
   const [managing, setManaging] = useState(false);
-  const test = useTest(provider.provider, testModel ?? undefined);
   const { label } = provider;
+  const checkKey = useCheckKey(
+    provider.provider,
+    label,
+    testModel ?? undefined
+  );
   const last = provider.mask.replace("…", "");
-  const status = statusOf(provider.status);
-  const testFailure =
-    test.error instanceof Error ? test.error.message : undefined;
+  const status = statusOf(provider);
   // A line of its own only where something is wrong.
-  const trouble =
-    testFailure === undefined ? status.why : t`Test failed: ${testFailure}`;
+  const trouble = status.why;
   return (
     <Item size="xs">
       {hasMark(provider.provider) ? (
@@ -623,9 +769,8 @@ const ProviderRow = ({
                 onReplace={onReplace}
                 open={managing}
                 provider={provider}
-                test={test}
                 testModel={testModel}
-                testFailure={testFailure}
+                checkKey={checkKey}
               />
             </>
           ) : null}
@@ -635,13 +780,24 @@ const ProviderRow = ({
   );
 };
 
-/** Adds a provider's key, with a custom endpoint's address and output limit; throws, with why, where it failed. */
+/** A saved key: the chat model it set, and whether the page has more to say of it. */
+interface Saved {
+  /** By name; null where it set none. */
+  model: string | null;
+  /**
+   * Saved, but not simply working: the page says what is left, so nothing
+   * else says it works.
+   */
+  caveat: boolean;
+}
+
+/** Checks and saves a key, or throws with why not. */
 type Connect = (
   provider: OrganizationProviderId,
   key: string,
   baseUrl: string,
   outputLimit: number | null
-) => Promise<void>;
+) => Promise<Saved>;
 
 /**
  * Adding a provider once one is connected: the library's Add connection
@@ -704,18 +860,18 @@ const AddProviderSheet = ({
     <AddConnection
       groups={groups}
       onConnect={async ({ provider, key, address, outputLimit }) => {
-        // Connected since the sheet opened (its tile stays for the connected
-        // step): adding it again would replace its working key, and remove
-        // it when the new one is refused. Its key is replaced from its row.
+        // A provider connected since the sheet opened stays in its tiles.
+        // Its key can be replaced only from its row.
         const addable = offered.find((each) => each.provider === provider);
         if (addable === undefined) {
           const tile = shown.find((each) => each.provider === provider);
           const name = tile === undefined ? provider : tile.label;
           throw new Error(t`${name} is connected already.`);
         }
-        await withReason(
+        const { caveat } = await withReason(
           connect(addable.provider, key, address ?? "", outputLimit)
         );
+        return { quiet: caveat };
       }}
       onOpenChange={(next) => {
         if (next) {
@@ -731,20 +887,6 @@ const AddProviderSheet = ({
     />
   );
 };
-
-/**
- * The model a provider's key starts on while nothing is chosen: the first
- * of its main ones (`featuredModels`) it serves. None for an endpoint of
- * one's own, whose models the organization names.
- */
-const startingModel = (
-  listed: AiProviderListed | undefined
-): string | undefined =>
-  listed === undefined
-    ? undefined
-    : featuredModels[listed.provider].find((model) =>
-        listed.models.some((each) => each.model === model)
-      );
 
 /** A custom endpoint's models: those chosen, and those named here. */
 const namedOf = (chosen: readonly string[], namedHere: readonly string[]) => [
@@ -1740,40 +1882,16 @@ const addProvider = async (
   key: string,
   baseUrl: string,
   outputLimit: number | null
-): Promise<AiProviderListed> =>
+): Promise<AiProviderAdded> =>
   await session.aiProviders.add(
     providerRequest(provider, key, baseUrl, outputLimit)
   );
 
 /**
- * A working key and no default model yet: its provider's main model
- * becomes the default, so chat answers straight away rather than waiting
- * on a choice the admin may not know is theirs to make. Core writes it
- * only while none is chosen, so a default another admin chose meanwhile
- * stays.
- */
-const startOnMainModel = async (
-  session: Session,
-  provider: OrganizationProviderId
-): Promise<void> => {
-  const now = await session.aiProviders.list();
-  const first = startingModel(
-    now.providers.find((each) => each.provider === provider)
-  );
-  if (first === undefined || (now.choice?.defaultModel ?? null) !== null) {
-    return;
-  }
-  const fallbacks = (now.choice?.fallbacks ?? []).filter(
-    (each) => each !== first
-  );
-  await session.aiProviders.setModels({ defaultModel: first, fallbacks }, true);
-};
-
-/**
  * Connecting the first provider, in the card its row will stand in:
  * Damsko's Connect API key block, the named providers as tiles, and the
  * chosen one's key; an OpenAI-compatible endpoint, which has an output
- * limit too, in the Add a provider sheet. `connect` adds and tests it, and
+ * limit too, in the Add a provider sheet. `connect` checks and saves it, and
  * throws with the provider's reason, which is said under the key.
  */
 const FirstProvider = ({
@@ -1818,32 +1936,35 @@ const FirstProvider = ({
       }
       title={t`AI providers`}
     >
-      <ConnectApiKey
-        aria-label={t`Providers`}
-        onConnect={async ({ provider, key }) => {
-          const chosen = offered.find((each) => each.provider === provider);
-          if (chosen !== undefined) {
-            await withReason(connect(chosen.provider, key, "", null));
-          }
-        }}
-        labels={{
-          change: t`Change`,
-          connect: t`Connect`,
-          connectName: (name) => t`Connect ${name}`,
-          connected: t`Connected`,
-          connecting: t`Connecting`,
-          key: t`Key`,
-          keyLine: (last, region) =>
-            region === undefined
-              ? t`Key …${last}`
-              : t`Key …${last} · ${region}`,
-          keyMissing: t`Paste the key.`,
-          keyNote: t`Only its last four characters are shown again.`,
-          notConnected: t`Not connected`,
-          replaceKey: t`Replace key`,
-        }}
-        providers={providers}
-      />
+      {/* A pasted key connects at once, as everywhere a key is pasted. */}
+      <div onPaste={submitOnPaste} {...stylex.props(styles.contents)}>
+        <ConnectApiKey
+          aria-label={t`Providers`}
+          onConnect={async ({ provider, key }) => {
+            const chosen = offered.find((each) => each.provider === provider);
+            if (chosen !== undefined) {
+              await withReason(connect(chosen.provider, key, "", null));
+            }
+          }}
+          labels={{
+            change: t`Change`,
+            connect: t`Connect`,
+            connectName: (name) => t`Connect ${name}`,
+            connected: t`Connected`,
+            connecting: t`Connecting`,
+            key: t`Key`,
+            keyLine: (last, region) =>
+              region === undefined
+                ? t`Key …${last}`
+                : t`Key …${last} · ${region}`,
+            keyMissing: t`Paste the key.`,
+            keyNote: t`Only its last four characters are shown again.`,
+            notConnected: t`Not connected`,
+            replaceKey: t`Replace key`,
+          }}
+          providers={providers}
+        />
+      </div>
     </SettingsGroup>
   );
 };
@@ -1856,18 +1977,16 @@ export const AiProvidersSettings = ({
   listing: AiProvidersListing;
   editable: boolean;
 }) => {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const router = useRouter();
   const core = useCore();
   const { busy, failure, run } = useCoreAction();
-  // A key deleted in its dialog that someone replaced first, or a default
-  // that couldn't be set as a key was connected: kept, and said here, since
-  // the dialog or sheet it came from goes.
-  const [replaced, setReplaced] = useState<string>();
+  // A notice that must outlive the dialog or card the change came from.
+  const [notice, setNotice] = useState<string>();
   const { providers, offered, choice } = listing;
   /** A change, then the page read again; false where it failed, which the page says. */
   const change = async (action: Change): Promise<boolean> => {
-    setReplaced(undefined);
+    setNotice(undefined);
     const done = await run(async (session) => {
       await changeThenRefresh(
         async () => {
@@ -1883,7 +2002,7 @@ export const AiProvidersSettings = ({
   };
   /** A change from a dialog: it throws where it failed, so the dialog says why. */
   const changeOrThrow = async (action: Change): Promise<void> => {
-    setReplaced(undefined);
+    setNotice(undefined);
     await core.withSession(async (session) => {
       await changeThenRefresh(
         async () => {
@@ -1895,46 +2014,36 @@ export const AiProvidersSettings = ({
       );
     });
   };
-  const addKey: Connect = async (provider, key, baseUrl, outputLimit) => {
-    await changeOrThrow(async (session) => {
-      await addProvider(session, provider, key, baseUrl, outputLimit);
-    });
-  };
-  // The first provider, in one step: its key added, then tested with one
-  // tiny call, and the page read again only after, so the card turns into
-  // the connected row only once the key works. A key its provider refuses
-  // is removed again: kept, it would stand as the organization's provider,
-  // close this card on a key that doesn't work, and leave every chat, agent
-  // and workflow failing on it, while the admin, told why under the field,
-  // pastes the right one here. Only the key this attempt saved is
-  // removed: one another admin saved meanwhile stays. A custom endpoint is
-  // kept untested: it is tested once a model it serves is named
-  // (testModelOf).
   const connect: Connect = async (provider, key, baseUrl, outputLimit) => {
+    // The chat model the key set, if any: core says it once, on the add.
+    const set: Saved = { model: null, caveat: false };
     await changeOrThrow(async (session) => {
-      const saved = await addProvider(
-        session,
-        provider,
-        key,
-        baseUrl,
-        outputLimit
-      );
-      if (provider === "openai-compatible") {
-        return;
-      }
-      const outcome = await session.aiProviders.test(provider);
-      if (!outcome.ok) {
-        await session.aiProviders.remove(provider, saved.updatedAt);
-        throw new Error(testFailureText(outcome.code, i18n));
-      }
-      // The key is connected either way: where starting on a model fails,
-      // the page says so and the card still offers the choice.
       try {
-        await startOnMainModel(session, provider);
+        const added = await addProvider(
+          session,
+          provider,
+          key,
+          baseUrl,
+          outputLimit
+        );
+        // A model joins the chats only where they run on the
+        // organization's own keys, not on Grasp's AI.
+        set.model =
+          listing.source === "grasp" ? null : (added.addedModel?.name ?? null);
+        if (!added.checked) {
+          set.caveat = true;
+          setNotice(t`The key was saved without a check.`);
+        }
       } catch (error) {
-        setReplaced(changeFailureText(error));
+        if (codeOf(error) !== "ai_provider.model_setup_failed") {
+          throw error;
+        }
+        // The key was saved. Refreshing can close the first provider card.
+        set.caveat = true;
+        setNotice(changeFailureText(error));
       }
     });
+    return set;
   };
   const addable = offered.filter(
     ({ provider }) => !providers.some((each) => each.provider === provider)
@@ -1942,7 +2051,7 @@ export const AiProvidersSettings = ({
   // On Grasp's AI, having no key of its own keeps nothing from answering.
   const unanswered = providers.length === 0 && listing.source !== "grasp";
   // Why the last change failed, or that a deleted key had been replaced.
-  const said = failure ?? replaced;
+  const said = failure ?? notice;
   const sourceCard = (
     <Source
       busy={busy}
@@ -1989,7 +2098,11 @@ export const AiProvidersSettings = ({
           title={t`AI providers`}
         >
           {said === undefined ? null : (
-            <RowAlert variant="destructive">{said}</RowAlert>
+            <RowAlert
+              variant={failure === undefined ? "warning" : "destructive"}
+            >
+              {said}
+            </RowAlert>
           )}
           {providers.length === 0 ? (
             // On Grasp's AI, which answers without one.
@@ -2002,14 +2115,14 @@ export const AiProvidersSettings = ({
             <>
               <ItemGroup separated aria-label={t`Connected providers`}>
                 {providers.map((provider) => (
-                  // A new key or output limit is a new row: no test of the key
-                  // it replaced stays, nor the limit before it in Manage.
+                  // One row a provider: a key pasted in its dialog keeps the
+                  // dialog open on the row while it is checked.
                   <ProviderRow
-                    key={`${provider.provider}:${provider.mask}:${String(provider.updatedAt)}:${String(provider.maxOutputTokens)}`}
+                    key={provider.provider}
                     editable={editable}
                     // Only the key the dialog shows: one another admin
-                    // saved since stays, and the page says nothing was
-                    // deleted, as the dialog goes with the row it was on.
+                    // saved since stays, and the dialog says nothing was
+                    // deleted.
                     onDelete={async () => {
                       await changeOrThrow(async (session) => {
                         await session.aiProviders.remove(
@@ -2024,19 +2137,18 @@ export const AiProvidersSettings = ({
                         ) {
                           const { label } = provider;
                           const why = t`Someone saved a new ${label} key since you opened it, so nothing was deleted.`;
-                          setReplaced(why);
                           throw new Error(why);
                         }
                       });
                     }}
-                    onReplace={async (key, outputLimit) => {
-                      await addKey(
+                    onReplace={async (key, outputLimit) =>
+                      await connect(
                         provider.provider,
                         key,
                         provider.baseUrl ?? "",
                         outputLimit
-                      );
-                    }}
+                      )
+                    }
                     provider={provider}
                     testModel={testModelOf(provider.provider, choice)}
                   />

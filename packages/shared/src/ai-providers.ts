@@ -131,7 +131,7 @@ export interface AiProviderSpec {
     | undefined;
   /**
    * Its small model: the cheapest text model of its newest generation, by
-   * `<provider>/<model>` in pi's catalog. A test of a newly added key asks
+   * `<provider>/<model>` in pi's catalog. An explicit re-check asks
    * it, and a small call of core's own (a chat's title, core's
    * chat-titles.ts) goes to it for an organization whose default model is
    * of the same maker and dearer (core's model-catalog.ts,
@@ -666,6 +666,17 @@ export interface AiProviderListed extends AiProviderKey {
   models: AiProviderModel[];
 }
 
+/** A saved key and the model newly chosen for it, if any. */
+export interface AiProviderAdded extends AiProviderListed {
+  addedModel: AiProviderModel | null;
+  /**
+   * False where the key was saved without a check: a custom endpoint, whose
+   * list of models may be public, missing or closed to the key, or a key its
+   * provider won't let list models.
+   */
+  checked: boolean;
+}
+
 /** Grasp's own AI features, which Grasp pays for, on its own keys. */
 export const aiPlatformFeatures = [
   "transcription",
@@ -857,6 +868,15 @@ export type AiProviderTest =
 /** Why core refused an admin's AI provider request. */
 export const aiProviderErrors = defineErrorFamily({
   "ai_provider.invalid": "That isn't a valid AI provider request.",
+  "ai_provider.key_refused": "That key didn't work. Paste another one.",
+  "ai_provider.check_unavailable":
+    "Couldn't check the key just now. Try again.",
+  "ai_provider.key_other_provider":
+    "That key is for another provider. Check which one you picked.",
+  "ai_provider.key_changed":
+    "This key changed while it was checked, so nothing was saved. Try again.",
+  "ai_provider.model_setup_failed":
+    "The key was saved. Choose a model in Settings.",
   "ai_provider.endpoint_refused":
     "This address can't be used. Use a public address that starts with https://.",
   "ai_provider.not_connected": "That AI provider isn't connected.",
@@ -878,22 +898,18 @@ export const aiProviderErrors = defineErrorFamily({
  */
 export interface AiProvidersApi {
   list: () => Promise<AiProvidersListing>;
-  /** Adds the provider's key, or replaces the one it has. */
-  add: (request: AiProviderAdd) => Promise<AiProviderListed>;
+  /**
+   * Checks the key before saving it (`checked`) and adds a starting model
+   * where needed.
+   */
+  add: (request: AiProviderAdd) => Promise<AiProviderAdded>;
   /** One tiny call to `model`, or the provider's own test model. */
   test: (
     provider: OrganizationProviderId,
     model?: string
   ) => Promise<AiProviderTest>;
-  /**
-   * Sets the default model and its fallbacks, each a connected provider's.
-   * With `onlyIfNone`, only while no default is chosen: one another admin
-   * chose since stays.
-   */
-  setModels: (
-    choice: z.input<typeof aiModelChoiceSchema>,
-    onlyIfNone?: boolean
-  ) => Promise<void>;
+  /** Sets the default model and its fallbacks, each a connected provider's. */
+  setModels: (choice: z.input<typeof aiModelChoiceSchema>) => Promise<void>;
   /** Sets the model for small tasks, a connected provider's; none for Automatic. */
   setSmallModel: (model: string | null) => Promise<void>;
   /**
@@ -920,6 +936,12 @@ export type AiProviderKeySave = z.input<typeof aiProviderKeySaveSchema>;
 /** Why connect refused to keep a key. */
 export const aiKeyErrors = defineErrorFamily({
   "ai_key.invalid": "This isn't a valid key for this AI provider.",
+  "ai_key.refused": "That key didn't work. Paste another one.",
+  "ai_key.check_unavailable": "Couldn't check the key just now. Try again.",
+  "ai_key.other_provider":
+    "That key is for another provider. Check which one you picked.",
+  "ai_key.changed":
+    "This key changed while it was checked, so nothing was saved. Try again.",
   "ai_key.endpoint_refused":
     "This address can't be used. Use a public address that starts with https://.",
   "ai_key.vault_unavailable":
@@ -927,18 +949,39 @@ export const aiKeyErrors = defineErrorFamily({
   "ai_key.failed": "The key couldn't be saved or removed. Try again.",
 });
 
+/** What connect found of a key before it is kept. */
+export interface AiProviderKeyCheck {
+  /** Whether the provider proved the key: false where it can't be asked. */
+  proven: boolean;
+  /**
+   * The `updatedAt` of the key it would replace, null where the provider
+   * had none. A save given it writes only while that still holds.
+   */
+  replaces: number | null;
+}
+
 /**
  * What core reaches in connect for AI providers, over the `CONNECT`
  * service binding. No method returns a key.
  */
 export interface AiProviderConnectApi {
   /**
+   * Checks a candidate with its provider without keeping it. A key refused,
+   * or a check that failed, throws.
+   */
+  checkAiProviderKey: (
+    request: AiProviderKeySave
+  ) => Promise<AiProviderKeyCheck>;
+  /**
    * Seals and keeps the organization's key for a provider, replacing any,
    * and records it for the audit log in the same write, in `by`'s name.
+   * With `replaces` (`AiProviderKeyCheck`), only over that save, or over
+   * none: a key saved or removed since stays as it is (`ai_key.changed`).
    */
   saveAiProviderKey: (
     request: AiProviderKeySave,
-    by: AuditActor
+    by: AuditActor,
+    replaces?: number | null
   ) => Promise<AiProviderKey>;
   /**
    * Deletes the organization's key for a provider, recorded for the audit

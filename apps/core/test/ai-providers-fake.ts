@@ -17,6 +17,12 @@
  * each commit that has audio, or OpenAI's error for one that has none.
  * Every socket's opening, events and close are kept (`realtimeControlUrl`).
  *
+ * A key check (connect's read of a provider's model list, Gemini's in its
+ * own shape, or of OpenRouter's current key) takes no planned reply: it is answered as the
+ * provider answers a key it knows, unless a test planned the check's own
+ * answers for that key (`checks`), so a wrong key or a provider that is
+ * down can be told apart.
+ *
  * A key can instead be bridged to the test (`bridgeUrl`): each request
  * that carries it waits, unanswered, until the test takes it and says how
  * to answer, one command at a time (`BridgeCommand`), so a test's own
@@ -64,7 +70,11 @@ export interface RealtimeSocket {
   closed: number | null;
 }
 
-/** Where tests plan replies (POST) and read the requests a key sent (GET). */
+/**
+ * Where tests plan replies (POST `{ key, replies }`), or the answers to a
+ * key's checks (POST `{ key, checks }`), and read the requests a key sent
+ * (GET `?anywhere=`; with `&checks`, the key checks it got).
+ */
 export const aiProvidersControlUrl = "https://ai-providers-control.test/";
 
 /** The host of the organization's OpenAI-compatible endpoint in the tests. */
@@ -165,9 +175,13 @@ export const aiProvidersFake = () => {
     "llm.acme-ai.test",
   ]);
   const plans = new Map<string, PlannedReply[]>();
+  /** The answers planned for a key's checks, which plain plans never answer. */
+  const checks = new Map<string, PlannedReply[]>();
   /** The held replies tests released, by name. */
   const released = new Set<string>();
   const seen: ProviderRequest[] = [];
+  /** Every key check it got, apart from the calls. */
+  const checkSeen: ProviderRequest[] = [];
   /** The keys bridged to the test. */
   const bridged = new Set<string>();
   /** Keys whose bridge was stopped: nobody takes their requests any more. */
@@ -791,6 +805,18 @@ export const aiProvidersFake = () => {
     if (request.method === "POST") {
       const asked: unknown = await request.json();
       if (
+        isRecord(asked) &&
+        typeof asked.key === "string" &&
+        Array.isArray(asked.checks) &&
+        asked.checks.every(isReply)
+      ) {
+        checks.set(asked.key, [
+          ...(checks.get(asked.key) ?? []),
+          ...asked.checks,
+        ]);
+        return new Response(null, { status: 204 });
+      }
+      if (
         !isRecord(asked) ||
         typeof asked.key !== "string" ||
         !Array.isArray(asked.replies) ||
@@ -802,31 +828,71 @@ export const aiProvidersFake = () => {
       return new Response(null, { status: 204 });
     }
     // Every request whose headers or body carry the text `anywhere` names
-    // (a key, or a placeholder that should be nowhere).
+    // (a key, or a placeholder that should be nowhere): the calls, or with
+    // `checks`, the key checks.
     const anywhere = url.searchParams.get("anywhere") ?? "";
+    const kept = url.searchParams.has("checks") ? checkSeen : seen;
     return Response.json(
-      seen.filter((one) => JSON.stringify(one).includes(anywhere))
+      kept.filter((one) => JSON.stringify(one).includes(anywhere))
     );
+  };
+  // A key check, kept apart from the calls tests count: what a test
+  // planned for it, or the provider's answer to a key it knows.
+  const answerCheck = async (
+    request: Request,
+    url: URL,
+    seenAs: ProviderRequest
+  ): Promise<Response> => {
+    checkSeen.push(seenAs);
+    const { key } = seenAs;
+    const checked = key === null ? undefined : checks.get(key)?.shift();
+    if (checked !== undefined && "release" in checked) {
+      // The key's answer once a test releases it by name.
+      while (!released.has(checked.release)) {
+        // oxlint-disable-next-line no-await-in-loop -- until released
+        await scheduler.wait(10);
+      }
+    } else if (checked !== undefined) {
+      return await answerOf(checked, request, seenAs);
+    }
+    if (key === null) {
+      return Response.json(refusal, { status: 401 });
+    }
+    if (url.pathname === "/api/v1/key") {
+      return Response.json({ data: { label: "Test key" } });
+    }
+    return Response.json(
+      url.pathname === "/v1beta/models"
+        ? { models: [{ name: "models/a-model" }] }
+        : { object: "list", data: [{ id: "a-model", object: "model" }] }
+    );
+  };
+  // What a test says to the fake itself.
+  const answerControl = async (
+    request: Request,
+    url: URL
+  ): Promise<Response> => {
+    if (url.href === "https://ai-providers-control.test/realtime") {
+      return await realtimeControl(request);
+    }
+    if (url.href === "https://ai-providers-control.test/release") {
+      const asked: unknown = await request.json();
+      if (isRecord(asked) && typeof asked.release === "string") {
+        released.add(asked.release);
+      }
+      return new Response(null, { status: 204 });
+    }
+    if (url.href.startsWith("https://ai-providers-control.test/bridge")) {
+      return await bridgeControl(request, url);
+    }
+    return await control(request, url);
   };
   return {
     handles: (url: URL): boolean =>
       hosts.has(url.hostname) || url.hostname === "ai-providers-control.test",
     answer: async (request: Request, url: URL): Promise<Response> => {
-      if (url.href === "https://ai-providers-control.test/realtime") {
-        return await realtimeControl(request);
-      }
-      if (url.href === "https://ai-providers-control.test/release") {
-        const asked: unknown = await request.json();
-        if (isRecord(asked) && typeof asked.release === "string") {
-          released.add(asked.release);
-        }
-        return new Response(null, { status: 204 });
-      }
-      if (url.href.startsWith("https://ai-providers-control.test/bridge")) {
-        return await bridgeControl(request, url);
-      }
       if (url.hostname === "ai-providers-control.test") {
-        return await control(request, url);
+        return await answerControl(request, url);
       }
       const key = keyOf(request);
       const body = await request.text();
@@ -838,6 +904,12 @@ export const aiProvidersFake = () => {
         body,
         key,
       };
+      if (
+        request.method === "GET" &&
+        (url.pathname.endsWith("/models") || url.pathname === "/api/v1/key")
+      ) {
+        return await answerCheck(request, url, seenAs);
+      }
       seen.push(seenAs);
       // A bridged key's speech and transcription answer as the provider
       // does: only its text requests wait for the test.
