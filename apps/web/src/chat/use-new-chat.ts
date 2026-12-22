@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
 import { pageTransitionAs, useCodeAhead } from "../navigation.ts";
-import { setActiveChat } from "./active-chat.ts";
+import { leaveCompanyChat, setActiveChat } from "./active-chat.ts";
 import { preloadThread } from "./chat-body.tsx";
 import { openChat } from "./chat-layout.ts";
 import { chatLink } from "./chat-link.ts";
@@ -64,6 +64,10 @@ export const useNewChat = (
     opening || composer.busy
   );
   const send = (question: string, make?: ChatMake) => {
+    if (place === "start") {
+      // The box may have to retry this starter with the same scope and key.
+      leaveCompanyChat();
+    }
     void ask(question, [], [], { make, restore: place === "start" });
   };
   return {

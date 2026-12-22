@@ -717,6 +717,29 @@ describe("what Grasp's chat is about", () => {
     }
   );
 
+  it("retries a failed starter as the same ordinary chat after a new chat was offered", async () => {
+    let first = true;
+    const { sent } = await opened(`/chats/${own}`, {
+      following: refusedFirstOf,
+      taking: async () => {
+        await Promise.resolve();
+        if (first) {
+          first = false;
+          throw agentErrors.create("agent.busy");
+        }
+      },
+    });
+    await press("New chat");
+    await press("Plan my week");
+    expect(boxes().page?.textContent).toBe("Plan my week");
+    await sendIn("page");
+    expect(sent).toHaveLength(2);
+    const [failed, retry] = sent;
+    expect(retry?.chatId).toBe(failed?.chatId);
+    expect(retry?.question.key).toBe(failed?.question.key);
+    expect(retry?.question.start?.companyBrain).toBeUndefined();
+  });
+
   it("says what the person has open with each question of their own chat, until they take its label away: then none does, until they open another App", async () => {
     const { sent, go } = await opened("/agents/invoices");
     const open = labels();

@@ -4749,6 +4749,9 @@ export class ChatHarness {
           }
           this.#host.own.planWritten(callId, scope.planOver);
         },
+        planProposed: () => {
+          this.#host.transcript.keepOnDraft();
+        },
         ...(viewing === undefined
           ? {}
           : { viewing: { question: request.question.text, subject: viewing } }),

@@ -256,8 +256,8 @@ export const startCompanyChat = (pathname: string): void => {
   notify();
 };
 
-/** The page at `pathname` is open: a chat that waited on another waits no more. */
-export const leaveCompanyChat = (pathname: string): void => {
+/** Cancel the pending choice on a different page or when a starter takes its place. */
+export const leaveCompanyChat = (pathname?: string): void => {
   if (companyChatOn !== undefined && companyChatOn !== pathname) {
     companyChatOn = undefined;
     notify();

@@ -293,6 +293,7 @@ const openChat = async (
     history: [],
     canRequestSecret: () => true,
     planWritten: () => {},
+    planProposed: () => {},
     withheld: async () => await Promise.resolve(withheldNow()),
     holds: () => false,
     asking: () => {

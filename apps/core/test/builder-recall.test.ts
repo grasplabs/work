@@ -188,6 +188,12 @@ const writesConnector = (id: string) => {
   );
 };
 
+/** A plan of an App nothing has made yet. */
+const plan = {
+  parts: [{ kind: "app", name: "Depots", does: "Lists every depot." }],
+  who: "Just me",
+} as const satisfies ChatPlan;
+
 /** A file a harmless write adds to an App's draft. */
 const note = { "docs/note.md": "# Note\n" };
 
@@ -288,6 +294,46 @@ describe("a chat that works on a draft", { timeout: 120_000 }, () => {
     expect(files).toMatchObject({ ...note, ...later });
     const { searches } = await readIn(chats, chat.id, depot);
     expect(searches).toStrictEqual([companyAlone]);
+  });
+
+  it("reads as the company alone for a follow-up queued before an ordinary turn proposed a plan", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const depot = await depotOf(builder);
+    const chat = await startedChat(builder, "Something new");
+    const pause = pausedReply(
+      { ...toolStep("proposePlan", plan), text: "Here it is." },
+      2
+    );
+    const chats = await personalChatsOf(
+      builder.userId,
+      pause.reply,
+      ...readsOf(depot.depot)
+    );
+    try {
+      await builder.api.chats.send(chat.id, {
+        text: `Make me a list ${word()}.`,
+        model,
+      });
+      await pause.reached;
+      await builder.api.chats.send(chat.id, {
+        text: `Also show when depot ${depot.depot} opens.`,
+        model,
+      });
+    } finally {
+      pause.release();
+    }
+    await idle(builder, chat.id);
+
+    const { searches, codes } = await readIn(chats, chat.id, depot);
+    expect({
+      searches,
+      codes,
+      destination: await writeAccess(chats, chat.id, builder),
+    }).toStrictEqual({
+      searches: [companyAlone],
+      codes: [companyAlone],
+      destination: "ok",
+    });
   });
 
   it("leaves an ordinary chat all its person may read, which then may change no draft", async () => {
@@ -446,10 +492,6 @@ describe("a chat that works on a draft", { timeout: 120_000 }, () => {
     const builder = await signedInApi(idp, "builder");
     const depot = await depotOf(builder);
     const skill = await teamSkillOf(builder, depot.depot);
-    const plan = {
-      parts: [{ kind: "app", name: "Depots", does: "Lists every depot." }],
-      who: "Just me",
-    } as const satisfies ChatPlan;
     const chats = await personalChatsOf(
       builder.userId,
       toolStep("proposePlan", plan)

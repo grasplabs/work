@@ -751,9 +751,9 @@ export class ChatTranscript {
 
   /**
    * Keeps what pi doesn't of the messages a sync shows now (chat-harness.ts
-   * `#keep`): how long each response thought, what the newest plan
-   * among them names the chat, and that one was proposed. Synchronous, so
-   * the sync keeps it in the transaction that moves how far the chat shows.
+   * `#keep`): how long each response thought, and what the newest plan
+   * among them names the chat. Synchronous, so the sync keeps it in the
+   * transaction that moves how far the chat shows.
    */
   keep(shown: readonly ShownMessage[]): void {
     for (const each of shown) {
@@ -761,14 +761,6 @@ export class ChatTranscript {
       const named = namedBy(each.message);
       if (named !== undefined) {
         this.#kv.put(namedKey, named);
-      }
-      const { message } = each;
-      if (
-        message.role === "toolResult" &&
-        message.toolName === "proposePlan" &&
-        !message.isError
-      ) {
-        this.keepOnDraft();
       }
       if (each.thinkingMs !== undefined && each.message.role === "assistant") {
         this.#db
