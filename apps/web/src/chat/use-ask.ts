@@ -289,8 +289,9 @@ const purposeFor = (
 
 /**
  * All a question is asked with, as one text: its words, the chat, the
- * model and effort, its files, what it mentions, what it is about and
- * what the person has open. Two asks with the same are the same question.
+ * model and effort, its files, what it mentions, what it is about, what
+ * the person has open, and whether the chat it starts keeps to the
+ * company's Brain. Two asks with the same are the same question.
  */
 export const askedWith = (asked: {
   question: string;
@@ -302,6 +303,7 @@ export const askedWith = (asked: {
   subject: unknown;
   viewing?: ChatSubject | undefined;
   make?: ChatMake;
+  companyBrain?: boolean;
   planMode?: true;
 }): string => JSON.stringify(asked);
 
@@ -673,6 +675,7 @@ export const useAsk = (
         subject,
         viewing,
         ...purpose,
+        companyBrain: at === undefined && companyBrain,
         ...(planned ? { planMode: true as const } : {}),
       });
     // The same question goes with the same key (`questionKeyFor`).

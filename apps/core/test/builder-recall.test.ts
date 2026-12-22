@@ -30,12 +30,13 @@ import { startedChat } from "./started-chats.ts";
 //   what only the person or their team may, and the chat may then change no
 //   draft (`agent.brain_destination_denied`), whatever it writes.
 // - It does so in one way a chat comes to such work and not in another:
-//   about an App or a workflow, in Plan mode, started to make one, or once
-//   Build it made one; or in a later turn, or one that goes on after a
-//   restart.
+//   about an App or a workflow, in Plan mode, started to make one, once its
+//   agent proposed a plan of one, or once Build it made one; or in a later
+//   turn, or one that goes on after a restart.
 // - A team's skill reaches it the same way; or the person's own skills,
 //   which keep nothing from being written, no longer steer it.
-// - An ordinary chat loses what its person may read.
+// - An ordinary chat loses what its person may read, one whose agent
+//   proposed a plan the tool refused included.
 // - A chat its reads already keep from such a write leaves its person
 //   stuck: its page never hears of it, or the new chat it offers reads the
 //   same again.
@@ -116,6 +117,22 @@ const depotOf = async (builder: Person) => {
     };
   };
   return { depot, heldBy };
+};
+
+/** A `SKILL.md` named `name`, for `task`. */
+const skillOf = (name: string, task: string) =>
+  `---\nname: ${name}\ndescription: How we handle ${task}.\n---\n\nThe steps.\n`;
+
+/** A skill for `task` of a new team of `builder`'s, and none of their own. */
+const teamSkillOf = async (builder: Person, task: string) => {
+  const admin = await signedInApi(idp, "admin");
+  const team = await newTeam(admin, [builder]);
+  const name = `team-${unique()}`;
+  const saved = await builder.api.skills.save(skillOf(name, task));
+  const share = await builder.api.skills.share(name, saved.version, { team });
+  await admin.api.skills.approve(share.id);
+  await builder.api.skills.remove(name);
+  return { team, name };
 };
 
 /** The model's own search and its code's reads of `depot`, then an answer. */
@@ -225,9 +242,14 @@ describe("a chat that works on a draft", { timeout: 120_000 }, () => {
     const depot = await depotOf(builder);
     const chats = await personalChatsOf(
       builder.userId,
+      // Refused by the tool: no plan its person could have built.
+      toolStep("proposePlan", { parts: [], who: "Just me" }),
+      says("Tell me more."),
       ...readsOf(depot.depot)
     );
     const chat = await startedChat(builder, "Depots");
+    await builder.api.chats.send(chat.id, { text: `Hello ${word()}.`, model });
+    await idle(builder, chat.id);
 
     await builder.api.chats.send(chat.id, {
       text: `When does depot ${depot.depot} open?`,
@@ -240,7 +262,7 @@ describe("a chat that works on a draft", { timeout: 120_000 }, () => {
       ...(await readIn(chats, chat.id, depot)),
       destination: await writeAccess(chats, chat.id, builder),
     }).toStrictEqual({
-      recalls: [everything],
+      recalls: [nothing, everything],
       searches: [everything],
       // Code reads as the person's teams, never their own store.
       codes: [{ ...everything, own: false, colleague: true }],
@@ -367,9 +389,10 @@ describe("a chat that works on a draft", { timeout: 120_000 }, () => {
     });
   });
 
-  it("reads as the company alone from the turn Build it asks on, in a chat that began as any other", async () => {
+  it("reads as the company alone once its agent proposed a plan, so a revised one still builds, in a chat that began as any other", async () => {
     const builder = await signedInApi(idp, "builder");
     const depot = await depotOf(builder);
+    const skill = await teamSkillOf(builder, depot.depot);
     const plan = {
       parts: [{ kind: "app", name: "Depots", does: "Lists every depot." }],
       who: "Just me",
@@ -379,8 +402,27 @@ describe("a chat that works on a draft", { timeout: 120_000 }, () => {
       toolStep("proposePlan", plan)
     );
     const chat = await startedChat(builder, "Something new");
+    /** Whether the chat's `/` list offers the team's skill. */
+    const offered = async () => {
+      const skills = await builder.api.skills.forChat(chat.id);
+      return skills.some(({ name }) => name === skill.name);
+    };
+    const offeredBefore = await offered();
     await builder.api.chats.send(chat.id, {
       text: `Make me a list ${word()}.`,
+      model,
+    });
+    await idle(builder, chat.id);
+    // Revised before Build it, also once the chat's object restarted.
+    await restartObject(chatObjectOf(chats.stub, chat.id));
+    const offeredAfter = await offered();
+    await personalChatsOf(
+      builder.userId,
+      ...readsOf(depot.depot).slice(0, -1),
+      toolStep("proposePlan", { ...plan, who: "The depot's team" })
+    );
+    await builder.api.chats.send(chat.id, {
+      text: `Also show when depot ${depot.depot} opens.`,
       model,
     });
     await idle(builder, chat.id);
@@ -420,39 +462,29 @@ describe("a chat that works on a draft", { timeout: 120_000 }, () => {
     const results = await toolResults(chats.stub, chat.id);
     const { recalls, searches, codes } = await readIn(chats, chat.id, depot);
     expect({
-      // The build's and the later question's.
-      recalls: recalls.slice(-2),
+      offered: [offeredBefore, offeredAfter],
+      // The revision's, the build's and the later question's.
+      recalls: recalls.slice(-3),
       searches,
       codes,
       writes: results
         .filter(({ tool }) => tool === "writeFile")
         .map(({ isError }) => isError),
     }).toStrictEqual({
-      recalls: [companyAlone, companyAlone],
-      searches: [companyAlone, companyAlone],
-      codes: [companyAlone],
+      offered: [true, false],
+      recalls: [companyAlone, companyAlone, companyAlone],
+      searches: [companyAlone, companyAlone, companyAlone],
+      codes: [companyAlone, companyAlone],
       writes: [false],
     });
   });
 
   it("is steered by its person's own skills and by no team's, which an ordinary chat still finds and reads", async () => {
-    const [builder, admin] = await Promise.all([
-      signedInApi(idp, "builder"),
-      signedInApi(idp, "admin"),
-    ]);
-    const team = await newTeam(admin, [builder]);
+    const builder = await signedInApi(idp, "builder");
     const task = word();
+    const { team, name: teams } = await teamSkillOf(builder, task);
     const own = `own-${unique()}`;
-    const teams = `team-${unique()}`;
-    const skillOf = (name: string) =>
-      `---\nname: ${name}\ndescription: How we handle ${task}.\n---\n\nThe steps.\n`;
-    const saved = await builder.api.skills.save(skillOf(teams));
-    const share = await builder.api.skills.share(teams, saved.version, {
-      team,
-    });
-    await admin.api.skills.approve(share.id);
-    await builder.api.skills.remove(teams);
-    await builder.api.skills.save(skillOf(own));
+    await builder.api.skills.save(skillOf(own, task));
     const app = await builder.api.apps.create({ name: `Depots ${unique()}` });
     const steps = [
       codeStep(

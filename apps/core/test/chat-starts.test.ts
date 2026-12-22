@@ -1,3 +1,4 @@
+import { actorOf } from "@grasp-os/shared/audit";
 import type {
   ChatListUpdate,
   ChatMessage,
@@ -27,7 +28,9 @@ import { teamsConversationOf } from "./teams-door.ts";
 // touches or shows another person's chat with the same ID, says whether
 // an ID is anyone's, makes a chat twice (a retry, two tabs at once, a
 // restart in between), makes one past the person's most, or a read of the
-// new chat on the same connection finds none yet.
+// new chat on the same connection finds none yet; or a chat started to keep
+// to the company's Brain is there without that, when the connection broke
+// as it was made, or takes it on or loses it by a repeat.
 
 const idp = mockIdp();
 
@@ -44,6 +47,12 @@ const tabOf = async (someone: Person) => {
 /** The object that holds `someone`'s chats. */
 const objectOf = ({ userId }: { userId: string }) =>
   workspace(env, personalWorkspaceId(userId));
+
+/** `someone`'s chat `chatId` by its ref. */
+const refOf = (someone: Person, chatId: string) => ({
+  workspaceId: personalWorkspaceId(someone.userId),
+  chatId: chatIdSchema.parse(chatId),
+});
 
 /** A start, as a page makes one, its key the question's. */
 const startOf = (title: string, key = crypto.randomUUID()): ChatStart => ({
@@ -220,6 +229,42 @@ describe("a chat a page starts", () => {
       listed: await titlesOf(ann.api.chats),
     }).toStrictEqual({ title: true, listed: [title, "Own"].toSorted() });
   });
+
+  it.each<{ made: string; first?: true; repeat?: true }>([
+    { made: "the company's Brain", first: true },
+    { made: "all its person may read", repeat: true },
+  ])(
+    "keeps to $made from the moment it is made, whatever a repeat of its start says",
+    async ({ first, repeat }) => {
+      const ann = await person();
+      const chatId = crypto.randomUUID();
+      const { key, title } = startOf("Depots");
+      const narrowed = async () =>
+        await chatSession(env, refOf(ann, chatId)).nextOnDraft(
+          ann.userId,
+          null
+        );
+      // Made, and nothing after: the connection broke right then.
+      await objectOf(ann).startChat(chatId, ann.userId, {
+        key,
+        title,
+        companyBrain: first,
+        by: actorOf({ userId: ann.userId, staff: false }),
+      });
+      const made = await narrowed();
+      await ann.api.chats.attachFile(
+        chatId,
+        { name: "notes.txt", bytes: new TextEncoder().encode("Notes") },
+        crypto.randomUUID(),
+        { key, title, companyBrain: repeat }
+      );
+
+      expect({ made, repeated: await narrowed() }).toStrictEqual({
+        made: first === true,
+        repeated: first === true,
+      });
+    }
+  );
 
   it("makes one chat for a start's key, however many IDs it is sent with at once", async () => {
     const ann = await person();
@@ -496,12 +541,6 @@ const alarmNow = async (someone: Person) => {
     await state.storage.setAlarm(Date.now());
   });
 };
-
-/** `someone`'s chat `chatId` by its ref. */
-const refOf = (someone: Person, chatId: string) => ({
-  workspaceId: personalWorkspaceId(someone.userId),
-  chatId: chatIdSchema.parse(chatId),
-});
 
 /** How many runs in a row read nothing into `someone`'s search index, each waiting longer (`searchCatchUpTries`). */
 const backOffSteps = async (someone: Person) =>

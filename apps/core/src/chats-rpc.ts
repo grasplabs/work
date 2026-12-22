@@ -366,7 +366,7 @@ const partOf = async <T>(
 const startOf = async (
   env: Env,
   person: Identity,
-  { key, title, make }: ChatStart
+  { key, title, make, companyBrain }: ChatStart
 ) => {
   if (make?.kind === "agent") {
     if (!(isAdmin(person.role) || (await ownAgentsOn(env)))) {
@@ -375,7 +375,7 @@ const startOf = async (
   } else if (make !== undefined) {
     requireBuilder(person);
   }
-  return { key, title, make, by: actorOf(person) };
+  return { key, title, make, companyBrain, by: actorOf(person) };
 };
 
 export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
@@ -475,9 +475,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   /**
    * Makes chat `chatId`, which `start` names, unless that start made it
-   * already: what it is checked for (`startOf`) only for a new one. One
-   * that keeps to the company's Brain does before anything is asked in it;
-   * a repeat tells it again, should the first have broken off in between.
+   * already: what it is checked for (`startOf`) only for a new one.
    */
   async #start(
     person: Identity,
@@ -491,12 +489,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         person.userId,
         await startOf(this.#env, person, start)
       );
-    }
-    if (start.companyBrain === true) {
-      await chatSession(
-        this.#env,
-        refOf(person.userId, chatId)
-      ).keepToCompanyBrain(person.userId);
     }
   }
 

@@ -2264,12 +2264,6 @@ export class ChatSession extends ConversationObject {
     await this.conversation.partMade(...args);
   }
 
-  async keepToCompanyBrain(
-    ...args: Parameters<AgentConversation["keepToCompanyBrain"]>
-  ) {
-    await this.conversation.keepToCompanyBrain(...args);
-  }
-
   async nextOnDraft(...args: Parameters<AgentConversation["nextOnDraft"]>) {
     return await this.conversation.nextOnDraft(...args);
   }

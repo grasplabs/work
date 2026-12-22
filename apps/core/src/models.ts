@@ -2080,12 +2080,19 @@ const parseCall = <Schema extends z.ZodType>(
  *   that model, such as a chat turn's, goes as `chosen` and is refused
  *   unless the admins chose it. One whose caller reckoned with a model
  *   (`expected`) goes to that one or nowhere (`SmallModelChangedError`).
+ *
+ * With `expectedKey`, whose key pays for the turn it belongs to, a call
+ * goes on that payer's or nowhere (`admit`).
  */
 type Via =
   | { kind: "chosen"; chatUserId?: string; expectedKey?: ModelCredential }
   | { kind: "test"; provider: ConnectTarget["provider"] }
   | { kind: "opportunityMap" }
-  | { kind: "small"; expected?: string | undefined };
+  | {
+      kind: "small";
+      expected?: string | undefined;
+      expectedKey?: ModelCredential | undefined;
+    };
 
 const chosenVia = { kind: "chosen" } as const;
 
@@ -2455,7 +2462,7 @@ const admit = async (
   ]);
   // A turn outlives settings changes and may be resumed after a restart.
   // Never send its next prompt to a different payer, even on the same model.
-  const key = via.kind === "chosen" ? via.expectedKey : undefined;
+  const key = "expectedKey" in via ? via.expectedKey : undefined;
   if (key !== undefined && !sameCredential(key, routing.way)) {
     return await refuse(env, call, {
       code:
@@ -4558,15 +4565,19 @@ export const models = (env: Env) => ({
     await callModel(env, call, { kind: "small", expected }),
   /**
    * A small call that carries the words of a chat's turn (`turn`). On the
-   * person's own key it uses their one model without falling back to
-   * another payer. Any other turn's goes as `small`.
+   * person's own key it uses their one model. Any other turn's goes as
+   * `small`. Either is refused once another payer would get it. With no
+   * turn (`null`), whoever pays now does.
    */
   smallInTurn: async <Output = undefined>(
     turn: AdmittedSession | null,
     call: Omit<CallFields<Output>, "model">
   ): Promise<ModelAnswer<Output>> => {
     if (turn?.key.credential !== "personal") {
-      return await callModel(env, call, { kind: "small" });
+      return await callModel(env, call, {
+        kind: "small",
+        expectedKey: turn?.key,
+      });
     }
     const held = admittedSessions.get(turn);
     if (held === undefined) {

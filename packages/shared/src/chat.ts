@@ -1115,7 +1115,8 @@ export type ChatMake = z.infer<typeof chatMakeSchema>;
  * make (`make`), which it keeps. With `companyBrain`, the chat reads the
  * Brain only as the whole company may, for good, so nothing it finds there
  * keeps its content from going anywhere: it only ever narrows what the
- * chat reads.
+ * chat reads. Like all a start says, kept as the chat is made: a repeat
+ * changes none of it.
  */
 export const chatStartSchema = z.strictObject({
   key: z.uuid(),

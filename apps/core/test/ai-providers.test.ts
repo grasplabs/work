@@ -35,7 +35,7 @@ import {
   aiStatusReportSchema,
 } from "@grasp-os/shared/ai-status-report";
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import { appIdSchema } from "@grasp-os/shared/ids";
+import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import { platformUpdateSignatureHeader } from "@grasp-os/shared/platform-change";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -51,6 +51,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
+import { chatAgentId } from "../src/agent-scope.ts";
 import {
   graspAiModelsOf,
   graspAiOf,
@@ -1190,6 +1191,70 @@ describe("AI providers", { timeout: 60_000 }, () => {
       ).resolves.toBe("model.not_allowed");
       const sent = await carrying(key);
       expect(sent.length - before.length).toBe(1);
+    }
+  );
+
+  // A turn's small calls (its title, its recall's analysis) carry what was
+  // said in it, and may go out after the organization switched who pays.
+  it.each([
+    { from: "own", to: "grasp" },
+    { from: "grasp", to: "own" },
+  ] as const)(
+    "keeps a turn's small calls on the payer it was admitted for once the organization switches from $from to $to",
+    async ({ from, to }) => {
+      await connected(anthropicCase);
+      const ownSmall = newKey();
+      await added(openaiCase, ownSmall);
+      const { admin: by, work } = await admin();
+      await by.api.aiProviders.setSmallModel(openaiCase.model);
+      const small = {
+        own: { key: ownSmall, model: openaiCase.model },
+        grasp: { key: platformOpenAiKey, model: graspAi.small.model },
+      };
+      await by.api.aiProviders.setSource(from);
+      const chat = await startedChat(by, "Private chat");
+      const turn = await models(env).admitChat(
+        {
+          workspaceId: personalWorkspaceId(by.userId),
+          agentId: chatAgentId,
+          chatId: chatIdSchema.parse(chat.id),
+          personId: by.userId,
+          via: "web",
+          ownChat: true,
+        },
+        { model: undefined },
+        [],
+        { staff: false }
+      );
+      const said = `Said in the turn: ${crypto.randomUUID()}`;
+      const call = {
+        input: said,
+        purpose: "chat.title",
+        trigger: newPerson(),
+        work,
+      };
+      await plan(small[from].key, [answered(openaiCase.api, "A title.")]);
+      const before = await models(env).smallInTurn(turn, call);
+      await by.api.aiProviders.setSource(to);
+      const switched = await outcome(models(env).smallInTurn(turn, call));
+      const sentInTurn = await carrying(said);
+      // A call of no turn's goes to whoever pays now.
+      await plan(small[to].key, [answered(openaiCase.api, "A title.")]);
+      const unpinned = await models(env).smallInTurn(null, call);
+      const sent = await carrying(said);
+      expect({
+        before: before.model,
+        switched,
+        sentInTurn: sentInTurn.map(({ key }) => key),
+        unpinned: unpinned.model,
+        sent: sent.map(({ key }) => key),
+      }).toStrictEqual({
+        before: small[from].model,
+        switched: "model.not_allowed",
+        sentInTurn: [small[from].key],
+        unpinned: small[to].model,
+        sent: [small[from].key, small[to].key],
+      });
     }
   );
 

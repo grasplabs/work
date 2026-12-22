@@ -596,7 +596,8 @@ export class Workspace extends CoreObject {
    * it (`deleted_chats`), and answered with the chat that start made
    * before. Only here: whatever is kept of a chat elsewhere is keyed by
    * its ref (`ChatRef`), this workspace's and its ID, so another person's
-   * chat with the same ID is another chat.
+   * chat with the same ID is another chat. What it was started with (`make`,
+   * `named.companyBrain`) is kept in the same write, and no repeat changes it.
    *
    * Synchronous, on this object's own storage alone, so nothing else here
    * runs in between: two starts of one chat at once make it once.
@@ -606,7 +607,7 @@ export class Workspace extends CoreObject {
     personId: string,
     by?: AuditActor,
     make?: ChatMake,
-    named?: { id: ChatId; key: string }
+    named?: { id: ChatId; key: string; companyBrain?: true | undefined }
   ): Chat {
     // Only this object's own person's: every chat of theirs is here, and
     // whatever is kept of it elsewhere takes this object's name as its
@@ -653,6 +654,7 @@ export class Workspace extends CoreObject {
           personId,
           makeKind: make?.kind ?? null,
           makeToolClasses: make?.kind === "agent" ? make.toolClasses : null,
+          companyBrain: named?.companyBrain === true,
           // Nothing seen yet: every answer is news until its person looks.
           readUpTo: 0,
         })
@@ -685,6 +687,7 @@ export class Workspace extends CoreObject {
       key: string;
       title: string;
       make?: ChatMake | undefined;
+      companyBrain?: true | undefined;
       by: AuditActor;
     }
   ): void {
@@ -695,6 +698,7 @@ export class Workspace extends CoreObject {
     this.createChat(start.title, personId, start.by, start.make, {
       id: named.data,
       key: start.key,
+      companyBrain: start.companyBrain,
     });
   }
 
@@ -2103,7 +2107,12 @@ export class Workspace extends CoreObject {
     const chat = this.#heldChat(ref);
     return chat === undefined
       ? undefined
-      : { personId: chat.personId, via: "web", thread: null };
+      : {
+          personId: chat.personId,
+          via: "web",
+          thread: null,
+          ...(chat.companyBrain ? { companyBrain: true as const } : {}),
+        };
   }
 
   /** Whether chat `chatId` is being deleted (`chatDeletes`). */

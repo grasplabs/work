@@ -1585,16 +1585,6 @@ export class AgentConversation {
     }
   }
 
-  /**
-   * `personId`'s page started the chat to read the Brain as the company
-   * alone (`ChatStart.companyBrain`): from its first question on, for good.
-   */
-  async keepToCompanyBrain(personId: string): Promise<void> {
-    await this.ownChat(personId);
-    this.stillHere();
-    this.binding.keepToCompanyBrain();
-  }
-
   /** A workflow run keeps these same pins, including withheld runs.
    * Deleting the chat takes the evidence with it and refuses the start. */
   async heldSourcesOf(
@@ -3354,18 +3344,17 @@ export class AgentConversation {
   }
 
   /**
-   * Whether the chat reads the Brain as the company alone, by its own
-   * record, never by what a question says: it was started to
-   * (`keepToCompanyBrain`), or works on an App's or a workflow's draft, as
-   * it is about one, was started to make one (`make`), or has set out to
-   * write one or had one made by Build it (`#worked`). Each stays so for
-   * good.
+   * The chat's stored facts decide what it can recall. A fresh start
+   * can opt into company-wide sources only. A chat about a draft, started
+   * to make one, or with a proposed plan or prior draft work keeps that
+   * same restriction, even when a later question changes the subject.
    */
   #readsAsCompany(make: ChatMake | null): boolean {
     return (
-      this.binding.companyBrain() ||
+      this.transcript.facts?.companyBrain === true ||
       (this.binding.about() ?? null) !== null ||
       (make !== null && make.kind !== "agent") ||
+      this.transcript.planned() ||
       this.workedNow().length > 0
     );
   }

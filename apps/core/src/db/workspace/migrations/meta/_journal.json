@@ -484,6 +484,13 @@
       "when": 1797692114786,
       "tag": "0068_retire_memory_uses",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "6",
+      "when": 1797967849211,
+      "tag": "0069_chat_company_brain",
+      "breakpoints": true
     }
   ]
 }

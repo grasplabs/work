@@ -1,0 +1,1 @@
+ALTER TABLE `chats` ADD `company_brain` integer DEFAULT false NOT NULL;

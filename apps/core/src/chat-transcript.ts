@@ -36,6 +36,8 @@ export const chatFactsSchema = z.strictObject({
   via: z.string().min(1),
   /** The thread of a chat app it is the person's chat for; null for none. */
   thread: z.string().nullable(),
+  /** It was started to read the Brain as the company alone (`ChatStart.companyBrain`): for good. */
+  companyBrain: z.literal(true).optional(),
   /** Whether it handed over something only its person may read (private-reads.ts): for good. */
   privateRead: z.boolean(),
 });
@@ -166,6 +168,9 @@ const callKey = (callId: string) => `tool-call:${callId}`;
  * before a later answer came is told it still.
  */
 const namedKey = "named";
+
+/** Kept once the chat showed a plan its agent proposed (`ChatTranscript.planned`). */
+const plannedKey = "planned";
 
 /** What the first plan `message` proposed (`proposePlan`) names the chat, if it is an answer that proposed one. */
 const namedBy = (message: ShownBody): string | undefined => {
@@ -621,6 +626,15 @@ export class ChatTranscript {
     return { said, through };
   }
 
+  /**
+   * Whether the chat's agent proposed a plan of something new
+   * (`proposePlan`) that the tool took, which its person may still have
+   * built: for good.
+   */
+  planned(): boolean {
+    return this.#kv.get(plannedKey) === true;
+  }
+
   /** Notes that the list was told the chat is named `named` (`listed`), unless a newer plan named it since. */
   namedTold(named: string): void {
     if (this.#kv.get(namedKey) === named) {
@@ -731,8 +745,8 @@ export class ChatTranscript {
 
   /**
    * Keeps what pi doesn't of the messages a sync shows now (chat-harness.ts
-   * `#keep`): how long each response thought, and what the newest plan
-   * among them names the chat. Synchronous, so the sync keeps it in the
+   * `#keep`): how long each response thought, what the newest plan
+   * among them names the chat, and that one was proposed. Synchronous, so the sync keeps it in the
    * transaction that moves how far the chat shows.
    */
   keep(shown: readonly ShownMessage[]): void {
@@ -741,6 +755,14 @@ export class ChatTranscript {
       const named = namedBy(each.message);
       if (named !== undefined) {
         this.#kv.put(namedKey, named);
+      }
+      const { message } = each;
+      if (
+        message.role === "toolResult" &&
+        message.toolName === "proposePlan" &&
+        !message.isError
+      ) {
+        this.#kv.put(plannedKey, true);
       }
       if (each.thinkingMs !== undefined && each.message.role === "assistant") {
         this.#db
