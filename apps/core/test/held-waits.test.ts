@@ -1795,44 +1795,54 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
           text,
           files: [],
         });
-      await queue("first", first);
-      const sending = queue("second", second);
-      await vi.waitFor(() => {
-        expect(payer.asked).toBe(2);
-      });
-      const stopping = hosted.harness().abort(asked.turnId);
-      // The stop is kept; only then does the model go on to its tool.
-      await vi.waitFor(() => {
-        expect(
-          rowsIn(
-            hosted,
-            "SELECT count(*) AS rows FROM pi_document_revisions WHERE document_id IN (SELECT id FROM pi_documents WHERE kind = 'grasp.stopped') AND instr(content, ?) > 0",
-            asked.turnId
-          )
-        ).toBeGreaterThan(0);
-      });
-      cut.release();
-      // Whatever still ran is over before the payer is known.
-      await vi.waitFor(
-        () => {
+      // Settled before the Harness closes, however the test ends.
+      const started: Promise<unknown>[] = [running];
+      try {
+        await queue("first", first);
+        const sending = queue("second", second);
+        started.push(sending);
+        await vi.waitFor(() => {
+          expect(payer.asked).toBe(2);
+        });
+        const stopping = hosted.harness().abort(asked.turnId);
+        started.push(stopping);
+        // The stop is kept; only then does the model go on to its tool.
+        await vi.waitFor(() => {
           expect(
             rowsIn(
               hosted,
-              "SELECT count(*) AS rows FROM pi_tasks WHERE status <> 'terminal'"
+              "SELECT count(*) AS rows FROM pi_document_revisions WHERE document_id IN (SELECT id FROM pi_documents WHERE json_extract(kind, '$') = 'grasp.stopped') AND instr(content, ?) > 0",
+              asked.turnId
             )
-          ).toBe(0);
-        },
-        { timeout: 8000, interval: 20 }
-      );
-      const requests = chat.provider.requests.length;
-      payer.known = true;
-      const taken = await sending;
-      await stopping;
-      const { outcome } = await running;
-      // Sent again, as after a call that broke: kept once.
-      const again = await queue("second", second);
-      await hosted.settled();
-      return { taken, again, outcome, requests, queued: hosted.queued() };
+          ).toBeGreaterThan(0);
+        });
+        cut.release();
+        // Whatever still ran is over before the payer is known.
+        await vi.waitFor(
+          () => {
+            expect(
+              rowsIn(
+                hosted,
+                "SELECT count(*) AS rows FROM pi_tasks WHERE status <> 'terminal'"
+              )
+            ).toBe(0);
+          },
+          { timeout: 8000, interval: 20 }
+        );
+        const requests = chat.provider.requests.length;
+        payer.known = true;
+        const taken = await sending;
+        await stopping;
+        const { outcome } = await running;
+        // Sent again, as after a call that broke: kept once.
+        const again = await queue("second", second);
+        await hosted.settled();
+        return { taken, again, outcome, requests, queued: hosted.queued() };
+      } finally {
+        payer.known = true;
+        cut.release();
+        await Promise.allSettled(started);
+      }
     });
 
     const ran = await codeResults(chat.stub, chat.chat.id);
