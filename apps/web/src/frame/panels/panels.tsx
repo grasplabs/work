@@ -103,6 +103,8 @@ const styles = stylex.create({
     containerName: "app-shell-column",
     minWidth: 0,
     minHeight: 0,
+    // On a phone the closed panels wait a little lower, out of sight: they add no height to scroll.
+    overflow: { default: null, [NARROW]: "clip" },
   },
   // The group of the two sides: the column's whole room.
   group: {
