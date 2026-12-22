@@ -44,7 +44,9 @@ import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { openChat, resetChatLayout } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { ChatPanel } from "./chat-panel.tsx";
+import { chatPresence } from "./chat-presence.ts";
 import { slotOf } from "./chat-subject.ts";
+import { Composer } from "./composer.tsx";
 import { forgetDrafts, keepDraft } from "./drafts.ts";
 import {
   GlobalChatProvider,
@@ -54,6 +56,7 @@ import {
 } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { typeInPrompt } from "./test-typing.ts";
+import { useNewChat } from "./use-new-chat.ts";
 
 // What Grasp's chat is about, and which chat shows beside an App, in the
 // person's own words and presses, against core's chats faked at the
@@ -65,7 +68,8 @@ import { typeInPrompt } from "./test-typing.ts";
 // a chat about nothing an App's, or one the tab kept from before, asked in
 // before core said what it is about; an App given a second chat while its
 // own is being found, as it is again on every visit; and a question pressed
-// or failed in one chat that is lost, goes to another, or goes twice.
+// or failed in one chat that is lost, goes to another, or goes twice; and
+// a skill offered for an App's chat that only the person's own can use.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -228,6 +232,12 @@ const ChatsPage = () => {
   );
 };
 
+/** Chat's start, as its box asks in a new chat. */
+const StartPage = () => {
+  const { composer } = useNewChat("start");
+  return <Composer {...composer} placeholder="Ask anything" />;
+};
+
 /** How core answers, where a test says otherwise. */
 interface Answers {
   /** Asking for an App's own chats. */
@@ -300,6 +310,20 @@ const opened = async (
           await Promise.resolve([appNamed("invoices", "Invoices")]),
       },
       workflowResources: { list: async () => await Promise.resolve([]) },
+      skills: {
+        forChat: async (_chatId?: string, building?: boolean) => {
+          const scope = building === true ? "company" : "team";
+          return await Promise.resolve([
+            {
+              id: `${scope}:intake`,
+              scope,
+              name: "intake",
+              version: 1,
+              description: `The ${scope}'s way.`,
+            },
+          ]);
+        },
+      },
       connections: {
         agent: async (id: string) =>
           await Promise.resolve({ id, name: "Scout" }),
@@ -344,7 +368,14 @@ const opened = async (
         }),
         createRoute({
           getParentRoute: () => shell,
+          path: "/",
+          staticData: { chat: chatPresence.hidden },
+          component: StartPage,
+        }),
+        createRoute({
+          getParentRoute: () => shell,
           path: "/chats/$chatId",
+          staticData: { chat: chatPresence.hidden },
           loader: ({ params: { chatId } }) => ({
             page: loadFromCore(
               // SAFETY: a stand-in for the parts of core's API the page reads.
@@ -535,6 +566,96 @@ describe("what Grasp's chat is about", () => {
       inItsApp: [{ says: "Invoices", goes: null, removable: false }],
     });
   });
+
+  it.each([
+    { chat: "an App's chat", address: "/apps/invoices", way: "company" },
+    {
+      chat: "the person's own beside an App",
+      address: "/agents/invoices",
+      way: "team",
+    },
+  ])("offers the skills $chat can use", async ({ address, way }) => {
+    await opened(address);
+    const box = document.querySelector('[role="textbox"]');
+    if (box === null) {
+      throw new Error("No box to ask in");
+    }
+    await act(async () => {
+      typeInPrompt(box, "/");
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect(
+      [...document.querySelectorAll('[data-slot="trigger-menu-item"]')].map(
+        (row) => row.textContent
+      )
+    ).toStrictEqual([expect.stringContaining(`The ${way}'s way.`)]);
+  });
+
+  it.each([
+    {
+      chat: "their own",
+      address: "/agents/invoices",
+      lands: "/agents/invoices",
+      about: undefined,
+    },
+    {
+      chat: "their own on its page, at Chat's start",
+      address: `/chats/${own}`,
+      lands: "/",
+      about: undefined,
+    },
+    {
+      chat: "an App's, on that App's page",
+      address: `/chats/${builder}`,
+      lands: "/apps/invoices?env=draft",
+      about: invoices,
+    },
+  ])(
+    "offers a new chat where the Brain kept one from going on, $chat, which sends nothing by itself and keeps to the company's Brain",
+    async ({ address, lands, about }) => {
+      const { at, sent } = await opened(address, {
+        following: async (chatId) => {
+          const first = firstOf(chatId);
+          return await Promise.resolve(
+            first.binding === undefined
+              ? first
+              : { ...first, binding: { ...first.binding, brainRefused: true } }
+          );
+        },
+      });
+      const left = seen.chat?.chatId;
+      await press("New chat");
+      const fresh = {
+        at: at(),
+        chat: seen.chat?.chatId,
+        typed: seen.chat?.composer.text,
+        sent: sent.length,
+      };
+      await asked("Show when it opens");
+
+      expect({
+        fresh,
+        sent: sent.map(({ chatId, question }) => ({
+          another: chatId !== left,
+          text: question.text,
+          about: question.about,
+          companyBrain: question.start?.companyBrain,
+        })),
+      }).toStrictEqual({
+        fresh: { at: lands, chat: undefined, typed: "", sent: 0 },
+        sent: [
+          {
+            another: true,
+            text: "Show when it opens",
+            about,
+            companyBrain: true,
+          },
+        ],
+      });
+    }
+  );
 
   it("says what the person has open with each question of their own chat, until they take its label away: then none does, until they open another App", async () => {
     const { sent, go } = await opened("/agents/invoices");

@@ -15302,6 +15302,7 @@ msgstr "Nieuw doel van de directie"
 
 #: src/chat/chat-panel.tsx
 #: src/chat/chat-window.tsx
+#: src/chat/fresh-chat-offer.tsx
 #: src/frame/app-sidebar.tsx
 msgid "New chat"
 msgstr "Nieuwe chat"
@@ -25795,6 +25796,10 @@ msgstr "Deze chat heeft privégegevens gelezen: dit kan ze naar buiten sturen"
 msgid "This chat read private information or content from others. Check each value."
 msgstr "Deze chat heeft privégegevens of inhoud van anderen gelezen. Controleer elke waarde."
 
+#: src/chat/fresh-chat-offer.tsx
+msgid "This chat used Brain information that can’t be shared here. A new chat searches only what everyone in your company can see in the Brain."
+msgstr "Deze chat heeft informatie uit Brain gebruikt die hier niet gedeeld mag worden. Een nieuwe chat doorzoekt in Brain alleen wat iedereen in je bedrijf mag zien."
+
 #: src/error-words.ts
 msgid "This chat used Brain information that can’t be shared here. Start a new chat and ask again without the restricted information."
 msgstr "Deze chat heeft informatie uit Brain gebruikt die hier niet gedeeld mag worden. Start een nieuwe chat en stel je vraag opnieuw zonder de afgeschermde informatie."
@@ -30861,8 +30866,8 @@ msgid "Your private link stops working and your interview is deleted. Backups ma
 msgstr "Je privélink werkt niet meer en je interview wordt verwijderd. Een kopie kan nog maximaal 30 dagen in back-ups staan."
 
 #: src/settings/personal-ai.tsx
-msgid "Your provider charges your own account for your chats. Background tasks, apps, and workflows use your organization’s default."
-msgstr "Je aanbieder brengt je chats in rekening op je eigen account. Achtergrondtaken, apps en workflows gebruiken de standaardinstelling van je organisatie."
+msgid "Your provider charges your own account for your chats. The Brain can process your questions with your organization’s default AI. Apps, workflows, and background tasks use it too."
+msgstr "Je aanbieder brengt je chats in rekening op je eigen account. Het Brain kan je vragen verwerken met de standaard-AI van je organisatie. Apps, workflows en achtergrondtaken gebruiken die ook."
 
 #: src/settings/ai-providers.tsx
 msgid "Your provider keys stay saved, so you can switch back at any time."

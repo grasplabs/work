@@ -1,6 +1,6 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import type { ChatId } from "@grasp-os/shared/ids";
+import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import type {
   ChatSkill,
   ConnectorSkill,
@@ -15,8 +15,13 @@ import type {
 
 import { chatAgentId, chatAuthority } from "./agent-scope.ts";
 import { heldIn } from "./agent-skills.ts";
-import { chatSkillsFor, connectorSkillsFor } from "./brain/skill-selection.ts";
+import {
+  chatSkillsFor,
+  connectorSkillsFor,
+  skillsReachOf,
+} from "./brain/skill-selection.ts";
 import { isKeyPart } from "./chat-source-keys.ts";
+import { callObject, chatSession, workspace } from "./durable-objects.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -44,24 +49,58 @@ import {
 // send; skill-shares.ts holds every rule, admins' included. No agent
 // reaches this: agents only read skills (agent-skills.ts).
 
+/** Whether `personId`'s chat works on a draft, by its own record; no for one not made yet. */
+const worksOnDraft = async (
+  env: Env,
+  personId: string,
+  chat: ChatRef
+): Promise<boolean> => {
+  try {
+    const { make } = await workspace(env, chat.workspaceId).chatSummary(
+      chat.chatId,
+      personId
+    );
+    return await callObject(
+      async () => await chatSession(env, chat).nextOnDraft(personId, make)
+    );
+  } catch (error) {
+    if (agentErrors.codeOf(error) === "agent.chat_not_found") {
+      return false;
+    }
+    throw error;
+  }
+};
+
 /** Use the same reach, active connections and granted tools as the personal turn.
- * No grants are inferred from the page's list of connections. */
+ * No grants are inferred from the page's list of connections. `building`: the
+ * next question makes it a chat that works on a draft, which its own record
+ * can't say yet. It only leaves out teams' skills, and the turn never reads it. */
 export const chatSkills = async (
   env: Env,
   personId: string,
-  chatId: ChatId
+  chatId: ChatId | undefined,
+  building: boolean
 ): Promise<ChatSkill[]> => {
+  const chat = {
+    workspaceId: personalWorkspaceId(personId),
+    chatId: chatId ?? chatIdSchema.parse(crypto.randomUUID()),
+  };
+  const onDraft =
+    building ||
+    (chatId !== undefined && (await worksOnDraft(env, personId, chat)));
   const scope = {
+    ...chat,
     agentId: chatAgentId,
     personId,
     ownChat: true,
-    workspaceId: personalWorkspaceId(personId),
-    chatId,
+    ...(onDraft ? { companyBrain: true as const } : {}),
   };
+  const reach = skillsReachOf(scope, false);
   return await chatSkillsFor(
     env,
     chatAuthority(scope),
-    heldIn(env, scope, "person")
+    reach,
+    heldIn(env, scope, reach)
   );
 };
 
@@ -84,13 +123,13 @@ export class SkillsRpc extends CoreRpcTarget implements SkillsApi {
   }
 
   // A fresh chat has no grants scoped to an existing conversation.
-  async forChat(chatId: string = crypto.randomUUID()): Promise<ChatSkill[]> {
+  async forChat(chatId?: string, building = false): Promise<ChatSkill[]> {
     return await withPerson(this.#check, async ({ userId }) => {
-      const parsed = chatIdSchema.safeParse(chatId);
+      const parsed = chatIdSchema.optional().safeParse(chatId);
       if (!parsed.success) {
         throw agentErrors.create("agent.chat_not_found");
       }
-      return await chatSkills(this.#env, userId, parsed.data);
+      return await chatSkills(this.#env, userId, parsed.data, building);
     });
   }
 

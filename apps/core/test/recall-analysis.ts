@@ -6,6 +6,6 @@ import { recallModel } from "../src/turn-recall.ts";
 // Evaluate the production model in isolation, including answers that
 // arrive after a chat would have stopped waiting.
 export const analyse = async (
-  context: Parameters<typeof recallModel>[0],
+  context: Omit<Parameters<typeof recallModel>[0], "session">,
   request: Pick<RecallConversation, "question" | "history">
-) => await decide(request, recallModel(context));
+) => await decide(request, recallModel({ ...context, session: null }));

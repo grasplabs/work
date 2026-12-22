@@ -208,6 +208,10 @@ export const skillReaderOf = async (
   return reader;
 };
 
+/** Whether `reach` includes the person's own skills, from their own store. */
+const reachesOwn = (reach: SkillsReach): boolean =>
+  reach === "person" || reach === "own";
+
 /** The current versions of `sources`, whole, a batch at a time, in order. */
 const readEachCurrent = async (
   store: Brain,
@@ -282,7 +286,8 @@ const indexedSkills = async (
  * in this release’s order, however long ago they were installed; the company's, and, beyond the company's
  * reach, their teams' (as the store filters them by the teams core counts
  * them in now), newest first; and, at the person's reach alone, from
- * their own store, which is otherwise never addressed (only where what
+ * their own store (at `own` too, with no team's), which is otherwise
+ * never addressed (only where what
  * the skills shape reaches the person alone: their own chat, their own
  * page). A full listing keeps every scope for brain/skill-selection.ts to filter.
  * A task search instead asks each store for its best eligible matches,
@@ -340,17 +345,16 @@ export const listSkillsAs = async (
     // A personal override can suppress a better-scoring shared match even
     // when it scores zero. Exclude its name before taking the shared five.
     const empty = { skills: [], overrides: [] };
-    const own =
-      reach === "person"
-        ? await ownOr(
-            async () =>
-              await ownBrain(env, reader.person).selectSkillCards({
-                ...request,
-                prefixes: [ownSkillPrefix],
-              }),
-            empty
-          )
-        : empty;
+    const own = reachesOwn(reach)
+      ? await ownOr(
+          async () =>
+            await ownBrain(env, reader.person).selectSkillCards({
+              ...request,
+              prefixes: [ownSkillPrefix],
+            }),
+          empty
+        )
+      : empty;
     const shared =
       prefixes.length === 0
         ? empty
@@ -362,7 +366,7 @@ export const listSkillsAs = async (
   }
   const [shared, personal] = await allInOrder([
     prefixes.length === 0 ? [] : indexedSkills(store, reader, prefixes),
-    reach === "person"
+    reachesOwn(reach)
       ? ownOr(
           async () =>
             await indexedSkills(ownBrain(env, reader.person), reader, [
@@ -457,7 +461,7 @@ export const readSkillAs = async (
   if (reach === "grasp" && skill.scope !== "grasp") {
     return null;
   }
-  if (skill.scope === "person" && reach !== "person") {
+  if (skill.scope === "person" && !reachesOwn(reach)) {
     // Their own store is never addressed short of the person's reach.
     return null;
   }

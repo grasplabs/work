@@ -15302,6 +15302,7 @@ msgstr "Nouvel objectif du conseil"
 
 #: src/chat/chat-panel.tsx
 #: src/chat/chat-window.tsx
+#: src/chat/fresh-chat-offer.tsx
 #: src/frame/app-sidebar.tsx
 msgid "New chat"
 msgstr "Nouveau chat"
@@ -25795,6 +25796,10 @@ msgstr "Ce chat a lu des données privées : ceci peut les envoyer à l’extér
 msgid "This chat read private information or content from others. Check each value."
 msgstr "Cette discussion a lu des informations privées ou du contenu d’autres personnes. Vérifiez chaque valeur."
 
+#: src/chat/fresh-chat-offer.tsx
+msgid "This chat used Brain information that can’t be shared here. A new chat searches only what everyone in your company can see in the Brain."
+msgstr "Ce chat a utilisé des informations de Brain qui ne peuvent pas être partagées ici. Un nouveau chat cherche dans Brain uniquement ce que toute votre entreprise peut voir."
+
 #: src/error-words.ts
 msgid "This chat used Brain information that can’t be shared here. Start a new chat and ask again without the restricted information."
 msgstr "Ce chat a utilisé des informations de Brain qui ne peuvent pas être partagées ici. Ouvrez un nouveau chat et reformulez votre demande sans les informations confidentielles."
@@ -30861,8 +30866,8 @@ msgid "Your private link stops working and your interview is deleted. Backups ma
 msgstr "Votre lien privé ne fonctionnera plus et votre entretien sera supprimé. Une copie peut rester dans les sauvegardes pendant 30 jours maximum."
 
 #: src/settings/personal-ai.tsx
-msgid "Your provider charges your own account for your chats. Background tasks, apps, and workflows use your organization’s default."
-msgstr "Votre fournisseur facture vos discussions sur votre propre compte. Les tâches en arrière-plan, les applications et les workflows utilisent l’option par défaut de votre organisation."
+msgid "Your provider charges your own account for your chats. The Brain can process your questions with your organization’s default AI. Apps, workflows, and background tasks use it too."
+msgstr "Votre fournisseur facture vos discussions sur votre propre compte. Le Brain peut traiter vos questions avec l’IA par défaut de votre organisation. Les applications, les workflows et les tâches en arrière-plan l’utilisent aussi."
 
 #: src/settings/ai-providers.tsx
 msgid "Your provider keys stay saved, so you can switch back at any time."

@@ -27,6 +27,7 @@ import { questionText, withheldSummary } from "./chat-agent.ts";
 import { describeRun, sourceHash } from "./code-mode.ts";
 import type { CodeRunStatus } from "./code-run-statuses.ts";
 import { models } from "./models.ts";
+import type { AdmittedSession } from "./models.ts";
 
 // One bounded analysis decides whether the latest request needs the
 // Brain and resolves references from the edited conversation. It never
@@ -132,32 +133,33 @@ interface Recalling {
    * who is (`readsAs`).
    */
   conversation: "own" | { outsiders: boolean | null };
-  /**
-   * Whether the recall may hold what only the asker may read, from their
-   * own store: only where the answer reaches them alone (`TurnRequest`).
-   */
-  personal: boolean;
-  /** Search the question directly without sharing it with another provider. */
-  literalSearch?: boolean;
+  /** The turn's model as admitted: whose key pays for the analysis too. */
+  session: AdmittedSession;
   /** The chat's messages before the question, as its model reads them. */
   history: readonly Message[];
   /** Everything the chat has read from: the analysis call's provenance. */
   provenance: readonly string[];
 }
 
-/** Supply the authorized and metered model for the Brain's decision. */
+/**
+ * Supply the authorized and metered model for the Brain's decision, on the
+ * key that pays for the turn (`models(env).smallInTurn`): a person's own
+ * reads their question on their one model, and no other payer's does.
+ */
 export const recallModel =
   ({
     env,
     turn: { scope },
+    session,
     provenance,
   }: Pick<Recalling, "env" | "provenance"> & {
     turn: Pick<CodeTurn, "scope">;
+    session: AdmittedSession | null;
   }): RecallModel =>
   async ({ system, input, schema }, signal) => {
     try {
       const authority = chatAuthority(scope);
-      const { output, truncated } = await models(env).small({
+      const { output, truncated } = await models(env).smallInTurn(session, {
         effort: "low",
         system,
         input,
@@ -214,18 +216,23 @@ export interface TurnRecall {
  * (GRA-1820, Nick's decision of 14 November 2026). Its person, their own
  * store and teams too, only where the answer reaches them alone: their
  * own chat, in Grasp or their direct message on a chat app, in a turn
- * they started (`personal`, workspace.ts `answersAlone`, GRA-1821).
+ * they started (`ownChat`, workspace.ts `answersAlone`, GRA-1821).
  * Anywhere else, a group chat or channel, a turn a schedule or an event
  * woke, only what everyone in the company may read: no team's
  * content and nothing of anyone's own, whoever reads the answer now or
  * later. In a chat others share, not even that while anyone Grasp can't
  * name as a member is in it (a guest, another company's people, a
  * meeting's anonymous attendees, an unread roster), nor without who is in
- * it kept for the turn: then nothing is recalled.
+ * it kept for the turn: then nothing is recalled. A turn that works on an
+ * App's or a workflow's draft recalls as the company alone too, in its
+ * person's own chat (`AgentScope.companyBrain`).
  */
-const readsAs = ({ conversation, personal }: Recalling): Reads | undefined => {
+const readsAs = ({
+  conversation,
+  turn: { scope },
+}: Recalling): Reads | undefined => {
   if (conversation === "own") {
-    return ownReadsAs(personal);
+    return ownReadsAs(scope);
   }
   if (conversation.outsiders !== false) {
     return undefined;
@@ -274,12 +281,8 @@ export const recallForTurn = async (
   try {
     const searched = await recallConversationAs(env, turn.scope.personId, {
       question,
-      history:
-        recalling.literalSearch === true ? [] : recentChat(recalling.history),
-      model:
-        recalling.literalSearch === true
-          ? async () => await Promise.resolve({ action: "search", query: null })
-          : recallModel(recalling),
+      history: recentChat(recalling.history),
+      model: recallModel(recalling),
       decisionDeadline: started + analysisWaitMs,
       budget: turnRecallBudget,
       personal: reads.personal,

@@ -46,7 +46,8 @@ export type BrainPackItem = BrainPack["items"][number];
  * read the Brain names teams, what those teams may read, of the teams the
  * person the call is for is in; from a workflow, only what everyone in the
  * company may read; from a chat's code, what that person's teams may read
- * in their own chat in Grasp, in a turn they started, and anywhere else
+ * in their own chat in Grasp, in a turn they started, unless the chat
+ * works on an App or a workflow, and there and anywhere else
  * only what everyone in the company may read. Never anyone's private chats
  * or personal files. Then the parts of the
  * question nothing it may read holds (`notFound`), and whether the budget

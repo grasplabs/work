@@ -369,6 +369,38 @@ describe("a question sent while the agent answers", slow, () => {
     }
   });
 
+  it("notes each question answered on its person's own key for their Brain, the queued one too", async () => {
+    const ann = await signedInApi(idp, "user");
+    const first = pausedReply(says("Paris."), 2);
+    const replies = [first.reply, says("Berlin.")];
+    const key = `test-personal-${crypto.randomUUID()}`;
+    await answeringProvider(() => replies.shift(), {
+      models: [model],
+      platformKeys: [key],
+    });
+    await choosesOwnKey(ann, model, key);
+    const chat = await startedChat(ann, "Capitals");
+    const tab = await follow(ann, chat.id);
+    try {
+      await ann.api.chats.send(chat.id, { text: "France?", model });
+      await first.reached;
+      await ann.api.chats.send(chat.id, { text: "Germany?", model });
+      await vi.waitFor(() => {
+        expect(tab.queued()).toStrictEqual(["Germany?"]);
+      });
+      first.release();
+      await settled(tab);
+      await vi.waitFor(
+        async () => {
+          await expect(notedFor(ann.userId, chat.id)).resolves.toBe(2);
+        },
+        { timeout: 10_000, interval: 50 }
+      );
+    } finally {
+      first.release();
+    }
+  });
+
   it("still joins a turn of a chat app's conversation, which never runs on a person's key", async () => {
     const ann = await signedInApi(idp, "user");
     const first = pausedReply(says("Paris."), 2);

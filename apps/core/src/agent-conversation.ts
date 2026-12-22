@@ -344,8 +344,8 @@ export type TurnEnded = (
  */
 type GoesOn = "continue" | "again";
 
-/** What a turn may change, and by which approval, as it was admitted. */
-type TurnScope = Pick<AgentScope, "targets" | "approved">;
+/** What a turn may change, by which approval, and how it reads the Brain, as it was admitted. */
+type TurnScope = Pick<AgentScope, "targets" | "approved" | "companyBrain">;
 
 /** What the conversation said after a message of its transcript (`said`), up to message `through`. */
 export type Said = Awaited<ReturnType<ChatTranscript["answersAfter"]>>;
@@ -414,12 +414,14 @@ export interface ConversationSurface {
   replaced?: (ids: readonly number[]) => void;
   /**
    * The turn is under way, its asker told, as it starts, before pi has its
-   * question: `text`, without its references to files.
+   * question. `text` omits file references. `admitted` identifies whose
+   * key pays for the turn and its title.
    */
   turnStarted?: (
     text: string,
     listed: TurnListed,
-    scope: Omit<AgentScope, "runId">
+    scope: Omit<AgentScope, "runId">,
+    admitted: AdmittedSession
   ) => Promise<void> | void;
   /** The surface's chores due now, from the alarm. Never rejects. */
   chores: () => Promise<void>;
@@ -1555,19 +1557,42 @@ export class AgentConversation {
 
   /** Check live access to exactly what could have influenced the input.
    * For a new call, return the checked sources so a later hold pins the
-   * same inputs even if another tool answered while the call ran. */
+   * same inputs even if another tool answered while the call ran. The
+   * chat's page is told of a refusal, and offers a new chat
+   * (`ChatBinding.brainRefused`). */
   async requireBrainDestination(
     personId: string,
     teams: readonly string[] = [],
     release?: string
   ): Promise<string[]> {
     await this.ownedBy(personId);
-    const sources =
-      release === undefined
-        ? this.runs.heldSources()
-        : await this.runs.sourcesFor(release);
-    await requireBrainAccess(this.#env, personId, sources, teams);
-    return sources;
+    try {
+      const sources =
+        release === undefined
+          ? this.runs.heldSources()
+          : await this.runs.sourcesFor(release);
+      await requireBrainAccess(this.#env, personId, sources, teams);
+      return sources;
+    } catch (error) {
+      if (
+        agentErrors.codeOf(error) === "agent.brain_destination_denied" &&
+        !this.erased() &&
+        this.binding.brainRefused()
+      ) {
+        this.#surface.changed();
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * `personId`'s page started the chat to read the Brain as the company
+   * alone (`ChatStart.companyBrain`): from its first question on, for good.
+   */
+  async keepToCompanyBrain(personId: string): Promise<void> {
+    await this.ownChat(personId);
+    this.stillHere();
+    this.binding.keepToCompanyBrain();
   }
 
   /** A workflow run keeps these same pins, including withheld runs.
@@ -3270,7 +3295,9 @@ export class AgentConversation {
    * (`approval`), only as that allows: the approved build itself is never
    * asked in Plan mode, which its approval left. A continue may change no
    * more than the turn it goes on with (`before`) might, however the chat
-   * is bound.
+   * is bound. A turn of a chat that works on a draft, or was started to
+   * (`#readsAsCompany`), or that goes on from one that did, reads the Brain
+   * as the company alone.
    */
   async #turnScope(
     chat: TurnChat,
@@ -3281,11 +3308,14 @@ export class AgentConversation {
       approval,
       before,
       planMode,
+      make,
     }: {
       turnId: string;
       approval: string | undefined;
       before: TurnScope | undefined;
       planMode: boolean;
+      /** What its person's list says the chat was started to make. */
+      make: ChatMake | null;
     }
   ) {
     const about = await this.#aboutFor(member);
@@ -3313,10 +3343,41 @@ export class AgentConversation {
           plan,
           targets: bothTargets(before?.targets, this.binding.targets(made)),
           approved: approval,
+          companyBrain:
+            before?.companyBrain === true ||
+            made.length > 0 ||
+            this.#readsAsCompany(make),
         }),
         ...(over === undefined ? {} : { planOver: over }),
       },
     };
+  }
+
+  /**
+   * Whether the chat reads the Brain as the company alone, by its own
+   * record, never by what a question says: it was started to
+   * (`keepToCompanyBrain`), or works on an App's or a workflow's draft, as
+   * it is about one, was started to make one (`make`), or has set out to
+   * write one or had one made by Build it (`#worked`). Each stays so for
+   * good.
+   */
+  #readsAsCompany(make: ChatMake | null): boolean {
+    return (
+      this.binding.companyBrain() ||
+      (this.binding.about() ?? null) !== null ||
+      (make !== null && make.kind !== "agent") ||
+      this.workedNow().length > 0
+    );
+  }
+
+  /**
+   * Whether `personId`'s next question here is answered as one that works
+   * on a draft (`#readsAsCompany`), so the skills they pick from are the
+   * ones its turn may read (skills-rpc.ts). Decides nothing for the turn.
+   */
+  async nextOnDraft(personId: string, make: ChatMake | null): Promise<boolean> {
+    await this.ownChat(personId);
+    return this.#readsAsCompany(make);
   }
 
   /**
@@ -3364,7 +3425,7 @@ export class AgentConversation {
     return make === null ||
       make.kind === "agent" ||
       (this.binding.about()?.kind !== make.kind &&
-        !this.#worked.list().some(({ kind }) => kind === make.kind))
+        !this.workedNow().some(({ kind }) => kind === make.kind))
       ? make
       : null;
   }
@@ -3647,7 +3708,7 @@ export class AgentConversation {
         chat,
         member,
         parsed.data.built,
-        { turnId, approval, before, planMode }
+        { turnId, approval, before, planMode, make: listed.make }
       );
       const make = this.#stillMakes(listed.make);
       // The platform's assistant, acting for the chat's person, in this
@@ -3718,16 +3779,14 @@ export class AgentConversation {
       live.underWay.resolve(true);
       // Kept before any of it runs: what it writes is its approval's.
       this.binding.continued(approval, turnId);
+      this.binding.forgetBrainRefused();
       void this.#surface.tellList?.();
-      // Keep the seed title on a personal key. The automatic title goes
-      // to the organization's small model and would disclose the question.
-      if (asked.key.credential !== "personal") {
-        await this.#surface.turnStarted?.(
-          withoutFileReferences(parsed.data.text, files.length),
-          listed,
-          scope
-        );
-      }
+      await this.#surface.turnStarted?.(
+        withoutFileReferences(parsed.data.text, files.length),
+        listed,
+        scope,
+        asked
+      );
       const end = await this.run(
         {
           turnId: live.id,
@@ -3755,7 +3814,7 @@ export class AgentConversation {
           audience,
           personal,
           // What its prompt holds of the docs goes by it (chat-guides.ts).
-          context: { ...context, worked: this.#worked.list().length > 0 },
+          context: { ...context, worked: this.workedNow().length > 0 },
         },
         () => {
           // What its person approved covers nothing more, unless this

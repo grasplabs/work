@@ -68,6 +68,7 @@ import { modelFailureOf, models, modelSettings } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
+import { analysisPurpose } from "../src/turn-recall.ts";
 import {
   adminCommands,
   adminSnapshot,
@@ -102,6 +103,7 @@ import type { Answer } from "./model-provider.ts";
 import { recordedUsage } from "./model-usage.ts";
 import { agree, fact, mapped, team } from "./onboarding-team.ts";
 import { streamParts, streamText } from "./provider-streams.ts";
+import { withRecallClock } from "./recall-clock.ts";
 import {
   auditedDuring,
   openRpc,
@@ -234,8 +236,8 @@ const answerBegun = async (
       if (call.settled()) {
         return;
       }
-      const [request] = await carrying(key);
-      expect(request?.begun).toBeTruthy();
+      const requests = await carrying(key);
+      expect(requests.some(({ begun }) => begun === true)).toBeTruthy();
     },
     { timeout: 10_000, interval: 20 }
   );
@@ -302,6 +304,18 @@ const answered = (
  */
 const organizationAnswers = ({ api }: { api: ProviderCase["api"] }) =>
   Array.from({ length: 3 }, () => answered(api, "Organization answer."));
+
+/**
+ * What a chat's turn asks first on its payer's key, before its answer: its
+ * recall's analysis, here that nothing is to be looked up.
+ */
+const nothingToRecall = '{"action":"skip","query":null}';
+
+/** Asks as `askIn` does, the recall's analysis never cut off as late. */
+const askSteadily = async (
+  ...asked: Parameters<typeof askIn>
+): ReturnType<typeof askIn> =>
+  await withRecallClock(async () => await askIn(...asked));
 
 /** A person no other test uses, so their audit events are this test's. */
 const newPerson = () =>
@@ -746,9 +760,12 @@ describe("AI providers", { timeout: 60_000 }, () => {
       other: "agent.chat_not_found",
       unchosen: "model.not_allowed",
     });
-    await plan(personal, [answered(anthropicCase.api, "Personal answer.")]);
+    await plan(personal, [
+      answered(anthropicCase.api, nothingToRecall),
+      answered(anthropicCase.api, "Personal answer."),
+    ]);
     await plan(organization, [answered(openaiCase.api, "App answer.")]);
-    const turn = await askIn(mine, chat.id, { text: "Hello.", model });
+    const turn = await askSteadily(mine, chat.id, { text: "Hello.", model });
     const app = await callOf(openaiCase.model, {
       trigger: { type: "person", userId: owner.userId },
     });
@@ -761,14 +778,15 @@ describe("AI providers", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       chat: "Personal answer.",
       app: "App answer.",
-      requests: 1,
+      requests: 2,
     });
-    await expect(
-      recordedUsage(spendMonth(env), 1, {
-        credential: "personal",
-        personId: owner.userId,
-      })
-    ).resolves.toMatchObject([{ model, purpose: "chat.turn" }]);
+    const used = await recordedUsage(spendMonth(env), 2, {
+      credential: "personal",
+      personId: owner.userId,
+    });
+    expect(
+      Object.fromEntries(used.map((row) => [row.purpose, row.model]))
+    ).toStrictEqual({ [analysisPurpose]: model, "chat.turn": model });
   });
 
   it("asks a router at a person's own endpoint, below its path, and takes the answer of whichever model it picked", async () => {
@@ -788,17 +806,20 @@ describe("AI providers", { timeout: 60_000 }, () => {
       },
       null
     );
-    const sse = streamText(compatibleCase.api, {
-      text: "Routed answer.",
-      inputTokens: 1000,
-      outputTokens: 100,
-    }).replaceAll('"model":"model"', '"model":"maker/picked-model"');
+    const [decision = "", sse = ""] = [nothingToRecall, "Routed answer."].map(
+      (text) =>
+        streamText(compatibleCase.api, {
+          text,
+          inputTokens: 1000,
+          outputTokens: 100,
+        }).replaceAll('"model":"model"', '"model":"maker/picked-model"')
+    );
     expect(sse).toContain("maker/picked-model");
-    await plan(personal, [{ sse }]);
+    await plan(personal, [{ sse: decision }, { sse }]);
     const onGrasp = await onGraspKey();
     const mine = workspace(env, personalWorkspaceId(owner.userId));
     const chat = await startedChat(owner, "Private chat");
-    const turn = await askIn(mine, chat.id, { text: "Hello.", model });
+    const turn = await askSteadily(mine, chat.id, { text: "Hello.", model });
     const sent = await carrying(personal);
     const others = await carrying(organization);
     expect({
@@ -812,27 +833,34 @@ describe("AI providers", { timeout: 60_000 }, () => {
         path,
         key,
         model: z.object({ model: z.string() }).parse(JSON.parse(body)).model,
-        // Grasp doesn't know the longest answer of what a router picks.
+        // Grasp doesn't know the longest answer of what a router picks: only
+        // the recall's analysis, a call of its own, sets one.
         capped: /"max_(?:completion_)?tokens"/u.test(body),
       }))
-    ).toStrictEqual([
-      {
+    ).toStrictEqual(
+      [true, false].map((capped) => ({
         host: compatibleHost,
         path: "/inference/v1/chat/completions",
         key: personal,
         model: "auto",
-        capped: false,
-      },
-    ]);
+        capped,
+      }))
+    );
     // Counted under the model asked for, at no price: Grasp knows none.
     await expect(
-      recordedUsage(spendMonth(env), 1, {
+      recordedUsage(spendMonth(env), 2, {
         credential: "personal",
         personId: owner.userId,
       })
-    ).resolves.toMatchObject([
-      { model, inputTokens: 1000, outputTokens: 100, cost: 0, feature: null },
-    ]);
+    ).resolves.toMatchObject(
+      Array.from({ length: 2 }, () => ({
+        model,
+        inputTokens: 1000,
+        outputTokens: 100,
+        cost: 0,
+        feature: null,
+      }))
+    );
   });
 
   // Grasp knows no maximum of a custom endpoint's models. What it assumes
@@ -905,28 +933,35 @@ describe("AI providers", { timeout: 60_000 }, () => {
     );
     await plan(
       key,
-      ["One", "Two", "Three"].map((text) => answered(compatibleCase.api, text))
+      ["One", "Two", "Three"].flatMap((text) => [
+        answered(compatibleCase.api, nothingToRecall),
+        answered(compatibleCase.api, text),
+      ])
     );
     const mine = workspace(env, personalWorkspaceId(owner.userId));
     const chat = await startedChat(owner, "Private chat");
-    await askIn(mine, chat.id, { text: "First.", model });
+    await askSteadily(mine, chat.id, { text: "First.", model });
     // A change that doesn't name the limit leaves it.
     const kept = await owner.api.personalAi.update({
       revision: saved.revision,
       model,
       enabled: true,
     });
-    await askIn(mine, chat.id, { text: "Second.", model });
+    await askSteadily(mine, chat.id, { text: "Second.", model });
     await owner.api.personalAi.update({
       revision: kept.revision,
       model,
       enabled: true,
       maxOutputTokens: null,
     });
-    await askIn(mine, chat.id, { text: "Third.", model });
+    await askSteadily(mine, chat.id, { text: "Third.", model });
+    // Each answer's, after its recall's analysis, which caps its own.
     await expect(answerCaps(key)).resolves.toStrictEqual([
+      2048,
       32_768,
+      2048,
       32_768,
+      2048,
       null,
     ]);
   });
@@ -942,13 +977,29 @@ describe("AI providers", { timeout: 60_000 }, () => {
       null
     );
     const mine = workspace(env, personalWorkspaceId(owner.userId));
-    // Matching the seed title would normally trigger a background title request.
+    // Named after its question, so its title is asked for beside the answer.
     const chat = await startedChat(owner, "Hello.");
     const question = { text: "Hello.", model };
-    await plan(personal, [{ status: 401 }]);
+    // Whatever the turn asks on the key is refused, in whatever order.
+    await plan(
+      personal,
+      Array.from({ length: 3 }, () => ({ status: 401 }))
+    );
     await expect(askIn(mine, chat.id, question)).resolves.toMatchObject({
       error: "model.personal_key_failed",
     });
+    const titlesAsked = async () => {
+      const requests = await carrying(personal);
+      return requests.filter(({ body }) => body.includes("You name a chat."))
+        .length;
+    };
+    await vi.waitFor(
+      async () => {
+        await expect(titlesAsked()).resolves.toBe(1);
+      },
+      { timeout: 10_000, interval: 20 }
+    );
+    const asked = await carrying(personal);
     await adminCommands().setAiAccess("personal", false);
     await expect(owner.api.chats.offered()).resolves.toMatchObject({
       personalAvailable: true,
@@ -961,9 +1012,10 @@ describe("AI providers", { timeout: 60_000 }, () => {
     const ownRequests = await carrying(personal);
     const orgRequests = await carrying(organization);
     expect({
-      personal: ownRequests.length,
+      personal: ownRequests.length - asked.length,
+      titles: await titlesAsked(),
       organization: orgRequests.length,
-    }).toStrictEqual({ personal: 1, organization: 0 });
+    }).toStrictEqual({ personal: 0, titles: 1, organization: 0 });
     await owner.api.personalAi.remove(saved.revision);
     await plan(organization, organizationAnswers(anthropicCase));
     await expect(askIn(mine, chat.id, question)).resolves.toMatchObject({
@@ -989,9 +1041,12 @@ describe("AI providers", { timeout: 60_000 }, () => {
       pause: { at: 3, until: Promise.resolve() },
     });
     const paused = crypto.randomUUID();
-    await plan(personal, [{ hold: begun, resume: { release: paused, rest } }]);
+    await plan(personal, [
+      answered(anthropicCase.api, nothingToRecall),
+      { hold: begun, resume: { release: paused, rest } },
+    ]);
     const call = watched(
-      askIn(mine, chat.id, { text: "What is 2 + 2?", model })
+      askSteadily(mine, chat.id, { text: "What is 2 + 2?", model })
     );
     onTestFinished(async () => {
       await release(paused);
@@ -1007,21 +1062,21 @@ describe("AI providers", { timeout: 60_000 }, () => {
     await expect(call.promise).resolves.toMatchObject({
       error: "model.personal_unavailable",
     });
-    await expect(carrying(personal)).resolves.toHaveLength(1);
+    await expect(carrying(personal)).resolves.toHaveLength(2);
     await expect(carrying(replacement)).resolves.toHaveLength(0);
     await expect(carrying(organization)).resolves.toHaveLength(0);
   });
 
-  // The organization's background models would show what a person asks on
-  // their own key to whoever pays for those: the check of a memory, and the
-  // Brain, which reads the questions of answered turns.
-  it("keeps what a person asks on their own key from the organization's background models", async () => {
-    const organization = await connected(anthropicCase);
+  // What a turn asks of a model goes on the key that pays for it: its
+  // recall's analysis and the check of a memory too. What the Brain keeps
+  // of it afterwards is the organization's, as of any turn.
+  it("pays for all a turn asks on the person's own key, and notes the turn for their Brain as any", async () => {
+    await connected(anthropicCase);
     const owner = await signedInApi(idp, "user");
     await adminCommands().setAiAccess("personal", true);
     const personal = newKey();
     const { model } = anthropicCase;
-    const saved = await owner.api.personalAi.save(
+    await owner.api.personalAi.save(
       { provider: "anthropic", key: personal, model, enabled: true },
       null
     );
@@ -1029,6 +1084,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
     const text = "Answer me in Dutch from now on.";
     const chat = await startedChat(owner, "Private chat");
     await plan(personal, [
+      answered(anthropicCase.api, nothingToRecall),
       {
         sse: streamText(
           anthropicCase.api,
@@ -1045,38 +1101,39 @@ describe("AI providers", { timeout: 60_000 }, () => {
       answered(anthropicCase.api, '{"theirs":true}'),
       answered(anthropicCase.api, "Remembered."),
     ]);
-    const turn = await askIn(mine, chat.id, { text, model });
+    const turn = await askSteadily(mine, chat.id, { text, model });
     const ownRequests = await carrying(personal);
-    const orgRequests = await carrying(organization);
-    expect({
-      answer: turn.answer,
-      personal: ownRequests.length,
-      organization: orgRequests.length,
-    }).toStrictEqual({ answer: "Remembered.", personal: 3, organization: 0 });
-
-    // The next turn is the organization's, so the Brain is told of that one.
-    await owner.api.personalAi.update({
-      revision: saved.revision,
-      model,
-      enabled: false,
-    });
-    await plan(organization, organizationAnswers(anthropicCase));
-    const since = new Date().toISOString();
-    await askIn(mine, chat.id, { text: "And in German?", model });
-    const noted = await vi.waitFor(
+    const { asked, noted } = await vi.waitFor(
       async () => {
         const events = await allEvents();
         const theirs = events.filter(
           ({ action, target }) =>
             action === "chat.turn_noted" &&
-            target?.id.startsWith(`${owner.userId}/`) === true
+            target?.id.startsWith(`${owner.userId}/${chat.id}`) === true
         );
-        expect(theirs.some(({ at }) => at >= since)).toBeTruthy();
-        return theirs;
+        expect(theirs).toHaveLength(1);
+        return {
+          noted: theirs,
+          asked: events.filter(
+            ({ action, detail }) =>
+              action === "model.call" && detail.chat === chat.id
+          ),
+        };
       },
       { timeout: 10_000, interval: 50 }
     );
-    expect(noted).toHaveLength(1);
+    expect({
+      answer: turn.answer,
+      requests: ownRequests.length,
+      paid: asked.map(({ detail }) => detail.credential),
+      // The note says which turn, never what was asked in it.
+      saysWhat: JSON.stringify(noted).includes(text),
+    }).toStrictEqual({
+      answer: "Remembered.",
+      requests: 4,
+      paid: ["personal", "personal", "personal", "personal"],
+      saysWhat: false,
+    });
   });
 
   // A retry reuses its route, so what changed while it waited must still

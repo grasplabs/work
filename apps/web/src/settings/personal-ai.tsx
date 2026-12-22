@@ -148,7 +148,7 @@ const PersonalProvider = ({
   return (
     <SettingsGroup
       title={t`Chat provider`}
-      description={t`Your provider charges your own account for your chats. Background tasks, apps, and workflows use your organization’s default.`}
+      description={t`Your provider charges your own account for your chats. The Brain can process your questions with your organization’s default AI. Apps, workflows, and background tasks use it too.`}
       footer={
         <Button
           disabled={busy || save === undefined}

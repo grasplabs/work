@@ -2071,7 +2071,7 @@ const parseCall = <Schema extends z.ZodType>(
  * - `opportunityMap`: a call writing the opportunity map (onboarding/
  *   opportunity-map.ts), Grasp's own feature: its one model, with
  *   Grasp's key, whatever the organization chose.
- * - `small`: a small call of core's own (a chat's title, chat-titles.ts),
+ * - `small`: a small call of core's own,
  *   to the model for small tasks (`smallModelOf`) alone, with no fallback:
  *   the one the admins chose for them, or the cheapest of the default's
  *   provider, each with its provider's key; or Grasp's for them, on
@@ -4544,7 +4544,7 @@ export const models = (env: Env) => ({
     call: ModelCall<Output>
   ): Promise<ModelAnswer<Output>> => await callModel(env, call),
   /**
-   * A small call of core's own, such as a chat's title: to the
+   * A small call of core's own, routed to the
    * organization's model for small tasks (`smallModelOf`), the only route
    * that model takes when it isn't one of the models the admins chose for
    * everything else, and with no fallback to their other, dearer models.
@@ -4558,8 +4558,8 @@ export const models = (env: Env) => ({
     await callModel(env, call, { kind: "small", expected }),
   /**
    * A small call that carries the words of a chat's turn (`turn`). On the
-   * person's own key it goes to their one model, so what they said there
-   * reaches no other payer. Any other turn's goes as `small`.
+   * person's own key it uses their one model without falling back to
+   * another payer. Any other turn's goes as `small`.
    */
   smallInTurn: async <Output = undefined>(
     turn: AdmittedSession | null,

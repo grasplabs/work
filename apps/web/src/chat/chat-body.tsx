@@ -52,6 +52,7 @@ import { useOlder } from "./chat-watch.ts";
 import { boxOff, showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
+import { FreshChatOffer } from "./fresh-chat-offer.tsx";
 import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
@@ -432,6 +433,63 @@ const useThreadPlan = ({
 };
 
 /**
+ * What the thread says after its messages: why the chat couldn't be read or
+ * its last question stopped (`said`), with Try again for `lastQuestion`,
+ * and a new chat where the Brain kept this one from going on; none for none
+ * of them.
+ */
+const notesUnder = (
+  chat: GlobalChat,
+  {
+    chatId,
+    said,
+    lastQuestion,
+    focusBox,
+  }: {
+    chatId: string;
+    said: string | null;
+    lastQuestion: Parameters<GlobalChat["askAgain"]>[1] | undefined;
+    focusBox: () => void;
+  }
+): ReactNode => {
+  const { view, failure, askAgain } = chat;
+  // A turn cut off says why in the thread, with Continue, where core said
+  // (core says an unplanned failure in no words: the thread says it was
+  // cut off).
+  const stopped = view.cutOff ? null : said;
+  const offersFresh = view.binding?.brainRefused === true && !view.running;
+  if (failure === undefined && stopped === null && !offersFresh) {
+    return null;
+  }
+  return (
+    <div {...stylex.props(styles.stack)}>
+      <FailureLine>{failure}</FailureLine>
+      <FailureLine>{stopped ?? undefined}</FailureLine>
+      {/* A question stopped before the agent answered that can't be
+        continued (Build it's, which never got under way) is asked
+        again from here: it may be the chat's first. */}
+      {stopped !== null && asksAgain(view) && lastQuestion !== undefined ? (
+        <div>
+          <Button
+            // It goes as the question runs again: the box takes the focus.
+            onClick={() => {
+              focusBox();
+              void askAgain(chatId, lastQuestion);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            <Icon icon={RefreshCwIcon} />
+            <Trans>Try again</Trans>
+          </Button>
+        </div>
+      ) : null}
+      {offersFresh ? <FreshChatOffer chat={chat} focusBox={focusBox} /> : null}
+    </div>
+  );
+};
+
+/**
  * The conversation, or what to ask before there is one; `focusBox` takes
  * the person to the box. One chat a mount: its caller keys it by chat, so
  * each chat opens afresh.
@@ -509,11 +567,7 @@ export const ChatConversation = ({
   const lastQuestion = view.messages.findLast(
     (message) => message.role === "user"
   );
-  // A turn cut off says why in the thread, with Continue, where core said
-  // (core says an unplanned failure in no words: the thread says it was
-  // cut off).
   const said = stopSaid(view);
-  const stopped = view.cutOff ? null : said;
   const ChatThread = loadedThread ?? LazyThread;
   return (
     <Suspense fallback={<Loading compact={compact} />}>
@@ -571,33 +625,7 @@ export const ChatConversation = ({
         forYou={forYou}
         onQuote={quotesInto(chat, focusBox)}
       >
-        {failure === undefined && stopped === null ? null : (
-          <div {...stylex.props(styles.stack)}>
-            <FailureLine>{failure}</FailureLine>
-            <FailureLine>{stopped ?? undefined}</FailureLine>
-            {/* A question stopped before the agent answered that can't be
-              continued (Build it's, which never got under way) is asked
-              again from here: it may be the chat's first. */}
-            {stopped !== null &&
-            asksAgain(view) &&
-            lastQuestion !== undefined ? (
-              <div>
-                <Button
-                  // It goes as the question runs again: the box takes the focus.
-                  onClick={() => {
-                    focusBox();
-                    void askAgain(chatId, lastQuestion);
-                  }}
-                  size="sm"
-                  variant="outline"
-                >
-                  <Icon icon={RefreshCwIcon} />
-                  <Trans>Try again</Trans>
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        )}
+        {notesUnder(chat, { chatId, said, lastQuestion, focusBox })}
       </ChatThread>
     </Suspense>
   );

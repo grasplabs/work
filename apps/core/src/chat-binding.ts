@@ -23,6 +23,12 @@ import type { PlanQuestion } from "./db/chat/schema.ts";
 /** The rows' fixed key: each table holds one at most. */
 const slot = 1;
 
+/** Kept from a refusal of what the chat read from the Brain (`brainRefused`) until its next turn. */
+const brainRefusedKey = "brainRefused";
+
+/** Kept for a chat started to read the Brain as the company alone (`keepToCompanyBrain`). */
+const companyBrainKey = "companyBrain";
+
 type PlanRow = typeof appPlan.$inferSelect;
 
 /** What Build it makes of a plan's part, by the ID it is made with. */
@@ -61,11 +67,11 @@ const withNames = (
 /** The binding, the plan and what was made of the chat whose object holds `db`. */
 export class ChatBindingRecord {
   readonly #db: DrizzleSqliteDODatabase;
-  readonly #storage: Pick<DurableObjectStorage, "transactionSync">;
+  readonly #storage: Pick<DurableObjectStorage, "transactionSync" | "kv">;
 
   constructor(
     db: DrizzleSqliteDODatabase,
-    storage: Pick<DurableObjectStorage, "transactionSync">
+    storage: Pick<DurableObjectStorage, "transactionSync" | "kv">
   ) {
     this.#db = db;
     this.#storage = storage;
@@ -109,7 +115,39 @@ export class ChatBindingRecord {
               revision: plan.baseRevision,
               changed: plan.changed,
             },
+      ...(this.#storage.kv.get(brainRefusedKey) === true
+        ? { brainRefused: true as const }
+        : {}),
     };
+  }
+
+  /**
+   * What the chat read from the Brain was refused where its content was
+   * going (`ChatBinding.brainRefused`). Whether it is the turn's first.
+   */
+  brainRefused(): boolean {
+    if (this.#storage.kv.get(brainRefusedKey) === true) {
+      return false;
+    }
+    this.#storage.kv.put(brainRefusedKey, true);
+    return true;
+  }
+
+  /** Clear just the previous turn's offer. Its source restrictions still apply. */
+  forgetBrainRefused(): void {
+    if (this.#storage.kv.get(brainRefusedKey) === true) {
+      this.#storage.kv.delete(brainRefusedKey);
+    }
+  }
+
+  /** Whether the chat was started to read the Brain as the company alone. */
+  companyBrain(): boolean {
+    return this.#storage.kv.get(companyBrainKey) === true;
+  }
+
+  /** The chat reads the Brain as the company alone, for good (`ChatStart.companyBrain`). */
+  keepToCompanyBrain(): void {
+    this.#storage.kv.put(companyBrainKey, true);
   }
 
   /**

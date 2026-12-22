@@ -475,7 +475,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   /**
    * Makes chat `chatId`, which `start` names, unless that start made it
-   * already: what it is checked for (`startOf`) only for a new one.
+   * already: what it is checked for (`startOf`) only for a new one. One
+   * that keeps to the company's Brain does before anything is asked in it;
+   * a repeat tells it again, should the first have broken off in between.
    */
   async #start(
     person: Identity,
@@ -489,6 +491,12 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
         person.userId,
         await startOf(this.#env, person, start)
       );
+    }
+    if (start.companyBrain === true) {
+      await chatSession(
+        this.#env,
+        refOf(person.userId, chatId)
+      ).keepToCompanyBrain(person.userId);
     }
   }
 
@@ -823,7 +831,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
               : builtSubject(this.#env, person, named),
             picked === undefined || picked.length === 0
               ? undefined
-              : mentionsOf(this.#env, person, id, picked),
+              : mentionsOf(this.#env, person, id, picked, named !== undefined),
           ]);
           await chats.send(
             id,

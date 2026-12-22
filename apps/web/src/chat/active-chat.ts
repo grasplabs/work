@@ -101,6 +101,12 @@ const show = (next: Shown): void => {
  */
 const afresh = "afresh";
 
+/** The same, for a chat that reads the Brain as the company alone (`ChatStart.companyBrain`). */
+const afreshForCompany = "afresh:company";
+
+const isAfresh = (held: string | undefined): boolean =>
+  held === afresh || held === afreshForCompany;
+
 const read = (slot: ChatSlot): string | undefined => {
   try {
     return sessionStorage.getItem(keyOf(slot)) ?? undefined;
@@ -120,7 +126,7 @@ const active = new Map<ChatSlot, string | undefined>();
  */
 const restored = new Set<ChatSlot>();
 
-/** What `slot` holds: a chat's ID, `afresh`, or nothing. */
+/** What `slot` holds: a chat's ID, that it starts afresh (`isAfresh`), or nothing. */
 const heldIn = (slot: ChatSlot): string | undefined => {
   if (!active.has(slot)) {
     const kept = read(slot);
@@ -134,7 +140,7 @@ const heldIn = (slot: ChatSlot): string | undefined => {
 
 const activeIn = (slot: ChatSlot): string | undefined => {
   const held = heldIn(slot);
-  return held === afresh ? undefined : held;
+  return isAfresh(held) ? undefined : held;
 };
 
 /**
@@ -221,15 +227,23 @@ export const activeChat = (slot: ChatSlot = shown.slot): string | undefined =>
 /**
  * Leaves `slot` with no chat and none to find (a subject's, which would
  * otherwise find the last one about it): its next question
- * starts one.
+ * starts one; with `companyBrain`, one that reads the Brain as the company
+ * alone (`ChatStart.companyBrain`).
  */
-export const startAfresh = (slot: ChatSlot): void => {
-  setActiveChat(afresh, slot);
+export const startAfresh = (
+  slot: ChatSlot,
+  { companyBrain = false }: { companyBrain?: boolean } = {}
+): void => {
+  setActiveChat(companyBrain ? afreshForCompany : afresh, slot);
 };
 
 /** Whether `slot` was left to start afresh (`startAfresh`). */
 export const useAfresh = (slot: ChatSlot): boolean =>
-  useSyncExternalStore(subscribe, () => heldIn(slot) === afresh);
+  useSyncExternalStore(subscribe, () => isAfresh(heldIn(slot)));
+
+/** Whether the next chat of `slot` reads the Brain as the company alone (`startAfresh`). */
+export const useCompanyBrainNext = (slot: ChatSlot): boolean =>
+  useSyncExternalStore(subscribe, () => heldIn(slot) === afreshForCompany);
 
 /**
  * The open chat of `slot` in this tab, if there is one: by default, the

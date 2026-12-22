@@ -5889,6 +5889,17 @@ export const skillProbes = {
         await brainSkills.chatSkillsFor(
           env,
           readersAgent(personId),
+          "person",
+          holding({ connections: [...markers], tools: [...markers] })
+        )
+    ),
+    await answer(
+      "the reader's own chat, working on a draft",
+      async () =>
+        await brainSkills.chatSkillsFor(
+          env,
+          readersAgent(personId),
+          "own",
           holding({ connections: [...markers], tools: [...markers] })
         )
     ),
@@ -5898,6 +5909,7 @@ export const skillProbes = {
         await brainSkills.chatSkillsFor(
           env,
           readersAgent(stranger()),
+          "person",
           holdsNothing
         )
     ),

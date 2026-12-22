@@ -79,6 +79,7 @@ import { ConversationObject } from "./conversation-object.ts";
 import { callObject, workspace } from "./durable-objects.ts";
 import { shownAppCalls } from "./held-app-calls.ts";
 import { heldStartsOf, heldStartsWaiting } from "./held-starts.ts";
+import type { AdmittedSession } from "./models.ts";
 import { chatPackageRequests } from "./packages/requests.ts";
 import { heldInGrasp } from "./pending-actions.ts";
 import { personOfWorkspace } from "./personal-workspace.ts";
@@ -139,7 +140,7 @@ const listDestination = "list";
 const turnToldKey = "turnTold";
 
 /**
- * The title the small model proposed for the chat (`#nameChat`), with the
+ * The title a model proposed for the chat (`#nameChat`), with the
  * seed it replaces, until its list is told it (`#tellListNow`).
  */
 const titledKey = "titled";
@@ -359,8 +360,8 @@ export class ChatSession extends ConversationObject {
         this.#replaced.set(id, this.#replacedSeq);
       }
     },
-    turnStarted: async (text, listed, scope) => {
-      await this.#nameChat(text, listed.title, scope);
+    turnStarted: async (text, listed, scope, admitted) => {
+      await this.#nameChat(text, listed.title, scope, admitted);
     },
     chores: async () => {
       const { marks } = this.conversation;
@@ -1703,18 +1704,19 @@ export class ChatSession extends ConversationObject {
 
   /**
    * Names the chat from `question` in the background, as its first turn
-   * begins: asked once, when nothing was said in it yet and it is still
-   * called after that question (`seedTitleOf`), never for a later
-   * question, whether this one's title came or not. Nothing waits on it:
-   * the title lands once the small model answers (chat-titles.ts), and
-   * its list keeps it only if the chat is still called so then
-   * (`Workspace.chatChanged`), so a rename or a plan's name that came
-   * first stays. Never rejects.
+   * (`turn`, as admitted, whose key pays) begins: asked once, when nothing
+   * was said in it yet and it is still called after that question
+   * (`seedTitleOf`), never for a later question, whether this one's title
+   * came or not. Nothing waits on it: the title lands once the model
+   * answers (chat-titles.ts), and its list keeps it only if the chat is
+   * still called so then (`Workspace.chatChanged`), so a rename or a plan's
+   * name that came first stays. Never rejects.
    */
   async #nameChat(
     question: string,
     title: string,
-    scope: Omit<AgentScope, "runId">
+    scope: Omit<AgentScope, "runId">,
+    turn: AdmittedSession
   ): Promise<void> {
     if (title !== seedTitleOf(question)) {
       return;
@@ -1731,7 +1733,12 @@ export class ChatSession extends ConversationObject {
     this.ctx.waitUntil(
       (async () => {
         try {
-          const proposed = await proposedTitle(this.ownEnv, scope, question);
+          const proposed = await proposedTitle(
+            this.ownEnv,
+            scope,
+            question,
+            turn
+          );
           if (proposed === undefined) {
             return;
           }
@@ -2255,6 +2262,16 @@ export class ChatSession extends ConversationObject {
 
   async partMade(...args: Parameters<AgentConversation["partMade"]>) {
     await this.conversation.partMade(...args);
+  }
+
+  async keepToCompanyBrain(
+    ...args: Parameters<AgentConversation["keepToCompanyBrain"]>
+  ) {
+    await this.conversation.keepToCompanyBrain(...args);
+  }
+
+  async nextOnDraft(...args: Parameters<AgentConversation["nextOnDraft"]>) {
+    return await this.conversation.nextOnDraft(...args);
   }
 
   async turnGuard(...args: Parameters<AgentConversation["turnGuard"]>) {

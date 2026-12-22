@@ -12,23 +12,26 @@ import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { chatTitlePurpose } from "./model-spend.ts";
 import { models } from "./models.ts";
+import type { AdmittedSession } from "./models.ts";
 
 // A chat's title, as T3 Code and Vercel's chat template name a thread: the
 // page names a new chat after the start of its first question (its seed,
-// `seedTitleOf`), and core asks a small model for a short title from that
-// question alone, in the background, as the turn begins (workspace.ts,
+// `seedTitleOf`), and core asks a model for a short title from that
+// question alone, in the background, as the turn begins (chat-session.ts,
 // `#nameChat`). The title replaces the seed only while the chat is still
 // called so: never a person's rename, nor a plan's name. Nothing waits on
 // it and nothing fails with it: a call that fails, times out or answers
 // something that is no title (`usableTitle`) leaves the seed.
 //
 // The call goes through the gateway as the chat's agent, for the chat's
-// person, in the chat: on the organization's key, to its default's small
-// model (model-catalog.ts, `smallModelFor`) by the gateway's own route for
-// it (`models(env).small`), with no fallback, metered as `chat.title`, and
-// refused as any is (past Grasp's AI's limit, say). It reads the question's
-// text and nothing else: no files, nothing recalled, no other chat; each
-// character nobody sees in it shown, as the chat's model reads it.
+// person, in the chat, on the key that pays for the turn it names
+// (`models(env).smallInTurn`): the organization's model for small tasks, or
+// on a person's own key their one model. A failed title request never
+// falls back to another provider. It is metered as
+// `chat.title`, and refused as any is (past Grasp's AI's limit, say). It
+// reads the question's text and nothing else: no files, nothing recalled,
+// no other chat; each character nobody sees in it shown, as the chat's
+// model reads it.
 
 /** How long the title may take: past it, the chat keeps its seed. */
 const titleTimeoutMs = 20_000;
@@ -94,18 +97,20 @@ export const usableTitle = (answer: string): string | undefined => {
 
 /**
  * A title for the chat `scope` works in, from `question`, its first
- * question: `undefined` when the call failed, was refused, timed out or
- * answered no title. Never rejects; logs why it failed, never what was
- * asked or answered.
+ * question, on the key that pays for `turn`, its first turn as admitted:
+ * `undefined` when the call failed, was refused, timed out or answered no
+ * title. Never rejects; logs why it failed, never what was asked or
+ * answered.
  */
 export const generatedTitle = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
-  question: string
+  question: string,
+  turn: AdmittedSession
 ): Promise<string | undefined> => {
   try {
     const authority = chatAuthority(scope);
-    const { text, truncated } = await models(env).small({
+    const { text, truncated } = await models(env).smallInTurn(turn, {
       effort: "low",
       system: titleInstructions,
       input: unseenShown(question.slice(0, questionChars)),

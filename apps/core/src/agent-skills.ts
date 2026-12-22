@@ -38,7 +38,9 @@ import { markPrivateRead } from "./private-reads.ts";
 // reading a skill is checked against the agent's own grants. How far it
 // reads (`SkillsReach`): the person's own skills only in their own chat,
 // where the answer reaches them alone; their teams' in their own
-// conversation; a shared chat's API reads Grasp's and, only while the
+// conversation, but not while it works on an App's or a workflow's draft
+// (`AgentScope.companyBrain`), where team skills would block writes.
+// A shared chat's API reads Grasp's and, only while the
 // whole audience is known to be members, the company's. A skill that
 // needs a connection or tool the agent doesn't hold now (`heldBy`) is
 // never listed, selected or read. Agents

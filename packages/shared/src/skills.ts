@@ -228,8 +228,13 @@ export interface SkillProposal {
 export interface SkillsApi {
   /** Skills this member can preview for a connector, even before connecting it. */
   forConnector: (connectorId: string) => Promise<ConnectorSkill[]>;
-  /** Skills this chat can use. Omit the chat ID for a new conversation. */
-  forChat: (chatId?: string) => Promise<ChatSkill[]>;
+  /**
+   * Skills this chat can use. Omit the chat ID for a new conversation.
+   * A chat that works on an App's or a workflow's draft gets no team's: as
+   * core's record of it says, or `building`, for one core has no such
+   * record of yet. That only ever leaves skills out.
+   */
+  forChat: (chatId?: string, building?: boolean) => Promise<ChatSkill[]>;
   /** Their own skills, the company's, their shares, and for admins the requests. */
   overview: () => Promise<SkillsOverview>;
   /** One of their own skills (`own`) or the company's, at its current version. */
