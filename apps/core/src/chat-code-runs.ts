@@ -1,4 +1,3 @@
-import { agentErrors } from "@grasp-os/shared/agent";
 import { auditProvenanceMaxItems } from "@grasp-os/shared/audit";
 import { chatToolEventsKept } from "@grasp-os/shared/chat";
 import type { ChatToolEvent } from "@grasp-os/shared/chat";
@@ -831,7 +830,7 @@ export class ChatCodeRuns {
     }
   }
 
-  async sourcesFor(hold: string): Promise<string[]> {
+  async sourcesFor(hold: string): Promise<string[] | null> {
     const boundary = this.#storage.kv.get<SourceBoundary>(
       `held-sources:${hold}`
     );
@@ -845,7 +844,7 @@ export class ChatCodeRuns {
         return prefix;
       }
     }
-    throw agentErrors.create("agent.brain_destination_denied");
+    return null;
   }
 
   /** Every source of every run of the chat, as kept. */

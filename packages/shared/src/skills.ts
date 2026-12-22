@@ -228,13 +228,8 @@ export interface SkillProposal {
 export interface SkillsApi {
   /** Skills this member can preview for a connector, even before connecting it. */
   forConnector: (connectorId: string) => Promise<ConnectorSkill[]>;
-  /**
-   * Skills this chat can use. Omit the chat ID for a new conversation.
-   * Chats limited to company-wide knowledge exclude team skills. Core
-   * checks the chat's own record. Before it exists, `building` lets the
-   * picker apply the same restriction. It can only narrow the list.
-   */
-  forChat: (chatId?: string, building?: boolean) => Promise<ChatSkill[]>;
+  /** Skills this chat can use. Omit the chat ID for a new conversation. */
+  forChat: (chatId?: string) => Promise<ChatSkill[]>;
   /** Their own skills, the company's, their shares, and for admins the requests. */
   overview: () => Promise<SkillsOverview>;
   /** One of their own skills (`own`) or the company's, at its current version. */

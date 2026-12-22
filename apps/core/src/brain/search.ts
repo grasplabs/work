@@ -15,7 +15,6 @@ import {
   agentCallEntry,
   auditToolCall,
   endedBy,
-  readsBrainAsPerson,
   recordRunReads,
   recordToolCall,
   requireOpenRun,
@@ -23,7 +22,7 @@ import {
 import type { AgentScope } from "../agent-scope.ts";
 import { appendAuditEvent } from "../audit-outbox.ts";
 import {
-  brainReadsFit,
+  brainReadsAreCompanyWide,
   brainVersionRead,
   encodeBrainPin,
 } from "../history-access.ts";
@@ -200,10 +199,8 @@ export type Reads = { personal: true } | { personal: false; company: true };
 /**
  * Automatic recall and an explicit search use the same reader for a turn.
  */
-export const ownReadsAs = (
-  scope: Pick<AgentScope, "ownChat" | "companyBrain">
-): Reads =>
-  readsBrainAsPerson(scope)
+export const ownReadsAs = (scope: Pick<AgentScope, "ownChat">): Reads =>
+  scope.ownChat === true
     ? { personal: true }
     : { personal: false, company: true };
 
@@ -222,7 +219,7 @@ export const recordBrainReads = async (
   if (
     fromOwn ||
     (scope.ownChat === true &&
-      !(await brainReadsFit(env, scope.personId, pins)))
+      !(await brainReadsAreCompanyWide(env, scope.personId, pins)))
   ) {
     await markPrivateRead(env, scope, "recall");
   }
@@ -311,8 +308,8 @@ export const searchBrainBudget = { tokens: 4000 } as const;
  * (`recallOwnedAs`), over everything the turn may read, documents'
  * passages and memories alike, for the model's own words, read as the
  * turn reads (`readsAs`): in the person's own chat, a turn they started,
- * as them, their own store included; in a turn nobody started there, or
- * one restricted by `AgentScope.companyBrain`, as the company alone.
+ * as them, their own store included; in a turn nobody started there, as the
+ * company alone.
  * A chat others share has no search (agent-apis.ts
  * gives it no Brain). Handed over as the recall hands over (`handOver`),
  * in the same shape. One search in core, whoever asks for it (Nick on

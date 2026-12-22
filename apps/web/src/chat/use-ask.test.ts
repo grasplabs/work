@@ -36,7 +36,6 @@ describe("asking again after a question failed to send", () => {
       { mentions: [{ kind: "app", id: "app-1" }] },
       { subject: { kind: "app", id: "app-1" } as const },
       { viewing: { kind: "app", id: "app-1" } as const },
-      { companyBrain: true },
     ].map((changed) => {
       const now = { ...asked, ...changed };
       return questionKeyFor(unsent, askedWith(now));

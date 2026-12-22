@@ -513,7 +513,7 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it.each(["passage", "skill"])(
-    "refuses a write before holding it when the App cannot protect a previous turn’s team %s",
+    "holds a write for confirmation after reading a previous turn’s team %s, and writes once confirmed",
     slow,
     async (source) => {
       const depot = word();
@@ -551,12 +551,16 @@ describe("what a chat writes for others once it used something only its person m
       );
       await ask("Thanks!");
       await expect(answers(chats.stub, chat.id)).resolves.toStrictEqual([
-        expect.stringContaining("Start a new chat"),
+        "held",
       ]);
-      await expect(
-        heldCallsOf(person.api.chats, chat.id)
-      ).resolves.toStrictEqual([]);
+      const [held] = await heldCallsOf(person.api.chats, chat.id);
       await expect(titles()).resolves.toStrictEqual([]);
+      await person.api.chats.confirmHeldCall(
+        chat.id,
+        held?.id ?? "",
+        held?.requestHash ?? ""
+      );
+      await expect(titles()).resolves.toStrictEqual([marker]);
       await eventsOf("chat.private_read", chat.id, 1);
     }
   );
@@ -649,7 +653,7 @@ describe("what a chat writes for others once it used something only its person m
             second?.requestHash ?? ""
           )
         )
-      ).resolves.toBe("agent.brain_destination_denied");
+      ).resolves.toBe("permission.denied");
     }
   );
 
@@ -1131,7 +1135,7 @@ describe("what a chat writes for others once it used something only its person m
   );
 
   it(
-    "keeps the Brain teams of a queried App on the answer passed to the next App",
+    "holds a write to a second App after querying an App that had Brain team grants",
     slow,
     async () => {
       const builder = await signedInApi(idp, "builder");
@@ -1157,10 +1161,7 @@ describe("what a chat writes for others once it used something only its person m
       await notes.ask("Hi!");
       await expect(
         heldCallsOf(builder.api.chats, notes.chat.id)
-      ).resolves.toStrictEqual([]);
-      await expect(
-        answers(notes.chats.stub, notes.chat.id)
-      ).resolves.toStrictEqual([expect.stringContaining("Start a new chat")]);
+      ).resolves.toHaveLength(1);
       await expect(notes.titles()).resolves.toStrictEqual([]);
     }
   );

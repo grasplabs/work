@@ -366,7 +366,7 @@ const partOf = async <T>(
 const startOf = async (
   env: Env,
   person: Identity,
-  { key, title, make, companyBrain }: ChatStart
+  { key, title, make }: ChatStart
 ) => {
   if (make?.kind === "agent") {
     if (!(isAdmin(person.role) || (await ownAgentsOn(env)))) {
@@ -375,7 +375,7 @@ const startOf = async (
   } else if (make !== undefined) {
     requireBuilder(person);
   }
-  return { key, title, make, companyBrain, by: actorOf(person) };
+  return { key, title, make, by: actorOf(person) };
 };
 
 export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
@@ -823,7 +823,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
               : builtSubject(this.#env, person, named),
             picked === undefined || picked.length === 0
               ? undefined
-              : mentionsOf(this.#env, person, id, picked, named !== undefined),
+              : mentionsOf(this.#env, person, id, picked),
           ]);
           await chats.send(
             id,
@@ -874,9 +874,6 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
       const session = chatSession(this.#env, refOf(person.userId, id));
       const { make } = await chats.chatSummary(id, person.userId);
       const { plan, parts } = await session.takePlan(person.userId, callId);
-      // The plan names the new resources, and building continues in this
-      // chat. Neither destination has a team grant yet.
-      await session.requireBrainDestination(person.userId);
       await this.#requireNeeds(person, plan);
       const made: ChatBuilt = {};
       let failure: unknown;

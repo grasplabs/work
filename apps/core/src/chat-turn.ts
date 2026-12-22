@@ -428,8 +428,7 @@ export const memberTakingTurn = async (
 /**
  * The agent's scope in `chat`: where it is, for whom, and what the turn may
  * change (`may`, chat-binding.ts): nothing in Plan mode (`plan`), else what
- * `targets` names, if given, and by an approved plan only as that allows;
- * and whether it reads the Brain as the company alone (`companyBrain`).
+ * `targets` names, if given, and by an approved plan only as that allows.
  * Always the platform's assistant (`chatAgentId`), never one of the
  * company's agents.
  */
@@ -439,12 +438,10 @@ export const turnScopeOf = (
     plan,
     targets,
     approved,
-    companyBrain = false,
   }: {
     plan: boolean;
     targets: readonly ChatSubject[] | undefined;
     approved: string | undefined;
-    companyBrain?: boolean;
   }
 ): Omit<AgentScope, "runId"> => {
   const { personId, via, ref } = chat;
@@ -459,7 +456,6 @@ export const turnScopeOf = (
     personId,
     via,
     ...(ownChat ? { ownChat: true } : {}),
-    ...(companyBrain ? { companyBrain: true as const } : {}),
     ...(chat.thread === null ? {} : { shared: true }),
     // Plan mode: the turn only reads (`AgentScope.plan`).
     ...(plan ? { plan: true as const } : {}),
@@ -603,28 +599,20 @@ const boundedConnectionLines = (entries: readonly string[]): string[] => {
  */
 const connectedNote = async (
   env: Env,
-  lookup: ReturnType<typeof turnConnections> | undefined,
-  companyBrain: boolean
+  lookup: ReturnType<typeof turnConnections>
 ): Promise<string> => {
   const [timeZone, found] = await Promise.all([companyDayZone(env.DB), lookup]);
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone }).format(
     new Date()
   );
-  let lines: string[] = [];
-  if (found === null) {
-    lines = [
-      "The live connection list could not be read right now. Check connectionsList before drawing conclusions.",
-    ];
-  } else if (found !== undefined) {
-    lines = boundedConnectionLines(found.listed.map(connectionLine).toSorted());
-  }
+  const lines =
+    found === null
+      ? [
+          "The live connection list could not be read right now. Check connectionsList before drawing conclusions.",
+        ]
+      : boundedConnectionLines(found.listed.map(connectionLine).toSorted());
   return [
     `<connected today="${today}" tz=${quotedPromptText(timeZone)}>`,
-    ...(companyBrain
-      ? [
-          "Brain searches in this chat cover company-wide knowledge only. If the person needs private or team sources, explain this limit. Never assume a missing match means the information does not exist.",
-        ]
-      : []),
     ...lines,
     "</connected>",
   ].join("\n");
@@ -727,9 +715,7 @@ export const turnContext = async (
       // A chat that came through a chat platform: how to answer there.
       via === "web" ? undefined : channelText(),
       namedPerson(env, scope.personId, personal),
-      lookup === undefined && scope.companyBrain !== true
-        ? undefined
-        : connectedNote(env, lookup, scope.companyBrain === true),
+      lookup === undefined ? undefined : connectedNote(env, lookup),
     ]);
   // Only who builds is told how, reads Grasp's docs and gets the APIs
   // and tools to build with, in their own chat, in Grasp's app or their

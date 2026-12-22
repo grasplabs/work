@@ -261,7 +261,7 @@ export class ConnectorBuildApi extends RunApi {
         kind: "connector",
         id: String(connector),
       });
-      await admitEffect(this.env, this.scope, { destination: "internal" });
+      await admitEffect(this.env, this.scope);
       const draft = await writeConnectorDraft(
         this.env,
         by,

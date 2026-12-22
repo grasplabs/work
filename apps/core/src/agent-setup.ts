@@ -355,7 +355,7 @@ const setApps = async (
   // current settings. Neither passes text to the App.
   for (const app of apps) {
     // oxlint-disable-next-line no-await-in-loop -- each admitted, then written
-    await admitEffect(env, scope, { destination: "internal" });
+    await admitEffect(env, scope);
     // oxlint-disable-next-line no-await-in-loop -- as above
     await setAgentApp(env, person, agentId, app, on);
   }
@@ -403,7 +403,7 @@ const equip = async (
   await setAgentReach(env, person, agentId, true, audience);
   for (const toolClass of setup.toolClasses) {
     // oxlint-disable-next-line no-await-in-loop -- each admitted, then written
-    await admitEffect(env, scope, { destination: "internal" });
+    await admitEffect(env, scope);
     // As the company has the class: never for more people than that.
     // oxlint-disable-next-line no-await-in-loop -- as above
     await setAgentToolClass(env, person, agentId, toolClass, {
@@ -486,7 +486,7 @@ const createAgent = async (
     face: faceOf(said.palette),
     modelRole: null,
   };
-  await admitEffect(env, scope, { destination: "internal" });
+  await admitEffect(env, scope);
   if (cutOff !== null) {
     await deleteIfThere(call, cutOff);
   }
@@ -565,7 +565,7 @@ const changeSchedule = async (
   // Only once the new one is there: a refused one leaves the old.
   for (const { id } of agent.wakes) {
     // oxlint-disable-next-line no-await-in-loop -- each admitted, then written
-    await admitEffect(env, scope, { destination: "internal" });
+    await admitEffect(env, scope);
     // oxlint-disable-next-line no-await-in-loop -- as above
     await deleteAgentWake(env, person, id);
   }

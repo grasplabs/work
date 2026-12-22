@@ -24,7 +24,7 @@ import type { PinnedMemory } from "../src/brain/index.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
-  brainReadsFit,
+  brainReadsAreCompanyWide,
   erasedSources,
   readableSources,
   encodeBrainPin,
@@ -1712,8 +1712,7 @@ describe("a chat's recall that linked a private note to a shared card", () => {
             disputed: turn.pack.contested
               .flatMap((group) => group.memories)
               .toSorted(),
-            company: await brainReadsFit(env, member.userId, pins),
-            sales: await brainReadsFit(env, member.userId, pins, [sales]),
+            company: await brainReadsAreCompanyWide(env, member.userId, pins),
           }
         : null;
       await expect(
@@ -1754,7 +1753,6 @@ describe("a chat's recall that linked a private note to a shared card", () => {
                 ...rival,
               ].toSorted(),
               company: !needsPin,
-              sales: true,
             }
           : null,
         groups: [contact.entities.p],
@@ -2033,7 +2031,7 @@ describe("a destination of a chat that recalled a linked correction", () => {
     async (hit) => {
       // Even with the shortest tokenization of a UUID, only the chosen
       // result fits. Neither direct fact can supply a pin by being packed.
-      const { member, jan, procurement, correct, split, sales } =
+      const { member, jan, procurement, correct, split } =
         await joinedByMistake(
           undefined,
           "international procurement and operations for the European and North American offices"
@@ -2208,7 +2206,6 @@ describe("a destination of a chat that recalled a linked correction", () => {
           })
         ),
       ];
-      const fitsBefore = await brainReadsFit(env, member.userId, pins, [sales]);
       const canary = `CONTACT-${crypto.randomUUID()}`;
       const { stub, chat, ask, provider } = await chatOf(
         member.userId,
@@ -2225,14 +2222,10 @@ describe("a destination of a chat that recalled a linked correction", () => {
       await ask("Thanks!");
       const replay = JSON.stringify(provider.requests.at(-1)?.body);
       expect({
-        fitsBefore,
-        fitsAfter: await brainReadsFit(env, member.userId, pins, [sales]),
         before: before.includes(canary),
         after: replay.includes(canary),
         withheld: replay.includes(withheldResult),
       }).toStrictEqual({
-        fitsBefore: true,
-        fitsAfter: false,
         before: true,
         after: false,
         withheld: true,
@@ -2341,11 +2334,15 @@ describe("a destination of a chat that recalled a linked correction", () => {
       relation.entities.recipient,
       directory.entities.known,
     ]);
-    await expect(brainReadsFit(env, member.userId, pins)).resolves.toBeTruthy();
-    await shared().eraseSource({ source: source.source, reason: "deleted" });
-    await expect(brainReadsFit(env, member.userId, pins)).resolves.toBeFalsy();
     await expect(
-      brainReadsFit(env, member.userId, pins.slice(0, 1))
+      brainReadsAreCompanyWide(env, member.userId, pins)
+    ).resolves.toBeTruthy();
+    await shared().eraseSource({ source: source.source, reason: "deleted" });
+    await expect(
+      brainReadsAreCompanyWide(env, member.userId, pins)
+    ).resolves.toBeFalsy();
+    await expect(
+      brainReadsAreCompanyWide(env, member.userId, pins.slice(0, 1))
     ).resolves.toBeTruthy();
   });
 
@@ -2407,7 +2404,7 @@ describe("a destination of a chat that recalled a linked correction", () => {
     );
     expect(procurement.entity).not.toBe(known.entity);
     await expect(
-      brainReadsFit(env, member.userId, [original])
+      brainReadsAreCompanyWide(env, member.userId, [original])
     ).resolves.toBeTruthy();
     const { memories } = await shared().readMemories({
       entity: known.entity,
@@ -2437,8 +2434,8 @@ describe("a destination of a chat that recalled a linked correction", () => {
     };
     await retire(procurement.memory);
     const retired = {
-      standing: await brainReadsFit(env, member.userId, standing),
-      handed: await brainReadsFit(env, member.userId, [
+      standing: await brainReadsAreCompanyWide(env, member.userId, standing),
+      handed: await brainReadsAreCompanyWide(env, member.userId, [
         encodeBrainPin({
           kind: "memory",
           reach: "person",
@@ -2452,7 +2449,7 @@ describe("a destination of a chat that recalled a linked correction", () => {
     expect({
       joined: found.about === known.entity,
       retired,
-      parted: await brainReadsFit(env, member.userId, standing),
+      parted: await brainReadsAreCompanyWide(env, member.userId, standing),
     }).toStrictEqual({
       joined: true,
       retired: { standing: true, handed: false },

@@ -327,7 +327,6 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "agent.history_revoked": msg`This answer stopped because it used something you no longer have access to.`,
   "agent.history_unchecked": msg`Grasp couldn't check your access just now, so the answer stopped.`,
   "agent.turn_unchecked": msg`Grasp couldn't check your access just now, so the answer stopped.`,
-  "agent.brain_destination_denied": msg`This chat used Brain information that can’t be shared here. Start a new chat and ask again without the restricted information.`,
   "agent.erasure_unchecked": msg`Grasp couldn't check this chat just now. Try again in a moment.`,
   "agent.turn_overdue": msg`This answer took too long, so it was stopped.`,
   "agent.turn_lost": msg`Grasp couldn't reach this chat for a while, so the answer stopped.`,

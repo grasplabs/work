@@ -37,10 +37,9 @@ import {
 } from "./app-provenance.ts";
 import type { AppSources, Held as AppHeld } from "./app-provenance.ts";
 import { appFor, listApps, listVersions, readFiles } from "./apps.ts";
-import { conversation } from "./durable-objects.ts";
 import { grantsAppAction, holdAppCall } from "./held-app-calls.ts";
 import type { HeldAppCallAnswer } from "./held-app-calls.ts";
-import { appRead, requireBrainAccess } from "./history-access.ts";
+import { appRead } from "./history-access.ts";
 import type { OutsideTextNote } from "./outside-text.ts";
 import { grantedPermissions } from "./permissions.ts";
 import { markPrivateRead, mustConfirmForOthers } from "./private-reads.ts";
@@ -249,24 +248,18 @@ export class AppsApi extends RunApi {
                 if (inChatApp && scope.ownChat !== true) {
                   throw agentErrors.create("agent.held_call_in_chat_app");
                 }
-                await admitEffect(this.env, scope, { destination: "internal" });
+                await admitEffect(this.env, scope);
                 const held = await holdAppCall(
                   this.env,
                   scope,
                   appId,
                   text,
-                  kind ?? "mutation",
-                  sources.brainTeams
+                  kind ?? "mutation"
                 );
                 heldId = held.held.id;
                 return held;
               }
             }
-            // Queries also pass untrusted arguments to App code and logs.
-            const inputs = await conversation(
-              this.env,
-              scope
-            ).requireBrainDestination(scope.personId, sources.brainTeams);
             const answer = await callAppFunction(
               this.env,
               person,
@@ -275,16 +268,9 @@ export class AppsApi extends RunApi {
               "code_mode",
               deadline,
               async () => {
-                // What it may carry from the Brain still allowed, the grant
-                // for the call's kind still held, and, last, the code run
-                // still open (not ended, cancelled or closed by a
+                // The grant for the call's kind still held, and, last, the
+                // code run still open (not ended, cancelled or closed by a
                 // revocation) and its turn's approval not paused.
-                await requireBrainAccess(
-                  this.env,
-                  scope.personId,
-                  inputs,
-                  sources.brainTeams
-                );
                 const now = await grantedPermissions(
                   this.env,
                   chatAuthority(scope)
@@ -292,7 +278,7 @@ export class AppsApi extends RunApi {
                 if (!grantsAppAction(appId, action)(now)) {
                   throw readDenied(action);
                 }
-                await admitEffect(this.env, scope, { destination: "internal" });
+                await admitEffect(this.env, scope);
               },
               // On-prem, a child of the calling run's sandbox session: never
               // waiting for a process the run holds while it waits for it.

@@ -30,7 +30,6 @@ import {
   chatAuthority,
   chatContext,
   endedBy,
-  readsBrainAsPerson,
   recordToolCall,
   requireOpenRun,
   RunApi,
@@ -106,9 +105,8 @@ interface AgentGap {
  * code's scope, never from the code: the chat's agent acting for its
  * person, with no grant to name (brain/code-recall.ts `requireBrainReader`).
  * `readsTeams`: the turn is its person's own chat, in Grasp or their direct
- * message on a chat app, which they started (workspace.ts
- * `answersAlone`), and works on no draft (`readsBrainAsPerson`): the only
- * place it reads past what the whole company may (turn-recall.ts
+ * message on a chat app, which they started (workspace.ts `answersAlone`):
+ * the only place it reads past what the whole company may (turn-recall.ts
  * `readsAs`, GRA-1820), and then as their teams, never their own store.
  */
 const brainCallerOf = (
@@ -126,7 +124,7 @@ const brainCallerOf = (
       actor: delegateActorOf(authority, scope.via),
       target: { type: "chat", id: scope.chatId },
     },
-    readsTeams: readsBrainAsPerson(scope),
+    readsTeams: scope.ownChat === true,
   };
 };
 

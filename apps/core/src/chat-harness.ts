@@ -277,8 +277,6 @@ export interface ChatHost {
  * (pending-write.ts).
  */
 export interface ChatOwn {
-  /** Whether the chat has begun working on a draft since the turn started. */
-  worksOnDraft: () => boolean;
   keepEvent: (event: AuditEvent) => void;
   webReads: Pick<
     ChatCodeRuns,
@@ -4510,36 +4508,20 @@ export class ChatHarness {
   #codeTurn(request: TurnRequest): CodeTurn {
     const env = this.#env;
     const { own } = this.#host;
-    // A draft may first be written in an ordinary turn. Pi answers queued
-    // questions in that same turn. Narrow the scope that each tool copies
-    // as it opens or resumes, leaving the saved request and prior reads intact.
-    const scope = { ...request.scope };
-    const narrow = () => {
-      if (scope.companyBrain !== true && own.worksOnDraft()) {
-        scope.companyBrain = true;
-      }
-    };
-    // A turn set up again after a restart recalls before it opens a run.
-    narrow();
     return {
       env,
       apis: apisFor({
         shared: request.shared,
         builds: request.context.builds === true,
         setsUp: request.question.make?.kind === "agent",
-        channel: isChannelWorkspace(scope.workspaceId),
-        plan: scope.plan === true,
+        channel: isChannelWorkspace(request.scope.workspaceId),
+        plan: request.scope.plan === true,
       }),
-      scope,
+      scope: request.scope,
       runs: {
-        open: async (opening) => {
-          narrow();
-          return await Promise.resolve(own.openRun(request.turnId, opening));
-        },
-        of: async (toolCallId) => {
-          narrow();
-          return await Promise.resolve(own.runOf(toolCallId));
-        },
+        open: async (opening) =>
+          await Promise.resolve(own.openRun(request.turnId, opening)),
+        of: async (toolCallId) => await Promise.resolve(own.runOf(toolCallId)),
         close: async (runId, status) => await own.endRun(runId, status),
       },
       codeTimeoutMs: codeTimeoutMs(env),
@@ -4750,9 +4732,6 @@ export class ChatHarness {
             );
           }
           this.#host.own.planWritten(callId, scope.planOver);
-        },
-        planProposed: () => {
-          this.#host.transcript.keepOnDraft();
         },
         ...(viewing === undefined
           ? {}

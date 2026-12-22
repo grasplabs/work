@@ -120,7 +120,6 @@ import { DeliveryMarks } from "./delivery-marks.ts";
 import { dropHeldStarts, withdrawHeldStarts } from "./held-starts.ts";
 import { heldStateOf } from "./held-steps.ts";
 import {
-  requireBrainAccess,
   erasedSources,
   readableSources,
   withheldDetail,
@@ -345,7 +344,7 @@ export type TurnEnded = (
 type GoesOn = "continue" | "again";
 
 /** What a turn may change, by which approval, and how it reads the Brain, as it was admitted. */
-type TurnScope = Pick<AgentScope, "targets" | "approved" | "companyBrain">;
+type TurnScope = Pick<AgentScope, "targets" | "approved">;
 
 /** What the conversation said after a message of its transcript (`said`), up to message `through`. */
 export type Said = Awaited<ReturnType<ChatTranscript["answersAfter"]>>;
@@ -680,7 +679,6 @@ export class AgentConversation {
           this.keepEvent(event);
         },
         webReads: this.runs,
-        worksOnDraft: () => this.worksOnDraft(),
         openRun: (turnId, opening) => this.#openRun(turnId, opening),
         runOf: (toolCallId) => this.runs.of(toolCallId),
         endRun: async (runId, status) => await this.#endRun(runId, status),
@@ -836,12 +834,10 @@ export class AgentConversation {
     personId: string,
     held: HeldAppCallInput,
     now: number,
-    origin?: { teams: readonly string[]; runId: string; approved?: string }
+    origin?: { runId: string; approved?: string }
   ): Promise<HeldAppCallRow> {
     const counted = await this.holdChecked(personId);
-    const boundary = await boundaryOf(
-      await this.requireBrainDestination(personId, origin?.teams)
-    );
+    const boundary = await boundaryOf(this.runs.heldSources());
     await this.#lapseHeld(now);
     this.stillHere();
     const kept = this.#ctx.storage.transactionSync(() => {
@@ -1159,11 +1155,10 @@ export class AgentConversation {
   async keepHeld(
     personId: string,
     runId: string,
-    id: string,
-    sources: readonly string[]
+    id: string
   ): Promise<CodeRunAdmission["call"]> {
-    const boundary = await boundaryOf(sources);
     await this.ownedBy(personId);
+    const boundary = await boundaryOf(this.runs.heldSources());
     return this.runs.keepHeld(runId, id, boundary);
   }
 
@@ -1431,8 +1426,8 @@ export class AgentConversation {
    * Only while the run is open, as its write is admitted only then: a run
    * its stopped turn left never moves a subject off a later turn that
    * wrote it. Without `subject`, for the draft of what no chat lists as
-   * its work (a client connector's), only that the chat works on one
-   * (`ChatTranscript.onDraft`). Nulls for a run that isn't there.
+   * its work (a client connector's), no subject is recorded. Nulls for a run
+   * that isn't there.
    */
   async codeRunOf(
     personId: string,
@@ -1444,9 +1439,7 @@ export class AgentConversation {
     if (this.runs.admit(runId).call !== "open") {
       return run;
     }
-    if (subject === undefined) {
-      this.transcript.keepOnDraft();
-    } else if (this.#worked.settingOut(subject, run)) {
+    if (subject !== undefined && this.#worked.settingOut(subject, run)) {
       this.#shownWorked = undefined;
       this.#surface.changed();
     }
@@ -1557,34 +1550,27 @@ export class AgentConversation {
     return this.#worked.ofTurn(turnId);
   }
 
-  /** Check live access to exactly what could have influenced the input.
-   * For a new call, return the checked sources so a later hold pins the
-   * same inputs even if another tool answered while the call ran. The
-   * chat's page is told of a refusal, and offers a new chat
-   * (`ChatBinding.brainRefused`). */
-  async requireBrainDestination(
-    personId: string,
-    teams: readonly string[] = [],
-    release?: string
-  ): Promise<string[]> {
+  /**
+   * Whether `personId` may still read every source pinned when `release`
+   * was held (live revocation & erasure check on confirm). Returns false
+   * if the chat or hold boundary is missing or any source is no longer
+   * readable.
+   */
+  async holdReadable(personId: string, release: string): Promise<boolean> {
     await this.ownedBy(personId);
-    try {
-      const sources =
-        release === undefined
-          ? this.runs.heldSources()
-          : await this.runs.sourcesFor(release);
-      await requireBrainAccess(this.#env, personId, sources, teams);
-      return sources;
-    } catch (error) {
-      if (
-        agentErrors.codeOf(error) === "agent.brain_destination_denied" &&
-        !this.erased() &&
-        this.binding.brainRefused()
-      ) {
-        this.#surface.changed();
-      }
-      throw error;
+    const sources = await this.runs.sourcesFor(release);
+    if (sources === null) {
+      return false;
     }
+    if (sources.length === 0) {
+      return true;
+    }
+    const { readable } = await readableSources(
+      this.#env,
+      this.#scope(),
+      sources
+    );
+    return sources.every((source) => readable.has(source));
   }
 
   /** A workflow run keeps these same pins, including withheld runs.
@@ -3300,14 +3286,11 @@ export class AgentConversation {
       approval,
       before,
       planMode,
-      make,
     }: {
       turnId: string;
       approval: string | undefined;
       before: TurnScope | undefined;
       planMode: boolean;
-      /** What its person's list says the chat was started to make. */
-      make: ChatMake | null;
     }
   ) {
     const about = await this.#aboutFor(member);
@@ -3335,45 +3318,10 @@ export class AgentConversation {
           plan,
           targets: bothTargets(before?.targets, this.binding.targets(made)),
           approved: approval,
-          companyBrain:
-            before?.companyBrain === true ||
-            made.length > 0 ||
-            this.#readsAsCompany(make),
         }),
         ...(over === undefined ? {} : { planOver: over }),
       },
     };
-  }
-
-  /**
-   * The chat's stored facts decide what it can recall. A fresh start
-   * can opt into company-wide sources only. A chat about a draft, started
-   * to make something (an agent too), or with a proposed plan or prior
-   * draft work (a client connector's too) keeps that same restriction,
-   * even when a later question changes the subject.
-   */
-  #readsAsCompany(make: ChatMake | null): boolean {
-    return (
-      this.transcript.facts?.companyBrain === true ||
-      (this.binding.about() ?? null) !== null ||
-      make !== null ||
-      this.worksOnDraft()
-    );
-  }
-
-  /** A plan or a draft write can start partway through an ordinary turn. */
-  worksOnDraft(): boolean {
-    return this.transcript.onDraft() || this.workedNow().length > 0;
-  }
-
-  /**
-   * Whether `personId`'s next question here is answered as one that works
-   * on a draft (`#readsAsCompany`), so the skills they pick from are the
-   * ones its turn may read (skills-rpc.ts). Decides nothing for the turn.
-   */
-  async nextOnDraft(personId: string, make: ChatMake | null): Promise<boolean> {
-    await this.ownChat(personId);
-    return this.#readsAsCompany(make);
   }
 
   /**
@@ -3704,7 +3652,7 @@ export class AgentConversation {
         chat,
         member,
         parsed.data.built,
-        { turnId, approval, before, planMode, make: listed.make }
+        { turnId, approval, before, planMode }
       );
       const make = this.#stillMakes(listed.make);
       // The platform's assistant, acting for the chat's person, in this
@@ -3815,9 +3763,6 @@ export class AgentConversation {
           // What its person approved covers nothing more, unless this
           // builds it; and the chat is in Plan mode if this put it there.
           this.binding.turnTaken(turnId, approval);
-          if (this.binding.forgetBrainRefused()) {
-            this.#surface.changed();
-          }
           if (planMode) {
             this.#entersPlanMode();
           }

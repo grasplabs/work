@@ -209,8 +209,7 @@ export const skillReaderOf = async (
 };
 
 /** Whether `reach` includes the person's own skills, from their own store. */
-const reachesOwn = (reach: SkillsReach): boolean =>
-  reach === "person" || reach === "own";
+const reachesOwn = (reach: SkillsReach): boolean => reach === "person";
 
 /** The current versions of `sources`, whole, a batch at a time, in order. */
 const readEachCurrent = async (

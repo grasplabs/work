@@ -228,7 +228,6 @@ type FollowerRead = { replacedThrough: number | undefined } & (
 const permanentAgentBuildRefusals: ReadonlySet<
   Parameters<typeof agentErrors.create>[0]
 > = new Set([
-  "agent.brain_destination_denied",
   "agent.change_waiting",
   "agent.chat_full",
   "agent.chat_not_found",
@@ -2262,10 +2261,6 @@ export class ChatSession extends ConversationObject {
 
   async partMade(...args: Parameters<AgentConversation["partMade"]>) {
     await this.conversation.partMade(...args);
-  }
-
-  async nextOnDraft(...args: Parameters<AgentConversation["nextOnDraft"]>) {
-    return await this.conversation.nextOnDraft(...args);
   }
 
   async turnGuard(...args: Parameters<AgentConversation["turnGuard"]>) {

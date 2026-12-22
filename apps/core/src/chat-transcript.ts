@@ -7,13 +7,12 @@ import type {
   ShownMention,
 } from "@grasp-os/shared/chat";
 import { chatSubjectSchema } from "@grasp-os/shared/subject";
-import { sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
 
 import { resultRunId, textOf, withheldResult } from "./agent.ts";
 import { questionText } from "./chat-agent.ts";
-import { isSecretAnswer, piTablePrefix } from "./chat-entries.ts";
+import { isSecretAnswer } from "./chat-entries.ts";
 import { chatMessageOf, planNameOf, savedOf } from "./chat-messages.ts";
 import type { SecretCards, ShownBody, ShownBuilt } from "./chat-messages.ts";
 import { saidMax, saidOf } from "./chat-search.ts";
@@ -37,8 +36,6 @@ export const chatFactsSchema = z.strictObject({
   via: z.string().min(1),
   /** The thread of a chat app it is the person's chat for; null for none. */
   thread: z.string().nullable(),
-  /** It was started to read the Brain as the company alone (`ChatStart.companyBrain`): for good. */
-  companyBrain: z.literal(true).optional(),
   /** Whether it handed over something only its person may read (private-reads.ts): for good. */
   privateRead: z.boolean(),
 });
@@ -169,12 +166,6 @@ const callKey = (callId: string) => `tool-call:${callId}`;
  * before a later answer came is told it still.
  */
 const namedKey = "named";
-
-/**
- * Whether the chat works on a draft nothing else of its own names
- * (`ChatTranscript.onDraft`): none until first asked or known.
- */
-const onDraftKey = "onDraft";
 
 /** What the first plan `message` proposed (`proposePlan`) names the chat, if it is an answer that proposed one. */
 const namedBy = (message: ShownBody): string | undefined => {
@@ -628,52 +619,6 @@ export class ChatTranscript {
       }
     );
     return { said, through };
-  }
-
-  /**
-   * Whether the chat works on a draft its work (chat-work.ts) doesn't
-   * list, for good: its agent proposed a plan of something new
-   * (`proposePlan`) that the tool took, which its person may still have
-   * built, or set out to write a client connector's. Cache the first
-   * answer from the log. New plans mark it synchronously in the tool.
-   */
-  onDraft(): boolean {
-    const kept = this.#kv.get<boolean>(onDraftKey);
-    if (kept !== undefined) {
-      return kept;
-    }
-    const planned = this.#holdsPlan();
-    this.#kv.put(onDraftKey, planned);
-    return planned;
-  }
-
-  /**
-   * Look for a successful plan in pi's log without loading the chat into
-   * memory. Check the text first so only likely entries need parsing.
-   */
-  #holdsPlan(): boolean {
-    const table = `${piTablePrefix}entries`;
-    const { made } = this.#db.get<{ made: number }>(
-      sql`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ${table}) AS made`
-    );
-    if (made === 0) {
-      return false;
-    }
-    const { planned } = this.#db.get<{ planned: number }>(
-      sql`SELECT EXISTS (
-        SELECT 1 FROM ${sql.identifier(table)}
-        WHERE instr(record, 'proposePlan') > 0
-          AND json_extract(record, '$.kind') = 'pi.tool-result'
-          AND json_extract(record, '$.model[0].toolName') = 'proposePlan'
-          AND json_extract(record, '$.model[0].isError') = 0
-      ) AS planned`
-    );
-    return planned === 1;
-  }
-
-  /** The chat works on such a draft (`onDraft`) from now on. */
-  keepOnDraft(): void {
-    this.#kv.put(onDraftKey, true);
   }
 
   /** Notes that the list was told the chat is named `named` (`listed`), unless a newer plan named it since. */

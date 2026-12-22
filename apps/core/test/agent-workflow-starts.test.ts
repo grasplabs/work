@@ -23,20 +23,14 @@ import { createWorkflowResource } from "../src/workflow-resources.ts";
 import { runsEvidence } from "../src/workflows/resource-reads.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { newTeam } from "./admin-teams.ts";
-import {
-  chatObjectOf,
-  codeStep,
-  openTestRun,
-  personalChatsOf,
-  says,
-} from "./agent-chat.ts";
-import { published, requestGranted } from "./apps.ts";
+import { chatObjectOf, openTestRun, personalChatsOf } from "./agent-chat.ts";
+import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import { brainAway, keptFromTheBrain } from "./kept-state.ts";
-import { outcome, signedInApi, unique, uniqueWord } from "./sign-in.ts";
+import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A chat's agent asking to start an independent workflow
@@ -719,7 +713,7 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     });
   });
 
-  it("refuses a shared workflow start before offering it after a team-only Finance read", async () => {
+  it("holds and confirms a workflow start after a team-only Finance read while the person remains on the team", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const { workflow, builder } = await workflowFor(person.userId);
@@ -736,57 +730,19 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     const run = await chat.inRun([
       brainVersionRead({ source, version: 1 }, "teams"),
     ]);
-    expect({
-      start: await outcome(run.start(workflow.id, { who: "Celeste" }, "greet")),
-      waiting: await person.api.heldStarts.list(),
-      runs: await runsOf(workflow.id),
-    }).toStrictEqual({
-      start: "agent.brain_destination_denied",
-      waiting: [],
-      runs: [],
-    });
-  });
-
-  it("checks a recalled source narrowed to one team again when confirming a workflow start", async () => {
-    const person = await signedInApi(idp, "user");
-    const admin = await signedInApi(idp, "admin");
-    const { workflow, builder } = await workflowFor(person.userId);
-    const topic = uniqueWord();
-    const source = { producer: "upload" as const, id: crypto.randomUUID() };
-    const text = `${topic} is run by Ada.`;
-    await addSource(env, {
-      source,
-      text,
-      change: crypto.randomUUID(),
-      readers: { kind: "everyone" },
-    });
-    const chats = await personalChatsOf(
-      person.userId,
-      codeStep(
-        `return await tools.workflowsStart({workflow: "${workflow.id}", args: {who: "Ada"}, key:"greet"});`
-      ),
-      says("Please confirm.")
+    const held = await run.start(workflow.id, { who: "Celeste" }, "greet");
+    const listed = await person.api.heldStarts.list();
+    const shown = listed.find(({ id }) => id === held.held);
+    const confirmed = await person.api.heldStarts.confirm(
+      held.held,
+      shown?.argsHash ?? ""
     );
-    await grantStart(builder, chats.agent.agentId, workflow.id);
-    const { ask } = await chats.newChat();
-    await ask(`Greet whoever runs ${topic}.`);
-    const [held] = await person.api.heldStarts.list();
-    expect(held?.args).toStrictEqual({ who: "Ada" });
-    await addSource(env, {
-      source,
-      text,
-      change: crypto.randomUUID(),
-      readers: { kind: "team", teamId: await newTeam(admin, [person]) },
-    });
     await expect(
-      outcome(
-        person.api.heldStarts.confirm(held?.id ?? "", held?.argsHash ?? "")
-      )
-    ).resolves.toBe("agent.brain_destination_denied");
-    await expect(runsOf(workflow.id)).resolves.toHaveLength(0);
+      endOf(confirmed.run ?? confirmed.start)
+    ).resolves.toMatchObject({ status: "completed", code: null });
   });
 
-  it("withholds only runs whose chat had already read a source now narrower than the workflow", async () => {
+  it("withholds only runs whose chat had already read a source the person can no longer read", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
     const { workflow, builder } = await workflowFor(person.userId);
@@ -827,19 +783,15 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
     await expect(result()).resolves.toMatchObject({
       result: { status: "Hello, Bo" },
     });
-    const teamId = await newTeam(admin, [person, builder]);
+    // Narrowed to a team `person` does not belong to: `second` is withheld,
+    // while `first` (which read a different source) still holds.
+    const otherTeam = await newTeam(admin, [builder]);
     await addSource(env, {
       source: second.source,
       text: second.text,
       change: crypto.randomUUID(),
-      readers: { kind: "team", teamId },
+      readers: { kind: "team", teamId: otherTeam },
     });
-    await expect(
-      readSourceVersionAs(env, person.userId, {
-        source: second.source,
-        version: 1,
-      })
-    ).resolves.toMatchObject({ text: second.text });
     const states = await runsEvidence(
       env,
       person.userId,
@@ -860,27 +812,6 @@ describe("a chat's agent asking to start a workflow", setUpTime, () => {
       second: "refused",
       result: undefined,
       error: "brain.revoked",
-    });
-
-    // An App that can start this workflow makes the same team mandatory
-    // for every reader of its runs.
-    const app = await builder.api.apps.create({ name: "Greetings" });
-    await published(app.id);
-    const subject = { type: "app" as const, appId: app.id };
-    await requestGranted(idp, builder, {
-      subject,
-      object: { type: "platform", teams: [teamId] },
-      actions: ["brain"],
-      binding: "TEAM_BRAIN",
-    });
-    await requestGranted(idp, builder, {
-      subject,
-      object: { type: "workflow", workflowId: workflow.id },
-      actions: ["start"],
-      binding: "GREET",
-    });
-    await expect(result()).resolves.toMatchObject({
-      result: { status: "Hello, Bo" },
     });
   });
 

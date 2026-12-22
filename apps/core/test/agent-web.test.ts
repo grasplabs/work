@@ -135,7 +135,7 @@ const expectSearchAudit = async (person: string, chat: string) => {
       {
         ...base,
         outcome: "refused",
-        reason: "agent.brain_destination_denied",
+        reason: "web.query_refused",
         queries: 1,
       },
       {

@@ -11,11 +11,7 @@ import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { runOfStepKey } from "@grasp-os/shared/workflows";
 import { drizzle } from "drizzle-orm/d1";
 
-import {
-  readableWorkflows,
-  mayReadWorkflowData,
-  workflowBrainTeamsOf,
-} from "../app-provenance.ts";
+import { readableWorkflows, mayReadWorkflowData } from "../app-provenance.ts";
 import type { AppSources } from "../app-provenance.ts";
 import { readableMemoriesAs, readableVersionsAs } from "../brain/index.ts";
 import type { PinnedVersionRef } from "../brain/index.ts";
@@ -25,7 +21,7 @@ import {
   workflowResourceRuns,
 } from "../db/core/schema.ts";
 import { inList } from "../db/d1.ts";
-import { brainReadsFit, readableSources } from "../history-access.ts";
+import { readableSources } from "../history-access.ts";
 import { authorize } from "../permissions.ts";
 import {
   brainDefaultId,
@@ -150,78 +146,6 @@ const readOf = (
 };
 
 /**
- * A chat's person may still read a source now restricted to a team.
- * The workflow must enforce that team too. Check each person separately:
- * a run may take events from people other than the one who started it.
- * Only look up workflow grants for reads that need a narrower audience.
- */
-const chatAudienceChecked = async (
-  env: Env,
-  rows: EvidenceRead["pins"],
-  runs: ReadonlyMap<string, EvidenceRun>,
-  checked: Checked
-): Promise<void> => {
-  const restricted: {
-    runId: string;
-    workflowId: string;
-    personId: string;
-    sources: string[];
-  }[] = [];
-  const byPerson = Map.groupBy(rows, ({ runId, personId }) =>
-    JSON.stringify([runId, personId])
-  );
-  await Promise.all(
-    [...byPerson.values()].map(async (pins) => {
-      const [first] = pins;
-      if (!first) {
-        return;
-      }
-      const { runId, personId } = first;
-      const run = runs.get(runId);
-      if (!run || checked.refused.has(runId) || checked.failed.has(runId)) {
-        return;
-      }
-      const sources = pins.map(({ sourceId }) => sourceId);
-      try {
-        if (!(await brainReadsFit(env, personId, sources))) {
-          restricted.push({
-            runId,
-            workflowId: run.workflowId,
-            personId,
-            sources,
-          });
-        }
-      } catch (error) {
-        settled(checked, [runId], error);
-      }
-    })
-  );
-  if (restricted.length === 0) {
-    return;
-  }
-  const teams = workflowBrainTeamsOf(
-    env,
-    restricted.map((run) => run.workflowId)
-  );
-  await Promise.all(
-    restricted.map(async ({ runId, workflowId, personId, sources }) => {
-      try {
-        const byWorkflow = await teams;
-        const audience = byWorkflow.get(workflowId) ?? [];
-        if (
-          audience.length === 0 ||
-          !(await brainReadsFit(env, personId, sources, audience))
-        ) {
-          checked.refused.add(runId);
-        }
-      } catch (error) {
-        settled(checked, [runId], error);
-      }
-    })
-  );
-};
-
-/**
  * Recheck each chat that contributed input or event data under its own
  * agent and person (`readableSources`), once per chat across runs. A
  * person's erasure (`erasedChatPin`) permanently refuses the whole run.
@@ -229,7 +153,6 @@ const chatAudienceChecked = async (
 const chatPinsChecked = async (
   env: Env,
   allRows: EvidenceRead["pins"],
-  runs: ReadonlyMap<string, EvidenceRun>,
   checked: Checked
 ): Promise<void> => {
   const erased = new Set(
@@ -280,7 +203,6 @@ const chatPinsChecked = async (
       }
     })
   );
-  await chatAudienceChecked(env, rows, runs, checked);
 };
 
 /** A version of a source, as one key. */
@@ -316,7 +238,7 @@ const ownEvidenceChecked = async (
   const evidence =
     read === undefined ? await evidenceReadOf(env, ids) : readOf(read, ids);
   const { versions: rows, memories: memoryRows } = evidence;
-  await chatPinsChecked(env, evidence.pins, byId, checked);
+  await chatPinsChecked(env, evidence.pins, checked);
   // Each permission its recalls came through still the run's, active, now
   // (`authorize`): decided by the run's workflow and person, once each.
   // None for what it read by default (`brainDefaultId`), with no grant to

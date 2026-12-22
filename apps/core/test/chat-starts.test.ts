@@ -1,4 +1,3 @@
-import { actorOf } from "@grasp-os/shared/audit";
 import type {
   ChatListUpdate,
   ChatMessage,
@@ -229,42 +228,6 @@ describe("a chat a page starts", () => {
       listed: await titlesOf(ann.api.chats),
     }).toStrictEqual({ title: true, listed: [title, "Own"].toSorted() });
   });
-
-  it.each<{ made: string; first?: true; repeat?: true }>([
-    { made: "the company's Brain", first: true },
-    { made: "all its person may read", repeat: true },
-  ])(
-    "keeps to $made from the moment it is made, whatever a repeat of its start says",
-    async ({ first, repeat }) => {
-      const ann = await person();
-      const chatId = crypto.randomUUID();
-      const { key, title } = startOf("Depots");
-      const narrowed = async () =>
-        await chatSession(env, refOf(ann, chatId)).nextOnDraft(
-          ann.userId,
-          null
-        );
-      // Made, and nothing after: the connection broke right then.
-      await objectOf(ann).startChat(chatId, ann.userId, {
-        key,
-        title,
-        companyBrain: first,
-        by: actorOf({ userId: ann.userId, staff: false }),
-      });
-      const made = await narrowed();
-      await ann.api.chats.attachFile(
-        chatId,
-        { name: "notes.txt", bytes: new TextEncoder().encode("Notes") },
-        crypto.randomUUID(),
-        { key, title, companyBrain: repeat }
-      );
-
-      expect({ made, repeated: await narrowed() }).toStrictEqual({
-        made: first === true,
-        repeated: first === true,
-      });
-    }
-  );
 
   it("makes one chat for a start's key, however many IDs it is sent with at once", async () => {
     const ann = await person();

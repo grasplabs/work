@@ -226,7 +226,7 @@ describe("a question's mentions", () => {
     }
   });
 
-  it("offers a chat that works on a draft no team's skill, but the company's one of the same name, and pins the one picked", async () => {
+  it("offers team and company skills equally in builder and ordinary chats", async () => {
     const [builder, admin] = await Promise.all([
       signedInApi(idp, "builder"),
       signedInApi(idp, "admin"),
@@ -257,48 +257,36 @@ describe("a question's mentions", () => {
       startedChat(builder, "Depots", { make: { kind: "workflow" } }),
       startedChat(builder, "Depots"),
     ]);
-    const offered = async (chatId?: string, building?: boolean) => {
-      const skills = await builder.api.skills.forChat(chatId, building);
+    const offered = async (chatId?: string) => {
+      const skills = await builder.api.skills.forChat(chatId);
       return skills
         .filter(({ name }) => name === both || name === teams)
         .map(({ id }) => id);
     };
-    const before = {
-      fresh: await offered(undefined, true),
-      asked: await offered(aboutApp.id, true),
-      makes: await offered(makesWorkflow.id),
-      // The page's word only leaves skills out.
-      makesUnsaid: await offered(makesWorkflow.id, false),
-      ordinary: await offered(ordinary.id),
-    };
+    const expected = [`team:${team}:${both}`, `team:${team}:${teams}`];
     await personalChatsOf(builder.userId);
     const sent = await listeningModel();
     await asked(builder.api, aboutApp.id, {
       text: "Follow our way of working.",
       model,
       about: { kind: "app", id: app.id },
-      mentions: [
-        { kind: "skill", id: `company:${both}` },
-        { kind: "skill", id: `team:${team}:${teams}` },
-      ],
+      mentions: [{ kind: "skill", id: `team:${team}:${teams}` }],
     });
 
-    const company = [`company:${both}`];
     expect({
-      ...before,
-      // Its own record says it now, whatever the page does.
+      fresh: await offered(),
+      makes: await offered(makesWorkflow.id),
+      ordinary: await offered(ordinary.id),
       bound: await offered(aboutApp.id),
       told: sent.flatMap(mentionNotes).at(0),
     }).toStrictEqual({
-      fresh: company,
-      asked: company,
-      makes: company,
-      makesUnsaid: company,
-      ordinary: [`team:${team}:${both}`, `team:${team}:${teams}`],
-      bound: company,
+      fresh: expected,
+      makes: expected,
+      ordinary: expected,
+      bound: expected,
       told: [
         expect.stringContaining(
-          `skillsRead({ skill: {"scope":"company","name":"${both}"`
+          `skillsRead({ skill: {"scope":"team","team":"${team}","name":"${teams}"`
         ),
       ],
     });

@@ -16,14 +16,12 @@ import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { callAppFunction } from "./app-functions.ts";
 import type { FunctionAnswer } from "./app-functions.ts";
-import { sourcesOf } from "./app-provenance.ts";
 import { appFor, findApp } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
 import { heldAppCallsPage } from "./chat-held-calls.ts";
 import type { HeldAppCallRow } from "./chat-held-calls.ts";
 import { conversation } from "./durable-objects.ts";
-import { requireBrainAccess } from "./history-access.ts";
 import { grantedPermissions } from "./permissions.ts";
 import {
   channelWorkspaceId,
@@ -110,8 +108,7 @@ export const holdAppCall = async (
   scope: AgentScope,
   app: AppId,
   request: string,
-  kind: string,
-  teams: readonly string[]
+  kind: string
 ): Promise<HeldAppCallAnswer> => {
   const { reference } = referenceSchema.parse(JSON.parse(request));
   const held = await conversation(env, scope).holdAppCall(
@@ -126,7 +123,6 @@ export const holdAppCall = async (
     },
     Date.now(),
     {
-      teams,
       runId: scope.runId,
       ...(scope.approved === undefined ? {} : { approved: scope.approved }),
     }
@@ -258,17 +254,18 @@ const runConfirmed = async (
       throw readDenied("write");
     }
   };
-  await requireGrant();
-  const { brainTeams } = await sourcesOf(env, app);
-  const inputs = await conversation(env, scope).requireBrainDestination(
-    person.userId,
-    brainTeams,
-    `app:${row.id}`
-  );
   const stillAllowed = async () => {
     await requireGrant();
-    await requireBrainAccess(env, person.userId, inputs, brainTeams);
+    if (
+      !(await conversation(env, scope).holdReadable(
+        person.userId,
+        `app:${row.id}`
+      ))
+    ) {
+      throw readDenied("write");
+    }
   };
+  await stillAllowed();
   // The chat is still the hold's agent's to work in, as for its held
   // connection calls: a write held under any other agent than the
   // platform's assistant (`chatAgentId`) is refused

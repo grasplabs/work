@@ -19,7 +19,7 @@ import { chatRefOf, ofChat } from "../chat-ref.ts";
 import { chatWorkflowOffers, workflowResources } from "../db/core/schema.ts";
 import { notNullFailed } from "../db/d1.ts";
 import { conversation } from "../durable-objects.ts";
-import { requireBrainAccess } from "../history-access.ts";
+import { readableSources } from "../history-access.ts";
 import { requireWorkContext } from "../work-contexts.ts";
 import { requireWorkflowRole } from "../workflow-resources.ts";
 import {
@@ -187,7 +187,16 @@ export const offerStart = async (
   if (sources === null) {
     throw agentErrors.create("agent.chat_not_found");
   }
-  await requireBrainAccess(env, person.userId, sources, destination.brainTeams);
+  if (sources.length > 0) {
+    const { readable: readablePins } = await readableSources(
+      env,
+      scope,
+      sources
+    );
+    if (!sources.every((source) => readablePins.has(source))) {
+      throw workflowResourceErrors.create("workflow.start_denied");
+    }
+  }
   const now = Date.now();
   try {
     await drizzle(env.DB)
@@ -286,7 +295,6 @@ export type PressLine = Extract<
   | "started"
   | "startGone"
   | "startRefused"
-  | "startRestricted"
   | "startNotNow"
   | "notYours"
   | "alreadyAnswered"
@@ -412,10 +420,7 @@ export const pressOffer = async (
       started: false,
     });
     return {
-      line:
-        agentErrors.codeOf(error) === "agent.brain_destination_denied"
-          ? "startRestricted"
-          : "startRefused",
+      line: "startRefused",
       workflow,
     };
   }

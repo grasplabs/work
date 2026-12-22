@@ -34,7 +34,7 @@ import type { ChatOwn, TurnRequest } from "./chat-harness.ts";
 import { resultLimits } from "./code-mode.ts";
 import { WebSearchDecided, webCheckpoint } from "./held-web-search.ts";
 import {
-  brainReadsFit,
+  brainReadsAreCompanyWide,
   untrustedBrainTextForWeb,
   webRead,
 } from "./history-access.ts";
@@ -278,7 +278,11 @@ export const webFor = async (
           (reads.readOutside() ||
             reads.readAttachment() ||
             reads.heldSources().some(untrustedBrainTextForWeb)) &&
-          !(await brainReadsFit(env, scope.personId, reads.heldSources()))
+          !(await brainReadsAreCompanyWide(
+            env,
+            scope.personId,
+            reads.heldSources()
+          ))
         ) {
           const id = crypto.randomUUID();
           return {
@@ -316,7 +320,7 @@ export const webFor = async (
                   method: "web.search",
                   detail: { queries: queries.length },
                 },
-                { outcome: "refused", reason: "agent.brain_destination_denied" }
+                { outcome: "refused", reason: "web.query_refused" }
               );
               throw new Error(
                 "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain."
@@ -343,11 +347,9 @@ export const webFor = async (
               queries: checked.queries,
               ...(freshness === undefined ? {} : { freshness }),
             };
-            // The search has its own destination check above. Still enforce
-            // plan mode, revocation and the live run lease at dispatch.
+            // Enforce plan mode, revocation and the live run lease at dispatch.
             await admitEffect(env, call.scope, {
               method: "web.search",
-              destination: "internal",
             });
             const grant = await signWebGrant(env.CAPABILITY_SIGNING_KEY, input);
             guard();

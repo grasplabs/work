@@ -8,11 +8,11 @@ import { addSource } from "../src/brain/index.ts";
 import { inJurisdiction } from "../src/durable-objects.ts";
 import {
   audienceCut,
+  brainReadsAreCompanyWide,
   brainVersionRead,
   encodeBrainPin,
   parseBrainPin,
   readableSources,
-  requireBrainAccess,
   skillReads,
   webRead,
 } from "../src/history-access.ts";
@@ -62,13 +62,15 @@ describe("Brain history pins", () => {
     ];
     const cache = {};
     const before = await readableSources(env, scope, pins, cache);
-    expect(before.readable).toStrictEqual(
-      new Set([personal, teams, everyone, member])
-    );
-    await requireBrainAccess(env, userId, [teams], [teamId]);
-    await expect(
-      requireBrainAccess(env, userId, [teams], [])
-    ).rejects.toMatchObject({ code: "agent.brain_destination_denied" });
+    expect({
+      before: before.readable,
+      everyone: await brainReadsAreCompanyWide(env, userId, [everyone]),
+      teams: await brainReadsAreCompanyWide(env, userId, [teams]),
+    }).toStrictEqual({
+      before: new Set([personal, teams, everyone, member]),
+      everyone: true,
+      teams: false,
+    });
     const shared = { ...scope, shared: true };
     await expect(
       audienceCut(env, shared, [personal, teams, member])
@@ -241,10 +243,5 @@ describe("Brain history pins", () => {
       valid,
     ]);
     expect(checked.readable).toStrictEqual(new Set([valid, webRead]));
-    await expect(
-      requireBrainAccess(env, userId, bad, [])
-    ).rejects.toMatchObject({
-      code: "agent.brain_destination_denied",
-    });
   });
 });

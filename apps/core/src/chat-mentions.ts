@@ -104,11 +104,10 @@ const listedMentions = async (
   env: Env,
   by: Identity,
   chatId: ChatId,
-  building: boolean,
   picked: ReadonlySet<string>
 ) => {
   const [skills, mine, company, connectors] = await Promise.all([
-    picked.has("skill") ? chatSkills(env, by.userId, chatId, building) : [],
+    picked.has("skill") ? chatSkills(env, by.userId, chatId) : [],
     picked.has("agent") ? listOwnAgents(env, by.userId) : [],
     picked.has("agent") && isAdmin(by.role) ? listAgents(env) : [],
     picked.has("connector") ? mentionableConnectors(env, by) : [],
@@ -168,14 +167,12 @@ export const mentionsOf = async (
   env: Env,
   by: Identity,
   chatId: ChatId,
-  mentions: readonly ChatMention[],
-  building: boolean
+  mentions: readonly ChatMention[]
 ): Promise<QuestionMention[]> => {
   const lists = await listedMentions(
     env,
     by,
     chatId,
-    building,
     new Set(mentions.map(({ kind }) => kind))
   );
   const found = await Promise.all(

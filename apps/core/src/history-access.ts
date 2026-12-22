@@ -1,7 +1,4 @@
-import { agentErrors } from "@grasp-os/shared/agent";
 import type { ConnectionOwner } from "@grasp-os/shared/connect";
-import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
 import type { Permission } from "@grasp-os/shared/permissions";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import { sql } from "drizzle-orm";
@@ -11,7 +8,6 @@ import { z } from "zod";
 import { connectionGrants } from "./agent-connections.ts";
 import { chatAuthority, chatContext, connectionReadOf } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
-import { appBrainReadsFit } from "./app-provenance.ts";
 import { appFor } from "./apps.ts";
 import { memberOf } from "./auth/identity.ts";
 import { activeMember } from "./auth/membership-sql.ts";
@@ -646,69 +642,38 @@ export const readableSources = async (
 };
 
 /**
- * Threat model: code can copy a passage, an entity name based on a
- * memory, or a previous turn's summary into any argument. The private
- * mark requests review. A confirmation cannot widen a source's audience.
- * Check every dependency again at the destination, including withheld
- * runs and the permanent Brain grants behind an App answer. Only count
- * teams the destination itself enforces on future readers.
+ * Whether every Brain read in `sources` is readable by the whole company
+ * (no team-only or personal Brain items): used to decide whether a Brain
+ * read should mark the chat as having read restricted content
+ * (`markPrivateRead`), and whether an ungrounded web search after
+ * untrusted input requires user confirmation.
  */
-export const brainReadsFit = async (
+export const brainReadsAreCompanyWide = async (
   env: Env,
   personId: string,
-  sources: readonly string[],
-  teams: readonly string[] = []
+  sources: readonly string[]
 ): Promise<boolean> => {
   const versions = [];
   const memories = [];
-  const apps = new Set<AppId>();
   for (const source of sources) {
-    // A public page requires confirmation for writes but has no Brain audience.
     if (source === webRead) {
       continue;
     }
     const read = parseBrainPin(source);
-    const appReadPin = appReadOf(source);
     if (read?.kind === "version") {
       versions.push({ ...read.ref, personal: read.reach === "person" });
     } else if (read?.kind === "memory") {
       const pin = read.ref;
       if (pin.store === "shared") {
-        // One a linked correction stands on, as its replay asks it: about
-        // the entity it was corrected on, retired or not.
         memories.push({
           memory: pin.memory,
           ...(read.role === "standing" ? { about: pin.basis.about } : {}),
           placement: { about: pin.basis.about, object: pin.basis.object },
         });
       }
-    } else if (appReadPin) {
-      if (appReadPin.read !== "build") {
-        const app = appIdSchema.safeParse(appReadPin.appId);
-        if (!app.success) {
-          return false;
-        }
-        apps.add(app.data);
-      }
-    } else if (!read && withheldKindOf(source) === "unknown") {
-      return false;
     }
   }
-  if (apps.size > 0 && !(await appBrainReadsFit(env, [...apps], teams))) {
-    return false;
-  }
-  return await coversBrainReads(env, personId, teams, versions, memories);
-};
-
-export const requireBrainAccess = async (
-  env: Env,
-  personId: string,
-  sources: readonly string[],
-  teams: readonly string[]
-): Promise<void> => {
-  if (!(await brainReadsFit(env, personId, sources, teams))) {
-    throw agentErrors.create("agent.brain_destination_denied");
-  }
+  return await coversBrainReads(env, personId, [], versions, memories);
 };
 
 // A resting or standing memory is a dependency, not text shown to the model.
