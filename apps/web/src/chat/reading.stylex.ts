@@ -1,4 +1,4 @@
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 /**
@@ -17,9 +17,13 @@ export const threadTop = stylex.defineVars({ room: "0px" });
 
 export const readingStyles = stylex.create({
   // The same inset as the foot around the composer. The viewport
-  // itself stays full width so both margins scroll the conversation.
+  // itself stays full width so both margins scroll the conversation. On a
+  // phone the rows' own inset is the page's: no second one round it.
   column: {
-    width: `calc(100% - 2 * ${space["4"]})`,
+    width: {
+      default: `calc(100% - 2 * ${space["4"]})`,
+      [media.maxSm]: "100%",
+    },
     maxWidth: `calc(${reading.width} - 2 * ${space["4"]})`,
     marginInline: "auto",
   },

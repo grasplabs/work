@@ -1,7 +1,13 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
 import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import { useSidebar } from "@grasp-os/ui/components/sidebar";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  font,
+  media,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouteContext } from "@tanstack/react-router";
@@ -123,7 +129,11 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  loading: { paddingBlockStart: size.appShellBar },
+  // On a phone its column is the window's width (`readingStyles.column`).
+  loading: {
+    paddingBlockStart: size.appShellBar,
+    paddingInline: { default: 0, [media.maxSm]: space["4"] },
+  },
 });
 
 /** Chat `chatId`'s page; `title` as core named it when the page loaded. */

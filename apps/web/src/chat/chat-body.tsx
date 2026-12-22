@@ -74,6 +74,8 @@ import { useWaitingForYou } from "./waiting-for-you.tsx";
 // nothing before anything is asked; and the box, or the agent's questions
 // in its place.
 
+const PHONE = media.maxSm;
+
 const styles = stylex.create({
   grow: {
     display: "flex",
@@ -90,6 +92,8 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["3"],
     paddingBlock: space["8"],
+    // On a phone what it stands in has no sides of its own.
+    paddingInline: { default: null, [PHONE]: space["4"] },
   },
   ideas: {
     display: "flex",
@@ -136,20 +140,24 @@ const styles = stylex.create({
   // The box at the chat's foot, and what stands with it: as far in from
   // the panel's sides and foot as the page's words are (#2503's), or,
   // docked beside the page, as far from the gutter's seam as from the
-  // window's end and foot (the panels' `panelFoot`).
+  // window's end and foot (the panels' `panelFoot`). On a phone, 12px from
+  // the window's sides and foot.
   footer: {
     display: "flex",
     flexDirection: "column",
     flexShrink: 0,
     gap: space["1"],
-    paddingInline: panelFoot.room,
-    paddingBlockEnd: panelFoot.room,
+    paddingInline: { default: panelFoot.room, [PHONE]: space["3"] },
+    paddingBlockEnd: { default: panelFoot.room, [PHONE]: space["3"] },
   },
   // In the chat's column (`chatColumn`) the box stands in as far as the
   // thread's rows put their words (MessageScrollerItem's own space4): its
   // edges are the edges of the answers' words and of the person's
-  // questions.
-  footerInColumn: { paddingInline: space["4"] },
+  // questions. On a phone it stands 12px from the window's sides, a little
+  // wider than those words.
+  footerInColumn: {
+    paddingInline: { default: space["4"], [PHONE]: space["3"] },
+  },
   // The box as wide as the foot it stands in, as #2503's: full screen and
   // on a chat's page, its column's width, never the box's own most.
   box: { maxWidth: "none" },
@@ -180,7 +188,8 @@ export const chatColumn = stylex.create({
     maxWidth: reading.width,
     marginInline: "auto",
     paddingBlockStart: space["2"],
-    paddingInline: space["4"],
+    // On a phone what stands in it brings its own inset, as on a chat's page.
+    paddingInline: { default: space["4"], [PHONE]: 0 },
   },
 });
 

@@ -901,6 +901,8 @@ const CARD_CORNER = `calc(${radius.promptInputRadius} - 2px)`;
 // true half circles and its corner eases to the card's 22px and back with no jump, as a corner
 // written as radius.full (thousands of pixels) never could.
 const CAPSULE_CORNER = `calc(${space["2"]} + ${space["4"]})`;
+// The room a one-row card keeps over and under its row.
+const ROW_ROOM = "--prompt-input-row-room";
 const TYPING = media.maxSmOrCoarse;
 const COARSE = media.pointerCoarse;
 // A footer too narrow to keep the count beside Submit: under 30rem. A container query cannot read
@@ -1230,10 +1232,21 @@ const styles = stylex.create({
     gridTemplateColumns: "auto minmax(0, 1fr) auto",
     gridTemplateAreas: '"header header header" "start field end"',
     alignItems: "center",
+    // The row, under any header, takes the capsule's whole height but the room over and under it, so
+    // one shorter than that (a voice's, on a touch screen) stands in its middle. A least height on
+    // the card would not do it: a fieldset's grid is not stretched to it.
+    gridTemplateRows: `auto minmax(calc(2 * (${CAPSULE_CORNER} - var(${ROW_ROOM}))), auto)`,
     columnGap: space["2"],
     // A capsule: 32px controls 8px from its edge, 48px tall, as round as it is tall, its ends true
-    // half circles (round arcs: a squircle's corner reads boxy at this size).
-    padding: space["2"],
+    // half circles (round arcs: a squircle's corner reads boxy at this size). On a touch screen the
+    // text alone is 44px tall, so the card keeps only what is left of the 48px over and under it:
+    // the same capsule, Submit as round in its end as with a pointer.
+    [ROW_ROOM]: {
+      default: space["2"],
+      [COARSE]: `calc(${space["2"]} - (${size.tapTarget} - ${size.controlSm}) / 2)`,
+    },
+    paddingInline: space["2"],
+    paddingBlock: `var(${ROW_ROOM})`,
     borderRadius: CAPSULE_CORNER,
     cornerShape: "round",
     // Flat and calm: a hairline edge and a one-pixel contact shadow in the faintest shade, barely
@@ -1254,8 +1267,10 @@ const styles = stylex.create({
   compactTall: {
     gridTemplateAreas:
       '"header header header" "field field field" "start . end"',
+    gridTemplateRows: "none",
     // The text a step above the row: each control's touch target reaches the middle between.
     "--tap-room-block": `calc(${space["2"]} / 2)`,
+    [ROW_ROOM]: space["2"],
     borderRadius: CARD_CORNER,
   },
   // A file is dragged over the page: the card is a target, tinted in mint, its words say what a
@@ -1293,11 +1308,11 @@ const styles = stylex.create({
     paddingInline: space["4"],
     paddingBlockStart: space["4"],
   },
-  // In one row the card's 8px is already round the header, which keeps its own inset.
+  // In one row the card's own room is already round the header, which keeps its own inset.
   compactHeader: {
     gridArea: "header",
     marginInline: `calc(-1 * ${space["2"]})`,
-    marginBlockStart: `calc(-1 * ${space["2"]})`,
+    marginBlockStart: `calc(-1 * var(${ROW_ROOM}))`,
     marginBlockEnd: space["1"],
   },
   // The files take the header's whole line, their cards 16px from the card's top and side (the
