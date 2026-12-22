@@ -910,23 +910,45 @@ const overWords = ({
   busy,
   onRemoveFile,
   onRemoveQuote,
+  toWords,
 }: {
   files: readonly CardFile[];
   quote: string | undefined;
   busy: boolean;
   onRemoveFile: ((id: string) => void) | undefined;
   onRemoveQuote: () => void;
+  /** Puts the cursor in the words, once what held the focus is taken out. */
+  toWords: () => void;
 }) =>
   files.length === 0 && quote === undefined ? null : (
     <PromptInputHeader>
       {quote === undefined ? null : (
         <QuotedInBox
-          onRemove={busy ? undefined : onRemoveQuote}
+          onRemove={
+            busy
+              ? undefined
+              : () => {
+                  onRemoveQuote();
+                  toWords();
+                }
+          }
           quote={quote}
         />
       )}
       {files.length === 0 ? null : (
-        <TrayFiles files={files} onRemove={busy ? undefined : onRemoveFile} />
+        <TrayFiles
+          files={files}
+          onRemove={
+            busy || onRemoveFile === undefined
+              ? undefined
+              : (id) => {
+                  onRemoveFile(id);
+                  if (files.length === 1) {
+                    toWords();
+                  }
+                }
+          }
+        />
       )}
     </PromptInputHeader>
   );
@@ -1437,7 +1459,8 @@ export const Composer = ({
     description,
     inlineFiles
   );
-  const question = askedWords(textOf(value), files);
+  const words = textOf(value);
+  const question = askedWords(words, files);
   const models = offered ?? noModels;
   // No AI provider to call yet: the box takes nothing. Not while the models
   // are still being read, so what is typed then stays.
@@ -1553,6 +1576,8 @@ export const Composer = ({
           onRemoveFile,
           onRemoveQuote: () => {
             onWhole(text);
+          },
+          toWords: () => {
             controller.focus({ at: "end" });
           },
         })}
@@ -1573,7 +1598,7 @@ export const Composer = ({
             before={before}
             answerer={answerer}
             typed={typed}
-            onMention={mentionFrom(mentioning, controller, menu, question)}
+            onMention={mentionFrom(mentioning, controller, menu, words)}
             plan={plan}
             modeDisabled={!dictates || busy}
             attaches={onAttach !== undefined}

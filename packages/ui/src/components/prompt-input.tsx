@@ -3639,6 +3639,9 @@ export const PromptInput = ({
         if (tokens.length > 0 || text !== "") {
           controller.editor.element?.focus({ preventScroll: true });
           controller.insert([...tokens, text], { at });
+        } else if (controller.editor.selection() === null) {
+          // The caller keeps the files elsewhere: the person writes on.
+          controller.focus({ at: "end" });
         }
       }
     );

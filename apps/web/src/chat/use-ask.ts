@@ -186,16 +186,32 @@ const attachAll = async (
   return fileIds;
 };
 
+/** The draft a question taken back puts into the box. */
+const draftBack = ({ draftText, text }: PendingQuestion): string =>
+  draftText ?? text;
+
+/**
+ * What parts the words of a question taken back from those typed since: a
+ * blank line, or nothing where it was only pictures over the box.
+ */
+const gapAfter = (pending: PendingQuestion): string =>
+  quoteOf(draftBack(pending)).words.trim() === "" &&
+  pending.files.every(({ offset }) => offset === undefined)
+    ? ""
+    : "\n\n";
+
 /**
  * The files a question taken back carries, and the box's own
  * (`own`), into the box: at most as many as a question carries, the returned
- * ones first; any over that stay out, and the box says so.
+ * ones first; any over that stay out, and the box says so. Those in the words
+ * go before those over them, as the words number them.
  */
 const filesBack = (
   pending: PendingQuestion,
   own: readonly PendingFile[]
 ): { files: readonly PendingFile[]; problem: string | undefined } => {
-  const shift = quoteOf(pending.draftText ?? pending.text).words.length + 2;
+  const shift =
+    quoteOf(draftBack(pending)).words.length + gapAfter(pending).length;
   const back = [
     ...pending.files,
     ...own.map((each) =>
@@ -204,8 +220,12 @@ const filesBack = (
         : { ...each, offset: each.offset + shift }
     ),
   ];
+  const kept = back.slice(0, chatFilesPerQuestionMax);
   return {
-    files: back.slice(0, chatFilesPerQuestionMax),
+    files: [
+      ...kept.filter(({ offset }) => offset !== undefined),
+      ...kept.filter(({ offset }) => offset === undefined),
+    ],
     problem:
       back.length > chatFilesPerQuestionMax
         ? failureText(agentErrors.create("agent.too_many_files"))
@@ -517,9 +537,12 @@ export const useAsk = (
       });
       // Its files, its words and what they mention, into the draft.
       keepDraftFiles(draftKey, filesBack(here, draftFilesAt(draftKey)).files);
-      const restored = here.draftText ?? here.text;
+      const restored = draftBack(here);
       changeDraft((now) => ({
-        text: now.text === "" ? restored : `${restored}\n\n${now.text}`,
+        text:
+          now.text === ""
+            ? restored
+            : `${restored}${gapAfter(here)}${now.text}`,
         mentions: [
           ...here.mentions,
           ...now.mentions.filter(

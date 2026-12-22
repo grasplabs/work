@@ -36,7 +36,7 @@
   },
   {
     "path": "src/components/attachment.tsx",
-    "reason": "AttachmentActions takes standing: always visible, and over a picture a solid dark disc in its corner with a finger's room round it, for the composer's tray. A vertical Attachment without words is the picture alone: no padding, ground or edge round it, and a vertical one's picture has pictureEdge inside its corner.",
+    "reason": "AttachmentActions takes standing: always visible, and over a picture a solid dark disc in its corner with a finger's room round it, for the composer's tray. A vertical Attachment without words is the picture alone: no padding, ground or edge round it, and a vertical one's picture has pictureEdge inside its corner. AttachmentMedia tells its caller when a picture will not load (onError), so the tray can show the file's name instead.",
     "since": "2026-12-22"
   },
   {
@@ -241,7 +241,7 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
-    "reason": "PromptInput can hand files to the caller with a selection-aware token inserter. Inline attachment tokens use the same keyboard-accessible remove action as the tray. With wordless, a message whose files the caller keeps can be sent without words.",
+    "reason": "PromptInput can hand files to the caller with a selection-aware token inserter. Inline attachment tokens use the same keyboard-accessible remove action as the tray. With wordless, a message whose files the caller keeps can be sent without words, and focus goes back to the text once they are picked.",
     "since": "2026-12-16"
   },
   {

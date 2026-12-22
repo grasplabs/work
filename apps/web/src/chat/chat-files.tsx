@@ -260,9 +260,10 @@ const TrayFile = ({
   const { t } = useLingui();
   const [failed, setFailed] = useState(false);
   const picture = !failed && isPicture(file);
-  const { url } = useOwnPicture(picture ? file.file : undefined, () => {
+  const fail = () => {
     setFailed(true);
-  });
+  };
+  const { url } = useOwnPicture(picture ? file.file : undefined, fail);
   const { id, name } = file;
   return (
     <Attachment
@@ -272,7 +273,12 @@ const TrayFile = ({
     >
       <AttachmentMedia
         src={picture ? url : undefined}
-        type={fileMediaType(name)}
+        // A pasted picture's name may not say what it is.
+        type={
+          (file.file === undefined ? undefined : pictureType(file.file)) ??
+          fileMediaType(name)
+        }
+        onError={fail}
       />
       {picture ? (
         <span {...stylex.props(visuallyHidden)}>{name}</span>

@@ -639,6 +639,12 @@ const cards = (): string[] =>
     .map((each) => each.getAttribute("aria-label") ?? "")
     .filter((name) => name.startsWith("Remove "));
 
+/** The files over the box that show their name. */
+const fileNames = (): string[] =>
+  [...document.querySelectorAll('[data-slot="attachment-title"]')].map(
+    (each) => each.textContent
+  );
+
 /** Asks `question` from the box. */
 const asks = async (question: string): Promise<void> => {
   await act(async () => {
@@ -1237,9 +1243,15 @@ describe("Chat's start", () => {
     expect(panel()).toBeNull();
   });
 
-  it("opens from the + menu, a space after the words", async () => {
+  it.each([
+    ["a space after the words", "Ask", "Ask @"],
+    ["with no space where only a picture is over the box", "", "@"],
+  ])("opens from the + menu, %s", async (_, words, asked) => {
     await shown();
-    await write("Ask");
+    await write(words);
+    if (words === "") {
+      await pasteFile("roof.png", "image/png");
+    }
     await press(buttonNamed("Add"));
     await settled();
     await press(
@@ -1251,7 +1263,9 @@ describe("Chat's start", () => {
     expect({
       box: box().textContent,
       rows: mentionRows().length,
-    }).toStrictEqual({ box: "Ask @", rows: 5 });
+    }).toStrictEqual({ box: asked, rows: 5 });
+    // The next test's box shares this draft.
+    await press(buttonNamed("Remove roof.png"));
   });
 
   it("opens from the + menu after a pasted file, and sends what is picked after the file's reference", async () => {
@@ -2538,6 +2552,47 @@ describe("Chat's start", () => {
       attached: ["roof.png"],
       text: "[Attachment 1]",
     });
+  });
+
+  it("shows a picture that will not load by its name", async () => {
+    // The test DOM loads no picture, and says each has failed already.
+    vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(
+      false
+    );
+    await shown();
+    await pasteFile("roof.png", "image/png");
+    const picture = await vi.waitFor(async () => {
+      await settled();
+      const shownAs = document.querySelector('[data-slot="attachment"] img');
+      expect(shownAs).not.toBeNull();
+      return shownAs;
+    });
+    const before = fileNames();
+    await act(async () => {
+      picture?.dispatchEvent(new Event("error"));
+      await Promise.resolve();
+    });
+    expect({ before, after: fileNames(), cards: cards() }).toStrictEqual({
+      before: [],
+      after: ["roof.png"],
+      cards: ["Remove roof.png"],
+    });
+    await press(buttonNamed("Remove roof.png"));
+  });
+
+  it("puts the cursor back in the box once a picture is picked, and once the last is taken off", async () => {
+    await shown();
+    buttonNamed("Add")?.focus();
+    await pickFiles(new File(["image"], "roof.png", { type: "image/png" }));
+    const picked = document.activeElement === box();
+    buttonNamed("Remove roof.png")?.focus();
+    await press(buttonNamed("Remove roof.png"));
+    await settled();
+    expect({
+      picked,
+      removed: document.activeElement === box(),
+      cards: cards(),
+    }).toStrictEqual({ picked: true, removed: true, cards: [] });
   });
 
   it("pastes a file between words and sends the files in reading order after keyboard deletion", async () => {

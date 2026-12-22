@@ -155,6 +155,8 @@ export interface AttachmentMediaProps {
    * (`<Icon icon={SheetIcon} />`). A picture from `src` still shows over it.
    */
   children?: ReactNode;
+  /** The picture from `src` will not load, and the mark shows in its place. */
+  onError?: () => void;
   /** Where it sits. */
   style?: LayoutStyle;
 }
@@ -653,6 +655,7 @@ export const AttachmentMedia = ({
   allowRemote = false,
   type,
   children,
+  onError,
   style,
 }: AttachmentMediaProps) => {
   const { state, size, orientation } = use(CardContext);
@@ -661,6 +664,10 @@ export const AttachmentMedia = ({
   const safe = safeMediaSrc(src, { remote: allowRemote });
   const picture = safe !== null && safe !== broken ? safe : null;
   const video = type?.startsWith("video/") === true;
+  const fail = () => {
+    setBroken(picture);
+    onError?.();
+  };
   return (
     <span
       aria-hidden="true"
@@ -682,9 +689,7 @@ export const AttachmentMedia = ({
           src={picture}
           muted
           preload="metadata"
-          onError={() => {
-            setBroken(picture);
-          }}
+          onError={fail}
           {...stylex.props(styles.picture)}
         />
       )}
@@ -696,12 +701,10 @@ export const AttachmentMedia = ({
           // A picture that failed before the page came alive sent its error to no one.
           ref={(node) => {
             if (node?.complete === true && node.naturalWidth === 0) {
-              setBroken(picture);
+              fail();
             }
           }}
-          onError={() => {
-            setBroken(picture);
-          }}
+          onError={fail}
           {...stylex.props(styles.picture)}
         />
       )}
