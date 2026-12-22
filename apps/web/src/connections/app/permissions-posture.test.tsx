@@ -139,8 +139,8 @@ const redrawn = async (
   await shown(tools, props);
 };
 
-/** The line under the heading for whoever isn't shown the choices of the account connected `forWhom`. */
-const lineFor = async (forWhom: "company" | "you") => {
+/** The line under the heading with an account connected and nothing to choose, as the host says whose choice it is. */
+const lineFor = async (companyDecides: boolean) => {
   await redrawn(workspace(), {
     app: {
       id: "workspace",
@@ -148,9 +148,10 @@ const lineFor = async (forWhom: "company" | "you") => {
       description: "",
       tools: workspace(),
       chosen: false,
+      companyDecides,
       connection: {
         account: "office@acme.test",
-        forWhom,
+        forWhom: "company",
         by: "Ada",
         on: "Nov 14",
         state: "works",
@@ -171,6 +172,19 @@ const wordsOf = (element: Element): string => {
     hidden.remove();
   }
   return copy.textContent.trim();
+};
+
+/** The name a reader hears of a control: what labels it, in place of its text where anything does. */
+const nameOf = (element: Element): string => {
+  const labels = (element.getAttribute("aria-labelledby") ?? "")
+    .split(" ")
+    .flatMap((id) => {
+      const label = id === "" ? null : document.querySelector(`[id="${id}"]`);
+      return label === null ? [] : [wordsOf(label)];
+    });
+  return labels.length > 0
+    ? labels.join(" ")
+    : (element.getAttribute("aria-label") ?? wordsOf(element));
 };
 
 const press = async (element: Element | null | undefined): Promise<void> => {
@@ -220,14 +234,15 @@ const rowOf = (name: string): HTMLElement | undefined =>
     ),
   ].find((each) => wordsOf(each).startsWith(name));
 
-/** Each service's row, as a reader hears it closed: its name, how many tools it has, and its mode. */
+/** Each service's row, as a reader hears it closed: its name, how many tools it has, and its mode, the menu's name where it has one. */
 const services = (): string[] =>
   [...document.querySelectorAll('[data-slot="app-service"]')].map((each) => {
     const open = each.querySelector("button[aria-expanded]");
-    const mode = open?.nextElementSibling;
+    const mode =
+      each.querySelector('[aria-haspopup="menu"]') ?? open?.nextElementSibling;
     return [open, mode]
       .flatMap((part) =>
-        part === null || part === undefined ? [] : [wordsOf(part)]
+        part === null || part === undefined ? [] : [nameOf(part)]
       )
       .join(", ");
   });
@@ -244,11 +259,15 @@ const heads = (): string[] =>
     .filter((list) => list.querySelector(':scope > [data-slot="app-tool"]'))
     .map((list) => wordsOf(list.previousElementSibling ?? list));
 
+/** The menu of the service named `service`, by the name a reader hears. */
+const menuOf = (service: string): Element | undefined =>
+  [...document.querySelectorAll('[aria-haspopup="menu"]')].find((each) =>
+    nameOf(each).startsWith(`What Grasp may do: ${service} `)
+  );
+
 /** The modes the menu of `service` offers, as a person opens it, and the one it stands at. */
 const modesOf = async (service: string): Promise<string[]> => {
-  await press(
-    document.querySelector(`[aria-label="What Grasp may do: ${service}"]`)
-  );
+  await press(menuOf(service));
   const modes = [...document.querySelectorAll('[role="menuitemradio"]')].map(
     (each) =>
       `${wordsOf(each)}${each.getAttribute("aria-checked") === "true" ? " (on)" : ""}`
@@ -263,9 +282,7 @@ const modesOf = async (service: string): Promise<string[]> => {
 
 /** Sets `service` to `mode` from its menu. */
 const mode = async (service: string, choice: string): Promise<void> => {
-  await press(
-    document.querySelector(`[aria-label="What Grasp may do: ${service}"]`)
-  );
+  await press(menuOf(service));
   await press(
     [...document.querySelectorAll('[role="menuitemradio"]')].find(
       (each) => wordsOf(each) === choice
@@ -320,9 +337,9 @@ describe("what Grasp may do with a connection", () => {
       line: "Reads run on their own; changes always ask in chat first.",
       postures: ["Read & ask (on)", "Read only"],
       services: [
-        "Mail 3 tools, Read & ask",
-        "Calendar 2 tools, Read & ask",
-        "Files 2 tools, Read only",
+        "Mail 3 tools, What Grasp may do: Mail Read & ask",
+        "Calendar 2 tools, What Grasp may do: Calendar Read & ask",
+        "Files 2 tools, What Grasp may do: Files Read only",
       ],
       // Files only reads: no Read & ask to pick.
       files: ["Read only (on)", "Off"],
@@ -439,14 +456,14 @@ describe("what Grasp may do with a connection", () => {
     expect({ one, reads, three, sent }).toStrictEqual({
       one: {
         postures: ["Read & ask", "Read only"],
-        mail: "Mail 3 tools, Read & ask · 1 off",
+        mail: "Mail 3 tools, What Grasp may do: Mail Read & ask · 1 off",
       },
       reads: [
         // Its one change off: it reads only, and nothing is set apart.
-        "Calendar 2 tools, Read only",
-        "Files 2 tools, Read only · 1 off",
+        "Calendar 2 tools, What Grasp may do: Calendar Read only",
+        "Files 2 tools, What Grasp may do: Files Read only · 1 off",
       ],
-      three: "Mail 3 tools, Off",
+      three: "Mail 3 tools, What Grasp may do: Mail Off",
       sent: [
         [
           { id: "mail_list", choice: "read" },
@@ -463,9 +480,9 @@ describe("what Grasp may do with a connection", () => {
     expect({ postures: postures(), services: services() }).toStrictEqual({
       postures: ["Read & ask", "Read only"],
       services: [
-        "Mail 3 tools, Off",
-        "Calendar 2 tools, Off",
-        "Files 2 tools, Off",
+        "Mail 3 tools, What Grasp may do: Mail Off",
+        "Calendar 2 tools, What Grasp may do: Calendar Off",
+        "Files 2 tools, What Grasp may do: Files Off",
       ],
     });
   });
@@ -510,8 +527,7 @@ describe("what Grasp may do with a connection", () => {
 
     expect({
       postures: postures(),
-      menus: document.querySelectorAll('[aria-label^="What Grasp may do:"]')
-        .length,
+      menus: document.querySelectorAll('[aria-haspopup="menu"]').length,
       switches: Object.keys(switches()).length,
       mail: services()[0],
       tools: toolRows().slice(0, 3),
@@ -541,8 +557,8 @@ describe("what Grasp may do with a connection", () => {
       stale: toolRows().find((each) => each.startsWith("Create event")),
     }).toStrictEqual({
       services: [
-        "Mail 3 tools, Read & ask",
-        "Calendar 2 tools, Read only",
+        "Mail 3 tools, What Grasp may do: Mail Read & ask",
+        "Calendar 2 tools, What Grasp may do: Calendar Read only",
         "Files 2 tools, Blocked for your company",
       ],
       lock: "Send email",
@@ -681,13 +697,13 @@ describe("what Grasp may do with a connection", () => {
     });
   });
 
-  it("asks nobody to connect an account where one is connected whose choices they aren't shown", async () => {
+  it("asks nobody to connect an account where one is connected, and says the company decides only where the host does", async () => {
     expect({
-      company: await lineFor("company"),
-      own: await lineFor("you"),
+      company: await lineFor(true),
+      waiting: await lineFor(false),
     }).toStrictEqual({
       company: "Your company decides what Grasp may do with its account.",
-      own: undefined,
+      waiting: undefined,
     });
   });
 });
@@ -785,9 +801,9 @@ describe("the company's block list", () => {
       admin: {
         postures: ["Read & ask", "Read only"],
         services: [
-          "Mail 3 tools, Read & ask · 1 off",
-          "Calendar 2 tools, Read & ask",
-          "Files 2 tools, Off",
+          "Mail 3 tools, What Grasp may do: Mail Read & ask · 1 off",
+          "Calendar 2 tools, What Grasp may do: Calendar Read & ask",
+          "Files 2 tools, What Grasp may do: Files Off",
         ],
         switches: {
           "List messages": "on",
@@ -811,6 +827,74 @@ describe("the company's block list", () => {
         ],
         sent: [],
       },
+    });
+  });
+
+  it("lets a switched-off tool and a switched-off service through again, and blocks them again, each press only what it names", async () => {
+    let blocked = ["mail_send", "files_list", "files_read"];
+    const calls: { id: string; blocked: boolean }[][] = [];
+    const props: Partial<AppPageProps> = {
+      onBlock: async (changes) => {
+        calls.push([...changes]);
+        const pressed = new Set(changes.map(({ id }) => id));
+        blocked = [
+          ...blocked.filter((id) => !pressed.has(id)),
+          ...changes.flatMap((each) => (each.blocked ? [each.id] : [])),
+        ];
+        await Promise.resolve();
+      },
+    };
+    /** The rows of Mail and Files once the host has read its list again. */
+    const readAgain = async () => {
+      await redrawn(blockList(blocked), props);
+      const [mail, , files] = services();
+      return { mail, files };
+    };
+    const before = await readAgain();
+    await press(switchOf("Send email"));
+    const toolOn = await readAgain();
+    await press(switchOf("Send email"));
+    const toolOff = await readAgain();
+    await mode("Files", "Read only");
+    const serviceOn = await readAgain();
+    await mode("Files", "Off");
+    const serviceOff = await readAgain();
+
+    const off = {
+      mail: "Mail 3 tools, What Grasp may do: Mail Read & ask · 1 off",
+      files: "Files 2 tools, What Grasp may do: Files Off",
+    };
+    expect({
+      before,
+      toolOn,
+      toolOff,
+      serviceOn,
+      serviceOff,
+      calls,
+    }).toStrictEqual({
+      before: off,
+      toolOn: {
+        ...off,
+        mail: "Mail 3 tools, What Grasp may do: Mail Read & ask",
+      },
+      toolOff: off,
+      serviceOn: {
+        ...off,
+        files: "Files 2 tools, What Grasp may do: Files Read only",
+      },
+      serviceOff: off,
+      calls: [
+        [{ id: "mail_send", blocked: false }],
+        [{ id: "mail_send", blocked: true }],
+        [
+          { id: "files_list", blocked: false },
+          { id: "files_read", blocked: false },
+        ],
+        [
+          { id: "files_list", blocked: true },
+          { id: "files_read", blocked: true },
+        ],
+      ],
     });
   });
 
@@ -861,11 +945,11 @@ describe("the company's block list", () => {
         still: false,
         sent: 1,
       },
-      meanwhile: { mail: "Mail 3 tools, Off", sent: 1 },
+      meanwhile: { mail: "Mail 3 tools, What Grasp may do: Mail Off", sent: 1 },
       refused: [
-        "Mail 3 tools, Off",
-        "Calendar 2 tools, Read & ask",
-        "Files 2 tools, Read only",
+        "Mail 3 tools, What Grasp may do: Mail Off",
+        "Calendar 2 tools, What Grasp may do: Calendar Read & ask",
+        "Files 2 tools, What Grasp may do: Files Read only",
       ],
       calls: [
         ["mail_send off", "mail_draft off", "cal_create off"],
@@ -896,7 +980,7 @@ describe("the company's block list", () => {
       pressed,
       refused: switches()["List files"],
     }).toStrictEqual({
-      calendar: "Calendar 2 tools, Read only",
+      calendar: "Calendar 2 tools, What Grasp may do: Calendar Read only",
       pressed: "off",
       refused: "on",
     });

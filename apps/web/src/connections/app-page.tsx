@@ -445,7 +445,7 @@ export const IntegrationAppPage = ({
   const rankOf = (id: string): number => rank.get(id) ?? rank.size;
   const shown =
     chosen.tools === undefined
-      ? app
+      ? { ...app, companyDecides: chosen.companyDecides }
       : {
           ...app,
           tools: chosen.tools.toSorted((a, b) => rankOf(a.id) - rankOf(b.id)),

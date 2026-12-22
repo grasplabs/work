@@ -2249,6 +2249,62 @@ describe("the Connectors pages, back from a sign-in", () => {
     });
   });
 
+  it("says the company decides only to whoever may not choose for its account, never where an account of theirs to choose for is signed out, loading or not read", async () => {
+    const page = `/connectors/connector:${linear.id}?tab=settings`;
+    const member = person({ role: "user" });
+    /** The section's line for \`identity\`, who has these accounts. */
+    const lineOf = async (
+      connections: ListedConnection[],
+      identity: Identity
+    ) => {
+      await shown(page, connections, identity);
+      const line = cardLine();
+      unmounted();
+      return line;
+    };
+    const signedOut = { status: "needs_reauth" as const };
+    const lines = {
+      member: await lineOf([sharedLinear], member),
+      memberSignedOut: await lineOf(
+        [{ ...sharedLinear, ...signedOut }],
+        member
+      ),
+      memberOwnSignedOut: await lineOf(
+        [sharedLinear, linearConnection(signedOut)],
+        member
+      ),
+      adminSignedOut: await lineOf(
+        [{ ...sharedLinear, ...signedOut }],
+        person()
+      ),
+    };
+    const read = Promise.withResolvers<null>();
+    choiceAsks.held = read.promise;
+    await shown(page, [sharedLinear]);
+    const loading = cardLine();
+    await act(async () => {
+      read.reject(new Error("Not read"));
+      await Promise.resolve();
+    });
+    await settled();
+
+    const company = "Your company decides what Grasp may do with its account.";
+    expect({
+      ...lines,
+      loading,
+      failed: cardLine(),
+      failedNotes: notes().length,
+    }).toStrictEqual({
+      member: company,
+      memberSignedOut: company,
+      memberOwnSignedOut: undefined,
+      adminSignedOut: undefined,
+      loading: undefined,
+      failed: undefined,
+      failedNotes: 1,
+    });
+  });
+
   it("says a signed-out connection at an address of the company's own waits to be connected again, as it can't be signed in to again here", async () => {
     await shown(
       "/connectors/native:books?tab=settings",

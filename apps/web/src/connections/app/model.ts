@@ -114,6 +114,12 @@ export interface App {
    * @default whether it has a connection
    */
   chosen?: boolean;
+  /**
+   * Whether it is connected with the company's account and its choices aren't this person's to
+   * make: the host's to say, as it knows who they are.
+   * @default false
+   */
+  companyDecides?: boolean;
   /** How many tools it has, where `tools` is not loaded. */
   toolCount?: number;
   /** Its connection, when it has one: the one its tile, panel and head speak of. */

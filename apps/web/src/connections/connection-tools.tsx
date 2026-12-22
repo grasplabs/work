@@ -94,6 +94,8 @@ export interface ConnectionTools {
   notes: ReactNode;
   /** Whose tools these are: the connection shown, or the block view. */
   of: string | undefined;
+  /** Whether nothing here is this person's to choose, as the account is the company's and they are no admin. */
+  companyDecides: boolean;
   /** Saves some choices: it ends once they are made and read again, or refused (said in a toast). */
   onToolsChange:
     | ((
@@ -787,6 +789,13 @@ export const useConnectionTools = ({
     ),
     notes: undefined,
     of: current,
+    // With none of these to choose for, a shared connection not
+    // disconnected is another's to choose for (`choosesTools`).
+    companyDecides:
+      current === undefined &&
+      integration.connections.some(
+        ({ scope, status }) => scope === "shared" && status !== "disconnected"
+      ),
     onToolsChange: undefined,
     onBlock: undefined,
   };

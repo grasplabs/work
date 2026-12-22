@@ -281,12 +281,17 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   chevronOpen: { transform: "rotate(90deg)" },
-  serviceName: { minWidth: 0, fontWeight: font.weightMedium },
+  serviceName: {
+    minWidth: 0,
+    fontWeight: font.weightMedium,
+    overflowWrap: "anywhere",
+  },
   quiet: { color: colors.mutedForeground },
-  // The mode's words end on the line the switches under them end on, past a ghost button's padding.
+  // The mode's words end on the line the switches under them end on, past a ghost button's padding;
+  // no wider than the row, so long ones wrap inside the list.
   mode: {
     [ghostVars.ink]: colors.mutedForeground,
-    flexShrink: 0,
+    maxWidth: `calc(100% + ${space["3"]})`,
     marginInlineStart: "auto",
     marginInlineEnd: `calc(-1 * ${space["3"]})`,
   },
@@ -459,6 +464,7 @@ const ServiceMode = ({
   perms: Permissions;
   words: AppIntegrationWords;
 }) => {
+  const id = useId();
   if (perms.surface === "preview") {
     return null;
   }
@@ -488,10 +494,17 @@ const ServiceMode = ({
   ];
   return (
     <span {...stylex.props(styles.mode)}>
+      <span id={`${id}-of`} {...stylex.props(visuallyHidden)}>
+        {words.choiceOf(name)}
+      </span>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button aria-label={words.choiceOf(name)} size="xs" variant="ghost">
-            {mode}
+          <Button
+            aria-labelledby={`${id}-of ${id}-mode`}
+            size="xs"
+            variant="ghost"
+          >
+            <span id={`${id}-mode`}>{mode}</span>
             <Icon icon={ChevronDownIcon} />
           </Button>
         </DropdownMenuTrigger>
@@ -794,11 +807,10 @@ export const PosturePermissions = ({
   if (surface === "block") {
     line = words.mayDoBlock(app.name);
   } else if (surface === "preview") {
-    // Connected, but its choices aren't this person's to see: the company's account is said to be
-    // the company's; of their own, the host's notice says what it waits for.
-    const { connection } = app;
-    line = connection === undefined ? words.mayDoPreview : undefined;
-    if (connection?.forWhom === "company") {
+    // Connected, with nothing to choose now: whose choice it is where that is the company's, else
+    // the host's notice says what it waits for.
+    line = app.connection === undefined ? words.mayDoPreview : undefined;
+    if (app.companyDecides === true) {
       line = words.mayDoCompany;
     }
   }
