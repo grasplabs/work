@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { execute } from "./connections-seed.ts";
 import { test } from "./csp.ts";
@@ -728,7 +728,18 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await expect(rail).toBeVisible();
   await expect(log).toHaveCSS("overscroll-behavior-y", "none");
   await expect(page.locator("html")).toHaveCSS("overscroll-behavior-y", "none");
-  await expect(log).toHaveCSS("mask-image", /4px.*8px.*12px.*16px/u);
+  // Rows dissolve under the bar, and only where some are past it. Over the
+  // box nothing fades: they run right up to it, and the last rests clear.
+  const underBar = /rgba\(0, 0, 0, 0\).* 64px, .*rgb\(0, 0, 0\)\)$/u;
+  const card = page.locator('[data-slot="chat-footer"] fieldset').first();
+  const overBox = async (row: Locator) =>
+    (await card.evaluate((el) => el.getBoundingClientRect().top)) -
+    (await row.evaluate((el) => el.getBoundingClientRect().bottom));
+  await expect(log).toHaveCSS("mask-image", underBar);
+  await expect.poll(async () => await overBox(log)).toBe(0);
+  expect(
+    await overBox(log.locator("[data-message-id]").last())
+  ).toBeGreaterThanOrEqual(0);
   const controls = async () => ({
     header: await page.locator('[data-slot="chat-page"] header').boundingBox(),
     rail: await rail.boundingBox(),
@@ -756,6 +767,7 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await page.mouse.move(view.x + 8, view.y + 200);
   await page.mouse.wheel(0, -10_000);
   await expect.poll(top).toBe(0);
+  await expect(log).not.toHaveCSS("mask-image", /rgba\(0, 0, 0, 0/u);
   expect(await controls()).toStrictEqual(start);
   await page.mouse.move(view.x + view.width - 8, view.y + 200);
   await page.mouse.wheel(0, 10_000);
@@ -764,9 +776,10 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await rail.hover();
   await page.mouse.wheel(0, -200);
   await expect.poll(bottom).toBeGreaterThan(0);
+  await expect(log).toHaveCSS("mask-image", underBar);
   expect(await controls()).toStrictEqual(start);
 
-  // The chosen question lands below the 96px fade. Its own row adds 16px
+  // The chosen question lands below the 64px fade. Its own row adds 16px
   // above the bubble.
   await rail.press("Home");
   await rail.press("ArrowDown");
@@ -784,7 +797,7 @@ test("a reader scrolls from either margin and the question rail while the chat c
             : undefined;
         })
     )
-    .toBe(80);
+    .toBe(64);
 
   // The log runs under the bar at any width, and its first question
   // starts clear of it, though a long title spans the column.
@@ -802,6 +815,10 @@ test("a reader scrolls from either margin and the question rail while the chat c
         (await header.evaluate((el) => el.getBoundingClientRect().bottom))
     )
     .toBeGreaterThanOrEqual(0);
+  expect(await log.evaluate((el) => el.getBoundingClientRect().top)).toBe(
+    await header.evaluate((el) => el.getBoundingClientRect().top)
+  );
+  await expect.poll(async () => await overBox(log)).toBe(0);
 });
 
 test("a person opens a chat begun on an earlier day whose new answer fits the window, lands at its end, and follows the next answer as it comes", async ({

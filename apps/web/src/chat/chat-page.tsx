@@ -1,4 +1,5 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
+import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import { useSidebar } from "@grasp-os/ui/components/sidebar";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -47,8 +48,9 @@ import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
 // column. The bar lets wheel gestures and message links through.
 const wide = "@container chat-page (width >= 68rem)";
 
-// Long and eased, so it has no edge where it starts or stops.
-const fade = `linear-gradient(to bottom, transparent, rgb(0 0 0 / 10%) calc(${space["24"]} * 0.2), rgb(0 0 0 / 35%) calc(${space["24"]} * 0.4), rgb(0 0 0 / 65%) calc(${space["24"]} * 0.6), rgb(0 0 0 / 90%) calc(${space["24"]} * 0.8), black ${space["24"]})`;
+// Rows dissolve under the bar: nearly gone where its title stands, and at
+// full strength where the first one starts, so nothing dims as it scrolls.
+const fadeTop = `transparent, rgb(0 0 0 / 4%) ${space["4"]}, rgb(0 0 0 / 12%) ${space["6"]}, rgb(0 0 0 / 22%) ${space["8"]}, rgb(0 0 0 / 40%) ${space["10"]}, rgb(0 0 0 / 65%) ${space["12"]}, black ${space["16"]}`;
 
 const styles = stylex.create({
   // The page down the card: borderless header row over the reading column.
@@ -63,7 +65,7 @@ const styles = stylex.create({
     minHeight: 0,
     position: "relative",
     [threadTop.room]: size.appShellBar,
-    [threadTop.fade]: fade,
+    [messageScrollerVars.fadeTop]: fadeTop,
   },
   header: {
     boxSizing: "border-box",
@@ -231,13 +233,7 @@ export const ChatPage = ({
               // The page is keyed by its chat, and shows only that one.
               seen
             />
-            <div
-              {...stylex.props(
-                chatColumn.foot,
-                readingStyles.overThread,
-                readingStyles.column
-              )}
-            >
+            <div {...stylex.props(chatColumn.foot, readingStyles.column)}>
               {identity.staff ? null : (
                 <ChatSkillSuggestion
                   key={JSON.stringify([identity.userId, chatId])}

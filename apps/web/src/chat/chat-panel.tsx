@@ -322,11 +322,7 @@ const Body = ({ open, expanded }: { open: boolean; expanded: boolean }) => {
           </div>
         </PanelBody>
         <div
-          {...stylex.props(
-            chatColumn.foot,
-            readingStyles.overThread,
-            expanded && readingStyles.column
-          )}
+          {...stylex.props(chatColumn.foot, expanded && readingStyles.column)}
         >
           <BrainGaps />
           {/* The panel stays while it is closed: nothing listens from it then. */}

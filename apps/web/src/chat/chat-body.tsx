@@ -143,7 +143,9 @@ const styles = stylex.create({
     flexShrink: 0,
     gap: space["1"],
     paddingInline: panelFoot.room,
-    paddingBlockStart: space["2"],
+    // Nothing of its own over it: the thread's rows run up to the box.
+    // Something else there (a suggestion) stands clear of it.
+    paddingBlockStart: { default: space["2"], ":first-child": 0 },
     paddingBlockEnd: panelFoot.room,
   },
   // In the chat's column (`chatColumn`) the box stands in as far as the
@@ -216,9 +218,7 @@ const Loading = ({ compact }: { compact: boolean }) => {
               style={(!compact && readingStyles.column) satisfies LayoutStyle}
             >
               <div {...stylex.props(readingStyles.topRoom)} />
-              <MessageScrollerItem
-                style={readingStyles.endRoom satisfies LayoutStyle}
-              >
+              <MessageScrollerItem>
                 <div {...stylex.props(styles.stack)}>
                   <MessageSkeleton align="end" />
                   <MessageSkeleton />

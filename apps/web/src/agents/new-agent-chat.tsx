@@ -15,7 +15,6 @@ import {
   preloadThread,
 } from "../chat/chat-body.tsx";
 import type { GlobalChat } from "../chat/global-chat.tsx";
-import { readingStyles } from "../chat/reading.stylex.ts";
 import { useStarterReason } from "../chat/starter-tip.tsx";
 import { AgentFailure } from "../settings/agent-failure.tsx";
 import { firstStartingPoints } from "./agent-empty.tsx";
@@ -167,7 +166,7 @@ export const SetupChat = ({
             }}
           />
         ) : null}
-        <div {...stylex.props(chatColumn.foot, readingStyles.overThread)}>
+        <div {...stylex.props(chatColumn.foot)}>
           <ChatFooter agentName={name} chat={chat} inColumn listening />
         </div>
       </section>
