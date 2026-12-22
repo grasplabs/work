@@ -736,6 +736,84 @@ describe("the company's block list", () => {
     });
   });
 
+  it("keeps what an admin switched off as off and in sight, a tool or a whole service, and sends nothing until a press, then only the tool pressed", async () => {
+    const blocked = ["mail_send", "files_list", "files_read"];
+    const calls: unknown[] = [];
+    await shown(blockList(blocked), {
+      onBlock: async (changes) => {
+        calls.push(changes);
+        await Promise.resolve();
+      },
+    });
+    await press(rowOf("Mail"));
+    await press(rowOf("Files"));
+    const admin = {
+      postures: postures(),
+      services: services(),
+      switches: switches(),
+      sent: [...calls],
+    };
+    await press(switchOf("Create draft"));
+    const pressed = [...calls];
+    // The same tools on a connection, which can't turn them back on.
+    const chosen: unknown[] = [];
+    await redrawn(
+      workspace(
+        {},
+        Object.fromEntries(
+          blocked.map((id) => [id, { unavailable: "blocked" as const }])
+        )
+      ),
+      {
+        onToolsChange: (changes) => {
+          chosen.push(changes);
+        },
+      }
+    );
+    await press(rowOf("Mail"));
+    const locked = [...document.querySelectorAll('[data-slot="app-tool"]')]
+      .filter((each) =>
+        each.querySelector('[aria-label="Blocked for your company"]')
+      )
+      .map((each) => wordsOf(each));
+
+    expect({
+      admin,
+      pressed,
+      connection: { locked, switches: Object.keys(switches()), sent: chosen },
+    }).toStrictEqual({
+      admin: {
+        postures: ["Read & ask", "Read only"],
+        services: [
+          "Mail 3 tools, Read & ask · 1 off",
+          "Calendar 2 tools, Read & ask",
+          "Files 2 tools, Off",
+        ],
+        switches: {
+          "List messages": "on",
+          "Send email": "off",
+          "Create draft": "on",
+          "List events": "on",
+          "Create event": "on",
+          "List files": "off",
+          "Read file": "off",
+        },
+        sent: [],
+      },
+      pressed: [[{ id: "mail_draft", blocked: true }]],
+      connection: {
+        locked: ["Send email", "List files", "Read file"],
+        switches: [
+          "List messages",
+          "Create draft",
+          "List events",
+          "Create event",
+        ],
+        sent: [],
+      },
+    });
+  });
+
   it("shows a posture at once while it saves, never holds the section still, and sends a press made meanwhile after it", async () => {
     const calls: { id: string; blocked: boolean }[][] = [];
     const answers: PromiseWithResolvers<null>[] = [];
