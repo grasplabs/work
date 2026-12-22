@@ -807,7 +807,7 @@ export const AnswerSteps = ({
       setOpen(true);
     }
   }
-  if (!live && !showSummary) {
+  if (!showSummary && working === undefined) {
     return null;
   }
   if (work.length === 0) {

@@ -330,15 +330,11 @@ const Thinking = ({
     <span aria-hidden="true" {...stylex.props(styles.turning)}>
       {shown.before === undefined ? null : (
         <span key={shown.turn - 1} {...stylex.props(styles.going)}>
-          <Shimmer active={false} variant="soft">
-            {shown.before}
-          </Shimmer>
+          <Shimmer active={false}>{shown.before}</Shimmer>
         </span>
       )}
       <span key={shown.turn} {...stylex.props(styles.coming)}>
-        <Shimmer active={!reduced} variant="soft">
-          {shown.word}
-        </Shimmer>
+        <Shimmer active={!reduced}>{shown.word}</Shimmer>
       </span>
     </span>
   );
