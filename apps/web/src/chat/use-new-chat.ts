@@ -50,9 +50,7 @@ export const useNewChat = (
           openChat("docked");
           return;
         }
-        if (named) {
-          openedStarting(chatId);
-        }
+        openedStarting(chatId, named);
         void navigate({
           ...chatLink(chatId),
           ...(place === "start" ? pageTransitionAs("chat-ask") : {}),

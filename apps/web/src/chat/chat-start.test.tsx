@@ -2580,12 +2580,21 @@ describe("Chat's start", () => {
     await settled();
 
     expect(questions[0]?.question.start?.title).toBe("plan.md");
-    // Its page says the name at once, not that one is coming.
-    await vi.waitFor(() => {
-      expect(
-        document.querySelector('[data-slot="chat-page"] header')?.textContent
-      ).toContain("plan.md");
+    // Its page has the name as its title before core lists the chat, not
+    // "Chat", and not that a name is coming.
+    const head = await vi.waitFor(() => {
+      const shownHead = document.querySelector(
+        '[data-slot="chat-page"] header'
+      );
+      if (shownHead === null) {
+        throw new Error("The chat's page isn't open");
+      }
+      return shownHead;
     });
+    expect(
+      head.querySelector('[data-slot="title-edit"]')?.textContent
+    ).toContain("plan.md");
+    expect(head.textContent).not.toContain("Naming the chat");
   });
 
   it("appends dropped files to a blurred draft and deletes just the selected namesake", async () => {
