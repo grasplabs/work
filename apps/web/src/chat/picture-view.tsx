@@ -19,7 +19,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 // A sent picture as itself, which opens over the whole window. It is UI SDK's
 // dialog, as Damsko's own, whose panel over a shade it doesn't take: the
@@ -62,6 +62,7 @@ const styles = stylex.create({
     height: "100%",
     objectFit: "cover",
   },
+  unseen: { opacity: 0 },
   view: {
     position: "fixed",
     insetInline: 0,
@@ -175,47 +176,67 @@ const LargePicture = ({
   );
 };
 
-/** A sent picture, a tile that opens it large; bare while it is read. */
+/**
+ * A sent picture, a tile that opens it large: `own` as it was read here, or
+ * else core's copy, `kept`, which loads unseen meanwhile. Bare while neither
+ * is there.
+ */
 export const PictureTile = ({
   name,
-  src,
+  own,
+  kept,
   small,
+  onKept,
   onView,
   onError,
 }: {
   name: string;
-  src: string | undefined;
+  own: string | undefined;
+  kept: string | undefined;
   /** It is one of several. */
   small: boolean;
-  /** Told that it opens large, and that it has closed again. */
-  onView: (viewed: boolean) => void;
+  /** Runs once core's copy has loaded. */
+  onKept: () => void;
+  /** Told that it opens large, and that it has closed again, with its tile. */
+  onView: (open: boolean, tile: HTMLElement | null) => void;
   /** Runs when the browser can't show it. */
   onError: () => void;
 }) => {
   const { t } = useLingui();
+  const tile = useRef<HTMLButtonElement>(null);
   return (
     <Dialog
       onOpenChange={(open) => {
         if (open) {
-          onView(true);
+          onView(true, tile.current);
         }
       }}
       onOpenChangeComplete={(open) => {
         if (!open) {
-          onView(false);
+          onView(false, tile.current);
         }
       }}
     >
       <DialogTrigger
         aria-label={t`Open ${name}`}
+        ref={tile}
         {...stylex.props(styles.thumb, small && styles.small, focusRing)}
       >
-        {src === undefined ? null : (
+        {own === undefined ? null : (
           <img
             alt=""
             onError={onError}
-            src={src}
+            src={own}
             {...stylex.props(styles.image)}
+          />
+        )}
+        {kept === undefined ? null : (
+          <img
+            alt=""
+            onError={own === undefined ? onError : undefined}
+            onLoad={onKept}
+            src={kept}
+            {...stylex.props(styles.image, own !== undefined && styles.unseen)}
           />
         )}
       </DialogTrigger>
@@ -237,7 +258,7 @@ export const PictureTile = ({
             tabIndex={-1}
             {...stylex.props(styles.beside)}
           />
-          <LargePicture name={name} src={src} />
+          <LargePicture name={name} src={own ?? kept} />
         </div>
       </DialogContent>
     </Dialog>

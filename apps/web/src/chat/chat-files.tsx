@@ -17,6 +17,7 @@ import {
   AttachmentTitle,
 } from "@grasp-os/ui/components/attachment";
 import { fileMark, Icon, XIcon } from "@grasp-os/ui/lib/icons";
+import { focusRing } from "@grasp-os/ui/lib/styles";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -118,7 +119,7 @@ const isPicture = ({ type, file }: CardFile): boolean =>
 /**
  * Reads a picture on its way into a `data:` address: the page's policy shows
  * images of its own origin and `data:` alone, never `blob:`. It stays once
- * `file` is gone, so core's copy never takes its place under the reader.
+ * `file` is gone, until it is let go.
  */
 const useOwnPicture = (file: File | undefined, onError: () => void) => {
   const [url, setUrl] = useState<string>();
@@ -138,7 +139,12 @@ const useOwnPicture = (file: File | undefined, onError: () => void) => {
       reader?.abort();
     };
   }, [file]);
-  return url;
+  return {
+    url,
+    letGo: () => {
+      setUrl(undefined);
+    },
+  };
 };
 
 /** A sent file as a chip: its mark, its name and its size. */
@@ -153,9 +159,9 @@ const FileChip = ({ name, bytes }: CardFile) => (
 );
 
 /**
- * A sent picture as itself: as it was read here, or else core's copy. As any
- * file's chip where it can't be shown, though never while it is open large:
- * it stays until it is closed.
+ * A sent picture as itself: as it was read here until core's copy has loaded,
+ * or as any file's chip where it can't be shown. Nothing changes while it is
+ * open large: either waits until it is closed.
  */
 const SentPicture = ({
   chatId,
@@ -171,18 +177,30 @@ const SentPicture = ({
   const fail = () => {
     setFailed(true);
   };
-  const own = useOwnPicture(file.file, fail);
-  const kept =
-    file.file === undefined ? chatFilePath(chatId, file.id) : undefined;
+  const [loaded, setLoaded] = useState(false);
+  const { url, letGo } = useOwnPicture(file.file, fail);
+  if (url !== undefined && loaded && !viewed) {
+    letGo();
+  }
   return failed && !viewed ? (
     <FileChip {...file} />
   ) : (
     <PictureTile
+      kept={file.file === undefined ? chatFilePath(chatId, file.id) : undefined}
       name={file.name}
       onError={fail}
-      onView={setViewed}
+      onKept={() => {
+        setLoaded(true);
+      }}
+      onView={(open, tile) => {
+        if (failed && !open) {
+          // The tile goes, and the focus it got back with it.
+          tile?.closest("li")?.focus();
+        }
+        setViewed(open);
+      }}
+      own={url}
       small={small}
-      src={own ?? kept}
     />
   );
 };
@@ -218,7 +236,11 @@ export const FileCards = ({
       {pictures.length === 0 ? null : (
         <ul aria-label={t`Pictures`} {...stylex.props(styles.files)}>
           {pictures.map(({ file, key }) => (
-            <li key={key} {...stylex.props(styles.file)}>
+            <li
+              key={key}
+              tabIndex={-1}
+              {...stylex.props(styles.file, focusRing)}
+            >
               <SentPicture
                 chatId={chatId}
                 file={file}

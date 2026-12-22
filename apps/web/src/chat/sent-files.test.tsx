@@ -90,7 +90,7 @@ describe("the files a question was sent with", () => {
     vi.restoreAllMocks();
   });
 
-  it("keeps showing a picture as it was read here once core has it, and core's copy of one it didn't read", async () => {
+  it("shows a picture as it was read here until core's copy of that very file has loaded, and never changes it while it is open", async () => {
     // Core tells a picture by its bytes: this one comes first only in its copy.
     const odd = onItsWay("notes.txt");
     const roof = onItsWay("roof.png");
@@ -106,7 +106,28 @@ describe("the files a question was sent with", () => {
     }).toStrictEqual({
       same: true,
       odd: [chatFilePath("chat", "core notes.txt")],
-      roof: [dataOf("roof.png", "image/png")],
+      roof: [
+        dataOf("roof.png", "image/png"),
+        chatFilePath("chat", "core roof.png"),
+      ],
+    });
+
+    await fire(tile("roof.png"), new MouseEvent("click", { bubbles: true }));
+    await fire(
+      tile("roof.png")?.querySelector("img:last-child"),
+      new Event("load")
+    );
+    expect(
+      opened()?.querySelector('img[alt="roof.png"]')?.getAttribute("src")
+    ).toBe(dataOf("roof.png", "image/png"));
+    await fire(
+      document.activeElement,
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
+    await vi.waitFor(() => {
+      expect(drawn("roof.png")).toStrictEqual([
+        chatFilePath("chat", "core roof.png"),
+      ]);
     });
   });
 
@@ -141,10 +162,17 @@ describe("the files a question was sent with", () => {
         expect(tile("roof.png")).toBeNull();
       });
 
-      expect({ during, chip: chip(), open: opened() }).toStrictEqual({
+      expect({
+        during,
+        chip: chip(),
+        open: opened(),
+        focus: document.activeElement?.tagName,
+      }).toStrictEqual({
         during: { open: true, chip: undefined },
         chip: "roof.png",
         open: null,
+        // Its place in the list, as the tile it came from is gone.
+        focus: "LI",
       });
     }
   );
