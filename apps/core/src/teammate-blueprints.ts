@@ -5,7 +5,7 @@ import { blueprintIdSchema } from "@grasp-os/shared/ids";
 import { canonicalText } from "@grasp-os/shared/json";
 import { holdsKnownCredential } from "@grasp-os/shared/redact";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { teammateErrors, teammateInputs } from "@grasp-os/shared/teammates";
+import { teammateInputs } from "@grasp-os/shared/teammates";
 import type {
   Input,
   Key,
@@ -26,6 +26,7 @@ import {
   eligible,
   eventFor,
   live,
+  publicOf,
   publishedTeammate,
   readSoul,
   refuse,
@@ -44,7 +45,7 @@ const listBlueprints = async (
   by: Identity,
   input: Input<"listBlueprints">
 ) => {
-  const page = await pageOf(env, by.userId, "blueprints", input);
+  const page = pageOf(input);
   const rows = await drizzle(env.DB).all<
     Omit<TeammateBlueprint, "definition"> & StoredSoul & { at: number }
   >(sql`
@@ -54,7 +55,7 @@ const listBlueprints = async (
     where ${publishedTeammate} and ${eligible(by.userId)}
       and (b.marked_at,b.id)<(${page.at ?? Number.MAX_SAFE_INTEGER},${page.id})
     order by b.marked_at desc,b.id desc limit ${page.limit + 1}`);
-  const result = await page.finish(rows, (item) => [item.at, item.id]);
+  const result = page.finish(rows, (item) => [item.at, item.id]);
   const items = await Promise.all(
     result.items.map(async (row) => {
       try {
@@ -83,14 +84,12 @@ const markBlueprint = async (
   by: Identity,
   input: Input<"markBlueprint">
 ) => {
-  const {
-    id: teammateId,
-    name,
-    role,
-    hue,
-    shape,
-    starter,
-  } = await live(env, by.userId, input, "owner", true);
+  const { teammateId, name, role, hue, shape, starter } = publicOf(
+    await live(env, by.userId, input, "owner", true)
+  );
+  if (!name || !role) {
+    return refuse("invalid");
+  }
   const soul: SoulDefinition = {
     $schema: soulSchemaUrl,
     name,
@@ -102,7 +101,7 @@ const markBlueprint = async (
     playbook: input.playbook,
   };
   if (Object.values(soul).some(holdsKnownCredential)) {
-    throw teammateErrors.create("teammate.invalid", { reason: "credential" });
+    return refuse("credential_found");
   }
   const definition = canonicalText(soul);
   const id = blueprintIdSchema.parse(crypto.randomUUID());

@@ -3,6 +3,7 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { sha256Hex, toHex } from "@grasp-os/shared/encoding";
 import type { Identity } from "@grasp-os/shared/rpc";
 import {
+  cleanTeammateText,
   soulDefinitionSchema,
   teammateErrors,
   teammateIdSchema,
@@ -39,6 +40,7 @@ import { outdated } from "./versions.ts";
 
 export const refuse = (
   code:
+    | "credential_found"
     | "excluded"
     | "invalid"
     | "forbidden"
@@ -97,8 +99,8 @@ export interface Row {
 }
 export const publicOf = (row: Row): Public => ({
   teammateId: row.id,
-  name: row.name,
-  role: row.role,
+  name: cleanTeammateText(row.name),
+  role: cleanTeammateText(row.role),
   starter: row.starter,
   hue: row.hue,
   shape: row.shape,

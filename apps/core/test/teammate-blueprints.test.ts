@@ -2,6 +2,7 @@ import { soulSchemaUrl } from "@grasp-os/shared/definition-formats";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalText } from "@grasp-os/shared/json";
 import type { Key, TeammatesApi } from "@grasp-os/shared/teammates";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -9,8 +10,11 @@ import {
   removeBuiltinBlueprint,
   unshippedBuiltins,
 } from "../src/app-blueprints.ts";
+import { teammateObject } from "../src/durable-objects.ts";
 import { createProfile } from "../src/teammate-access.ts";
+import { says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
+import { fakeProvider } from "./model-provider.ts";
 import { racingDb } from "./racing-db.ts";
 import {
   auditedDuring,
@@ -19,7 +23,7 @@ import {
   signedInApi,
   signedInWithRole,
 } from "./sign-in.ts";
-import { setup } from "./teammate-review.ts";
+import { reviewed, setup, work } from "./teammate-review.ts";
 
 // Attack the boundary between private desk and public edition, and the
 // gap between preparing a copy's desk and committing the copy in D1.
@@ -314,6 +318,71 @@ describe("Company Soul blueprints", () => {
     });
   });
 
+  it("reads older profiles and desks without carrying invisible guidance into the writer or a publication", async () => {
+    const owner = await signedInApi(idp, "user");
+    const api = owner.api.teammates;
+    const key = await source(api);
+    // Both stores were written before the current input checks.
+    await env.DB.prepare("UPDATE teammates SET name=?,role=? WHERE id=?")
+      .bind("A\u200Bda", "Answer\u{E0041}\u{E0042} Writer", key.teammateId)
+      .run();
+    await runInDurableObject(
+      teammateObject(env, key.teammateId),
+      (_desk, state) => {
+        state.storage.sql.exec(
+          "UPDATE playbook_versions SET body=? WHERE version=1",
+          "Ask\uFE0F for missing\u200D details."
+        );
+      }
+    );
+    const profile = await api.get({ teammateId: key.teammateId });
+    const {
+      items: [book],
+    } = await api.playbook(key);
+    expect({ profile, book }).toMatchObject({
+      profile: { name: setup.name, role: setup.role },
+      book: { version: 1, body: setup.playbook },
+    });
+    const provider = await fakeProvider(
+      says(
+        JSON.stringify({
+          body: "Please share the details.",
+          language: "en",
+          cited: [],
+          usedSlots: [],
+          lines: [],
+          missing: null,
+          noReplyReason: null,
+        })
+      )
+    );
+    const draft = await api.assign({
+      ...key,
+      ...work,
+      key: crypto.randomUUID(),
+    });
+    await reviewed(api, { ...key, draftId: draft.draftId ?? "" });
+    const call = JSON.stringify(provider.requests[0]?.body);
+    expect(call).toContain(setup.role);
+    expect(call).toContain(setup.playbook);
+    const { id } = await api.blueprints.mark({
+      ...key,
+      description: "Writes\u200B short replies.",
+      playbook: "Keep\u200D it\u{E0061}\u{E0062} short. 👩\u200D💻 ❤\uFE0F",
+    });
+    const stored = await env.DB.prepare(
+      "SELECT definition FROM blueprints WHERE id=?"
+    )
+      .bind(id)
+      .first<string>("definition");
+    expect(JSON.parse(stored ?? "null")).toMatchObject({
+      name: setup.name,
+      role: setup.role,
+      description: "Writes short replies.",
+      playbook: "Keep it short. 👩\u200D💻 ❤\uFE0F",
+    });
+  });
+
   it("rejects known credentials, unlisted fields and outdated definitions", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -328,14 +397,18 @@ describe("Company Soul blueprints", () => {
         api.blueprints.mark({ ...key, ...shared, description: secret })
       ),
       playbook: await outcome(
-        api.blueprints.mark({ ...key, ...shared, playbook: secret })
+        api.blueprints.mark({
+          ...key,
+          ...shared,
+          playbook: secret.replace("_", "_\u200B\u{E0061}"),
+        })
       ),
       owner: await outcome(api.blueprints.mark(injected)),
       elevated: await outcome(api.blueprints.create(elevated)),
       intact: await outcome(api.blueprints.create(request)),
     }).toStrictEqual({
-      description: "teammate.invalid",
-      playbook: "teammate.invalid",
+      description: "teammate.credential_found",
+      playbook: "teammate.credential_found",
       owner: "teammate.invalid",
       elevated: "teammate.invalid",
       intact: "ok",

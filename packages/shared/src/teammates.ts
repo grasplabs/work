@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { chatFileMaxBytes, chatFilesPerQuestionMax } from "./chat.ts";
+import {
+  chatFileMaxBytes,
+  chatFilesPerQuestionMax,
+  stripIgnorables,
+} from "./chat.ts";
 import { soulSchemaUrl } from "./definition-formats.ts";
 import { defineErrorFamily } from "./errors.ts";
 import {
@@ -11,6 +15,8 @@ import {
 import type { BlueprintId } from "./ids.ts";
 
 export const teammateErrors = defineErrorFamily({
+  "teammate.credential_found":
+    "This looks like it contains a password or key. Remove it before sharing.",
   "teammate.copied_by_other":
     "This reply was copied again. Check which copy to send before continuing.",
   "teammate.not_copied": "Copy this version before marking it done.",
@@ -32,6 +38,10 @@ export const teammateErrors = defineErrorFamily({
     "Something changed since this was written. Redraft it first.",
   "teammate.unavailable": "This didn’t work just now. Try again.",
 });
+/** Safe on stored text too, without making older desks pass input validation again. */
+export const cleanTeammateText = (value: string) =>
+  stripIgnorables(value, "emoji").replaceAll("\r\n", "\n").trim();
+
 export const teammateText = (max: number, body = false) =>
   z
     .string()
@@ -41,12 +51,7 @@ export const teammateText = (max: number, body = false) =>
         !/[\p{Zl}\p{Zp}]/u.test(value) &&
         (body || !/[\p{Cc}]/u.test(value))
     )
-    .transform((value) =>
-      value
-        .replaceAll(/\p{Bidi_Control}/gu, "")
-        .replaceAll("\r\n", "\n")
-        .trim()
-    )
+    .transform(cleanTeammateText)
     .refine(
       (value) =>
         value.length > 0 &&
