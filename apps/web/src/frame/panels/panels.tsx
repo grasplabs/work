@@ -215,10 +215,7 @@ const styles = stylex.create({
     backgroundColor: "transparent",
     boxShadow: "none",
     [cardLine.width]: "0px",
-    [panelFoot.room]: {
-      default: space["4"],
-      [NARROW]: size.appShellPageInline,
-    },
+    [panelFoot.room]: space["4"],
     transitionProperty: "opacity, translate, background-color, box-shadow",
     transitionDuration: motionVars.ui,
     transitionTimingFunction: duration.ease,
@@ -243,7 +240,7 @@ const styles = stylex.create({
     [panelFoot.room]: {
       default: space["4"],
       [CROWDED]: size.appShellPageInline,
-      [NARROW]: size.appShellPageInline,
+      [NARROW]: space["4"],
     },
   },
   headLine: {
