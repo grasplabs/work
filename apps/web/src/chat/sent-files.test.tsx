@@ -7,14 +7,33 @@ import { I18nProvider } from "@lingui/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { FileCards } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 
 let root: Root | undefined;
 
-/** Shows the files of a question, or others in their place. */
+/** The files being read, each done once its reader says so. */
+const reading: Promise<unknown>[] = [];
+
+class FollowedReader extends FileReader {
+  override readAsDataURL(file: Blob) {
+    const { promise, resolve } = Promise.withResolvers<unknown>();
+    this.addEventListener("loadend", resolve);
+    reading.push(promise);
+    super.readAsDataURL(file);
+  }
+}
+
+/** Shows the files of a question, or others in their place, and reads those on their way. */
 const show = async (files: readonly CardFile[]) => {
   if (root === undefined || document.body.childElementCount === 0) {
     const host = document.createElement("div");
@@ -28,6 +47,10 @@ const show = async (files: readonly CardFile[]) => {
       </I18nProvider>
     );
     await setImmediate();
+  });
+  // Drawn first: only then does a tile start to read its file.
+  await act(async () => {
+    await Promise.all(reading.splice(0));
   });
 };
 
@@ -85,12 +108,17 @@ const closeWith = async (close: () => Promise<void>) => {
 };
 
 describe("the files a question was sent with", () => {
+  beforeEach(() => {
+    vi.stubGlobal("FileReader", FollowedReader);
+  });
+
   afterEach(() => {
     act(() => {
       root?.unmount();
     });
     document.body.replaceChildren();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("shows a picture as it was read here until core's copy of that very file has loaded, and never changes it while it is open", async () => {
