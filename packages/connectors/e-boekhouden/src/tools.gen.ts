@@ -117,19 +117,19 @@ const items = {
 const answers = {
   get "administration.list"() {
     return v.object({
-      items: v.array(items["administration.list"]).optional(),
+      items: v.array(items["administration.list"]),
       count: v.number().integer().optional(),
     });
   },
   get "administration.linked.list"() {
     return v.object({
-      items: v.array(items["administration.linked.list"]).optional(),
+      items: v.array(items["administration.linked.list"]),
       count: v.number().integer().optional(),
     });
   },
   get "costcenter.list"() {
     return v.object({
-      items: v.array(items["costcenter.list"]).optional(),
+      items: v.array(items["costcenter.list"]),
       count: v.number().integer().optional(),
     });
   },
@@ -144,13 +144,13 @@ const answers = {
   },
   get "emailtemplate.list"() {
     return v.object({
-      items: v.array(items["emailtemplate.list"]).optional(),
+      items: v.array(items["emailtemplate.list"]),
       count: v.number().integer().optional(),
     });
   },
   get "ledger.list"() {
     return v.object({
-      items: v.array(items["ledger.list"]).optional(),
+      items: v.array(items["ledger.list"]),
       count: v.number().integer().optional(),
     });
   },
@@ -172,7 +172,7 @@ const answers = {
   },
   get "ledger.balances.list"() {
     return v.object({
-      items: v.array(items["ledger.balances.list"]).optional(),
+      items: v.array(items["ledger.balances.list"]),
       count: v.number().integer().optional(),
     });
   },
@@ -217,13 +217,13 @@ const answers = {
   },
   get "member.list"() {
     return v.object({
-      items: v.array(items["member.list"]).optional(),
+      items: v.array(items["member.list"]),
       count: v.number().integer().optional(),
     });
   },
   get "mutation.list"() {
     return v.object({
-      items: v.array(items["mutation.list"]).optional(),
+      items: v.array(items["mutation.list"]),
       count: v.number().integer().optional(),
     });
   },
@@ -257,13 +257,13 @@ const answers = {
   },
   get "product.list"() {
     return v.object({
-      items: v.array(items["product.list"]).optional(),
+      items: v.array(items["product.list"]),
       count: v.number().integer().optional(),
     });
   },
   get "product.groups.list"() {
     return v.object({
-      items: v.array(items["product.groups.list"]).optional(),
+      items: v.array(items["product.groups.list"]),
       count: v.number().integer().optional(),
     });
   },
@@ -337,13 +337,13 @@ const answers = {
   },
   get "relation.list"() {
     return v.object({
-      items: v.array(items["relation.list"]).optional(),
+      items: v.array(items["relation.list"]),
       count: v.number().integer().optional(),
     });
   },
   get "unit.list"() {
     return v.object({
-      items: v.array(items["unit.list"]).optional(),
+      items: v.array(items["unit.list"]),
       count: v.number().integer().optional(),
     });
   },

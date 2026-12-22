@@ -34,7 +34,7 @@ const items = {
 const answers = {
   get "entries.list"() {
     return v.object({
-      objects: v.array(items["entries.list"]).optional(),
+      objects: v.array(items["entries.list"]),
     });
   },
   get "entries.get"() {
@@ -46,7 +46,7 @@ const answers = {
   },
   get "accounts.list"() {
     return v.object({
-      objects: v.array(items["accounts.list"]).optional(),
+      objects: v.array(items["accounts.list"]),
     });
   },
   get "totals.getTotals"() {

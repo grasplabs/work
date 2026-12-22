@@ -1,5 +1,6 @@
 import { v } from "@grasp-os/runtime/app";
 import { specListSchema } from "@grasp-os/shared/connect";
+import type { SpecList } from "@grasp-os/shared/connect";
 import { parseSync } from "oxc-parser";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -238,6 +239,13 @@ const queryParameter = (name: string, description?: string) => ({
   in: "query",
   description,
   schema: { type: "string" },
+});
+
+/** A query parameter of the schema given. */
+const typedQuery = (name: string, schema: unknown) => ({
+  name,
+  in: "query",
+  schema,
 });
 
 const schemeSigningIn = async (scheme: unknown, scopes: string[] = []) => {
@@ -570,6 +578,63 @@ describe("a spec as tools", () => {
     });
   });
 
+  it("reads a number-or-string parameter the same in each form a spec may write it, by the formats its members take, and keeps the string's", async () => {
+    const int32 = { type: "integer", format: "int32" };
+    const text = specText(
+      operation("Things", "/things/{id}", {
+        parameters: [
+          {
+            name: "id",
+            in: "path",
+            required: true,
+            schema: { oneOf: [int32, { type: "string" }] },
+          },
+          typedQuery("anyOf", {
+            anyOf: [{ type: "string" }, { type: "integer", format: "int64" }],
+          }),
+          typedQuery("allOf", {
+            allOf: [{ type: ["integer", "string"] }, { format: "int32" }],
+          }),
+          typedQuery("outer", {
+            format: "int32",
+            oneOf: [{ type: "integer" }, { type: "string" }],
+          }),
+          typedQuery("dated", {
+            oneOf: [{ type: "integer" }, { type: "string", format: "date" }],
+          }),
+          typedQuery("fraction", {
+            oneOf: [{ type: "number", format: "int32" }, { type: "string" }],
+          }),
+          typedQuery("three", {
+            oneOf: [int32, { type: "number" }, { type: "string" }],
+          }),
+          typedQuery("threeTypes", {
+            type: ["integer", "number", "string"],
+            format: "int32",
+          }),
+        ],
+        responses: ok({ type: "object", properties: {} }),
+      })
+    );
+    const spec = await readSpec(text, url);
+    const args = spec.operations[0]?.args;
+    const whole = v.number().integer().optional().descriptor;
+    expect({
+      fields: args?.kind === "object" ? args.fields : undefined,
+      skipped: spec.skipped,
+    }).toStrictEqual({
+      fields: {
+        id: v.number().integer().descriptor,
+        anyOf: whole,
+        allOf: whole,
+        outer: whole,
+        dated: v.string().date().optional().descriptor,
+        fraction: v.string().optional().descriptor,
+      },
+      skipped: [],
+    });
+  });
+
   it("asks for no scope a requirement lists under a scheme that isn't OAuth 2.0, which names roles", async () => {
     const spec = await readSpec(
       specText(
@@ -730,6 +795,59 @@ describe("a spec as tools", () => {
     expect(statements(source)).toStrictEqual(
       sourceStatements.toSpliced(4, 1, "VariableDeclaration")
     );
+  });
+
+  it("requires the list in an answer it reads as one, whatever the spec marks required, for pages counted and read by offset alike", async () => {
+    const text = specText({
+      "/deals": {
+        get: {
+          parameters: [
+            queryParameter("sheet"),
+            { name: "offset", in: "query", schema: { type: "integer" } },
+            { name: "limit", in: "query", schema: { type: "integer" } },
+          ],
+          responses: ok({
+            type: "object",
+            properties: {
+              entries: { type: "array", items: Deal },
+              total: { type: "integer" },
+            },
+          }),
+        },
+      },
+    });
+    const presences = async (list: SpecList) => {
+      const { spec, source } = await generateConnector(text, url, { list });
+      const answer = spec.operations[0]?.answer;
+      return {
+        fields:
+          answer?.kind === "object"
+            ? Object.entries(answer.fields).map(([name, { presence }]) => [
+                name,
+                presence,
+              ])
+            : undefined,
+        written: source.includes('entries: v.array(items["deals.list"]),'),
+      };
+    };
+    const expected = {
+      fields: [
+        ["entries", "required"],
+        ["total", "optional"],
+      ],
+      written: true,
+    };
+    await expect(
+      Promise.all([
+        presences({ items: "entries", page: "sheet" }),
+        presences({
+          items: "entries",
+          offset: "offset",
+          limit: "limit",
+          most: 50,
+        }),
+      ])
+    ).resolves.toStrictEqual([expected, expected]);
   });
 
   it("counts pages in text or a number, and in nothing that only names one or turns one on", async () => {

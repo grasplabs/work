@@ -38,16 +38,18 @@ import { callTool, outputOf, toolError } from "./tool-calls.ts";
 // EB6  The vendor's rate limit is hammered, or ends a call without a
 //      word on what to do.
 // EB7  A hostile or broken answer: fields the spec doesn't name (text
-//      written to steer the model), a value of the wrong kind, or a
-//      page larger than any read may take.
+//      written to steer the model), a value of the wrong kind, a list's
+//      answer without its list (an error answered with 200, read as "no
+//      ledgers"), or a page larger than any read may take.
 // EB8  A tool writes, deletes or sends: an invoice made, a relation
 //      changed, a session ended.
 // EB9  A read by ID is given another path than its record's: a sibling
 //      route (`/v1/ledger/balances`), a dot segment, or an encoded slash.
 // EB10 A read the rules find reaching others (a filter by address)
 //      starts allowed, or runs as a Read.
-// EB11 A list returns only its first page, or asks for a page larger
-//      than the vendor takes (its `limit` is at most 2000).
+// EB11 A list returns only its first page, asks for a page the vendor
+//      doesn't take (a `limit` of 0 or above 2000, a negative offset),
+//      or walks on past a page that holds more than it asked for.
 
 const apiHost = "api.e-boekhouden.nl";
 const sessionUrl = `https://${apiHost}/v1/session`;
@@ -55,6 +57,7 @@ const apiToken = "an-api-token";
 const source = "Grasp";
 
 const ledger = { id: 7, code: "1100", description: "Bank", category: "FIN" };
+const ledgerBalance = { code: "1100", type: "B", balance: 1250.5 };
 const ledgers = [
   ledger,
   { id: 8, code: "1000", description: "Kas", category: "FIN" },
@@ -137,11 +140,14 @@ const internet = fakeInternet(async (request, url) => {
       count: ledgers.length,
     });
   }
+  if (url.pathname === "/v1/ledger/balances") {
+    return json({ items: [ledgerBalance], count: 1 });
+  }
   if (url.pathname === "/v1/ledger/7") {
     return json(ledger);
   }
   if (url.pathname === "/v1/ledger/7/balance") {
-    return json({ code: "1100", type: "B", balance: 1250.5 });
+    return json(ledgerBalance);
   }
   return json({ type: "validation", code: "ERR_001", status: 404 }, 404);
 });
@@ -213,7 +219,7 @@ describe("e-Boekhouden.nl", () => {
       logins: [{ accessToken: apiToken, source }],
       listed: { items: ledgers, next: null },
       one: ledger,
-      balance: { code: "1100", type: "B", balance: 1250.5 },
+      balance: ledgerBalance,
       sent: [
         { request: `POST ${sessionUrl}`, authorization: undefined },
         ...[
@@ -326,7 +332,7 @@ describe("e-Boekhouden.nl", () => {
     expect(internet.sent).toHaveLength(1);
   });
 
-  it("EB7: drops what the spec doesn't name, refuses a value of the wrong kind, and stops reading a page larger than any read may take", async () => {
+  it("EB7: drops what the spec doesn't name, refuses a value of the wrong kind or a list's answer without its list, and stops reading a page larger than any read may take", async () => {
     const connection = await connect();
     vendor.reads = () =>
       json({
@@ -339,14 +345,26 @@ describe("e-Boekhouden.nl", () => {
     const wrong = JSON.stringify(
       await toolError(callTool(connection, "ledger.list", {}))
     ).includes("isn't what the connector expects");
+    const listless = await Promise.all(
+      [{}, { error: "maintenance" }].map(async (answer) => {
+        vendor.reads = () => json(answer);
+        return await toolError(callTool(connection, "ledger.list", {}));
+      })
+    );
     vendor.reads = () =>
       new Response(flood(), {
         headers: { "content-type": "application/json" },
       });
     const flooded = await outcome(callTool(connection, "ledger.list", {}));
-    expect({ dropped, wrong, flooded }).toStrictEqual({
+    expect({ dropped, wrong, listless, flooded }).toStrictEqual({
       dropped: { items: [ledger], next: null },
       wrong: true,
+      listless: Array.from({ length: 2 }, () => ({
+        error: {
+          code: "failed",
+          message: "e-Boekhouden.nl's answer isn't what the connector expects",
+        },
+      })),
       flooded: "connect.action_failed",
     });
   });
@@ -453,33 +471,57 @@ describe("e-Boekhouden.nl", () => {
     });
   });
 
-  it("EB11: reads a list page by page to its end, and asks for no page larger than the vendor takes", async () => {
+  it("EB11: reads a list page by page to its end, a full last page too, asks for no page the vendor doesn't take, and stops after one holding more than it asked for", async () => {
     const connection = await connect();
     internet.sent.length = 0;
-    const first = await outputOf(
-      callTool(connection, "ledger.list", { limit: 2 })
+    const list = async (args: Record<string, number | null>) =>
+      await outputOf(callTool(connection, "ledger.list", args));
+    const first = await list({ limit: 2 });
+    const last = await list({ limit: 2, offset: pageSchema.parse(first).next });
+    const full = await list({ limit: 3 });
+    const after = await list({ limit: 3, offset: pageSchema.parse(full).next });
+    const balances = await outputOf(
+      callTool(connection, "ledger.balances.list", {})
     );
-    const last = await outputOf(
-      callTool(connection, "ledger.list", {
-        limit: 2,
-        offset: pageSchema.parse(first).next,
-      })
+    const outside: Record<string, number>[] = [
+      { limit: 0 },
+      { limit: 2001 },
+      { offset: -1 },
+    ];
+    const refused = await Promise.all(
+      outside.map(
+        async (args) => await outcome(callTool(connection, "ledger.list", args))
+      )
     );
-    const tooLarge = await outcome(
-      callTool(connection, "ledger.list", { limit: 2001 })
-    );
+    vendor.reads = () => json({ items: ledgers, count: ledgers.length });
+    const more = await list({ limit: 2 });
     expect({
       first,
       last,
-      tooLarge,
-      sent: sentRequests().map(({ request }) => request),
+      full,
+      after,
+      balances,
+      refused,
+      more,
+      sent: sentRequests().map(({ request }) =>
+        request.replace(`https://${apiHost}/v1/`, "")
+      ),
     }).toStrictEqual({
       first: { items: ledgers.slice(0, 2), next: 2 },
       last: { items: ledgers.slice(2), next: null },
-      tooLarge: "connect.action_failed",
-      sent: [0, 2].map(
-        (offset) => `GET https://${apiHost}/v1/ledger?limit=2&offset=${offset}`
-      ),
+      full: { items: ledgers, next: 3 },
+      after: { items: [], next: null },
+      balances: { items: [ledgerBalance], next: null },
+      refused: Array.from({ length: 3 }, () => "connect.action_failed"),
+      more: { items: ledgers, next: null },
+      sent: [
+        "GET ledger?limit=2&offset=0",
+        "GET ledger?limit=2&offset=2",
+        "GET ledger?limit=3&offset=0",
+        "GET ledger?limit=3&offset=3",
+        "GET ledger/balances",
+        "GET ledger?limit=2&offset=0",
+      ],
     });
   });
 });
