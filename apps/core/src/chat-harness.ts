@@ -1392,8 +1392,9 @@ const wentOnIn = (later: readonly EntryRecord[]): boolean | undefined => {
 /**
  * Response `message` as the chat shows it. The model's limit cut one off
  * (`length`): without its tool calls, which never ran, so none shows as a
- * step at work or a card to answer; and as no end of the answer when its
- * run went on from it (`wentOn`).
+ * step at work or a card to answer. One its run went on from (`wentOn`) is
+ * no end of the answer, nor any of its words: only its thinking, and what
+ * it took. The answer after it stands without them (`goOnText`).
  */
 const shownResponse = (
   message: AssistantMessage,
@@ -1402,7 +1403,9 @@ const shownResponse = (
   message.stopReason === "length"
     ? {
         ...message,
-        content: message.content.filter(({ type }) => type !== "toolCall"),
+        content: message.content.filter(
+          ({ type }) => type === "thinking" || (type === "text" && !wentOn)
+        ),
         stopReason: wentOn ? "stop" : "length",
       }
     : message;

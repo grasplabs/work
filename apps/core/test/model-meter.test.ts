@@ -25,6 +25,7 @@ import {
   deliver,
   envelopeOf,
 } from "./admin-command.ts";
+import { afterHold } from "./grasp-ai-holds.ts";
 import { auditedDuring, outcome } from "./sign-in.ts";
 
 const model = "anthropic/claude-sonnet-4-5";
@@ -35,32 +36,10 @@ const reserve = async (period: string, dollars: number, DB = env.DB) =>
     reservedNanos: dollars * 1_000_000_000,
   });
 
-/** `real`, which commits a request's insert and then loses its answer. */
-const losingAnswers = <T extends object>(real: T, inserting = false): T =>
-  new Proxy(real, {
-    get: (target, name): unknown => {
-      const member: unknown = Reflect.get(target, name);
-      if (typeof member !== "function") {
-        return member;
-      }
-      return (...given: unknown[]): unknown => {
-        const made: unknown = Reflect.apply(member, target, given);
-        if (inserting && name === "run") {
-          return (async () => {
-            await made;
-            throw new Error("D1_ERROR: Network connection lost.");
-          })();
-        }
-        const inserts =
-          name === "prepare" &&
-          String(given[0]).includes("INSERT INTO grasp_ai_requests");
-        return (inserts || (inserting && name === "bind")) &&
-          typeof made === "object" &&
-          made !== null
-          ? losingAnswers(made, true)
-          : made;
-      };
-    },
+/** The database, which commits a request's insert and then loses its answer. */
+const losingAnswers = () =>
+  afterHold(env.DB, async () => {
+    await Promise.reject(new Error("D1_ERROR: Network connection lost."));
   });
 
 const refOf = (name: string) => {
@@ -140,7 +119,7 @@ describe("Grasp AI admission and settlement", () => {
   it("releases only its own unsent hold when the database loses the answer to its insert", async () => {
     const month = "2071-04";
     const other = await reserve(month, 60);
-    await expect(reserve(month, 40, losingAnswers(env.DB))).rejects.toThrow(
+    await expect(reserve(month, 40, losingAnswers())).rejects.toThrow(
       /Failed query|Network connection lost/u
     );
     const rows = await drizzle(env.DB)

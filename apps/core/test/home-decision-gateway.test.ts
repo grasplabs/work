@@ -38,6 +38,7 @@ import { models } from "../src/models.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import { allEvents } from "./audit-events.ts";
 import { platformOpenAiKey } from "./connect-providers.ts";
+import { afterHold } from "./grasp-ai-holds.ts";
 import { ownGmail, triaged } from "./home-mail-harness.ts";
 import { mockIdp } from "./idp.ts";
 import { carrying, plan, release, sentCount } from "./platform-providers.ts";
@@ -885,6 +886,50 @@ describe("Home decision gateway", () => {
       expect(row).toMatchObject({ ...request, reservedNanos: 26_214_400 });
     });
   });
+
+  it.each([
+    { batch: "the first batch", count: 1 },
+    { batch: "a later batch", count: 3 },
+  ])(
+    "sends nothing for $batch when the organization switches to its own key as it takes its hold, and releases it",
+    async ({ count }) => {
+      const db = drizzle(env.DB);
+      await db.delete(graspAiRequests);
+      const before = await sentCount(token);
+      const sentSince = async () => (await sentCount(token)) - before;
+      await plan(
+        token,
+        Array.from({ length: count - 1 }, () => ({ status: 200, body: valid }))
+      );
+      // The switch lands once the last hold is taken, before anyone hears,
+      // and once every earlier batch went out.
+      let holds = 0;
+      const switching = afterHold(env.DB, async () => {
+        holds += 1;
+        if (holds === count) {
+          await vi.waitUntil(async () => (await sentSince()) === count - 1, {
+            interval: 5,
+          });
+          await fund("own");
+        }
+      });
+      const result = await models({ ...hosted(), DB: switching }).decide({
+        ...call,
+        items: Array.from({ length: count }, () => item),
+      });
+      expect(result.filtered).toStrictEqual([]);
+      await expect(sentSince()).resolves.toBe(count - 1);
+      await vi.waitFor(async () => {
+        const rows = await db.select().from(graspAiRequests);
+        const states = rows.map(({ state }) => state);
+        expect(states).toHaveLength(count);
+        expect(states).not.toContain("pending");
+        expect(rows).toContainEqual(
+          expect.objectContaining({ state: "refused", heldNanos: 0 })
+        );
+      });
+    }
+  );
 
   it("rejects a shadow call without both approval and explicit opt-in", async () => {
     const initial = await sentCount(token);

@@ -85,6 +85,16 @@ const cutInThought = (): Answer => ({
   truncated: true,
 });
 
+/** What the model says before the call `cutAfterWords` breaks off in. */
+const narration = "I'll write the file now.";
+
+/** The model's limit cuts it off in a call, after it thought and said so. */
+const cutAfterWords = (): Answer => ({
+  ...cutInCall(),
+  text: narration,
+  thinking: { text: longThought, tokens: 20 },
+});
+
 /** How often request `sent` tells the model to go on from a cut response. */
 const toldToGoOn = (sent: SentRequest | undefined): number =>
   sent === undefined ? 0 : sentText([sent]).split(goOnText).length - 1;
@@ -419,12 +429,39 @@ describe("a chat's turn", slow, () => {
     }
   );
 
-  it("stops going on by itself after two tries that got nowhere, saying it was cut off, and tries afresh for the next question", async () => {
+  it("shows of a response it went on from only what the model thought, never the words before the call its limit cut off", async () => {
+    const ann = await member(idp);
+    await fakeProvider(cutAfterWords(), says("The file is in."));
+    const chatId = await startChat(ann.api.chats, "Build it.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await settled(tab);
+    const reopened = await openTabElsewhere(ann, chatId);
+    await settled(reopened);
+    const kept = reopened.received();
+
+    expect({
+      shown: tab.shown(),
+      reopened: reopened.shown(),
+      thought: kept.includes(longThought),
+      narrated: kept.includes(narration),
+    }).toStrictEqual({
+      shown: [
+        { role: "user", text: "Build it." },
+        silent("done"),
+        { role: "assistant", text: "The file is in.", end: "done" },
+      ],
+      reopened: tab.shown(),
+      thought: true,
+      narrated: false,
+    });
+  });
+
+  it("stops going on by itself after two tries that got nowhere, keeping the last one's words and saying it was cut off, and tries afresh for the next question", async () => {
     const ann = await member(idp);
     const provider = await fakeProvider(
       cutInCall(),
       cutInThought(),
-      cutInCall(),
+      cutAfterWords(),
       cutInCall(),
       says("Done now.")
     );
@@ -451,7 +488,7 @@ describe("a chat's turn", slow, () => {
           { role: "user", text: "Build it." },
           silent("done"),
           silent("done"),
-          silent("cut_off"),
+          { role: "assistant", text: narration, end: "cut_off" },
         ],
         state: { running: false, stopped: null },
       },

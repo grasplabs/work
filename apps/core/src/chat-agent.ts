@@ -240,7 +240,7 @@ const startsTurn = (entry: EntryRecord): boolean => entry.kind === questionKind;
  * same long call again.
  */
 export const goOnText =
-  "Your last response reached the model's output limit, so no tool call in it ran and nothing in it was saved. The person may have seen its text: don't repeat that, nor any step that finished before it. Grasp tells you this, not the person. Go on in smaller steps: think briefly, then make one short call at a time. Write one file per call, a long one first as a short version that works and then extended with edits, and split a long script into short ones.";
+  "Your last response reached the model's output limit, so no tool call in it ran and nothing in it was saved. The person no longer sees any of it, so your answer must stand without it. Every step that finished before it still stands: don't repeat those. Grasp tells you this, not the person. Go on in smaller steps: think briefly, then make one short call at a time. Write one file per call, a long one first as a short version that works and then extended with edits, and split a long script into short ones.";
 
 /**
  * How often a run goes on by itself after such a response: twice with no
@@ -251,6 +251,10 @@ export const goOnText =
  */
 const goesOn = { stuck: 2, question: 6 } as const;
 
+/** Whether `part` of a response says anything: text, and not only blank. */
+const hasWords = (part: AssistantMessage["content"][number]): boolean =>
+  part.type === "text" && part.text.trim() !== "";
+
 /**
  * Whether the model's output limit ended `message` before it came to
  * anything: in a tool call, which pi then never runs, or before a word of
@@ -260,7 +264,7 @@ const goesOn = { stuck: 2, question: 6 } as const;
 const leftUnfinished = ({ stopReason, content }: AssistantMessage): boolean =>
   stopReason === "length" &&
   (content.some(({ type }) => type === "toolCall") ||
-    content.findLast((part) => part.type !== "text" || part.text.trim() !== "")
+    content.findLast((part) => part.type === "thinking" || hasWords(part))
       ?.type !== "text");
 
 /**
@@ -303,8 +307,8 @@ const mayGoOn = async (api: HookApi, context: Context): Promise<boolean> => {
 /**
  * `messages` without what the model's limit cut off in a response: its tool
  * calls, which never ran, with the results pi stands in for them; the
- * thinking it then ends in; and the whole response when it was nothing
- * else. A call cut off has half its arguments or none, which some
+ * thinking and blank text it then ends in; and the whole response when it
+ * was nothing else. A call cut off has half its arguments or none, which some
  * providers' requests can't be built from (a script's call to an OpenAI
  * model needs its `code`), so the chat could ask such a model nothing more;
  * and a provider may refuse thinking that nothing follows.
@@ -324,10 +328,7 @@ const withoutCutParts = (messages: readonly Message[]): Message[] => {
       continue;
     }
     const said = message.content.filter(({ type }) => type !== "toolCall");
-    const content = said.slice(
-      0,
-      said.findLastIndex(({ type }) => type !== "thinking") + 1
-    );
+    const content = said.slice(0, said.findLastIndex(hasWords) + 1);
     if (content.length > 0) {
       kept.push({ ...message, content });
     }

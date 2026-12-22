@@ -57,6 +57,17 @@ const releaseUnsent = async (
   }
 };
 
+/** Whether Grasp still pays, read once a batch has its hold: who pays may
+ * have changed while it waited for it. Not when that can't be told in time. */
+const stillPays = async (env: Env, stopped: Promise<never>) => {
+  try {
+    const { source } = await Promise.race([readAiSettings(env), stopped]);
+    return source === "grasp";
+  } catch {
+    return false;
+  }
+};
+
 const signalOf = (own: AbortSignal, caller?: AbortSignal) =>
   caller ? AbortSignal.any([own, caller]) : own;
 
@@ -149,7 +160,9 @@ export const decideInbox = async (
         controller.abort();
         return;
       }
-      if (expired()) {
+      const pays = await stillPays(env, stopped);
+      if (expired() || !pays) {
+        controller.abort();
         waitUntil(endUnanswered(env, reservation, true));
         return;
       }

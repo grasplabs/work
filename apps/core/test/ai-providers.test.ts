@@ -94,6 +94,7 @@ import {
   platformAnthropicKey,
   platformOpenAiKey,
 } from "./connect-providers.ts";
+import { afterHold } from "./grasp-ai-holds.ts";
 import { mockIdp } from "./idp.ts";
 import { holdAlarm } from "./interview-link.ts";
 import { teamsMade } from "./members-teams.ts";
@@ -164,39 +165,6 @@ const carrying = async (text: string): Promise<ProviderRequest[]> => {
   );
   return await response.json();
 };
-
-/** `real`, which runs `then` once it took a request's hold, before it says so. */
-const afterHold = <T extends object>(
-  real: T,
-  then: () => Promise<void>,
-  holding = false
-): T =>
-  new Proxy(real, {
-    get: (target, name): unknown => {
-      const member: unknown = Reflect.get(target, name);
-      if (typeof member !== "function") {
-        return member;
-      }
-      return (...given: unknown[]): unknown => {
-        const made: unknown = Reflect.apply(member, target, given);
-        if (holding && name === "run") {
-          return (async () => {
-            const taken = await made;
-            await then();
-            return taken;
-          })();
-        }
-        const holds =
-          name === "prepare" &&
-          String(given[0]).includes("INSERT INTO grasp_ai_requests");
-        return (holds || (holding && name === "bind")) &&
-          typeof made === "object" &&
-          made !== null
-          ? afterHold(made, then, true)
-          : made;
-      };
-    },
-  });
 
 /** The cap on its answer each request that carried `key` asked for, in order; null for none. */
 const answerCaps = async (key: string): Promise<(number | null)[]> => {

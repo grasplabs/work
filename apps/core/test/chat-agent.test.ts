@@ -880,6 +880,40 @@ describe("what a chat can no longer read", () => {
     }).toStrictEqual({ wentOn: true, secret: false });
   });
 
+  it.each([
+    {
+      cut: "thinking and blank text",
+      parts: [fauxThinking("Which file first?"), fauxText("\n\n")],
+      sent: [],
+    },
+    {
+      cut: "words, then a call",
+      parts: [
+        fauxText("I'll write it now."),
+        fauxText("\n"),
+        fauxToolCall("codemode", { code: "return" }),
+      ],
+      sent: [[fauxText("I'll write it now.")]],
+    },
+  ])(
+    "goes on from a response the limit cut off in $cut, sending back only its words",
+    async ({ parts, sent }) => {
+      const chat = await openChat();
+      await chat.ask("Build it.", [
+        chat.reply(cutOff(parts)),
+        chat.reply(says("Done.")),
+      ]);
+      const request = chat.requests.at(-1) ?? [];
+      expect({
+        wentOn: JSON.stringify(request).includes(goOnText),
+        sent: request.flatMap((message) =>
+          message.role === "assistant" ? [message.content] : []
+        ),
+        results: resultsIn(request),
+      }).toStrictEqual({ wentOn: true, sent, results: [] });
+    }
+  );
+
   it("withholds the first answer after a turn the limit kept from any, though the person's question came between", async () => {
     const chat = await openChat();
     const cut = () =>
