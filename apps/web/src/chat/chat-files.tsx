@@ -38,6 +38,8 @@ const styles = stylex.create({
     display: "flex",
     flexWrap: "wrap",
     justifyContent: "flex-end",
+    // A chip among pictures keeps its own height, at their foot.
+    alignItems: "flex-end",
     gap: space["2"],
     margin: 0,
     padding: 0,
@@ -116,7 +118,7 @@ const isPicture = ({ type, file }: CardFile): boolean =>
 /**
  * Reads a picture on its way into a `data:` address: the page's policy shows
  * images of its own origin and `data:` alone, never `blob:`. It stays once
- * `file` is gone, until it is let go.
+ * `file` is gone, so core's copy never takes its place under the reader.
  */
 const useOwnPicture = (file: File | undefined, onError: () => void) => {
   const [url, setUrl] = useState<string>();
@@ -136,12 +138,7 @@ const useOwnPicture = (file: File | undefined, onError: () => void) => {
       reader?.abort();
     };
   }, [file]);
-  return {
-    url,
-    letGo: () => {
-      setUrl(undefined);
-    },
-  };
+  return url;
 };
 
 /** A sent file as a chip: its mark, its name and its size. */
@@ -155,7 +152,11 @@ const FileChip = ({ name, bytes }: CardFile) => (
   </Attachment>
 );
 
-/** A sent picture as itself; as any file's chip where it can't be shown. */
+/**
+ * A sent picture as itself: as it was read here, or else core's copy. As any
+ * file's chip where it can't be shown, though never while it is open large:
+ * it stays until it is closed.
+ */
 const SentPicture = ({
   chatId,
   file,
@@ -166,20 +167,22 @@ const SentPicture = ({
   small: boolean;
 }) => {
   const [failed, setFailed] = useState(false);
+  const [viewed, setViewed] = useState(false);
   const fail = () => {
     setFailed(true);
   };
-  const { url, letGo } = useOwnPicture(file.file, fail);
-  return failed ? (
+  const own = useOwnPicture(file.file, fail);
+  const kept =
+    file.file === undefined ? chatFilePath(chatId, file.id) : undefined;
+  return failed && !viewed ? (
     <FileChip {...file} />
   ) : (
     <PictureTile
-      kept={file.file === undefined ? chatFilePath(chatId, file.id) : undefined}
       name={file.name}
       onError={fail}
-      onKept={letGo}
-      own={url}
+      onView={setViewed}
       small={small}
+      src={own ?? kept}
     />
   );
 };

@@ -175,51 +175,46 @@ const LargePicture = ({
   );
 };
 
-/**
- * A sent picture, a tile that opens it large: `own` as it was read here,
- * under core's copy, `kept`, until that is there. Neither while it is read.
- */
+/** A sent picture, a tile that opens it large; bare while it is read. */
 export const PictureTile = ({
   name,
-  own,
-  kept,
+  src,
   small,
-  onKept,
+  onView,
   onError,
 }: {
   name: string;
-  own: string | undefined;
-  kept: string | undefined;
+  src: string | undefined;
   /** It is one of several. */
   small: boolean;
-  /** Runs once core's copy is shown. */
-  onKept: () => void;
+  /** Told that it opens large, and that it has closed again. */
+  onView: (viewed: boolean) => void;
   /** Runs when the browser can't show it. */
   onError: () => void;
 }) => {
   const { t } = useLingui();
-  const [open, setOpen] = useState(false);
   return (
-    <Dialog onOpenChange={setOpen} open={open}>
+    <Dialog
+      onOpenChange={(open) => {
+        if (open) {
+          onView(true);
+        }
+      }}
+      onOpenChangeComplete={(open) => {
+        if (!open) {
+          onView(false);
+        }
+      }}
+    >
       <DialogTrigger
         aria-label={t`Open ${name}`}
         {...stylex.props(styles.thumb, small && styles.small, focusRing)}
       >
-        {own === undefined ? null : (
+        {src === undefined ? null : (
           <img
             alt=""
             onError={onError}
-            src={own}
-            {...stylex.props(styles.image)}
-          />
-        )}
-        {kept === undefined ? null : (
-          <img
-            alt=""
-            // While it is open the tile stays, for the focus to come back to.
-            onError={open || own !== undefined ? undefined : onError}
-            onLoad={onKept}
-            src={kept}
+            src={src}
             {...stylex.props(styles.image)}
           />
         )}
@@ -242,7 +237,7 @@ export const PictureTile = ({
             tabIndex={-1}
             {...stylex.props(styles.beside)}
           />
-          <LargePicture name={name} src={own ?? kept} />
+          <LargePicture name={name} src={src} />
         </div>
       </DialogContent>
     </Dialog>

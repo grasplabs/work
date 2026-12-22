@@ -51,11 +51,14 @@ const dataOf = (name: string, type: string) =>
 const tile = (name: string) =>
   document.querySelector<HTMLElement>(`button[aria-label="Open ${name}"]`);
 
-/** The addresses the tile of `name` draws, one over another. */
+/** The addresses the tile of `name` draws. */
 const drawn = (name: string) =>
   [...(tile(name)?.querySelectorAll("img") ?? [])].map((each) =>
     each.getAttribute("src")
   );
+
+const chip = () =>
+  document.querySelector('[data-slot="attachment-title"]')?.textContent;
 
 const fire = async (target: Element | null | undefined, event: Event) => {
   await act(async () => {
@@ -87,7 +90,7 @@ describe("the files a question was sent with", () => {
     vi.restoreAllMocks();
   });
 
-  it("shows a picture as it was read here until core's copy of that very file has loaded", async () => {
+  it("keeps showing a picture as it was read here once core has it, and core's copy of one it didn't read", async () => {
     // Core tells a picture by its bytes: this one comes first only in its copy.
     const odd = onItsWay("notes.txt");
     const roof = onItsWay("roof.png");
@@ -103,19 +106,8 @@ describe("the files a question was sent with", () => {
     }).toStrictEqual({
       same: true,
       odd: [chatFilePath("chat", "core notes.txt")],
-      roof: [
-        dataOf("roof.png", "image/png"),
-        chatFilePath("chat", "core roof.png"),
-      ],
+      roof: [dataOf("roof.png", "image/png")],
     });
-
-    await fire(
-      tile("roof.png")?.querySelector("img:last-child"),
-      new Event("load")
-    );
-    expect(drawn("roof.png")).toStrictEqual([
-      chatFilePath("chat", "core roof.png"),
-    ]);
   });
 
   it("shows the file's chip where the picture can't be read", async () => {
@@ -125,12 +117,37 @@ describe("the files a question was sent with", () => {
       }
     );
     await show([onItsWay("roof.png")]);
-    expect({
-      tile: tile("roof.png"),
-      chip: document.querySelector('[data-slot="attachment-title"]')
-        ?.textContent,
-    }).toStrictEqual({ tile: null, chip: "roof.png" });
+    expect({ tile: tile("roof.png"), chip: chip() }).toStrictEqual({
+      tile: null,
+      chip: "roof.png",
+    });
   });
+
+  it.each([
+    ["the one read here", onItsWay("roof.png")],
+    ["core's copy", kept(onItsWay("roof.png"), "png")],
+  ])(
+    "stays open when %s fails under it, and is a chip once closed",
+    async (_, file) => {
+      await show([file]);
+      await fire(tile("roof.png"), new MouseEvent("click", { bubbles: true }));
+      await fire(tile("roof.png")?.querySelector("img"), new Event("error"));
+      const during = { open: opened() !== null, chip: chip() };
+      await fire(
+        document.activeElement,
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await vi.waitFor(() => {
+        expect(tile("roof.png")).toBeNull();
+      });
+
+      expect({ during, chip: chip(), open: opened() }).toStrictEqual({
+        during: { open: true, chip: undefined },
+        chip: "roof.png",
+        open: null,
+      });
+    }
+  );
 
   it("never reads an SVG as a picture, whatever it is called", async () => {
     await show([
