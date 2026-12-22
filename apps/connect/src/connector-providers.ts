@@ -544,9 +544,12 @@ export const offeredNow = async <Provider extends OAuthProviderConfig>(
   return { ...provider, scopes, noScopeOffered: undefined };
 };
 
-/** The parts of a connector's row that say which server and client it holds. */
+/**
+ * The parts of a connector's row that say which server and client it
+ * holds, as the row has them or a provider read from it does.
+ */
 type HeldRow = Pick<
-  ConnectorRow,
+  ConnectorServer,
   | "url"
   | "auth"
   | "header"

@@ -3019,10 +3019,6 @@ msgstr "Ajouter le MCP"
 msgid "Add option"
 msgstr "Ajouter une option"
 
-#: src/connections/installed-accounts.tsx
-msgid "Add or change where it's installed"
-msgstr "Ajouter ou modifier où elle est installée"
-
 #: src/onboarding/leads-step.tsx
 #: src/onboarding/people-add.tsx
 msgid "Add people"
@@ -5668,6 +5664,10 @@ msgstr "Modifier ce qui est à eux"
 #: src/apps/app-workflows.tsx
 msgid "Change what {alias} starts"
 msgstr "Modifier ce que {alias} lance"
+
+#: src/connections/installed-accounts.tsx
+msgid "Change where it's installed"
+msgstr "Modifier l'installation"
 
 #: src/error-words.ts
 msgid "Change who can use the company's first agent, and what it may do, on its own page under Access."

@@ -109,10 +109,14 @@ const answerOf = async (
   }
 };
 
-/** The whole number of zero or more at `pointer` in `answer`, if one is there. */
+/**
+ * The whole number of zero or more at `pointer` in `answer`, if one is
+ * there that a number holds exactly (`Number.isSafeInteger`): a count
+ * past that (`1e308`) is none, as a count of nothing.
+ */
 const countIn = (answer: unknown, pointer: string): number | undefined => {
   const count = valueAt(answer, pointer);
-  return typeof count === "number" && Number.isInteger(count) && count >= 0
+  return typeof count === "number" && Number.isSafeInteger(count) && count >= 0
     ? count
     : undefined;
 };
@@ -252,8 +256,10 @@ export const readInstalledAccounts = async (
   const accounts = list
     .slice(0, maxInstalledAccounts)
     .flatMap((item: unknown) => accountOf(item, check.accounts) ?? []);
+  // A count the list contradicts, fewer than it holds, or none, is the
+  // list's own length: "more" is never below zero.
   const listed = Math.max(countIn(read.answer, check.count) ?? 0, list.length);
-  return { read: true, accounts, more: Math.max(0, listed - accounts.length) };
+  return { read: true, accounts, more: listed - accounts.length };
 };
 
 /**

@@ -73,6 +73,7 @@ import {
   builtIn,
   connectorRow,
   graspClientOf,
+  holdsServer,
   offAddress,
   shownStatus,
   isConnectorId,
@@ -1645,14 +1646,39 @@ const signInRefusal = async (
 };
 
 /**
+ * Whether connector row `row` of built-in `id` signs in with Grasp's app
+ * as the deployment holds it now (`holdsServer`): not with a client the
+ * company entered, nor with an app of Grasp's replaced since, nor at a
+ * sign-in the release no longer pins.
+ */
+const signsInWithGraspsApp = (
+  env: Env,
+  id: string,
+  row: Parameters<typeof holdsServer>[0] | undefined
+): boolean => {
+  const found = builtIn(id);
+  return (
+    row?.registration === "grasp" &&
+    found !== undefined &&
+    holdsServer(row, found.mcp, graspClientOf(env, id))
+  );
+};
+
+/**
  * Keeps a flow that sends `to.userId` to install Grasp's app at the vendor
  * of `connectionId`, and back: a state of its own (`installStatePrefix`),
  * for the same person, scope and page to return to as `to`, coming back
  * through `to.redirectUri`, the relay, its connection's ID sealed where a
- * sign-in's verifier is, for as long as a sign-in's flow. Refused
- * (`connection.flow_invalid`) for someone whose erasure began, or where
- * the connector's row no longer holds the server and client `provider`
- * was read with (`serverStill`).
+ * sign-in's verifier is, for as long as a sign-in's flow. Only where
+ * `provider`'s connector was read signing in with Grasp's app
+ * (`signsInWithGraspsApp`), else `connection.provider_unavailable`. The
+ * insert itself holds what allowed it, in its one statement: refused
+ * (`connection.flow_invalid`) for someone whose erasure began, where the
+ * connector's row no longer holds the server and client `provider` was
+ * read with (`serverStill`: an admin entering the company's client
+ * meanwhile), or where the connection is no longer active, of `to`'s
+ * provider and scope, and, if personal, `to.userId`'s (a disconnect
+ * meanwhile).
  */
 const keepInstallFlow = async (
   env: Env,
@@ -1663,16 +1689,21 @@ const keepInstallFlow = async (
   >,
   connectionId: string
 ): Promise<string> => {
+  if (!signsInWithGraspsApp(env, to.provider, provider.connector)) {
+    throw connectionErrors.create("connection.provider_unavailable");
+  }
   const state = `${installStatePrefix}${randomToken()}`;
   const stateHash = await sha256Hex(state);
+  const connectionStill = sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connectionId} AND ${connections.provider} = ${to.provider} AND ${connections.scope} = ${to.scope} AND ${connections.status} = 'active' AND (${connections.scope} = 'shared' OR ${connections.ownerUserId} = ${to.userId}))`;
   await refusingErased(
     drizzle(env.DB)
       .insert(oauthFlows)
       .values({
         stateHash,
-        // NULL, which fails the insert, for someone whose erasure
-        // began, or where the connector's row moved since.
-        userId: sql`(SELECT ${to.userId} WHERE NOT ${erasureBegan(to.userId)} AND ${serverStill(provider.connector)})`,
+        // NULL, which fails the insert, for someone whose erasure began,
+        // where the connector's row moved since, or where the connection
+        // is no longer what it was when the flow was allowed.
+        userId: sql`(SELECT ${to.userId} WHERE NOT ${erasureBegan(to.userId)} AND ${serverStill(provider.connector)} AND ${connectionStill})`,
         provider: to.provider,
         scope: to.scope,
         tenant: to.tenant,
@@ -1716,14 +1747,10 @@ const installLeg = async (
     check === undefined
       ? undefined
       : graspClientOf(env, flow.provider)?.install;
-  const row =
-    install === undefined
-      ? undefined
-      : await connectorRow(env.DB, flow.provider);
   if (
     check === undefined ||
     install === undefined ||
-    row?.registration !== "grasp" ||
+    !signsInWithGraspsApp(env, flow.provider, setUp.provider.connector) ||
     (await isInstalled(check, accessToken, flow.provider)) !== false
   ) {
     return {};
@@ -1969,6 +1996,17 @@ const installReturn = async (
   ) {
     return await refuse("connection.flow_invalid");
   }
+  // No token goes to the vendor once the connector no longer signs in
+  // with Grasp's app: the connection may hold the company's client's now.
+  if (
+    !signsInWithGraspsApp(
+      env,
+      flow.provider,
+      await connectorRow(env.DB, flow.provider)
+    )
+  ) {
+    return await refuse("connection.flow_invalid");
+  }
   const check = builtIn(flow.provider)?.mcp.installations;
   let installed: boolean | undefined;
   if (check !== undefined) {
@@ -1990,8 +2028,9 @@ const installReturn = async (
  * Finishes the way back from installing Grasp's app that `installLeg`
  * sent `person` on: spends the state they came back with, then, for a
  * live one of theirs, counts the app's installations again with the
- * token of the connection it was for, if that connection still works and
- * is one they may manage. Only that count says whether it is installed:
+ * token of the connection it was for, if that connection still works, is
+ * one they may manage, and its connector still signs in with Grasp's app
+ * (`signsInWithGraspsApp`). Only that count says whether it is installed:
  * nothing else the vendor put in the address is read. Any other state,
  * spent, expired or someone else's, is `connection.flow_invalid`, audited,
  * and changes nothing; the connection stays as it is whatever is counted.
@@ -2081,7 +2120,7 @@ const installedAccountsOf = async (
   return check === undefined ||
     accounts === undefined ||
     install === undefined ||
-    row?.registration !== "grasp"
+    !signsInWithGraspsApp(env, connection.provider, row)
     ? undefined
     : { connection, check: { ...check, accounts }, install };
 };

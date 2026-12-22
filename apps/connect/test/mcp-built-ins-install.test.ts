@@ -22,6 +22,7 @@ import { linearMcpFake } from "./linear-mcp-fake.ts";
 import type { LinearMcpFake } from "./linear-mcp-fake.ts";
 import { dns, mcpInternet, sent, servers } from "./mcp-connectors-harness.ts";
 import { appClients } from "./provider-config.ts";
+import { racingRead } from "./racing-db.ts";
 
 // Installing Grasp's app at a vendor as part of connecting (installations.ts,
 // oauth.ts `installLeg` and `finishInstall`): a built-in signed in to with
@@ -735,6 +736,8 @@ describe("counting the installations of Grasp's app", () => {
       some: await countOf(() => Response.json({ total_count: 3 })),
       negative: await countOf(() => Response.json({ total_count: -1 })),
       fraction: await countOf(() => Response.json({ total_count: 0.5 })),
+      // A whole number no number holds exactly.
+      huge: await countOf(() => Response.json({ total_count: 1e308 })),
       oversized: await countOf(() =>
         Response.json({ total_count: 1, padding: "x".repeat(1024 * 1024) })
       ),
@@ -744,6 +747,7 @@ describe("counting the installations of Grasp's app", () => {
       some: true,
       negative: undefined,
       fraction: undefined,
+      huge: undefined,
       oversized: undefined,
     });
   });
@@ -789,10 +793,13 @@ describe("counting the installations of Grasp's app", () => {
 //
 // IA1  A vendor's answer that harms the page: a huge list, huge names,
 //      markup or control characters in names, values of the wrong type,
-//      URLs of its own. Only the declared fields are read, at most 100
-//      items, names of 1 to 256 characters without controls or invisible
-//      characters as text; an item that doesn't fit is dropped, and no
-//      other value of the answer (a URL among them) comes back.
+//      URLs of its own, a count that is no count, or one the list
+//      contradicts, keys an object's prototype has. Only the declared
+//      fields are read, as the answer's own keys, at most 100 items, names
+//      of 1 to 256 characters without controls or invisible characters as
+//      text; an item that doesn't fit is dropped, and no other value of
+//      the answer (a URL among them) comes back. A count is a whole number
+//      a number holds exactly, and never fewer than the list holds.
 // IA2  The token sent where the release doesn't pin, or the page held up
 //      by the vendor: the same GET to the same URL as the count, following
 //      no redirect, within one deadline; anything else reads as unread.
@@ -801,16 +808,24 @@ describe("counting the installations of Grasp's app", () => {
 //      it; the vendor is asked nothing for anyone else.
 // IA4  A list shown where it doesn't belong: a connector whose manifest
 //      lists no accounts, a deployment with no install page, a connection
-//      signed in with the company's client.
+//      signed in with the company's client or with an app of Grasp's the
+//      deployment has since replaced, one disconnected or to be connected
+//      again. The vendor is asked nothing for any of them.
 // IA5  The way to the install page and back abused: started by someone who
 //      doesn't manage the connection, through a relay that isn't the
-//      stage's, or its state replayed or used by another person. It is the
+//      stage's, or its state replayed or used by another person; or kept
+//      for a connection that changed as it started (disconnected, or its
+//      connector moved to the company's client), so that a token of the
+//      company's client goes to the vendor on the way back. It is the
 //      install leg's own flow (single use, ten minutes, the same person,
-//      the connection sealed); a refusal for the role is audited.
+//      the connection sealed), kept in one statement only while the
+//      connection is active and its connector signs in with Grasp's app,
+//      and the way back sends no token once the connector doesn't; a
+//      refusal for the role is audited.
 
 /** A vendor's answer listing `installations`, counting `total` of them. */
 const listing =
-  (installations: unknown[], total = installations.length): Count =>
+  (installations: unknown[], total: unknown = installations.length): Count =>
   () =>
     Response.json({ total_count: total, installations });
 
@@ -863,6 +878,20 @@ const signInShared = async (server: LinearMcpFake, admin: Person) => {
   ).run();
   return await signIn(server, admin, withInstall(), { scope: "shared" });
 };
+
+/** Sample notes' row, now signing in with the company's client an admin entered. */
+const toCompanys = async () =>
+  await env.DB.prepare(
+    "UPDATE connectors SET registration = 'preregistered', client_id = 'acme-notes' WHERE id = 'sample-notes'"
+  ).run();
+
+/** Sample notes' row, signing in with Grasp's app again. */
+const backToGrasps = async () =>
+  await env.DB.prepare(
+    "UPDATE connectors SET registration = 'grasp', client_id = ? WHERE id = 'sample-notes'"
+  )
+    .bind(grasp.id)
+    .run();
 
 describe("where Grasp's app is installed, on a connection's page", () => {
   beforeEach(async () => {
@@ -1159,6 +1188,192 @@ describe("where Grasp's app is installed, on a connection's page", () => {
       audited: [shared.connectionId],
       flows: 0,
       adminOnShared: true,
+    });
+  });
+
+  it("IA1: reads no count that isn't one, nor fewer than the list holds, and no key an object's prototype has", async () => {
+    const { server, vendor } = notesVendor(1);
+    const anna = someone();
+    const { connectionId } = await signIn(server, anna);
+    const two = [installation("acme"), installation("beta")];
+    const more = [];
+    for (const total of [-5, 1.5, 1e308, 2 ** 53, "9", 1]) {
+      vendor.count = listing(two, total);
+      // oxlint-disable-next-line no-await-in-loop -- one answer at a time
+      const read = await accountsOf(anna, connectionId);
+      more.push(read?.read === true ? read.more : read);
+    }
+    // Names an object's prototype has, where the release reads the list
+    // and its fields.
+    vendor.count = () =>
+      new Response(
+        '{"total_count":1,"installations":[{"__proto__":{"login":"proto"},"account":{"constructor":"x","__proto__":{"login":"inherited"}}},{"account":{"login":"constructor"}}]}',
+        { headers: { "content-type": "application/json" } }
+      );
+    const prototypes = await accountsOf(anna, connectionId);
+    expect({ more, prototypes }).toStrictEqual({
+      more: [0, 0, 0, 0, 0, 0],
+      prototypes: {
+        read: true,
+        accounts: [{ name: "constructor", suspended: false }],
+        more: 1,
+      },
+    });
+  });
+
+  it("IA4: shows nothing and starts no install for a connection signed in with the company's client, or Grasp's app since replaced, and asks the vendor nothing", async () => {
+    const { server } = notesVendor(listing([installation("acme")]));
+    const anna = someone();
+    const annas = await signIn(server, anna);
+    // Grasp replaced its app at the vendor since Anna signed in.
+    const replaced = withInstall();
+    replaced.APP_OAUTH_CLIENTS = JSON.stringify({
+      ...appClients,
+      "connector:sample-notes": {
+        ...grasp,
+        id: "grasp-sample-2",
+        install: installPage,
+      },
+    });
+    const before = sent.length;
+    const graspsReplaced = {
+      read: await accountsOf(anna, annas.connectionId, replaced),
+      start: await outcome(
+        startInstallFor(anna, annas.connectionId, { at: replaced })
+      ),
+    };
+    // The company's own client, entered in place of Grasp's app.
+    await toCompanys();
+    expect({
+      graspsReplaced,
+      companys: {
+        read: await accountsOf(anna, annas.connectionId),
+        start: await outcome(startInstallFor(anna, annas.connectionId)),
+      },
+      asked: sent.length - before,
+      flows: await flowsNow(),
+    }).toStrictEqual({
+      graspsReplaced: {
+        read: null,
+        start: "connection.provider_unavailable",
+      },
+      companys: { read: null, start: "connection.provider_unavailable" },
+      asked: 0,
+      flows: 0,
+    });
+  });
+
+  it("IA4: shows nothing for a connection to be connected again, refuses one disconnected, and asks the vendor nothing for either", async () => {
+    const { server } = notesVendor(listing([installation("acme")]));
+    const anna = someone();
+    const again = await signIn(server, anna);
+    await env.DB.prepare(
+      "UPDATE connections SET status = 'needs_reauth' WHERE id = ?"
+    )
+      .bind(again.connectionId)
+      .run();
+    // Another person's, as each has one connection to a connector.
+    const ben = someone();
+    const gone = await signIn(server, ben);
+    await exports.default.disconnect({
+      person: ben,
+      connectionId: gone.connectionId,
+    });
+    const before = sent.length;
+    expect({
+      again: {
+        read: await accountsOf(anna, again.connectionId),
+        start: await outcome(startInstallFor(anna, again.connectionId)),
+      },
+      gone: {
+        read: await outcome(accountsOf(ben, gone.connectionId)),
+        start: await outcome(startInstallFor(ben, gone.connectionId)),
+      },
+      asked: sent.length - before,
+      flows: await flowsNow(),
+    }).toStrictEqual({
+      again: { read: null, start: "connection.provider_unavailable" },
+      gone: {
+        read: "connect.connection_not_found",
+        start: "connect.connection_not_found",
+      },
+      asked: 0,
+      flows: 0,
+    });
+  });
+
+  it("IA5: keeps no way to the install page for a connection disconnected, or moved to the company's client, as its start was checked", async () => {
+    const { server } = notesVendor(1);
+    const anna = someone();
+    const { connectionId } = await signIn(server, anna);
+    const raced = async (
+      query: RegExp,
+      meanwhile: () => Promise<unknown>,
+      skip = 0
+    ) =>
+      await outcome(
+        startInstallFor(anna, connectionId, {
+          at: {
+            ...withInstall(),
+            DB: racingRead(query, meanwhile, { skip }),
+          },
+        })
+      );
+    // Moved after its connection was checked, before its sign-in is read.
+    const movedBeforeRead = await raced(
+      /^select .* from "connectors"/iu,
+      toCompanys,
+      1
+    );
+    await backToGrasps();
+    // Moved after both were read, as the flow is written.
+    const movedAsWritten = await raced(
+      /^insert into "oauth_flows"/iu,
+      toCompanys
+    );
+    await backToGrasps();
+    // Disconnected as the flow is written.
+    const disconnectedAsWritten = await raced(
+      /^insert into "oauth_flows"/iu,
+      async () =>
+        await env.DB.prepare(
+          "UPDATE connections SET status = 'disconnected' WHERE id = ?"
+        )
+          .bind(connectionId)
+          .run()
+    );
+    expect({
+      movedBeforeRead,
+      movedAsWritten,
+      disconnectedAsWritten,
+      flows: await flowsNow(),
+    }).toStrictEqual({
+      movedBeforeRead: "connection.provider_unavailable",
+      movedAsWritten: "connection.flow_invalid",
+      disconnectedAsWritten: "connection.flow_invalid",
+      flows: 0,
+    });
+  });
+
+  it("IA5: sends no token on the way back once the connector signs in with the company's client, and refuses it audited", async () => {
+    const { server } = notesVendor(1);
+    const anna = someone();
+    const { connectionId } = await signIn(server, anna);
+    const { url } = await startInstallFor(anna, connectionId);
+    // An admin enters the company's client; the connection is used with it.
+    await toCompanys();
+    const refusedBefore = await refusals();
+    const before = counts().length;
+    expect({
+      returned: await outcome(finishInstall(anna, stateOf(url))),
+      refused: (await refusals()) - refusedBefore,
+      counted: counts().length - before,
+      flows: await flowsNow(),
+    }).toStrictEqual({
+      returned: "connection.flow_invalid",
+      refused: 1,
+      counted: 0,
+      flows: 0,
     });
   });
 });

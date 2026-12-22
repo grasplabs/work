@@ -550,8 +550,11 @@ describe("connecting an account in relay mode", () => {
     };
   };
   /** Someone who signs in to Sample notes with Grasp's app, and where that ends. */
-  const signsIn = async () => {
-    const { session } = await signedInWithRole(idp, "user");
+  const signsIn = async ({
+    role = "user",
+    scope = "personal",
+  }: { role?: "user" | "admin"; scope?: "personal" | "shared" } = {}) => {
+    const { session } = await signedInWithRole(idp, role);
     const { core } = await openRpc(session, {
       origin: hostedOrigin,
       coreEnv: relayEnv,
@@ -559,7 +562,7 @@ describe("connecting an account in relay mode", () => {
     const { connections } = core.authenticate();
     const { url } = await connections.start({
       provider: "sample-notes",
-      scope: "personal",
+      scope,
       returnTo: "/connectors",
     });
     const consented = await installations().fetch(linearConsentUrl, {
@@ -633,14 +636,27 @@ describe("connecting an account in relay mode", () => {
     }
   });
 
-  it("shows its owner alone where Grasp's app is installed, and sends them to its install page and back to the connection's page through the relay", async () => {
+  it("shows whoever manages a connection alone where Grasp's app is installed, and sends them to its install page and back to the connection's page through the relay", async () => {
     await connectDb()
       .prepare("DELETE FROM connectors WHERE id = 'sample-notes'")
+      .run();
+    // The company's one connection to it is made here.
+    await connectDb()
+      .prepare(
+        "UPDATE connections SET status = 'disconnected' WHERE provider = 'sample-notes' AND scope = 'shared'"
+      )
       .run();
     await countInstallations(1);
     const cara = await signsIn();
     const [connection] = await cara.connections.list();
     const id = connection?.id ?? "";
+    const ada = await signsIn({ role: "admin", scope: "shared" });
+    const adas = await ada.connections.list();
+    const sharedId =
+      adas.find(
+        ({ scope, status }) => scope === "shared" && status === "active"
+      )?.id ?? "";
+    const adminOnShared = await ada.connections.installedAccounts(sharedId);
     const { session } = await signedInWithRole(idp, "user");
     const { core } = await openRpc(session, {
       origin: hostedOrigin,
@@ -669,6 +685,14 @@ describe("connecting an account in relay mode", () => {
       anothersStart: await outcome(
         someoneElse.startInstall({ connectionId: id, returnTo: "/connectors" })
       ),
+      memberOnShared: await outcome(someoneElse.installedAccounts(sharedId)),
+      membersStart: await outcome(
+        someoneElse.startInstall({
+          connectionId: sharedId,
+          returnTo: "/connectors",
+        })
+      ),
+      adminOnShared: adminOnShared?.read,
       offOrigin: await outcome(
         cara.connections.startInstall({
           connectionId: id,
@@ -693,6 +717,9 @@ describe("connecting an account in relay mode", () => {
       },
       byAnother: "connect.connection_not_found",
       anothersStart: "connect.connection_not_found",
+      memberOnShared: "role.forbidden",
+      membersStart: "role.forbidden",
+      adminOnShared: true,
       offOrigin: "connection.invalid",
       page: sampleNotesInstallPage,
       inner: true,

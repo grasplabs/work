@@ -105,30 +105,60 @@ const readAccounts = async (
     : { state: "unread" };
 };
 
-/** The accounts of `connectionId`, and a way to read them again. */
+/** What was read of which connection, on which attempt. */
+interface Answer {
+  connectionId: string;
+  attempt: number;
+  read: AccountsRead;
+}
+
+/**
+ * The accounts of `connectionId`, and a way to read them again: each read,
+ * the first and every one after, is the effect's, so an answer that comes
+ * once the page left, or after a newer read began, is never shown.
+ */
 const useAccounts = (
   connectionId: string
-): { read: AccountsRead; reload: () => Promise<void> } => {
+): { read: AccountsRead; reload: () => void } => {
   const core = useCore();
-  const [read, setRead] = useState<AccountsRead>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const [answer, setAnswer] = useState<Answer | undefined>();
   useEffect(() => {
     let left = false;
     const load = async (): Promise<void> => {
-      const answer = await readAccounts(core, connectionId);
+      const read = await readAccounts(core, connectionId);
       if (!left) {
-        setRead(answer);
+        setAnswer({ connectionId, attempt, read });
       }
     };
     void load();
     return () => {
       left = true;
     };
-  }, [core, connectionId]);
-  const reload = async (): Promise<void> => {
-    setRead({ state: "loading" });
-    setRead(await readAccounts(core, connectionId));
+  }, [core, connectionId, attempt]);
+  const current =
+    answer?.connectionId === connectionId && answer.attempt === attempt;
+  return {
+    read: current ? answer.read : { state: "loading" },
+    reload: () => {
+      setAttempt((last) => last + 1);
+    },
   };
-  return { read, reload };
+};
+
+/**
+ * `accounts` with a key each that no other has, though a vendor may list
+ * one name twice.
+ */
+const keyed = (
+  accounts: InstalledAccount[]
+): { key: string; account: InstalledAccount }[] => {
+  const seen = new Map<string, number>();
+  return accounts.map((account) => {
+    const before = seen.get(account.name) ?? 0;
+    seen.set(account.name, before + 1);
+    return { key: `${before}:${account.name}`, account };
+  });
 };
 
 /** One account Grasp's app is installed on, as its vendor `app` lists it. */
@@ -221,7 +251,7 @@ const ConnectionInstalls = ({
       size="xs"
       variant="outline"
     >
-      {t`Add or change where it's installed`}
+      {t`Change where it's installed`}
     </Button>
   );
   const body = (): ReactNode => {
@@ -240,13 +270,7 @@ const ConnectionInstalls = ({
         <SettingsRows>
           <RowAlert
             action={
-              <Button
-                onClick={() => {
-                  void reload();
-                }}
-                size="xs"
-                variant="outline"
-              >
+              <Button onClick={reload} size="xs" variant="outline">
                 {t`Try again`}
               </Button>
             }
@@ -272,14 +296,17 @@ const ConnectionInstalls = ({
     }
     return (
       <>
-        <ItemGroup
-          aria-label={t`Accounts at ${app} where Grasp's app is installed`}
-          separated
-        >
-          {read.accounts.map((account) => (
-            <AccountRow account={account} app={app} key={account.name} />
-          ))}
-        </ItemGroup>
+        {/* None the vendor listed could be shown: only how many there are. */}
+        {read.accounts.length === 0 ? null : (
+          <ItemGroup
+            aria-label={t`Accounts at ${app} where Grasp's app is installed`}
+            separated
+          >
+            {keyed(read.accounts).map(({ key, account }) => (
+              <AccountRow account={account} app={app} key={key} />
+            ))}
+          </ItemGroup>
+        )}
         {read.more === 0 ? null : (
           <Text color="muted" size="sm" style={styles.note}>
             {t`${plural(read.more, { one: `${app} lists # more account that isn't shown here.`, other: `${app} lists # more accounts that aren't shown here.` })}`}

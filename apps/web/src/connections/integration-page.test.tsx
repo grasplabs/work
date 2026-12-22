@@ -3373,6 +3373,54 @@ describe("where Grasp's app is installed, on an app's settings", () => {
     });
   });
 
+  it("lists an account the vendor names twice twice, and only how many more there are where none it listed can be shown", async () => {
+    const acme = {
+      name: "acme",
+      kind: "organization",
+      reach: "all",
+      suspended: false,
+    } as const;
+    installAsks.answers = [
+      {
+        read: true,
+        accounts: [acme, acme, { ...acme, reach: "selected" }],
+        more: 0,
+      },
+    ];
+    const errors = vi.spyOn(console, "error");
+    await canvaSettings([ownCanva]);
+    const listed = [...(installs()?.querySelectorAll("li") ?? [])]
+      .map(wordsOf)
+      .filter((words) => words !== "");
+    unmounted();
+    installAsks.answers = [{ read: true, accounts: [], more: 3 }];
+    await canvaSettings([ownCanva]);
+    const shownCard = installs();
+    expect({
+      listed,
+      keyWarnings: errors.mock.calls.filter(([message]) =>
+        String(message).includes("same key")
+      ).length,
+      onlyMore: {
+        list: shownCard?.querySelector("ul") ?? null,
+        empty: shownCard?.textContent.includes(
+          "Grasp's app isn't installed on any account"
+        ),
+        more: shownCard?.textContent.includes(
+          "Canva lists 3 more accounts that aren't shown here."
+        ),
+      },
+    }).toStrictEqual({
+      listed: [
+        "acmeGrasp's app reaches everything in it.Organization",
+        "acmeGrasp's app reaches everything in it.Organization",
+        "acmeGrasp's app reaches only what was selected in it.Organization",
+      ],
+      keyWarnings: 0,
+      onlyMore: { list: null, empty: false, more: true },
+    });
+  });
+
   it("says when none is installed or the vendor couldn't be read, reads again on Try again, and shows nothing where core says nothing or refuses", async () => {
     installAsks.answers = [{ read: true, accounts: [], more: 0 }];
     await canvaSettings([ownCanva]);
@@ -3430,7 +3478,7 @@ describe("where Grasp's app is installed, on an app's settings", () => {
     // A member: their own, never the company's.
     await canvaSettings([ownCanva, sharedCanva], person({ role: "user" }));
     const asMember = [...installAsks.reads];
-    await press(button("Add or change where it's installed"));
+    await press(button("Change where it's installed"));
     expect({
       asMember,
       starts: installAsks.starts,
