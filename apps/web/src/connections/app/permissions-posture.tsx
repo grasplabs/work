@@ -794,7 +794,13 @@ export const PosturePermissions = ({
   if (surface === "block") {
     line = words.mayDoBlock(app.name);
   } else if (surface === "preview") {
-    line = words.mayDoPreview;
+    // Connected, but its choices aren't this person's to see: the company's account is said to be
+    // the company's; of their own, the host's notice says what it waits for.
+    const { connection } = app;
+    line = connection === undefined ? words.mayDoPreview : undefined;
+    if (connection?.forWhom === "company") {
+      line = words.mayDoCompany;
+    }
   }
   return (
     <section

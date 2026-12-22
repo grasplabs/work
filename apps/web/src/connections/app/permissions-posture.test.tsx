@@ -139,6 +139,28 @@ const redrawn = async (
   await shown(tools, props);
 };
 
+/** The line under the heading for whoever isn't shown the choices of the account connected `forWhom`. */
+const lineFor = async (forWhom: "company" | "you") => {
+  await redrawn(workspace(), {
+    app: {
+      id: "workspace",
+      name: "Workspace",
+      description: "",
+      tools: workspace(),
+      chosen: false,
+      connection: {
+        account: "office@acme.test",
+        forWhom,
+        by: "Ada",
+        on: "Nov 14",
+        state: "works",
+      },
+    },
+  });
+  return document.querySelector('[data-slot="permissions-head"] p')
+    ?.textContent;
+};
+
 /** What a reader hears of `element`: its text, leaving out what is hidden from them. */
 const wordsOf = (element: Element): string => {
   const copy = element.cloneNode(true);
@@ -656,6 +678,16 @@ describe("what Grasp may do with a connection", () => {
       services: ["Mail 3 tools", "Calendar 2 tools", "Files 2 tools"],
       mail: ["List messages", "Send email", "Create draft"],
       controls: 0,
+    });
+  });
+
+  it("asks nobody to connect an account where one is connected whose choices they aren't shown", async () => {
+    expect({
+      company: await lineFor("company"),
+      own: await lineFor("you"),
+    }).toStrictEqual({
+      company: "Your company decides what Grasp may do with its account.",
+      own: undefined,
     });
   });
 });

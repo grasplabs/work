@@ -33190,6 +33190,10 @@ msgstr "Dein Unternehmen"
 msgid "Your company added this server itself, and Grasp hasn't reviewed it."
 msgstr "Ihr Unternehmen hat diesen Server selbst hinzugefügt, und Grasp hat ihn nicht geprüft."
 
+#: src/connections/app/words.ts
+msgid "Your company decides what Grasp may do with its account."
+msgstr "Ihr Unternehmen legt fest, was Grasp mit dem Unternehmenskonto darf."
+
 #: src/error-words.ts
 msgid "Your company directory didn't respond. Try again in a few minutes."
 msgstr "Das Verzeichnis Ihres Unternehmens hat nicht geantwortet. Versuchen Sie es in ein paar Minuten erneut."

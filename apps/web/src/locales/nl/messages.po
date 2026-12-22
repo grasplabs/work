@@ -33190,6 +33190,10 @@ msgstr "Je bedrijf"
 msgid "Your company added this server itself, and Grasp hasn't reviewed it."
 msgstr "Je bedrijf heeft deze server zelf toegevoegd, en Grasp heeft hem niet beoordeeld."
 
+#: src/connections/app/words.ts
+msgid "Your company decides what Grasp may do with its account."
+msgstr "Je bedrijf bepaalt wat Grasp met het bedrijfsaccount mag doen."
+
 #: src/error-words.ts
 msgid "Your company directory didn't respond. Try again in a few minutes."
 msgstr "De directory van je bedrijf reageerde niet. Probeer het over een paar minuten opnieuw."

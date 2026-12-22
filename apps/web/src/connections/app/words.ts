@@ -100,6 +100,7 @@ export interface AppIntegrationWords {
   eachConnection: string;
   mayDoBlock: (app: string) => string;
   mayDoPreview: string;
+  mayDoCompany: string;
   /** The same lines where the app has tools that cost money each time, which ask first too. */
   mayDoChoosePaid: string;
   mayDoChangesPaid: string;
@@ -245,6 +246,7 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     mayDoBlock: (app) =>
       t`One rule for ${app}, applied across every connection in your company.`,
     mayDoPreview: t`Connect an account to choose what Grasp may do.`,
+    mayDoCompany: t`Your company decides what Grasp may do with its account.`,
     mayDoChoosePaid: t`Reads run on their own; changes and anything that costs money always ask in chat first.`,
     mayDoChangesPaid: t`Changes and anything that costs money always ask in chat first.`,
     mayDoChooseReadPaid: t`Reads run on their own; changes and anything that costs money are off.`,
