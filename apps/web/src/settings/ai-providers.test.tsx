@@ -1616,6 +1616,39 @@ describe("Settings › AI providers", () => {
     });
   });
 
+  it("opens Manage on the output limit another admin saved meanwhile, even with the same key at the same moment, once the page reads again", async () => {
+    const { api } = fakeAiProviders({
+      connected: [{ provider: "openai-compatible" }],
+      choice: { defaultModel: "openai-compatible/llama-a", fallbacks: [] },
+    });
+    let maxOutputTokens = 1000;
+    await shown({
+      ...api,
+      list: async () => {
+        const listing = await api.list();
+        return {
+          ...listing,
+          // All else of the key stays: its mask and when it was saved.
+          providers: listing.providers.map((each) => ({
+            ...each,
+            maxOutputTokens,
+          })),
+        };
+      },
+    });
+    await manage("OpenAI Compatible");
+    const before = textField("Output token limit").value;
+    maxOutputTokens = 2000;
+    // The test reads the providers again.
+    await press(dialogButton("Test"));
+    await manage("OpenAI Compatible");
+
+    expect({
+      before,
+      after: textField("Output token limit").value,
+    }).toStrictEqual({ before: "1,000", after: "2,000" });
+  });
+
   it("shows no earlier test's failure for a key that replaced the one tested", async () => {
     const { api } = fakeAiProviders({
       connected: [{ provider: "openai" }],

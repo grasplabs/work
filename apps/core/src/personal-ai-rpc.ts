@@ -124,8 +124,13 @@ export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
       if (key?.revision !== revision) {
         throw aiProviderErrors.create("ai_provider.failed");
       }
-      // Pausing stays possible after revocation or a model leaving the catalog.
-      const pausing = key.enabled && !enabled && key.model === model;
+      // Pausing stays possible after revocation or a model leaving the
+      // catalog, but only on its own: setting or clearing the limit is not.
+      const pausing =
+        key.enabled &&
+        !enabled &&
+        key.model === model &&
+        maxOutputTokens === undefined;
       if (!access && !pausing) {
         throw roleErrors.create("role.forbidden");
       }

@@ -2002,9 +2002,10 @@ export const AiProvidersSettings = ({
             <>
               <ItemGroup separated aria-label={t`Connected providers`}>
                 {providers.map((provider) => (
-                  // A new key is a new row: no test of the key it replaced stays.
+                  // A new key or output limit is a new row: no test of the key
+                  // it replaced stays, nor the limit before it in Manage.
                   <ProviderRow
-                    key={`${provider.provider}:${provider.mask}:${String(provider.updatedAt)}`}
+                    key={`${provider.provider}:${provider.mask}:${String(provider.updatedAt)}:${String(provider.maxOutputTokens)}`}
                     editable={editable}
                     // Only the key the dialog shows: one another admin
                     // saved since stays, and the page says nothing was

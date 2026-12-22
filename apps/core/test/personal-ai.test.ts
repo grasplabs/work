@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { adminCommands } from "./admin-command.ts";
+import { compatibleHost } from "./ai-providers-fake.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -88,6 +89,40 @@ describe("personal AI", { timeout: 60_000 }, () => {
         })
       )
     ).resolves.toBe("role.forbidden");
+  });
+
+  it("lets the owner of a revoked key pause it but neither set nor clear its answer limit with that", async () => {
+    const commands = adminCommands();
+    await commands.setAiAccess("personal", true);
+    const { api } = await signedInApi(idp, "user");
+    const saved = await api.personalAi.save(
+      {
+        provider: "openai-compatible",
+        baseUrl: `https://${compatibleHost}/v1`,
+        key: `test-personal-${crypto.randomUUID()}`,
+        model: "openai-compatible/auto",
+        enabled: true,
+        maxOutputTokens: 4096,
+      },
+      null
+    );
+    await commands.setAiAccess("personal", false);
+    const { model, revision } = saved;
+    const pause = { model, revision, enabled: false };
+    const changes = [8192, 4096, null];
+    const refused: string[] = [];
+    for (const maxOutputTokens of changes) {
+      refused.push(
+        // oxlint-disable-next-line no-await-in-loop -- each against the same saved key
+        await outcome(api.personalAi.update({ ...pause, maxOutputTokens }))
+      );
+    }
+    expect(refused).toStrictEqual(changes.map(() => "role.forbidden"));
+    await expect(api.personalAi.get()).resolves.toMatchObject({ key: saved });
+    await expect(api.personalAi.update(pause)).resolves.toMatchObject({
+      enabled: false,
+      maxOutputTokens: 4096,
+    });
   });
 
   it("never lets an admin use another person's revision or choose a different owner", async () => {
