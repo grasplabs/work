@@ -309,7 +309,11 @@ const styles = stylex.create({
     alignItems: "stretch",
     width: `calc(${sizes.attachmentThumb} * 3)`,
     paddingInlineEnd: space["1"],
-    paddingBottom: space["2"],
+    // More room under words; a picture alone has one even margin all round.
+    paddingBottom: {
+      default: space["1"],
+      ":has(> [data-slot=attachment-content])": space["2"],
+    },
     borderRadius: radius.xl,
     cornerShape: radius.shape,
   },
