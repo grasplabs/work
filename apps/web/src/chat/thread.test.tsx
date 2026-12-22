@@ -367,6 +367,7 @@ const searchOf = (
     text: "",
     code: [],
     end: "done",
+    calls: true,
     at: asked.at,
     tools: [{ callId, tool: "webSearch", codeBefore: 0, input }],
   },
@@ -1214,6 +1215,81 @@ describe(ChatThread, () => {
     }
   );
 
+  it("says from the first word how long it thought where the model shares none of it, the same once kept", async () => {
+    const writing: ChatPartial = {
+      text: "Four",
+      code: [],
+      tools: [],
+      reasoning: "",
+      thinkingMs: 7000,
+    };
+    const kept: ChatMessage[] = [
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "Four.",
+        code: [],
+        tools: [],
+        reasoning: { text: "", ms: 7000 },
+        end: "done",
+        at: "2026-10-27T09:00:20.000Z",
+      },
+    ];
+    await thread([asked], writing);
+    const said = [answer()?.textContent];
+    for (const running of [true, false]) {
+      showNext({ messages: kept, partial: null, running });
+      said.push(answer()?.textContent);
+    }
+
+    expect(said).toStrictEqual([
+      expect.stringMatching(/^Thought for 7s/u),
+      expect.stringMatching(/^Thought for 7s/u),
+      expect.stringMatching(/^Thought for 7s/u),
+    ]);
+  });
+
+  it.each([
+    [
+      "Thinking",
+      "stopped to call something the thread draws no step of",
+      true,
+      "done",
+    ],
+    [undefined, "failed", false, "failed"],
+    [undefined, "was cut off", false, "cut_off"],
+  ] as const)(
+    "says %s over a reply just kept that %s, before its turn ends",
+    async (line, _, calls, end) => {
+      await thread([asked], {
+        text: "Four",
+        code: [],
+        tools: [],
+        reasoning: "",
+      });
+      showNext({
+        messages: [
+          asked,
+          {
+            id: 2,
+            role: "assistant",
+            text: "Four.",
+            code: [],
+            tools: [],
+            end,
+            ...(calls ? { calls } : {}),
+            at: "2026-10-27T09:00:20.000Z",
+          },
+        ],
+        partial: null,
+        running: true,
+      });
+
+      expect(workingLine()).toBe(line);
+    }
+  );
+
   it("keeps a brief thought its reader opened, for them to fold", async () => {
     const thinks: ChatPartial = {
       text: "",
@@ -1858,6 +1934,7 @@ describe(ChatThread, () => {
           text: "Wait.",
           tools: [],
           end: "done",
+          calls: true,
           at: asked.at,
           code: [{ callId: "sum", code: "2 + 2", description: "" }],
         },

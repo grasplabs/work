@@ -1475,9 +1475,11 @@ const shownOf = (entry: EntryRecord, wentOn: boolean): ShownMessage[] => {
  * pi's live state has it at each commit: from when its last part is a
  * thought to when it writes or calls, or ends, the parts' times added up.
  * To the grain of pi's commits of the stream: a thought that came and went
- * between two of them took no time. A response a restart cut short has none.
+ * between two of them took no time. A response a restart cut short has none:
+ * one under way already as the clock starts isn't timed.
  */
 const thinkingClock = () => {
+  let started = false;
   let ms: number | undefined;
   let since: number | undefined;
   const stop = (): void => {
@@ -1488,6 +1490,9 @@ const thinkingClock = () => {
   };
   return {
     see: (partial: AssistantMessage): void => {
+      if (!started) {
+        return;
+      }
       if (partial.content.some(({ type }) => type === "thinking")) {
         ms ??= 0;
       }
@@ -1501,6 +1506,10 @@ const thinkingClock = () => {
     /** The response's thinking time so far: none if it hasn't thought. */
     soFar: (): number | undefined =>
       since === undefined ? ms : (ms ?? 0) + Date.now() - since,
+    /** No response is under way: the next is seen from its start. */
+    start: (): void => {
+      started = true;
+    },
     /** The response's thinking time, now it ended: none if it didn't think. */
     take: (): number | undefined => {
       stop();
@@ -2223,6 +2232,9 @@ export class ChatHarness {
       if (ms !== undefined && kept !== undefined) {
         this.#thought.set(kept.id, ms);
       }
+    }
+    if (partial === null) {
+      this.#thinking.start();
     }
     // After pi's commit: an observer only records it.
     queueMicrotask(() => {

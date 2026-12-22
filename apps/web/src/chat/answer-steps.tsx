@@ -755,23 +755,19 @@ const StepsTrigger = ({
 );
 
 const EmptySteps = ({
-  live,
   line,
   working,
 }: {
-  live: boolean;
   line: string;
   working: WorkingNow | undefined;
-}) => {
-  if (working !== undefined) {
-    return (
-      <span data-slot="working" {...stylex.props(styles.summary)}>
-        <WorkingWords {...working} />
-      </span>
-    );
-  }
-  return live ? null : <span {...stylex.props(styles.summary)}>{line}</span>;
-};
+}) =>
+  working === undefined ? (
+    <span {...stylex.props(styles.summary)}>{line}</span>
+  ) : (
+    <span data-slot="working" {...stylex.props(styles.summary)}>
+      <WorkingWords {...working} />
+    </span>
+  );
 
 /**
  * All of an answer's work behind one collapsible line (`Worked for … ⌄` once
@@ -814,7 +810,7 @@ export const AnswerSteps = ({
     return null;
   }
   if (work.length === 0) {
-    return <EmptySteps line={line} live={live} working={working} />;
+    return <EmptySteps line={line} working={working} />;
   }
   const said = workWaits(work) ? t`Waiting for you` : line;
   return (

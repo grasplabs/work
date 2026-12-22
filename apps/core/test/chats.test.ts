@@ -1318,6 +1318,7 @@ describe("chats", () => {
             },
           ],
           end: "done",
+          calls: true,
         },
         // The step's result, paired with its code.
         { role: "result", callId, text: returnedText(4), failed: false },

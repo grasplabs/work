@@ -383,6 +383,19 @@ const ends: Record<AssistantMessage["stopReason"], ChatReplyEnd> = {
   error: "failed",
 };
 
+/** How a stored response ended: whether it called for more, or why it failed. */
+const endOf = ({
+  stopReason,
+  errorMessage,
+}: AssistantMessage): Pick<
+  Extract<ChatMessage, { role: "assistant" }>,
+  "end" | "calls" | "failure"
+> => ({
+  end: ends[stopReason],
+  ...(stopReason === "toolUse" ? { calls: true } : {}),
+  ...(stopReason === "error" ? { failure: modelFailureOf(errorMessage) } : {}),
+});
+
 /**
  * What core names the messages it writes itself by, as their provider,
  * API and model (workspace.ts): no model wrote them, so they used nothing.
@@ -496,10 +509,7 @@ export const chatMessageOf = (
       tools: toolsOf(message),
       ...(reasoning === undefined ? {} : { reasoning }),
       ...(asking ? cardsOf(id, message, secrets) : {}),
-      end: ends[message.stopReason],
-      ...(message.stopReason === "error"
-        ? { failure: modelFailureOf(message.errorMessage) }
-        : {}),
+      ...endOf(message),
       ...(usage === undefined ? {} : { usage }),
       ...(message.durationMs === undefined
         ? {}

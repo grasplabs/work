@@ -1497,18 +1497,13 @@ const AnswerBody = ({
 };
 
 /**
- * The reply is the turn's last word: stopped, or words alone, with nothing
- * called for that would bring another. It is saved a moment before the turn is
+ * The reply is the turn's last word: it called for nothing that would bring
+ * another. It is saved a moment before the turn is
  * said to be over, and a working line kept until then stood over the answer it
  * had waited for.
  */
 const isLastWord = (reply: Answer | undefined): boolean =>
-  reply !== undefined &&
-  (reply.end === "cancelled" ||
-    (reply.end === "done" &&
-      reply.text.trim() !== "" &&
-      reply.code.length === 0 &&
-      reply.tools.length === 0));
+  reply !== undefined && (reply.end !== "done" || reply.calls !== true);
 
 /** The reply being written still thinks: its thoughts come, nothing else yet. */
 const stillThinks = (partial: ChatPartial | null): boolean =>
@@ -1559,9 +1554,7 @@ const useWorkSummary = () => {
     );
     // A thought's time is its own, so its line stays as it is once the words
     // under it are written.
-    const durationMs = worked
-      ? (workedMs ?? thoughtMs)
-      : (thoughtMs ?? workedMs);
+    const durationMs = worked ? (workedMs ?? thoughtMs) : thoughtMs;
     if (durationMs === undefined) {
       return worked
         ? t`Worked`

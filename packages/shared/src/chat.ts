@@ -1341,6 +1341,8 @@ export type ChatMessage =
        */
       appPlan?: ChatAppPlanned;
       end: ChatReplyEnd;
+      /** It stopped to call something: the turn goes on with what comes of it. */
+      calls?: true;
       /**
        * Why it failed, as one of the model gateway's error codes: the page
        * says it in people's words, never the gateway's or a provider's.
