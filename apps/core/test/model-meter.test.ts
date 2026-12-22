@@ -75,7 +75,7 @@ const refOf = (name: string) => {
 const countedOf = (name: string, cases: Record<string, unknown[]>) =>
   Object.entries(cases).flatMap(([title, events]) => {
     const follow = usageCounter(refOf(name));
-    return events.map(follow).at(-1) === true ? [title] : [];
+    return events.map(follow).at(-1) === undefined ? [] : [title];
   });
 
 const messageStart = (usage: unknown) => ({
@@ -83,6 +83,7 @@ const messageStart = (usage: unknown) => ({
   message: { usage },
 });
 const messageEnd = (usage: unknown) => ({ type: "message_delta", usage });
+const messageStop = { type: "message_stop" };
 
 const responded = (usage: unknown, type = "response.completed") => [
   { type: "response.created", response: {} },
@@ -279,42 +280,52 @@ describe("Grasp AI admission and settlement", () => {
     const input = { input_tokens: 10 };
     const output = { output_tokens: 5 };
     const end = messageEnd(output);
+    const cases = {
+      startAndEnd: [messageStart(input), end],
+      nullAtTheEnd: [
+        messageStart(input),
+        messageEnd({ ...output, input_tokens: null }),
+      ],
+      cacheOnly: [
+        messageStart({
+          input_tokens: 0,
+          cache_read_input_tokens: 7,
+          cache_creation_input_tokens: 4,
+          cache_creation: { ephemeral_1h_input_tokens: 4 },
+        }),
+        end,
+      ],
+      noEnd: [messageStart({ ...input, ...output })],
+      noOutput: [messageStart({ ...input, ...output }), messageEnd({})],
+      noInput: [messageStart(output), end],
+      noStart: [end],
+      brokenAtTheEnd: [
+        messageStart(input),
+        messageEnd({ ...output, input_tokens: -1 }),
+      ],
+      brokenCache: [
+        messageStart({ ...input, cache_read_input_tokens: "7" }),
+        end,
+      ],
+      hourPastWrites: [
+        messageStart({
+          ...input,
+          cache_creation_input_tokens: 1,
+          cache_creation: { ephemeral_1h_input_tokens: 2 },
+        }),
+        end,
+      ],
+    };
     expect(
       countedOf(model, {
-        startAndEnd: [messageStart(input), end],
-        nullAtTheEnd: [
-          messageStart(input),
-          messageEnd({ ...output, input_tokens: null }),
-        ],
-        cacheOnly: [
-          messageStart({
-            input_tokens: 0,
-            cache_read_input_tokens: 7,
-            cache_creation_input_tokens: 4,
-            cache_creation: { ephemeral_1h_input_tokens: 4 },
-          }),
-          end,
-        ],
-        noEnd: [messageStart({ ...input, ...output })],
-        noOutput: [messageStart({ ...input, ...output }), messageEnd({})],
-        noInput: [messageStart(output), end],
-        noStart: [end],
-        brokenAtTheEnd: [
-          messageStart(input),
-          messageEnd({ ...output, input_tokens: -1 }),
-        ],
-        brokenCache: [
-          messageStart({ ...input, cache_read_input_tokens: "7" }),
-          end,
-        ],
-        hourPastWrites: [
-          messageStart({
-            ...input,
-            cache_creation_input_tokens: 1,
-            cache_creation: { ephemeral_1h_input_tokens: 2 },
-          }),
-          end,
-        ],
+        ...Object.fromEntries(
+          Object.entries(cases).map(([title, events]) => [
+            title,
+            [...events, messageStop],
+          ])
+        ),
+        // Cut off after a count of the answer so far.
+        noStop: cases.startAndEnd,
       })
     ).toStrictEqual(["startAndEnd", "nullAtTheEnd", "cacheOnly"]);
   });

@@ -19,6 +19,7 @@ import {
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { isContextOverflow } from "@earendil-works/pi-ai/utils/overflow";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
+import type { ProviderTokens } from "@grasp-os/shared/admin-command";
 import {
   agentConfigPath,
   agentConversationPath,
@@ -89,6 +90,7 @@ import { decideInbox } from "./model-decisions.ts";
 import {
   answerCapOf,
   canStart,
+  countedAs,
   endUnanswered,
   isCount,
   quoteModel,
@@ -864,8 +866,8 @@ interface GatewayResponse {
     | "model.not_allowed";
   /** The cap on the answer in the request being sent (`answerCapOf`). */
   answerCap?: number | undefined;
-  /** Whether the provider's own events gave every count (`usageCounter`). */
-  counted?: boolean;
+  /** What the provider's own events count, once whole (`usageCounter`). */
+  counted?: ProviderTokens | undefined;
   status: number | undefined;
   logId: string | undefined;
   /** Characters of the request's body as sent; 0 before it was. */
@@ -1583,14 +1585,15 @@ const countsOf = (usage: Usage): Usage => {
  * response is counted as nothing: the provider may not have taken it.
  * On Grasp's AI the provider's own events decide (`usageCounter`): an
  * answer that failed with its counts whole, such as one the model declined,
- * is exact, and one missing any count is an estimate, whatever pi made of it.
+ * is exact, and one missing any count, or whose counts pi didn't take in
+ * before it failed, is an estimate.
  */
 const usedBy = ({ ref }: Pick<Route, "ref">, sent: Sent): Used => {
   const { answer, status, reservation, counted } = sent;
   const usage = countsOf(answer.usage);
   const responded = status !== undefined && status >= 200 && status < 300;
   const promptCounted = inputTokens(usage) > 0;
-  const uncounted = reservation !== undefined && counted !== true;
+  const uncounted = reservation !== undefined && !countedAs(counted, usage);
   const estimating =
     responded &&
     (reservation === undefined

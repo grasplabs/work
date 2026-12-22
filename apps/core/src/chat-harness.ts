@@ -58,6 +58,7 @@ import type {
   ChatPictureType,
   ChatQueued,
 } from "@grasp-os/shared/chat";
+import { withinTime } from "@grasp-os/shared/deadline";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { ModelEffort, ModelWait } from "@grasp-os/shared/models";
@@ -622,6 +623,9 @@ const turnIdleMs = 20 * 60_000;
 
 /** Most a turn may run however it goes: a turn calling tools without end. */
 const turnMostMs = 4 * 60 * 60_000;
+
+/** Most reading who pays for a queued question may take (`queueQuestion`). */
+const payerReadMs = 10_000;
 
 /**
  * `turnIdleMs`, or less where tests set `CHAT_TURN_IDLE_MS`; never set in
@@ -3516,8 +3520,17 @@ export class ChatHarness {
   ): Promise<boolean> {
     const requestId = `${queuedRequestPrefix(turnId)}${question.id}`;
     // Sent again, as a call that broke on its way back is: taken once.
-    const known = await this.submissionFor(requestId);
-    if (known !== undefined) {
+    // Whether it follows a decision is read as it is sent: by the time its
+    // payer is known, the run may have begun to answer the decision, which
+    // it must not cut into.
+    const sent = await this.#conversation.commit(
+      async (tx) => ({
+        known: await tx.submissionByRequest(this.#conversation.id, requestId),
+        follows: await this.#followsDecision(tx),
+      }),
+      context
+    );
+    if (sent.known !== undefined) {
       return true;
     }
     const opening = this.#opening;
@@ -3527,6 +3540,56 @@ export class ChatHarness {
     if (this.#open !== turnId) {
       return false;
     }
+    // Joined at once, with nothing awaited since the turn was found open:
+    // the turn's end and its stop wait for what is on its way. After those
+    // sent before it, however long each takes to check.
+    const before = [...this.#joining];
+    const queued = this.#admitQueued(
+      { turnId, requestId, follows: sent.follows },
+      question,
+      before
+    );
+    this.#join(queued);
+    if (!(await queued)) {
+      return false;
+    }
+    // Its person writes while the run waits on them: the chat asks connect
+    // after the write it waits on (`#react`), should no word of what became
+    // of it have come (a disconnect dropped it, the word was lost).
+    if (this.#parked()) {
+      await this.#askAfter(() => this.#write.get()?.id);
+    }
+    return true;
+  }
+
+  /**
+   * Whether a question queued as commit `tx` runs follows a decision of
+   * its person's, one they have yet to make or whose note the run has yet
+   * to answer, or a question that does (`queueQuestion`).
+   */
+  async #followsDecision(tx: Tx): Promise<boolean> {
+    const { items } = await tx.doc(InboxDoc, this.#conversation.id);
+    return (
+      this.#write.get() !== undefined ||
+      this.waitsOnWebSearch() ||
+      items.some(({ mode }) => mode === "followUp") ||
+      (await decisionQueued(tx, items))
+    );
+  }
+
+  /**
+   * Checks `question` against turn `turnId` and puts it in pi's queue,
+   * once those `before` it are in or refused: false when the turn is over.
+   */
+  async #admitQueued(
+    {
+      turnId,
+      requestId,
+      follows,
+    }: { turnId: string; requestId: string; follows: boolean },
+    question: QueuedQuestion,
+    before: readonly Promise<unknown>[]
+  ): Promise<boolean> {
     // Only into a turn of its own mode: a question asked in Plan mode is
     // never answered by a turn that may change things, nor the other way
     // round. And only into one asked with the same open beside the chat,
@@ -3543,29 +3606,27 @@ export class ChatHarness {
     // And only where the turn's payer would pay for it on its own too: the
     // turn's model answers it, so a question meant for the person's own
     // key would otherwise reach the organization's provider, even for the
-    // same model.
-    const payer = await models(this.#env).chatPayer(open.scope);
+    // same model. Within a time, as the turn's stop waits for it.
+    const payer = await withinTime(
+      async () => await models(this.#env).chatPayer(open.scope),
+      payerReadMs
+    );
     if (payer !== undefined && !sameCredential(payer, open.modelKey)) {
       throw agentErrors.create("agent.payer_changed");
     }
-    // The turn may have taken its last question while that was read.
-    if (this.#open !== turnId) {
+    await Promise.allSettled(before);
+    // Stopped meanwhile, the turn still takes it, for its stop to keep it
+    // in the chat as not answered (`#halt`). Settled by a failure, never.
+    if (this.#active !== turnId) {
       return false;
     }
     const input = questionInput(question);
-    // Joined at once, as the turn's stop waits for what is on its way.
-    // Its mode is decided in the commit that queues it, on the queue as
+    // Its mode is decided in the commit that queues it too, on the queue as
     // that commit finds it, so two sent at once are each decided on the
     // other's place in it.
-    const queued = this.#conversation.commit(async (tx) => {
-      const { items } = await tx.doc(InboxDoc, this.#conversation.id);
+    await this.#conversation.commit(async (tx) => {
       const whenBusy: "followUp" | "steer" =
-        this.#write.get() !== undefined ||
-        this.waitsOnWebSearch() ||
-        items.some(({ mode }) => mode === "followUp") ||
-        (await decisionQueued(tx, items))
-          ? "followUp"
-          : "steer";
+        follows || (await this.#followsDecision(tx)) ? "followUp" : "steer";
       await this.#conversation.admit(tx, {
         ...input,
         // Shown as a question like any other; its answer's capture owes
@@ -3581,14 +3642,6 @@ export class ChatHarness {
         onAbort: "keep",
       });
     }, context);
-    this.#join(queued);
-    await queued;
-    // Its person writes while the run waits on them: the chat asks connect
-    // after the write it waits on (`#react`), should no word of what became
-    // of it have come (a disconnect dropped it, the word was lost).
-    if (this.#parked()) {
-      await this.#askAfter(() => this.#write.get()?.id);
-    }
     return true;
   }
 

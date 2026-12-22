@@ -2292,6 +2292,69 @@ describe("AI providers", { timeout: 60_000 }, () => {
       }
     );
 
+    // The provider counted whole, but in an event pi fails on before it
+    // takes the count in: what would be priced is not what was counted.
+    it.each([
+      {
+        name: "Anthropic",
+        model: graspAi.models[0].model,
+        key: platformAnthropicKey,
+        api: "anthropic-messages",
+        broken: (sse: string) =>
+          sse
+            .replace('"output_tokens":0', '"output_tokens":1')
+            .replace(/"delta":\{"stop_reason":[^}]*\},/u, ""),
+      },
+      {
+        name: "OpenAI",
+        model: graspAi.models[1].model,
+        key: platformOpenAiKey,
+        api: "openai-responses",
+        broken: (sse: string) =>
+          sse.replace(
+            '"status":"completed"',
+            '"status":"completed","output":5'
+          ),
+      },
+    ] as const)(
+      "keeps the hold when $name's final count comes in an event that can't be read",
+      async ({ model, key, api, broken }) => {
+        const { admin: by } = await admin();
+        await by.api.aiProviders.setSource("grasp");
+        await adminCommands().setGraspModel(model);
+        const whole = streamText(api, {
+          text: "A count not taken in.",
+          inputTokens: 1000,
+          outputTokens: 100,
+        });
+        const sse = broken(whole);
+        await plan(key, [{ sse }]);
+        const trigger = newPerson();
+        await expect(
+          outcome(models(env).call(await callOf(model, { trigger })))
+        ).resolves.toBe("model.failed");
+        const rows = await recordedUsage(spendMonth(env), 1, {
+          credential: "platform",
+          personId: trigger.userId,
+        });
+        const [event] = await auditedFor(trigger.userId, 1);
+        const { graspAi: ai } = await adminSnapshot();
+        expect({
+          changed: sse !== whole,
+          rows,
+          audited: event?.detail.estimated,
+          held: (ai?.meter?.heldUsd ?? 0) > 0,
+          meter: ai?.meter,
+        }).toMatchObject({
+          changed: true,
+          rows: [{ estimated: true }],
+          audited: true,
+          held: true,
+          meter: { review: 1, reported: 0 },
+        });
+      }
+    );
+
     it("settles an answer the model declined at the provider's final counts, and releases its hold", async () => {
       const { admin: by } = await admin();
       await by.api.aiProviders.setSource("grasp");

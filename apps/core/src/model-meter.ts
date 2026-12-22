@@ -1,3 +1,6 @@
+import type { Usage } from "@earendil-works/pi-ai";
+import { cacheTokensFit } from "@grasp-os/shared/admin-command";
+import type { ProviderTokens } from "@grasp-os/shared/admin-command";
 import { graspAi } from "@grasp-os/shared/ai-providers";
 import { isRecord } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -69,52 +72,71 @@ export const answerCapOf = (payload: unknown): number | undefined => {
   return isCount(cap) && cap > 0 ? cap : undefined;
 };
 
+/** `tokens`, unless they can't be one answer's. */
+const wholeTokens = (tokens: ProviderTokens): ProviderTokens | undefined =>
+  tokens.inputTokens > 0 && cacheTokensFit(tokens) ? tokens : undefined;
+
 /** Anthropic counts cached tokens apart from its input, and may leave out
  * what it didn't cache. */
-const anthropicCounted = (usage: Record<string, unknown>): boolean => {
+const anthropicTokens = (
+  usage: Record<string, unknown>
+): ProviderTokens | undefined => {
+  const { input_tokens: input, output_tokens: output } = usage;
   const read = usage.cache_read_input_tokens ?? 0;
   const write = usage.cache_creation_input_tokens ?? 0;
   const lifetimes = usage.cache_creation ?? {};
   const hour = isRecord(lifetimes)
     ? (lifetimes.ephemeral_1h_input_tokens ?? 0)
     : undefined;
-  return (
-    isCount(usage.input_tokens) &&
+  return isCount(input) &&
+    isCount(output) &&
     isCount(read) &&
     isCount(write) &&
-    isCount(hour) &&
-    hour <= write &&
-    usage.input_tokens + read + write > 0
-  );
+    isCount(hour)
+    ? wholeTokens({
+        inputTokens: input + read + write,
+        outputTokens: output,
+        cacheReadTokens: read,
+        cacheWriteTokens: write,
+        cacheWriteHourTokens: hour,
+      })
+    : undefined;
 };
 
 /** OpenAI counts cached tokens inside its input. A missing count of writes
  * matters only for a model that charges for them. */
-const openAiCounted = (usage: unknown, chargesWrites: boolean): boolean => {
+const openAiTokens = (
+  usage: unknown,
+  chargesWrites: boolean
+): ProviderTokens | undefined => {
   if (!isRecord(usage) || !isRecord(usage.input_tokens_details)) {
-    return false;
+    return undefined;
   }
   const { input_tokens: input, output_tokens: output } = usage;
   const { cached_tokens: read, cache_write_tokens: told } =
     usage.input_tokens_details;
   const write = chargesWrites ? told : (told ?? 0);
-  return (
-    isCount(input) &&
-    input > 0 &&
-    isCount(output) &&
-    isCount(read) &&
-    isCount(write) &&
-    read + write <= input
-  );
+  return isCount(input) && isCount(output) && isCount(read) && isCount(write)
+    ? wholeTokens({
+        inputTokens: input,
+        outputTokens: output,
+        cacheReadTokens: read,
+        cacheWriteTokens: write,
+        cacheWriteHourTokens: 0,
+      })
+    : undefined;
 };
 
-/** Follows one answer's events as the provider sent them and says whether
- * they end with every count its price depends on. pi reads a missing or
- * broken count as none, so its usage alone cannot tell. */
+/** Follows one answer's events as the provider sent them and gives what
+ * they end up counting, once they gave every count its price depends on. pi
+ * reads a missing or broken count as none, so its usage alone cannot tell.
+ * Nor can this alone: an event is seen here before pi takes it in, which
+ * may fail (`countedAs`). */
 export const usageCounter = ({ catalog }: ModelRef) => {
   let anthropic: Record<string, unknown> = {};
-  let counted = false;
-  return (event: unknown): boolean => {
+  let sofar: ProviderTokens | undefined;
+  let counted: ProviderTokens | undefined;
+  return (event: unknown): ProviderTokens | undefined => {
     if (!isRecord(event)) {
       return counted;
     }
@@ -122,7 +144,8 @@ export const usageCounter = ({ catalog }: ModelRef) => {
       const { message } = event;
       anthropic =
         isRecord(message) && isRecord(message.usage) ? message.usage : {};
-      counted = false;
+      sofar = undefined;
+      counted = undefined;
     } else if (event.type === "message_delta") {
       // The final count is often of the output alone: the input is then
       // as the answer's start said.
@@ -133,18 +156,36 @@ export const usageCounter = ({ catalog }: ModelRef) => {
           Object.entries(usage).filter(([, value]) => value !== null)
         ),
       };
-      counted = isCount(usage.output_tokens) && anthropicCounted(anthropic);
+      sofar = isCount(usage.output_tokens)
+        ? anthropicTokens(anthropic)
+        : undefined;
+    } else if (event.type === "message_stop") {
+      // Each count is of the answer so far: only its end makes one final.
+      counted = sofar;
     } else if (
       event.type === "response.completed" ||
       event.type === "response.incomplete"
     ) {
-      counted =
-        isRecord(event.response) &&
-        openAiCounted(event.response.usage, catalog.cost.cacheWrite > 0);
+      counted = isRecord(event.response)
+        ? openAiTokens(event.response.usage, catalog.cost.cacheWrite > 0)
+        : undefined;
     }
     return counted;
   };
 };
+
+/** Whether `usage`, which is what gets priced, is the provider's own whole
+ * count (`usageCounter`) in every token. */
+export const countedAs = (
+  counted: ProviderTokens | undefined,
+  usage: Usage
+): boolean =>
+  counted !== undefined &&
+  counted.inputTokens === usage.input + usage.cacheRead + usage.cacheWrite &&
+  counted.outputTokens === usage.output &&
+  counted.cacheReadTokens === usage.cacheRead &&
+  counted.cacheWriteTokens === usage.cacheWrite &&
+  counted.cacheWriteHourTokens === (usage.cacheWrite1h ?? 0);
 
 /** Whether the provider's status says it took nothing on. Timeouts,
  * conflicts and a cancelled request may describe work already under way. */
