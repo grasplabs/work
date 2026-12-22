@@ -81,6 +81,8 @@ export type {
 } from "./source-listing.ts";
 
 // Recall and access to previously returned evidence
+export { companyEvidenceAs } from "./evidence.ts";
+export type { Check, Evidence, Pin } from "./evidence.ts";
 export {
   codeRecallOf,
   memoryKeyOf,

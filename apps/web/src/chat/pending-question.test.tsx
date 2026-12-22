@@ -1,19 +1,36 @@
 // @vitest-environment happy-dom
 import type { ChatMessage } from "@grasp-os/shared/chat";
-import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
-import { shownPending, takesBack, useBoxOwner } from "./pending-question.ts";
-import type { PendingQuestion } from "./pending-question.ts";
+import { forgetTyped } from "../core-connection.ts";
+import { forgetChat } from "./active-chat.ts";
+import { startOf, startRefused } from "./chat-starts.ts";
+import {
+  askQuestion,
+  forgetQuestion,
+  questionsIn,
+  restoreQuestions,
+  settleQuestion,
+  taken,
+  takenBack,
+} from "./pending-question.ts";
+import type {
+  NotSent,
+  PendingFile,
+  PendingQuestion,
+} from "./pending-question.ts";
 
-// The question on its way, drawn until core's copy of it comes, and taken
-// back into a box if it fails. These start from the ways it could go
-// wrong: drawn twice once core's copy is there, gone before it is, still
-// drawn once it failed; taken back by two boxes at once, by none once the
-// box that sent it is gone, or into the box when it wasn't the person's.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+// What the person asked that core has no copy of yet. These start from the
+// ways it could go wrong: drawn twice once core's copy is there, gone
+// before it is, its words lost as the page goes, or found by the next
+// person on the browser.
 
 const at = "2026-11-26T09:00:00.000Z";
 
@@ -26,63 +43,56 @@ const asked = (id: number, text: string, key?: string): ChatMessage => ({
 });
 
 const pending: PendingQuestion = {
+  chatId: "chat-1",
+  userId: "ada",
   text: "Yes",
   mentions: [],
   files: [],
   at,
   queues: false,
   key: "key-1",
+  told: { model: "openai/gpt-5" },
   asked: "",
   owner: "start",
-  restoreInBox: true,
   state: "sending",
 };
 
-const refused: PendingQuestion = {
-  ...pending,
-  state: { failed: "The chat is full." },
-};
+const refusal: NotSent = { why: "Grasp can't be reached.", mayPass: true };
 
-/** A box, which says its owner ID. */
-const Box = () => <span data-owner={useBoxOwner()} />;
-
-/** A box on the page, as it says its owner ID; and what takes it off. */
-const boxOnPage = () => {
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  act(() => {
-    root.render(<Box />);
+/** What the browser's storage holds, by key. */
+const keptNow = (): [string, string][] =>
+  Array.from({ length: localStorage.length }, (_, index) => {
+    const key = localStorage.key(index) ?? "";
+    return [key, localStorage.getItem(key) ?? ""];
   });
-  return {
-    owner: host.querySelector("span")?.dataset.owner ?? "",
-    leave: () => {
-      act(() => {
-        root.unmount();
-      });
-    },
-  };
+
+/** Loads the page anew: what the browser stored is all there is. */
+const reloaded = (userId: string): void => {
+  const stored = keptNow();
+  forgetTyped();
+  for (const [key, value] of stored) {
+    localStorage.setItem(key, value);
+  }
+  restoreQuestions(userId);
 };
+
+const file = (id: string, offset?: number): PendingFile => ({
+  id,
+  file: new File(["a"], `${id}.csv`),
+  ...(offset === undefined ? {} : { offset }),
+});
 
 describe("the question on its way", () => {
-  it("is drawn until core's copy comes, even when an earlier question had the same words", () => {
+  it("is core's once its copy comes, never by an earlier question in the same words", () => {
     const before = [asked(1, "Yes"), asked(2, "Done?")];
 
     expect({
-      waiting: shownPending(pending, before),
-      taken: shownPending({ ...pending, state: "sent" }, [
-        ...before,
-        asked(3, "Yes", "key-1"),
-      ]),
-      refused: shownPending(refused, before),
-    }).toStrictEqual({
-      waiting: pending,
-      taken: undefined,
-      refused: undefined,
-    });
+      waiting: taken(pending, before),
+      there: taken(pending, [...before, asked(3, "Yes", "key-1")]),
+    }).toStrictEqual({ waiting: false, there: true });
   });
 
-  it("sent while Grasp works and withdrawn by a stop before its send came back, goes once core keeps it as not answered under its key", () => {
-    const queuing = { ...pending, queues: true, state: "sent" as const };
+  it("sent while Grasp works and withdrawn by a stop before its send came back, is core's once it keeps it as not answered under its key", () => {
     const before = [asked(1, "Send Ben the invoice.")];
     const kept: ChatMessage = {
       id: 2,
@@ -93,68 +103,207 @@ describe("the question on its way", () => {
     };
 
     expect({
-      onItsWay: shownPending(queuing, before),
-      kept: shownPending(queuing, [...before, kept]),
-    }).toStrictEqual({ onItsWay: queuing, kept: undefined });
+      onItsWay: taken(pending, before),
+      kept: taken(pending, [...before, kept]),
+    }).toStrictEqual({ onItsWay: false, kept: true });
   });
 
-  it("sent in the words of a question queued already, is drawn until core queues it too", () => {
-    const again = { ...pending, queues: true };
+  it("sent in the words of a question queued already, or asked meanwhile from another tab, is core's only under its own key", () => {
     const older = { id: "7", text: "Yes", key: "key-0" };
+    const otherTab = asked(4, "Yes", "key-2");
 
     expect({
-      older: shownPending(again, [], [older]),
-      both: shownPending(
-        again,
-        [],
+      older: taken(pending, [], [older]),
+      otherTab: taken(pending, [otherTab], [older]),
+      own: taken(
+        pending,
+        [otherTab],
         [older, { id: "8", text: "Yes", key: "key-1" }]
       ),
-    }).toStrictEqual({ older: again, both: undefined });
+    }).toStrictEqual({ older: false, otherTab: false, own: true });
+  });
+});
+
+describe("a question core didn't take", () => {
+  beforeEach(() => {
+    vi.setSystemTime(at);
   });
 
-  it("stays put while an older queued question is taken and kept, and goes only once core keeps it under its own key", () => {
-    const before = [asked(1, "Yes"), asked(2, "Done?")];
-    // An older question, queued behind an answer, is taken and kept while
-    // this one is still on its way (its file uploading).
-    const older = asked(3, "And the totals?", "key-0");
-    // The same words asked meanwhile from another tab, under its own key.
-    const otherTab = asked(4, "Yes", "key-2");
-    const own = asked(5, "Yes", "key-1");
-
-    expect({
-      olderTaken: shownPending(pending, [...before, older]),
-      otherTab: shownPending(pending, [...before, older, otherTab]),
-      ownKept: shownPending(pending, [...before, older, otherTab, own]),
-    }).toStrictEqual({
-      olderTaken: pending,
-      otherTab: pending,
-      ownKept: undefined,
-    });
+  afterEach(() => {
+    vi.useRealTimers();
+    forgetTyped();
+    localStorage.clear();
   });
 
-  it("is taken back by the box that sent it while it is on the page, and by the box showing its chat once it is gone", () => {
-    const start = boxOnPage();
-    const question = { ...refused, owner: start.owner };
-    const whileThere = {
-      sender: takesBack(question, start.owner, true),
-      chatPage: takesBack(question, "chat-page", true),
+  it("comes back after a reload with its key and all it was asked with, the chat it was starting still to start", () => {
+    const start = {
+      key: "6f1c1f0e-1c2b-4b4e-9d6e-0a7c4d3e2b1a",
+      title: "Yes",
     };
-    start.leave();
+    const question: PendingQuestion = {
+      ...pending,
+      chatId: "chat-new",
+      told: {
+        model: "openai/gpt-5",
+        effort: "high",
+        viewing: { kind: "app", id: "app-1" },
+        planMode: true,
+      },
+      start,
+    };
+    askQuestion(question);
+    settleQuestion(question, refusal);
+
+    reloaded("ada");
 
     expect({
-      whileThere,
-      gone: takesBack(question, "chat-page", false),
-      onItsWay: takesBack({ ...pending, owner: "gone" }, "chat-page", false),
-      askedForThePerson: takesBack(
-        { ...refused, owner: "gone", restoreInBox: false },
-        "chat-page",
-        false
-      ),
+      questions: questionsIn("chat-new"),
+      start: startOf("chat-new"),
     }).toStrictEqual({
-      whileThere: { sender: true, chatPage: false },
-      gone: true,
-      onItsWay: false,
-      askedForThePerson: false,
+      questions: [{ ...question, owner: "", state: refusal }],
+      start,
     });
+  });
+
+  it("that carried files comes back as its words alone, to be taken back but not sent again without them", () => {
+    const question: PendingQuestion = {
+      ...pending,
+      text: "Compare [Attachment 1]",
+      draftText: "Compare ",
+      files: [{ id: "file", file: new File(["a"], "a.csv"), offset: 8 }],
+    };
+    askQuestion(question);
+    settleQuestion(question, refusal);
+
+    reloaded("ada");
+
+    expect(questionsIn("chat-1")).toMatchObject([
+      { text: "Compare ", files: [], state: { mayPass: false } },
+    ]);
+  });
+
+  it("is gone after a week, from storage too, as is one that can't be read, and the chat it was starting is started no more", () => {
+    const old: PendingQuestion = {
+      ...pending,
+      chatId: "chat-left",
+      start: { key: "6f1c1f0e-1c2b-4b4e-9d6e-0a7c4d3e2b1a", title: "Yes" },
+    };
+    askQuestion(old);
+    settleQuestion(old, refusal);
+    const late: PendingQuestion = {
+      ...pending,
+      at: "2026-11-27T09:00:00.000Z",
+    };
+    askQuestion(late);
+    settleQuestion(late, refusal);
+    localStorage.setItem("grasp.chat.unsent.ada.chat-1.key-9", "{");
+    startRefused("chat-left");
+
+    vi.setSystemTime("2026-12-03T09:00:00.000Z");
+    reloaded("ada");
+
+    expect({
+      old: questionsIn("chat-left"),
+      starts: startOf("chat-left"),
+      late: questionsIn("chat-1").length,
+      stored: keptNow().map(([key]) => key),
+    }).toStrictEqual({
+      old: [],
+      starts: undefined,
+      late: 1,
+      stored: ["grasp.chat.unsent.ada.chat-1.key-1"],
+    });
+  });
+
+  it("stays in storage while it is sent again, and goes from it once core took it", () => {
+    const question = { ...pending, state: refusal };
+    askQuestion(pending);
+    settleQuestion(pending, refusal);
+    askQuestion({ ...question, state: "sending" });
+    const onItsWay = localStorage.length;
+    settleQuestion(pending, "sent");
+
+    expect({ onItsWay, taken: localStorage.length }).toStrictEqual({
+      onItsWay: 1,
+      taken: 0,
+    });
+  });
+
+  it.each([
+    {
+      when: "it is taken back, twice",
+      go: () => [forgetQuestion(pending), forgetQuestion(pending)],
+      said: [true, false],
+    },
+    {
+      when: "its chat is deleted",
+      go: () => {
+        forgetChat("chat-1");
+      },
+      said: undefined,
+    },
+    {
+      when: "its person signs out",
+      go: () => {
+        forgetTyped();
+      },
+      said: undefined,
+    },
+    {
+      when: "someone else signs in",
+      go: () => {
+        forgetTyped({ but: "ben" });
+      },
+      said: undefined,
+    },
+  ])(
+    "is gone from the page and from storage once $when, and a try that ends later doesn't bring it back",
+    ({ go, said }) => {
+      askQuestion(pending);
+      settleQuestion(pending, refusal);
+      const kept = [questionsIn("chat-1").length, localStorage.length];
+
+      const went = go();
+      settleQuestion(pending, refusal);
+
+      expect({
+        kept,
+        went,
+        left: [questionsIn("chat-1").length, localStorage.length],
+      }).toStrictEqual({ kept: [1, 1], went: said, left: [0, 0] });
+    }
+  );
+});
+
+describe("a question taken back into the box", () => {
+  it("goes before what the box holds, one quote over both, each file in the words where it was", () => {
+    const { draft, files } = takenBack(
+      {
+        ...pending,
+        text: "> Paid\n\nCompare [Attachment 1]",
+        draftText: "> Paid\n\nCompare ",
+        files: [file("theirs", 8)],
+      },
+      { text: "> Late\n\nAnd these", mentions: [] },
+      [file("own", 4)]
+    );
+
+    expect({
+      text: draft.text,
+      offsets: files.map(({ id, offset }) => [id, offset]),
+    }).toStrictEqual({
+      text: "> Paid\n>\n> Late\n\nCompare \n\nAnd these",
+      offsets: [
+        ["theirs", 8],
+        // After "Compare ", the blank line and "And ".
+        ["own", 14],
+      ],
+    });
+  });
+
+  it("keeps a quote waiting in the box a quote", () => {
+    expect(
+      takenBack(pending, { text: "> Late\n\n", mentions: [] }, []).draft.text
+    ).toBe("> Late\n\nYes");
   });
 });

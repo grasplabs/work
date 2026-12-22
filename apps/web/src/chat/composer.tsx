@@ -63,7 +63,7 @@ import { useAdmin } from "../use-admin.ts";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
 import { AskOfferActions, AskOfferWords } from "./ask-offer.tsx";
 import type { AskOffer } from "./ask-offer.tsx";
-import { fileMediaType, pictureType, TrayFiles } from "./chat-files.tsx";
+import { askedWords, fileMediaType, TrayFiles } from "./chat-files.tsx";
 import type { CardFile } from "./chat-files.tsx";
 import { promptStatusOf } from "./chat-states.ts";
 import type { AnswerUnderWay, PromptStatus } from "./chat-states.ts";
@@ -910,23 +910,45 @@ const overWords = ({
   busy,
   onRemoveFile,
   onRemoveQuote,
+  toWords,
 }: {
   files: readonly CardFile[];
   quote: string | undefined;
   busy: boolean;
   onRemoveFile: ((id: string) => void) | undefined;
   onRemoveQuote: () => void;
+  /** Puts the cursor in the words, once what held the focus is taken out. */
+  toWords: () => void;
 }) =>
   files.length === 0 && quote === undefined ? null : (
     <PromptInputHeader>
       {quote === undefined ? null : (
         <QuotedInBox
-          onRemove={busy ? undefined : onRemoveQuote}
+          onRemove={
+            busy
+              ? undefined
+              : () => {
+                  onRemoveQuote();
+                  toWords();
+                }
+          }
           quote={quote}
         />
       )}
       {files.length === 0 ? null : (
-        <TrayFiles files={files} onRemove={busy ? undefined : onRemoveFile} />
+        <TrayFiles
+          files={files}
+          onRemove={
+            busy || onRemoveFile === undefined
+              ? undefined
+              : (id) => {
+                  onRemoveFile(id);
+                  if (files.length === 1) {
+                    toWords();
+                  }
+                }
+          }
+        />
       )}
     </PromptInputHeader>
   );
@@ -939,7 +961,7 @@ const fileToken = ({ id, file }: PendingFile, description: string) => ({
   data: {
     file,
     description,
-    icon: fileMark(pictureType(file) ?? fileMediaType(file.name)),
+    icon: fileMark(fileMediaType(file.name)),
   },
 });
 
@@ -1440,7 +1462,8 @@ export const Composer = ({
     description,
     inlineFiles
   );
-  const question = textOf(value);
+  const words = textOf(value);
+  const question = askedWords(words, files);
   const models = offered ?? noModels;
   // No AI provider to call yet: the box takes nothing. Not while the models
   // are still being read, so what is typed then stays.
@@ -1528,6 +1551,8 @@ export const Composer = ({
             insert(added.map((each) => fileToken(each, description)));
           });
         }}
+        // A picture over the words is a question of its own.
+        wordless={files.length > 0}
         voiceField={loadVoiceHill}
         maxLength={maxQuestionLength - (whole.length - text.length)}
         onSubmit={() => {
@@ -1554,6 +1579,8 @@ export const Composer = ({
           onRemoveFile,
           onRemoveQuote: () => {
             onWhole(text);
+          },
+          toWords: () => {
             controller.focus({ at: "end" });
           },
         })}
@@ -1574,7 +1601,7 @@ export const Composer = ({
             before={before}
             answerer={answerer}
             typed={typed}
-            onMention={mentionFrom(mentioning, controller, menu, question)}
+            onMention={mentionFrom(mentioning, controller, menu, words)}
             plan={plan}
             modeDisabled={!dictates || busy}
             attaches={onAttach !== undefined}

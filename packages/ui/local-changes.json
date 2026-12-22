@@ -36,6 +36,11 @@
   },
   {
     "path": "src/components/attachment.tsx",
+    "reason": "AttachmentActions takes standing: always visible, and over a picture a solid dark disc in its corner with a finger's room round it, for the composer's tray. A vertical Attachment without words is the picture alone: no padding, ground or edge round it, and a vertical one's picture has pictureEdge inside its corner. AttachmentMedia tells its caller when a picture will not load (onError), so the tray can show the file's name instead.",
+    "since": "2026-12-22"
+  },
+  {
+    "path": "src/components/attachment.tsx",
     "reason": "Attachment actions fade on the UI duration and appear immediately with reduced motion, in a tray and inside a token.",
     "since": "2026-12-16"
   },
@@ -175,6 +180,21 @@
     "since": "2026-12-13"
   },
   {
+    "path": "src/components/message-scroller.stylex.ts",
+    "reason": "How the log fades at its two edges, as variables a page can set: a bar that floats over the log's top needs a longer fade, and a log whose rows run up to a message box needs none at its foot.",
+    "since": "2026-12-22"
+  },
+  {
+    "path": "src/components/message-scroller.tsx",
+    "reason": "The fades at the log's edges come from messageScrollerVars.",
+    "since": "2026-12-22"
+  },
+  {
+    "path": "src/components/message-scroller.tsx",
+    "reason": "The jump button has one hairline and no lift: over the words of a chat the lift read as a halo.",
+    "since": "2026-12-22"
+  },
+  {
     "path": "src/components/message-scroller.tsx",
     "reason": "Keep vertical overscroll inside the transcript and ease its top fade over 16px so the first readable line stays clear. The bottom fade stays 24px and the peek above a sent turn stays 64px.",
     "since": "2026-12-18"
@@ -221,7 +241,7 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
-    "reason": "PromptInput can hand files to the caller with a selection-aware token inserter. Inline attachment tokens use the same keyboard-accessible remove action as the tray.",
+    "reason": "PromptInput can hand files to the caller with a selection-aware token inserter. Inline attachment tokens use the same keyboard-accessible remove action as the tray. With wordless, a message whose files the caller keeps can be sent without words, and focus goes back to the text once they are picked.",
     "since": "2026-12-16"
   },
   {
@@ -262,6 +282,11 @@
   {
     "path": "src/components/prompt-input.tsx",
     "reason": "A card that shrinks (a long message sent) glides down from rest in one glide of 300ms: the fast-starting curve covered most of the way in its first frame, and each redraw on the way began it again.",
+    "since": "2026-12-22"
+  },
+  {
+    "path": "src/components/prompt-input.tsx",
+    "reason": "A one-row card is the same 48px capsule on a touch screen: the 44px text made it 60px tall with a 24px corner, so its ends were not round and Submit stood off their centre.",
     "since": "2026-12-22"
   },
   {

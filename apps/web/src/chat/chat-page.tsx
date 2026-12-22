@@ -1,9 +1,16 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
+import { messageScrollerVars } from "@grasp-os/ui/components/message-scroller.stylex";
 import { useSidebar } from "@grasp-os/ui/components/sidebar";
-import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  font,
+  media,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouteContext } from "@tanstack/react-router";
+import { useNavigate, useRouteContext } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -28,8 +35,8 @@ import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
 import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useGlobalChat } from "./global-chat.tsx";
-import { usePending } from "./pending-question.ts";
-import { reading, readingStyles } from "./reading.stylex.ts";
+import { useNotSent, useQuestions } from "./pending-question.ts";
+import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
 
 // A chat as its own page (routes/_shell.chats.$chatId.tsx): its title in
 // a borderless top row, renamed where it stands or from the chat's menu
@@ -43,9 +50,16 @@ import { reading, readingStyles } from "./reading.stylex.ts";
 // paints, and until then the page shows no conversation and no box. A
 // chat core no longer has is not found, and not selected again.
 
-// Once the title fits in the left margin, the log can start halfway up
-// the bar. Keep the centre open to wheel gestures and message links.
+// Once the title fits in the left margin, it keeps out of the reading
+// column. The bar lets wheel gestures and message links through.
 const wide = "@container chat-page (width >= 68rem)";
+
+// Rows dissolve under the bar: nearly gone where its title stands, and at
+// full strength where the first one starts, so nothing dims as it scrolls.
+const fadeTop = `transparent, rgb(0 0 0 / 4%) ${space["4"]}, rgb(0 0 0 / 12%) ${space["6"]}, rgb(0 0 0 / 22%) ${space["8"]}, rgb(0 0 0 / 40%) ${space["10"]}, rgb(0 0 0 / 65%) ${space["12"]}, black ${space["16"]}`;
+// Where the title stands over the reading column, as on a phone, they are gone
+// before they reach it: no words run through its own.
+const fadeUnderTitle = `transparent ${space["10"]}, rgb(0 0 0 / 30%) ${space["12"]}, black ${space["16"]}`;
 
 const styles = stylex.create({
   // The page down the card: borderless header row over the reading column.
@@ -58,6 +72,14 @@ const styles = stylex.create({
     height: "100%",
     overflow: "clip",
     minHeight: 0,
+    position: "relative",
+    [threadTop.room]: size.appShellBar,
+  },
+  thread: {
+    [messageScrollerVars.fadeTop]: {
+      default: fadeUnderTitle,
+      [wide]: fadeTop,
+    },
   },
   header: {
     boxSizing: "border-box",
@@ -68,11 +90,10 @@ const styles = stylex.create({
     gap: space["3"],
     height: size.appShellBar,
     paddingInlineEnd: space["4"],
-    marginBlockEnd: {
-      default: 0,
-      [wide]: `calc(-1 * ${size.appShellBar} / 2)`,
-    },
-    position: "relative",
+    // It floats over the thread, which runs up to the page's top edge.
+    position: "absolute",
+    insetBlockStart: 0,
+    insetInline: 0,
     zIndex: 1,
     pointerEvents: "none",
   },
@@ -108,11 +129,10 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
+  // On a phone its column is the window's width (`readingStyles.column`).
   loading: {
-    paddingBlockStart: {
-      default: 0,
-      [wide]: size.appShellBar,
-    },
+    paddingBlockStart: size.appShellBar,
+    paddingInline: { default: 0, [media.maxSm]: space["4"] },
   },
 });
 
@@ -125,6 +145,7 @@ export const ChatPage = ({
   title: string | undefined;
 }) => {
   const { identity } = useRouteContext({ from: "/_shell" });
+  const navigate = useNavigate();
   const page = useRef<HTMLDivElement>(null);
   const chat = useGlobalChat();
   const { words, sourceNames, retitle } = chat;
@@ -133,6 +154,7 @@ export const ChatPage = ({
   // Core has none of it any more (deleted since the page loaded, here or
   // elsewhere): not found, and never selected again.
   const { gone } = useFollowedChat(chatId);
+  const unsent = useNotSent(chatId).length > 0;
   useLayoutEffect(() => {
     setActiveChat(chatId, "chat");
   }, [chatId]);
@@ -147,7 +169,7 @@ export const ChatPage = ({
   // Opened by a question Chat's start sent, whose box went with that page:
   // the cursor goes on in this one, as T3 Code focuses a thread's box as
   // it opens. Never taken from where the person put it.
-  const arriving = usePending(chatId) !== undefined;
+  const arriving = useQuestions(chatId).length > 0;
   useEffect(() => {
     const focused = document.activeElement;
     if (ours && arriving && (focused === null || focused === document.body)) {
@@ -173,7 +195,8 @@ export const ChatPage = ({
   } = useRenameChat(chatId, retitle);
   // The rename where the name stands, opened by its own keys or the menu's Rename.
   const [renaming, setRenaming] = useState(false);
-  if (gone === true) {
+  // What wasn't sent in it can still be taken back, into a new chat.
+  if (gone === true && !unsent) {
     return <NotFound />;
   }
   return (
@@ -219,11 +242,27 @@ export const ChatPage = ({
           </div>
         )}
       </header>
-      <section aria-label={name} {...stylex.props(chatColumn.canvas)}>
+      <section
+        aria-label={name}
+        {...stylex.props(chatColumn.canvas, styles.thread)}
+      >
         {ours ? (
           <>
             <ChatConversation
-              chat={chat}
+              chat={
+                gone === true
+                  ? {
+                      ...chat,
+                      notSent: {
+                        ...chat.notSent,
+                        onEdit: (question) => {
+                          chat.notSent.onEdit(question);
+                          void navigate({ to: "/", search: {} });
+                        },
+                      },
+                    }
+                  : chat
+              }
               compact={false}
               focusBox={() => {
                 boxOf(page.current)?.focus();
@@ -280,9 +319,12 @@ export const LoadedChatPage = ({
 }) => {
   const { t } = useLingui();
   const read = useAnswered(page);
-  if (read !== undefined && read.state !== "ready") {
+  // What wasn't sent in it shows whatever became of the chat.
+  const unsent = useNotSent(chatId).length > 0;
+  const title = read?.state === "ready" ? read.data.title : undefined;
+  if (read !== undefined && read.state !== "ready" && !unsent) {
     return <PageNotLoaded crumbs={[{ label: t`Chat` }]} page={read} />;
   }
   // Another chat is another page: nothing typed in one stays for the next.
-  return <ChatPage chatId={chatId} key={chatId} title={read?.data.title} />;
+  return <ChatPage chatId={chatId} key={chatId} title={title} />;
 };

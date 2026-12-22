@@ -60,6 +60,7 @@ import type { LayoutStyle } from "../lib/utils";
 import { iconVars } from "../lib/vars.stylex";
 import { Button } from "./button";
 import type { ButtonSize, ButtonVariant } from "./button";
+import { messageScrollerVars } from "./message-scroller.stylex";
 
 /** Where the transcript opens: its first row, its last, or the last turn that starts with an anchor. */
 export type MessageScrollerPosition = "start" | "end" | "last-anchor";
@@ -268,10 +269,6 @@ export interface MessageScrollerVisibility {
 
 const REDUCED = media.reducedMotion;
 
-// Ease into full ink within the first 16px, so only the line leaving the top fades.
-const fadeTop = `transparent, rgb(0 0 0 / 20%) ${space["1"]}, rgb(0 0 0 / 60%) ${space["2"]}, rgb(0 0 0 / 90%) ${space["3"]}, black ${space["4"]}`;
-const fadeBottom = `black calc(100% - ${space["6"]}), transparent`;
-
 // A row arriving: it fades in, a little lower first; with reduced motion it is simply there.
 const arrive = stylex.keyframes({
   from: { opacity: 0, transform: `translateY(${space["2"]})` },
@@ -313,9 +310,9 @@ const styles = stylex.create({
     cornerShape: "inherit",
     maskImage: {
       default: null,
-      ":is([data-scrollable='start'])": `linear-gradient(to bottom, ${fadeTop}, black)`,
-      ":is([data-scrollable='end'])": `linear-gradient(to bottom, ${fadeBottom})`,
-      ":is([data-scrollable='start end'])": `linear-gradient(to bottom, ${fadeTop}, ${fadeBottom})`,
+      ":is([data-scrollable='start'])": `linear-gradient(to bottom, ${messageScrollerVars.fadeTop}, black)`,
+      ":is([data-scrollable='end'])": `linear-gradient(to bottom, ${messageScrollerVars.fadeBottom})`,
+      ":is([data-scrollable='start end'])": `linear-gradient(to bottom, ${messageScrollerVars.fadeTop}, ${messageScrollerVars.fadeBottom})`,
     },
   },
   // While the transcript loads: nothing to scroll to, the placeholders stand at the foot.
@@ -381,15 +378,15 @@ const styles = stylex.create({
     alignItems: "flex-end",
     paddingBlock: 0,
   },
-  // Its own raised ground under the button, so the rows never show through it: one hairline and a
-  // soft lift, the only edge there is (the button on it draws none). The button's corner, so the two
+  // Its own solid ground under the button, so the rows never show through it: one hairline, the only
+  // edge there is (the button on it draws none). The button's corner, so the two
   // read as one. At the end it has no say: it has faded and shrunk a little, out of reach too.
   jumpButton: {
     display: "inline-flex",
     borderRadius: radius.full,
     cornerShape: "round",
     backgroundColor: colors.card,
-    boxShadow: `${size.borderStrong}, 0 ${space["1"]} ${space["4"]} ${colors.shadowColorSoft}`,
+    boxShadow: size.borderStrong,
     opacity: 0,
     visibility: "hidden",
     transform: `translateY(${space["1"]}) scale(0.9)`,

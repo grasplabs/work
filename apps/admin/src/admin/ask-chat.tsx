@@ -113,6 +113,11 @@ const styles = stylex.create({
 
 /** One thing said: a question, an answer, or why an answer didn't come. */
 interface Said {
+  /**
+   * Its own for good: a turn asked again, or in the place of one dropped,
+   * is another, which the conversation goes to and says as new.
+   */
+  id: string;
   role: "user" | "assistant";
   text: string;
   /** Why this turn is no answer, for one that failed. */
@@ -267,6 +272,37 @@ const Failed = ({
   );
 };
 
+/** What stands under the last question while it has no answer: that one is coming, or was stopped. */
+const Unanswered = ({
+  waiting,
+  stopped,
+  onAgain,
+}: {
+  waiting: boolean;
+  stopped: boolean;
+  onAgain: () => void;
+}) => {
+  if (waiting) {
+    return (
+      <MessageScrollerItem messageId="waiting" style={styles.row}>
+        <Shimmer>Reading the admin</Shimmer>
+      </MessageScrollerItem>
+    );
+  }
+  return stopped ? (
+    <MessageScrollerItem messageId="stopped" style={styles.row}>
+      <div {...stylex.props(styles.actions)}>
+        <Text as="span" color="muted" size="sm">
+          Stopped before it answered.
+        </Text>
+        <Button onClick={onAgain} size="xs" variant="outline">
+          Ask again
+        </Button>
+      </div>
+    </MessageScrollerItem>
+  ) : null;
+};
+
 /** The chat: `document` is the admin as the page shows it when a question is asked. */
 export const AskChat = ({
   document,
@@ -317,12 +353,14 @@ export const AskChat = ({
       ...conversation,
       answer.refused === null
         ? {
+            id: crypto.randomUUID(),
             role: "assistant",
             text: answer.truncated
               ? `${answer.text}\n\n(The answer stopped at its length limit.)`
               : answer.text,
           }
         : {
+            id: crypto.randomUUID(),
             role: "assistant",
             text: refusals[answer.refused],
             refused: answer.refused,
@@ -330,7 +368,7 @@ export const AskChat = ({
     ]);
   };
   const send = (text: string) => {
-    void ask([...said, { role: "user", text }]);
+    void ask([...said, { id: crypto.randomUUID(), role: "user", text }]);
   };
   // Opened from an organization's brief, its call is prepared at once: that is what the button said.
   const prepared = useRef(false);
@@ -399,12 +437,24 @@ export const AskChat = ({
       <MessageScrollerProvider autoScroll>
         <MessageScroller style={styles.scroller}>
           <MessageScrollerViewport aria-label="The conversation">
-            <MessageScrollerContent aria-busy={waiting}>
+            <MessageScrollerContent
+              aria-busy={waiting}
+              // No turn of its own, so a question asked after it is still
+              // the newest, which the conversation goes to.
+              foot={
+                <Unanswered
+                  onAgain={() => {
+                    void ask(said);
+                  }}
+                  stopped={stopped}
+                  waiting={waiting}
+                />
+              }
+            >
               {said.map((turn, index) => (
                 <MessageScrollerItem
-                  // Turns are only added, or dropped from the end to ask again: their place is their identity.
-                  key={index}
-                  messageId={String(index)}
+                  key={turn.id}
+                  messageId={turn.id}
                   scrollAnchor={turn.role === "user"}
                   style={[styles.row, index === 0 && styles.first]}
                 >
@@ -439,37 +489,6 @@ export const AskChat = ({
                   )}
                 </MessageScrollerItem>
               ))}
-              {waiting ? (
-                <MessageScrollerItem
-                  key="waiting"
-                  messageId="waiting"
-                  style={styles.row}
-                >
-                  <Shimmer>Reading the admin</Shimmer>
-                </MessageScrollerItem>
-              ) : null}
-              {stopped ? (
-                <MessageScrollerItem
-                  key="stopped"
-                  messageId="stopped"
-                  style={styles.row}
-                >
-                  <div {...stylex.props(styles.actions)}>
-                    <Text as="span" color="muted" size="sm">
-                      Stopped before it answered.
-                    </Text>
-                    <Button
-                      onClick={() => {
-                        void ask(said);
-                      }}
-                      size="xs"
-                      variant="outline"
-                    >
-                      Ask again
-                    </Button>
-                  </div>
-                </MessageScrollerItem>
-              ) : null}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageScrollerButton />

@@ -836,8 +836,9 @@ const sourceRefsSchema = z.array(z.union([sourceRefSchema, skillSourceSchema]));
  * which personal erasures also close. D1 covers forgotten captures and
  * organizational records while the store still owes their erasure.
  * Their own store checks their memories and remaining personal sources
- * (such as turns under a deleted chat's key). Refused once they are no
- * longer a member, as their own store is named for them alone. Throws
+ * (such as turns under a deleted chat's key). At `company` reach only what
+ * the shared store holds counts: nothing of the person's own is asked.
+ * Refused at either once they are no longer a member. Throws
  * what a store throws (one restoring an export refuses): the caller then
  * shows none of what it would replace. For the server only, as
  * `addSource`.
@@ -851,7 +852,8 @@ export const erasedForGoodAs = async (
   }: {
     sources: readonly PinnedVersionRef["source"][];
     memories: readonly PinnedMemory[];
-  }
+  },
+  { reach = "person" }: { reach?: Extract<Reach, "person" | "company"> } = {}
 ): Promise<{
   sources: PinnedVersionRef["source"][];
   memories: PlacedMemory[];
@@ -861,10 +863,7 @@ export const erasedForGoodAs = async (
   if (refs.length === 0 && pins.length === 0) {
     return { sources: [], memories: [] };
   }
-  const own = ownBrainOf(env, await readerOf(env, personId, "person"));
-  if (own === undefined) {
-    throw new Error("A member reads as a person");
-  }
+  const own = ownBrainOf(env, await readerOf(env, personId, reach));
   const keys = [...new Set(refs.map((ref) => sourceKeyOf(ref)))];
   const askedIn = (store: MemoryStore): ErasedMemory[] =>
     pins.flatMap(({ store: kind, memory, basis }) =>
@@ -906,18 +905,21 @@ export const erasedForGoodAs = async (
       keys.filter((key) => !key.startsWith(ownSkillPrefix)),
       askedIn("shared")
     ),
-    owedForgetsOf(env, personId, captureConnections),
+    own === undefined ? [] : owedForgetsOf(env, personId, captureConnections),
   ]);
   const closed = new Set([
     ...shared.sources,
     ...records,
     ...owed.map((id) => sourceKeyOf({ producer: "capture", id })),
   ]);
-  const inOwn = await erasedIn(
-    own,
-    keys.filter((key) => mayBeOwn(key) && !closed.has(key)),
-    askedIn("own")
-  );
+  const inOwn =
+    own === undefined
+      ? { sources: [], memories: [] }
+      : await erasedIn(
+          own,
+          keys.filter((key) => mayBeOwn(key) && !closed.has(key)),
+          askedIn("own")
+        );
   for (const key of inOwn.sources) {
     closed.add(key);
   }

@@ -61,7 +61,9 @@ const styles = stylex.create({
     justifyContent: "center",
     boxSizing: "border-box",
     width: "100%",
-    paddingInline: { default: space["6"], [NARROW]: space["4"] },
+    // On a phone as far in as the box is in a chat (chat-body.tsx), so it
+    // only glides down as a question opens one.
+    paddingInline: { default: space["6"], [NARROW]: space["3"] },
     paddingBlock: space["12"],
   },
   // The box, and under it why nothing can be asked yet, across the column.

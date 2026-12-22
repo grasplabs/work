@@ -144,7 +144,7 @@ export const promptStatusOf = ({
 }: {
   /** Grasp answers in the chat now. */
   running: boolean;
-  /** Words are typed in the box: a file alone is no question. */
+  /** The box holds something to send: words, or a picture over them. */
   typed: boolean;
   /** A question or a stop is on its way to core. */
   busy: boolean;

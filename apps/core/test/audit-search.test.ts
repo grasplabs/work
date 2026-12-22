@@ -548,6 +548,37 @@ describe("audit log export", () => {
     await expect(outcome(reader.read())).resolves.toBe("role.forbidden");
   });
 
+  it("finds a teammate by either ID and keeps actor and owner distinct in exports", async () => {
+    const { api, userId } = await signedInApi(idp, "admin");
+    const teammateId = `tm_${crypto.randomUUID()}`;
+    const actor = {
+      type: "teammate",
+      teammateId,
+      ownerId: userId,
+      generation: 3,
+    } as const;
+    const sent = event({
+      actor,
+      action: "teammate.draft.written",
+      target: { type: "teammate", id: teammateId },
+    });
+    await logged(sent, event({ actor: { type: "person", userId } }));
+    const filter = { actorType: "teammate", actorId: userId } as const;
+    await expect(searchAll(api, filter)).resolves.toMatchObject([
+      { type: "action", event: sent, verified: true },
+    ]);
+    const csv = await exported(api, { actorId: teammateId }, "csv");
+    expect(csv).toContain(
+      `,teammate,${teammateId},${userId},,teammate,${teammateId},`
+    );
+    const document = exportSchema.parse(
+      JSON.parse(await exported(api, filter, "json"))
+    );
+    expect(document.records).toMatchObject([
+      { eventJson: canonicalJson(sent), verified: true },
+    ]);
+  });
+
   it("exports CSV that a spreadsheet opens as data", async () => {
     const { api } = await signedInApi(idp, "admin");
     const targetId = `=HYPERLINK("x",${unique()})`;

@@ -48,7 +48,7 @@ import { closeChat } from "./chat-layout.ts";
 import { useChatScope } from "./chat-scope.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
-import { useOlder } from "./chat-watch.ts";
+import { useFollowedChat, useOlder } from "./chat-watch.ts";
 import { boxOff, showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
@@ -57,7 +57,8 @@ import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
 import { unavailableText } from "./models-unavailable.tsx";
-import { shownPending, usePending } from "./pending-question.ts";
+import { isUnsent, taken, useQuestions } from "./pending-question.ts";
+import type { UnsentQuestion } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
 import { reading, readingStyles } from "./reading.stylex.ts";
 import { ChatSources } from "./sources.tsx";
@@ -75,6 +76,8 @@ import { useWaitingForYou } from "./waiting-for-you.tsx";
 // nothing before anything is asked; and the box, or the agent's questions
 // in its place.
 
+const PHONE = media.maxSm;
+
 const styles = stylex.create({
   grow: {
     display: "flex",
@@ -91,6 +94,8 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["3"],
     paddingBlock: space["8"],
+    // On a phone what it stands in has no sides of its own.
+    paddingInline: { default: null, [PHONE]: space["4"] },
   },
   ideas: {
     display: "flex",
@@ -137,21 +142,24 @@ const styles = stylex.create({
   // The box at the chat's foot, and what stands with it: as far in from
   // the panel's sides and foot as the page's words are (#2503's), or,
   // docked beside the page, as far from the gutter's seam as from the
-  // window's end and foot (the panels' `panelFoot`).
+  // window's end and foot (the panels' `panelFoot`). On a phone, 12px from
+  // the window's sides and foot.
   footer: {
     display: "flex",
     flexDirection: "column",
     flexShrink: 0,
     gap: space["1"],
-    paddingInline: panelFoot.room,
-    paddingBlockStart: space["2"],
-    paddingBlockEnd: panelFoot.room,
+    paddingInline: { default: panelFoot.room, [PHONE]: space["3"] },
+    paddingBlockEnd: { default: panelFoot.room, [PHONE]: space["3"] },
   },
   // In the chat's column (`chatColumn`) the box stands in as far as the
   // thread's rows put their words (MessageScrollerItem's own space4): its
   // edges are the edges of the answers' words and of the person's
-  // questions.
-  footerInColumn: { paddingInline: space["4"] },
+  // questions. On a phone it stands 12px from the window's sides, a little
+  // wider than those words.
+  footerInColumn: {
+    paddingInline: { default: space["4"], [PHONE]: space["3"] },
+  },
   // The box as wide as the foot it stands in, as #2503's: full screen and
   // on a chat's page, its column's width, never the box's own most.
   box: { maxWidth: "none" },
@@ -166,7 +174,13 @@ export const chatColumn = stylex.create({
     flexGrow: 1,
     minHeight: 0,
   },
-  foot: { flexShrink: 0 },
+  // The thread's rows run up to the box; a suggestion over it stands clear.
+  foot: {
+    display: "flex",
+    flexDirection: "column",
+    flexShrink: 0,
+    gap: space["2"],
+  },
   column: {
     display: "flex",
     flexDirection: "column",
@@ -176,7 +190,8 @@ export const chatColumn = stylex.create({
     maxWidth: reading.width,
     marginInline: "auto",
     paddingBlockStart: space["2"],
-    paddingInline: space["4"],
+    // On a phone what stands in it brings its own inset, as on a chat's page.
+    paddingInline: { default: space["4"], [PHONE]: 0 },
   },
 });
 
@@ -216,6 +231,7 @@ const Loading = ({ compact }: { compact: boolean }) => {
             <MessageScrollerContent
               style={(!compact && readingStyles.column) satisfies LayoutStyle}
             >
+              <div {...stylex.props(readingStyles.topRoom)} />
               <MessageScrollerItem>
                 <div {...stylex.props(styles.stack)}>
                   <MessageSkeleton align="end" />
@@ -490,6 +506,57 @@ const notesUnder = (
 };
 
 /**
+ * What the person asked here that core has no copy of yet, drawn at once:
+ * the question on its way, and those core didn't take, with what each can
+ * do; and one of them, if there is any (`asked`). One whose answer was lost
+ * may have reached core all the same, whose copy then stands in its place.
+ */
+const useOwnAsked = (
+  { chatId, view, composer, asked, notSent: can }: GlobalChat,
+  focusBox: () => void
+) => {
+  const { t } = useLingui();
+  const { gone } = useFollowedChat(chatId);
+  const own = useQuestions(chatId).filter(
+    (question) => !taken(question, view.messages, view.queued)
+  );
+  const pending = own.findLast((question) => !isUnsent(question));
+  // The line goes as it is pressed: the person is taken to the box, over
+  // questions that wait for them too.
+  const toBox = (): void => {
+    asked();
+    requestAnimationFrame(focusBox);
+  };
+  return {
+    pending,
+    notSent: {
+      questions: own.filter(isUnsent),
+      // One sent again keeps its place among them; a new one goes before
+      // them, where core's copy of it will stand.
+      before:
+        pending?.again === true
+          ? own.slice(0, own.indexOf(pending)).filter(isUnsent).length
+          : 0,
+      busy: composer.busy ? t`Sending a message…` : undefined,
+      // Nothing goes to a chat core has no more.
+      onRetry:
+        gone === true
+          ? undefined
+          : (question: UnsentQuestion) => {
+              if (can.onRetry(question)) {
+                toBox();
+              }
+            },
+      onEdit: (question: UnsentQuestion) => {
+        can.onEdit(question);
+        toBox();
+      },
+    },
+    asked: own[0],
+  };
+};
+
+/**
  * The conversation, or what to ask before there is one; `focusBox` takes
  * the person to the box. One chat a mount: its caller keys it by chat, so
  * each chat opens afresh.
@@ -530,8 +597,7 @@ export const ChatConversation = ({
   const opening = useMarkRead(chatId, view, seen);
   // Its earlier messages, read as the person scrolls back to them.
   const older = useOlder(chatId);
-  // The question on its way here, drawn at once.
-  const pending = shownPending(usePending(chatId), view.messages, view.queued);
+  const { pending, notSent, asked } = useOwnAsked(chat, focusBox);
   // What waits for the person: its state here, whichever row of the thread
   // draws it (its last answer, or after it), so a move keeps every press.
   const forYou = useForYou(chat);
@@ -557,7 +623,7 @@ export const ChatConversation = ({
       </div>
     );
   }
-  if (chatId === undefined || (empty && pending === undefined)) {
+  if (chatId === undefined || (empty && asked === undefined)) {
     // Before anything is asked the chat is empty: the box at its foot is
     // enough, under the page's greeting, if it has one.
     return (
@@ -574,12 +640,13 @@ export const ChatConversation = ({
       <ChatThread
         chatId={chatId}
         compact={compact}
-        loaded={view.loaded || failure !== undefined || pending !== undefined}
+        loaded={view.loaded || failure !== undefined || asked !== undefined}
         messages={view.messages}
         openedUnread={opening.unread}
         unreadOpen={opening.unreadOpen}
         older={older}
         pending={pending}
+        notSent={notSent}
         // Ask again goes as its answer is drawn anew: the person is taken
         // to the box, not left on the page. Not while a change waits.
         onRetry={whileAsked(view, () => {

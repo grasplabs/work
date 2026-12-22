@@ -8,8 +8,9 @@ import { useCore } from "./use-core.ts";
 /**
  * Runs a change against core on the signed-in person's session: `busy`
  * while it runs, and `failure` saying why it didn't go through. `report`
- * sends that reason somewhere else instead. A change whose connection
- * dropped under it says it may have gone through (`changeFailureText`),
+ * sends that reason, and the error itself, somewhere else instead. A
+ * change whose connection dropped under it says it may have gone through
+ * (`changeFailureText`),
  * unless it is safe twice (`repeat`), when it is made once more on the
  * next connection. `clear` forgets the reason, for a question asked
  * again.
@@ -20,7 +21,7 @@ export const useCoreAction = () => {
   const [failure, setFailure] = useState<string>();
   const run = async <T>(
     action: (session: Session) => Promise<T>,
-    report: (reason: string) => void = setFailure,
+    report: (reason: string, error: unknown) => void = setFailure,
     repeat: Repeat = {}
   ): Promise<T | undefined> => {
     setBusy(true);
@@ -29,7 +30,7 @@ export const useCoreAction = () => {
     try {
       result = await core.withSession(action, undefined, repeat);
     } catch (error) {
-      report(changeFailureText(error));
+      report(changeFailureText(error), error);
     }
     setBusy(false);
     return result;

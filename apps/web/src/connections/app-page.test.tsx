@@ -757,19 +757,21 @@ describe("a connected app's page", () => {
     });
     expect({
       at: history?.location.pathname,
-      error: document.querySelector('[data-slot="prompt-input-note"]')
-        ?.textContent,
+      error: document
+        .querySelector("article")
+        ?.textContent.includes("Not sent. Chat could not start."),
       draft: box()?.textContent,
     }).toStrictEqual({
       at: "/connectors/connector:hubspot",
-      error: "Chat could not start.",
-      draft: prompt,
+      error: true,
+      draft: "",
     });
-    await act(async () => {
-      box()?.closest("form")?.requestSubmit();
-      await Promise.resolve();
-    });
-    await settled();
+    await press(
+      [...document.querySelectorAll("article button")].find(
+        (button) => wordsOf(button) === "Try again"
+      )
+    );
+    // The same question, though the page it was asked on tells more by now.
     expect(sent).toStrictEqual([first, first]);
     expect(box()?.textContent).toBe("");
   });

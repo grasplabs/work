@@ -8,6 +8,7 @@ import { forgetMadeTips } from "./apps/made-tip.ts";
 import { forgetClosedNotices } from "./apps/test-data-closed.ts";
 import { forgetActiveChats } from "./chat/active-chat.ts";
 import { forgetDrafts } from "./chat/drafts.ts";
+import { forgetQuestions, restoreQuestions } from "./chat/pending-question.ts";
 import { forgetPins } from "./chat/pinned-chats.ts";
 import { CoreDroppedError } from "./core-dropped-error.ts";
 import {
@@ -44,7 +45,8 @@ export type SessionEnded = "signed-out" | "expired" | "principal-changed";
 // What this browser keeps of the person signed in, and when it goes. A
 // computer others may use keeps none of it for them:
 //
-// - What they typed and didn't send (chat drafts, chat/drafts.ts; a
+// - What they typed and didn't send (chat drafts, chat/drafts.ts; what
+//   wasn't sent of what they asked, chat/pending-question.ts; a
 //   half-done setup with the message they wrote to their employees and
 //   the lines said on its steps, onboarding/kept.ts), kept per person,
 //   by one rule (`forgetTyped`): a sign-out pressed on this page forgets
@@ -95,6 +97,7 @@ const forgetSignedOut = (): void => {
  */
 export const forgetTyped = (whose?: Whose): void => {
   forgetDrafts(whose);
+  forgetQuestions(whose);
   forgetKeptSetups(whose);
 };
 
@@ -1048,6 +1051,8 @@ export class CoreConnection {
         forgetPins(person.userId);
         forgetAppPins(person.userId);
         forgetTyped({ but: person.userId });
+        // Before any page reads a chat one of them was starting.
+        restoreQuestions(person.userId);
         this.#person = person;
       }
       this.#live = api;

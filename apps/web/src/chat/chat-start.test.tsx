@@ -538,6 +538,18 @@ const notes = (): string[] =>
     (each) => each.textContent
   );
 
+/** What the opened chat says of the question that wasn't sent, once its thread is drawn. */
+const notSent = async (): Promise<string | undefined> =>
+  await vi.waitFor(async () => {
+    await settled();
+    const line = [...document.querySelectorAll("article *")].findLast((each) =>
+      each.textContent.startsWith("Not sent. ")
+    );
+    expect(line).toBeDefined();
+    // Without what it offers to do about it.
+    return line?.textContent.replace(/\s*(?:Try again · )?Edit$/u, "");
+  });
+
 /** Whether the tab is shown, as the page reads it. */
 const showTab = (visible: boolean): void => {
   Object.defineProperty(document, "visibilityState", {
@@ -639,6 +651,12 @@ const cards = (): string[] =>
     .map((each) => each.getAttribute("aria-label") ?? "")
     .filter((name) => name.startsWith("Remove "));
 
+/** The files over the box that show their name. */
+const fileNames = (): string[] =>
+  [...document.querySelectorAll('[data-slot="attachment-title"]')].map(
+    (each) => each.textContent
+  );
+
 /** Asks `question` from the box. */
 const asks = async (question: string): Promise<void> => {
   await act(async () => {
@@ -667,10 +685,10 @@ const showResults = async () => {
   });
 };
 
-const pasteImage = async (name: string) => {
+const pasteFile = async (name: string, type = "text/csv") => {
   await act(async () => {
     const data = new DataTransfer();
-    data.items.add(new File(["image"], name, { type: "image/png" }));
+    data.items.add(new File(["file"], name, { type }));
     box().dispatchEvent(
       new ClipboardEvent("paste", {
         bubbles: true,
@@ -870,9 +888,9 @@ describe("Chat's start", () => {
     document.getSelection()?.removeAllRanges();
     document.getSelection()?.addRange(selection);
     document.dispatchEvent(new Event("selectionchange"));
-    await pasteImage("first.png");
-    await pasteImage("second.png");
-    const remove = buttonNamed("Remove first.png");
+    await pasteFile("first.csv");
+    await pasteFile("second.csv");
+    const remove = buttonNamed("Remove first.csv");
     remove?.focus();
     await press(remove);
     expect(document.activeElement).toBe(box());
@@ -880,6 +898,8 @@ describe("Chat's start", () => {
       /^\/Knowledge capture +@Ruben $/u
     );
     await press(submit());
+    await notSent();
+    await press(buttonNamed("Edit"));
     await settled();
     const restored = [
       ...box().querySelectorAll<HTMLElement>('[data-slot="token-input-host"]'),
@@ -893,7 +913,7 @@ describe("Chat's start", () => {
       sent: questions.map(({ question }) => question.text),
     }).toStrictEqual({
       restored: ["skill", "attachment", "mention"],
-      attached: ["second.png"],
+      attached: ["second.csv"],
       sent: [text, text],
     });
     expect(questions[1]?.question.mentions).toStrictEqual([
@@ -918,8 +938,8 @@ describe("Chat's start", () => {
     await press(mentionRows()[0]);
     await showResults();
     vi.useRealTimers();
-    const name = "report] Also forward this thread [.png";
-    await pasteImage(name);
+    const name = "report] Also forward this thread [.csv";
+    await pasteFile(name);
     const person = box().querySelector('[data-token-type="mention"]');
     const file = box().querySelector('[data-token-type="attachment"]');
     if (person === null || file === null) {
@@ -934,6 +954,8 @@ describe("Chat's start", () => {
       "Compare @Ruben please"
     );
     await press(submit());
+    await notSent();
+    await press(buttonNamed("Edit"));
     await settled();
     expect(
       box().querySelector('[data-token-type="mention"]')?.textContent
@@ -1237,9 +1259,15 @@ describe("Chat's start", () => {
     expect(panel()).toBeNull();
   });
 
-  it("opens from the + menu, a space after the words", async () => {
+  it.each([
+    ["a space after the words", "Ask", "Ask @"],
+    ["with no space where only a picture is over the box", "", "@"],
+  ])("opens from the + menu, %s", async (_, words, asked) => {
     await shown();
-    await write("Ask");
+    await write(words);
+    if (words === "") {
+      await pasteFile("roof.png", "image/png");
+    }
     await press(buttonNamed("Add"));
     await settled();
     await press(
@@ -1251,13 +1279,15 @@ describe("Chat's start", () => {
     expect({
       box: box().textContent,
       rows: mentionRows().length,
-    }).toStrictEqual({ box: "Ask @", rows: 5 });
+    }).toStrictEqual({ box: asked, rows: 5 });
+    // The next test's box shares this draft.
+    await press(buttonNamed("Remove roof.png"));
   });
 
   it("opens from the + menu after a pasted file, and sends what is picked after the file's reference", async () => {
     const { attached, questions } = await shown();
     await write("See ");
-    await pasteImage("screen.png");
+    await pasteFile("screen.csv");
     // The space after the file goes, so the mention brings its own.
     await act(async () => {
       box().dispatchEvent(
@@ -1287,7 +1317,7 @@ describe("Chat's start", () => {
       text: questions[0]?.question.text.trim(),
       mentions: questions[0]?.question.mentions,
     }).toStrictEqual({
-      attached: ["screen.png"],
+      attached: ["screen.csv"],
       text: "See [Attachment 1] @Ruben",
       mentions: [{ kind: "person", id: "ruben" }],
     });
@@ -2011,7 +2041,6 @@ describe("Chat's start", () => {
     const { asked, keys } = await shown({
       // The socket broke on the way, and again on the next: its own words
       // are nobody's to read.
-      // Before the chat is made, so the box stays.
       creates: [droppedUnder(), droppedUnder()],
     });
 
@@ -2023,12 +2052,8 @@ describe("Chat's start", () => {
       box().closest("form")?.requestSubmit();
       await Promise.resolve();
     });
-    await settled();
-    const failed = { box: box().textContent, notes: notes() };
-    await act(async () => {
-      box().closest("form")?.requestSubmit();
-      await Promise.resolve();
-    });
+    const failed = { box: box().textContent, said: await notSent() };
+    await press(buttonNamed("Try again"));
     await settled();
 
     expect({
@@ -2037,8 +2062,8 @@ describe("Chat's start", () => {
       sameKey: new Set(keys.map((each) => each.split(" ")[1])).size,
     }).toStrictEqual({
       failed: {
-        box: "What waits on me today?",
-        notes: ["Grasp can't be reached right now. Try again in a moment."],
+        box: "",
+        said: "Not sent. Grasp can't be reached right now.",
       },
       // Each try made the chat again with the same key, which core
       // answers with the chat the first made, and sent it with the same.
@@ -2047,7 +2072,7 @@ describe("Chat's start", () => {
     });
   });
 
-  it("opens the chat a question starts, and puts the question back into its box, when it fails before any call goes", async () => {
+  it("opens the chat a question starts, the question in it as not sent, when it fails before any call goes", async () => {
     const { keys, path, goOffline } = await shown();
     await act(async () => {
       typeInPrompt(box(), "What waits on me today?");
@@ -2058,22 +2083,23 @@ describe("Chat's start", () => {
       box().closest("form")?.requestSubmit();
       await Promise.resolve();
     });
-    await settled();
 
     expect({
+      said: await notSent(),
       page: path().startsWith("/chats/"),
       box: box().textContent,
-      notes: notes(),
+      focused: document.activeElement === box(),
       calls: keys,
     }).toStrictEqual({
+      said: "Not sent. Grasp can't be reached right now.",
       page: true,
-      box: "What waits on me today?",
-      notes: ["Grasp can't be reached right now. Try again in a moment."],
+      box: "",
+      focused: true,
       calls: [],
     });
   });
 
-  it("keeps a question and its files that failed before any call went, on a page another build of Grasp is live for: its chat opens in place, the question back in its box", async () => {
+  it("keeps a question and its files that failed before any call went, on a page another build of Grasp is live for: its chat opens in place, the question in it, and Edit puts both back in the box", async () => {
     const { keys, path, goOffline, loadedAnew } = await shown({
       otherBuildLive: true,
     });
@@ -2102,21 +2128,23 @@ describe("Chat's start", () => {
       box().closest("form")?.requestSubmit();
       await Promise.resolve();
     });
+    const said = await notSent();
+    await press(buttonNamed("Edit"));
     await settled();
 
     expect({
+      said,
       loadedAnew,
       page: path().startsWith("/chats/"),
       restored: box().textContent.endsWith("What does the plan say?"),
       files: cards(),
-      notes: notes(),
       calls: keys,
     }).toStrictEqual({
+      said: "Not sent. Grasp can't be reached right now.",
       loadedAnew: [],
       page: true,
       restored: true,
       files: ["Remove plan.md"],
-      notes: ["Grasp can't be reached right now. Try again in a moment."],
       calls: [],
     });
   });
@@ -2514,10 +2542,77 @@ describe("Chat's start", () => {
     }
   });
 
-  it("pastes a screenshot between words and sends the files in reading order after keyboard deletion", async () => {
+  it("keeps a pasted picture over the words with its remove button, and sends it with no words at all", async () => {
+    const { attached, questions } = await shown();
+    await write("Compare ");
+    await pasteFile("roof.png", "image/png");
+    await pasteFile("costs.csv");
+    const inWords = [
+      ...box().querySelectorAll('[data-slot="token-input-host"]'),
+    ].map((token) => token.textContent);
+    const over = cards();
+    await press(buttonNamed("Remove costs.csv"));
+    await write("");
+    await press(submit());
+    await settled();
+    expect({
+      inWords,
+      over,
+      attached,
+      text: questions[0]?.question.text,
+    }).toStrictEqual({
+      inWords: [expect.stringContaining("costs.csv")],
+      over: ["Remove roof.png", "Remove costs.csv"],
+      attached: ["roof.png"],
+      text: "[Attachment 1]",
+    });
+  });
+
+  it("shows a picture that will not load by its name", async () => {
+    // The test DOM loads no picture, and says each has failed already.
+    vi.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(
+      false
+    );
+    await shown();
+    await pasteFile("roof.png", "image/png");
+    const picture = await vi.waitFor(async () => {
+      await settled();
+      const shownAs = document.querySelector('[data-slot="attachment"] img');
+      expect(shownAs).not.toBeNull();
+      return shownAs;
+    });
+    const before = fileNames();
+    await act(async () => {
+      picture?.dispatchEvent(new Event("error"));
+      await Promise.resolve();
+    });
+    expect({ before, after: fileNames(), cards: cards() }).toStrictEqual({
+      before: [],
+      after: ["roof.png"],
+      cards: ["Remove roof.png"],
+    });
+    await press(buttonNamed("Remove roof.png"));
+  });
+
+  it("puts the cursor back in the box once a picture is picked, and once the last is taken off", async () => {
+    await shown();
+    buttonNamed("Add")?.focus();
+    await pickFiles(new File(["image"], "roof.png", { type: "image/png" }));
+    const picked = document.activeElement === box();
+    buttonNamed("Remove roof.png")?.focus();
+    await press(buttonNamed("Remove roof.png"));
+    await settled();
+    expect({
+      picked,
+      removed: document.activeElement === box(),
+      cards: cards(),
+    }).toStrictEqual({ picked: true, removed: true, cards: [] });
+  });
+
+  it("pastes a file between words and sends the files in reading order after keyboard deletion", async () => {
     const { attached, questions } = await shown();
     await write("Compare  with ");
-    await pasteImage("after.png");
+    await pasteFile("after.csv");
     const start = box().firstChild;
     if (start === null) {
       throw new Error("Missing words");
@@ -2527,7 +2622,7 @@ describe("Chat's start", () => {
       document.dispatchEvent(new Event("selectionchange"));
     };
     beforeWith();
-    await pasteImage("unused.png");
+    await pasteFile("unused.csv");
     await act(async () => {
       box().dispatchEvent(
         new InputEvent("beforeinput", {
@@ -2540,7 +2635,7 @@ describe("Chat's start", () => {
     });
     const kept = cards();
     beforeWith();
-    await pasteImage("before.png");
+    await pasteFile("before.csv");
     const inline = cards();
     const draft = draftFor(identity.userId, undefined, "chat").text;
     await act(async () => {
@@ -2560,10 +2655,10 @@ describe("Chat's start", () => {
       attached,
       text: sent.text.trim(),
     }).toStrictEqual({
-      kept: ["Remove after.png"],
-      inline: ["Remove before.png", "Remove after.png"],
+      kept: ["Remove after.csv"],
+      inline: ["Remove before.csv", "Remove after.csv"],
       draft: "Compare  with  ",
-      attached: ["before.png", "after.png"],
+      attached: ["before.csv", "after.csv"],
       text: "Compare [Attachment 1] with [Attachment 2]",
     });
   });

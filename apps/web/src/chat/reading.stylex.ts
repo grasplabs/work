@@ -1,4 +1,4 @@
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 
 /**
@@ -9,12 +9,23 @@ export const reading = stylex.defineConsts({
   width: "48rem",
 });
 
+/**
+ * The room the thread's first row starts under, for a bar that floats over
+ * its top: none, but on a chat's own page (chat-page.tsx).
+ */
+export const threadTop = stylex.defineVars({ room: "0px" });
+
 export const readingStyles = stylex.create({
   // The same inset as the foot around the composer. The viewport
-  // itself stays full width so both margins scroll the conversation.
+  // itself stays full width so both margins scroll the conversation. On a
+  // phone the rows' own inset is the page's: no second one round it.
   column: {
-    width: `calc(100% - 2 * ${space["4"]})`,
+    width: {
+      default: `calc(100% - 2 * ${space["4"]})`,
+      [media.maxSm]: "100%",
+    },
     maxWidth: `calc(${reading.width} - 2 * ${space["4"]})`,
     marginInline: "auto",
   },
+  topRoom: { flexShrink: 0, height: threadTop.room },
 });

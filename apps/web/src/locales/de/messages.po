@@ -2155,6 +2155,10 @@ msgstr "**Sie:**"
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
 
+#: src/chat/thread.tsx
+msgid "<0>Not sent.</0> {why}"
+msgstr "<0>Nicht gesendet.</0> {why}"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "short weekly time saving on an opportunity row"
 msgid "<1 hr/wk"
@@ -8102,6 +8106,10 @@ msgstr "Ein altes Release einer App gelöscht"
 msgid "Deleted entries past their retention"
 msgstr "Einträge nach Ablauf ihrer Aufbewahrung gelöscht"
 
+#: src/activity/audit-entry.ts
+msgid "Deleted Soul"
+msgstr "Gelöschter Soul"
+
 #: src/activity/audit-words.ts
 msgid "Deleted the company's own connector"
 msgstr "Den eigenen Connector des Unternehmens gelöscht"
@@ -9087,6 +9095,7 @@ msgstr "Frühere Nachrichten wurden nicht geladen. Erneut versuchen"
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
+#: src/chat/thread.tsx
 msgid "Edit"
 msgstr "Bearbeiten"
 
@@ -10881,6 +10890,10 @@ msgstr "Bilder, Videos und Audio generieren"
 msgid "Generate videos and images from prompts"
 msgstr "Videos und Bilder aus Beschreibungen erzeugen"
 
+#: src/activity/audit-event.tsx
+msgid "Generation"
+msgstr "Generation"
+
 #: src/settings/add-connection/words.ts
 msgid "Get a key from {name}"
 msgstr "Einen Schlüssel bei {name} holen"
@@ -11226,6 +11239,10 @@ msgstr "Grasp kann suchen und lesen, aber nie etwas senden, erstellen oder bearb
 msgid "Grasp can search and read, never send, create, or edit anything."
 msgstr "Grasp kann suchen und lesen, aber nie etwas senden, erstellen oder bearbeiten."
 
+#: src/chat/why-not-sent.ts
+msgid "Grasp can't be reached right now."
+msgstr "Grasp ist gerade nicht erreichbar."
+
 #: src/core-dropped-error.ts
 #: src/core.ts
 #: src/home/use-home-rewrite.ts
@@ -11373,6 +11390,10 @@ msgstr "Grasp konnte diese Code-Pakete gerade nicht auf schädlichen Code prüfe
 msgid "Grasp couldn't check this account just now, so nothing changed. Try again in a moment."
 msgstr "Grasp konnte dieses Konto gerade nicht prüfen, deshalb wurde nichts geändert. Versuchen Sie es gleich noch einmal."
 
+#: src/chat/why-not-sent.ts
+msgid "Grasp couldn't check this chat just now."
+msgstr "Grasp konnte diesen Chat gerade nicht prüfen."
+
 #: src/error-words.ts
 msgid "Grasp couldn't check this chat just now. Try again in a moment."
 msgstr "Grasp konnte diesen Chat gerade nicht prüfen. Versuchen Sie es gleich noch einmal."
@@ -11396,6 +11417,10 @@ msgstr "Grasp konnte Ihre Änderungen nicht fertig prüfen. Versuchen Sie es gle
 #: src/sign-in-errors.ts
 msgid "Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening."
 msgstr "Grasp konnte Ihre Anmeldung mit dem Konto Ihres Unternehmens nicht abschließen. Melden Sie sich erneut an, und wenden Sie sich an den Grasp-Support, wenn es wieder passiert."
+
+#: src/chat/why-not-sent.ts
+msgid "Grasp couldn't get an answer from the AI model."
+msgstr "Grasp konnte keine Antwort vom KI-Modell bekommen."
 
 #: src/error-words.ts
 msgid "Grasp couldn't get an answer from the AI model. Try again."
@@ -11518,6 +11543,10 @@ msgstr "Grasp baut gerade daran. Das dauert ein, zwei Minuten."
 msgid "Grasp is busy for a moment. Your interview opens by itself shortly."
 msgstr "Grasp ist gerade kurz ausgelastet. Dein Interview öffnet sich gleich von selbst."
 
+#: src/chat/why-not-sent.ts
+msgid "Grasp is getting too many requests."
+msgstr "Grasp erhält zu viele Anfragen."
+
 #: src/onboarding/waiting-for-go.tsx
 msgid "Grasp is now processing your team’s interviews as they come in. Grasp will let you know when you can start using it."
 msgstr "Grasp verarbeitet jetzt die Interviews Ihres Teams, sobald sie eingehen. Grasp gibt Ihnen Bescheid, wenn Sie loslegen können."
@@ -11549,6 +11578,10 @@ msgstr "Grasp arbeitet noch daran."
 #: src/drafts/publish-popover.tsx
 msgid "Grasp is still working on it…"
 msgstr "Grasp arbeitet noch daran…"
+
+#: src/chat/why-not-sent.ts
+msgid "Grasp is taking longer than usual."
+msgstr "Grasp braucht länger als sonst."
 
 #: src/core.ts
 #: src/load-from-core.tsx
@@ -16377,6 +16410,10 @@ msgstr "Nicht gesendet"
 msgid "Not sent: {title}"
 msgstr "Nicht gesendet: {title}"
 
+#: src/chat/use-ask.ts
+msgid "Not sent. {why}"
+msgstr "Nicht gesendet. {why}"
+
 #: src/apps/resource-bindings.tsx
 msgid "Not served"
 msgstr "Nicht bedient"
@@ -17767,6 +17804,10 @@ msgstr "Verantwortliche Person"
 msgctxt "who answers for an app"
 msgid "Owner"
 msgstr "Verantwortliche Person"
+
+#: src/activity/audit-event.tsx
+msgid "Owner ID"
+msgstr "ID des Eigentümers"
 
 #: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
@@ -21653,6 +21694,7 @@ msgstr "Schicken Sie Ihrem Team vorher diese Nachricht. Das Grasp-Team wählt mi
 msgid "Sending"
 msgstr "Wird gesendet"
 
+#: src/chat/chat-body.tsx
 #: src/chat/starter-tip.tsx
 msgid "Sending a message…"
 msgstr "Nachricht wird gesendet…"
@@ -22721,6 +22763,7 @@ msgstr "Erst etwas beheben"
 msgid "Something went wrong, so the answer stopped."
 msgstr "Etwas ist schiefgelaufen, deshalb wurde die Antwort beendet."
 
+#: src/chat/why-not-sent.ts
 #: src/frame/page-states.tsx
 #: src/pages/frame-failure.tsx
 #: src/route-error-reason.ts
@@ -22779,6 +22822,16 @@ msgstr "Sortiere meine ungelesenen Gmail-Nachrichten danach, was mich braucht, u
 #: src/agents/agent-templates.ts
 msgid "Sort the inbox"
 msgstr "Posteingang sortieren"
+
+#: src/activity/audit-entry.ts
+#: src/activity/audit-event.tsx
+#: src/apps/app-data.tsx
+msgid "Soul"
+msgstr "Soul"
+
+#: src/activity/audit-log.tsx
+msgid "Souls"
+msgstr "Souls"
 
 #: src/brain/brain.ts
 #: src/brain/sources-page.tsx
@@ -23156,6 +23209,10 @@ msgstr "Stephen"
 #: src/workflows/ask-stephen.tsx
 msgid "Stephen can offer it in Microsoft Teams to anyone who may start it. It starts only when they press Start, and runs as them."
 msgstr "Stephen kann ihn in Microsoft Teams allen anbieten, die ihn starten dürfen. Er startet erst, wenn sie auf „Starten“ drücken, und läuft in ihrem Namen."
+
+#: src/chat/why-not-sent.ts
+msgid "Stephen is still answering one of your conversations."
+msgstr "Stephen beantwortet noch eine Ihrer Unterhaltungen."
 
 #: src/error-words.ts
 msgid "Stephen is still answering one of your conversations. Try again in a moment."
@@ -24177,6 +24234,10 @@ msgstr "Das KI-Modell hat eine Antwort gegeben, die Grasp nicht verwenden konnte
 msgid "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening."
 msgstr "Das KI-Modell ist gerade ausgelastet. Versuchen Sie es in ein paar Minuten noch einmal, oder bitten Sie einen Admin, das Ausgabenlimit zu prüfen, wenn es wieder passiert."
 
+#: src/chat/why-not-sent.ts
+msgid "The AI model is busy."
+msgstr "Das KI-Modell ist ausgelastet."
+
 #: src/error-words.ts
 msgid "The AI model is busy. Try again in a few minutes."
 msgstr "Das KI-Modell ist ausgelastet. Versuchen Sie es in ein paar Minuten noch einmal."
@@ -24185,6 +24246,10 @@ msgstr "Das KI-Modell ist ausgelastet. Versuchen Sie es in ein paar Minuten noch
 msgid "The AI model isn't responding, probably because of an outage. Try again later."
 msgstr "Das KI-Modell antwortet nicht, wahrscheinlich wegen einer Störung beim Anbieter. Versuchen Sie es später noch einmal."
 
+#: src/chat/why-not-sent.ts
+msgid "The AI model isn't responding."
+msgstr "Das KI-Modell antwortet nicht."
+
 #: src/error-words.ts
 msgid "The AI model isn't responding. Try again in a moment."
 msgstr "Das KI-Modell antwortet nicht. Versuchen Sie es gleich noch einmal."
@@ -24192,6 +24257,10 @@ msgstr "Das KI-Modell antwortet nicht. Versuchen Sie es gleich noch einmal."
 #: src/error-words.ts
 msgid "The AI model refused this request. Change what's asked, or tell an admin if it keeps happening."
 msgstr "Das KI-Modell hat diese Anfrage abgelehnt. Ändern Sie die Anfrage, oder sagen Sie einem Admin Bescheid, wenn es wieder passiert."
+
+#: src/chat/why-not-sent.ts
+msgid "The AI model took too long to answer."
+msgstr "Das KI-Modell hat zu lange für eine Antwort gebraucht."
 
 #: src/error-words.ts
 msgid "The AI model took too long to answer. Try again."
@@ -24639,6 +24708,10 @@ msgstr "das Feld ohne Namen"
 #: src/pages/page-saves.ts
 msgid "The file wasn't saved. Try again."
 msgstr "Die Datei wurde nicht gespeichert. Versuchen Sie es erneut."
+
+#: src/chat/why-not-sent.ts
+msgid "The file's text couldn't be read just now."
+msgstr "Der Text der Datei konnte gerade nicht gelesen werden."
 
 #: src/error-words.ts
 msgid "The file's text couldn't be read just now. Attach it again in a moment."
@@ -26671,6 +26744,10 @@ msgstr "Dieser Text ist zu lang für das Brain. Teilen Sie ihn in kleinere Teile
 #: src/error-words.ts
 msgid "This took too long and was stopped. Some changes may already be saved."
 msgstr "Das hat zu lange gedauert und wurde gestoppt. Einige Änderungen sind möglicherweise schon gespeichert."
+
+#: src/chat/why-not-sent.ts
+msgid "This took too long to reach Grasp."
+msgstr "Das hat zu lange gebraucht, um Grasp zu erreichen."
 
 #: src/error-words.ts
 msgid "This took too long to reach Grasp. Check your internet connection and try again."
@@ -30385,6 +30462,10 @@ msgstr "Du hast über deine eigene Arbeit gesprochen."
 msgid "You talked with Stephen already. There is nothing to remind you of."
 msgstr "Sie haben schon mit Stephen gesprochen. Es gibt nichts, woran wir Sie erinnern müssten."
 
+#: src/chat/why-not-sent.ts
+msgid "You were signed out."
+msgstr "Sie waren abgemeldet."
+
 #: src/error-words.ts
 msgid "You withdrew from this interview. Nothing more is taken from it."
 msgstr "Sie haben sich aus diesem Interview zurückgezogen. Daraus wird nichts mehr verwendet."
@@ -30701,6 +30782,10 @@ msgstr "Die Anmeldung deines Unternehmens hält das fest, wie jede Anmeldung."
 #: src/agents/new-agent-steps.tsx
 msgid "Your connections"
 msgstr "Deine Verbindungen"
+
+#: src/chat/why-not-sent.ts
+msgid "Your conversations are being deleted."
+msgstr "Ihre Unterhaltungen werden gerade gelöscht."
 
 #: src/error-words.ts
 msgid "Your conversations are being deleted. If any remain, try again in a moment."

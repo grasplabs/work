@@ -259,6 +259,9 @@ const actorText = (
         people.get(actor.userId) ?? i18n._(msg`Someone in the organization`)
       );
     }
+    case "teammate": {
+      return i18n._(msg`Soul`);
+    }
     case "agent": {
       const person =
         people.get(actor.onBehalfOf) ??

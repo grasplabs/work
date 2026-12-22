@@ -201,6 +201,9 @@ const useKindWord = () => {
       case "staff": {
         return t`Grasp staff`;
       }
+      case "teammate": {
+        return t`Soul`;
+      }
       case "agent": {
         return t`Agent`;
       }
@@ -230,6 +233,12 @@ const useWhoFacts = () => {
     ];
     if (id !== undefined) {
       facts.push(idFact("actor-id", t`Actor ID`, id));
+    }
+    if (actor.type === "teammate") {
+      facts.push(
+        idFact("owner-id", t`Owner ID`, actor.ownerId),
+        fact("generation", t`Generation`, String(actor.generation))
+      );
     }
     if (actor.type === "agent") {
       facts.push(

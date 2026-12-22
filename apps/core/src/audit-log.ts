@@ -302,7 +302,7 @@ const prepare = (input: AuditEvent): Incoming => {
 
 /**
  * The IDs an actor is found by: the person's, staff member's or agent's,
- * and the App's (for its pages and server code alike).
+ * a teammate's and its owner's, and the App's (pages and server alike).
  */
 export const actorIdsOf = (actor: AuditActor): string[] => {
   switch (actor.type) {
@@ -312,6 +312,9 @@ export const actorIdsOf = (actor: AuditActor): string[] => {
     }
     case "agent": {
       return [actor.agentId];
+    }
+    case "teammate": {
+      return [actor.teammateId, actor.ownerId];
     }
     case "app": {
       return [actor.appId];
@@ -338,6 +341,9 @@ const matchesType = (
   }
   if (actor.type === "person") {
     return staffUserIds.includes(actor.userId);
+  }
+  if (actor.type === "teammate") {
+    return staffUserIds.includes(actor.ownerId);
   }
   return actor.type === "agent" && staffUserIds.includes(actor.onBehalfOf);
 };
