@@ -134,16 +134,14 @@ const areaCodes: [string, string][] = [
     "connection.connector_in_use": true,
     "connection.company_network_unavailable": true,
     "connection.website_refused": true,
+    "connection.suggestion_refused": true,
+    "connection.suggestion_in_catalog": true,
+    "connection.suggestions_unavailable": true,
     // Only core's calls of a client connector's versions get these, and
     // no page shows those yet (GRA-1378's later issues give them words).
     "connection.connector_version_exists": false,
     "connection.connector_version_stale": false,
     "connection.client_connectors_unavailable": false,
-    // No page suggests a server to Grasp's catalog yet: GRA-2641's web
-    // pull request gives these words.
-    "connection.suggestion_refused": false,
-    "connection.suggestion_in_catalog": false,
-    "connection.suggestions_unavailable": false,
   }),
   ...personCodes(connectErrors, {
     "connect.invalid": false,

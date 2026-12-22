@@ -3234,6 +3234,7 @@ msgid "Adding this skill keeps the instructions private, even if you delete the 
 msgstr "Al añadir esta skill, las instrucciones se guardan en privado aunque elimines los chats."
 
 #: src/apps/app-webhooks.tsx
+#: src/connections/suggest-connector.tsx
 #: src/drafts/publish-popover.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
@@ -5456,6 +5457,7 @@ msgstr "No se puede mostrar ahora."
 #: src/chat/package-requests.tsx
 #: src/connections/add-connector.tsx
 #: src/connections/request-app-dialog.tsx
+#: src/connections/suggest-connector.tsx
 #: src/frame/ui-words.tsx
 #: src/home/home-preferences-dialog.tsx
 #: src/inbox/decision-confirmation.tsx
@@ -8575,6 +8577,10 @@ msgstr "No mostrarme"
 msgid "Don't show similar"
 msgstr "No mostrar similares"
 
+#: src/connections/suggest-connector.tsx
+msgid "Don't suggest it if the address contains a key or your account's name."
+msgstr "No la sugieras si la dirección contiene una clave o el nombre de tu cuenta."
+
 #: src/frame/ui-words.tsx
 msgctxt "a row's status, after its name"
 msgid "done"
@@ -11644,6 +11650,10 @@ msgstr "Los investigadores de Grasp pueden leer tu transcripción, los hechos y 
 msgid "Grasp researchers compare interviewer versions using results, feedback, transcripts and recordings. If the review can’t give a score, we leave it blank."
 msgstr "Los investigadores de Grasp comparan versiones del entrevistador a partir de los resultados, los comentarios, las transcripciones y las grabaciones. Si la revisión no permite asignar una puntuación, la dejamos en blanco."
 
+#: src/connections/suggest-connector.tsx
+msgid "Grasp sees its name and address exactly as shown here, and may add it to the catalog for every company. Grasp never sees its keys, sign-ins or what people do with it, and sees suggestions only while Grasp support access is on."
+msgstr "Grasp ve su nombre y su dirección tal como se muestran aquí, y puede añadirla al catálogo para todas las empresas. Grasp nunca ve sus claves, sus inicios de sesión ni lo que la gente hace con ella, y solo ve las sugerencias mientras el acceso del soporte de Grasp esté activado."
+
 #: src/brain/interview-links.tsx
 msgid "Grasp sends no email here, so every link goes out by you: copy it, send it, then mark it as sent."
 msgstr "Grasp no envía correos aquí, así que cada enlace sale por ti: cópialo, envíalo y márcalo como enviado."
@@ -11765,6 +11775,10 @@ msgstr "La IA de Grasp todavía no está configurada aquí. Un administrador pue
 #: src/settings/ai-providers.tsx
 msgid "Grasp’s AI or your own keys"
 msgstr "La IA de Grasp o tus propias claves"
+
+#: src/error-words.ts
+msgid "Grasp's catalog has this app already, so there's nothing to suggest. Connect it from the catalog instead."
+msgstr "El catálogo de Grasp ya tiene esta app, así que no hay nada que sugerir. Conéctala desde el catálogo."
 
 #: src/settings/stephen-settings.tsx
 msgid "Grasp's chat"
@@ -15024,6 +15038,7 @@ msgstr "Yo"
 #: src/brain/interview-links.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/connections/connector-form.tsx
+#: src/connections/suggest-connector.tsx
 #: src/interview/role.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/routes/_shell.settings.profile.tsx
@@ -16339,6 +16354,10 @@ msgstr "Sin empezar"
 msgid "Not stopped"
 msgstr "No detenido"
 
+#: src/connections/suggest-connector.tsx
+msgid "Not suggested"
+msgstr "No se sugirió"
+
 #: src/settings/ai-providers.tsx
 msgid "Not switched"
 msgstr "No se ha cambiado"
@@ -16969,6 +16988,10 @@ msgstr "Solo se puede eliminar un conector que tu empresa haya añadido con su d
 #: src/error-words.ts
 msgid "Only a deleted workflow's name can be freed up."
 msgstr "Solo se puede liberar el nombre de un flujo de trabajo eliminado."
+
+#: src/error-words.ts
+msgid "Only a server on the public internet can be suggested to Grasp. This one is inside your company's network or has no public web address, so nothing was sent."
+msgstr "Solo se puede sugerir a Grasp un servidor que esté en internet público. Este está dentro de la red de tu empresa o no tiene una dirección web pública, así que no se envió nada."
 
 #: src/settings/use-team-change.ts
 msgid "Only admins can change teams."
@@ -23131,6 +23154,10 @@ msgstr "¿Dejar de compartir con {gone}?"
 msgid "Stop sharing with everyone?"
 msgstr "¿Dejar de compartir con todos?"
 
+#: src/connections/app/words.ts
+msgid "Stop suggesting"
+msgstr "Dejar de sugerir"
+
 #: src/workflows/stop-run.tsx
 msgid "Stop the run"
 msgstr "Detener la ejecución"
@@ -23185,6 +23212,10 @@ msgid "Stopped offering an App as a blueprint"
 msgstr "Dejó de ofrecer una aplicación como blueprint"
 
 #: src/activity/audit-words.ts
+msgid "Stopped suggesting a connector to Grasp's catalog"
+msgstr "Dejó de sugerir un conector para el catálogo de Grasp"
+
+#: src/activity/audit-words.ts
 msgid "Stopped the Brain using someone's workflow results, as they lost the workflow"
 msgstr "Dejó de usar en el Brain los resultados de flujo de trabajo de alguien, porque perdió el flujo de trabajo"
 
@@ -23216,6 +23247,23 @@ msgstr "Asunto"
 msgid "Succeeded"
 msgstr "Correcto"
 
+#: src/connections/suggest-connector.tsx
+msgctxt "suggest an app to Grasp"
+msgid "Suggest"
+msgstr "Sugerir"
+
+#: src/connections/suggest-connector.tsx
+msgid "Suggest this app to Grasp?"
+msgstr "¿Sugerir esta app a Grasp?"
+
+#: src/connections/app/words.ts
+msgid "Suggest to Grasp's catalog"
+msgstr "Sugerir para el catálogo de Grasp"
+
+#: src/activity/audit-words.ts
+msgid "Suggested a connector to Grasp's catalog"
+msgstr "Sugirió un conector para el catálogo de Grasp"
+
 #: src/agents/agent-apps-card.tsx
 msgid "Suggested apps"
 msgstr "Apps sugeridas"
@@ -23231,6 +23279,10 @@ msgstr "Sugerida para {name}: conéctala primero"
 #: src/brain/brain-overview.tsx
 msgid "Suggested skills to review"
 msgstr "Skills sugeridos para revisar"
+
+#: src/connections/app-page.tsx
+msgid "Suggested to Grasp"
+msgstr "Sugerida a Grasp"
 
 #: ../research/client/results.tsx
 #: src/frame/ui-words.tsx
@@ -25892,6 +25944,10 @@ msgstr "Esto tiene los mismos cambios que una versión que se desactivó, así q
 #: src/error-words.ts
 msgid "This has to be published again after a Grasp update. Someone who builds it can do that."
 msgstr "Esto tiene que volver a publicarse tras una actualización de Grasp. Puede hacerlo alguien que lo cree."
+
+#: src/error-words.ts
+msgid "This installation doesn't send anything to Grasp, so servers can't be suggested to Grasp's catalog here."
+msgstr "Esta instalación no envía nada a Grasp, así que aquí no se pueden sugerir servidores para el catálogo de Grasp."
 
 #: src/error-words.ts
 msgid "This interview can no longer continue: its details were deleted after 30 days. You can still read it, withdraw or delete it."

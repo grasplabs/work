@@ -63,6 +63,7 @@ import { ConnectorFacts, useConnectorMeta } from "./connector-information.tsx";
 import { FollowLinks } from "./follow-links.tsx";
 import { connectionLabel } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
+import { maySuggest } from "./suggest-connector.tsx";
 import type { PageChoices } from "./tool-choice-reads.ts";
 import { useChange } from "./use-change.ts";
 
@@ -283,24 +284,35 @@ const ConnectedControl = ({
 };
 
 /**
- * The line under an app's name: its facts, plus any attention state (healthy "Connected" lives in
- * the head action pill). Where an account needs someone beside one that works, which one and how it
- * stands, in the words its row in the settings says.
+ * The line under an app's name: its facts, whether it is suggested to Grasp's catalog (to whoever
+ * may suggest it), plus any attention state (healthy "Connected" lives in the head action pill).
+ * Where an account needs someone beside one that works, which one and how it stands, in the words
+ * its row in the settings says.
  */
 const ConnectorMetaLine = ({
   integration,
+  identity,
   app,
 }: {
   integration: Integration;
+  identity: Identity;
   app: App;
 }) => {
+  const { t } = useLingui();
   const words = useAppIntegrationWords();
   const metaOf = useConnectorMeta();
   const state = app.connection?.state;
   const showState = state !== undefined && state !== "works";
+  const suggested =
+    maySuggest(integration, identity) &&
+    integration.suggestion.suggestedAt !== null;
+  const facts = [
+    ...metaOf(integration),
+    ...(suggested ? [t`Suggested to Grasp`] : []),
+  ];
   return (
     <>
-      {metaOf(integration).map((fact, index) => (
+      {facts.map((fact, index) => (
         <Fragment key={fact}>
           {index > 0 ? <span aria-hidden="true">·</span> : null}
           <span>{fact}</span>
@@ -570,7 +582,13 @@ export const IntegrationAppPage = ({
         settingsLink={settingsLink}
         view={view}
         hero={<ConnectorHero integration={integration} />}
-        meta={<ConnectorMetaLine app={app} integration={integration} />}
+        meta={
+          <ConnectorMetaLine
+            app={app}
+            identity={identity}
+            integration={integration}
+          />
+        }
         primary={
           <ConnectedControl
             identity={identity}

@@ -647,6 +647,14 @@ export const actionWordList: readonly ActionWords[] = [
     text: msg`Removed a connector, with every account connected to it`,
   },
   {
+    action: "connector.suggested",
+    text: msg`Suggested a connector to Grasp's catalog`,
+  },
+  {
+    action: "connector.suggestion_withdrawn",
+    text: msg`Stopped suggesting a connector to Grasp's catalog`,
+  },
+  {
     action: "connector.checked",
     text: msg`Asked a server what adding it as a connector needs`,
   },

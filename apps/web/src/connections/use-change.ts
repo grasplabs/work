@@ -13,7 +13,8 @@ import { useCoreAction } from "../use-core-action.ts";
  * or filtered while it ran. It ends in whether core made the change,
  * whatever came of reading the page again: a control that turns only once
  * its change worked (a switch's `onSave`) shows what core has. A failure
- * of either is said (`report`).
+ * of either is said (`report`); `clear` forgets it, for a question closed
+ * before it is asked again.
  */
 export const useChange = ({
   leave = false,
@@ -64,5 +65,10 @@ export const useChange = ({
     }, report);
     return made;
   };
-  return { busy: action.busy, failure: action.failure, change };
+  return {
+    busy: action.busy,
+    failure: action.failure,
+    change,
+    clear: action.clear,
+  };
 };

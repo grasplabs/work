@@ -18,6 +18,9 @@ export interface AppIntegrationWords {
   /** For a built-in that signs in with the company's own client: enter it again. */
   newClient: string;
   disconnect: string;
+  /** For a server added by its address: suggest it to Grasp's catalog, or stop. */
+  suggest: string;
+  stopSuggesting: string;
   remove: string;
   close: string;
   /** Asks for attention on a connector's row: it has to be connected again. */
@@ -205,6 +208,8 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     connectAnother: t`Connect another account`,
     newClient: t`Enter the client again`,
     disconnect: t`Disconnect`,
+    suggest: t`Suggest to Grasp's catalog`,
+    stopSuggesting: t`Stop suggesting`,
     remove: t`Remove connector`,
     close: t`Close`,
     needsConnect: t`Connect again`,

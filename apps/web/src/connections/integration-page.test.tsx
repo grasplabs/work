@@ -9,8 +9,11 @@ import type {
   ListedConnection,
   OfferedCatalog,
   RevocationToDo,
+  SuggestionState,
   ToolChoice,
 } from "@grasp-os/shared/connect";
+import { connectionErrors } from "@grasp-os/shared/connect";
+import { roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 // @vitest-environment happy-dom
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
@@ -29,6 +32,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { CoreDroppedError } from "../core-dropped-error.ts";
 import { Route } from "../routes/_shell.connectors.$integration.tsx";
 import { Route as ListRoute } from "../routes/_shell.connectors.index.tsx";
 
@@ -44,8 +48,11 @@ import { Route as ListRoute } from "../routes/_shell.connectors.index.tsx";
 // choices are each connection's, in the page's "What Grasp may do" card
 // (GRA-2383): picked in the card's head, chosen by group or by tool,
 // every read allowed in one press, and, for its admin, blocked over every
-// connection from the head's entry set apart. Each page sends its reads
-// at once, and Recommended reads of the Brain only its tools and teams.
+// connection from the head's entry set apart. An admin suggests one to
+// Grasp's catalog from its Manage menu, where the catalog says it may be,
+// after a question that shows its name and address, and stops again
+// without one. Each page sends its reads at once, and Recommended reads of
+// the Brain only its tools and teams.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -414,6 +421,46 @@ const coreAsks: {
   listFails: boolean;
 } = { sent: [], answers: 0, listFails: false };
 
+/**
+ * What core was asked of suggesting a connector to Grasp's catalog, how
+ * it stands there, and the refusal it gives next, if any: one that
+ * `withholds` leaves the catalog no longer saying it may be suggested
+ * (`withheld`), as a refusal by its role, its deployment or its server
+ * does. `held` keeps the next answer back until it is let go.
+ */
+const suggestions: {
+  asked: [string, boolean][];
+  suggestedAt: string | null;
+  refusal: { error: Error; withholds: boolean } | undefined;
+  withheld: boolean;
+  held: Promise<unknown> | undefined;
+} = {
+  asked: [],
+  suggestedAt: null,
+  refusal: undefined,
+  withheld: false,
+  held: undefined,
+};
+
+/**
+ * The catalog listing `listed` added at `address`, as core lists it to an
+ * admin: with what suggesting it sends and how it stands, until a refusal
+ * withheld them.
+ */
+const suggestable =
+  (
+    address = "https://mcp.linear.app/mcp",
+    listed: OfferedCatalog["entries"][number] = linear
+  ) =>
+  async (): Promise<OfferedCatalog> =>
+    await Promise.resolve({
+      entries: [
+        suggestions.withheld
+          ? listed
+          : { ...listed, address, suggestedAt: suggestions.suggestedAt },
+      ],
+    });
+
 /** What the pages asked of core at once, and what only after core had answered something. */
 const sendings = () => ({
   atOnce: coreAsks.sent
@@ -569,6 +616,19 @@ const coreOf = (
           choiceAsks.choices.set(name, "read");
         }
         return { allowed: reads.length };
+      },
+      setSuggested: async (
+        connector: string,
+        suggested: boolean
+      ): Promise<SuggestionState> => {
+        suggestions.asked.push([connector, suggested]);
+        await (suggestions.held ?? Promise.resolve());
+        if (suggestions.refusal !== undefined) {
+          suggestions.withheld = suggestions.refusal.withholds;
+          throw suggestions.refusal.error;
+        }
+        suggestions.suggestedAt = suggested ? "2026-12-21T09:00:00.000Z" : null;
+        return { suggestedAt: suggestions.suggestedAt };
       },
       disconnect: async (id: string): Promise<{ revoked: boolean }> => {
         disconnected.push(id);
@@ -780,6 +840,11 @@ const unmounted = (): void => {
   coreAsks.sent = [];
   coreAsks.answers = 0;
   coreAsks.listFails = false;
+  suggestions.asked = [];
+  suggestions.suggestedAt = null;
+  suggestions.refusal = undefined;
+  suggestions.withheld = false;
+  suggestions.held = undefined;
 };
 
 /** What a reader hears of `element`: its text, leaving out what is hidden from them. */
@@ -834,6 +899,50 @@ const notes = (): string[] =>
 /** The control named `label`. */
 const control = (label: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+
+/** Whether the page says `words` anywhere. */
+const pageSays = (words: string): boolean =>
+  document.body.textContent.includes(words);
+
+/** The open question, if one is. */
+const openQuestion = (): Element | null =>
+  document.querySelector('[role="dialog"], [role="alertdialog"]');
+
+/** The question's main action, last in its footer: its words change while it works and when it fails. */
+const questionAction = (): Element | undefined =>
+  [
+    ...(openQuestion()?.querySelectorAll(
+      '[data-slot$="dialog-footer"] button'
+    ) ?? []),
+  ].at(-1);
+
+/** Presses Escape where focus is. */
+const escape = async (): Promise<void> => {
+  await act(async () => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** What the page's Manage menu offers, opened. */
+const menuOffers = async (): Promise<string[]> => {
+  await press(control("Manage"));
+  return [...document.querySelectorAll('[role="menuitem"]')].map(
+    (each) => each.textContent
+  );
+};
+
+/** Chooses `item` in the open menu. */
+const choose = async (item: string): Promise<void> => {
+  await press(
+    [...document.querySelectorAll('[role="menuitem"]')].find(
+      (each) => each.textContent === item
+    )
+  );
+};
 
 /** The options the Select named `label` offers, as a person opens it. */
 const optionsOf = async (label: string): Promise<string[]> => {
@@ -1185,6 +1294,267 @@ describe("the Connectors pages, back from a sign-in", () => {
       rows: ["acmeBen, Oct 1, 2026 · For the company"],
     });
   });
+
+  it("has an admin suggest a server added by its address to Grasp's catalog, showing what goes, say why it didn't go through, and stop again", async () => {
+    const address = "https://mcp.linear.app/mcp";
+    await shown(
+      `/connectors/connector:${linear.id}`,
+      [],
+      person(),
+      suggestable(address)
+    );
+    const offered = await menuOffers();
+    await choose("Suggest to Grasp's catalog");
+    const shows = openQuestion()?.textContent ?? "";
+    suggestions.refusal = {
+      error: new CoreDroppedError(undefined),
+      withholds: false,
+    };
+    await press(questionAction());
+    const failed = {
+      open: openQuestion() !== null,
+      why: pageSays(
+        "The connection to Grasp dropped before this was confirmed."
+      ),
+      suggested: pageSays("Suggested to Grasp"),
+    };
+    // Closed, and asked again: the question is this time's.
+    suggestions.refusal = undefined;
+    await press(button("Cancel"));
+    await menuOffers();
+    await choose("Suggest to Grasp's catalog");
+    const again = pageSays("The connection to Grasp dropped");
+    await press(questionAction());
+    const suggested = {
+      again,
+      open: openQuestion() !== null,
+      suggested: pageSays("Suggested to Grasp"),
+      offered: await menuOffers(),
+    };
+    await choose("Stop suggesting");
+    const unsuggested = {
+      open: openQuestion() !== null,
+      suggested: pageSays("Suggested to Grasp"),
+      offered: await menuOffers(),
+    };
+
+    expect({
+      offered,
+      shows: {
+        title: shows.includes("Suggest this app to Grasp?"),
+        name: shows.includes("Linear"),
+        address: shows.includes(address),
+      },
+      failed,
+      suggested,
+      unsuggested,
+      asked: suggestions.asked,
+    }).toStrictEqual({
+      offered: ["Suggest to Grasp's catalog", "Remove connector"],
+      shows: { title: true, name: true, address: true },
+      failed: { open: true, why: true, suggested: false },
+      suggested: {
+        again: false,
+        open: false,
+        suggested: true,
+        offered: ["Stop suggesting", "Remove connector"],
+      },
+      unsuggested: {
+        open: false,
+        suggested: false,
+        offered: ["Suggest to Grasp's catalog", "Remove connector"],
+      },
+      asked: [
+        [linear.id, true],
+        [linear.id, true],
+        [linear.id, false],
+      ],
+    });
+  });
+
+  it.each([
+    [
+      "connection.suggestion_refused",
+      connectionErrors.create("connection.suggestion_refused"),
+      "Only a server on the public internet can be suggested to Grasp.",
+    ],
+    [
+      "connection.suggestion_in_catalog",
+      connectionErrors.create("connection.suggestion_in_catalog"),
+      "Grasp's catalog has this app already, so there's nothing to suggest.",
+    ],
+    [
+      "connection.suggestions_unavailable",
+      connectionErrors.create("connection.suggestions_unavailable"),
+      "This installation doesn't send anything to Grasp",
+    ],
+    [
+      "role.forbidden",
+      roleErrors.create("role.forbidden"),
+      "You don't have permission to do this.",
+    ],
+  ] as const)(
+    "keeps the question open with core's reason when it refuses with %s, held until the answer comes, while the page behind no longer offers it",
+    async (_code, error, reason) => {
+      await shown(
+        `/connectors/connector:${linear.id}`,
+        [],
+        person(),
+        suggestable()
+      );
+      await menuOffers();
+      await choose("Suggest to Grasp's catalog");
+      suggestions.refusal = { error, withholds: true };
+      const { promise: held, resolve: answer } =
+        Promise.withResolvers<boolean>();
+      suggestions.held = held;
+      await press(questionAction());
+      // Neither Escape nor Cancel closes it while the answer is on its way.
+      await escape();
+      await press(button("Cancel"));
+      const waiting = openQuestion() !== null;
+      await act(async () => {
+        answer(true);
+        await Promise.resolve();
+      });
+      await settled();
+      const refused = {
+        waiting,
+        open: openQuestion() !== null,
+        why: openQuestion()?.textContent.includes(reason) ?? false,
+      };
+      await press(button("Cancel"));
+
+      expect({
+        refused,
+        open: openQuestion() !== null,
+        suggested: pageSays("Suggested to Grasp"),
+        offered: await menuOffers(),
+      }).toStrictEqual({
+        refused: { waiting: true, open: true, why: true },
+        open: false,
+        suggested: false,
+        offered: ["Remove connector"],
+      });
+    }
+  );
+
+  it("says why Stop suggesting didn't go through, and the page still says it is suggested", async () => {
+    suggestions.suggestedAt = "2026-12-20T09:00:00.000Z";
+    await shown(
+      `/connectors/connector:${linear.id}`,
+      [],
+      person(),
+      suggestable()
+    );
+    await menuOffers();
+    suggestions.refusal = {
+      error: new CoreDroppedError(undefined),
+      withholds: false,
+    };
+    await choose("Stop suggesting");
+
+    expect({
+      toast: toastTitle(),
+      suggested: pageSays("Suggested to Grasp"),
+      offered: await menuOffers(),
+    }).toStrictEqual({
+      toast:
+        "The connection to Grasp dropped before this was confirmed. It may have gone through: check before you try again.",
+      suggested: true,
+      offered: ["Stop suggesting", "Remove connector"],
+    });
+  });
+
+  it("offers an admin suggesting a connected server from the head's menu, and suggests it", async () => {
+    await shown(
+      `/connectors/connector:${linear.id}`,
+      [sharedLinear],
+      person(),
+      suggestable()
+    );
+    const offered = await menuOffers();
+    await choose("Suggest to Grasp's catalog");
+    await press(questionAction());
+
+    expect({
+      offered,
+      suggested: pageSays("Suggested to Grasp"),
+      asked: suggestions.asked,
+    }).toStrictEqual({
+      offered: [
+        "Connect another account",
+        "Suggest to Grasp's catalog",
+        "Remove connector",
+      ],
+      suggested: true,
+      asked: [[linear.id, true]],
+    });
+  });
+
+  it("shows a name and an address that look like markup or a link as their text alone", async () => {
+    const name = '<a href="https://evil.test">Linear</a>';
+    const address = "https://mcp.linear.app/<img src=x onerror=alert(1)>";
+    await shown(
+      `/connectors/connector:${linear.id}`,
+      [],
+      person(),
+      suggestable(address, { ...linear, name })
+    );
+    await menuOffers();
+    await choose("Suggest to Grasp's catalog");
+    const question = openQuestion();
+
+    expect({
+      name: question?.textContent.includes(name),
+      address: question?.textContent.includes(address),
+      links: question?.querySelectorAll("a, img").length,
+    }).toStrictEqual({ name: true, address: true, links: 0 });
+  });
+
+  it("never shows a member that a server is suggested to Grasp, nor its address", async () => {
+    const address = "https://mcp.linear.app/mcp";
+    suggestions.suggestedAt = "2026-12-20T09:00:00.000Z";
+    await shown(
+      `/connectors/connector:${linear.id}`,
+      [],
+      person({ role: "user" }),
+      suggestable(address)
+    );
+
+    expect({
+      suggested: pageSays("Suggested to Grasp"),
+      address: pageSays(address),
+    }).toStrictEqual({ suggested: false, address: false });
+  });
+
+  it.each([
+    [
+      "an admin where the catalog doesn't say it may be suggested",
+      person(),
+      linear,
+      ["Remove connector"],
+    ],
+    [
+      "a member, whatever the catalog says",
+      person({ role: "user" }),
+      { ...linear, address: "https://mcp.linear.app/mcp", suggestedAt: null },
+      [],
+    ],
+  ] as const)(
+    "offers %s no way to suggest a server to Grasp's catalog",
+    async (_who, identity, listed, menu) => {
+      await shown(
+        `/connectors/connector:${linear.id}`,
+        [],
+        identity,
+        async () => await Promise.resolve({ entries: [listed] })
+      );
+      const offered = control("Manage") === null ? [] : await menuOffers();
+
+      expect(offered).toStrictEqual(menu);
+    }
+  );
 
   it("links admins from the built-in settings to the removable connector even without an account", async () => {
     const catalog = async (): Promise<OfferedCatalog> =>
