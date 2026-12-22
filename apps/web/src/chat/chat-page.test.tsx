@@ -883,6 +883,7 @@ describe("a chat's own page", () => {
     // Its chat's watch stops a moment after.
     await settled();
     root = undefined;
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     document.body.replaceChildren();
@@ -1675,6 +1676,39 @@ describe("a chat's own page", () => {
     });
   });
 
+  it("sends a question again only while core knows it by its key, and after that offers Edit alone, in a tab left open as after a reload", async () => {
+    vi.setSystemTime("2026-12-01T09:00:00.000Z");
+    const { asked } = await opened(
+      "unsent-day",
+      undefined,
+      undefined,
+      async () => {
+        await Promise.resolve();
+        throw new CoreTimeoutError(5000, { asked: true });
+      }
+    );
+    await typed("Did this arrive?");
+    await sent();
+    vi.setSystemTime("2026-12-02T07:59:00.000Z");
+    await press(buttonNamed("Try again"));
+    const inTime = { sends: asked.length, ways: waysOn() };
+    const stored = keptNow();
+    vi.setSystemTime("2026-12-02T08:00:00.000Z");
+    await press(buttonNamed("Try again"));
+    const late = { sends: asked.length, ways: waysOn() };
+    // The page closed before the press: storage has it as it failed.
+    for (const [key, value] of stored) {
+      localStorage.setItem(key, value);
+    }
+    reloaded();
+
+    expect({ inTime, late, again: waysOn() }).toStrictEqual({
+      inTime: { sends: 2, ways: ["Try again", "Edit"] },
+      late: { sends: 2, ways: ["Edit"] },
+      again: ["Edit"],
+    });
+  });
+
   it("forgets a question that seemed not sent once core turns out to have it, never bringing it back after a reload", async () => {
     let update: ((next: ChatUpdate) => void) | undefined;
     const { questions } = await opened(
@@ -1759,7 +1793,7 @@ describe("a chat's own page", () => {
       async () => await dropped.promise,
       async () => {
         await Promise.resolve();
-        throw agentErrors.create("agent.chat_not_found");
+        throw new CoreTimeoutError(5000);
       }
     );
     await typed("Where were we?");

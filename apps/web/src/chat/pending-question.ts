@@ -130,6 +130,17 @@ const prefix = "grasp.chat.unsent.";
  */
 const keptForMs = 7 * 24 * 60 * 60 * 1000;
 
+/**
+ * How long a question may be sent again: core knows its key for a day
+ * (workspace.ts `requestKeyMs`), after which it would take it twice. An
+ * hour less, for a slow send.
+ */
+const sentAgainForMs = 23 * 60 * 60 * 1000;
+
+/** Whether core still knows `question`, first sent at `at`, by its key, so it takes it once. */
+export const mayGoAgain = ({ at }: Pick<PendingQuestion, "at">): boolean =>
+  Date.now() - Date.parse(at) < sentAgainForMs;
+
 /** Where a question not sent is kept in storage; it names each record on the page too. */
 const storedKeyOf = ({
   userId,
@@ -210,7 +221,15 @@ const storedAt = (key: string): UnsentQuestion | undefined => {
     return data !== undefined &&
       storedKeyOf(data) === key &&
       Date.parse(data.at) > Date.now() - keptForMs
-      ? { ...data, files: [], owner: "" }
+      ? {
+          ...data,
+          files: [],
+          owner: "",
+          state: {
+            ...data.state,
+            mayPass: data.state.mayPass && mayGoAgain(data),
+          },
+        }
       : undefined;
   } catch {
     return undefined;

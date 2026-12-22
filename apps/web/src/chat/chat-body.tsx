@@ -48,7 +48,7 @@ import { closeChat } from "./chat-layout.ts";
 import { useChatScope } from "./chat-scope.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
-import { useOlder } from "./chat-watch.ts";
+import { useFollowedChat, useOlder } from "./chat-watch.ts";
 import { boxOff, showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
 import type { ChatView } from "./follow-chat.ts";
@@ -449,6 +449,7 @@ const useOwnAsked = (
   focusBox: () => void
 ) => {
   const { t } = useLingui();
+  const { gone } = useFollowedChat(chatId);
   const own = useQuestions(chatId).filter(
     (question) => !taken(question, view.messages, view.queued)
   );
@@ -470,11 +471,15 @@ const useOwnAsked = (
           ? own.slice(0, own.indexOf(pending)).filter(isUnsent).length
           : 0,
       busy: composer.busy ? t`Sending a message…` : undefined,
-      onRetry: (question: UnsentQuestion) => {
-        if (can.onRetry(question)) {
-          toBox();
-        }
-      },
+      // Nothing goes to a chat core has no more.
+      onRetry:
+        gone === true
+          ? undefined
+          : (question: UnsentQuestion) => {
+              if (can.onRetry(question)) {
+                toBox();
+              }
+            },
       onEdit: (question: UnsentQuestion) => {
         can.onEdit(question);
         toBox();

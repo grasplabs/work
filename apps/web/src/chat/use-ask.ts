@@ -72,6 +72,7 @@ import {
   forgetQuestion,
   forgetStart,
   isUnsent,
+  mayGoAgain,
   questionsIn,
   settleQuestion,
   taken,
@@ -1117,11 +1118,16 @@ export const useAsk = (
     ask,
     /** What a question core didn't take can do, in the thread. */
     notSent: {
-      /** False while another is on its way, which it would pass. */
+      /**
+       * False while another is on its way, which it would pass. One core may
+       * know no more, in a tab left open, is only to be taken back from then on.
+       */
       onRetry: (question: UnsentQuestion): boolean => {
         const free = !sending.current && !otherOnItsWay;
-        if (free) {
+        if (free && mayGoAgain(question)) {
           void sendAgain(question);
+        } else if (free) {
+          settleQuestion(question, { ...question.state, mayPass: false });
         }
         return free;
       },

@@ -2287,7 +2287,7 @@ interface NotTaken {
   /** How many of them stand before the question on its way, one of them sent again. */
   before: number;
   busy: string | undefined;
-  onRetry: (question: UnsentQuestion) => void;
+  onRetry: ((question: UnsentQuestion) => void) | undefined;
   onEdit: (question: UnsentQuestion) => void;
 }
 
@@ -2314,11 +2314,12 @@ const withUnsent = (
     unsent: {
       why: question.state.why,
       busy,
-      onRetry: question.state.mayPass
-        ? () => {
-            onRetry(question);
-          }
-        : undefined,
+      onRetry:
+        question.state.mayPass && onRetry !== undefined
+          ? () => {
+              onRetry(question);
+            }
+          : undefined,
       onEdit: () => {
         onEdit(question);
       },
