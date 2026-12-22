@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "3df733e6-9f4c-4ee5-bea7-89817d52aa6d",
+  "id": "25daf508-f008-4757-856e-5b1ee9bb3951",
   "prevId": "b3d6fadc-bb7a-4275-a775-74ac230b063f",
   "tables": {
     "access_revocations": {
@@ -3044,6 +3044,15 @@
             "teammate_id"
           ],
           "isUnique": true
+        },
+        "blueprints_teammate_marked_at_id_idx": {
+          "name": "blueprints_teammate_marked_at_id_idx",
+          "columns": [
+            "marked_at",
+            "id"
+          ],
+          "isUnique": false,
+          "where": "teammate_id IS NOT NULL"
         }
       },
       "foreignKeys": {

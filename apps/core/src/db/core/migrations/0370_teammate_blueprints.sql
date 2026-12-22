@@ -30,6 +30,8 @@ ALTER TABLE `__new_blueprints` RENAME TO `blueprints`;--> statement-breakpoint
 CREATE UNIQUE INDEX `blueprints_app_version_idx` ON `blueprints` (`app_id`,`version`);--> statement-breakpoint
 CREATE UNIQUE INDEX `blueprints_teammate_idx` ON `blueprints` (`teammate_id`);
 --> statement-breakpoint
+CREATE INDEX `blueprints_teammate_marked_at_id_idx` ON `blueprints` (`marked_at`,`id`) WHERE teammate_id IS NOT NULL;
+--> statement-breakpoint
 CREATE TRIGGER `blueprints_removed_app_insert` BEFORE INSERT ON `blueprints`
 WHEN EXISTS (SELECT 1 FROM `apps` WHERE `id` = NEW.`app_id` AND `removed_at` IS NOT NULL)
 BEGIN

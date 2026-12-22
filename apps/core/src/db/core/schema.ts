@@ -1451,6 +1451,9 @@ export const blueprints = sqliteTable(
   (table) => [
     uniqueIndex("blueprints_app_version_idx").on(table.appId, table.version),
     uniqueIndex("blueprints_teammate_idx").on(table.teammateId),
+    index("blueprints_teammate_marked_at_id_idx")
+      .on(table.markedAt, table.id)
+      .where(sql`teammate_id IS NOT NULL`),
     check(
       "blueprints_kind",
       sql`(teammate_id is null and definition_hash is null and name is not null and description is not null

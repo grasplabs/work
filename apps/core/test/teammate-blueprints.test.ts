@@ -13,13 +13,23 @@ import {
 import { teammateObject } from "../src/durable-objects.ts";
 import { createProfile } from "../src/teammate-access.ts";
 import { says } from "./agent-chat.ts";
+import { landingAt } from "./d1-landing.ts";
+import {
+  connectedDirectory,
+  directoryHolds,
+  directoryUser,
+} from "./directory.ts";
 import { mockIdp } from "./idp.ts";
+import { runClockTask } from "./maintenance.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { racingDb } from "./racing-db.ts";
+import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
+  entraPerson,
   openRpc,
   outcome,
+  signedIn,
   signedInApi,
   signedInWithRole,
 } from "./sign-in.ts";
@@ -35,6 +45,11 @@ const shared = {
 const keyOf = ({ teammateId, generation }: Key) => ({ teammateId, generation });
 const source = async (api: TeammatesApi, backupId?: string) =>
   keyOf(await api.create({ ...setup, backupId, key: crypto.randomUUID() }));
+const publish = async (maker: TeammatesApi) => {
+  const key = await source(maker);
+  const { id } = await maker.blueprints.mark({ ...key, ...shared });
+  return { teammateId: key.teammateId, id };
+};
 
 describe("Company Soul blueprints", () => {
   it("publishes only the reviewed edition and creates one independent desk per Get key", async () => {
@@ -94,7 +109,12 @@ describe("Company Soul blueprints", () => {
         ownerId: colleague.userId,
         generation: 1,
         calendar: "none",
-        management: { outsideMail: "off", backupId: null, backupName: null },
+        management: {
+          blueprintId: null,
+          outsideMail: "off",
+          backupId: null,
+          backupName: null,
+        },
       });
       await maker.blueprints.unmark({ blueprint: id });
       expect({
@@ -127,6 +147,90 @@ describe("Company Soul blueprints", () => {
         detail: { operation: "unmarked" },
       },
     ]);
+  });
+
+  it("pages editions with the same publication time once each and binds the cursor to its reader", async () => {
+    const owner = await signedInApi(idp, "user");
+    const reader = await signedInApi(idp, "user");
+    const maker = owner.api.teammates;
+    const api = reader.api.teammates.blueprints;
+    const a = await publish(maker);
+    const b = await publish(maker);
+    await env.DB.prepare(
+      "UPDATE blueprints SET marked_at=(SELECT max(marked_at)+1 FROM blueprints) WHERE id IN (?,?)"
+    )
+      .bind(a.id, b.id)
+      .run();
+    const page = await api.list({ limit: 1 });
+    if (page.next === null) {
+      throw new Error("Expected a second page of editions");
+    }
+    const cursor = page.next;
+    const next = await api.list({ cursor, limit: 1 });
+    expect([...page.items, ...next.items].map(({ id }) => id)).toStrictEqual(
+      [a.id, b.id].toSorted().toReversed()
+    );
+    await expect(outcome(maker.blueprints.list({ cursor }))).resolves.toBe(
+      "teammate.invalid"
+    );
+    await expect(
+      reader.api.teammates.get({ teammateId: a.teammateId })
+    ).resolves.toMatchObject({ management: null });
+  });
+
+  it("refuses publication when the owner pauses the Soul between review and the write", async () => {
+    const owner = await signedInApi(idp, "user");
+    const maker = owner.api.teammates;
+    const key = await source(maker);
+    const pause = landingAt(
+      /insert into "blueprints"/iu,
+      "before",
+      async () => await maker.update({ ...key, state: "paused" })
+    );
+    const { core } = await openRpc(owner.session, pause);
+    using racing = core.authenticate();
+    const result = await outcome(
+      racing.teammates.blueprints.mark({ ...key, ...shared })
+    );
+    expect({
+      landed: pause.landed(),
+      result,
+      profile: await maker.get({ teammateId: key.teammateId }),
+    }).toMatchObject({
+      landed: true,
+      result: "teammate.conflict",
+      profile: { state: "paused", management: { blueprintId: null } },
+    });
+  });
+
+  it("accepts both concurrent withdrawals and audits only the one that removed the edition", async () => {
+    const owner = await signedInApi(idp, "user");
+    const admin = await signedInApi(idp, "admin");
+    const maker = owner.api.teammates;
+    const { teammateId, id: blueprint } = await publish(maker);
+    const removal = landingAt(
+      /delete from "blueprints"/iu,
+      "before",
+      async () => {
+        await admin.api.teammates.blueprints.unmark({ blueprint });
+      }
+    );
+    const { core } = await openRpc(owner.session, removal);
+    using racing = core.authenticate();
+    const events = await auditedDuring(async () => {
+      await racing.teammates.blueprints.unmark({ blueprint });
+    });
+    expect({
+      landed: removal.landed(),
+      profile: await maker.get({ teammateId }),
+      events: events.filter(({ detail }) => detail?.blueprint === blueprint),
+    }).toMatchObject({
+      landed: true,
+      profile: { management: { blueprintId: null } },
+      events: [
+        { actor: { userId: admin.userId }, detail: { operation: "unmarked" } },
+      ],
+    });
   });
 
   it("limits the audience to members, the publisher to the owner, and Get to creators", async () => {
@@ -318,6 +422,44 @@ describe("Company Soul blueprints", () => {
     });
   });
 
+  it("withdraws a maker's editions on directory suspension and on becoming a guest", async () => {
+    const { admin } = await connectedDirectory(idp);
+    const api = admin.api.teammates;
+    const oid = crypto.randomUUID();
+    const session = await signedIn(
+      idp,
+      "microsoft",
+      entraPerson(acmeTenant, "acme.test", { oid })
+    );
+    const { core } = await openRpc(session);
+    using employee = core.authenticate();
+    const guest = await signedInApi(idp, "user");
+    const suspended = await publish(employee.teammates);
+    const demoted = await publish(guest.api.teammates);
+    await directoryHolds([directoryUser({ id: oid, accountEnabled: false })]);
+    await runClockTask("directory.people");
+    await env.DB.prepare("UPDATE members SET role='guest' WHERE user_id=?")
+      .bind(guest.userId)
+      .run();
+    const results = await Promise.all(
+      [suspended, demoted].map(async ({ teammateId, id }) => ({
+        profile: await api.get({ teammateId }),
+        copy: await outcome(
+          api.blueprints.create({ blueprint: id, key: crypto.randomUUID() })
+        ),
+      }))
+    );
+    const withdrawn = {
+      profile: {
+        state: "paused",
+        ownerId: null,
+        management: { blueprintId: null },
+      },
+      copy: "teammate.not_found",
+    };
+    expect(results).toMatchObject([withdrawn, withdrawn]);
+  });
+
   it("reads older profiles and desks without carrying invisible guidance into the writer or a publication", async () => {
     const owner = await signedInApi(idp, "user");
     const api = owner.api.teammates;
@@ -442,7 +584,15 @@ describe("Company Soul blueprints", () => {
       )
     ).resolves.toBe("version.outdated");
     const { items } = await api.blueprints.list({});
-    expect(items.map((entry) => entry.id)).not.toContain(id);
+    const ref = { teammateId: key.teammateId };
+    const before = await api.get(ref);
+    await api.blueprints.unmark({ blueprint: id });
+    const after = await api.get(ref);
+    expect({
+      listed: items.some((entry) => entry.id === id),
+      before: before.management?.blueprintId,
+      after: after.management?.blueprintId,
+    }).toStrictEqual({ listed: false, before: id, after: null });
   });
 
   it("keeps a Soul outside App listing, creation and built-in removal", async () => {

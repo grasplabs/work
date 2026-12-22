@@ -240,6 +240,8 @@ export type Profile = Public &
     rights: (keyof typeof teammateInputs)[];
     calendar: "none" | "active" | null;
     management: {
+      /** The edition a manager can withdraw, including one in an outdated format. */
+      blueprintId: BlueprintId | null;
       backupName: string | null;
       backupId: string | null;
       outsideMail: Setup["outsideMail"];

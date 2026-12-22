@@ -149,10 +149,12 @@ const unmarkBlueprint = async (
   { blueprint }: Input<"unmarkBlueprint">
 ) => {
   const db = drizzle(env.DB);
-  const source = await db.get<Key>(sql`
+  const current = async () =>
+    await db.get<Key | undefined>(sql`
     select b.teammate_id teammateId,t.generation
     from blueprints b join teammates t on t.id=b.teammate_id
     where b.id=${blueprint}`);
+  const source = await current();
   if (source === undefined) {
     return;
   }
@@ -169,7 +171,7 @@ const unmarkBlueprint = async (
       .returning({ id: blueprints.id }),
     outboxedEventWhere(db, event, sql`changes()>0`),
   ]);
-  if (!removed.length) {
+  if (!removed.length && (await current()) !== undefined) {
     refuse("forbidden");
   }
 };

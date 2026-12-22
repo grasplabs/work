@@ -84,7 +84,12 @@ const profile: Profile = {
   generation: 1,
   rights: ["threads", "playbook", "assign", "erase"],
   calendar: null,
-  management: { backupId: null, backupName: null, outsideMail: "review" },
+  management: {
+    blueprintId: null,
+    backupId: null,
+    backupName: null,
+    outsideMail: "review",
+  },
 };
 
 const draftOf = (n: number, who: string): Card => ({
