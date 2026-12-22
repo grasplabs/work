@@ -67,11 +67,19 @@ const rowActions = async (
   await window.getByRole("combobox").press("ArrowRight");
 };
 
-/** Find one action by its ID under Fine-tune and allow it, with confirmation in chat. */
-const allowWrite = async (page: Page, tool: string): Promise<void> => {
-  const search = page.getByRole("searchbox", { name: "Search tools" });
-  await search.fill(tool);
-  const choice = page.getByRole("switch", { name: /^Allow /u });
+/** Opens one of an app's services in its Settings and allows one of its tools, with confirmation in chat. */
+const allowWrite = async (
+  page: Page,
+  service: string,
+  tool: string
+): Promise<void> => {
+  await page
+    .getByRole("button", { name: new RegExp(`^${service} \\d+ tools?$`, "u") })
+    .click();
+  const choice = page.getByRole("switch", {
+    name: `Allow ${tool}`,
+    exact: true,
+  });
   await expect(choice).not.toBeChecked();
   await choice.click();
   await expect(choice).toBeChecked();
@@ -222,9 +230,8 @@ test("a person grants their Microsoft 365 to a chat, reads the event and then th
   // On its page, they let the chat make the event and the task, each use
   // waiting for their OK.
   await page.goto("/connectors/native:microsoft?tab=settings");
-  await page.getByRole("button", { name: /^Fine-tune /u }).click();
-  await allowWrite(page, "users.events.create");
-  await allowWrite(page, "me.todo.lists.tasks.create");
+  await allowWrite(page, "Calendar", "Add an event");
+  await allowWrite(page, "To Do", "Add a task");
   // The switches turn immediately. Wait for both choices to reach Connect before leaving.
   const { api, core } = apiOf(user);
   try {

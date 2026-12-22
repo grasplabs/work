@@ -10,12 +10,12 @@ import type { AppTool, AppToolChoice } from "./model.ts";
 import { AppPage } from "./page.tsx";
 import type { AppPageProps } from "./page.tsx";
 
-// "What Grasp may do", posture first, on an app's settings: one rule for
-// the whole app from three cards, each service's state in plain words
-// with a menu of its mode, and every tool one by one behind Fine-tune.
-// The same section sets a connection's own choices and the admin's
-// company-wide block list, a press's every tool in one change, shown at
-// once and turned back where the host refuses it.
+// "What Grasp may do", on an app's settings: one rule for the whole app
+// from two cards, and one list of its services, each opening on its tools
+// with their switches, its mode a menu at its end; an app of few tools
+// lists them at once. The same section sets a connection's own choices
+// and the admin's company-wide block list, a press's every tool in one
+// change, shown at once and turned back where the host refuses it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -190,11 +190,37 @@ const posture = async (name: string): Promise<void> => {
   );
 };
 
-/** Each service's line, as a reader hears it: its name, its state, and its menu's mode. */
+/** The press that opens the service named `name`. */
+const rowOf = (name: string): HTMLElement | undefined =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      '[data-slot="app-service"] button[aria-expanded]:not([aria-haspopup])'
+    ),
+  ].find((each) => wordsOf(each).startsWith(name));
+
+/** Each service's row, as a reader hears it closed: its name, how many tools it has, and its mode. */
 const services = (): string[] =>
-  [...document.querySelectorAll('[data-slot="app-service"]')].map((each) =>
+  [...document.querySelectorAll('[data-slot="app-service"]')].map((each) => {
+    const open = each.querySelector("button[aria-expanded]");
+    const mode = open?.nextElementSibling;
+    return [open, mode]
+      .flatMap((part) =>
+        part === null || part === undefined ? [] : [wordsOf(part)]
+      )
+      .join(", ");
+  });
+
+/** Every tool listed, as a reader hears it. */
+const toolRows = (): string[] =>
+  [...document.querySelectorAll('[data-slot="app-tool"]')].map((each) =>
     wordsOf(each)
   );
+
+/** The words over each list of tools. */
+const heads = (): string[] =>
+  [...document.querySelectorAll("ul")]
+    .filter((list) => list.querySelector(':scope > [data-slot="app-tool"]'))
+    .map((list) => wordsOf(list.previousElementSibling ?? list));
 
 /** The modes the menu of `service` offers, as a person opens it, and the one it stands at. */
 const modesOf = async (service: string): Promise<string[]> => {
@@ -225,7 +251,7 @@ const mode = async (service: string, choice: string): Promise<void> => {
   );
 };
 
-/** The switch of the tool named `name`, under Fine-tune. */
+/** The switch of the tool named `name`. */
 const switchOf = (name: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[aria-label="Allow ${name}"]`);
 
@@ -233,19 +259,12 @@ const switchOf = (name: string): HTMLElement | null =>
 const opened = (): string | undefined =>
   document.querySelector('[role="tooltip"][data-open]')?.textContent;
 
-/** What the first tool's row under Fine-tune says. */
-const firstTool = (): string =>
-  wordsOf(
-    document.querySelector('[data-slot="fine-tune"] [data-slot="app-tool"]') ??
-      document.body
-  );
-
-/** Each tool's switch under Fine-tune, by its name: on or off, and saving or failed where it is. */
+/** Each tool's switch, by its name: on or off, and failed where it is. */
 const switches = (): Record<string, string> =>
   Object.fromEntries(
     [
       ...document.querySelectorAll(
-        '[data-slot="fine-tune"] [role="switch"][aria-label]'
+        '[data-slot="app-tool"] [role="switch"][aria-label]'
       ),
     ].map((each): [string, string] => [
       (each.getAttribute("aria-label") ?? "").replace("Allow ", ""),
@@ -256,7 +275,7 @@ const switches = (): Record<string, string> =>
     ])
   );
 
-describe("what Grasp may do with a connection, posture first", () => {
+describe("what Grasp may do with a connection", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -265,7 +284,7 @@ describe("what Grasp may do with a connection, posture first", () => {
     document.body.innerHTML = "";
   });
 
-  it("marks the posture the tools stand at, and says each service's state in plain words", async () => {
+  it("marks the rule the tools stand at, and says each service's mode at its row's end", async () => {
     await shown(workspace());
 
     expect({
@@ -277,19 +296,85 @@ describe("what Grasp may do with a connection, posture first", () => {
       mail: await modesOf("Mail"),
     }).toStrictEqual({
       line: "Reads run on their own; changes always ask in chat first.",
-      postures: ["Read & ask (on)", "Read only", "Off"],
+      postures: ["Read & ask (on)", "Read only"],
       services: [
-        "MailReads on its own, asks before changesReads & asks",
-        "CalendarReads on its own, asks before changesReads & asks",
-        "FilesReads on its own, never changes anythingReads only",
+        "Mail 3 tools, Read & ask",
+        "Calendar 2 tools, Read & ask",
+        "Files 2 tools, Read only",
       ],
-      // Files only reads: no Reads & asks to pick.
-      files: ["Reads only (on)", "Off"],
-      mail: ["Reads & asks (on)", "Reads only", "Off"],
+      // Files only reads: no Read & ask to pick.
+      files: ["Read only (on)", "Off"],
+      mail: ["Read & ask (on)", "Read only", "Off"],
     });
   });
 
-  it("sets the whole app to a posture in one change, only the tools it changes", async () => {
+  it("opens a service on its tools from its row, its menu apart from the press, those that read and those that change under a word each", async () => {
+    await shown(workspace());
+    const row = rowOf("Mail");
+    const panel = () =>
+      row
+        ?.closest('[data-slot="app-service"]')
+        ?.querySelector('[data-slot="app-tool"]')
+        ?.closest("[hidden]");
+    const closed = {
+      expanded: row?.getAttribute("aria-expanded"),
+      shows: panel() === null,
+    };
+    await press(row);
+
+    expect({
+      closed,
+      open: {
+        expanded: row?.getAttribute("aria-expanded"),
+        shows: panel() === null,
+      },
+      menuInside: row?.querySelector("button") ?? null,
+      heads: heads(),
+      tools: toolRows(),
+    }).toStrictEqual({
+      closed: { expanded: "false", shows: false },
+      open: { expanded: "true", shows: true },
+      menuInside: null,
+      heads: ["Reads", "Changes", "Reads", "Changes", "Reads"],
+      tools: [
+        "List messages",
+        "Send email",
+        "Create draft",
+        "List events",
+        "Create event",
+        "List files",
+        "Read file",
+      ],
+    });
+  });
+
+  it("lists the tools at once, with no service over them, where there are few or all are of one", async () => {
+    await shown(workspace().slice(0, 5));
+    const few = { services: services(), tools: toolRows(), heads: heads() };
+    await redrawn(
+      workspace().map((each) => ({ ...each, group: "Everything" }))
+    );
+
+    expect({
+      few,
+      one: { services: services(), switches: Object.keys(switches()).length },
+    }).toStrictEqual({
+      few: {
+        services: [],
+        tools: [
+          "List messages",
+          "List events",
+          "Send email",
+          "Create draft",
+          "Create event",
+        ],
+        heads: ["Reads", "Changes"],
+      },
+      one: { services: [], switches: 7 },
+    });
+  });
+
+  it("sets the whole app to a rule in one change, only the tools it changes", async () => {
     const sent: unknown[] = [];
     await shown(workspace(), {
       onToolsChange: (changes) => {
@@ -307,13 +392,17 @@ describe("what Grasp may do with a connection, posture first", () => {
     ]);
   });
 
-  it("names the tools a service is set apart from its mode by, marks no posture, and applies one again in a press", async () => {
+  it("counts the tools a service has off beside its mode, marks no rule, keeps every service in its place, and applies a rule again in a press", async () => {
     const sent: unknown[] = [];
     const onToolsChange: AppPageProps["onToolsChange"] = (changes) => {
       sent.push(changes);
     };
     await shown(workspace({ mail_send: "never" }), { onToolsChange });
     const one = { postures: postures(), mail: services()[0] };
+    await redrawn(workspace({ cal_create: "never", files_read: "never" }), {
+      onToolsChange,
+    });
+    const reads = services().slice(1);
     await redrawn(
       workspace({
         mail_send: "never",
@@ -322,16 +411,20 @@ describe("what Grasp may do with a connection, posture first", () => {
       }),
       { onToolsChange }
     );
-    // Nothing of Mail allowed: the services Grasp may use come first.
-    const three = services().find((each) => each.startsWith("Mail"));
+    const [three] = services();
     await posture("Read & ask");
 
-    expect({ one, three, sent }).toStrictEqual({
+    expect({ one, reads, three, sent }).toStrictEqual({
       one: {
-        postures: ["Read & ask", "Read only", "Off"],
-        mail: "MailReads & asks · except Send emailReads & asks · 1 off",
+        postures: ["Read & ask", "Read only"],
+        mail: "Mail 3 tools, Read & ask · 1 off",
       },
-      three: "MailOffOff",
+      reads: [
+        // Its one change off: it reads only, and nothing is set apart.
+        "Calendar 2 tools, Read only",
+        "Files 2 tools, Read only · 1 off",
+      ],
+      three: "Mail 3 tools, Off",
       sent: [
         [
           { id: "mail_list", choice: "read" },
@@ -342,25 +435,20 @@ describe("what Grasp may do with a connection, posture first", () => {
     });
   });
 
-  it("counts the tools set apart where more than two are, and names two in a list", async () => {
-    await shown(workspace({ mail_send: "never", mail_draft: "never" }, {}));
-    const [two] = services();
-    await redrawn(
-      workspace({
-        mail_list: "never",
-        cal_list: "never",
-        files_list: "never",
-      }).map((each) => ({ ...each, group: "Everything" }))
-    );
+  it("marks neither rule and says Off on every service where nothing is allowed", async () => {
+    await shown(workspace().map((each) => ({ ...each, choice: "never" })));
 
-    expect({ two, three: services() }).toStrictEqual({
-      // Its changes all off: it reads only, and nothing is set apart.
-      two: "MailReads on its own, never changes anythingReads only",
-      three: ["EverythingReads & asks · 3 offReads & asks · 3 off"],
+    expect({ postures: postures(), services: services() }).toStrictEqual({
+      postures: ["Read & ask", "Read only"],
+      services: [
+        "Mail 3 tools, Off",
+        "Calendar 2 tools, Off",
+        "Files 2 tools, Off",
+      ],
     });
   });
 
-  it("sets one service from its menu, and one tool from its switch under Fine-tune", async () => {
+  it("turns one service off from its menu, and one tool from its switch", async () => {
     const sent: unknown[] = [];
     await shown(workspace(), {
       onToolsChange: (changes) => {
@@ -368,70 +456,34 @@ describe("what Grasp may do with a connection, posture first", () => {
       },
     });
     await mode("Calendar", "Off");
-    const trigger = [...document.querySelectorAll("button")].find((each) =>
-      wordsOf(each).startsWith("Fine-tune")
-    );
-    const words = trigger === undefined ? "" : wordsOf(trigger);
-    await press(trigger);
+    await press(rowOf("Mail"));
     await press(switchOf("Create draft"));
 
-    expect({ words, sent }).toStrictEqual({
-      words: "Fine-tune 7 actions",
-      sent: [
-        [
-          { id: "cal_list", choice: "never" },
-          { id: "cal_create", choice: "never" },
-        ],
-        [{ id: "mail_draft", choice: "never" }],
+    expect(sent).toStrictEqual([
+      [
+        { id: "cal_list", choice: "never" },
+        { id: "cal_create", choice: "never" },
       ],
-    });
-  });
-
-  it("heads each service's reads and changes apart under Fine-tune, and shows each tool's id on ask", async () => {
-    await shown(workspace());
-    const panel = document.querySelector('[data-slot="fine-tune"]');
-    const heads = [...(panel?.querySelectorAll("ul") ?? [])]
-      .slice(0, 2)
-      .map((list) => wordsOf(list.previousElementSibling ?? list));
-    await press(
-      [...document.querySelectorAll("button")].find(
-        (each) => wordsOf(each) === "Developer IDs"
-      )
-    );
-
-    expect({
-      heads,
-      ids: [...(panel?.querySelectorAll("code") ?? [])].map(
-        (each) => each.textContent
-      ),
-    }).toStrictEqual({
-      heads: ["Readsrun on their own", "Changesask in chat first"],
-      ids: [
-        "mail_list",
-        "mail_send",
-        "mail_draft",
-        "cal_list",
-        "cal_create",
-        "files_list",
-        "files_read",
-      ],
-    });
-  });
-
-  it("offers an app that only reads Read only and Off, Read only recommended", async () => {
-    await shown(workspace().filter((each) => each.kind === "read"));
-
-    expect(
-      [...document.querySelectorAll('[data-slot="postures"] label')].map(
-        (each) => wordsOf(each)
-      )
-    ).toStrictEqual([
-      "Read onlyRecommendedGrasp can search and read, never send, create, or edit anything.",
-      "OffGrasp can't use this account.",
+      [{ id: "mail_draft", choice: "never" }],
     ]);
   });
 
-  it("shows a member each service's state and each tool's choice, with nothing to change", async () => {
+  it("offers no rule to pick for an app that only reads: there is one alone", async () => {
+    await shown(workspace().filter((each) => each.kind === "read"));
+
+    expect({
+      postures: postures(),
+      line: document.querySelector('[data-slot="permissions-head"] p')
+        ?.textContent,
+      switches: Object.keys(switches()).length,
+    }).toStrictEqual({
+      postures: [],
+      line: "Reads run on their own.",
+      switches: 4,
+    });
+  });
+
+  it("shows whoever may not change it each service's mode and which tools are off, with nothing to press", async () => {
     await shown(workspace({ mail_send: "never" }), { editable: false });
 
     expect({
@@ -440,46 +492,37 @@ describe("what Grasp may do with a connection, posture first", () => {
         .length,
       switches: Object.keys(switches()).length,
       mail: services()[0],
-      tools: [
-        ...document.querySelectorAll(
-          '[data-slot="fine-tune"] [data-slot="app-tool"]'
-        ),
-      ]
-        .slice(0, 2)
-        .map((each) => wordsOf(each)),
+      tools: toolRows().slice(0, 3),
     }).toStrictEqual({
       postures: [],
       menus: 0,
       switches: 0,
-      mail: "MailReads & asks · except Send email",
-      tools: ["List messagesRead", "Send emailNever"],
+      mail: "Mail 3 tools, Read & ask · 1 off",
+      tools: ["List messages", "Send emailOff", "Create draft"],
     });
   });
 
-  it("locks a tool that can't be chosen, leaves it out of the state, and says a choice it can't take now", async () => {
+  it("locks a tool that can't be chosen, leaves it out of the mode, says why for a service of none that can, and says a choice it can't take now", async () => {
+    const blocked = { unavailable: "blocked" as const };
     await shown(
       workspace(
         { mail_send: "never", cal_create: "read" },
-        { mail_send: { unavailable: "blocked" } }
+        { mail_send: blocked, files_list: blocked, files_read: blocked }
       )
     );
 
     expect({
-      mail: services()[0],
+      services: services(),
       lock: document
-        .querySelector(
-          '[data-slot="fine-tune"] [aria-label="Blocked for your company"]'
-        )
+        .querySelector('[aria-label="Blocked for your company"]')
         ?.closest('[data-slot="app-tool"]')?.textContent,
-      stale: [
-        ...document.querySelectorAll(
-          '[data-slot="fine-tune"] [data-slot="app-tool"]'
-        ),
-      ]
-        .map((each) => wordsOf(each))
-        .find((each) => each.startsWith("Create event")),
+      stale: toolRows().find((each) => each.startsWith("Create event")),
     }).toStrictEqual({
-      mail: "MailReads on its own, asks before changesReads & asks",
+      services: [
+        "Mail 3 tools, Read & ask",
+        "Calendar 2 tools, Read only",
+        "Files 2 tools, Blocked for your company",
+      ],
       lock: "Send email",
       stale:
         "Create eventThis tool now makes changes. Turn it on to allow changes after confirmation.",
@@ -496,18 +539,15 @@ describe("what Grasp may do with a connection, posture first", () => {
         }
       )
     );
+    await press(rowOf("Mail"));
     await press(
-      [
-        ...document.querySelectorAll(
-          '[data-slot="fine-tune"] [data-slot="app-tool"] button'
-        ),
-      ].find((each) => wordsOf(each) === "List messages")
+      [...document.querySelectorAll('[data-slot="app-tool"] button')].find(
+        (each) => wordsOf(each) === "List messages"
+      )
     );
     const name = opened();
     await press(
-      document.querySelector(
-        '[data-slot="fine-tune"] [aria-label="Blocked for your company"]'
-      )
+      document.querySelector('[aria-label="Blocked for your company"]')
     );
 
     expect({ name, lock: opened() }).toStrictEqual({
@@ -516,38 +556,30 @@ describe("what Grasp may do with a connection, posture first", () => {
     });
   });
 
-  it("keeps a read that costs money with what asks first: in no Read only, apart under Fine-tune, and turned on as asked each time", async () => {
+  it("keeps a read that costs money with what asks first: in no Read only, under a word of its own, and turned on as asked each time", async () => {
     const sent: unknown[] = [];
     const onToolsChange: AppPageProps["onToolsChange"] = (changes) => {
       sent.push(changes);
     };
     await shown(people("never"), { onToolsChange });
-    const off = { postures: postures(), services: services() };
-    const heads = [
-      ...document.querySelectorAll('[data-slot="fine-tune"] ul'),
-    ].map((list) => wordsOf(list.previousElementSibling ?? list));
+    const off = { postures: postures(), heads: heads() };
     await press(switchOf("Search matches"));
     await redrawn(people("write"), { onToolsChange });
     const on = {
       line: document.querySelector('[data-slot="permissions-head"] p')
         ?.textContent,
       postures: postures(),
-      services: services(),
     };
     await posture("Read only");
 
-    expect({ off, heads, on, sent }).toStrictEqual({
+    expect({ off, on, sent }).toStrictEqual({
       off: {
-        postures: ["Read & ask", "Read only (on)", "Off"],
-        services: ["PeopleReads on its own, never changes anythingReads only"],
+        postures: ["Read & ask", "Read only (on)"],
+        heads: ["Reads", "Costs money"],
       },
-      heads: ["Readsrun on their own", "Costs moneyask in chat first"],
       on: {
         line: "Reads run on their own; changes and anything that costs money always ask in chat first.",
-        postures: ["Read & ask (on)", "Read only", "Off"],
-        services: [
-          "PeopleReads on its own, asks before changes and anything that costs moneyReads & asks",
-        ],
+        postures: ["Read & ask (on)", "Read only"],
       },
       sent: [
         [{ id: "match_list", choice: "write" }],
@@ -556,29 +588,18 @@ describe("what Grasp may do with a connection, posture first", () => {
     });
   });
 
-  it("shows a Read kept of a tool that costs money now as off, says to turn it on to be asked each time, and offers no Read only where every tool does", async () => {
+  it("shows a Read kept of a tool that costs money now as off, and says to turn it on to be asked each time", async () => {
     await shown([
       tool("match_list", "Search matches", "People", "read", "read", {
         paid: true,
       }),
     ]);
 
-    expect({
-      row: firstTool(),
-      switches: switches(),
-      services: services(),
-      postures: [
-        ...document.querySelectorAll('[data-slot="postures"] label'),
-      ].map((each) => wordsOf(each)),
-    }).toStrictEqual({
-      row: "Search matchesEach use of this tool now costs money. Turn it on to be asked each time.",
-      switches: { "Search matches": "off" },
-      // Its one tool is no group of its own.
-      services: ["OtherOffOff"],
-      postures: [
-        "Read & askRecommendedGrasp asks in chat each time before it uses this.",
-        "OffGrasp can't use this account.",
+    expect({ tools: toolRows(), switches: switches() }).toStrictEqual({
+      tools: [
+        "Search matchesEach use of this tool now costs money. Turn it on to be asked each time.",
       ],
+      switches: { "Search matches": "off" },
     });
   });
 
@@ -594,23 +615,21 @@ describe("what Grasp may do with a connection, posture first", () => {
         sent.push(changes);
       },
     });
-    const own = {
-      row: firstTool(),
-      switches: switches(),
-      services: services(),
-    };
+    const own = { tools: toolRows(), switches: switches() };
     await press(switchOf("Search matches"));
     await redrawn(tools, { editable: false });
 
-    expect({ own, sent, member: firstTool() }).toStrictEqual({
+    expect({ own, sent, member: toolRows() }).toStrictEqual({
       own: {
-        row: "Search matchesThis tool no longer needs to ask first. Turn it on to let it run on its own.",
+        tools: [
+          "Search matchesThis tool no longer needs to ask first. Turn it on to let it run on its own.",
+        ],
         switches: { "Search matches": "off" },
-        services: ["OtherOffOff"],
       },
       sent: [[{ id: "match_list", choice: "read" }]],
-      member:
-        "Search matchesThis tool no longer needs to ask first. Turn it on to let it run on its own.Never",
+      member: [
+        "Search matchesThis tool no longer needs to ask first. Turn it on to let it run on its own.Off",
+      ],
     });
   });
 
@@ -629,23 +648,19 @@ describe("what Grasp may do with a connection, posture first", () => {
         ?.textContent,
       postures: postures(),
       services: services(),
-      controls: document.querySelectorAll(
-        '[data-slot="fine-tune"] [role="switch"]'
-      ).length,
+      mail: toolRows().slice(0, 3),
+      controls: Object.keys(switches()).length,
     }).toStrictEqual({
       line: "Connect an account to choose what Grasp may do.",
       postures: [],
-      services: [
-        "Mail1 read · 2 change",
-        "Calendar1 read · 1 change",
-        "Files2 read · 0 change",
-      ],
+      services: ["Mail 3 tools", "Calendar 2 tools", "Files 2 tools"],
+      mail: ["List messages", "Send email", "Create draft"],
       controls: 0,
     });
   });
 });
 
-describe("the company's block list, posture first", () => {
+describe("the company's block list", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -654,7 +669,7 @@ describe("the company's block list, posture first", () => {
     document.body.innerHTML = "";
   });
 
-  it("blocks every tool a posture changes in one change, and says the rule is the company's", async () => {
+  it("blocks every tool a rule or a service's mode changes in one change, and says the rule is the company's", async () => {
     const calls: unknown[] = [];
     await shown(blockList(), {
       onBlock: async (changes) => {
@@ -666,24 +681,24 @@ describe("the company's block list, posture first", () => {
       line: document.querySelector('[data-slot="permissions-head"] p')
         ?.textContent,
       postures: postures(),
-      off: wordsOf(
-        [...document.querySelectorAll('[data-slot="postures"] label')].at(-1) ??
-          document.body
-      ),
     };
     await posture("Read only");
+    await mode("Files", "Off");
 
     expect({ before, calls }).toStrictEqual({
       before: {
         line: "One rule for Workspace, applied across every connection in your company.",
-        postures: ["Read & ask (on)", "Read only", "Off"],
-        off: "OffBlocked across every connection in your company.",
+        postures: ["Read & ask (on)", "Read only"],
       },
       calls: [
         [
           { id: "mail_send", blocked: true },
           { id: "mail_draft", blocked: true },
           { id: "cal_create", blocked: true },
+        ],
+        [
+          { id: "files_list", blocked: true },
+          { id: "files_read", blocked: true },
         ],
       ],
     });
@@ -700,7 +715,7 @@ describe("the company's block list, posture first", () => {
         await answer.promise;
       },
     });
-    await posture("Off");
+    await posture("Read only");
     const saving = {
       postures: postures(),
       busy: document
@@ -711,16 +726,16 @@ describe("the company's block list, posture first", () => {
         ?.hasAttribute("disabled"),
       sent: calls.length,
     };
-    // Pressed while Off saves: shown at once, sent once Off is answered.
-    await posture("Read only");
-    const meanwhile = { postures: postures(), sent: calls.length };
+    // Pressed while Read only saves: shown at once, sent once it is answered.
+    await mode("Mail", "Off");
+    const meanwhile = { mail: services()[0], sent: calls.length };
     await act(async () => {
       answers[0]?.reject(new Error("Refused"));
       await Promise.resolve();
     });
     await settled();
-    // Off refused, Read only on its way: Read only still shows.
-    const refused = postures();
+    // Read only refused, Mail's Off on its way: Off still shows.
+    const refused = services();
 
     expect({
       saving,
@@ -731,38 +746,26 @@ describe("the company's block list, posture first", () => {
       ),
     }).toStrictEqual({
       saving: {
-        postures: ["Read & ask", "Read only", "Off (on)"],
+        postures: ["Read & ask", "Read only (on)"],
         busy: false,
         still: false,
         sent: 1,
       },
-      meanwhile: { postures: ["Read & ask", "Read only (on)", "Off"], sent: 1 },
-      refused: ["Read & ask", "Read only (on)", "Off"],
+      meanwhile: { mail: "Mail 3 tools, Off", sent: 1 },
+      refused: [
+        "Mail 3 tools, Off",
+        "Calendar 2 tools, Read & ask",
+        "Files 2 tools, Read only",
+      ],
       calls: [
-        [
-          "mail_list off",
-          "mail_send off",
-          "mail_draft off",
-          "cal_list off",
-          "cal_create off",
-          "files_list off",
-          "files_read off",
-        ],
-        // Every tool Off may yet have changed, each as Read only wants it.
-        [
-          "mail_list on",
-          "mail_send off",
-          "mail_draft off",
-          "cal_list on",
-          "cal_create off",
-          "files_list on",
-          "files_read on",
-        ],
+        ["mail_send off", "mail_draft off", "cal_create off"],
+        // Every tool Off changes, and those Read only may yet have changed.
+        ["mail_list off", "mail_send off", "mail_draft off"],
       ],
     });
   });
 
-  it("names a blocked tool among a service's exceptions, and turns a tool's switch at once, back where refused", async () => {
+  it("leaves a blocked change out of a service's mode, and turns a tool's switch at once, back where refused", async () => {
     const refusal = Promise.withResolvers<null>();
     await shown(blockList(["cal_create"]), {
       onBlock: async () => {
@@ -783,7 +786,7 @@ describe("the company's block list, posture first", () => {
       pressed,
       refused: switches()["List files"],
     }).toStrictEqual({
-      calendar: "CalendarReads on its own, never changes anythingReads only",
+      calendar: "Calendar 2 tools, Read only",
       pressed: "off",
       refused: "on",
     });

@@ -685,6 +685,10 @@ msgstr "{count, plural, one {# na te kijken} other {# na te kijken}}"
 msgid "{count, plural, one {# to place} other {# to place}}"
 msgstr "{count, plural, one {# in te delen} other {# in te delen}}"
 
+#: src/connections/app/words.ts
+msgid "{count, plural, one {# tool} other {# tools}}"
+msgstr "{count, plural, one {# tool} other {# tools}}"
+
 #: src/workflows/publish-facts.tsx
 msgid "{count, plural, one {# trigger can’t start this version} other {# triggers can’t start this version}}"
 msgstr "{count, plural, one {# trigger kan deze versie niet starten} other {# triggers kunnen deze versie niet starten}}"
@@ -740,10 +744,6 @@ msgstr "{count, plural, one {Gekoppeld account} other {Gekoppelde accounts}}"
 #: src/activity/audit-words.ts
 msgid "{count, plural, one {Dropped # event of a connection disconnected before a workflow took it} other {Dropped # events of a connection disconnected before a workflow took them}}"
 msgstr "{count, plural, one {# gebeurtenis laten vallen van een verbinding die werd verbroken voordat een workflow de gebeurtenis aannam} other {# gebeurtenissen laten vallen van een verbinding die werd verbroken voordat een workflow ze aannam}}"
-
-#: src/connections/app/words.ts
-msgid "{count, plural, one {Fine-tune # action} other {Fine-tune # actions}}"
-msgstr "{count, plural, one {# actie fijnafstemmen} other {# acties fijnafstemmen}}"
 
 #: src/activity/audit-words.ts
 msgid "{count, plural, one {Gave up handing # event to waiting runs a day after it came} other {Gave up handing # events to waiting runs a day after they came}}"
@@ -1832,11 +1832,6 @@ msgstr "{reads, plural, one {De # tool toestaan die alleen leest} other {De # to
 #: src/connections/connection-audience.tsx
 msgid "{reads, plural, one {Everyone you open it to can use its # tool that only reads.} other {Everyone you open it to can use its # tools that only read.}}"
 msgstr "{reads, plural, one {Iedereen voor wie je hem openstelt, kan de # tool gebruiken die alleen leest.} other {Iedereen voor wie je hem openstelt, kan de # tools gebruiken die alleen lezen.}}"
-
-#. How many of an app's tools only read, and how many change something.
-#: src/connections/app/words.ts
-msgid "{reads} read · {writes} change"
-msgstr "{reads} lezen · {writes} wijzigen"
 
 #: src/connections/connector-information.tsx
 msgid "{records, plural, one {# record · {date}} other {# records · {date}}}"
@@ -4976,10 +4971,6 @@ msgstr "Vraag het Grasp met {app}"
 msgid "Ask in chat"
 msgstr "Vraag in de chat"
 
-#: src/connections/app/words.ts
-msgid "ask in chat first"
-msgstr "vragen eerst in de chat"
-
 #: src/chat/home-starters.ts
 msgid "Ask me which process I want to automate and how I do it today."
 msgstr "Vraag me welk proces ik wil automatiseren en hoe ik dat nu doe."
@@ -5173,10 +5164,6 @@ msgstr "Vragen"
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
 msgstr "Vraagt om {binding} te koppelen"
-
-#: src/connections/app/words.ts
-msgid "Asks in chat each time"
-msgstr "Vraagt elke keer in de chat"
 
 #: src/workflows/step-inspector.tsx
 msgid "Asks what everyone in the company may read, in plain words."
@@ -5490,10 +5477,6 @@ msgstr "Factuurgegevens"
 #: src/connections/connection-tools.tsx
 msgid "Block tools"
 msgstr "Tools blokkeren"
-
-#: src/connections/app/words.ts
-msgid "Blocked across every connection in your company."
-msgstr "Geblokkeerd voor elke koppeling in je bedrijf."
 
 #: src/connections/app/words.ts
 msgid "Blocked for your company"
@@ -8940,11 +8923,6 @@ msgstr "Details: {name}"
 msgid "Details: {name}, {more} more"
 msgstr "Details: {name}, nog {more}"
 
-#. A toggle that shows each tool's own id, as the app's API names it, beside its name.
-#: src/connections/app/words.ts
-msgid "Developer IDs"
-msgstr "Ontwikkelaars-ID's"
-
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Developer tools"
@@ -12254,10 +12232,6 @@ msgstr "Grasp heeft al een connector voor deze website."
 msgid "Grasp asks"
 msgstr "Grasp vraagt"
 
-#: src/connections/app/words.ts
-msgid "Grasp asks in chat each time before it uses this."
-msgstr "Grasp vraagt elke keer in de chat voordat het dit gebruikt."
-
 #: src/apps/app-data.tsx
 msgid "Grasp can add a few records so you can try the App."
 msgstr "Grasp kan een paar records toevoegen, zodat je de App kunt uitproberen."
@@ -12395,10 +12369,6 @@ msgstr "Grasp kan dat adres niet gebruiken. Vul alleen de naam van de server in,
 #: src/connections/connect-dialog.tsx
 msgid "Grasp can't use that address. Enter your company's address at {named}, such as acme.{named}, without https:// or a path."
 msgstr "Grasp kan dat adres niet gebruiken. Vul het adres van je bedrijf bij {named} in, zoals acme.{named}, zonder https:// of een pad."
-
-#: src/connections/app/words.ts
-msgid "Grasp can't use this account."
-msgstr "Grasp kan dit account niet gebruiken."
 
 #: src/connections/connector-form.tsx
 msgid "Grasp can't use this server's sign-in"
@@ -16684,11 +16654,6 @@ msgstr "Actie nodig"
 msgid "Never"
 msgstr "Nooit"
 
-#: src/connections/app/words.ts
-msgctxt "what a tool may do"
-msgid "Never"
-msgstr "Nooit"
-
 #: src/home/home-filtered.tsx
 msgid "Never filter this sender"
 msgstr "Deze afzender nooit filteren"
@@ -17450,10 +17415,6 @@ msgstr "Geen tijdzone heeft die naam."
 #: src/brain/opportunity-figures.tsx
 msgid "No timed runs yet"
 msgstr "Nog geen getimede uitvoeringen"
-
-#: src/connections/app/words.ts
-msgid "No tool matches"
-msgstr "Geen tool gevonden"
 
 #: src/onboarding/sources-step.tsx
 msgid "No tools for now, that’s fine. You can always connect them later."
@@ -20688,11 +20649,6 @@ msgstr "Op een antwoord gereageerd"
 msgid "Read"
 msgstr "Lezen"
 
-#: src/connections/app/words.ts
-msgctxt "what a tool may do"
-msgid "Read"
-msgstr "Lezen"
-
 #: src/chat/thread.tsx
 msgid "Read {path}"
 msgstr "{path} gelezen"
@@ -20705,6 +20661,11 @@ msgstr "{path} in de docs gelezen"
 msgctxt "what Grasp may do"
 msgid "Read & ask"
 msgstr "Lezen & vragen"
+
+#. A service whose reads and changes are allowed, but for {count} of its tools turned off.
+#: src/connections/app/words.ts
+msgid "Read & ask · {count} off"
+msgstr "Lezen & vragen · {count} uit"
 
 #: src/workflows/canvas/action-picker.tsx
 msgid "Read a file"
@@ -20809,6 +20770,11 @@ msgstr "Alleen lezen"
 msgctxt "what Grasp may do"
 msgid "Read only"
 msgstr "Alleen lezen"
+
+#. A service whose reads alone are allowed, but for {count} of them turned off.
+#: src/connections/app/words.ts
+msgid "Read only · {count} off"
+msgstr "Alleen lezen · {count} uit"
 
 #: src/settings/stephen-audience.tsx
 msgid "Read others' words"
@@ -20968,48 +20934,6 @@ msgstr "Lezen wat er bij een verbinding veranderd is, is mislukt"
 msgctxt "a service's tools that only read"
 msgid "Reads"
 msgstr "Lezen"
-
-#: src/connections/app/words.ts
-msgctxt "what Grasp may do"
-msgid "Reads & asks"
-msgstr "Lezen & vragen"
-
-#. A service whose reads and changes are allowed, but for {count} of its tools turned off.
-#: src/connections/app/words.ts
-msgid "Reads & asks · {count} off"
-msgstr "Lezen & vragen · {count} uit"
-
-#. A service whose reads and changes are allowed but for the tools in {actions}, a list of their names.
-#: src/connections/app/words.ts
-msgid "Reads & asks · except {actions}"
-msgstr "Lezen & vragen · behalve {actions}"
-
-#: src/connections/app/words.ts
-msgid "Reads on its own, asks before changes"
-msgstr "Leest zelfstandig, vraagt vóór wijzigingen"
-
-#: src/connections/app/words.ts
-msgid "Reads on its own, asks before changes and anything that costs money"
-msgstr "Leest zelfstandig, vraagt vóór wijzigingen en alles wat geld kost"
-
-#: src/connections/app/words.ts
-msgid "Reads on its own, never changes anything"
-msgstr "Leest zelfstandig, wijzigt nooit iets"
-
-#: src/connections/app/words.ts
-msgctxt "what Grasp may do"
-msgid "Reads only"
-msgstr "Alleen lezen"
-
-#. A service whose reads alone are allowed, but for {count} of them turned off.
-#: src/connections/app/words.ts
-msgid "Reads only · {count} off"
-msgstr "Alleen lezen · {count} uit"
-
-#. A service whose reads alone are allowed but for the tools in {actions}, a list of their names.
-#: src/connections/app/words.ts
-msgid "Reads only · except {actions}"
-msgstr "Alleen lezen · behalve {actions}"
 
 #: src/connections/connector-information.tsx
 msgid "Reads only, and they run on their own"
@@ -22432,10 +22356,6 @@ msgstr "Runlogs"
 msgid "Run not found"
 msgstr "Run niet gevonden"
 
-#: src/connections/app/words.ts
-msgid "run on their own"
-msgstr "gaan vanzelf"
-
 #: src/workflows/step-inspector.tsx
 msgid "Run only after a yes"
 msgstr "Alleen na een ja uitvoeren"
@@ -23208,10 +23128,6 @@ msgstr "Deze lijst doorzoeken"
 #: src/settings/time-zone-field.tsx
 msgid "Search time zones"
 msgstr "Tijdzones zoeken"
-
-#: src/connections/app/words.ts
-msgid "Search tools"
-msgstr "Tools zoeken"
 
 #: src/connections/descriptions.ts
 msgid "Search transcripts, edit recordings, and create clips"
@@ -32562,11 +32478,6 @@ msgstr "Zou live draaien. In deze test niet aangeroepen. Voorbeeldantwoord: {ans
 #: src/chat/reactions.tsx
 msgid "Wow"
 msgstr "Wauw"
-
-#: src/connections/app/words.ts
-msgctxt "what a tool may do"
-msgid "Write"
-msgstr "Schrijven"
 
 #: src/connections/connector-prompts.ts
 msgid "Write a one-page brief on our biggest customer from the documents we keep on them"

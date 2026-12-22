@@ -44,16 +44,9 @@ export interface AppIntegrationWords {
   adminConnects: string;
   /** What Grasp may do with the app's tools: the page's main card. */
   mayDo: string;
-  /** How many tools read and how many change. */
-  counts: (reads: number, writes: number) => string;
   usedBy: string;
   workflow: string;
   agent: string;
-  searchTools: string;
-  noMatch: string;
-  never: string;
-  read: string;
-  write: string;
   /** A tool's choice it can't take now: a Read kept of a tool that now changes something. */
   staleNote: string;
   /** The same of a Read kept of a tool that costs money now. */
@@ -74,18 +67,15 @@ export interface AppIntegrationWords {
    * read from the tools' ids.
    */
   toolGroup: (key: string) => string | undefined;
+  /** How many tools a service has: what a reader hears of the number beside its name. */
+  toolCount: (count: number) => string;
   /**
-   * The fine-tune panel's two parts of a service: those that only read, and those that change
-   * something, each with a quiet word of what they do.
+   * The parts of an open service: its tools that only read, those that change something, and those
+   * that cost money each time, which ask first as changes do.
    */
   reads: string;
-  readsHint: string;
   changes: string;
-  changesHint: string;
-  /** The panel's third part: a service's tools that cost money each time, which ask first as changes do. */
   paid: string;
-  /** Shows each tool's own id beside its name, for whoever knows the app's API. */
-  developerIds: string;
   /**
    * Whether the app is offered in the organization: the setting's title (and its switch's name),
    * and the line under it. `membersConnect` is whether a member connects an account of their own,
@@ -114,35 +104,19 @@ export interface AppIntegrationWords {
   mayDoChoosePaid: string;
   mayDoChangesPaid: string;
   mayDoChooseReadPaid: string;
-  /** The postures over the whole app: their names and what each means. */
+  /** The postures, over the whole app and one service, and what the app's two mean. */
   postureAsk: string;
   postureRead: string;
   off: string;
   postureAskNote: string;
   postureReadNote: string;
-  /** What they mean where the app has tools that cost money each time; or where every tool does. */
+  /** What they mean where the app has tools that cost money each time. */
   postureAskNotePaid: string;
   postureReadNotePaid: string;
-  postureAskNoteAlways: string;
-  postureOffBlockNote: string;
-  postureOffNote: string;
   recommended: string;
-  /** A service's mode, on its menu: its reads and asked changes, or its reads alone. */
-  modeAsk: string;
-  modeRead: string;
-  /** The same, with how many of the tools it allows are off all the same. */
-  modeAskOff: (count: number) => string;
-  modeReadOff: (count: number) => string;
-  /** A service's line, in plain words: as its mode stands, or but for the tools named. */
-  stateAsk: string;
-  stateRead: string;
-  /** The same for a service with tools that cost money; or where nothing of it runs on its own. */
-  stateAskPaid: string;
-  stateAskAlways: string;
-  stateAskExcept: (actions: string) => string;
-  stateReadExcept: (actions: string) => string;
-  /** Opens every tool one by one. */
-  fineTune: (count: number) => string;
+  /** A service's posture, with how many of the tools it allows are off all the same. */
+  postureAskOff: (count: number) => string;
+  postureReadOff: (count: number) => string;
 }
 
 /** The app's parts' words, in the page's language. */
@@ -229,20 +203,9 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     notConnected: t`Not connected`,
     adminConnects: t`An admin connects this`,
     mayDo: t`What Grasp may do`,
-    counts: (reads, writes) =>
-      t({
-        message: `${reads} read · ${writes} change`,
-        comment:
-          "How many of an app's tools only read, and how many change something.",
-      }),
     usedBy: t`Used by`,
     workflow: t`Workflow`,
     agent: t`Agent`,
-    searchTools: t`Search tools`,
-    noMatch: t`No tool matches`,
-    never: t({ message: "Never", context: "what a tool may do" }),
-    read: t({ message: "Read", context: "what a tool may do" }),
-    write: t({ message: "Write", context: "what a tool may do" }),
     staleNote: t`This tool now makes changes. Turn it on to allow changes after confirmation.`,
     stalePaidNote: t`Each use of this tool now costs money. Turn it on to be asked each time.`,
     staleReadNote: t`This tool no longer needs to ask first. Turn it on to let it run on its own.`,
@@ -252,21 +215,16 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     choiceOf: (name) => t`What Grasp may do: ${name}`,
     other: t`Other`,
     toolGroup: (key) => toolGroups.get(key),
+    toolCount: (count) =>
+      t`${plural(count, { one: "# tool", other: "# tools" })}`,
     reads: t({ message: "Reads", context: "a service's tools that only read" }),
-    readsHint: t`run on their own`,
     changes: t({
       message: "Changes",
       context: "a service's tools that change something",
     }),
-    changesHint: t`ask in chat first`,
     paid: t({
       message: "Costs money",
       context: "a service's tools whose every use costs the company money",
-    }),
-    developerIds: t({
-      message: "Developer IDs",
-      comment:
-        "A toggle that shows each tool's own id, as the app's API names it, beside its name.",
     }),
     teamAccess: t`Team access`,
     teamAccessLine: (app, membersConnect) =>
@@ -297,41 +255,18 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     postureReadNote: t`Grasp can search and read, never send, create, or edit anything.`,
     postureAskNotePaid: t`Grasp reads on its own and asks in chat before sending, editing, or spending money.`,
     postureReadNotePaid: t`Grasp can search and read, never send, create, or edit anything, or spend money.`,
-    postureAskNoteAlways: t`Grasp asks in chat each time before it uses this.`,
-    postureOffBlockNote: t`Blocked across every connection in your company.`,
-    postureOffNote: t`Grasp can't use this account.`,
     recommended: t`Recommended`,
-    modeAsk: t({ message: "Reads & asks", context: "what Grasp may do" }),
-    modeRead: t({ message: "Reads only", context: "what Grasp may do" }),
-    modeAskOff: (count) =>
+    postureAskOff: (count) =>
       t({
-        message: `Reads & asks · ${count} off`,
+        message: `Read & ask · ${count} off`,
         comment:
           "A service whose reads and changes are allowed, but for {count} of its tools turned off.",
       }),
-    modeReadOff: (count) =>
+    postureReadOff: (count) =>
       t({
-        message: `Reads only · ${count} off`,
+        message: `Read only · ${count} off`,
         comment:
           "A service whose reads alone are allowed, but for {count} of them turned off.",
       }),
-    stateAsk: t`Reads on its own, asks before changes`,
-    stateRead: t`Reads on its own, never changes anything`,
-    stateAskPaid: t`Reads on its own, asks before changes and anything that costs money`,
-    stateAskAlways: t`Asks in chat each time`,
-    stateAskExcept: (actions) =>
-      t({
-        message: `Reads & asks · except ${actions}`,
-        comment:
-          "A service whose reads and changes are allowed but for the tools in {actions}, a list of their names.",
-      }),
-    stateReadExcept: (actions) =>
-      t({
-        message: `Reads only · except ${actions}`,
-        comment:
-          "A service whose reads alone are allowed but for the tools in {actions}, a list of their names.",
-      }),
-    fineTune: (count) =>
-      t`${plural(count, { one: "Fine-tune # action", other: "Fine-tune # actions" })}`,
   };
 };

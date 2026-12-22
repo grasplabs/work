@@ -88,7 +88,7 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
   await allowReads.click();
   await expect(allowReads).toBeHidden();
   await expect(noneAllowed).toBeHidden();
-  await person.getByRole("button", { name: /^Fine-tune /u }).click();
+  await person.getByRole("button", { name: /^Issues \d+ tools$/u }).click();
   const saveIssue = person.getByRole("switch", {
     name: "Allow Save issue",
     exact: true,
@@ -148,7 +148,7 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
   // The admin blocks listing issues over every connection to it; the
   // person sees it can't be chosen on theirs.
   await adminPage.goto(`${page}?tab=settings`);
-  await adminPage.getByRole("button", { name: /^Fine-tune /u }).click();
+  await adminPage.getByRole("button", { name: /^Issues \d+ tools$/u }).click();
   const listIssues = adminPage.getByRole("switch", {
     name: "Allow List issues",
     exact: true,
@@ -169,7 +169,7 @@ test("an admin adds Linear's server by its URL, a person connects it, and their 
     owner.core[Symbol.dispose]();
   }
   await person.goto(`${page}?tab=settings`);
-  await person.getByRole("button", { name: /^Fine-tune /u }).click();
+  await person.getByRole("button", { name: /^Issues \d+ tools$/u }).click();
   await expect(
     person
       .locator('[data-slot="app-tool"]')

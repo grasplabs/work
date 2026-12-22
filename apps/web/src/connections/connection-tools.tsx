@@ -472,8 +472,8 @@ const openToNobody = (
 /**
  * The block list as read last, kept while the page reads it again after a
  * change (`blockable` is none until then): the section stays on it, its
- * fine-tune panel as it was opened, rather than drop out and back. None for anyone but
- * an admin, or where it didn't load.
+ * services open as they were, rather than drop out and back. None for
+ * anyone but an admin, or where it didn't load.
  */
 const useHeldBlocks = (
   blockable: Loaded<ConnectorTools> | undefined,

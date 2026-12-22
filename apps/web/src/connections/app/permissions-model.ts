@@ -1,7 +1,7 @@
-// What "What Grasp may do" (permissions-posture.tsx) reads and changes: an app's tools as services
-// (its groups), each tool on or off, how a service or the whole app stands (reads and asked
-// changes, reads only, or off, with the tools set apart from that), and every change, one tool's
-// or many's, made the way the surface makes it.
+// What "What Grasp may do" (permissions-posture.tsx) reads and changes: each of an app's tools on or
+// off, how some of them or the whole app stand (reads and asked changes, reads only, or off, with
+// the tools set apart from that), and every change, one tool's or many's, made the way the surface
+// makes it.
 //
 //   choose    a connection's own choices (`AppPageProps.onToolsChange`): a tool is on while its
 //             choice isn't Never; turned on, it reads where it only reads and asks where it
@@ -13,107 +13,16 @@
 // A press shows at once: what it changes is laid over the host's tools until the host has it, read
 // again, or refused it (it says why), when the tools stand as the host has them. Changes go to the
 // host one after another, in the order they were pressed, so the last one pressed is what stays.
-import {
-  CalendarIcon,
-  FileDocIcon,
-  FolderIcon,
-  FolderKanbanIcon,
-  GlobeIcon,
-  LayoutGridIcon,
-  ListChecksIcon,
-  MailIcon,
-  MessageSquareIcon,
-  SheetIcon,
-  UsersIcon,
-} from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
 import { useRef, useState } from "react";
 
 import type { AppTool, AppToolChoice } from "./model.ts";
-import { underChoice } from "./parts.tsx";
-import {
-  asksFirst,
-  choiceUnder,
-  groupKeyOf,
-  groupTools,
-  isAllowed,
-  matches,
-  shortToolLabel,
-} from "./tools.ts";
-import type { ToolGroup, ToolGroupNamer } from "./tools.ts";
+import { asksFirst, choiceOn, isAllowed } from "./tools.ts";
 
 /** Which of the three ways the section works in. */
 export type Surface = "choose" | "block" | "preview";
 
 /** What a service, or the whole app, allows: its reads and what asks first, its reads alone, or nothing. */
 export type Posture = "ask" | "read" | "off";
-
-/** One service: a group of tools, its icon, and its tools that read and that change. */
-export interface Service {
-  /** Lasting within the page: its group's name, else "other". */
-  key: string;
-  /** Its name as the page shows it. */
-  name: string;
-  icon: IconData;
-  group: ToolGroup;
-  reads: AppTool[];
-  writes: AppTool[];
-}
-
-/** The icon of a suite's product, by its group's key (tools.ts `groupKeyOf`). */
-const PRODUCT_ICONS: ReadonlyMap<string, IconData> = new Map([
-  ["outlook mail", MailIcon],
-  ["gmail", MailIcon],
-  ["calendar", CalendarIcon],
-  ["onedrive", FolderIcon],
-  ["drive", FolderIcon],
-  ["sharepoint", GlobeIcon],
-  ["excel", SheetIcon],
-  ["sheets", SheetIcon],
-  ["todo", ListChecksIcon],
-  ["planner", FolderKanbanIcon],
-  ["onenote", FileDocIcon],
-  ["people", UsersIcon],
-  ["teams", MessageSquareIcon],
-]);
-
-/** The icon of any other service, by the words in its key and name ("Contacts", "Pull requests"). */
-const ICONS: readonly (readonly [RegExp, IconData])[] = [
-  [/mail|outlook|inbox/u, MailIcon],
-  [/calendar|event|meeting/u, CalendarIcon],
-  [/sheet|excel|spreadsheet|table/u, SheetIcon],
-  [/drive|file|sharepoint|folder|site/u, FolderIcon],
-  [/chat|team|channel|message/u, MessageSquareIcon],
-  [/contact|people|person|user|member/u, UsersIcon],
-  [/task|todo|to do|planner|issue|list/u, ListChecksIcon],
-  [/doc|note|word|page/u, FileDocIcon],
-];
-
-const serviceIcon = (key: string, name: string): IconData =>
-  PRODUCT_ICONS.get(key) ??
-  ICONS.find(([pattern]) =>
-    pattern.test(`${key} ${name}`.toLowerCase())
-  )?.[1] ??
-  LayoutGridIcon;
-
-/** The app's tools as services, in the order groupTools gives them. */
-export const servicesOf = (
-  tools: readonly AppTool[],
-  named: ToolGroupNamer,
-  other: string
-): Service[] =>
-  groupTools(tools, named).map((group) => {
-    const [first] = group.tools;
-    const keyWords = first === undefined ? "" : (groupKeyOf(first) ?? "");
-    return {
-      key: group.name ?? "other",
-      name: group.name ?? other,
-      icon: serviceIcon(keyWords, group.name ?? ""),
-      group,
-      reads: group.tools.filter((tool) => tool.kind === "read"),
-      writes: group.tools.filter((tool) => tool.kind !== "read"),
-    };
-  });
 
 /** Which way the section works, from what the host gives it. */
 export const surfaceOf = (connected: boolean, onBlock: unknown): Surface => {
@@ -140,7 +49,7 @@ export const canSet = (surface: Surface, tool: AppTool) => {
   return (
     surface === "choose" &&
     tool.unavailable === undefined &&
-    choiceUnder("all", tool) !== "never"
+    choiceOn(tool) !== "never"
   );
 };
 
@@ -176,23 +85,6 @@ export const standingOf = (
 /** Whether a posture turns a tool on. */
 const wantedUnder = (posture: Posture, tool: AppTool) =>
   posture === "ask" || (posture === "read" && !asksFirst(tool));
-
-/** A tool's choice once turned on or off in a connection's choices. */
-const choiceFor = (tool: AppTool, on: boolean): AppToolChoice =>
-  on ? choiceUnder("all", tool) : "never";
-
-/** The tools a search finds in a service: all of them where its name matches. */
-export const foundIn = (service: Service, query: string) => {
-  const needle = query.trim().toLocaleLowerCase();
-  if (needle === "" || service.name.toLocaleLowerCase().includes(needle)) {
-    return service.group.tools;
-  }
-  return service.group.tools.filter(
-    (tool) =>
-      matches(tool, needle) ||
-      shortToolLabel(tool).toLocaleLowerCase().includes(needle)
-  );
-};
 
 /** A change of one tool, as the host takes it: its choice, or whether it is blocked. */
 type Change =
@@ -241,8 +133,8 @@ export interface Permissions {
   canSet: (tool: AppTool) => boolean;
   /** Turns one tool on or off. */
   save: (tool: AppTool, on: boolean) => void;
-  /** Sets services to a posture; the whole app where given every service. */
-  setPosture: (services: readonly Service[], posture: Posture) => void;
+  /** Sets tools to a posture: a service's, or the whole app's. */
+  setPosture: (tools: readonly AppTool[], posture: Posture) => void;
 }
 
 /** The section's model over the host's tools and its two ways to change them. */
@@ -343,7 +235,10 @@ export const usePermissions = ({
       return;
     }
     const changes = changing
-      .map((tool) => ({ id: tool.id, choice: choiceFor(tool, on(tool)) }))
+      .map((tool) => ({
+        id: tool.id,
+        choice: on(tool) ? choiceOn(tool) : ("never" as const),
+      }))
       .filter((change) =>
         sends(change.id, (was) => was.choice !== change.choice)
       );
@@ -360,26 +255,13 @@ export const usePermissions = ({
         turn([tool], () => on);
       }
     },
-    setPosture: (services, posture) => {
-      if (!may) {
-        return;
-      }
-      if (surface === "block") {
+    setPosture: (changing, posture) => {
+      if (may) {
         turn(
-          services.flatMap((each) => each.group.tools),
+          changing.filter((tool) => canSet(surface, tool)),
           (tool) => wantedUnder(posture, tool)
         );
-        return;
       }
-      const choice = ({ off: "never", read: "read", ask: "write" } as const)[
-        posture
-      ];
-      const changes = services
-        .flatMap((each) => underChoice(each.group, choice))
-        .filter((change) =>
-          sends(change.id, (was) => was.choice !== change.choice)
-        );
-      send(changes, () => onToolsChange?.(changes));
     },
   };
 };
