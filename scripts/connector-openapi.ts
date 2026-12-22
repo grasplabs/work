@@ -40,104 +40,132 @@ import { generateConnector } from "../packages/compiler/src/openapi-source.ts";
 import { isRouteMethod } from "../packages/runtime/src/connector/names.ts";
 
 const option = { type: "string" } as const;
-const { positionals, values } = parseArgs({
-  allowPositionals: true,
-  options: {
-    file: option,
-    scheme: option,
-    reach: option,
-    methods: option,
-    server: option,
-    list: option,
-    page: option,
-    offset: option,
-    limit: option,
-    most: option,
-    "every-list": { type: "boolean" },
-  },
-});
-const [folder, given] = positionals;
-if (folder === undefined || given === undefined) {
-  throw new Error(
-    "Usage: node scripts/connector-openapi.ts <folder> <spec URL> [--file <path>] [--scheme <name>] [--reach own|company|others] [--methods <GET,POST,…>] [--server <URL>] [--list <property> [--page <parameter> | --offset <parameter> --limit <parameter> --most <number> [--every-list]]]"
-  );
-}
+const options = {
+  file: option,
+  scheme: option,
+  reach: option,
+  methods: option,
+  server: option,
+  list: option,
+  page: option,
+  offset: option,
+  limit: option,
+  most: option,
+  "every-list": { type: "boolean" },
+} as const;
 
-const methods = values.methods?.split(",").map((method) => {
-  if (!isRouteMethod(method)) {
-    throw new Error(`No connector calls ${method}.`);
+const read = (args: readonly string[]) =>
+  parseArgs({ args: [...args], allowPositionals: true, options });
+
+/** How the answers' lists are read, as the flags say; none without `--list`. */
+const listOf = (values: ReturnType<typeof read>["values"]) => {
+  const paging = [
+    values.page,
+    values.offset,
+    values.limit,
+    values.most,
+    values["every-list"],
+  ];
+  if (
+    values.list === undefined &&
+    paging.some((value) => value !== undefined)
+  ) {
+    throw new Error("--page and --offset page the lists --list names.");
   }
-  return method;
-});
-const paging = [
-  values.page,
-  values.offset,
-  values.limit,
-  values.most,
-  values["every-list"],
-];
-if (values.list === undefined && paging.some((value) => value !== undefined)) {
-  throw new Error("--page and --offset page the lists --list names.");
-}
-const byOffset =
-  values.offset === undefined &&
-  values.limit === undefined &&
-  values.most === undefined &&
-  values["every-list"] === undefined
-    ? {}
-    : {
-        offset: values.offset,
-        limit: values.limit,
-        most: Number(values.most),
-        ...(values["every-list"] === true && { everyList: true }),
-      };
+  const byOffset =
+    values.offset === undefined &&
+    values.limit === undefined &&
+    values.most === undefined &&
+    values["every-list"] === undefined
+      ? {}
+      : {
+          offset: values.offset,
+          limit: values.limit,
+          most: Number(values.most),
+          ...(values["every-list"] === true && { everyList: true }),
+        };
+  return values.list === undefined
+    ? undefined
+    : specListSchema.parse({
+        items: values.list,
+        ...(values.page === undefined ? {} : { page: values.page }),
+        ...byOffset,
+      });
+};
 
-const address = new URL(given);
-address.username = "";
-address.password = "";
-address.search = "";
-address.hash = "";
-const url = specUrlSchema.parse(address.href);
+/**
+ * The script's arguments, held to their shapes. Throws where they aren't,
+ * before anything is fetched, read or written.
+ */
+export const optionsOf = (args: readonly string[]) => {
+  const { positionals, values } = read(args);
+  const [folder, given] = positionals;
+  if (folder === undefined || given === undefined) {
+    throw new Error(
+      "Usage: node scripts/connector-openapi.ts <folder> <spec URL> [--file <path>] [--scheme <name>] [--reach own|company|others] [--methods <GET,POST,…>] [--server <URL>] [--list <property> [--page <parameter> | --offset <parameter> --limit <parameter> --most <number> [--every-list]]]"
+    );
+  }
+  const methods = values.methods?.split(",").map((method) => {
+    if (!isRouteMethod(method)) {
+      throw new Error(`No connector calls ${method}.`);
+    }
+    return method;
+  });
+  const list = listOf(values);
+  const address = new URL(given);
+  address.username = "";
+  address.password = "";
+  address.search = "";
+  address.hash = "";
+  return {
+    folder,
+    given,
+    file: values.file,
+    address,
+    url: specUrlSchema.parse(address.href),
+    settings: {
+      scheme: values.scheme,
+      server: values.server,
+      list,
+      methods,
+      reach:
+        values.reach === undefined
+          ? undefined
+          : toolReachSchema.parse(values.reach),
+    },
+  };
+};
 
-const fetched = async (): Promise<string> => {
-  const response = await fetch(given, { redirect: "error" });
+const fetched = async (from: string): Promise<string> => {
+  const response = await fetch(from, { redirect: "error" });
   if (!response.ok) {
     throw new Error(`The spec answered ${response.status}.`);
   }
   return await response.text();
 };
-const text =
-  values.file === undefined
-    ? await fetched()
-    : readFileSync(values.file, "utf-8");
 
-const { source, spec } = await generateConnector(text, url, {
-  scheme: values.scheme,
-  server: values.server,
-  list:
-    values.list === undefined
-      ? undefined
-      : specListSchema.parse({
-          items: values.list,
-          ...(values.page === undefined ? {} : { page: values.page }),
-          ...byOffset,
-        }),
-  methods,
-  reach:
-    values.reach === undefined
-      ? undefined
-      : toolReachSchema.parse(values.reach),
-});
-
-const extension = address.pathname.endsWith(".json") ? "json" : "yaml";
-writeFileSync(path.join(folder, `openapi.${extension}`), text);
-writeFileSync(path.join(folder, "tools.gen.ts"), source);
-
-process.stdout.write(
-  `${spec.operations.length} tools from ${url} (sha256 ${spec.sha256}).\n`
-);
-for (const skipped of spec.skipped) {
-  process.stdout.write(
-    `Skipped ${skipped.method} ${skipped.path}: ${skipped.reason}\n`
+const main = async (): Promise<void> => {
+  const { folder, given, file, address, url, settings } = optionsOf(
+    process.argv.slice(2)
   );
+  const text =
+    file === undefined ? await fetched(given) : readFileSync(file, "utf-8");
+  const { source, spec } = await generateConnector(text, url, settings);
+
+  const extension = address.pathname.endsWith(".json") ? "json" : "yaml";
+  writeFileSync(path.join(folder, `openapi.${extension}`), text);
+  writeFileSync(path.join(folder, "tools.gen.ts"), source);
+
+  process.stdout.write(
+    `${spec.operations.length} tools from ${url} (sha256 ${spec.sha256}).\n`
+  );
+  for (const skipped of spec.skipped) {
+    process.stdout.write(
+      `Skipped ${skipped.method} ${skipped.path}: ${skipped.reason}\n`
+    );
+  }
+};
+
+if (import.meta.main) {
+  await main();
 }

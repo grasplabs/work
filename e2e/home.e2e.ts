@@ -131,6 +131,18 @@ const middleOf = async (part: Locator): Promise<[number, number]> => {
   return [box.x + box.width / 2, box.y + box.height / 2];
 };
 
+/**
+ * Home with nothing sliding, for a test that reads where a thing is and
+ * moves the mouse there. A card rises in as it first shows: hovered
+ * meanwhile, Playwright takes what is on it for moving, and its fourth try
+ * scrolls that to the top of the pane, out from under what stood above it
+ * (the envelope's "+ Bcc").
+ */
+const openStill = async (page: Page): Promise<void> => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/inbox");
+};
+
 // Who gets the reply to a mail, moved by dragging a name from one line of
 // its envelope to another, in the page as it is laid out: what is under the
 // pointer as it is let go is where the name goes, and nothing moves or
@@ -150,14 +162,14 @@ test("a person drags a name to the line they let it go on, and an ended drag or 
     bcc: [],
   });
   const page = await pageOf(writer);
-  await page.goto("/inbox");
+  await openStill(page);
   const card = page.getByRole("article", { name: subject });
   const line = (name: string) => card.getByRole("group", { name, exact: true });
   const person = (address: string) =>
     card.getByRole("button", { name: address, exact: true });
   const add = (name: string) => card.getByRole("button", { name: `+ ${name}` });
   const lift = async (address: string) => {
-    // Once it can be pressed: a page still coming in takes no pointer.
+    // Once it can be pressed: a page still loading takes no pointer.
     await person(address).hover();
     await page.mouse.down();
   };
@@ -238,7 +250,7 @@ test("a page scrolled under a held name lights the line it would land on, which 
   const page = await pageOf(sender);
   await page.setViewportSize({ width: 1280, height: 480 });
   const replies = repliesOf(page);
-  await page.goto("/inbox");
+  await openStill(page);
   const card = page.getByRole("article", { name: subject });
   const cc = card.locator('[data-envelope-line="cc"]');
   const bcc = card.locator('[data-envelope-line="bcc"]');
