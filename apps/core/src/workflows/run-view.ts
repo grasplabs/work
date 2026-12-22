@@ -1,6 +1,6 @@
 import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
 import type { RunSource } from "@grasp-os/shared/workflows";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
@@ -51,7 +51,8 @@ export const sourcesOf = async (
       triggerResources,
       and(
         eq(workflowStartReceipts.invokerType, "trigger"),
-        eq(triggerResources.id, workflowStartReceipts.invokerId)
+        eq(triggerResources.id, workflowStartReceipts.invokerId),
+        isNull(triggerResources.deletedAt)
       )
     )
     .where(sql`${workflowStartReceipts.id} IN ${listOf(runIds)}`);

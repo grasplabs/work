@@ -131,12 +131,31 @@ export const offeredActions = async (
     })
   );
   // One entry an action of a connector, whichever of its connections list it.
+  // A connection whose schema is checkable wins over one whose schema isn't,
+  // and stands first so preparing the action reads from a connection that serves it.
   const found = new Map<string, OfferedAction>();
   for (const tool of lists.flat()) {
     const key = JSON.stringify([tool.connector, tool.name]);
+    const checkable =
+      tool.served !== undefined &&
+      isCheckable(tool.name, tool.served.input, tool.served.output);
     const known = found.get(key);
     if (known !== undefined) {
-      known.connections.push(tool.connection);
+      if (checkable && !known.checkable) {
+        found.set(key, {
+          source: "connector",
+          connector: tool.connector,
+          app: tool.app,
+          contract: tool.contract,
+          action: tool.name,
+          description: shown(tool.description),
+          readOnly: tool.readOnly,
+          connections: [tool.connection, ...known.connections],
+          checkable: true,
+        });
+      } else {
+        known.connections.push(tool.connection);
+      }
       continue;
     }
     found.set(key, {
@@ -148,9 +167,7 @@ export const offeredActions = async (
       description: shown(tool.description),
       readOnly: tool.readOnly,
       connections: [tool.connection],
-      checkable:
-        tool.served !== undefined &&
-        isCheckable(tool.name, tool.served.input, tool.served.output),
+      checkable,
     });
   }
   return [...(await nativeActions(env, native)), ...found.values()];
