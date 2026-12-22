@@ -12135,6 +12135,10 @@ msgctxt "a source of the Brain"
 msgid "How a team works"
 msgstr "How a team works"
 
+#: src/connections/connector-prompts.ts
+msgid "How does our revenue this quarter compare with the same quarter last year?"
+msgstr "How does our revenue this quarter compare with the same quarter last year?"
+
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/profile-name.tsx
 msgid "How Grasp and your colleagues see you"
@@ -14158,6 +14162,10 @@ msgstr "Look up goals, reviews, feedback, and absences"
 #: src/connections/descriptions.ts
 msgid "Look up incidents, on-call schedules, and services"
 msgstr "Look up incidents, on-call schedules, and services"
+
+#: src/connections/descriptions.ts
+msgid "Look up ledger balances, journal entries, and contacts"
+msgstr "Look up ledger balances, journal entries, and contacts"
 
 #: src/connections/descriptions.ts
 msgid "Look up market prices, indicators, and fundamentals"
@@ -23250,6 +23258,10 @@ msgid "Sum up how the pipeline moved this month: what was won, lost and moved fo
 msgstr "Sum up how the pipeline moved this month: what was won, lost and moved forward"
 
 #: src/connections/connector-prompts.ts
+msgid "Sum up last month's journal entries, grouped by ledger account"
+msgstr "Sum up last month's journal entries, grouped by ledger account"
+
+#: src/connections/connector-prompts.ts
 msgid "Sum up the answers to our latest survey, with the three strongest themes"
 msgstr "Sum up the answers to our latest survey, with the three strongest themes"
 
@@ -28959,6 +28971,10 @@ msgstr "What was sent is no longer kept, so you can only confirm that it happene
 #: src/inbox/outcome-details.tsx
 msgid "What was sent is no longer kept."
 msgstr "What was sent is no longer kept."
+
+#: src/connections/connector-prompts.ts
+msgid "What was the balance of each of our ledger accounts at the end of last month?"
+msgstr "What was the balance of each of our ledger accounts at the end of last month?"
 
 #: src/workflows/insert-data.tsx
 msgid "What went wrong"

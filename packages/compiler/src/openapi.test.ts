@@ -509,6 +509,61 @@ describe("a spec as tools", () => {
     );
   });
 
+  it("takes a parameter that may be a number or text as text, in a path or a query", async () => {
+    const numberOrText = {
+      type: ["integer", "string"],
+      pattern: "^-?(?:0|[1-9]\\d*)$",
+      format: "int32",
+    };
+    const text = specText(
+      operation("Things", "/things/{id}", {
+        parameters: [
+          { name: "id", in: "path", required: true, schema: numberOrText },
+          { name: "parentId", in: "query", schema: numberOrText },
+          {
+            name: "either",
+            in: "query",
+            schema: { type: ["integer", "string", "null"] },
+          },
+        ],
+        responses: ok({ type: "object", properties: {} }),
+      })
+    );
+    const spec = await readSpec(text, url);
+    const args = spec.operations[0]?.args;
+    expect({
+      fields: args?.kind === "object" ? args.fields : undefined,
+      skipped: spec.skipped,
+    }).toStrictEqual({
+      fields: {
+        id: v.string().segment().descriptor,
+        parentId: v.string().optional().descriptor,
+      },
+      skipped: [],
+    });
+  });
+
+  it("asks for no scope a requirement lists under a scheme that isn't OAuth 2.0, which names roles", async () => {
+    const spec = await readSpec(
+      specText(
+        operation("List things", "/things", {
+          security: [{ api_key: ["Vendor.Attributes.AuthAttribute"] }],
+        })
+      ),
+      url,
+      { scheme: "api_key" }
+    );
+    expect({
+      tools: spec.operations.map(({ name, scopes }) => [name, scopes]),
+      skipped: spec.skipped,
+      auth: spec.auth,
+    }).toStrictEqual({
+      tools: [["things.list", []]],
+      skipped: [],
+      auth: { kind: "apiKey", header: "x-api-token" },
+    });
+  });
+
   it("signs in with the scheme the connector picks, and refuses one it can't", async () => {
     const text = specText(pipedrivePaths, {
       security: [{ oauth2: [] }, { api_key: [] }],

@@ -12135,6 +12135,10 @@ msgctxt "a source of the Brain"
 msgid "How a team works"
 msgstr "Comment une équipe travaille"
 
+#: src/connections/connector-prompts.ts
+msgid "How does our revenue this quarter compare with the same quarter last year?"
+msgstr "Comment notre chiffre d'affaires de ce trimestre se compare-t-il à celui du même trimestre l'an dernier ?"
+
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/profile-name.tsx
 msgid "How Grasp and your colleagues see you"
@@ -14158,6 +14162,10 @@ msgstr "Retrouver objectifs, évaluations, retours et absences"
 #: src/connections/descriptions.ts
 msgid "Look up incidents, on-call schedules, and services"
 msgstr "Consulter incidents, astreintes et services"
+
+#: src/connections/descriptions.ts
+msgid "Look up ledger balances, journal entries, and contacts"
+msgstr "Consulter soldes comptables, écritures comptables et contacts"
 
 #: src/connections/descriptions.ts
 msgid "Look up market prices, indicators, and fundamentals"
@@ -23250,6 +23258,10 @@ msgid "Sum up how the pipeline moved this month: what was won, lost and moved fo
 msgstr "Résume l’évolution du pipeline ce mois-ci : ce qui a été gagné, perdu et ce qui a avancé"
 
 #: src/connections/connector-prompts.ts
+msgid "Sum up last month's journal entries, grouped by ledger account"
+msgstr "Résume les écritures comptables du mois dernier, regroupées par compte général"
+
+#: src/connections/connector-prompts.ts
 msgid "Sum up the answers to our latest survey, with the three strongest themes"
 msgstr "Résume les réponses à notre dernière enquête, avec les trois thèmes les plus marquants"
 
@@ -28959,6 +28971,10 @@ msgstr "Ce qui a été envoyé n’est plus conservé, vous pouvez donc seulemen
 #: src/inbox/outcome-details.tsx
 msgid "What was sent is no longer kept."
 msgstr "Ce qui a été envoyé n'est plus conservé."
+
+#: src/connections/connector-prompts.ts
+msgid "What was the balance of each of our ledger accounts at the end of last month?"
+msgstr "Quel était le solde de chacun de nos comptes généraux à la fin du mois dernier ?"
 
 #: src/workflows/insert-data.tsx
 msgid "What went wrong"

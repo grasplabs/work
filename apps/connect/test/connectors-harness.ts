@@ -2,6 +2,7 @@ import {
   connectorManifestSchema,
   hostTemplateOf,
 } from "@grasp-os/runtime/connector";
+import { toolClassOf } from "@grasp-os/shared/connect";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -13,6 +14,7 @@ import { releaseManifest } from "../src/bundled-connectors.ts";
 import { bearer } from "../src/credential.ts";
 import { connectionToolChoices, connections } from "../src/db/schema.ts";
 import type { EgressProps } from "../src/egress.ts";
+import { onlyReads } from "../src/tool-choices.ts";
 import { connectApp, fakeApps } from "./app-provider.ts";
 import type { AppName } from "./app-provider.ts";
 import {
@@ -21,7 +23,13 @@ import {
   fakeCompanyApp,
 } from "./company-app.ts";
 import { companyNetworkKey } from "./company-network-fake.ts";
-import { connectAccount, ownAccount, someone, classesNow } from "./connect.ts";
+import {
+  choose,
+  connectAccount,
+  ownAccount,
+  someone,
+  classesNow,
+} from "./connect.ts";
 import type { Call } from "./connect.ts";
 import { sampleHost } from "./fixtures/sample-connector.ts";
 import { fakeProviders } from "./oauth-provider.ts";
@@ -79,13 +87,56 @@ export const isApp = (provider: string): provider is AppName =>
   appNames.has(provider);
 
 /**
+ * An admin's shared connection to `server`, a release connector that signs
+ * in with a call, a value given for each field and its login answered with
+ * a session; undefined for any other.
+ */
+const loginConnectionOf = async (
+  server: string,
+  provider: string
+): Promise<{ id: string; person: ConnectionPerson } | undefined> => {
+  const manifest = releaseManifest(server);
+  const signIn = manifest?.signIn;
+  if (
+    manifest === undefined ||
+    signIn?.kind !== "login" ||
+    !("from" in signIn.token)
+  ) {
+    return undefined;
+  }
+  const person = someone("admin");
+  api.logins.set(new URL(signIn.request.url).href, signIn.token.from);
+  const { connectionId } = await exports.default.connectWithKey({
+    classes: classesNow.classes,
+    person,
+    provider,
+    scope: "shared",
+    fields: Object.fromEntries(
+      signIn.fields.map((field) => [field, `a-${field}`])
+    ),
+  });
+  // Each tool its class makes no read (one the rules find reaching
+  // others) allowed as Write, as its admin would: Read refuses it.
+  await Promise.all(
+    Object.entries(manifest.actions)
+      .filter(([, declared]) => !onlyReads(toolClassOf(declared)))
+      .map(async ([action]) => {
+        await choose(connectionId, action, "write");
+      })
+  );
+  // Its login isn't what the test reads back.
+  api.sent.length = 0;
+  return { id: connectionId, person };
+};
+
+/**
  * A person's own account at `provider`, connected to `server`: through
  * the app's own sign-in for an app, whose connector is the one it names;
  * the sample ERP's account through the company network; the sample
  * tenant app's at its own authorization server; the sample company app's
  * at the host its token response names; an admin's shared one for an
  * app on a host of its own; and an admin's shared one, with a value for
- * each field, for a connector that signs in with fields.
+ * each field, for a connector that signs in with fields or with a call.
  */
 export const connectionOf = async (
   server: string,
@@ -208,6 +259,10 @@ export const connectionOf = async (
     // Its check isn't what the test reads back.
     api.sent.length = 0;
     return { id: connectionId, person };
+  }
+  const byLogin = await loginConnectionOf(server, provider);
+  if (byLogin !== undefined) {
+    return byLogin;
   }
   if (!isApp(provider)) {
     return await connectionTo(

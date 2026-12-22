@@ -389,10 +389,16 @@ const scopesOf = (
       names.length === 1 &&
       names[0] === scheme.name
     ) {
+      // Only OAuth 2.0 has scopes: under any other scheme the list names
+      // roles, which OpenAPI 3.1 says are not exchanged in-band (Security
+      // Requirement Object), so a sign-in asks for none of them.
+      if (scheme.auth?.kind !== "oauth2") {
+        return [];
+      }
       const scopes = list(record(requirement)[scheme.name]).filter(
         (scope): scope is string => typeof scope === "string"
       );
-      const declared = scheme.auth?.kind === "oauth2" ? scheme.auth.scopes : {};
+      const declared = scheme.auth.scopes;
       if (scopes.some((scope) => !Object.hasOwn(declared, scope))) {
         throw new OperationError(
           "It needs a scope its sign-in doesn't declare."
@@ -473,6 +479,27 @@ const holdsSegment = (descriptor: ValueDescriptor): boolean => {
 };
 
 /**
+ * A parameter that may be a number or a string (`type: [integer, string]`,
+ * an integer also read from its text) as text: a path or a query carries
+ * text either way, and text takes every value of both.
+ */
+const numberAsText = (
+  schema: Modifiable | undefined
+): Modifiable | undefined => {
+  const descriptor = schema?.descriptor;
+  return descriptor?.kind === "union" &&
+    !descriptor.nullable &&
+    descriptor.members.some((member) => member.kind === "number") &&
+    descriptor.members.every(
+      (member) =>
+        !member.nullable &&
+        (member.kind === "number" || member.kind === "string")
+    )
+    ? v.string()
+    : schema;
+};
+
+/**
  * Text in a path as one segment, whatever format the spec gives it: a
  * string has one format, and the route can carry only this one.
  */
@@ -496,7 +523,7 @@ const parameterOf = (
   if (where !== "path" && where !== "query") {
     return undefined;
   }
-  const read = schemaOf(node.schema, reading, 1);
+  const read = numberAsText(schemaOf(node.schema, reading, 1));
   const schema = where === "path" ? pathTyped(read) : read;
   const descriptor = schema?.descriptor;
   if (schema === undefined || descriptor === undefined) {
