@@ -840,6 +840,12 @@ const questionRowId = (
 /** The row ID of the question on its way: the one core's copy takes. */
 const pendingRowId = (question: PendingQuestion): string => `q:${question.key}`;
 
+/**
+ * The row ID of a question queued behind the answer: its key's, as
+ * `pendingRowId`, so core's copy takes the place of the one on its way.
+ */
+const queuedRowId = (key: string): string => `queued:${key}`;
+
 /** The row ID of the question on its way as it goes into the thread: its own, or the queue's while Grasp answers. */
 const flyingRowId = (
   question: PendingQuestion | undefined
@@ -847,7 +853,7 @@ const flyingRowId = (
   if (question === undefined) {
     return undefined;
   }
-  return question.queues ? "pending" : pendingRowId(question);
+  return question.queues ? queuedRowId(question.key) : pendingRowId(question);
 };
 
 /**
@@ -2052,7 +2058,7 @@ const queuedRowsOf = (
 ): Row[] =>
   queued.map((message, index) => ({
     kind: "queued",
-    id: `queued:${message.id}`,
+    id: queuedRowId(message.key ?? message.id),
     message,
     onSendNow:
       running && !waits && index === queued.length - 1 ? onSendNow : undefined,
@@ -2114,7 +2120,7 @@ const withLast = (
     // what waits: nothing said of a change.
     const waiting: Row = {
       kind: "queued",
-      id: "pending",
+      id: queuedRowId(pending.key),
       message: pendingMessage(pending),
       onSendNow: undefined,
       waits: false,

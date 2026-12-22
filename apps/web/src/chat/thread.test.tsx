@@ -571,7 +571,6 @@ describe(ChatThread, () => {
         mentions: [],
         at: asked.at,
         queues: true,
-        alreadyQueued: 0,
         key: "key",
         asked: "",
         owner: "box",
@@ -1362,9 +1361,12 @@ describe(ChatThread, () => {
 
     await act(async () => {
       document.querySelector("li img")?.dispatchEvent(new Event("error"));
+      document.querySelector<HTMLElement>('[aria-label="Close"]')?.click();
       await setImmediate();
     });
-    expect(filesShown()).toStrictEqual(["roof.png", "costs.csv"]);
+    await vi.waitFor(() => {
+      expect(filesShown()).toStrictEqual(["roof.png", "costs.csv"]);
+    });
   });
 
   it("draws a question on its way as the person's own at once, after the chat's last answer", async () => {
@@ -1395,7 +1397,6 @@ describe(ChatThread, () => {
         files: [{ id: "f1", file: new File(["1,2"], "sums.csv") }],
         at,
         queues: false,
-        alreadyQueued: 0,
         key: "key-1",
         asked: "",
         owner: "box",
@@ -1525,7 +1526,6 @@ describe(ChatThread, () => {
         files: [],
         at,
         queues: false,
-        alreadyQueued: 0,
         key: "key-1",
         asked: "",
         owner: "box",

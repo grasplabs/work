@@ -51,6 +51,9 @@ const dataOf = (name: string, type: string) =>
 const tile = (name: string) =>
   document.querySelector<HTMLElement>(`button[aria-label="Open ${name}"]`);
 
+/** Every tile, in order. */
+const tiles = () => [...document.querySelectorAll("li button")];
+
 /** The addresses the tile of `name` draws. */
 const drawn = (name: string) =>
   [...(tile(name)?.querySelectorAll("img") ?? [])].map((each) =>
@@ -131,6 +134,36 @@ describe("the files a question was sent with", () => {
     });
   });
 
+  it("goes on showing the one read here where core's copy can't be loaded", async () => {
+    const roof = onItsWay("roof.png");
+    await show([roof]);
+    await show([kept(roof, "png")]);
+    await fire(
+      tile("roof.png")?.querySelector("img:last-child"),
+      new Event("error")
+    );
+    expect(drawn("roof.png")[0]).toBe(dataOf("roof.png", "image/png"));
+  });
+
+  it("keeps two pictures of the same name and size each in its own place as core's copies come", async () => {
+    const picture = onItsWay("image.png");
+    await show([picture, { ...picture, id: "second" }]);
+    const before = tiles();
+    await show([
+      kept(picture, "png"),
+      { ...kept(picture, "png"), id: "core second" },
+    ]);
+    expect(
+      tiles().map((each, at) => ({
+        same: each === before[at],
+        last: each.lastElementChild?.getAttribute("src"),
+      }))
+    ).toStrictEqual([
+      { same: true, last: chatFilePath("chat", "core image.png") },
+      { same: true, last: chatFilePath("chat", "core second") },
+    ]);
+  });
+
   it("shows the file's chip where the picture can't be read", async () => {
     vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(
       function fails(this: FileReader) {
@@ -189,7 +222,17 @@ describe("the files a question was sent with", () => {
     ).toStrictEqual([dataOf("logo.png", "image/png")]);
   });
 
-  it("closes a picture with Escape and with Close, and the focus is back on its tile", async () => {
+  it("says that a picture can't be shown where it doesn't load large", async () => {
+    await show([kept(onItsWay("roof.png"), "png")]);
+    await fire(tile("roof.png"), new MouseEvent("click", { bubbles: true }));
+    await fire(
+      opened()?.querySelector('img[alt="roof.png"]'),
+      new Event("error")
+    );
+    expect(opened()?.textContent).toContain("Can't be shown right now.");
+  });
+
+  it("closes a picture with Escape, with Close and with a press beside it, and the focus is back on its tile", async () => {
     await show([kept(onItsWay("roof.png"), "png")]);
     const escape = await closeWith(async () => {
       await fire(
@@ -203,9 +246,16 @@ describe("the files a question was sent with", () => {
         new MouseEvent("click", { bubbles: true })
       );
     });
-    expect({ escape, button }).toStrictEqual({
+    const beside = await closeWith(async () => {
+      await fire(
+        opened()?.querySelector('button[aria-hidden="true"]'),
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    expect({ escape, button, beside }).toStrictEqual({
       escape: { open: true, back: true },
       button: { open: true, back: true },
+      beside: { open: true, back: true },
     });
   });
 });

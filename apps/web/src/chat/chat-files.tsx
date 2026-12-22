@@ -186,19 +186,14 @@ const SentPicture = ({
     <FileChip {...file} />
   ) : (
     <PictureTile
+      failed={failed}
       kept={file.file === undefined ? chatFilePath(chatId, file.id) : undefined}
       name={file.name}
       onError={fail}
       onKept={() => {
         setLoaded(true);
       }}
-      onView={(open, tile) => {
-        if (failed && !open) {
-          // The tile goes, and the focus it got back with it.
-          tile?.closest("li")?.focus();
-        }
-        setViewed(open);
-      }}
+      onView={setViewed}
       own={url}
       small={small}
     />

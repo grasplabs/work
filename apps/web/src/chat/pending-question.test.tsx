@@ -31,7 +31,6 @@ const pending: PendingQuestion = {
   files: [],
   at,
   queues: false,
-  alreadyQueued: 0,
   key: "key-1",
   asked: "",
   owner: "start",
@@ -100,12 +99,16 @@ describe("the question on its way", () => {
   });
 
   it("sent in the words of a question queued already, is drawn until core queues it too", () => {
-    const again = { ...pending, queues: true, alreadyQueued: 1 };
-    const older = { id: "7", text: "Yes" };
+    const again = { ...pending, queues: true };
+    const older = { id: "7", text: "Yes", key: "key-0" };
 
     expect({
       older: shownPending(again, [], [older]),
-      both: shownPending(again, [], [older, { id: "8", text: "Yes" }]),
+      both: shownPending(
+        again,
+        [],
+        [older, { id: "8", text: "Yes", key: "key-1" }]
+      ),
     }).toStrictEqual({ older: again, both: undefined });
   });
 

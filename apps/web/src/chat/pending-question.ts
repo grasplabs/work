@@ -41,11 +41,6 @@ export interface PendingQuestion {
    * (`ChatUpdate.queued`), so it is drawn as queued, not answered yet.
    */
   queues: boolean;
-  /**
-   * How many questions in its words were queued already when it was sent:
-   * core's copy is one more.
-   */
-  alreadyQueued: number;
   /** The key it went with (`ChatQuestion.key`): the same question again goes with it. */
   key: string;
   /**
@@ -166,7 +161,7 @@ export const takesBack = (
 
 /**
  * Whether core has its own copy of `question`: queued behind the answer
- * being written, in its words, or in `messages`, with the key it went with
+ * being written, or in `messages`, with the key it went with
  * (`ChatMessage.key`), never another question that came meanwhile (an
  * older one queued, now taken). Core keeps the key in the question's own
  * entry, so its copy has it whatever restarted on the way.
@@ -175,20 +170,14 @@ export const taken = (
   question: PendingQuestion,
   messages: readonly ChatMessage[],
   queued: readonly ChatQueued[] = []
-): boolean => {
-  const { key, text } = question;
-  if (
-    queued.filter((each) => each.text === text).length > question.alreadyQueued
-  ) {
-    return true;
-  }
+): boolean =>
+  queued.some(({ key }) => key === question.key) ||
   // Its copy, or the one a stop kept as not answered.
-  return messages.some(
+  messages.some(
     (message) =>
       (message.role === "user" || message.role === "unanswered") &&
-      message.key === key
+      message.key === question.key
   );
-};
 
 /**
  * The question to draw in a chat of `messages` and `queued`: one on its

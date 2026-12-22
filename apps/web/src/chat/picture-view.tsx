@@ -186,6 +186,7 @@ export const PictureTile = ({
   own,
   kept,
   small,
+  failed,
   onKept,
   onView,
   onError,
@@ -195,10 +196,12 @@ export const PictureTile = ({
   kept: string | undefined;
   /** It is one of several. */
   small: boolean;
+  /** It can't be shown: the tile goes as it closes. */
+  failed: boolean;
   /** Runs once core's copy has loaded. */
   onKept: () => void;
-  /** Told that it opens large, and that it has closed again, with its tile. */
-  onView: (open: boolean, tile: HTMLElement | null) => void;
+  /** Told that it opens large, and that it has closed again. */
+  onView: (open: boolean) => void;
   /** Runs when the browser can't show it. */
   onError: () => void;
 }) => {
@@ -208,12 +211,12 @@ export const PictureTile = ({
     <Dialog
       onOpenChange={(open) => {
         if (open) {
-          onView(true, tile.current);
+          onView(true);
         }
       }}
       onOpenChangeComplete={(open) => {
         if (!open) {
-          onView(false, tile.current);
+          onView(false);
         }
       }}
     >
@@ -245,7 +248,11 @@ export const PictureTile = ({
           />
         )}
       </DialogTrigger>
-      <DialogContent {...stylex.props(styles.view)}>
+      <DialogContent
+        // Back to the tile, or, as that goes, to its place in the list.
+        finalFocus={() => (failed ? tile.current?.closest("li") : tile.current)}
+        {...stylex.props(styles.view)}
+      >
         <div {...stylex.props(styles.bar)}>
           <DialogTitle {...stylex.props(styles.name)}>{name}</DialogTitle>
           <DialogClose
