@@ -235,6 +235,10 @@ const HOVER = media.hover;
 const FORCED = media.forcedColors;
 const COARSE = media.pointerCoarse;
 
+/** A card that holds words, and a thumb with words after it. */
+const WORDS_IN = ":has(> [data-slot=attachment-content])";
+const WORDS_AFTER = ":has(~ [data-slot=attachment-content])";
+
 const styles = stylex.create({
   group: {
     display: "flex",
@@ -308,12 +312,12 @@ const styles = stylex.create({
     flexDirection: "column",
     alignItems: "stretch",
     width: `calc(${sizes.attachmentThumb} * 3)`,
-    paddingInlineEnd: space["1"],
-    // More room under words; a picture alone has one even margin all round.
-    paddingBottom: {
-      default: space["1"],
-      ":has(> [data-slot=attachment-content])": space["2"],
-    },
+    // A picture without words is the tile itself, with no card round it.
+    padding: { default: 0, [WORDS_IN]: space["1"] },
+    paddingInlineEnd: { default: 0, [WORDS_IN]: space["1"] },
+    paddingBottom: { default: 0, [WORDS_IN]: space["2"] },
+    backgroundColor: { default: "transparent", [WORDS_IN]: colors.muted },
+    boxShadow: { default: "none", [WORDS_IN]: sizes.borderStrong },
     borderRadius: radius.xl,
     cornerShape: radius.shape,
   },
@@ -353,9 +357,14 @@ const styles = stylex.create({
     width: "100%",
     height: "auto",
     aspectRatio: "1",
-    // The card's own corner, less its padding.
-    borderRadius: `calc(${radius.xl} - ${space["1"]})`,
+    // The card's own corner, less its padding where words give it one.
+    borderRadius: {
+      default: radius.xl,
+      [WORDS_AFTER]: `calc(${radius.xl} - ${space["1"]})`,
+    },
     cornerShape: radius.shape,
+    backgroundColor: { default: colors.muted, [WORDS_AFTER]: colors.card },
+    boxShadow: { default: "none", [WORDS_AFTER]: sizes.borderStrong },
   },
   thumbBusy: {
     opacity: 0.6,
