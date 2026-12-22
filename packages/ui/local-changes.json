@@ -36,7 +36,7 @@
   },
   {
     "path": "src/components/attachment.tsx",
-    "reason": "AttachmentActions takes standing: always visible, and over a picture a solid dark disc in its corner with a finger's room round it, for the composer's tray. A vertical Attachment without words is the picture alone: no padding, ground or edge round it.",
+    "reason": "AttachmentActions takes standing: always visible, and over a picture a solid dark disc in its corner with a finger's room round it, for the composer's tray. A vertical Attachment without words is the picture alone: no padding, ground or edge round it, and a vertical one's picture has pictureEdge inside its corner.",
     "since": "2026-12-22"
   },
   {

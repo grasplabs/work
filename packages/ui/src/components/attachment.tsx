@@ -53,6 +53,7 @@ import {
   edgeFade,
   focusRing,
   focusRingInset,
+  pictureEdge,
   scrollbarHidden,
   tapTarget,
   tileEdge,
@@ -364,7 +365,6 @@ const styles = stylex.create({
     },
     cornerShape: radius.shape,
     backgroundColor: { default: colors.muted, [WORDS_AFTER]: colors.card },
-    boxShadow: { default: "none", [WORDS_AFTER]: sizes.borderStrong },
   },
   thumbBusy: {
     opacity: 0.6,
@@ -670,7 +670,7 @@ export const AttachmentMedia = ({
         styles.thumb,
         size === "sm" && styles.thumbSm,
         size === "xs" && styles.thumbXs,
-        orientation === "vertical" && styles.thumbVertical,
+        orientation === "vertical" && [styles.thumbVertical, pictureEdge],
         (state === "uploading" || state === "processing") && styles.thumbBusy,
         state === "error" && styles.thumbError,
         style
