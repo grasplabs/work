@@ -1766,7 +1766,14 @@ const useWorkOf = (): ((
     const sites = sitesFound(turn);
     return {
       work: activity,
-      showSummary: hasWorkSummary(activity, thoughtMs, hasReasoning, brief),
+      // Core may keep a thought without its time. It took no longer than the
+      // whole answer, which is timed once it ended.
+      showSummary: hasWorkSummary(
+        activity,
+        thoughtMs ?? (live ? undefined : durationMs),
+        hasReasoning,
+        brief
+      ),
       line: summary(activity, durationMs),
       working:
         busy && !workWaits(work)

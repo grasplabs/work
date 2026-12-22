@@ -1037,6 +1037,24 @@ describe(ChatThread, () => {
     expect(answer()?.textContent).toMatch(/^Four\./u);
   });
 
+  it("shows just a quick answer when how long Grasp thought was not kept", async () => {
+    await thread([
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "Four.",
+        code: [],
+        tools: [],
+        reasoning: { text: "Add two to two.", ms: null },
+        end: "done",
+        at: "2026-10-27T09:00:03.000Z",
+      },
+    ]);
+
+    expect(answer()?.textContent).toMatch(/^Four\./u);
+  });
+
   it("keeps a short answer's reasoning together behind a second disclosure", async () => {
     await thread([
       asked,
