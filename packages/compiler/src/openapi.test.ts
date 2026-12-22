@@ -913,6 +913,7 @@ describe("a spec as tools", () => {
         "valueOf",
         "constructor",
         "__proto__",
+        "prototype",
         "hasOwnProperty",
       ].flatMap((name) => [
         { items: "data", offset: name, limit: "size", most: 10 },

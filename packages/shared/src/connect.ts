@@ -2163,12 +2163,14 @@ export const specSchemeSchema = z
 export const specPageMost = 10_000;
 
 // A name an object has of its own (`toString`) reads as it where an
-// argument or a property is left out: none names a parameter or a list.
+// argument or a property is left out, and `prototype` is one of the keys a
+// value's descriptor refuses (runtime's `unsafeKeys`, which shared can't
+// import): none names a parameter or a list.
 const specNameSchema = z
   .string()
   .min(1)
   .max(64)
-  .refine((name) => !(name in Object.prototype), {
+  .refine((name) => !(name in Object.prototype) && name !== "prototype", {
     message: "A name every object has can't name a parameter or a property.",
   });
 

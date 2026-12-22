@@ -803,7 +803,6 @@ const readByOffset = (
   return names.every((name) => {
     const field = Object.hasOwn(fields, name) ? fields[name] : undefined;
     return (
-      named.some((declared) => declared.name === name) &&
       named.every(
         (declared) => declared.name !== name || declared.where === "query"
       ) &&

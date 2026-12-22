@@ -160,7 +160,6 @@ const requestOf = (
 };
 
 const handlerOf = (operation: SpecOperation, indent: string): string => {
-  const call = requestOf(operation, "schema");
   const takes =
     operation.parameters.length + operation.body.length > 0 ? "args" : "_args";
   const { page } = operation;
@@ -186,6 +185,7 @@ const handlerOf = (operation: SpecOperation, indent: string): string => {
       `${indent}}`,
     ].join("\n");
   }
+  const call = requestOf(operation, "schema");
   if (page !== undefined) {
     const items = page.items.map((name) => read(name, false)).join("");
     let next = "null";
