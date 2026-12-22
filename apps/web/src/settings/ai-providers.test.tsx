@@ -111,16 +111,21 @@ const fakeAiProviders = ({
   switchHeld?: Promise<unknown>;
   /**
    * How core's check of a new key with its provider goes, before it is
-   * saved; `unlisted` is a custom endpoint with no list of models to ask.
+   * saved. An endpoint of one's own is saved without a check.
    */
-  check?: "works" | "refused" | "unavailable" | "unlisted";
+  check?: "works" | "refused" | "unavailable";
   /** What core's answer to an add waits for. */
   addHeld?: Promise<unknown>;
   /** Core saved the key but couldn't add its starting model to the chats. */
   modelSetupFails?: boolean;
   /** The page's first read after a key was added fails. */
   readFailsAfterAdd?: boolean;
-  connected?: { provider: OrganizationProviderId; status?: AiProviderStatus }[];
+  connected?: {
+    provider: OrganizationProviderId;
+    status?: AiProviderStatus;
+    /** When its key was saved; before everything recorded, unless given. */
+    savedAt?: number;
+  }[];
   choice?: AiModelChoiceNow | null;
   tested?: AiProviderTest;
   platform?: AiPlatformUse[];
@@ -145,9 +150,10 @@ const fakeAiProviders = ({
     status,
     models: catalogs[provider],
   });
-  let providers = connected.map(({ provider, status }) =>
-    listed(provider, "sk-old-key-0000", null, status)
-  );
+  let providers = connected.map(({ provider, status, savedAt }) => {
+    const saved = listed(provider, "sk-old-key-0000", null, status);
+    return savedAt === undefined ? saved : { ...saved, updatedAt: savedAt };
+  });
   let choice: AiModelChoiceNow | null = initial;
   let small = initialSmall;
   let addedYet = false;
@@ -222,6 +228,7 @@ const fakeAiProviders = ({
       }
       addedYet = true;
       saves += 1;
+      const checked = request.provider !== "openai-compatible";
       const added = {
         ...listed(
           request.provider,
@@ -246,13 +253,13 @@ const fakeAiProviders = ({
         starting === undefined ||
         (choice !== null && choice.defaultModel !== null)
       ) {
-        return { ...added, addedModel: null, checked: check !== "unlisted" };
+        return { ...added, addedModel: null, checked };
       }
       choice = {
         defaultModel: starting.model,
         fallbacks: choice?.fallbacks ?? [],
       };
-      return { ...added, addedModel: starting, checked: check !== "unlisted" };
+      return { ...added, addedModel: starting, checked };
     },
     test: async (
       provider: OrganizationProviderId,
@@ -529,15 +536,17 @@ const choice = (label: string): HTMLElement => {
   return found;
 };
 
+/** Puts `value` in `field`, and React hears it. */
+const typed = (field: HTMLInputElement, value: string): void => {
+  const prototype = Reflect.getPrototypeOf(field) ?? {};
+  Reflect.getOwnPropertyDescriptor(prototype, "value")?.set?.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+};
+
 /** Sets `value` in `field`, as React hears a person type it. */
 const enter = async (field: HTMLInputElement, value: string): Promise<void> => {
   await act(async () => {
-    const prototype = Reflect.getPrototypeOf(field) ?? {};
-    Reflect.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
-      field,
-      value
-    );
-    field.dispatchEvent(new Event("input", { bubbles: true }));
+    typed(field, value);
     await Promise.resolve();
   });
   await settled();
@@ -554,9 +563,10 @@ const paste = async (field: HTMLInputElement, value: string): Promise<void> => {
       clipboardData: data,
     });
     field.dispatchEvent(event);
+    typed(field, value);
     await Promise.resolve();
   });
-  await enter(field, value);
+  await settled();
 };
 
 /** The options `control` offers, once it is opened: in its own list, not one still closing. */
@@ -1315,6 +1325,19 @@ describe("Settings › AI providers", () => {
           },
         },
         { provider: "mistral" },
+        {
+          // Failed before the key now kept was saved: the old key's.
+          provider: "gemini",
+          status: {
+            lastOkAt: null,
+            lastFailedAt: at,
+            lastFailure: "auth",
+            lastStatus: 401,
+            failingClass: null,
+            failingSince: null,
+          },
+          savedAt: at + 1,
+        },
       ],
     });
     await shown(api);
@@ -1328,7 +1351,13 @@ describe("Settings › AI providers", () => {
       working: (rows[0] ?? "").includes("Working"),
       failing: /It refused the key\..*Not working/u.test(rows[1] ?? ""),
       unused: (rows[2] ?? "").includes("Not used yet"),
-    }).toStrictEqual({ working: true, failing: true, unused: true });
+      replaced: (rows[3] ?? "").includes("Not used yet"),
+    }).toStrictEqual({
+      working: true,
+      failing: true,
+      unused: true,
+      replaced: true,
+    });
   });
 
   it("chooses the main model, then orders its fallbacks", async () => {
@@ -1542,6 +1571,10 @@ describe("Settings › AI providers", () => {
     expect(text()).toContain("•••• a3f2");
     expect(document.body.innerHTML).not.toContain(pastedKey);
 
+    await escape();
+    await vi.waitFor(() => {
+      expect(openDialog()).toBeNull();
+    });
     await manage("OpenAI");
     await press(dialogButton("Remove key"));
     expect(asked.filter(([what]) => what === "remove")).toStrictEqual([]);
@@ -1649,7 +1682,6 @@ describe("Settings › AI providers", () => {
   it("says a key saved without a check, and calls it accepted nowhere", async () => {
     const { api } = fakeAiProviders({
       connected: [{ provider: "openai-compatible" }],
-      check: "unlisted",
     });
     await shown(api);
 
@@ -1659,9 +1691,7 @@ describe("Settings › AI providers", () => {
       expect(openDialog()).toBeNull();
     });
     expect({
-      said: text().includes(
-        "The key was saved without a check. Check again tries it with a real request."
-      ),
+      said: text().includes("The key was saved without a check."),
       accepted: text().includes("Key accepted and saved."),
     }).toStrictEqual({ said: true, accepted: false });
   });
@@ -1814,7 +1844,7 @@ describe("Settings › AI providers", () => {
       expect(text()).toContain("Not working");
     });
 
-    await replaceKey("OpenAI", pastedKey);
+    await sendKey("New key", pastedKey);
 
     expect(text()).not.toContain("Not working");
   });

@@ -2526,11 +2526,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         later: after(stillFailing.lastFailedAt, stillFailing.failingSince),
         how: stillFailing.lastFailure,
         shows: stillFailing.failingClass,
-        replaced: {
-          since: replaced.failingSince,
-          failedAt: replaced.lastFailedAt,
-          how: replaced.lastFailure,
-        },
+        replaced: replaced.failingSince,
         failingAgain: after(
           failingAgain.failingSince,
           stillFailing.lastFailedAt
@@ -2547,37 +2543,11 @@ describe("AI providers", { timeout: 60_000 }, () => {
         later: true,
         how: "auth",
         shows: "refused",
-        replaced: { since: null, failedAt: null, how: null },
+        replaced: null,
         failingAgain: true,
         down: { shows: "not_answering", since: true },
         workingAgain: null,
       });
-    });
-
-    it("says nothing of the old key's success once another key replaces it", async () => {
-      await connected(compatibleCase);
-      const { admin: by } = await admin();
-      const statusNow = async () => {
-        const { providers } = await by.api.aiProviders.list();
-        return providers[0]?.status ?? null;
-      };
-      await models(env).call(await callOf(compatibleCase.model));
-      const worked = await statusNow();
-      const unlisted = newKey();
-      await planChecks(unlisted, [{ status: 404 }]);
-
-      const saved = await by.api.aiProviders.add({
-        provider: "openai-compatible",
-        key: unlisted,
-        baseUrl: compatibleCase.baseUrl ?? "",
-      });
-      const replaced = await statusNow();
-
-      expect({
-        worked: typeof worked?.lastOkAt,
-        checked: saved.checked,
-        lastOkAt: replaced?.lastOkAt ?? null,
-      }).toStrictEqual({ worked: "number", checked: false, lastOkAt: null });
     });
 
     it("reads as not answering once an answer breaks off or its deadline passes with it still out, whatever the request is charged", async () => {

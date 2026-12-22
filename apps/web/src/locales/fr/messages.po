@@ -24732,8 +24732,8 @@ msgid "The key its server takes. Grasp keeps it sealed and never shows it again.
 msgstr "La clé que son serveur accepte. Grasp la conserve scellée et ne l’affiche plus jamais."
 
 #: src/settings/ai-providers.tsx
-msgid "The key was saved without a check. Check again tries it with a real request."
-msgstr "La clé a été enregistrée sans vérification. « Vérifier à nouveau » l’essaie avec une vraie requête."
+msgid "The key was saved without a check."
+msgstr "La clé a été enregistrée sans vérification."
 
 #: src/onboarding/ai-choice.tsx
 msgid "The key was saved, but it can’t answer yet. {reason}"

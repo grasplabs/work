@@ -189,7 +189,10 @@ const useConnect = (listing: AiProvidersListing | undefined) => {
           model !== undefined &&
           current?.startsWith(`${provider}/`) !== true
         ) {
-          await session.aiProviders.setModels({ defaultModel: model });
+          await session.aiProviders.setModels({
+            defaultModel: model,
+            fallbacks: listing?.choice?.fallbacks ?? [],
+          });
         }
         if (listing?.source === "grasp") {
           await session.aiProviders.setSource("own");
@@ -355,9 +358,8 @@ export const AiChoice = ({
               .catch((error: unknown) =>
                 error instanceof Error ? error : new Error(String(error))
               );
-            if (failed === null) {
-              await router.invalidate({ sync: true });
-            }
+            // Read again either way: a failure may leave the key saved.
+            await router.invalidate({ sync: true });
             onConnecting(false);
             if (failed !== null) {
               throw failed;

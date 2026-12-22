@@ -8,7 +8,6 @@ import type {
   AiProviderAdded,
   AiProviderListed,
   AiProvidersListing,
-  AiProviderStatus,
   AiSmallModelListed,
   AiSource,
   GraspAiListed,
@@ -314,9 +313,10 @@ const hasMark = (provider: OrganizationProviderId): boolean =>
 /** How a provider's calls went lately: a word for its badge, and why where they fail. */
 const useStatus = () => {
   const { t, i18n } = useLingui();
-  return (
-    status: AiProviderStatus | null
-  ): {
+  return ({
+    status,
+    updatedAt,
+  }: Pick<AiProviderListed, "status" | "updatedAt">): {
     word: string;
     tone: "success" | "destructive" | "default";
     why?: string;
@@ -325,7 +325,12 @@ const useStatus = () => {
     if (status === null) {
       return unused;
     }
-    const { lastOkAt, lastFailedAt, lastFailure } = status;
+    // What was recorded before this key was saved was the old key's.
+    const since = (at: number | null) =>
+      at !== null && at >= updatedAt ? at : null;
+    const lastOkAt = since(status.lastOkAt);
+    const lastFailedAt = since(status.lastFailedAt);
+    const { lastFailure } = status;
     if (
       lastOkAt !== null &&
       (lastFailedAt === null || lastOkAt >= lastFailedAt)
@@ -562,7 +567,7 @@ const ManageKey = ({
   const [checked, setChecked] = useState<KeyState>();
   const { label } = provider;
   const last = provider.mask.replace("…", "");
-  const state = checked ?? keyStateOf(statusOf(provider.status));
+  const state = checked ?? keyStateOf(statusOf(provider));
   const endpoint = provider.provider === "openai-compatible";
   const [outputLimit, setOutputLimit] = useState(
     provider.maxOutputTokens ?? null
@@ -588,8 +593,8 @@ const ManageKey = ({
     }
     try {
       const { model, caveat } = await onReplace(key, outputLimit);
+      // The page says it: nothing to read here, so the dialog closes.
       if (caveat) {
-        onDone();
         return "";
       }
       // Accepted is not yet working: the dot waits for a call or a check.
@@ -724,7 +729,7 @@ const ProviderRow = ({
     testModel ?? undefined
   );
   const last = provider.mask.replace("…", "");
-  const status = statusOf(provider.status);
+  const status = statusOf(provider);
   // A line of its own only where something is wrong.
   const trouble = status.why;
   return (
@@ -2027,9 +2032,7 @@ export const AiProvidersSettings = ({
           listing.source === "grasp" ? null : (added.addedModel?.name ?? null);
         if (!added.checked) {
           set.caveat = true;
-          setNotice(
-            t`The key was saved without a check. Check again tries it with a real request.`
-          );
+          setNotice(t`The key was saved without a check.`);
         }
       } catch (error) {
         if (codeOf(error) !== "ai_provider.model_setup_failed") {
@@ -2118,8 +2121,8 @@ export const AiProvidersSettings = ({
                     key={provider.provider}
                     editable={editable}
                     // Only the key the dialog shows: one another admin
-                    // saved since stays, and the page says nothing was
-                    // deleted, as the dialog goes with the row it was on.
+                    // saved since stays, and the dialog says nothing was
+                    // deleted.
                     onDelete={async () => {
                       await changeOrThrow(async (session) => {
                         await session.aiProviders.remove(
@@ -2134,7 +2137,6 @@ export const AiProvidersSettings = ({
                         ) {
                           const { label } = provider;
                           const why = t`Someone saved a new ${label} key since you opened it, so nothing was deleted.`;
-                          setNotice(why);
                           throw new Error(why);
                         }
                       });

@@ -64,7 +64,8 @@ type Phase =
  * the field, how it goes, on one line kept at all times so nothing under
  * it moves; a key that didn't work is cleared and the field keeps the
  * focus for the next. `onWorked` runs a beat after it worked, with the
- * field read only until then, and not at all once the field is gone.
+ * field read only until then, at once where there are no words to read, and
+ * not at all once the field is gone.
  */
 export const PasteKey = ({
   label,
@@ -87,6 +88,8 @@ export const PasteKey = ({
   // Gone with its dialog, a `onWorked` still to come must not shut the next.
   const shown = useRef(true);
   const later = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Set as a send starts: two can come before the next render.
+  const sending = useRef(false);
   useEffect(() => {
     shown.current = true;
     return () => {
@@ -96,16 +99,17 @@ export const PasteKey = ({
   }, []);
   const send = async (): Promise<void> => {
     const given = key.trim();
-    if (given === "" || phase.is === "checking") {
+    if (given === "" || sending.current) {
       return;
     }
+    sending.current = true;
     setPhase({ is: "checking" });
     try {
       const words = await check(given);
       setKey("");
       setPhase({ is: "worked", words });
       if (onWorked !== undefined && shown.current) {
-        later.current = setTimeout(onWorked, 900);
+        later.current = setTimeout(onWorked, words === "" ? 0 : 900);
       }
     } catch (error) {
       // A key that didn't work isn't kept in the field: the next goes in.
@@ -121,6 +125,7 @@ export const PasteKey = ({
         field.current?.focus();
       });
     }
+    sending.current = false;
   };
   const reason = phase.is === "failed" ? phase.reason : "";
   return (

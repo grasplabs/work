@@ -410,11 +410,16 @@ export const saveAiProviderKey = async (
     mask: maskOf(key),
     baseUrl,
     maxOutputTokens,
-    updatedAt: now,
   };
   const insert = db
     .insert(aiProviderKeys)
-    .values({ provider, ...kept, createdAt: now });
+    .values({ provider, ...kept, createdAt: now, updatedAt: now });
+  // `updatedAt` names a save for the compare-and-set of the next one and of
+  // a removal, so a replacement never keeps it, even in the same millisecond.
+  const replacing = {
+    ...kept,
+    updatedAt: sql`max(${now.getTime()}, ${aiProviderKeys.updatedAt} + 1)`,
+  };
   /**
    * Over the key of that save alone (`savedAt`), else over none: nothing is
    * written, nor recorded, where someone saved or removed one since.
@@ -434,7 +439,7 @@ export const saveAiProviderKey = async (
         entry("ai_provider.replaced"),
         sql`EXISTS (SELECT 1 FROM ${aiProviderKeys} WHERE ${same})`
       ),
-      db.update(aiProviderKeys).set(kept).where(same).returning(),
+      db.update(aiProviderKeys).set(replacing).where(same).returning(),
     ]);
     return replaced;
   };
@@ -446,7 +451,10 @@ export const saveAiProviderKey = async (
       outboxedWhere(db, entry("ai_provider.added"), sql`NOT ${had}`),
       outboxedWhere(db, entry("ai_provider.replaced"), had),
       insert
-        .onConflictDoUpdate({ target: aiProviderKeys.provider, set: kept })
+        .onConflictDoUpdate({
+          target: aiProviderKeys.provider,
+          set: replacing,
+        })
         .returning(),
     ]);
     return written;

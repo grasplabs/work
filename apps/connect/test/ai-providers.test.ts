@@ -34,6 +34,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vite-plus/test";
 import { ZodError } from "zod";
@@ -1286,8 +1287,16 @@ describe("AI providers in connect", () => {
       ]);
     });
 
-    it("writes and records nothing where another key was saved since the check", async () => {
+    it("writes and records nothing where another key was saved since the check, even within one millisecond", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       nextAnswer = () => Response.json({ data: [] });
+      await connect().saveAiProviderKey(
+        { provider: "openai", key: newKey() },
+        byAdmin
+      );
       const slow = { provider: "openai", key: newKey() } as const;
       const { replaces } = await connect().checkAiProviderKey(slow);
       const newer = newKey();
@@ -1307,7 +1316,7 @@ describe("AI providers in connect", () => {
         actions: events.map(({ action }) => action),
       }).toStrictEqual({
         masks: [`…${newer.slice(-4)}`],
-        actions: ["ai_provider.added"],
+        actions: ["ai_provider.added", "ai_provider.replaced"],
       });
     });
   });

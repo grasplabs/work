@@ -85,9 +85,12 @@ const settled = async (): Promise<void> => {
 const pasted = async ({
   tested,
   replaced = false,
+  choice = null,
 }: {
   tested: AiProviderTest;
   replaced?: boolean;
+  /** The models chosen before the step; core adds none over them. */
+  choice?: AiProvidersListing["choice"];
 }) => {
   const asked: unknown[][] = [];
   let ready = 0;
@@ -103,7 +106,8 @@ const pasted = async ({
           addedAt: replaced ? 1 : 2,
           updatedAt: 2,
           status: null,
-          addedModel: { model, name: "Claude Sonnet 5.5" },
+          addedModel:
+            choice === null ? { model, name: "Claude Sonnet 5.5" } : null,
           checked: true,
         });
       },
@@ -113,6 +117,10 @@ const pasted = async ({
       },
       remove: async (provider: string, savedAt?: number) => {
         asked.push(["remove", provider, savedAt]);
+        await Promise.resolve();
+      },
+      setModels: async (chosen: unknown) => {
+        asked.push(["setModels", chosen]);
         await Promise.resolve();
       },
       setSource: async (source: AiSource) => {
@@ -127,7 +135,7 @@ const pasted = async ({
         <>
           <TopErrorBar />
           <AiChoice
-            ai={{ listing, ready: false }}
+            ai={{ listing: { ...listing, choice }, ready: false }}
             onConnecting={() => {
               // The step's Continue is not part of this.
             }}
@@ -210,13 +218,18 @@ describe("a key pasted on the setup's AI step", () => {
     document.body.replaceChildren();
   });
 
-  it("switches to the organization's own key once a model answers on it", async () => {
-    const { asked, ready } = await pasted({ tested: { ok: true, model } });
+  it("chooses the model that answers, keeping the fallbacks, and switches to the organization's own key", async () => {
+    const fallbacks = ["mistral/mistral-small-latest"];
+    const { asked, ready } = await pasted({
+      tested: { ok: true, model },
+      choice: { defaultModel: "openai/gpt-5.4", fallbacks },
+    });
 
     expect({ asked, ready }).toStrictEqual({
       asked: [
         ["add", "anthropic"],
         ["test", "anthropic", model],
+        ["setModels", { defaultModel: model, fallbacks }],
         ["setSource", "own"],
       ],
       ready: 1,
