@@ -6,7 +6,7 @@ import type {
   ChatRating,
   ShownMention,
 } from "@grasp-os/shared/chat";
-import { chatSubjectSchema } from "@grasp-os/shared/subject";
+import { chatAboutSchema } from "@grasp-os/shared/subject";
 import { eq } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { z } from "zod";
@@ -222,7 +222,8 @@ export type ChatListed = z.infer<typeof chatListedSchema>;
  * (`Workspace.chatChanged`): whether one runs, whether it waits on its
  * person's decision on a change instead, and a title for its first
  * question with the seed it replaces; and what the chat is about (null for
- * nothing so far) and whether it is in Plan mode (chat-binding.ts).
+ * nothing in particular, left out until that is decided) and whether it is
+ * in Plan mode (chat-binding.ts).
  */
 export const turnToldSchema = z.strictObject({
   running: z.boolean().optional(),
@@ -230,7 +231,7 @@ export const turnToldSchema = z.strictObject({
   title: z
     .strictObject({ seed: z.string(), title: z.string().min(1) })
     .optional(),
-  about: chatSubjectSchema.nullable().optional(),
+  about: chatAboutSchema.nullable().optional(),
   planMode: z.boolean().optional(),
 });
 export type TurnTold = z.infer<typeof turnToldSchema>;

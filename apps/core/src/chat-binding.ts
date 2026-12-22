@@ -1,6 +1,7 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import type { ChatBinding, ChatMode } from "@grasp-os/shared/chat";
 import type {
+  ChatAbout,
   ChatSubject,
   ChatSubjectKind,
   Subject,
@@ -48,8 +49,8 @@ export interface Approving {
 
 /** Whether `a` and `b` name the same thing. */
 export const sameSubject = (
-  a: Pick<Subject, "kind" | "id">,
-  b: Pick<Subject, "kind" | "id">
+  a: Subject | ChatAbout,
+  b: Subject | ChatAbout
 ): boolean => a.kind === b.kind && a.id === b.id;
 
 /** `names` with those of `more`, each once, sorted. */
@@ -75,7 +76,7 @@ export class ChatBindingRecord {
    * What the chat is about: null for nothing in particular, for good;
    * `undefined` while nothing decided it (`binding`).
    */
-  about(): ChatSubject | null | undefined {
+  about(): ChatAbout | null | undefined {
     const row = this.#db.select().from(binding).get();
     if (row === undefined) {
       return undefined;
@@ -116,7 +117,7 @@ export class ChatBindingRecord {
    * Makes the chat about `about` (null for nothing in particular), for
    * good: only once, so one that came first stands.
    */
-  settle(about: ChatSubject | null): void {
+  settle(about: ChatAbout | null): void {
     this.#db
       .insert(binding)
       .values({
@@ -500,14 +501,15 @@ export class ChatBindingRecord {
   }
 
   /**
-   * What a turn of the chat may change: in a chat about something, that
-   * and what Build it made in it; in any other, what `built` names for the
-   * turn Build it asks; `undefined` for a turn held to nothing but its
-   * person's own permissions.
+   * What a turn of the chat may change: in a chat about an App or a
+   * workflow, that and what Build it made in it; in any other, one with a
+   * teammate too, what `built` names for the turn Build it asks;
+   * `undefined` for a turn held to nothing but its person's own
+   * permissions.
    */
   targets(built: readonly ChatSubject[]): ChatSubject[] | undefined {
     const about = this.about() ?? null;
-    if (about === null) {
+    if (about === null || about.kind === "teammate") {
       return built.length === 0 ? undefined : [...built];
     }
     const parts = this.#db

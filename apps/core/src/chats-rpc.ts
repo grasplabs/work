@@ -45,8 +45,8 @@ import { errorFields, log } from "@grasp-os/shared/log";
 import type { OfferedModels } from "@grasp-os/shared/models";
 import { requireBuilder } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { chatSubjectSchema } from "@grasp-os/shared/subject";
-import type { ChatSubject } from "@grasp-os/shared/subject";
+import { chatAboutSchema } from "@grasp-os/shared/subject";
+import type { ChatAbout } from "@grasp-os/shared/subject";
 import { workflowTitleSchema } from "@grasp-os/shared/workflow-resources";
 import { z } from "zod";
 
@@ -62,6 +62,7 @@ import {
   mentionsOf,
 } from "./chat-mentions.ts";
 import { builtSubject } from "./chat-subjects.ts";
+import { chatTeammate } from "./chat-teammate.ts";
 import { questionSchema, stopReason } from "./chat-turn.ts";
 import { personOf } from "./connections.ts";
 import { callObject, chatSession, workspace } from "./durable-objects.ts";
@@ -103,7 +104,7 @@ const ratedSchema = z.strictObject({
 const askedSchema = lazy(() =>
   questionSchema.omit({ built: true }).extend({
     model: questionSchema.shape.model.unwrap(),
-    about: chatSubjectSchema.optional(),
+    about: chatAboutSchema.optional(),
     planMode: z.literal(true).optional(),
     mentions: chatMentionsSchema.optional(),
     key: requestKeySchema.optional(),
@@ -533,28 +534,44 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
   }
 
   /**
-   * The person's own chats about an App or a workflow they may change
-   * (`ChatsApi.listForSubject`), from their list: a page of them, in its
-   * order.
+   * The person's own chats about an App or a workflow they may change, or
+   * with a teammate (`ChatsApi.listForSubject`), from their list: a page
+   * of them, in its order.
    */
   async listForSubject(
-    subject: ChatSubject,
+    subject: ChatAbout,
     options?: ChatListOptions
   ): Promise<ChatSummary[]> {
     return await withPerson(this.#check, async (person) => {
-      const about = chatSubjectSchema.safeParse(subject);
+      const about = chatAboutSchema.safeParse(subject);
       const asked = chatListOptionsSchema.safeParse(options ?? {});
       if (!about.success || !asked.success) {
         throw agentErrors.create("agent.invalid_request");
       }
-      // One they may change: an archived App has no chat to carry on in.
-      const { kind, id } = await builtSubject(this.#env, person, about.data);
       return await this.#chatsOf(person.userId).chats(
         person.userId,
         asked.data,
-        { kind, id }
+        // One they may change: an archived App has no chat to carry on in.
+        // Their chats with a teammate are theirs whatever became of it.
+        about.data.kind === "teammate"
+          ? about.data
+          : await this.#aboutOf(person, about.data)
       );
     });
+  }
+
+  /**
+   * What the page names a chat is about (`named`), as core finds `person`
+   * may ask of it now: the App or workflow they build, or the teammate
+   * they may chat with. Refused otherwise.
+   */
+  async #aboutOf(person: Identity, named: ChatAbout): Promise<ChatAbout> {
+    if (named.kind === "teammate") {
+      await chatTeammate(this.#env, person.userId, named.id);
+      return named;
+    }
+    const { kind, id } = await builtSubject(this.#env, person, named);
+    return { kind, id };
   }
 
   async connectors(): Promise<MentionableConnector[]> {
@@ -797,7 +814,10 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             start === undefined ? await this.#idOf(chatId) : chatIdOf(chatId);
           const chats = this.#chatsOf(person.userId);
           if (start !== undefined) {
-            await this.#start(person, id, start);
+            await this.#start(person, id, {
+              ...start,
+              ...(named?.kind === "teammate" ? { about: named } : {}),
+            });
             // Made: its page may follow it now, while its question is set up.
             made();
           }
@@ -811,9 +831,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             return;
           }
           const [about, mentions] = await Promise.all([
-            named === undefined
-              ? undefined
-              : builtSubject(this.#env, person, named),
+            named === undefined ? undefined : this.#aboutOf(person, named),
             picked === undefined || picked.length === 0
               ? undefined
               : mentionsOf(this.#env, person, id, picked),
@@ -823,9 +841,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
             person.userId,
             {
               ...asked,
-              ...(about === undefined
-                ? {}
-                : { about: { kind: about.kind, id: about.id } }),
+              ...(about === undefined ? {} : { about }),
               ...(mentions === undefined ? {} : { mentions }),
             },
             key

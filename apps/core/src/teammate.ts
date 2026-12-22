@@ -341,6 +341,18 @@ export class Teammate extends CoreObject {
     await live(this.env, user, key, "owner");
     return result;
   }
+  /**
+   * The playbook as it stands, for a chat of its owner's or its backup's
+   * with it (chat-teammate.ts): read with nothing awaited after the check
+   * of their right to it.
+   */
+  async instructions(
+    user: string,
+    key: Pick<Key, "teammateId">
+  ): Promise<string> {
+    await live(this.env, user, key, "review");
+    return this.#book().body;
+  }
   async savePlaybook(by: Identity, key: Input<"savePlaybook">) {
     return await this.#serial(async () => {
       await live(this.env, by.userId, key, "owner");

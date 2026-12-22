@@ -8,7 +8,7 @@ import { useCore } from "../use-core.ts";
 import { stopViewing } from "./active-chat.ts";
 import type { ShownPage } from "./active-chat.ts";
 import type { ChatBuildsRead } from "./builds.tsx";
-import { slotOf, subjectOf } from "./chat-subject.ts";
+import { subjectOf, workedOn, slotOf } from "./chat-subject.ts";
 import type { GlobalChat } from "./global-chat.tsx";
 
 // What Grasp's chat is about, as its box says it (subject-bar.tsx): the
@@ -91,7 +91,7 @@ const aboutOf = ({
   view: { binding },
 }: GlobalChat): ChatSubject | undefined => {
   if (binding !== undefined) {
-    return binding.about ?? undefined;
+    return workedOn(binding.about);
   }
   return slot === home.slot && home.checking ? undefined : subjectOf(slot);
 };

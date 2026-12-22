@@ -21,7 +21,8 @@ import type { Authority } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
 import { canBuild, isAdmin, roleSchema } from "@grasp-os/shared/roles";
 import { chatSubjectSchema } from "@grasp-os/shared/subject";
-import type { ChatSubject } from "@grasp-os/shared/subject";
+import type { ChatAbout, ChatSubject } from "@grasp-os/shared/subject";
+import { teammateErrors } from "@grasp-os/shared/teammates";
 import { z } from "zod";
 
 import { reachableTools } from "./agent-connections.ts";
@@ -198,11 +199,12 @@ export type Question = z.input<typeof questionSchema>;
 /**
  * A question with what it says of its chat, which the chat's own object
  * takes before its turn (chat-session.ts `send`): what the chat is about,
- * as core found the person may build it (`ChatQuestion.about`), and
- * whether it puts the chat in Plan mode (`ChatQuestion.planMode`).
+ * as core found the person may build it, or chat with it
+ * (`ChatQuestion.about`), and whether it puts the chat in Plan mode
+ * (`ChatQuestion.planMode`).
  */
 export type AskedQuestion = Question & {
-  about?: ChatSubject;
+  about?: ChatAbout;
   planMode?: true;
 };
 
@@ -299,6 +301,12 @@ export const turnStopError = (stop: TurnStop): Error => {
     }
     case "person_inactive": {
       return permissionErrors.create("permission.person_inactive");
+    }
+    case "teammate_gone": {
+      return teammateErrors.create("teammate.not_found");
+    }
+    case "teammate_paused": {
+      return teammateErrors.create("teammate.paused");
     }
     case "unreadable": {
       return internalErrors.create("internal.unexpected");

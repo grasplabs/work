@@ -9,7 +9,11 @@ import type {
   ChatQuestionCredential,
   ModelEffort,
 } from "@grasp-os/shared/models";
-import { chatSubjectKinds, subjectKinds } from "@grasp-os/shared/subject";
+import {
+  chatAboutKinds,
+  chatSubjectKinds,
+  subjectKinds,
+} from "@grasp-os/shared/subject";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -244,8 +248,9 @@ export const pendingWrite = sqliteTable(
 /**
  * What the chat is about, and its mode (chat-binding.ts): one row, written
  * with the chat's first question, or as Build it makes what the chat was
- * started to make, and its subject never changed after. Both null for a
- * chat about nothing in particular, for good. No row: not decided yet (no
+ * started to make, and its subject never changed after: an App, a
+ * workflow, or the teammate the chat is with, of whom it keeps the ID
+ * alone. Both null for a chat about nothing in particular, for good. No row: not decided yet (no
  * question, or a chat started to make something not made yet), or a chat
  * from before chats were bound, which stays about nothing. The one record
  * of what the chat's agent may change: its person's list only has a copy
@@ -255,7 +260,7 @@ export const binding = sqliteTable(
   "binding",
   {
     slot: integer().primaryKey(),
-    subjectKind: text("subject_kind", { enum: chatSubjectKinds }),
+    subjectKind: text("subject_kind", { enum: chatAboutKinds }),
     subjectId: text("subject_id"),
     mode: text({ enum: ["default", "plan"] })
       .notNull()

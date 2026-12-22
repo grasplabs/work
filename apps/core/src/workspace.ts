@@ -10,6 +10,7 @@ import type {
   ChatListOptions,
   ChatListUpdate,
   ChatMake,
+  ChatStart,
   ChatSearchHit,
   ChatSearchSnippet,
   ChatSummary,
@@ -47,7 +48,7 @@ import {
 import type { ChatId, ChatRef, ConnectionId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { bindingNameSchema } from "@grasp-os/shared/permissions";
-import type { ChatSubject } from "@grasp-os/shared/subject";
+import type { ChatAbout } from "@grasp-os/shared/subject";
 import { briefItemIdPattern } from "@grasp-os/shared/waiting";
 import {
   and,
@@ -190,7 +191,7 @@ const makeOf = ({
 const subjectOf = ({
   subjectKind,
   subjectId,
-}: Pick<Chat, "subjectKind" | "subjectId">): ChatSubject | null =>
+}: Pick<Chat, "subjectKind" | "subjectId">): ChatAbout | null =>
   subjectKind === null || subjectId === null
     ? null
     : { kind: subjectKind, id: subjectId };
@@ -361,6 +362,13 @@ const notDeleting = sql`not exists (select 1 from ${chatDeletes} where ${chatDel
  */
 const shownInGrasp = (personId: string) =>
   and(eq(chats.personId, personId), notDeleting);
+
+/**
+ * The chats of a person's ordinary list, archived or not: all but those
+ * with a teammate, which they find by it (`ChatsApi.listForSubject`) and
+ * by search.
+ */
+const ordinary = sql`${chats.subjectKind} is not 'teammate'`;
 
 /** A person's or team's workspace: chats and the Code Mode agent on Pi. */
 export class Workspace extends CoreObject {
@@ -573,7 +581,9 @@ export class Workspace extends CoreObject {
    * from the start, audited so, when the run's App is. All in the same
    * transaction: no turn can read the report before the chat carries it.
    *
-   * Started by "Make something" (`make`), it keeps what it came to make.
+   * Started by "Make something" (`make`), it keeps what it came to make;
+   * with a teammate (`named.about`), who that is, until the chat's own
+   * object tells what it is about.
    * A conversation in a chat app is
    * no chat (channel-conversation.ts), so every chat here came through
    * Grasp's own app.
@@ -595,7 +605,7 @@ export class Workspace extends CoreObject {
     personId: string,
     by?: AuditActor,
     make?: ChatMake,
-    named?: { id: ChatId; key: string }
+    named?: { id: ChatId; key: string; about?: ChatStart["about"] }
   ): Chat {
     if (make?.kind === "agent") {
       throw agentErrors.create("agent.invalid_request");
@@ -644,6 +654,8 @@ export class Workspace extends CoreObject {
           lastAt: now,
           personId,
           makeKind: make?.kind ?? null,
+          subjectKind: named?.about?.kind ?? null,
+          subjectId: named?.about?.id ?? null,
           // Nothing seen yet: every answer is news until its person looks.
           readUpTo: 0,
         })
@@ -672,12 +684,7 @@ export class Workspace extends CoreObject {
   startChat(
     chatId: unknown,
     personId: string,
-    start: {
-      key: string;
-      title: string;
-      make?: ChatMake | undefined;
-      by: AuditActor;
-    }
+    start: ChatStart & { by: AuditActor }
   ): void {
     const named = newChatIdSchema.safeParse(chatId);
     if (!named.success) {
@@ -686,6 +693,7 @@ export class Workspace extends CoreObject {
     this.createChat(start.title, personId, start.by, start.make, {
       id: named.data,
       key: start.key,
+      about: start.about,
     });
   }
 
@@ -1417,9 +1425,10 @@ export class Workspace extends CoreObject {
    * A page of `personId`'s chats in Grasp (`shownInGrasp`), in the list's
    * order (`listOrder`): at most `chatListPage`, from the start or after
    * `before`. Those they archived only with `archived`, and then only
-   * those. With `about`, only those about that App or workflow
-   * (`ChatBinding.about`), as their own objects told last, by the index on
-   * it (`chats_subject`). Read by the index on the list's order, so a page costs its rows, however many
+   * those. With `about`, only those about that App or workflow, or with
+   * that teammate (`ChatBinding.about`), as their own objects told last, by
+   * the index on it (`chats_subject`); without, those of the ordinary list
+   * (`ordinary`). Read by the index on the list's order, so a page costs its rows, however many
    * chats there are: SQLite plans the page after `before` as `SEARCH chats
    * USING INDEX chats_person (person_id=? AND (last_at,id)<(?,?))`, in
    * the index's order, with no sort.
@@ -1427,7 +1436,7 @@ export class Workspace extends CoreObject {
   chats(
     personId: string,
     { archived = false, before }: ChatListOptions = {},
-    about?: ChatSubject
+    about?: ChatAbout
   ): ChatSummary[] {
     return this.#db
       .select(summaryColumns)
@@ -1436,7 +1445,7 @@ export class Workspace extends CoreObject {
         and(
           shownInGrasp(personId),
           about === undefined
-            ? undefined
+            ? ordinary
             : and(
                 eq(chats.subjectKind, about.kind),
                 eq(chats.subjectId, about.id)
@@ -1721,21 +1730,29 @@ export class Workspace extends CoreObject {
    * Keeps what chat `chatId`'s own object told of its turn (`chatChanged`):
    * a title for its first question while it is still called after that
    * question, whether a turn runs, and whether it waits on its person; and
-   * what the chat is about, once and for good, and its mode: a copy to find
-   * it by and show, which nothing it may change goes by (chat-binding.ts).
-   * Whether any of it changed.
+   * what the chat is about, once that is decided, and its mode: a copy to
+   * find it by and show, which nothing it may change goes by
+   * (chat-binding.ts). Whether any of it changed.
    */
   #keepTurnTold(
     chatId: ChatId,
     { title, running, waiting, about, planMode }: TurnTold
   ): boolean {
     const bound =
-      about === undefined || about === null
+      about === undefined
         ? []
         : this.#db
             .update(chats)
-            .set({ subjectKind: about.kind, subjectId: about.id })
-            .where(and(eq(chats.id, chatId), isNull(chats.subjectId)))
+            .set({
+              subjectKind: about?.kind ?? null,
+              subjectId: about?.id ?? null,
+            })
+            .where(
+              and(
+                eq(chats.id, chatId),
+                sql`${chats.subjectId} is not ${about?.id ?? null}`
+              )
+            )
             .returning({ id: chats.id })
             .all();
     const moded =
@@ -3875,8 +3892,9 @@ export class Workspace extends CoreObject {
 
   /**
    * What of `personId`'s list chats `changed` changed: the row of each
-   * still in it, wherever it stands, and the ID of each that left it
-   * (deleted, being deleted or archived), with how many they archived.
+   * still in it, wherever it stands, and the ID of each that isn't
+   * (deleted, being deleted, archived, or with a teammate), with how many
+   * they archived.
    */
   #changesOf(personId: string, changed: ReadonlySet<ChatId>): ChatListUpdate {
     const listed = this.#db
@@ -3885,6 +3903,7 @@ export class Workspace extends CoreObject {
       .where(
         and(
           shownInGrasp(personId),
+          ordinary,
           isNull(chats.archivedAt),
           inArray(chats.id, [...changed])
         )
@@ -3911,7 +3930,9 @@ export class Workspace extends CoreObject {
       this.#db
         .select({ archived: count() })
         .from(chats)
-        .where(and(shownInGrasp(personId), isNotNull(chats.archivedAt)))
+        .where(
+          and(shownInGrasp(personId), ordinary, isNotNull(chats.archivedAt))
+        )
         .get()?.archived ?? 0
     );
   }

@@ -1,0 +1,53 @@
+import { teammateIdSchema } from "@grasp-os/shared/teammates";
+
+import { teammateObject } from "./durable-objects.ts";
+import { live, refuse } from "./teammate-access.ts";
+
+// The teammate a chat is with (`ChatBinding.about`), as the chat's person
+// may have it now: read by its ID alone as a question comes and again
+// before each request to the model (chat-harness.ts), never from the page
+// or from what an earlier read found. So a new playbook, a new owner, a
+// pause or an erasure counts from the next request. The chat keeps none of
+// it (chat-agent.ts `teammateShown`): once someone may not read a
+// playbook, all their chat still holds of it is what the teammate itself
+// said in its answers.
+
+/** A teammate as a chat with it is told of it (agent.ts `teammateNoteText`). */
+export interface ChatTeammate {
+  name: string;
+  role: string;
+  /** Whose teammate it is; null for nobody's now. */
+  ownerName: string | null;
+  /** How it works, by its owner: only for who may read it. */
+  playbook?: string;
+}
+
+/**
+ * Teammate `id` as `personId` may chat with it, each in a chat of their
+ * own: its owner and its backup with its playbook, also while it is
+ * paused; any other colleague without it, and only while it is active, as
+ * for any new work (`teammate.paused`). A colleague's chat isn't told
+ * that there is a playbook either: the model can't give away what it never
+ * had. Refused as one that isn't there (`teammate.not_found`) for a
+ * guest, and once it, its owner or the person is gone.
+ */
+export const chatTeammate = async (
+  env: Env,
+  personId: string,
+  id: string
+): Promise<ChatTeammate> => {
+  const parsed = teammateIdSchema.safeParse(id);
+  if (!parsed.success) {
+    return refuse("not_found");
+  }
+  const key = { teammateId: parsed.data };
+  const row = await live(env, personId, key);
+  const told = { name: row.name, role: row.role, ownerName: row.owner_name };
+  if (row.owner_id !== personId && row.backup_id !== personId) {
+    // What an owner chooses to share of a playbook with colleagues would be
+    // told here, and nowhere else.
+    return row.state === "active" ? told : refuse("paused");
+  }
+  const desk = teammateObject(env, key.teammateId);
+  return { ...told, playbook: await desk.instructions(personId, key) };
+};

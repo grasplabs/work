@@ -68,6 +68,7 @@ import {
   subjectWords,
   useHandedOver,
   useSubjectChat,
+  workedOn,
 } from "./chat-subject.ts";
 import { isLive, useFollowedChat } from "./chat-watch.ts";
 import { boxOff } from "./composer.tsx";
@@ -196,8 +197,8 @@ const viewingOf = (
   if (slot !== "chat" || page === undefined || !tells) {
     return undefined;
   }
-  const about = binding?.about ?? null;
-  return about !== null && slotOf(about) === page.slot
+  const about = workedOn(binding?.about);
+  return about !== undefined && slotOf(about) === page.slot
     ? undefined
     : subjectOf(page.slot);
 };
