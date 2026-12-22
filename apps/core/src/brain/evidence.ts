@@ -52,11 +52,16 @@ interface MemoryPin {
   contested: boolean;
 }
 
+/** Comes only from core's own storage, never from a model or a client: an
+ * outcome is about a pin core itself recorded. */
 export type Pin = Passage | MemoryPin;
 export interface Evidence {
   pin: Pin;
   text: string;
 }
+/** What a pin still stands for, to this reader now. "withdrawn" says that
+ * they can't read it now, not why. `erasedForGoodAs` says whether an erasure
+ * took it: ask that before deleting anything for good. */
 export type Check = "current" | "changed" | "withdrawn" | "unavailable";
 
 type PassageRequest =
@@ -173,7 +178,7 @@ const withheldRecordsOf = async (
   );
 };
 
-const accessOf = async (
+const pinAccessOf = async (
   env: Env,
   readerId: string,
   reader: Reader,
@@ -322,6 +327,37 @@ const candidatesOf = async (
   return [...passages, ...memories];
 };
 
+/**
+ * How each of `pins` stands once everything is read. The erasure ledger
+ * answers only while the store is complete, not during a restore. Until it
+ * does, a source that isn't there is unavailable. Once it does, every pin is
+ * looked at again, on the complete store.
+ */
+const settledAccessOf = async (
+  env: Env,
+  readerId: string,
+  reader: Reader,
+  pins: readonly Candidate[]
+): Promise<(pin: Candidate) => Failure | undefined> => {
+  const { denied } = await pinAccessOf(env, readerId, reader, pins);
+  const lost = pins.filter((pin) => denied(pin) === "withdrawn");
+  if (lost.length === 0) {
+    return denied;
+  }
+  const ledger = await erasedForGoodAs(env, readerId, {
+    sources: lost.flatMap(({ source }) => source?.source ?? []),
+    memories: [],
+  }).catch(unavailable);
+  if (ledger) {
+    const again = await pinAccessOf(env, readerId, reader, pins);
+    return again.denied;
+  }
+  return (pin) => {
+    const failure = denied(pin);
+    return failure === "withdrawn" ? "unavailable" : failure;
+  };
+};
+
 /** Only a fresh question ranks. A pin is checked in place even when a
  * later search would no longer return it. Keep pack order across batches. */
 export const companyEvidenceAs = async (
@@ -335,16 +371,9 @@ export const companyEvidenceAs = async (
       : await candidatesOf(env, readerId, request.question);
   const store = brain(env);
   const reader = await readerOf(env, readerId, "company");
-  const { denied, about } = await accessOf(env, readerId, reader, pins);
+  const { denied, about } = await pinAccessOf(env, readerId, reader, pins);
   const results = new Map<Candidate, Result>();
-  const missing: Candidate[] = [];
-  const eligible = pins.filter((pin) => {
-    const failure = denied(pin);
-    if (failure) {
-      results.set(pin, failure);
-    }
-    return !failure;
-  });
+  const eligible = pins.filter((pin) => denied(pin) === undefined);
   const passages = Map.groupBy(
     eligible.filter((pin) => pin.kind === "passage"),
     (pin) => sourceKeyOf(pin.source.source)
@@ -363,11 +392,6 @@ export const companyEvidenceAs = async (
       .catch(unavailable);
     if (!files) {
       continue;
-    }
-    for (const key of sources) {
-      if (!files.some((file) => file.source === key)) {
-        missing.push(...(passages.get(key) ?? []));
-      }
     }
     for (const file of files) {
       const text = normalized(file.text);
@@ -400,27 +424,15 @@ export const companyEvidenceAs = async (
         await Promise.all(
           group.map(async (pin) => {
             const memory = found.get(pin.memoryId);
-            if (memory) {
-              results.set(pin, await memoryOf(pin, memory));
-            } else {
-              missing.push(pin);
-            }
+            // One that ended may still be read: it changed.
+            results.set(pin, memory ? await memoryOf(pin, memory) : "changed");
           })
         );
       }
     })
   );
-  // An erasure can land after the access check. A missing file by itself
-  // proves no withdrawal, nor does an ended (still readable) memory.
-  if (missing.length > 0) {
-    const latest = await accessOf(env, readerId, reader, missing);
-    for (const pin of missing) {
-      results.set(
-        pin,
-        latest.denied(pin) ??
-          (pin.kind === "memory" ? "changed" : "unavailable")
-      );
-    }
-  }
-  return pins.map((pin) => results.get(pin) ?? "unavailable");
+  // Every pin's outcome is settled here, after all reads: a denial takes the
+  // place of the text, and what is neither read nor denied is unavailable.
+  const deniedNow = await settledAccessOf(env, readerId, reader, pins);
+  return pins.map((pin) => deniedNow(pin) ?? results.get(pin) ?? "unavailable");
 };

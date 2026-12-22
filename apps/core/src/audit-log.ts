@@ -342,6 +342,9 @@ const matchesType = (
   if (actor.type === "person") {
     return staffUserIds.includes(actor.userId);
   }
+  if (actor.type === "teammate") {
+    return staffUserIds.includes(actor.ownerId);
+  }
   return actor.type === "agent" && staffUserIds.includes(actor.onBehalfOf);
 };
 

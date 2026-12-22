@@ -33,7 +33,6 @@ const stepOf = (event: AuditEvent): ObservedStep[] => {
     detail.outcome !== "ok" ||
     detail.replayed === true ||
     event.actor.type === "teammate" ||
-    detail.subjectType === "teammate" ||
     detail.subjectType === "workflow" ||
     typeof detail.onBehalfOf !== "string" ||
     typeof detail.action !== "string" ||

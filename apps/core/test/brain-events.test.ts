@@ -273,7 +273,6 @@ describe("the Brain's events", setUpTime, () => {
       call(member, { action: "held.call", outcome: "held" }),
       call(member, { action: "repeated.call", outcome: "replayed" }),
       call(member, { action: "replayed.call", replayed: true }),
-      call(member, { action: "teammate.subject", subjectType: "teammate" }),
       {
         ...call(member, { action: "teammate.actor" }),
         actor: auditActorSchema.parse({

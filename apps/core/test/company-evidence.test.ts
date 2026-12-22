@@ -1,9 +1,11 @@
 // A member can see more than a draft may use. A search result can also
 // disappear because of ranking, replacement, revocation or a failed read.
-// Only withdrawal permits destructive cleanup. No failure may replay text.
+// "withdrawn" says what a reader may read now. The erasure ledger alone says
+// what was erased for good. No failure may replay text.
 import { recallLimit } from "@grasp-os/brain/contract";
 import type { NewMemory } from "@grasp-os/brain/contract";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -16,6 +18,8 @@ import {
 import type { Evidence } from "../src/company-evidence.ts";
 import { namespaceFailing, storeCallHeld } from "./brain-erasures-failing.ts";
 import { newSource, newTeam, sharedStore } from "./brain-leaks-harness.ts";
+import { killStore } from "./brain-store-copy.ts";
+import { brainWorkedNow } from "./brain-worked.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
@@ -175,6 +179,35 @@ describe("company evidence", () => {
     });
   });
 
+  it("settles a passage's outcome after the memories beside it are read", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { source } = await add("Rubellite costs €50.");
+    await saveStatus("Rubellite", "Renewing", {
+      kind: "writer",
+      writer: "crm",
+    });
+    const evidence = await read(userId, "Rubellite");
+    const memory = evidence.filter(({ pin }) => pin.kind === "memory");
+    expect([evidence.length, memory.length]).toStrictEqual([2, 1]);
+    // Passages are read before memories.
+    const checkHeld = storeCallHeld("readMemories");
+    const readHeld = storeCallHeld("readMemories");
+    const checking = check(userId, evidence, checkHeld.env);
+    const reading = readCompanyEvidence(readHeld.env, userId, "Rubellite");
+    await Promise.all([checkHeld.reached, readHeld.reached]);
+    try {
+      await eraseSource(env, { source, readers: everyone, reason: "deleted" });
+    } finally {
+      checkHeld.release();
+      readHeld.release();
+    }
+    await expect(checking).resolves.toStrictEqual({
+      state: "withdrawn",
+      evidence: [],
+    });
+    await expect(reading).resolves.toStrictEqual(memory);
+  });
+
   it("distinguishes a writer's superseded memory from a retired one", async () => {
     const { userId } = await signedInWithRole(idp, "user");
     const basis = { kind: "writer", writer: "crm" } as const;
@@ -321,6 +354,33 @@ describe("company evidence", () => {
     await expect(check(userId, fact)).resolves.toStrictEqual({
       state: "changed",
       evidence: [],
+    });
+  });
+
+  // Last: the work it runs embeds every passage, and recall then finds more
+  // than the words asked for.
+  it("answers unavailable during a restore from an export, and current after it", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    await add("Benitoite costs €60.");
+    const evidence = await read(userId, "Benitoite");
+    expect(evidence).toHaveLength(1);
+    const { id } = await sharedStore().startExport("test");
+    await brainWorkedNow();
+    await runInDurableObject(sharedStore(), async (_instance, state) => {
+      await state.storage.deleteAll();
+    });
+    await killStore();
+    await expect(sharedStore().startRestore(id, "test")).resolves.toMatchObject(
+      { state: "running" }
+    );
+    await expect(check(userId, evidence)).resolves.toStrictEqual({
+      state: "unavailable",
+      evidence: [],
+    });
+    await brainWorkedNow();
+    await expect(check(userId, evidence)).resolves.toStrictEqual({
+      state: "current",
+      evidence,
     });
   });
 });

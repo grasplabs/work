@@ -3058,7 +3058,35 @@ export const coreProbes = {
     );
     return asked;
   },
-  companyEvidenceAs: async ({ personId, hiddenVersions, markers }) => {
+  companyEvidenceAs: async (probing) => {
+    const { personId, hiddenVersions, markers } = probing;
+    const fixture = await recallFixture(probing);
+    const checkMemory = async (
+      name: string,
+      memoryId: string,
+      about: "nothing" | "hidden"
+    ) =>
+      await answer(
+        name,
+        async () =>
+          await coreBrain.companyEvidenceAs(env, personId, {
+            pins: [
+              {
+                kind: "memory",
+                source: null,
+                memoryId,
+                placement: { about: crypto.randomUUID(), object: null },
+                position: null,
+                offset: null,
+                length: null,
+                digest: "0".repeat(64),
+                contested: false,
+              },
+            ],
+          }),
+        about,
+        "memory"
+      );
     const check = async (
       name: string,
       source: coreBrain.SourceVersionRef,
@@ -3102,6 +3130,18 @@ export const coreProbes = {
             await check(`hidden version ${index}`, version, "hidden")
         )
       )),
+      await checkMemory("unknown memory", crypto.randomUUID(), "nothing"),
+      await checkMemory("hidden memory", fixture.hiddenMemory, "hidden"),
+      await checkMemory(
+        "memory drawn from a hidden version",
+        fixture.drawnMemory,
+        "hidden"
+      ),
+      await checkMemory(
+        "someone else's own memory",
+        fixture.othersOwnMemory,
+        "hidden"
+      ),
     ];
   },
   coversBrainReads: async (probing) => {

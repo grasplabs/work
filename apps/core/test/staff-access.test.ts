@@ -1,4 +1,4 @@
-import { auditEventSchema } from "@grasp-os/shared/audit";
+import { auditActorSchema, auditEventSchema } from "@grasp-os/shared/audit";
 import { auditExportPath } from "@grasp-os/shared/audit-log";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
@@ -478,6 +478,18 @@ describe("Grasp's staff as admins", () => {
       action: "agent.call",
       target: { type: "app", id: app },
     });
+    // What a teammate of theirs did.
+    const teammateId = `tm_${crypto.randomUUID()}`;
+    await appendAuditEvent(env, {
+      actor: auditActorSchema.parse({
+        type: "teammate",
+        teammateId,
+        ownerId: userId,
+        generation: 1,
+      }),
+      action: "teammate.draft.written",
+      target: { type: "teammate", id: teammateId },
+    });
     const { records } = await admin.audit.search({ actorType: "staff" });
     const found = records.flatMap(({ event }) =>
       event === null ? [] : [[event.action, event.actor.type]]
@@ -500,15 +512,17 @@ describe("Grasp's staff as admins", () => {
       found: {
         own: has(found, "app.created", "staff"),
         agent: has(found, "agent.call", "agent"),
+        teammate: has(found, "teammate.draft.written", "teammate"),
       },
       exported: {
         own: has(inExport, "app.created", "staff"),
         agent: has(inExport, "agent.call", "agent"),
+        teammate: has(inExport, "teammate.draft.written", "teammate"),
         asPerson: inExport.filter(([, type]) => type === "person"),
       },
     }).toStrictEqual({
-      found: { own: true, agent: true },
-      exported: { own: true, agent: true, asPerson: [] },
+      found: { own: true, agent: true, teammate: true },
+      exported: { own: true, agent: true, teammate: true, asPerson: [] },
     });
   });
 });

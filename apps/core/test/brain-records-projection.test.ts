@@ -324,6 +324,46 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
     ).resolves.toStrictEqual({ state: "withdrawn", evidence: [] });
   });
 
+  it("settles a record's outcome after its file is read", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const source = document("Pricing");
+    const statement = fact(source.id, "Morganite costs 25.");
+    await admin.api.brain.addRecords([source, statement]);
+    const evidence = await readCompanyEvidence(env, admin.userId, "Morganite");
+    expect(evidence).toHaveLength(1);
+    // Holds the file's answer until the record is forgotten.
+    const read = Promise.withResolvers<true>();
+    const forgotten = Promise.withResolvers<true>();
+    const checking = checkCompanyEvidence(
+      {
+        ...env,
+        BRAIN_STORE: answering(
+          env.BRAIN_STORE,
+          "readCurrent",
+          async (own, ...args) => {
+            const files = await own(...args);
+            read.resolve(true);
+            await forgotten.promise;
+            return files;
+          }
+        ),
+      },
+      admin.userId,
+      evidence.map(({ pin }) => pin)
+    );
+    await read.promise;
+    try {
+      const failing = await failingBrain(admin.session, "eraseSource");
+      await failing.forget({ statements: [statement.id] });
+    } finally {
+      forgotten.resolve(true);
+    }
+    await expect(checking).resolves.toStrictEqual({
+      state: "withdrawn",
+      evidence: [],
+    });
+  });
+
   it("never takes a record that waits for the store again as withdrawn evidence", async () => {
     const admin = await signedInApi(idp, "admin");
     const source = document("Pricing");
