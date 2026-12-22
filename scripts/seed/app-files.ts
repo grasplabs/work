@@ -4,11 +4,7 @@
  * board's table and page (scripts/seed/pages.ts), and tests each workflow
  * with an `appTest` suite.
  */
-import {
-  applyOperation,
-  definitionSources,
-  emptyDefinition,
-} from "@grasp-os/runtime/definition";
+import { applyOperation, emptyDefinition } from "@grasp-os/runtime/definition";
 import type { AppDefinition } from "@grasp-os/runtime/definition";
 import { descriptorFromText } from "@grasp-os/runtime/host";
 
@@ -69,14 +65,13 @@ export const appDefinition = (
 const capital = /[A-Z]/gu;
 
 /**
- * An App's files: the code generated from its definition
- * (`appDefinition`), its board's server functions and page, and an
- * `appTest` suite of each workflow, which says who starts its runs itself.
+ * An App's files: its board's server functions and page, and an `appTest`
+ * suite of each workflow, which says who starts its runs itself. The code
+ * generated from its definition (`appDefinition`) is core's alone to write.
  */
 export const appFiles = (seed: AppSeed): Record<string, string> => {
   const board = boards[seed.name];
   return {
-    ...definitionSources(appDefinition(seed)),
     ...(board === undefined ? {} : boardFiles(board)),
     ...Object.fromEntries(
       seed.workflows.map(({ alias, tests }) => [
