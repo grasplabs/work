@@ -194,6 +194,14 @@ const pathOf = (trace: WorkflowRunTrace) => ({
   reached: trace.tasks.map(({ task, state }) => `${task} ${state}`).toSorted(),
 });
 
+/** An early end `id` with `status`, in a loop, for the item `who`. */
+const ending = (id: string, who: string, status: unknown) => ({
+  id,
+  type: "end",
+  if: { $expr: `item === "${who}"` },
+  result: { status },
+});
+
 describe("a run's trace", () => {
   it("shows the tasks the run's own journal reached, so the branch it took, over every declared one", async () => {
     const by = await person();
@@ -219,6 +227,72 @@ describe("a run's trace", () => {
         status: "completed",
         declared,
         reached: ["finished reached", "greetOther reached", "route reached"],
+      },
+    });
+  });
+
+  it("shows the early end that ended a run, completed with its result, and fails one whose result isn't what the workflow returns, past any catch", async () => {
+    const by = await person();
+    const workflow = await createWorkflowResource(
+      env,
+      by,
+      `traced-${unique()}`
+    );
+    await publishDefinition(
+      env,
+      by,
+      workflow.id,
+      definitionOf([
+        { id: "names", type: "value", value: [{ $expr: "args.who" }] },
+        {
+          id: "each",
+          type: "forEach",
+          items: { $expr: "names" },
+          do: [
+            {
+              id: "guard",
+              type: "try",
+              try: [
+                ending("declined", "Ada", "declined"),
+                ending("wrong", "Bob", { $expr: "42" }),
+              ],
+              catch: { do: [passing("caught")] },
+            },
+          ],
+        },
+        passing("finished"),
+      ])
+    );
+    const ran = async (who: string) => {
+      const id = await ranFor(by, workflow.id, 1, who);
+      const { result, error } = await resourceRunFor(env, by, workflow.id, id);
+      const { status, reached } = pathOf(
+        await resourceRunTrace(env, by, workflow.id, id)
+      );
+      return { status, reached, result, code: error?.code };
+    };
+    expect({
+      ada: await ran("Ada"),
+      bob: await ran("Bob"),
+      grace: await ran("Grace"),
+    }).toStrictEqual({
+      ada: {
+        status: "completed",
+        reached: ["declined reached", "each reached", "guard reached"],
+        result: { status: "declined" },
+        code: undefined,
+      },
+      bob: {
+        status: "failed",
+        reached: ["each reached", "guard reached", "wrong reached"],
+        result: undefined,
+        code: "workflow.output_invalid",
+      },
+      grace: {
+        status: "completed",
+        reached: ["finished reached"],
+        result: { status: "done" },
+        code: undefined,
       },
     });
   });

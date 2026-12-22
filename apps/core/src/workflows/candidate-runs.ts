@@ -3,7 +3,6 @@ import type { AuditEntry } from "@grasp-os/shared/audit";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { WorkflowCandidateTrace } from "@grasp-os/shared/workflow-diagrams";
 import {
@@ -72,11 +71,11 @@ import {
   writersHeldSql,
 } from "../workflow-starts.ts";
 import { readableStateOf } from "../workflow-state.ts";
+import { candidateAnswers } from "./candidate-answers.ts";
 import { runEngine, tellRunFollowersOf } from "./engine.ts";
 import type { PinnedCandidateRun } from "./engine.ts";
 import { modelCallLimitOf } from "./host.ts";
 import type { RunStep } from "./host.ts";
-import type { CandidateBinding } from "./resource-authority.ts";
 import { endedRunResultWithheld } from "./resource-reads.ts";
 import { tracedSteps } from "./resource-run-trace.ts";
 import {
@@ -96,11 +95,15 @@ import { snapshotFrom, snapshotOf, snapshotStored } from "./state-snapshots.ts";
 //
 // - A test with an effect. A test run calls nothing: every named call it
 //   makes, a task's or an action's (connector, operation, model,
-//   Knowledge), is answered from the start's `fixtures` by the
-//   binding it goes through, in `makeCall` before any binding, authority
-//   or receipt is looked at (resource-calls.ts); a call through a binding
-//   with no answer fails the run (`workflow.candidate_unfixtured`). Its
-//   generated code runs in the same sandbox as a version's.
+//   Knowledge), is answered from the start's `fixtures`, by its
+//   step or by the binding it goes through (candidate-answers.ts), in
+//   `makeCall` before any binding, authority or receipt is looked at
+//   (resource-calls.ts); a call with no answer fails the run
+//   (`workflow.candidate_unfixtured`). Its generated code runs in the
+//   same sandbox as a version's.
+// - A step answered with another's. A fixture that names a step the draft
+//   doesn't have under a key it calls is refused at the start, never left
+//   for the shared answer to stand in (`requireStepsNamed`).
 // - Draft code reading a secret. Its parameters are the start's own values,
 //   else the defaults (`candidateParams`), never the values set on the
 //   workflow: its builder wrote its code, and a sensitive value they can't
@@ -121,9 +124,21 @@ import { snapshotFrom, snapshotOf, snapshotStored } from "./state-snapshots.ts";
 //   as its person's, in its workflow's test runs' own queue, never its
 //   runs'. A person has at most `maxLiveCandidateRuns` going and
 //   `maxKeptCandidateRuns` kept of a workflow; a test run waits at most
-//   `maxCandidateWaitMs` at a time and goes on at most
+//   `maxCandidateWaitMs` at a time, or, simulating its waits, not at all,
+//   and goes on at most
 //   `maxCandidateLifetimeMs` in all, and its builders can stop it. Its rows and builds
 //   are kept a week (`sweepCandidateRuns`).
+// - A wait or an event faked without a word. A test run's waits are real
+//   unless its start asks otherwise (`simulateWaits`), which its manifest
+//   pins and every read of it says (`simulatedWaits`). Then each passes on
+//   the engine as any does, only its run's clock moved on to its end
+//   (run-object.ts), and an event wait ends only as its fixture says: with
+//   an event its inbox takes once it is of a type the wait takes, of the
+//   contract's shape and of the value it matches (candidate-events.ts), or
+//   with none in time; one with no fixture fails the run
+//   (`workflow.candidate_unfixtured`). An event's fixture in a test that
+//   waits for real is refused at its start, never left unread
+//   (`requireEventAnswers`).
 // - Its record. Every row of its own is immutable but its status
 //   (migration 0110), and what the audit log keeps of it says it was a
 //   test run (`candidate: true`).
@@ -281,45 +296,19 @@ const candidateManifestSchema = z.object({
       fingerprint: z.string(),
     })
   ),
+  // Whether its waits pass at once (`simulateWaits`).
+  simulatesWaits: z.literal(true).optional(),
 });
+
+/** Whether the test run `manifest` pins simulates its waits. */
+const simulatesWaits = (manifest: string): boolean =>
+  candidateManifestSchema
+    .pick({ simulatesWaits: true })
+    .parse(JSON.parse(manifest)).simulatesWaits === true;
 
 type CandidateRow = typeof workflowCandidateRuns.$inferSelect;
 
 const jsonObjectSchema = z.record(z.string(), z.json());
-
-/**
- * What a test run answers its App calls with (GRA-1663): one answer for
- * each App function its build seals a call of, under the key the host
- * looks an App call's answer up by (app-calls.ts, `appCallKey`), given by
- * its start as `<alias>/<function ID>`. The App and function are the
- * build's, never the start's, so a start answers only what the build
- * calls; the host still checks each answer against what the function
- * returns in the App's current version.
- */
-const appCandidatesOf = (
-  keyOf: (call: { app: string; function: string }) => string,
-  build: Pick<HostedResourceRun["build"], "tasks">,
-  fixtures: Readonly<Record<string, { readonly result: Json }>>
-): (readonly [string, CandidateBinding])[] =>
-  build.tasks.flatMap((task) => {
-    if (task.kind !== "call" || task.call.name !== "grasp.app") {
-      return [];
-    }
-    const given = `${task.call.binding}/${task.call.function}`;
-    return [
-      [
-        keyOf(task.call),
-        {
-          kind: "app",
-          contractId: "",
-          fingerprint: "",
-          answer: Object.hasOwn(fixtures, given)
-            ? fixtures[given]?.result
-            : undefined,
-        },
-      ] as const,
-    ];
-  });
 
 const rowOf = async (env: Env, id: string): Promise<CandidateRow | undefined> =>
   await drizzle(env.DB)
@@ -367,6 +356,7 @@ export const startCandidateRun = async (
     args: given,
     params = {},
     fixtures,
+    simulateWaits = false,
   } = workflowResourceErrors.parse(
     "workflow.resource_invalid",
     workflowCandidateStartSchema,
@@ -379,7 +369,7 @@ export const startCandidateRun = async (
       by,
       workflow,
       await draftText(env, workflow, revision),
-      fixtures
+      { fixtures, simulateWaits }
     ));
   const inputText = acceptedInput(JSON.stringify(built.contract.args), given);
   const paramsText = candidateParams(built.contract, params);
@@ -419,6 +409,7 @@ export const startCandidateRun = async (
       })
     ),
     build: built.compiled.build,
+    ...(simulateWaits ? { simulatesWaits: true } : {}),
   });
   const manifestHash = await sha256Hex(manifest);
   const db = drizzle(env.DB);
@@ -580,9 +571,6 @@ const loadedCandidateRun = async (
   const fixtures = z
     .record(z.string(), z.object({ result: z.json() }))
     .parse(JSON.parse(row.fixtures));
-  // Imported here, as resource-calls.ts does: app-calls.ts reaches the
-  // App's functions, which start workflows, whose runs reach back here.
-  const { appCallKey } = await import("./app-calls.ts");
   const modelCalls = modelCallLimitOf(env);
   return {
     run: {
@@ -607,40 +595,28 @@ const loadedCandidateRun = async (
         invoker: { type: "person", id: row.principalId, appVersion: null },
         // None frozen: every call is answered from its fixtures.
         bindings: new Map(),
-        candidate: new Map([
-          // The Brain's reads by default, under its alias, unless the
-          // draft declares a permission there (GRA-2228).
-          [
-            brainDefaultAlias,
-            {
-              kind: "brain",
-              contractId: "",
-              fingerprint: "",
-              answer: Object.hasOwn(fixtures, brainDefaultAlias)
-                ? fixtures[brainDefaultAlias]?.result
-                : undefined,
-            },
-          ] as const,
-          ...sealed.bindings.map(
-            ({ alias, kind, contractId, fingerprint }) =>
-              [
-                alias,
-                {
-                  kind,
-                  contractId,
-                  fingerprint,
-                  answer: Object.hasOwn(fixtures, alias)
-                    ? fixtures[alias]?.result
-                    : undefined,
-                },
-              ] as const
-          ),
-          ...appCandidatesOf(appCallKey, build, fixtures),
-        ]),
+        candidate: {
+          bindings: new Map([
+            // The Brain's reads by default, under its alias, unless the
+            // draft declares a permission there (GRA-2228).
+            [
+              brainDefaultAlias,
+              { kind: "brain", contractId: "", fingerprint: "" },
+            ] as const,
+            ...sealed.bindings.map(
+              ({ alias, ...binding }) => [alias, binding] as const
+            ),
+          ]),
+          answers: candidateAnswers(build.tasks, fixtures),
+          simulatesWaits: sealed.simulatesWaits === true,
+        },
       },
       maxModelCalls: modelCalls,
-      // A test run waits only briefly: one waiting longer fails.
-      maxSleepMs: maxCandidateWaitMs,
+      // A test run waits only briefly: one waiting longer fails. One that
+      // simulates its waits sits through none.
+      ...(sealed.simulatesWaits === true
+        ? {}
+        : { maxSleepMs: maxCandidateWaitMs }),
     },
     output: JSON.stringify(sealed.contract.returns),
     owner: candidateOwnerOf(pin.workflow),
@@ -783,6 +759,7 @@ export const candidateRunFor = async (
     principal: row.principalId,
     status: row.status,
     ...(row.stateWithheld === null ? {} : { stateWithheld: row.stateWithheld }),
+    ...(simulatesWaits(row.manifest) ? { simulatedWaits: true } : {}),
     createdAt: row.createdAt.toISOString(),
     endedAt: row.endedAt?.toISOString() ?? null,
   };

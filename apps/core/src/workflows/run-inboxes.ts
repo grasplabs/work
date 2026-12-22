@@ -270,7 +270,7 @@ export const inboxOf = async (
   if (candidate !== undefined) {
     const inboxes = await ingressBindings(
       env,
-      [...candidate].map(([alias, binding]) => ({ ...binding, alias }))
+      [...candidate.bindings].map(([alias, binding]) => ({ ...binding, alias }))
     );
     return Object.freeze(
       Object.fromEntries(inboxes.map(({ alias }) => [alias, placeholder]))

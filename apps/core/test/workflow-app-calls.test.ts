@@ -691,7 +691,12 @@ export const create = mutation({
       args: { title: "Never written" },
       fixtures: {
         [`notes/${create}`]: { result: noteId },
-        [`notes/${titles}`]: { result: ["From the test"] },
+        // The step's own goes before the one the function's steps share.
+        [`notes/${titles}`]: { result: ["Shared"] },
+        [`notes/${titles}/listed`]: { result: ["From the test"] },
+        // Of a function no step calls, here or no longer: never looked at.
+        "notes/listed": { result: null },
+        "gone/made": { result: null },
       },
     });
     const run = await vi.waitFor(

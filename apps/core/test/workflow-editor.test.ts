@@ -31,6 +31,7 @@ import {
   starterDefinition,
   workflowVersions,
 } from "../src/workflow-resources.ts";
+import { startCandidateRun } from "../src/workflows/candidate-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { person as identityOf } from "./sealed-run-harness.ts";
@@ -126,6 +127,16 @@ const publishAt = async (by: Identity, id: string, revision: number) =>
 const workflowOf = async (by: Identity) =>
   await createWorkflowResource(env, by, `draft-${unique()}`);
 
+/** A branch every run takes the Yes of, with `fields`. */
+const branchStep = (id: string, fields: object) => ({
+  id,
+  type: "if",
+  condition: { $expr: "true" },
+  // oxlint-disable-next-line unicorn/no-thenable -- the if step's list
+  then: [waitStep(`${id}Wait`)],
+  ...fields,
+});
+
 /** Scopes as the drawing reads them, with the scopes their tasks hold. */
 const drawn = (
   scopes: readonly DiagramScope[] | undefined
@@ -139,6 +150,21 @@ const drawn = (
       scopes: drawn(inner),
     })),
   }));
+
+/** A definition whose early end gives `result`, of four details: one may be null, one left out. */
+const endingWith = (result: unknown) =>
+  canonicalText({
+    $schema: workflowSchemaUrl,
+    args: objectSchema({ who: { kind: "string" } }),
+    returns: objectSchema({
+      who: { kind: "string" },
+      paid: { kind: "boolean" },
+      note: { kind: "string", nullable: true },
+      tag: { kind: "string", optional: true },
+    }),
+    result: { who: "all", paid: true, note: null },
+    steps: [idleStep, { id: "declined", type: "end", result }],
+  });
 
 describe("a workflow's draft", () => {
   it("keeps a published mistyped result for repair but never restores unsafe fields", async () => {
@@ -455,6 +481,35 @@ describe("a workflow's draft", () => {
             },
           ],
         },
+      ],
+    });
+  });
+
+  it("draws the path a branch names by its name, the branch itself by it where it has no title", async () => {
+    const ada = await person("builder");
+    const workflow = await workflowOf(ada);
+    const saved = await editWorkflowDraft(env, ada, workflow.id, {
+      revision: 0,
+      source: definitionOf({
+        steps: [
+          branchStep("first", { title: "Choose", case: "Standard" }),
+          branchStep("second", { case: "Review" }),
+          branchStep("third", {}),
+        ],
+      }),
+    });
+    expect({
+      problems: saved.problems,
+      drawn: saved.diagram?.tasks.map(({ label, scopes }) => [
+        label,
+        scopes[0]?.name,
+      ]),
+    }).toStrictEqual({
+      problems: [],
+      drawn: [
+        ["Choose", "Standard"],
+        ["Review", "Review"],
+        [null, null],
       ],
     });
   });
@@ -1281,6 +1336,64 @@ describe("a step edited by the agent", () => {
         },
         { id: "finish", type: "wait", for: "1 second" },
       ],
+    });
+  });
+
+  it("draws an early end that lacks part of its result, to be filled in, but tests and publishes it only once it is", async () => {
+    const ada = await person("builder");
+    const { id } = await workflowOf(ada);
+    const who = { $expr: "args.who" };
+    const saved = async (revision: number, result: unknown) => {
+      const draft = await editWorkflowDraft(env, ada, id, {
+        revision,
+        source: endingWith(result),
+      });
+      return {
+        drawn: draft.diagram?.tasks.map(({ id: step }) => step),
+        problems: draft.problems.map(({ code, pointer }) => [code, pointer]),
+      };
+    };
+    const refusals = async (revision: number) => ({
+      tested: await outcome(
+        startCandidateRun(env, ada, id, {
+          revision,
+          args: { who: "Ada" },
+          fixtures: {},
+        })
+      ),
+      published: await outcome(publishAt(ada, id, revision)),
+    });
+    const refused = {
+      tested: "workflow.definition_invalid",
+      published: "workflow.definition_invalid",
+    };
+    const lacking = await saved(0, { who, note: null });
+    const lackingRefusals = await refusals(1);
+    const wrong = await saved(1, { who, note: null, paid: null });
+    const wrongRefusals = await refusals(2);
+    const filled = await saved(2, { who, note: null, paid: false });
+    const { version } = await publishAt(ada, id, 3);
+
+    expect({
+      lacking,
+      lackingRefusals,
+      wrong,
+      wrongRefusals,
+      filled,
+      version,
+    }).toStrictEqual({
+      lacking: {
+        drawn: [idleStep.id, "declined"],
+        problems: [["end.missing_result", "/steps/1/result/paid"]],
+      },
+      lackingRefusals: refused,
+      wrong: {
+        drawn: undefined,
+        problems: [["workflow.result_type", "/steps/1/result"]],
+      },
+      wrongRefusals: refused,
+      filled: { drawn: [idleStep.id, "declined"], problems: [] },
+      version: 1,
     });
   });
 

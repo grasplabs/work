@@ -16,14 +16,17 @@ import type {
   WorkflowSummary,
 } from "@grasp-os/shared/workflows";
 import { and, desc, eq, gt, notExists, or, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
 import type { Member } from "../auth/identity.ts";
+import { servesRecordedBinding } from "../binding-approvals.ts";
 import {
+  bindingApprovals,
+  sdkResourceBindings,
   users,
   workflowDecisions,
   workflowResourceRuns,
@@ -34,7 +37,15 @@ import {
   stillOpen,
 } from "../decisions/decisions.ts";
 import { queuedRuns } from "./admission.ts";
-import { listOf, runView, seenBy, visibleToMember, waits } from "./run-view.ts";
+import {
+  listOf,
+  runView,
+  scopeOf,
+  seenBy,
+  sourcesOf,
+  visibleToMember,
+  waits,
+} from "./run-view.ts";
 import type { RunScope, RunWhere } from "./run-view.ts";
 import { goesOn, queuedRun, shownStatus, unended } from "./runs.ts";
 
@@ -65,7 +76,10 @@ import { goesOn, queuedRun, shownStatus, unended } from "./runs.ts";
 // ended by status. A filter that must not pick an index of its own is
 // written `+column`, which SQLite never looks up by an index: so the list
 // of workflows someone sees never turns a page into a sort of every run of
-// them. workflow-overview.test.ts checks the plans.
+// them. A list of one workflow's runs is the exception: it looks them up by
+// that workflow (`workflow_resource_runs_newest_idx`), so a quiet one's are
+// found without walking a busy one's. workflow-overview.test.ts checks the
+// plans.
 
 type Db = DrizzleD1Database;
 
@@ -210,6 +224,40 @@ const waitingBy = async (
   return new Map(rows.map(({ workflow, count }) => [workflow, count]));
 };
 
+/**
+ * How many of the things the live version of each of `workflows` uses no
+ * approval serves, by workflow: what core refuses its starts for
+ * (binding-requests.ts lists them to admins). Each version's bindings are
+ * looked up by it, so it reads only those.
+ */
+const unapprovedBy = async (
+  db: Db,
+  workflows: readonly WorkflowResource[]
+): Promise<Map<string, number>> => {
+  const live = JSON.stringify(
+    workflows.flatMap(({ id, currentVersion }) =>
+      currentVersion === null ? [] : [[id, currentVersion]]
+    )
+  );
+  const declared = sdkResourceBindings;
+  const rows = await db.all(sql`
+    SELECT ${declared.resourceId} AS workflow, count(*) AS count
+    FROM json_each(${live}) AS live CROSS JOIN ${declared}
+    WHERE ${declared.resourceId} = live.value ->> 0
+      AND ${declared.resourceVersion} = live.value ->> 1
+      AND NOT EXISTS (
+        SELECT 1 FROM ${bindingApprovals}
+        WHERE ${servesRecordedBinding("workflow")}
+      )
+    GROUP BY ${declared.resourceId}`);
+  return new Map(
+    z
+      .array(z.object({ workflow: z.string(), count: z.number() }))
+      .parse(rows)
+      .map(({ workflow, count }) => [workflow, count])
+  );
+};
+
 /** That a run ended `status` since `since`. */
 const endedSince =
   (status: "completed" | "failed", since: Date): RunWhere =>
@@ -233,9 +281,10 @@ const ownerNames = async (
 
 /**
  * Every independent workflow `by` has a role in, by name: each with its
- * owner, latest run, its runs waiting now, those failed lately and those
- * it handled this week (from the runs ended since): a fixed number of
- * queries, whatever the number of workflows.
+ * owner, latest run, its runs waiting now, those failed lately, those it
+ * handled this week (from the runs ended since) and what no admin approved
+ * of what it uses: a fixed number of queries, whatever the number of
+ * workflows.
  */
 export const workflowOverview = async (
   env: Env,
@@ -249,16 +298,18 @@ export const workflowOverview = async (
   const now = new Date();
   const failedSince = new Date(now.getTime() - failedRunDays * dayMs);
   const handledSince = new Date(now.getTime() - handledRunDays * dayMs);
-  const [latest, waiting, failed, handled, owners] = await Promise.all([
-    latestRuns(db, by, workflows, now),
-    waitingBy(db, scope, now),
-    countedBy(db, scope, endedSince("failed", failedSince)),
-    countedBy(db, scope, endedSince("completed", handledSince)),
-    ownerNames(
-      db,
-      workflows.map(({ owner }) => owner)
-    ),
-  ]);
+  const [latest, waiting, failed, handled, unapproved, owners] =
+    await Promise.all([
+      latestRuns(db, by, workflows, now),
+      waitingBy(db, scope, now),
+      countedBy(db, scope, endedSince("failed", failedSince)),
+      countedBy(db, scope, endedSince("completed", handledSince)),
+      unapprovedBy(db, workflows),
+      ownerNames(
+        db,
+        workflows.map(({ owner }) => owner)
+      ),
+    ]);
   const lastRuns = await latestByWorkflow(db, latest);
   return workflows.map((workflow) => ({
     workflowId: workflowResourceIdSchema.parse(workflow.id),
@@ -273,11 +324,33 @@ export const workflowOverview = async (
     waiting: waiting.get(workflow.id) ?? 0,
     failed: failed.get(workflow.id) ?? 0,
     handled: handled.get(workflow.id) ?? 0,
+    unapproved: unapproved.get(workflow.id) ?? 0,
   }));
 };
 
+/** The groups a list without a status reads, in their order. */
+const runGroups = ["waiting", "failed", "rest"] as const;
+
+/** Where a page ended: its last run's group, and its place in that group's order. */
+const placeSchema = z.tuple([z.enum(runGroups), z.int(), z.string()]);
+type Place = z.infer<typeof placeSchema>;
+
 const runFilterSchema = z
-  .strictObject({ status: z.enum(runFilterStatuses).optional() })
+  .strictObject({
+    status: z.enum(runFilterStatuses).optional(),
+    workflow: z.string().optional(),
+    after: z
+      .string()
+      .transform((text, context) => {
+        try {
+          return placeSchema.parse(JSON.parse(text));
+        } catch {
+          context.addIssue({ code: "custom", message: "Not a page's `next`" });
+          return z.NEVER;
+        }
+      })
+      .optional(),
+  })
   .optional();
 
 /** One more than a page: whether there are more tells itself. */
@@ -294,11 +367,49 @@ const listedColumns = {
   endedAt: runs.endedAt,
 };
 
+/** What a listed run comes with: its group, and what that group is ordered by. */
+const placed = (
+  group: Place[0],
+  at: SQLWrapper,
+  id: typeof runs.id | typeof workflowDecisions.id
+) => ({
+  group: sql<Place[0]>`${group}`.as("run_group"),
+  at: sql<number>`${at}`.as("place_at"),
+  key: sql<string>`${id}`.as("place_id"),
+});
+
+/** That a row of `group` comes after `after`, newest first by `at`, then `id`. */
+const past = (
+  after: Place | undefined,
+  group: Place[0],
+  at: SQLWrapper,
+  id: SQLWrapper
+): SQL | undefined => {
+  if (after === undefined) {
+    return undefined;
+  }
+  const [last, lastAt, lastId] = after;
+  if (last === group) {
+    return sql`(${at}, ${id}) < (${lastAt}, ${lastId})`;
+  }
+  return runGroups.indexOf(last) > runGroups.indexOf(group)
+    ? sql`0`
+    : undefined;
+};
+
 /** Read each waiting run once, by its latest open decision. */
-const waitingRuns = (db: Db, seen: SQL, now: Date) => {
+const waitingRuns = (
+  db: Db,
+  seen: SQL,
+  now: Date,
+  after: Place | undefined
+) => {
   const later = alias(workflowDecisions, "later");
   return db
-    .select({ ...listedColumns, waiting: sql<number>`1`.as("waiting") })
+    .select({
+      ...listedColumns,
+      ...placed("waiting", workflowDecisions.openedAt, workflowDecisions.id),
+    })
     .from(workflowDecisions)
     .innerJoin(
       workflowResourceRuns,
@@ -308,6 +419,12 @@ const waitingRuns = (db: Db, seen: SQL, now: Date) => {
       and(
         resourceDecisionPending(now),
         seen,
+        past(
+          after,
+          "waiting",
+          workflowDecisions.openedAt,
+          workflowDecisions.id
+        ),
         // Its latest open decision alone, so each run comes once: of the
         // same run, so pending as it is once it is open.
         notExists(
@@ -337,30 +454,44 @@ const waitingRuns = (db: Db, seen: SQL, now: Date) => {
 /**
  * A status filter reads one group. Without a filter, read waiting runs,
  * failures and the rest in one D1 transaction so a run changing groups
- * cannot be skipped or repeated.
+ * cannot be skipped or repeated within a page. `only` is the one workflow
+ * whose runs are asked for, with the reader's role in it, which `scope`
+ * then holds alone.
  */
 const listedRuns = async (
   db: Db,
   scope: RunScope,
   now: Date,
-  status?: RunFilterStatus
+  only: WorkflowResource | undefined,
+  { status, after }: { status?: RunFilterStatus; after?: Place }
 ) => {
   const seen = seenBy(scope);
   if (seen === undefined) {
     return [];
   }
+  // One workflow's runs, looked up by it.
+  const mine =
+    only === undefined
+      ? seen
+      : and(
+          eq(runs.workflowResourceId, only.id),
+          only.role === "builder"
+            ? undefined
+            : eq(runs.principalId, scope.principal)
+        );
   const page = (
     where: SQL,
+    group: "failed" | "rest" = "rest",
     by: typeof runs.createdAt | typeof runs.endedAt = runs.createdAt
   ) =>
     db
-      .select({ ...listedColumns, waiting: sql<number>`0`.as("waiting") })
+      .select({ ...listedColumns, ...placed(group, by, runs.id) })
       .from(runs)
-      .where(and(seen, where))
+      .where(and(mine, where, past(after, group, by, runs.id)))
       .orderBy(desc(by), desc(runs.id))
       .limit(pageAndOne);
-  const waiting = waitingRuns(db, seen, now);
-  const failed = page(sql`${runs.status} = 'failed'`, runs.endedAt);
+  const waiting = waitingRuns(db, seen, now, after);
+  const failed = page(sql`${runs.status} = 'failed'`, "failed", runs.endedAt);
   if (status === "waiting") {
     return await waiting;
   }
@@ -424,7 +555,7 @@ const answerableDecisions = async (
 /**
  * Runs `by` can see, as `input` (a `RunFilter`) narrows them: waiting
  * first, then failed (latest ended first), then the rest, newest first;
- * at most a page, and whether more matched. A run waiting for a decision
+ * at most a page, and what lists the ones after it. A run waiting for a decision
  * says so (`waiting`), with the decision when `by` may answer it now.
  */
 export const listAllRuns = async (
@@ -436,15 +567,29 @@ export const listAllRuns = async (
   if (!parsed.success) {
     throw workflowErrors.create("workflow.invalid");
   }
-  const filter = parsed.data ?? {};
-  const { workflows, scope } = await visibleToMember(env, by);
+  const { workflow, ...filter } = parsed.data ?? {};
+  const visible = await visibleToMember(env, by);
+  const workflows =
+    workflow === undefined
+      ? visible.workflows
+      : visible.workflows.filter(({ id }) => id === workflow);
+  const scope = scopeOf(by, workflows);
   const names = new Map(workflows.map(({ id, name }) => [id, name]));
   const db = drizzle(env.DB);
   const now = new Date();
-  const matched = await listedRuns(db, scope, now, filter.status);
+  const matched = await listedRuns(
+    db,
+    scope,
+    now,
+    workflow === undefined ? undefined : workflows[0],
+    filter
+  );
   const found = matched.slice(0, runsPageSize);
-  const waitingIds = found.flatMap((row) => (row.waiting ? [row.id] : []));
-  const [answering, queues] = await Promise.all([
+  const last = matched.length > runsPageSize ? found.at(-1) : undefined;
+  const waitingIds = found.flatMap((row) =>
+    row.group === "waiting" ? [row.id] : []
+  );
+  const [answering, queues, sources] = await Promise.all([
     answerableDecisions(env, db, by, waitingIds, now),
     // A run waiting for a decision says so; one that goes on otherwise
     // may be held for its AI provider.
@@ -452,28 +597,37 @@ export const listAllRuns = async (
       db,
       found.flatMap((row) => (goesOn(row.status) ? [row.id] : []))
     ),
+    sourcesOf(
+      db,
+      found.map(({ id }) => id)
+    ),
   ]);
   return {
     runs: found.map((row): ListedRun => {
+      const waiting = row.group === "waiting";
       const listed: ListedRun = {
         id: runIdSchema.parse(row.id),
         workflowId: workflowResourceIdSchema.parse(row.workflowResourceId),
         name: names.get(row.workflowResourceId) ?? "",
         version: row.version,
         startedBy: { type: "person", userId: row.principalId },
-        status: row.waiting ? "waiting" : shownStatus(row.status),
+        source: sources.get(row.id) ?? "trigger",
+        status: waiting ? "waiting" : shownStatus(row.status),
         createdAt: row.createdAt.toISOString(),
         endedAt: row.endedAt?.toISOString() ?? null,
       };
       // Only a run that waits links its decision: one whose cancel was
       // admitted takes no answer, whatever the decision's row says.
-      const answered = row.waiting ? answering.get(row.id) : undefined;
+      const answered = waiting ? answering.get(row.id) : undefined;
       const withDecision =
         answered === undefined ? listed : { ...listed, decision: answered };
-      return row.waiting
+      return waiting
         ? withDecision
         : queuedRun(withDecision, queues.get(row.id));
     }),
-    more: matched.length > runsPageSize,
+    next:
+      last === undefined
+        ? null
+        : JSON.stringify([last.group, last.at, last.key] satisfies Place),
   };
 };

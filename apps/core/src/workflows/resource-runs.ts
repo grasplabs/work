@@ -84,6 +84,7 @@ import {
 } from "./host.ts";
 import type { RunStep } from "./host.ts";
 import { admitAttempt, triggeredAccountOf } from "./quotas.ts";
+import type { QuotaAttempt } from "./quotas.ts";
 import { callingRunOf } from "./resource-authority.ts";
 import type { CallingRun } from "./resource-authority.ts";
 import {
@@ -94,6 +95,7 @@ import {
 import { detailsRemoved, removedText } from "./retention.ts";
 import { tellQueryFollowers } from "./run-changes.ts";
 import { outsideTakenSql } from "./run-evidence.ts";
+import { sourcesOf } from "./run-view.ts";
 import { unended } from "./runs.ts";
 import type { EngineStatus } from "./runs.ts";
 import {
@@ -869,10 +871,16 @@ export interface ResourceRunMemory {
    */
   restart?: () => Promise<void>;
   /**
-   * The run's time (workerflow's `runTime`): the wall clock unless an
-   * App's test moved its clock on. The wall clock without it.
+   * The run's time (workerflow's `runTime`): the wall clock unless a
+   * test's run moved its clock on. The wall clock without it.
    */
   now?: () => number;
+  /**
+   * For a draft's test run that simulates its waits: hears that it begins
+   * to wait (`true`), so its object passes the wait as soon as it suspends
+   * the run (run-object.ts), and that it waits no more.
+   */
+  simulatedWait?: (waits: boolean) => void;
 }
 
 /**
@@ -1022,6 +1030,18 @@ const evidenceRefusal = async (
   }
 };
 
+/**
+ * `attempt` with its deadline on the wall clock, which the quotas count
+ * by, from the run's own time (`now`): a test run's may have moved on.
+ */
+const onWallClock = (
+  attempt: QuotaAttempt,
+  now: (() => number) | undefined
+): QuotaAttempt =>
+  now === undefined
+    ? attempt
+    : { ...attempt, deadline: attempt.deadline - (now() - Date.now()) };
+
 /** What one activation of a hosted run runs, and what holds it to account. */
 export interface HostedActivation {
   readonly run: HostedResourceRun;
@@ -1117,6 +1137,9 @@ export const sealedActivation = async (
       attemptCall: trackAttemptCalls(calls),
       leaseOf: memory.leaseOf,
       ...(memory.now === undefined ? {} : { now: memory.now }),
+      ...(memory.simulatedWait === undefined
+        ? {}
+        : { simulatedWait: memory.simulatedWait }),
       tampered: (error) => {
         tampered ??= error;
       },
@@ -1127,7 +1150,11 @@ export const sealedActivation = async (
       admitAttempt: async (attempt) =>
         admission === "fixture"
           ? await Promise.resolve(unadmitted)
-          : await admitAttempt(env, { ...admission, resource: owner }, attempt),
+          : await admitAttempt(
+              env,
+              { ...admission, resource: owner },
+              onWallClock(attempt, memory.now)
+            ),
     }
   );
   const code = loadSealedIsolate(
@@ -1533,10 +1560,16 @@ export const listResourceRuns = async (
     .orderBy(desc(runs.createdAt), desc(runs.id))
     .limit(runsListed);
   // A running run may wait for its AI provider (ai-waits.ts).
-  const waits = await aiWaitsOf(
-    drizzle(env.DB),
-    rows.flatMap(({ id: run, status }) => (status === "running" ? [run] : []))
-  );
+  const [waits, sources] = await Promise.all([
+    aiWaitsOf(
+      drizzle(env.DB),
+      rows.flatMap(({ id: run, status }) => (status === "running" ? [run] : []))
+    ),
+    sourcesOf(
+      drizzle(env.DB),
+      rows.map(({ id: run }) => run)
+    ),
+  ]);
   return rows.map((row) => {
     const aiProvider = waits.get(row.id);
     return {
@@ -1546,6 +1579,7 @@ export const listResourceRuns = async (
       manifestHash: row.manifestHash,
       buildHash: row.buildHash,
       principal: row.principalId,
+      source: sources.get(row.id) ?? "trigger",
       status: row.status,
       ...(aiProvider === undefined ? {} : { aiProvider }),
       createdAt: row.createdAt.toISOString(),
@@ -1592,10 +1626,10 @@ export const resourceRunFor = async (
 ): Promise<WorkflowResourceRun> => {
   const row = await readableRun(env, by, id, runId);
   // A running run may wait for its AI provider (ai-waits.ts).
-  const waits = await aiWaitsOf(
-    drizzle(env.DB),
-    row.status === "running" ? [row.id] : []
-  );
+  const [waits, sources] = await Promise.all([
+    aiWaitsOf(drizzle(env.DB), row.status === "running" ? [row.id] : []),
+    sourcesOf(drizzle(env.DB), [row.id]),
+  ]);
   const aiProvider = waits.get(row.id);
   // How many kept keys it started without, as its receipt froze it.
   const receipt = await drizzle(env.DB)
@@ -1611,6 +1645,7 @@ export const resourceRunFor = async (
     manifestHash: row.manifestHash,
     buildHash: row.buildHash,
     principal: row.principalId,
+    source: sources.get(row.id) ?? "trigger",
     status: row.status,
     ...(aiProvider === undefined ? {} : { aiProvider }),
     ...(stateWithheld === null ? {} : { stateWithheld }),

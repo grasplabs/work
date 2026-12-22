@@ -9,11 +9,13 @@ import {
 import type {
   BindingOffer,
   BindingSubject,
+  DecisionAsks,
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { requireAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { catalogBindingKinds } from "@grasp-os/shared/workflow-resources";
@@ -46,6 +48,7 @@ import {
   teams,
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
+import { asksOf } from "./decision-asks.ts";
 import { unchecked } from "./resource-adapter.ts";
 import { contractReader } from "./resource-connector.ts";
 import { modelAnswers } from "./resource-model.ts";
@@ -69,6 +72,8 @@ import { ingressOf } from "./workflows/run-inboxes.ts";
 //   admin's to name, so none is offered; the binding is listed without
 //   one, and the admin names them as they approve it (checked as any
 //   approval is).
+//   Whom the workflow's live version asks is told beside it
+//   (decision-asks.ts), never chosen for them.
 // - A long or slow read: a connector's candidates are the contracts
 //   connect lists for each of the subject's own connection grants (a
 //   connector's read from its server), each checked before it is
@@ -640,6 +645,32 @@ const appOffers = (
 };
 
 /**
+ * Whom live version `version` of workflow `id` asks through each of its
+ * decisions that wait among `bindings`, by alias. It only helps the admin
+ * choose: when it can't be read, they still approve what waits.
+ */
+const waitingAsks = async (
+  env: Env,
+  id: string,
+  version: number,
+  bindings: readonly Waiting[]
+): Promise<ReadonlyMap<string, DecisionAsks>> => {
+  const decisions = bindings.filter(({ kind }) => kind === "decision");
+  try {
+    const asks = await asksOf(
+      env,
+      id,
+      version,
+      new Map(decisions.map(({ alias }) => [alias, []]))
+    );
+    return new Map(asks.map((each) => [each.alias, each]));
+  } catch (error) {
+    log.warn("binding.asks_unread", errorFields(error));
+    return new Map();
+  }
+};
+
+/**
  * The live versions `waiting` holds bindings of, each binding with the
  * targets core offers for it; every kind offered targets when
  * `everyKind`. Only the subjects that wait are offered anything, each
@@ -685,6 +716,10 @@ const pendingOf = async (
       } else {
         offersOf = workflowOffers(env, org, subject, everyKind);
       }
+      const asks =
+        subject.type === "workflow"
+          ? await waitingAsks(env, subject.id, version, bindings)
+          : undefined;
       return {
         subject,
         version,
@@ -696,6 +731,9 @@ const pendingOf = async (
               kind: binding.kind,
               contractId: binding.contractId,
               offered: await offersOf(binding),
+              ...(asks?.has(binding.alias) === true
+                ? { asks: asks.get(binding.alias) }
+                : {}),
             }))
         ),
       };

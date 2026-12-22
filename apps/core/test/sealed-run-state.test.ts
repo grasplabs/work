@@ -115,7 +115,7 @@ const receiptsOf = async (runId: string): Promise<number> => {
 /** A draft's test run, from what its start froze. */
 const asDraft = (frozen: CallingRun): CallingRun => ({
   ...frozen,
-  candidate: new Map(),
+  candidate: { bindings: new Map(), answers: new Map() },
 });
 
 describe("a sealed run's state between runs on the run host", () => {

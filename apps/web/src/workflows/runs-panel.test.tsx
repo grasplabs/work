@@ -71,6 +71,7 @@ const ran: WorkflowResourceRun = {
   manifestHash: "manifest",
   buildHash: "build",
   principal: "ada",
+  source: "person",
   status: "completed",
   createdAt: "2026-12-01T09:00:00.000Z",
   endedAt: "2026-12-01T09:01:00.000Z",

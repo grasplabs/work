@@ -1233,10 +1233,16 @@ export interface HostHooks {
   /**
    * The run's time, as the engine measures it (run-object.ts): what its
    * waits, decisions and attempts' deadlines are timed by here too. The
-   * wall clock unless an App's test moved the run's clock on; the wall
+   * wall clock unless a test's run moved its clock on; the wall
    * clock without it.
    */
   now?: () => number;
+  /**
+   * For a draft's test run that simulates its waits: hears that it begins
+   * to wait (`true`), so its object passes the wait as soon as it suspends
+   * the run (run-object.ts), and that it waits no more.
+   */
+  simulatedWait?: (waits: boolean) => void;
   /**
    * Hears, once, that the run's isolate asked for what only code that
    * gets past the SDK could (a step its review doesn't show): the run
@@ -1392,6 +1398,12 @@ export interface RunKind {
    * A test run's are held to its limit (sealed-run.ts).
    */
   requireWait: (wait: WaitLength) => void;
+  /**
+   * Whether the waits `requireWait` hears of pass at once, the run's clock
+   * moved on by them: a draft's test run that asked for it. Never a wait
+   * for load, nor for its AI provider: those are the platform's own.
+   */
+  readonly simulatesWaits: boolean;
   /**
    * What event wait step `step` takes from the run's own inbox, and how
    * long it waits from when it is first reached, decided by the kind
@@ -2204,7 +2216,9 @@ export class RunHost extends RpcTarget {
       // Past what the run may wait, the step fails with that refusal
       // instead of its round's failure.
       this.#kind.requireWait({ ms: decided.delayMs });
-      await this.#step.sleep(`${prefix}:wait`, decided.delayMs);
+      await this.#waits(async () => {
+        await this.#step.sleep(`${prefix}:wait`, decided.delayMs);
+      });
     }
     await this.#kind.requirePerson();
     return decided;
@@ -2338,6 +2352,28 @@ export class RunHost extends RpcTarget {
     return await this.#kind.attemptSettled(attempt, reported);
   }
 
+  /**
+   * Makes the engine's durable wait `wait`, one the run's own steps ask
+   * for: as it is, or passed at once by a run that simulates its waits.
+   * One that suspends the run never settles here, so its object still
+   * knows what it waits for as it passes it (`HostHooks.simulatedWait`).
+   */
+  async #waits<Result>(wait: () => Promise<Result>): Promise<Result> {
+    if (!this.#kind.simulatesWaits) {
+      return await wait();
+    }
+    const { simulatedWait } = this.#hooks;
+    if (simulatedWait === undefined) {
+      throw new Error("The run has no object to simulate its waits");
+    }
+    simulatedWait(true);
+    try {
+      return await wait();
+    } finally {
+      simulatedWait(false);
+    }
+  }
+
   async sleep(name: unknown, duration: unknown): Promise<Settled<null>> {
     let step = "";
     let started = false;
@@ -2352,7 +2388,9 @@ export class RunHost extends RpcTarget {
       started = true;
       const ms = checked(milliseconds, duration);
       this.#kind.requireWait({ ms });
-      await this.#step.sleep(step, ms);
+      await this.#waits(async () => {
+        await this.#step.sleep(step, ms);
+      });
       return null;
     });
     if (started) {
@@ -2381,7 +2419,9 @@ export class RunHost extends RpcTarget {
       const at = checked(timestampSchema, until);
       this.#kind.requireWait({ until: at });
       await this.#kind.requirePerson();
-      await this.#step.sleepUntil(step, at);
+      await this.#waits(async () => {
+        await this.#step.sleepUntil(step, at);
+      });
       return null;
     });
     if (started) {
@@ -2432,7 +2472,9 @@ export class RunHost extends RpcTarget {
       }
       let taken: { payload: unknown; timestamp: Date };
       try {
-        taken = await this.#step.waitForMatch(step, { match, until });
+        taken = await this.#waits(
+          async () => await this.#step.waitForMatch(step, { match, until })
+        );
       } catch (error) {
         if (isTimeout(error)) {
           await left?.();

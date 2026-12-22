@@ -32,6 +32,7 @@ const runOf = (id: string, fields: Partial<ListedRun>): ListedRun => ({
   name: "Quotes",
   version: 1,
   startedBy: { type: "person", userId: "user-ada" },
+  source: "person",
   status: "running",
   createdAt: "2026-11-04T09:00:00.000Z",
   endedAt: null,

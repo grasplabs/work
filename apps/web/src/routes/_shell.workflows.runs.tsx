@@ -324,7 +324,7 @@ const RunsLogRead = ({
             empty={
               filtered ? t`No runs match this filter.` : t`Nothing has run yet.`
             }
-            more={read.runs.data.more}
+            more={read.runs.data.next !== null}
             names={{ people: named.people, me: identity.userId }}
             opened={opened}
             runs={shown}

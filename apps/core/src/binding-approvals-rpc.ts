@@ -4,6 +4,7 @@ import type {
   BindingApprovalInput,
   BindingApprovalsApi,
   BindingSubject,
+  ServedAsks,
   ListedBindingApproval,
   PendingBindings,
 } from "@grasp-os/shared/binding-approvals";
@@ -14,6 +15,7 @@ import {
   revokeBinding,
 } from "./binding-approvals.ts";
 import { pendingBindings, pendingBindingsOf } from "./binding-requests.ts";
+import { workflowAsks } from "./decision-asks.ts";
 import { reviewAppBindings } from "./resource-bindings.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
@@ -79,6 +81,13 @@ export class BindingApprovalsRpc
     return await withPerson(
       this.#check,
       async (person) => await reviewAppBindings(this.#env, person, app)
+    );
+  }
+
+  async asks(workflow: string): Promise<ServedAsks[]> {
+    return await withPerson(
+      this.#check,
+      async (person) => await workflowAsks(this.#env, person, workflow)
     );
   }
 }

@@ -43,6 +43,7 @@ const summary = (
   owner: { userId: "user-ada", name: "Ada Lovelace" },
   lastRun: null,
   waiting: 0,
+  unapproved: 0,
   failed: 0,
   handled: 3,
   ...change,

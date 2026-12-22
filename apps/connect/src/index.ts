@@ -36,6 +36,7 @@ import type {
   ConnectionTool,
   ConnectorContract,
   NativeOperation,
+  OfferedAction,
   ConnectApi,
   ConnectCall,
   ProposedConnectorVersion,
@@ -218,6 +219,7 @@ import {
   organizationConnections,
   startConnection,
 } from "./oauth.ts";
+import { offeredActions } from "./offered-actions.ts";
 import {
   listAllUnknownOutcomes,
   listUnknownOutcomes,
@@ -1036,6 +1038,13 @@ export default class Connect
    */
   async connectionTools(request: unknown): Promise<ConnectionTool[]> {
     return await connectionTools(this.env, request, (work) => {
+      this.ctx.waitUntil(work);
+    });
+  }
+
+  /** What a workflow's builder may pick from (src/offered-actions.ts). */
+  async offeredActions(person: ConnectionPerson): Promise<OfferedAction[]> {
+    return await offeredActions(this.env, person, (work) => {
       this.ctx.waitUntil(work);
     });
   }

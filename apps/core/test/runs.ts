@@ -442,6 +442,8 @@ export interface SeededResourceRun {
   createdAt: number;
   /** When it ended; when it started, for one that ended, unless given. */
   endedAt?: number | null;
+  /** What started it; its principal, by hand, unless given. */
+  invoker?: { type: "person" | "app" | "agent" | "trigger"; id: string };
 }
 
 /**
@@ -458,10 +460,11 @@ export const seedResourceRun = async (
       : run.createdAt;
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO workflow_start_receipts (id, invoker_type, invoker_id, idempotency_key, workflow_resource_id, workflow_resource_version, manifest_hash, principal_id, authority_generation, input_hash, created_at) VALUES (?, 'person', ?, ?, ?, ?, 'm', ?, 1, 'h', ?)"
+      "INSERT INTO workflow_start_receipts (id, invoker_type, invoker_id, idempotency_key, workflow_resource_id, workflow_resource_version, manifest_hash, principal_id, authority_generation, input_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, 'm', ?, 1, 'h', ?)"
     ).bind(
       id,
-      run.principal,
+      run.invoker?.type ?? "person",
+      run.invoker?.id ?? run.principal,
       `key-${id}`,
       run.workflow,
       run.version ?? 1,

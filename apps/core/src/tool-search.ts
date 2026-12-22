@@ -394,11 +394,24 @@ const matchOf = (tool: SearchableTool): ToolMatch => ({
   ...(tool.ask ? { ask: true as const } : {}),
 });
 
-/** For each query, the best of `tools` for it, ranked by BM25 over them alone. */
-export const searchTools = async (
-  tools: readonly SearchableTool[],
-  queries: readonly string[]
-): Promise<ToolSearchResult[]> => {
+/** What a search reads of a tool to rank it: its words, by where they are. */
+export interface ToolWords {
+  name: string;
+  tag: string;
+  description: string;
+  args: string;
+}
+
+/**
+ * For each query, the best `limit` of `tools` for it, ranked by BM25 over
+ * them alone, by the words `wordsIn` gives of each.
+ */
+export const rankTools = async <Tool>(
+  tools: readonly Tool[],
+  queries: readonly string[],
+  limit: number,
+  wordsIn: (tool: Tool) => ToolWords
+): Promise<Tool[][]> => {
   const index = create({
     schema: {
       name: "string",
@@ -410,13 +423,16 @@ export const searchTools = async (
   });
   await insertMultiple(
     index,
-    tools.map((tool, position) => ({
-      id: String(position),
-      name: wordsOf(tool.action),
-      tag: wordsOf(`${tool.info.label} ${tool.info.host ?? ""} ${tool.tag}`),
-      description: wordsOf(tool.description ?? ""),
-      args: wordsOf(Object.keys(propertiesOf(parsed(tool.input))).join(" ")),
-    }))
+    tools.map((tool, position) => {
+      const { name, tag, description, args } = wordsIn(tool);
+      return {
+        id: String(position),
+        name: wordsOf(name),
+        tag: wordsOf(tag),
+        description: wordsOf(description),
+        args: wordsOf(args),
+      };
+    })
   );
   return await Promise.all(
     queries.map(async (query) => {
@@ -424,27 +440,48 @@ export const searchTools = async (
       // Orama answers every tool, unranked, for no words at all, and a
       // query of words as common as "the" alone has none.
       if (index.tokenizer.tokenize(term).length === 0) {
-        return { query, matches: [], related: [] };
+        return [];
       }
       const found = await search(index, {
         term,
         properties: ["name", "tag", "description", "args"],
         boost,
-        limit: maxMatches + maxRelated,
+        limit,
       });
-      const hits = found.hits.flatMap(({ id }) => {
+      return found.hits.flatMap(({ id }) => {
         const tool = tools[Number(id)];
         return tool === undefined ? [] : [tool];
       });
-      return {
-        query,
-        matches: hits.slice(0, maxMatches).map(matchOf),
-        related: hits.slice(maxMatches).map(({ connection, action, ask }) => ({
-          connection,
-          action,
-          ...(ask ? { ask: true as const } : {}),
-        })),
-      };
     })
   );
+};
+
+/** For each query, the best of `tools` for it (`rankTools`), as the chat's code reads them. */
+export const searchTools = async (
+  tools: readonly SearchableTool[],
+  queries: readonly string[]
+): Promise<ToolSearchResult[]> => {
+  const found = await rankTools(
+    tools,
+    queries,
+    maxMatches + maxRelated,
+    (tool) => ({
+      name: tool.action,
+      tag: `${tool.info.label} ${tool.info.host ?? ""} ${tool.tag}`,
+      description: tool.description ?? "",
+      args: Object.keys(propertiesOf(parsed(tool.input))).join(" "),
+    })
+  );
+  return queries.map((query, at) => {
+    const hits = found[at] ?? [];
+    return {
+      query,
+      matches: hits.slice(0, maxMatches).map(matchOf),
+      related: hits.slice(maxMatches).map(({ connection, action, ask }) => ({
+        connection,
+        action,
+        ...(ask ? { ask: true as const } : {}),
+      })),
+    };
+  });
 };

@@ -29,7 +29,7 @@ import type { Acting } from "./auth/identity.ts";
  * role in it (or nobody, a blueprint's check), an ID that isn't an App's,
  * an App with no current version, or one whose release can't be read.
  */
-const callableFunctionsOf = async (
+export const callableFunctionsOf = async (
   env: Env,
   by: Acting | undefined,
   app: string

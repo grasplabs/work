@@ -4,6 +4,7 @@ import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { shareWorkflowResource } from "../src/workflow-members.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
 import {
@@ -20,7 +21,9 @@ import { publishDefinition, republish } from "./workflow-publishing.ts";
 // start the workflow. From the ways it can fail: someone with no role
 // learning of the workflow or starting it; a form for a version other
 // than the one a start should run; a form whose input the start then
-// refuses, or one that lets through input the workflow doesn't take.
+// refuses, or one that lets through input the workflow doesn't take; and
+// the organization's names read where the live input asks for nobody, by
+// someone with no role, with more than a name, or without a record.
 
 /** A member of the organization in `role`, as their session has them. */
 const person = async (role: Role): Promise<Identity> => {
@@ -233,6 +236,241 @@ describe("starting an independent workflow by hand", () => {
     });
   });
 
+  it("marks a person at any depth of its objects and lists, offers their names for it alone, and takes who is picked there", async () => {
+    const { ada, uma, carl } = await greetingWorkflow();
+    const workflow = await createWorkflowResource(env, ada, `team-${unique()}`);
+    const publish = async (version: string, fields: Record<string, unknown>) =>
+      await publishDefinition(
+        env,
+        ada,
+        workflow.id,
+        definitionOf(version, fields)
+      );
+    await publish("1.0.0", {
+      review: {
+        kind: "object",
+        fields: {
+          lead: { kind: "person" },
+          backup: { kind: "person", nullable: true },
+        },
+      },
+      steps: {
+        kind: "array",
+        item: {
+          kind: "object",
+          fields: { owners: { kind: "array", item: { kind: "person" } } },
+        },
+      },
+      escalation: {
+        kind: "object",
+        nullable: true,
+        fields: { to: { kind: "person" } },
+      },
+    });
+    await shareWorkflowResource(env, ada, workflow.id, {
+      type: "person",
+      id: uma.userId,
+      role: "user",
+    });
+    const form = await workflowStartForm(env, uma, workflow.id);
+    let people = await workflowStartPeople(env, uma, workflow.id);
+    const recorded = await auditedDuring(async () => {
+      people = await workflowStartPeople(env, uma, workflow.id);
+    });
+    const lead = `person:${ada.userId}`;
+    const startWith = async (owner: string): Promise<string> =>
+      await started(uma, workflow.id, form.version, {
+        review: { lead, backup: null },
+        steps: [{ owners: [lead, owner] }],
+        escalation: null,
+      });
+    const picked = { type: "string", "x-grasp-value": { kind: "person" } };
+
+    expect({
+      properties: form.args?.properties,
+      offersAda: people?.people.find(({ id }) => id === ada.userId),
+      recorded: recorded
+        .filter(({ target }) => target?.id === workflow.id)
+        .map(({ action }) => action),
+      noRole: await outcome(workflowStartPeople(env, carl, workflow.id)),
+      role: await startWith("role:admin"),
+      // As at the top: one word, whoever it names.
+      unreadable: await startWith("Ada Lovelace"),
+    }).toStrictEqual({
+      properties: {
+        review: {
+          type: "object",
+          properties: {
+            lead: picked,
+            backup: { anyOf: [{ type: "string" }, { type: "null" }] },
+          },
+          required: ["backup", "lead"],
+          additionalProperties: false,
+        },
+        steps: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { owners: { type: "array", items: picked } },
+            required: ["owners"],
+            additionalProperties: false,
+          },
+        },
+        escalation: {
+          anyOf: [
+            {
+              type: "object",
+              properties: { to: picked },
+              required: ["to"],
+              additionalProperties: false,
+            },
+            { type: "null" },
+          ],
+        },
+      },
+      offersAda: { id: ada.userId, name: "Person" },
+      recorded: ["workflow.people.read"],
+      noRole: "workflow.resource_unavailable",
+      role: "ok",
+      unreadable: "workflow.start_invalid",
+    });
+
+    // Live now: a person only where the form can't offer one to pick.
+    await publish("1.1.0", {
+      maybe: {
+        kind: "object",
+        fields: { who: { kind: "person", nullable: true } },
+      },
+      either: {
+        kind: "array",
+        item: {
+          kind: "union",
+          members: [{ kind: "person" }, { kind: "number" }],
+        },
+      },
+      byName: { kind: "record", value: { kind: "person" } },
+    });
+    const later = await workflowStartForm(env, uma, workflow.id);
+    let nobody: unknown;
+    const read = await auditedDuring(async () => {
+      nobody = await workflowStartPeople(env, uma, workflow.id);
+    });
+    expect({
+      marked: JSON.stringify(later.args).includes("x-grasp-value"),
+      nobody,
+      recorded: read.filter(({ target }) => target?.id === workflow.id),
+    }).toStrictEqual({ marked: false, nobody: null, recorded: [] });
+  });
+
+  it("marks an amount of money and a moment at any depth, one that may be empty too, leaves every other value's schema as it is, and reads nobody for them", async () => {
+    const { ada, uma } = await greetingWorkflow();
+    const workflow = await createWorkflowResource(env, ada, `pay-${unique()}`);
+    await publishDefinition(
+      env,
+      ada,
+      workflow.id,
+      definitionOf("1.0.0", {
+        total: { kind: "money" },
+        tip: { kind: "money", nullable: true },
+        lines: {
+          kind: "array",
+          item: {
+            kind: "object",
+            fields: {
+              price: { kind: "money" },
+              paid: { kind: "timestamp", nullable: true },
+              due: { kind: "string", date: true, nullable: true },
+            },
+          },
+        },
+        sent: { kind: "timestamp" },
+        repeats: { kind: "schedule" },
+      })
+    );
+    await shareWorkflowResource(env, ada, workflow.id, {
+      type: "person",
+      id: uma.userId,
+      role: "user",
+    });
+    const form = await workflowStartForm(env, uma, workflow.id);
+    let people: unknown;
+    const read = await auditedDuring(async () => {
+      people = await workflowStartPeople(env, uma, workflow.id);
+    });
+    const euros = { minorUnits: 1250, currency: "EUR" };
+    const at = 1_790_000_000_000;
+    const startWith = async (price: unknown, sent: unknown): Promise<string> =>
+      await started(uma, workflow.id, form.version, {
+        total: euros,
+        tip: null,
+        lines: [
+          { price, paid: at, due: "2026-12-22" },
+          { price, paid: null, due: null },
+        ],
+        sent,
+        repeats: { cron: "0 8 * * 1", timeZone: "UTC" },
+      });
+    const money = {
+      type: "object",
+      properties: {
+        minorUnits: { type: "integer" },
+        currency: { type: "string", pattern: "^[A-Z]{3}$" },
+      },
+      required: ["minorUnits", "currency"],
+      additionalProperties: false,
+      "x-grasp-value": { kind: "money" },
+    };
+    const moment = {
+      type: "integer",
+      "x-grasp-value": { kind: "timestamp" },
+    };
+
+    expect({
+      properties: form.args?.properties,
+      people,
+      recorded: read.filter(({ target }) => target?.id === workflow.id),
+      starts: await startWith(euros, at),
+      // Marked or not, each is still held to its own form.
+      noCurrency: await startWith({ minorUnits: 1250, currency: "euro" }, at),
+      asText: await startWith(euros, "2026-12-22T09:00:00Z"),
+    }).toStrictEqual({
+      properties: {
+        total: money,
+        tip: { anyOf: [money, { type: "null" }] },
+        lines: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              price: money,
+              paid: { anyOf: [moment, { type: "null" }] },
+              due: {
+                anyOf: [{ type: "string", format: "date" }, { type: "null" }],
+              },
+            },
+            required: ["due", "paid", "price"],
+            additionalProperties: false,
+          },
+        },
+        sent: moment,
+        repeats: {
+          type: "object",
+          properties: {
+            cron: { type: "string" },
+            timeZone: { type: "string" },
+          },
+          required: ["cron", "timeZone"],
+          additionalProperties: false,
+        },
+      },
+      people: null,
+      recorded: [],
+      starts: "ok",
+      noCurrency: "workflow.start_invalid",
+      asText: "workflow.start_invalid",
+    });
+  });
+
   it("tells someone with no role in it nothing, and lets them start nothing", async () => {
     const { carl, workflow } = await greetingWorkflow();
 
@@ -276,6 +514,70 @@ describe("starting an independent workflow by hand", () => {
       live: { version: 3, fields: ["times", "who"] },
       starts: "ok",
       unpublished: { version: null, args: null },
+    });
+  });
+
+  it("gives the draft's input to its builders alone, whatever its steps are, and its people recorded, beside the live one", async () => {
+    const { ada, uma, carl, workflow } = await greetingWorkflow();
+    const draft = async (source: string) => {
+      const { revision } = await workflowDraft(env, ada, workflow.id);
+      await editWorkflowDraft(env, ada, workflow.id, { revision, source });
+    };
+    await draft(
+      JSON.stringify({
+        $schema: workflowSchemaUrl,
+        args: {
+          kind: "object",
+          fields: { reviewer: { kind: "person" } },
+        },
+        // A step still being written.
+        steps: [{ id: "half", type: "not-a-step-yet" }],
+      })
+    );
+
+    const drafted = await workflowStartForm(env, ada, workflow.id, "draft");
+    const live = await workflowStartForm(env, ada, workflow.id, "live");
+    let people = await workflowStartPeople(env, ada, workflow.id);
+    const recorded = await auditedDuring(async () => {
+      people = await workflowStartPeople(env, ada, workflow.id, "draft");
+    });
+    const refused = {
+      user: await outcome(workflowStartForm(env, uma, workflow.id, "draft")),
+      users: await outcome(workflowStartPeople(env, uma, workflow.id, "draft")),
+      noRole: await outcome(workflowStartForm(env, carl, workflow.id, "draft")),
+      neither: await outcome(
+        // SAFETY: neither of the two, as a client could send it.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+        workflowStartForm(env, ada, workflow.id, "both" as never)
+      ),
+    };
+    await draft("{ not JSON");
+
+    expect({
+      drafted: {
+        version: drafted.version,
+        properties: drafted.args?.properties,
+      },
+      live: live.args?.required,
+      picks: people?.people.some(({ id }) => id === uma.userId),
+      recorded: recorded.map(({ action }) => action),
+      refused,
+      unreadable: await workflowStartForm(env, ada, workflow.id, "draft"),
+    }).toMatchObject({
+      drafted: {
+        version: null,
+        properties: { reviewer: { "x-grasp-value": { kind: "person" } } },
+      },
+      live: ["times", "who"],
+      picks: true,
+      recorded: ["workflow.people.read"],
+      refused: {
+        user: "role.forbidden",
+        users: "role.forbidden",
+        noRole: "workflow.resource_unavailable",
+        neither: "workflow.resource_invalid",
+      },
+      unreadable: { version: null, args: null },
     });
   });
 });

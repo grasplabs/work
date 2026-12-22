@@ -47,7 +47,8 @@ import { detailsRemoved } from "./retention.ts";
 //   tester sees are taken, as `resourceRunFor` decides it: their own runs,
 //   or every run for the organization's admins. Never a run whose input
 //   retention removed, or whose retention, as the deployment
-//   has it now, is over.
+//   has it now, is over. One the tester names (`source`) is held to all of
+//   this, and refused as if there were none.
 // - Handing an input to another builder. A test run of an item is read
 //   only by its tester (`candidateRunFor`): its row is written with the
 //   test run's own, so no other builder reads it even for a moment, though a test
@@ -77,13 +78,15 @@ interface SourceRun {
 /**
  * The newest runs of `workflow` whose input `by` may test the draft on,
  * at most `items`: their own (any run for an admin), with their input
- * still kept.
+ * still kept. With `source`, that run alone, if it is one of those,
+ * however old.
  */
 const recentRuns = async (
   env: Env,
   by: Acting,
   workflow: string,
-  items: number
+  items: number,
+  source: string | undefined
 ): Promise<SourceRun[]> => {
   const runs = workflowResourceRuns;
   const receipts = workflowStartReceipts;
@@ -102,6 +105,7 @@ const recentRuns = async (
     .where(
       and(
         eq(runs.workflowResourceId, workflow),
+        source === undefined ? undefined : eq(runs.id, source),
         isAdmin(by.role) ? undefined : eq(runs.principalId, by.userId),
         isNotNull(receipts.input),
         isNull(receipts.detailsRemovedAt)
@@ -242,8 +246,10 @@ export const startItemTest = async (
   const {
     revision,
     items = maxItemTestItems,
+    source: only,
     params,
     fixtures,
+    simulateWaits,
   } = workflowResourceErrors.parse(
     "workflow.resource_invalid",
     workflowItemTestStartSchema,
@@ -254,13 +260,16 @@ export const startItemTest = async (
   if (!(await mayReadWorkflowData(env, workflow.id, by.userId))) {
     throw workflowResourceErrors.create("workflow.start_denied");
   }
-  const sources = await recentRuns(env, by, workflow.id, items);
+  const sources = await recentRuns(env, by, workflow.id, items, only);
   if (sources.length === 0) {
     throw workflowResourceErrors.create("workflow.item_test_empty");
   }
   // Compiled once for every item, each run sealing it as its own
   // (`startCandidateRun`); a draft that doesn't compile refuses the test.
-  const built = await candidateBuildOf(env, by, workflow, draft, fixtures);
+  const built = await candidateBuildOf(env, by, workflow, draft, {
+    fixtures,
+    simulateWaits,
+  });
   const testId = crypto.randomUUID();
   const createdAt = new Date();
   const itemRow = (
@@ -314,7 +323,7 @@ export const startItemTest = async (
         env,
         by,
         workflow.id,
-        { revision, args: source.input, params, fixtures },
+        { revision, args: source.input, params, fixtures, simulateWaits },
         undefined,
         {
           built,

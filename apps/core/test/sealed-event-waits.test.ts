@@ -691,7 +691,10 @@ describe(
         }),
       });
       const unfixtured = await ranAs(runId, waiting, {
-        calling: (frozen) => ({ ...frozen, candidate: new Map() }),
+        calling: (frozen) => ({
+          ...frozen,
+          candidate: { bindings: new Map(), answers: new Map() },
+        }),
       });
       // A wait inside a try whose catch takes any error, as generated code
       // runs it: its code's catch may take the failure, but no catch may.

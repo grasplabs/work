@@ -105,12 +105,17 @@ export type BindingTarget = z.infer<typeof bindingTargetSchema>;
  * An admin's approval of a binding: the alias, its target, and the
  * version of the subject they reviewed, whose declaration of the alias is
  * what they approve. For connectors the review also covers the code
- * that can use the connection.
+ * that can use the connection. With `approval`, the one they saw serving
+ * the binding (null for none), it lands only while that still serves it and
+ * the version is still live: never over what another admin approved since.
  */
 export const bindingApprovalSchema = z.strictObject({
   alias: aliasSchema,
   target: bindingTargetSchema,
-  reviewed: z.strictObject({ version: z.int().min(1) }),
+  reviewed: z.strictObject({
+    version: z.int().min(1),
+    approval: identifierSchema.nullable().optional(),
+  }),
 });
 export type BindingApprovalInput = z.input<typeof bindingApprovalSchema>;
 
@@ -163,6 +168,47 @@ export interface BindingOffer {
 }
 
 /**
+ * Someone a workflow's live version asks to decide, as its definition names
+ * them: how its decision's approval stands to them now, by the very rule a
+ * run asks by.
+ *
+ * - `covered`: a run may ask them;
+ * - `uncovered`: no approval covers them, so a run that asks them stops;
+ * - `gone`: they answer no decision any more (they left, or their team
+ *   did), whatever is approved.
+ */
+export interface DecisionAsked {
+  /** A person, team or role, as an approval's deciders name one. */
+  decider: string;
+  /** A person's or team's name; null for a role, or one that is gone. */
+  name: string | null;
+  state: "covered" | "uncovered" | "gone";
+}
+
+/**
+ * Whom a workflow's live version asks through one of its decision
+ * bindings: nothing else of its steps. It informs an admin's choice, and
+ * approves nothing.
+ */
+export interface DecisionAsks {
+  alias: string;
+  /** Those its definition names. */
+  asked: DecisionAsked[];
+  /** Whether a run also works out whom it asks, which nothing says before. */
+  chosenByRun: boolean;
+}
+
+/**
+ * `DecisionAsks` of the live version, with what they were compared with:
+ * a page that shows another version, or another approval, shows none of it.
+ */
+export interface ServedAsks extends DecisionAsks {
+  version: number;
+  /** The approval serving the binding, by ID; null while it waits. */
+  approval: string | null;
+}
+
+/**
  * The live version of an App or a workflow whose bindings no approval
  * serves, so it can't reach what they declare (a workflow's starts are
  * refused, `workflow.binding_unapproved`; an App's requests,
@@ -181,6 +227,8 @@ export interface PendingBindings {
     /** The contract it asks for. */
     contractId: string;
     offered: BindingOffer[];
+    /** Whom a workflow's decision asks; none for another kind, or a version that can't be read. */
+    asks?: DecisionAsks;
   }[];
 }
 
@@ -312,6 +360,12 @@ export interface BindingApprovalsApi {
    * admins and the App's builders.
    */
   review: (app: string) => Promise<AppBindingsReview>;
+  /**
+   * Whom the workflow's live version asks through each of its decision
+   * bindings, against the approval serving it now. For its builders, who
+   * may read its definition, the organization's admins among them.
+   */
+  asks: (workflow: string) => Promise<ServedAsks[]>;
 }
 
 /** Why a binding couldn't be approved, revoked or found. */

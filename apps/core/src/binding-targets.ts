@@ -255,9 +255,10 @@ const sameShape = (schema: unknown, expected: string | undefined): boolean => {
  * generates for that connection (`target.contract`), read now as a call
  * reads it. Every operation the catalog contract names must be an action
  * of it, which the permission allows, of exactly the contract's input and
- * output shapes. A connection that is gone, a contract it no longer
- * serves, or a server that can't list it now is refused: nothing is
- * approved, or started, on a shape nobody could read.
+ * output shapes, and one the contract says only reads must only read. A
+ * connection that is gone, a contract it no longer serves, or a server
+ * that can't list it now is refused: nothing is approved, or started, on
+ * a shape nobody could read.
  */
 const requireConnectorServes = async (
   env: Env,
@@ -300,6 +301,9 @@ const requireConnectorServes = async (
         allowed.includes(action.tool) &&
         sameShape(action.input, connectorShapeOf(shape.input)) &&
         sameShape(action.output, connectorShapeOf(shape.output)) &&
+        // One the contract says only reads must still: a version's review
+        // leaves it out of the writes a model may steer (GRA-718).
+        (shape.readOnly !== true || action.readOnly) &&
         // A file answer, or attaching files (GRA-887), that the contract
         // records is the connector's too. One it doesn't record, the
         // connector may offer: the contract never asks for it (a call's
@@ -312,7 +316,7 @@ const requireConnectorServes = async (
     });
   if (!serves) {
     throw invalid(
-      "target.contract: The connection's actions aren't the contract's operations, each of its exact shape, allowed by the permission."
+      "target.contract: The connection's actions aren't the contract's operations, each of its exact shape, only reading where the contract says so, allowed by the permission."
     );
   }
 };

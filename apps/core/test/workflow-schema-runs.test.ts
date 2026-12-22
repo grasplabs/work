@@ -180,6 +180,21 @@ const decided = {
   },
 };
 
+/** What the early ends' run ends with: how, and the label it prepared. */
+const endedAs = (status: unknown) => ({
+  status,
+  label: { $expr: "label.text" },
+});
+
+/** A run, and its replay, that ended so with `step` its one step. */
+const ranTo = (status: string, label: string, step: string) => {
+  const run = { ended: { status, label }, tampered: [] };
+  return {
+    runs: [run, run],
+    steps: ["$params", step, "workflow:output"],
+  };
+};
+
 describe("a workflow/1 workflow's generated code on the run host", () => {
   let sealed: Sealed;
 
@@ -347,6 +362,116 @@ describe("a workflow/1 workflow's generated code on the run host", () => {
         { to: "b", subject: "row" },
       ],
       checked: ["notify:task", "notify:task@1"],
+    });
+  });
+
+  it("ends early with its result from inside nested loops, a try and a catch, running nothing after, and prepares values without a call", async () => {
+    const { source, sealed: withTable } = await generated(
+      [
+        { id: "none", type: "value", value: [] },
+        {
+          id: "label",
+          type: "value",
+          value: { text: { $expr: "args.rows.join(' + ')" } },
+        },
+        {
+          id: "skipped",
+          type: "value",
+          if: { $expr: "args.rows.length > 9" },
+          value: { text: { $expr: "label.text" } },
+        },
+        {
+          id: "pages",
+          type: "forEach",
+          items: { $expr: "[args.rows, args.rows]" },
+          do: [
+            {
+              id: "rows",
+              type: "forEach",
+              items: { $expr: "item" },
+              do: [
+                {
+                  id: "guard",
+                  type: "try",
+                  try: [
+                    {
+                      id: "duplicate",
+                      type: "end",
+                      if: { $expr: 'item === "duplicate"' },
+                      result: endedAs("duplicate"),
+                    },
+                    {
+                      id: "check",
+                      type: "raise",
+                      if: { $expr: 'item === "bad"' },
+                      error: { code: "test.bad", message: "Failed." },
+                    },
+                  ],
+                  catch: {
+                    code: "test.bad",
+                    do: [
+                      {
+                        id: "declined",
+                        type: "end",
+                        result: endedAs({ $expr: "error.code" }),
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: "send",
+          type: "call",
+          connection: "mail",
+          action: "mail.send",
+          args: {
+            to: { $expr: 'skipped?.text ?? "nobody"' },
+            subject: {
+              $expr: "args.rows.some((row) => none.includes(row)) ? 'a' : 'b'",
+            },
+          },
+        },
+      ],
+      {
+        schema: objectOf({
+          status: { kind: "string" },
+          label: { kind: "string" },
+        }),
+        value: endedAs("done"),
+      },
+      declared.bindings,
+      declared.state,
+      rowsOf({ kind: "string" })
+    );
+    // Each run twice: as it ran, then replayed from its own journal.
+    const ended = async (rows: string[]) => {
+      const journal = new Map<string, Journaled>();
+      const steps: string[] = [];
+      const runId = await waitingRun(sealed);
+      const ran = async () =>
+        await ranAs(runId, source, {
+          engine: journalingEngine(journal, steps),
+          sealed: (run) => ({ ...withTable(run), input: { rows } }),
+        });
+      return { runs: [await ran(), await ran()], steps };
+    };
+    const { sent: before } = await sealed.mail.did();
+    const results = {
+      duplicate: await ended(["a", "duplicate", "bad"]),
+      declined: await ended(["bad", "duplicate"]),
+      done: await ended(["a"]),
+    };
+    const { sent } = await sealed.mail.did();
+    expect({ results, sent: sent.slice(before.length) }).toStrictEqual({
+      results: {
+        duplicate: ranTo("duplicate", "a + duplicate + bad", "duplicate:task"),
+        declined: ranTo("test.bad", "bad + duplicate", "declined:task"),
+        done: ranTo("done", "a", "send:task"),
+      },
+      sent: [{ to: "nobody", subject: "b" }],
     });
   });
 

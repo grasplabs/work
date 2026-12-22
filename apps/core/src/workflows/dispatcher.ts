@@ -98,10 +98,16 @@ export interface RunMemory {
    */
   restart?: () => Promise<void>;
   /**
-   * The run's time (workerflow's `runTime`): the wall clock unless an
-   * App's test moved its clock on. The wall clock without it.
+   * The run's time (workerflow's `runTime`): the wall clock unless a
+   * test's run moved its clock on. The wall clock without it.
    */
   now?: () => number;
+  /**
+   * For a draft's test run that simulates its waits: hears that it begins
+   * to wait (`true`), so its object passes the wait as soon as it suspends
+   * the run (run-object.ts), and that it waits no more.
+   */
+  simulatedWait?: (waits: boolean) => void;
 }
 
 /**
