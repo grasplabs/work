@@ -737,9 +737,11 @@ test("a reader scrolls from either margin and the question rail while the chat c
     (await row.evaluate((el) => el.getBoundingClientRect().bottom));
   await expect(log).toHaveCSS("mask-image", underBar);
   await expect.poll(async () => await overBox(log)).toBe(0);
-  expect(
-    await overBox(log.locator("[data-message-id]").last())
-  ).toBeGreaterThanOrEqual(0);
+  await expect
+    .poll(
+      async () => await overBox(log.locator('[data-slot="message"]').last())
+    )
+    .toBe(16);
   const controls = async () => ({
     header: await page.locator('[data-slot="chat-page"] header').boundingBox(),
     rail: await rail.boundingBox(),
@@ -798,6 +800,36 @@ test("a reader scrolls from either margin and the question rail while the chat c
         })
     )
     .toBe(64);
+
+  // Words picked up where the bar floats are asked about from under them,
+  // where the button can be pressed; gone behind the bar, not at all.
+  const said = log.getByText("The attachments are in the next message.").nth(1);
+  const about = page.getByRole("button", { name: "Ask about this" });
+  const fromTop = async (at: Locator, edge: "top" | "bottom") =>
+    (await at.evaluate((el, side) => el.getBoundingClientRect()[side], edge)) -
+    view.y;
+  await said.click({ clickCount: 3 });
+  await expect(about).toBeVisible();
+  await page.mouse.wheel(0, (await fromTop(said, "top")) - 56);
+  await expect
+    .poll(
+      async () =>
+        (await fromTop(about, "top")) - (await fromTop(said, "bottom"))
+    )
+    .toBeGreaterThan(0);
+  await page.mouse.wheel(0, 40);
+  await expect(about).toBeHidden();
+
+  // The rail's card for the first question keeps clear of the fade, in a
+  // window so low that its line stands right under it.
+  await page.setViewportSize({ width: 1440, height: 340 });
+  await rail.press("Home");
+  await expect
+    .poll(
+      async () =>
+        await fromTop(page.locator('[data-slot="question-rail-card"]'), "top")
+    )
+    .toBeGreaterThanOrEqual(64);
 
   // The log runs under the bar at any width, and its first question
   // starts clear of it, though a long title spans the column.
@@ -931,6 +963,27 @@ test("the chat on every other page carries on the open chat, and Chat starts afr
   );
   // The page stayed where it was.
   expect(new URL(page.url()).pathname).toBe("/apps");
+
+  // Here too the thread ends right at the box, and with more of it below
+  // nothing fades there.
+  const full = page.viewportSize();
+  await page.setViewportSize({ width: 1440, height: 320 });
+  await messages.hover();
+  await page.mouse.wheel(0, -10_000);
+  await expect
+    .poll(
+      async () =>
+        await messages.evaluate(
+          (el) => el.scrollHeight - el.clientHeight - el.scrollTop
+        )
+    )
+    .toBeGreaterThan(0);
+  await expect(messages).not.toHaveCSS("mask-image", /rgba\(0, 0, 0, 0\)/u);
+  const edge = chat.locator('[data-slot="chat-footer"] fieldset').first();
+  expect(await edge.evaluate((el) => el.getBoundingClientRect().top)).toBe(
+    await messages.evaluate((el) => el.getBoundingClientRect().bottom)
+  );
+  await page.setViewportSize(full ?? { width: 1280, height: 720 });
 
   // What is typed and not sent stays as the chat closes, and is there
   // again as it opens, on the same chat.

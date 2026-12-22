@@ -143,9 +143,6 @@ const styles = stylex.create({
     flexShrink: 0,
     gap: space["1"],
     paddingInline: panelFoot.room,
-    // Nothing of its own over it: the thread's rows run up to the box.
-    // Something else there (a suggestion) stands clear of it.
-    paddingBlockStart: { default: space["2"], ":first-child": 0 },
     paddingBlockEnd: panelFoot.room,
   },
   // In the chat's column (`chatColumn`) the box stands in as far as the
@@ -167,7 +164,13 @@ export const chatColumn = stylex.create({
     flexGrow: 1,
     minHeight: 0,
   },
-  foot: { flexShrink: 0 },
+  // The thread's rows run up to the box; a suggestion over it stands clear.
+  foot: {
+    display: "flex",
+    flexDirection: "column",
+    flexShrink: 0,
+    gap: space["2"],
+  },
   column: {
     display: "flex",
     flexDirection: "column",

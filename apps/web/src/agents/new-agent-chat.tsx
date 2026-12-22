@@ -166,9 +166,7 @@ export const SetupChat = ({
             }}
           />
         ) : null}
-        <div {...stylex.props(chatColumn.foot)}>
-          <ChatFooter agentName={name} chat={chat} inColumn listening />
-        </div>
+        <ChatFooter agentName={name} chat={chat} inColumn listening />
       </section>
     </div>
   );
