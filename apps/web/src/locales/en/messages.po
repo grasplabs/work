@@ -6007,6 +6007,18 @@ msgstr "Chats and drafts"
 msgid "Chats and meetings they were in"
 msgstr "Chats and meetings they were in"
 
+#: src/settings/ai-providers.tsx
+msgid "Chats using Grasp AI can’t start because the monthly limit of {limit} is lower than the amount one chat request reserves. Smaller requests may still work. Contact Grasp support to raise the limit or change the model."
+msgstr "Chats using Grasp AI can’t start because the monthly limit of {limit} is lower than the amount one chat request reserves. Smaller requests may still work. Contact Grasp support to raise the limit or change the model."
+
+#: src/settings/ai-providers.tsx
+msgid "Chats using Grasp AI can’t start because too little of this month’s {limit} limit is left for one chat request. Smaller requests may still work. The limit resets next month."
+msgstr "Chats using Grasp AI can’t start because too little of this month’s {limit} limit is left for one chat request. Smaller requests may still work. The limit resets next month."
+
+#: src/settings/ai-providers.tsx
+msgid "Chats using Grasp AI can’t start right now because part of this month’s {limit} limit is reserved for requests that are still running or under review. Reserved money isn’t spent. Smaller requests may still work. Try again later, or contact Grasp support if this continues."
+msgstr "Chats using Grasp AI can’t start right now because part of this month’s {limit} limit is reserved for requests that are still running or under review. Reserved money isn’t spent. Smaller requests may still work. Try again later, or contact Grasp support if this continues."
+
 #. Folder of the chats people had with a Grasp agent
 #: src/brain/brain.ts
 msgid "Chats with Grasp"
@@ -30396,6 +30408,10 @@ msgstr "Your AI provider is busy. Trying again in {time}."
 #: src/error-words.ts
 msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › Organization AI."
 msgstr "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › Organization AI."
+
+#: src/error-words.ts
+msgid "Your AI settings changed since Grasp started this answer. Finish or stop it, then send your message again."
+msgstr "Your AI settings changed since Grasp started this answer. Finish or stop it, then send your message again."
 
 #: src/chat/brain-questions.tsx
 #: src/home/home-mail-compose.tsx

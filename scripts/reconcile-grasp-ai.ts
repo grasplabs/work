@@ -23,7 +23,9 @@ Use one row per provider request (null ID if unavailable). Input includes
 cache reads and writes. One-hour writes are a subset of writes. Supply one
 actual net invoice amount per period and model, in billionths of a US dollar.
 Use [] for missing data. Compare closed months after provider reporting settles.
-Totals include all exported rows, even estimates and duplicate IDs. Investigate
+Totals include all exported rows, even estimates and duplicate IDs. The
+comparison counts an ID that any other attempt or provider row in the input
+shares as duplicate, and its rows as unmatched. Investigate
 duplicates before interpreting totals. A matching invoice total proves nothing
 about individual requests. This report never authorizes a customer charge.
 
@@ -128,63 +130,59 @@ const localTotals = (rows: Local[]) => ({
 
 const tokenFields = z.object(providerTokens).keyof().options;
 
-// Never infer an identity from matching counts, an invoice or row order.
-const compare = (local: Local[], provider: Provider[]) => {
-  const result = {
-    sameUsage: 0,
-    differentUsage: 0,
-    unmatchedLocal: 0,
-    unmatchedProvider: 0,
-    missingLocalIds: 0,
-    missingProviderIds: 0,
-    duplicateIds: 0,
-  };
-  const pairs = Map.groupBy(
-    [...local, ...provider],
-    (row) => row.providerRequestId
-  );
-  for (const [id, rows] of pairs) {
-    const ours = rows.filter((row) => "scope" in row);
-    const theirs = rows.filter((row) => !("scope" in row));
-    const [left] = ours;
-    const [right] = theirs;
-    if (id === null) {
-      result.missingLocalIds += ours.length;
-      result.missingProviderIds += theirs.length;
-    } else if (ours.length > 1 || theirs.length > 1) {
-      result.duplicateIds += 1;
-    } else if (left && right) {
-      if (tokenFields.every((field) => left[field] === right[field])) {
-        result.sameUsage += 1;
-      } else {
-        result.differentUsage += 1;
-      }
-      continue;
-    }
-    result.unmatchedLocal += ours.length;
-    result.unmatchedProvider += theirs.length;
-  }
-  return result;
-};
-
 type ById = Map<string | null, (Local | Provider)[]>;
 
+/** Who else has this ID, in any period or model: shared, it identifies nothing. */
+const sharersOf = (id: string, byId: ById) => {
+  const sharing = byId.get(id) ?? [];
+  const theirs = sharing.filter((row) => !("scope" in row));
+  return {
+    theirs,
+    duplicate: theirs.length > 1 || sharing.length - theirs.length > 1,
+  };
+};
+
+// Never infer an identity from matching counts, an invoice or row order.
 const matchOf = (row: Local, byId: ById) => {
   if (row.providerRequestId === null) {
     return { match: "missingId" } as const;
   }
-  const sharing = byId.get(row.providerRequestId) ?? [];
-  const theirs = sharing.filter((other) => !("scope" in other));
+  const { theirs, duplicate } = sharersOf(row.providerRequestId, byId);
   const [used] = theirs;
+  if (duplicate) {
+    return { match: "conflict" } as const;
+  }
   if (used === undefined) {
     return { match: "none" } as const;
   }
-  return sharing.length === 2 &&
-    theirs.length === 1 &&
-    used.period === row.period &&
-    used.model === row.model
+  return used.period === row.period && used.model === row.model
     ? ({ match: "unique", used } as const)
     : ({ match: "conflict" } as const);
+};
+
+const sameCounts = (row: Local, used: Provider) =>
+  tokenFields.every((field) => row[field] === used[field]);
+
+/** Of one period and model, whose rows only a unique match pairs. */
+const compare = (local: Local[], provider: Provider[], byId: ById) => {
+  const found = local.map((row) => ({ row, ...matchOf(row, byId) }));
+  const pairs = found.filter((pair) => pair.match === "unique");
+  const sameUsage = pairs.filter(({ row, used }) =>
+    sameCounts(row, used)
+  ).length;
+  const ids = new Set(
+    [...local, ...provider].flatMap((row) => row.providerRequestId ?? [])
+  );
+  return {
+    sameUsage,
+    differentUsage: pairs.length - sameUsage,
+    unmatchedLocal: local.length - pairs.length,
+    unmatchedProvider: provider.length - pairs.length,
+    missingLocalIds: found.filter(({ match }) => match === "missingId").length,
+    missingProviderIds: provider.filter((row) => row.providerRequestId === null)
+      .length,
+    duplicateIds: [...ids].filter((id) => sharersOf(id, byId).duplicate).length,
+  };
 };
 
 const issueOf = (
@@ -196,9 +194,10 @@ const issueOf = (
     return "missingRequest";
   }
   if (row.state === "refused") {
-    return used || match === "conflict" || row.listNanos !== null
-      ? "refusedButUsed"
-      : null;
+    if (used || row.listNanos !== null) {
+      return "refusedButUsed";
+    }
+    return match === "conflict" ? "conflictingId" : null;
   }
   if (row.listNanos === null) {
     return "missingUsage";
@@ -210,9 +209,7 @@ const issueOf = (
     return "needsReview";
   }
   if (used) {
-    return tokenFields.every((field) => row[field] === used[field])
-      ? null
-      : "differentUsage";
+    return sameCounts(row, used) ? null : "differentUsage";
   }
   if (match === "conflict") {
     return "conflictingId";
@@ -297,7 +294,7 @@ const summarize = (rows: (Local | Provider | Invoice)[], byId: ById) => {
       customer: localTotals(local.filter((row) => row.scope === "customer")),
     },
     provider: totals(provider),
-    comparison: compare(recorded, provider),
+    comparison: compare(recorded, provider, byId),
     invoiceRows: invoices.length,
     invoiceNanos,
     listMinusInvoiceNanos:

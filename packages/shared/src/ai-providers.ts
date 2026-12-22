@@ -772,6 +772,15 @@ export const graspAiLimitSchema = z
 /** A model staff choose for Grasp's AI, as `<provider>/<model>`: core checks it against its catalog. */
 export const graspAiModelSchema = z.string().min(3).max(256);
 
+/**
+ * Why a new chat on Grasp's AI can't start, though what a smaller request
+ * reserves may still fit:
+ * - `limit`: the month's whole limit is less than one chat request reserves;
+ * - `spent`: what is spent leaves less than that until the next month;
+ * - `held`: other requests' reservations do, until those end.
+ */
+export type GraspChatsBlocked = "limit" | "spent" | "held";
+
 /** Grasp's AI, as an organization's admins see it. */
 export interface GraspAiListed {
   /** Whether this deployment has Grasp's key for it: without one it can't be chosen. */
@@ -786,6 +795,8 @@ export interface GraspAiListed {
    * limit its calls are refused until the next month.
    */
   month: { spentUsd: number; limitUsd: number; reached: boolean };
+  /** Null while a new chat can start, as the gateway checks it. */
+  chatsBlocked: GraspChatsBlocked | null;
 }
 
 /** Whose keys staff allow this organization to use. */

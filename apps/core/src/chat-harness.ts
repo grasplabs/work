@@ -143,7 +143,10 @@ import {
   webDecisionEvent,
 } from "./held-web-search.ts";
 import { allInOrder } from "./in-order.ts";
-import { modelCredentialSchema } from "./model-transport-connect.ts";
+import {
+  modelCredentialSchema,
+  sameCredential,
+} from "./model-transport-connect.ts";
 import { inputTokens, modelFailureOf, models } from "./models.ts";
 import type { AdmittedSession, AgentModel } from "./models.ts";
 import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
@@ -3536,6 +3539,18 @@ export class ChatHarness {
       !sameViewing(open.viewing, question.viewing)
     ) {
       throw agentErrors.create("agent.busy");
+    }
+    // And only where the turn's payer would pay for it on its own too: the
+    // turn's model answers it, so a question meant for the person's own
+    // key would otherwise reach the organization's provider, even for the
+    // same model.
+    const payer = await models(this.#env).chatPayer(open.scope);
+    if (payer !== undefined && !sameCredential(payer, open.modelKey)) {
+      throw agentErrors.create("agent.payer_changed");
+    }
+    // The turn may have taken its last question while that was read.
+    if (this.#open !== turnId) {
+      return false;
     }
     const input = questionInput(question);
     // Joined at once, as the turn's stop waits for what is on its way.

@@ -1,8 +1,9 @@
 import { adminCommandEnvelopeSchema } from "@grasp-os/shared/admin-command";
+import type { AdminCommand } from "@grasp-os/shared/admin-command";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { applyCommand } from "../src/admin-command.ts";
 import { graspAiRequests, modelUsage } from "../src/db/core/schema.ts";
@@ -17,7 +18,13 @@ import {
 import type { Reservation } from "../src/model-meter.ts";
 import { graspAiMeter, graspAiSpent, spendMonth } from "../src/model-spend.ts";
 import { recordResponse } from "../src/model-usage.ts";
-import { adminCommands, deliver, envelopeOf } from "./admin-command.ts";
+import {
+  adminCommands,
+  adminSnapshot,
+  command,
+  deliver,
+  envelopeOf,
+} from "./admin-command.ts";
 import { auditedDuring, outcome } from "./sign-in.ts";
 
 const model = "anthropic/claude-sonnet-4-5";
@@ -401,7 +408,7 @@ const usageOf = async (
     });
 };
 
-/** `env` whose database commits the batch that ends a hold and loses its answer. */
+/** `env` whose database commits a staff command's batch and loses its answer. */
 const losingBatch = (): Env => ({
   ...env,
   DB: new Proxy(env.DB, {
@@ -413,7 +420,7 @@ const losingBatch = (): Env => ({
       return (...given: unknown[]): unknown => {
         const made: unknown = Reflect.apply(member, target, given);
         const [statements] = given;
-        // Its event, its command, the hold, and the usage it settles.
+        // Its event, its command's mark, and what it changes.
         return name === "batch" &&
           Array.isArray(statements) &&
           statements.length >= 3
@@ -760,4 +767,77 @@ describe("Grasp's staff settling a hold", () => {
       spent: costNanos,
     });
   });
+});
+
+// A command whose change landed but whose answer was lost comes again. If
+// it applied again, it would undo what staff did since: give back access
+// they took away.
+describe("Grasp's staff changing a setting whose answer is lost", () => {
+  afterEach(async () => {
+    await env.DB.prepare(
+      "DELETE FROM org_settings WHERE kind IN ('ai_access_personal', 'grasp_ai_model', 'grasp_ai_limit')"
+    ).run();
+  });
+
+  const settings: {
+    name: string;
+    first: AdminCommand;
+    since: AdminCommand;
+    shown: object;
+  }[] = [
+    {
+      name: "access",
+      first: {
+        type: "grasp_ai.access",
+        payload: { scope: "personal", allowed: true },
+      },
+      since: {
+        type: "grasp_ai.access",
+        payload: { scope: "personal", allowed: false },
+      },
+      shown: { access: { personal: false } },
+    },
+    {
+      name: "the limit",
+      first: { type: "grasp_ai.limit", payload: { limitUsd: 900 } },
+      since: { type: "grasp_ai.limit", payload: { limitUsd: 20 } },
+      shown: { limitUsd: 20 },
+    },
+    {
+      name: "the model",
+      first: {
+        type: "grasp_ai.model",
+        payload: { model: "anthropic/claude-opus-5-5" },
+      },
+      since: {
+        type: "grasp_ai.model",
+        payload: { model: "anthropic/claude-sonnet-5-5" },
+      },
+      shown: { chosen: "anthropic/claude-sonnet-5-5" },
+    },
+  ];
+  const cases = settings.flatMap((each) => [
+    { ...each, when: "new", already: false },
+    { ...each, when: "kept already", already: true },
+  ]);
+
+  it.each(cases)(
+    "leaves $name as staff set it since when a value $when is delivered again",
+    async ({ first, since, shown, already }) => {
+      if (already) {
+        await command(first);
+      }
+      const envelope = adminCommandEnvelopeSchema.parse(envelopeOf(first));
+      await expect(applyCommand(losingBatch(), envelope)).rejects.toThrow(
+        /Network connection lost/u
+      );
+      await command(since);
+      const { graspAi: before } = await adminSnapshot();
+      const again = await applyCommand(env, envelope);
+      const { graspAi: after } = await adminSnapshot();
+      expect(again).toStrictEqual({ id: envelope.id, applied: "before" });
+      expect(after).toStrictEqual(before);
+      expect(after).toMatchObject(shown);
+    }
+  );
 });

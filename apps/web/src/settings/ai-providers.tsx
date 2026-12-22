@@ -1361,21 +1361,60 @@ const useGraspModels = () => {
   };
 };
 
+/**
+ * Why Grasp's AI doesn't answer everything asked of it now, in words; undefined
+ * while it does. A chat that can't start isn't all of it off: a smaller
+ * request may still fit.
+ */
+const useGraspTrouble = () => {
+  const { t } = useLingui();
+  return ({
+    available,
+    month,
+    chatsBlocked,
+  }: GraspAiListed): string | undefined => {
+    if (!available) {
+      return t`Grasp AI is unavailable. Contact Grasp support.`;
+    }
+    const limit = formatDollars(month.limitUsd);
+    if (month.reached) {
+      return t`You’ve reached this month’s Grasp AI limit of ${limit}. It resets next month.`;
+    }
+    if (chatsBlocked === null) {
+      return undefined;
+    }
+    return {
+      limit: t`Chats using Grasp AI can’t start because the monthly limit of ${limit} is lower than the amount one chat request reserves. Smaller requests may still work. Contact Grasp support to raise the limit or change the model.`,
+      spent: t`Chats using Grasp AI can’t start because too little of this month’s ${limit} limit is left for one chat request. Smaller requests may still work. The limit resets next month.`,
+      held: t`Chats using Grasp AI can’t start right now because part of this month’s ${limit} limit is reserved for requests that are still running or under review. Reserved money isn’t spent. Smaller requests may still work. Try again later, or contact Grasp support if this continues.`,
+    }[chatsBlocked];
+  };
+};
+
 /** What switching to `to` does, for everyone, said before it happens. */
 const useSwitchConsequence = () => {
   const { t } = useLingui();
   const graspModelsOf = useGraspModels();
+  const troubleOf = useGraspTrouble();
   return (to: AiSource, listing: AiProvidersListing): string => {
     const { grasp: graspAi, providers, choice } = listing;
     if (to === "grasp") {
       const model = graspModelsOf(graspAi);
       const limit = formatDollars(graspAi.month.limitUsd);
-      const runs = graspAi.month.reached
-        ? t`This month’s Grasp AI limit of ${limit} is already reached. Requests using Grasp AI will stop until next month.`
-        : t`Grasp AI becomes the default for chats, apps, and workflows, using ${model}, up to ${limit} a month.`;
-      return providers.length === 0 || !listing.access.organization
-        ? runs
-        : `${runs} ${t`Your provider keys stay saved, so you can switch back at any time.`}`;
+      const said = graspAi.month.reached
+        ? [
+            t`This month’s Grasp AI limit of ${limit} is already reached. Requests using Grasp AI will stop until next month.`,
+          ]
+        : [
+            t`Grasp AI becomes the default for chats, apps, and workflows, using ${model}, up to ${limit} a month.`,
+            troubleOf(graspAi),
+          ];
+      if (providers.length > 0 && listing.access.organization) {
+        said.push(
+          t`Your provider keys stay saved, so you can switch back at any time.`
+        );
+      }
+      return said.filter((each) => each !== undefined).join(" ");
     }
     if (providers.length === 0) {
       return t`You have no provider connected, so AI stops for requests using Organization AI until you add one.`;
@@ -1581,12 +1620,11 @@ const Source = ({
   const { t } = useLingui();
   const { source, grasp: graspAi } = listing;
   const disabled = useOrganizationAiDisabled(graspAi.available);
+  const trouble = useGraspTrouble()(graspAi);
   if (!graspAi.available && source !== "grasp" && listing.access.organization) {
     return null;
   }
-  const limit = formatDollars(graspAi.month.limitUsd);
   const onGrasp = source === "grasp";
-  const answers = graspAi.available && !graspAi.month.reached;
   return (
     <SettingsCard aria-label={t`AI source`}>
       <Item size="xs">
@@ -1595,7 +1633,7 @@ const Source = ({
             {onGrasp ? (
               <span {...stylex.props(styles.named)}>
                 {t`Grasp AI`}
-                {answers ? (
+                {trouble === undefined ? (
                   <Badge size="sm" variant="success">
                     {t({ message: "Active", context: "Grasp's AI is in use" })}
                   </Badge>
@@ -1661,15 +1699,8 @@ const Source = ({
           <GraspUsage month={graspAi.month} />
         </>
       ) : null}
-      {onGrasp && !graspAi.available ? (
-        <RowAlert variant="warning">
-          {t`Grasp AI is unavailable. Contact Grasp support.`}
-        </RowAlert>
-      ) : null}
-      {onGrasp && graspAi.available && graspAi.month.reached ? (
-        <RowAlert variant="warning">
-          {t`You’ve reached this month’s Grasp AI limit of ${limit}. It resets next month.`}
-        </RowAlert>
+      {onGrasp && trouble !== undefined ? (
+        <RowAlert variant="warning">{trouble}</RowAlert>
       ) : null}
     </SettingsCard>
   );

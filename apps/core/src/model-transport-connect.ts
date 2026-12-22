@@ -63,6 +63,15 @@ export const credentialOf = (target: ModelCredential): ModelCredential =>
       }
     : { credential: target.credential };
 
+/** Whether both name the same payer, and for a person's key the same saved version. */
+export const sameCredential = (
+  a: ModelCredential,
+  b: ModelCredential
+): boolean =>
+  a.credential === "personal" && b.credential === "personal"
+    ? a.userId === b.userId && a.revision === b.revision
+    : a.credential === b.credential;
+
 /** Where an admitted call's requests go, and on whose key. */
 export type ConnectTarget = ModelCredential & {
   provider: AiProviderId;

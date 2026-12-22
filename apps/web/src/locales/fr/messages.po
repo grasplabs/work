@@ -6007,6 +6007,18 @@ msgstr "Chats et brouillons"
 msgid "Chats and meetings they were in"
 msgstr "Conversations et réunions auxquelles ils ont participé"
 
+#: src/settings/ai-providers.tsx
+msgid "Chats using Grasp AI can’t start because the monthly limit of {limit} is lower than the amount one chat request reserves. Smaller requests may still work. Contact Grasp support to raise the limit or change the model."
+msgstr "Les discussions avec Grasp AI ne peuvent pas démarrer, car la limite mensuelle de {limit} est inférieure au montant réservé par une requête de discussion. Les requêtes plus petites peuvent encore fonctionner. Contactez le support Grasp pour augmenter la limite ou changer de modèle."
+
+#: src/settings/ai-providers.tsx
+msgid "Chats using Grasp AI can’t start because too little of this month’s {limit} limit is left for one chat request. Smaller requests may still work. The limit resets next month."
+msgstr "Les discussions avec Grasp AI ne peuvent pas démarrer, car il reste trop peu de la limite de {limit} de ce mois-ci pour une requête de discussion. Les requêtes plus petites peuvent encore fonctionner. La limite sera réinitialisée le mois prochain."
+
+#: src/settings/ai-providers.tsx
+msgid "Chats using Grasp AI can’t start right now because part of this month’s {limit} limit is reserved for requests that are still running or under review. Reserved money isn’t spent. Smaller requests may still work. Try again later, or contact Grasp support if this continues."
+msgstr "Les discussions avec Grasp AI ne peuvent pas démarrer pour le moment, car une partie de la limite de {limit} de ce mois-ci est réservée à des requêtes en cours ou en vérification. L’argent réservé n’est pas dépensé. Les requêtes plus petites peuvent encore fonctionner. Réessayez plus tard ou contactez le support Grasp si le problème persiste."
+
 #. Folder of the chats people had with a Grasp agent
 #: src/brain/brain.ts
 msgid "Chats with Grasp"
@@ -30396,6 +30408,10 @@ msgstr "Votre fournisseur d’IA est surchargé. Nouvel essai dans {time}."
 #: src/error-words.ts
 msgid "Your AI provider is refusing your company's key. An admin can check or replace it in Settings › Organization AI."
 msgstr "Votre fournisseur d’IA refuse la clé de votre entreprise. Un administrateur peut la vérifier ou la remplacer dans Paramètres › IA de l’organisation."
+
+#: src/error-words.ts
+msgid "Your AI settings changed since Grasp started this answer. Finish or stop it, then send your message again."
+msgstr "Vos paramètres d’IA ont changé depuis que Grasp a commencé cette réponse. Terminez-la ou arrêtez-la, puis renvoyez votre message."
 
 #: src/chat/brain-questions.tsx
 #: src/home/home-mail-compose.tsx

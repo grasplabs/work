@@ -226,11 +226,11 @@ const applyChange = async (
   by: AuditActor
 ): Promise<void> => {
   if (command.type === "grasp_ai.model") {
-    await setGraspAiModel(env, by, command.payload.model);
+    await setGraspAiModel(env, by, command);
   } else if (command.type === "grasp_ai.limit") {
-    await setGraspAiLimit(env, by, command.payload.limitUsd);
+    await setGraspAiLimit(env, by, command);
   } else if (command.type === "grasp_ai.access") {
-    await setAiAccess(env, by, command.payload);
+    await setAiAccess(env, by, command);
   } else if (command.type === "grasp_ai.release") {
     await releaseGraspAiHold(env, by, command);
   } else if (command.type === "grasp_ai.settle") {
@@ -312,7 +312,8 @@ export const applyCommand = async (
     await given(env, command, by, "applies");
     await applyChange(env, command, by);
   } catch (error) {
-    // Let go, so the same command delivered again tries again.
+    // Let go, so the same command delivered again tries again: but not one
+    // whose change marked it applied, only its answer lost (grasp-ai.ts).
     await db
       .delete(adminCommands)
       .where(

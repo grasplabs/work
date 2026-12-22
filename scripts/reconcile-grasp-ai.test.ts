@@ -342,13 +342,75 @@ describe("offline Grasp AI reconciliation", () => {
     expect(
       found.filter((row) => row.recoverableListNanos !== null)
     ).toStrictEqual([]);
-    // Without the provider's usage there is nothing to miss a request in.
+    // Without the provider's usage there is nothing to miss a request in,
+    // but two attempts still can't share one ID.
     expect(new Set(exceptions(rows, []).map(({ id }) => id))).toStrictEqual(
-      new Set(["early", "over"])
+      new Set(["early", "over", "shared-1", "shared-2"])
     );
     // Neither a person nor another scope's request leaves the database.
     expect(JSON.stringify(rows)).not.toMatch(/alice|theirs|ours/u);
   });
+
+  it.each([
+    { sharer: "an unanswered attempt", model: "p/a", state: "review" },
+    {
+      sharer: "another model's unanswered attempt",
+      model: "p/b",
+      state: "review",
+    },
+    {
+      sharer: "another model's answered attempt",
+      model: "p/b",
+      state: "reported",
+    },
+    { sharer: "a refused attempt", model: "p/a", state: "refused" },
+  ])(
+    "pairs no usage by an ID shared with $sharer, in the comparison and the exceptions alike",
+    ({ model, state }) => {
+      const answered = state === "reported" ? ["a", "b"] : ["a"];
+      const rows = exported(`
+      ${request}
+        ('a','2026-12','p/a','reported','one',0,10,'${snapshot()}',1000,1),
+        ('b','2026-12','${model}','${state}','one',0,10,'${snapshot()}',1000,1);
+      ${usage}
+        ${answered
+          .map(
+            (id) =>
+              `('${id}','2026-12','${id === "a" ? "p/a" : model}','platform','organization',100,5,60,20,0,500,0.0000005,NULL,'system',1)`
+          )
+          .join(",")};
+    `);
+      const result = reconcile(rows, { usage: [reported], invoices: [] });
+      expect(
+        result.find((month) => month.model === "p/a")?.comparison
+      ).toStrictEqual({
+        sameUsage: 0,
+        differentUsage: 0,
+        unmatchedLocal: 1,
+        unmatchedProvider: 1,
+        missingLocalIds: 0,
+        missingProviderIds: 0,
+        duplicateIds: 1,
+      });
+      expect(
+        Object.fromEntries(
+          result
+            .flatMap((month) => month.exceptions)
+            .map(({ id, issue, match, providerUsage }) => [
+              id,
+              { issue, match, providerUsage },
+            ])
+        )
+      ).toStrictEqual({
+        a: { issue: "conflictingId", match: "conflict", providerUsage: null },
+        b: {
+          issue: state === "review" ? "missingUsage" : "conflictingId",
+          match: "conflict",
+          providerUsage: null,
+        },
+      });
+    }
+  );
 
   it("rejects inconsistent provider token counts and unsafe amounts", () => {
     expect(() =>

@@ -3188,8 +3188,9 @@ export class AgentConversation {
    * question of a turn of its own
    * is, for what still holds of it (its person, the chat's room, its
    * files). pi refuses one sent while a turn nobody asked for runs, which
-   * only reads, so never answers in the person's own scope. False when the
-   * turn takes no more.
+   * only reads, so never answers in the person's own scope, nor one that
+   * another account would pay for on its own (`agent.payer_changed`).
+   * False when the turn takes no more.
    */
   async #queueInto(
     chat: TurnChat,

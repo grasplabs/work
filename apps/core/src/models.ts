@@ -106,6 +106,7 @@ import {
   connectRequest,
   connectSocket,
   connectRoute,
+  sameCredential,
 } from "./model-transport-connect.ts";
 import type {
   ConnectTarget,
@@ -2396,14 +2397,7 @@ const admit = async (
   // A turn outlives settings changes and may be resumed after a restart.
   // Never send its next prompt to a different payer, even on the same model.
   const key = via.kind === "chosen" ? via.expectedKey : undefined;
-  if (
-    key !== undefined &&
-    (key.credential !== routing.way.credential ||
-      (key.credential === "personal" &&
-        routing.way.credential === "personal" &&
-        (key.userId !== routing.way.userId ||
-          key.revision !== routing.way.revision)))
-  ) {
+  if (key !== undefined && !sameCredential(key, routing.way)) {
     return await refuse(env, call, {
       code:
         key.credential === "personal"
@@ -4441,6 +4435,13 @@ const agentModel = async (
 ): Promise<AgentModel> =>
   loopOf(env, await admitSession(env, fields), provenance, onWait);
 
+/** The one place a person's own key can pay: their private chat in Grasp's web app. */
+const isPrivateWebChat = (scope: Omit<AgentScope, "runId">): boolean =>
+  scope.ownChat === true &&
+  scope.shared !== true &&
+  scope.via === "web" &&
+  scope.workspaceId === personalWorkspaceId(scope.personId);
+
 /**
  * The model gateway for core: `await models(env).call({ model, input,
  * purpose, trigger })`, to the organization's default model when it names
@@ -4527,6 +4528,26 @@ export const models = (env: Env) => ({
     provenance: () => readonly string[] = () => [],
     onWait?: (wait: ModelWait | null) => void
   ): Promise<AgentModel> => await agentModel(env, session, provenance, onWait),
+  /**
+   * Whose key would pay for a question asked in `scope` now. None where
+   * no person's key can pay, so nobody's choice there changes who does.
+   */
+  chatPayer: async (
+    scope: Omit<AgentScope, "runId">
+  ): Promise<ModelCredential | undefined> => {
+    if (!isPrivateWebChat(scope)) {
+      return undefined;
+    }
+    const { access, source } = await readAiSettings(env);
+    const { personId: userId } = scope;
+    const { route, invalid } = await personalChatChoice(env, userId, access);
+    if (invalid === true) {
+      throw modelErrors.create("model.personal_unavailable");
+    }
+    return route === undefined
+      ? { credential: source === "grasp" ? "platform" : "organization" }
+      : { credential: "personal", userId, revision: route.revision };
+  },
   /** Only a turn of the owner's private web chat can choose their key.
    * Neither the purpose nor the actor of an arbitrary call grants access. */
   admitChat: async (
@@ -4540,10 +4561,7 @@ export const models = (env: Env) => ({
   ): Promise<AdmittedSession> => {
     const authority = chatAuthority(scope);
     const own =
-      scope.ownChat === true &&
-      scope.shared !== true &&
-      scope.via === "web" &&
-      scope.workspaceId === personalWorkspaceId(scope.personId) &&
+      isPrivateWebChat(scope) &&
       ("staff" in by ? !by.staff : by.key.credential === "personal");
     return await admitSession(
       env,

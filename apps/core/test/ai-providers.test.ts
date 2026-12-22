@@ -60,7 +60,9 @@ import {
 } from "../src/ai-model-choice.ts";
 import { modelUsage, graspAiRequests } from "../src/db/core/schema.ts";
 import { workspace } from "../src/durable-objects.ts";
-import { pricedModelOf } from "../src/model-catalog.ts";
+import { parseModelRef, pricedModelOf } from "../src/model-catalog.ts";
+import { quoteModel } from "../src/model-meter.ts";
+import { nanosPerDollar } from "../src/model-prices.ts";
 import { graspAiMonth, monthSpend, spendMonth } from "../src/model-spend.ts";
 import { modelFailureOf, models, modelSettings } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
@@ -2167,6 +2169,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
             limitUsd: graspAi.monthlyLimitUsd,
             reached: false,
           },
+          chatsBlocked: null,
         },
         noProvider: "model.no_provider",
         refusedKey: "model.provider_key_failed",
@@ -3009,6 +3012,54 @@ describe("AI providers", { timeout: 60_000 }, () => {
         }).toStrictEqual({
           refused: "model.grasp_limit_reached",
           reachedProvider: 0,
+        });
+      });
+
+      it("tells the organization's admins that a chat can't start, and whether the limit, what is spent or other requests' reservations keep it from it", async () => {
+        const { admin: by } = await admin();
+        await by.api.aiProviders.setSource("grasp");
+        const blocked = async () => {
+          const { grasp } = await by.api.aiProviders.list();
+          return {
+            why: grasp.chatsBlocked,
+            reached: grasp.month.reached,
+          };
+        };
+        const ref = parseModelRef(graspAi.models[0].model);
+        if (ref === undefined) {
+          throw new Error("The default model left the catalog.");
+        }
+        const chatUsd = quoteModel(ref).reservedNanos / nanosPerDollar;
+        const { spentUsd } = await graspAiMonth(env, spendMonth(env));
+
+        await adminCommands().setGraspLimit(Math.floor(spentUsd) + 1);
+        const underOneChat = await blocked();
+
+        // Room for one chat, and less than a dollar more.
+        await adminCommands().setGraspLimit(Math.ceil(spentUsd + chatUsd));
+        const fits = await blocked();
+        await drizzle(env.DB)
+          .insert(graspAiRequests)
+          .values({
+            id: crypto.randomUUID(),
+            period: spendMonth(env),
+            model: graspAi.models[0].model,
+            prices: "{}",
+            reservedNanos: nanosPerDollar,
+            heldNanos: nanosPerDollar,
+            state: "review",
+            createdAt: new Date(),
+          });
+        const held = await blocked();
+        await drizzle(env.DB).delete(graspAiRequests);
+        await spentOnGraspAi(1);
+        const spent = await blocked();
+
+        expect({ underOneChat, fits, held, spent }).toStrictEqual({
+          underOneChat: { why: "limit", reached: false },
+          fits: { why: null, reached: false },
+          held: { why: "held", reached: false },
+          spent: { why: "spent", reached: false },
         });
       });
 

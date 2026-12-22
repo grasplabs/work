@@ -14,6 +14,7 @@ import type {
   AiProviderStatus,
   AiProviderTest,
   AiSource,
+  GraspChatsBlocked,
 } from "@grasp-os/shared/ai-providers";
 import type { ModelMonthSpend, ModelSettings } from "@grasp-os/shared/models";
 import type {
@@ -79,6 +80,7 @@ const fakeAiProviders = ({
   organization = true,
   graspAvailable = false,
   graspSpentUsd = 12.5,
+  chatsBlocked = null,
   switchFails = false,
   switchHeld = Promise.resolve(),
   savedDuringTest,
@@ -93,6 +95,8 @@ const fakeAiProviders = ({
   graspAvailable?: boolean;
   /** What this month came to on Grasp's AI, against its limit of $100. */
   graspSpentUsd?: number;
+  /** Why a chat on Grasp's AI can't start, as core says it. */
+  chatsBlocked?: GraspChatsBlocked | null;
   /** Core refuses to switch whose AI it runs on. */
   switchFails?: boolean;
   /** What core's answer to a switch waits for. */
@@ -172,6 +176,7 @@ const fakeAiProviders = ({
             limitUsd: 100,
             reached: graspSpentUsd >= 100,
           },
+          chatsBlocked,
         },
         providers,
         offered: organizationProviderIds.map((provider) => ({
@@ -1575,6 +1580,11 @@ describe("Settings › AI providers", () => {
     await expect(
       warning({ connected: [{ provider: "openai" }] }, "grasp")
     ).resolves.toContain("You haven’t chosen a main model, so AI stops");
+    await expect(
+      warning({ graspSpentUsd: 0, chatsBlocked: "limit" }, "own")
+    ).resolves.toContain(
+      "Chats using Grasp AI can’t start because the monthly limit of $100.00 is lower"
+    );
     await expect(warning({ graspSpentUsd: 100 }, "own")).resolves.toContain(
       "is already reached."
     );
@@ -1677,6 +1687,37 @@ describe("Settings › AI providers", () => {
       },
     ]);
   });
+
+  it.each([
+    ["limit", "is lower than the amount one chat request reserves"],
+    ["spent", "The limit resets next month."],
+    ["held", "is reserved for requests that are still running or under review"],
+  ] as const)(
+    "isn't active while chats can't start (%s), and says why without calling all of Grasp's AI off",
+    async (chatsBlocked, why) => {
+      const { api } = fakeAiProviders({
+        graspAvailable: true,
+        graspSpentUsd: 0,
+        chatsBlocked,
+      });
+      await api.setSource("grasp");
+      await shown(api);
+      const card = document.querySelector('[aria-label="AI source"]');
+      const said = card?.textContent ?? "";
+
+      expect({
+        active: said.includes("Active"),
+        why: said.includes(why),
+        others: said.includes("Smaller requests may still work."),
+        reached: said.includes("You’ve reached"),
+      }).toStrictEqual({
+        active: false,
+        why: true,
+        others: true,
+        reached: false,
+      });
+    }
+  );
 
   it("asks for a provider only while nothing answers, not while it runs on Grasp's AI", async () => {
     const { api } = fakeAiProviders({ graspAvailable: true });

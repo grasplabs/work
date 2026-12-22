@@ -300,6 +300,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "agent.wake_staff": msg`A schedule works as the person it names: choose someone of this organization, not one of Grasp's staff.`,
   "agent.settings_elsewhere": msg`Change who can use the company's first agent, and what it may do, on its own page under Access.`,
   "agent.busy": msg`Grasp is still answering in this chat. Wait for it to finish, or stop it.`,
+  "agent.payer_changed": msg`Your AI settings changed since Grasp started this answer. Finish or stop it, then send your message again.`,
   "agent.nothing_to_continue": msg`The last answer in this chat wasn't cut off, so there's nothing to continue.`,
   "agent.conversation_answering": msg`Stephen is still answering one of your conversations. Try again in a moment.`,
   "agent.delete_under_way": msg`Your conversations are being deleted. If any remain, try again in a moment.`,

@@ -27,6 +27,7 @@ import type {
   AiProviderTest,
   AiSource,
   GraspAiListed,
+  GraspChatsBlocked,
 } from "@grasp-os/shared/ai-providers";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
@@ -66,6 +67,8 @@ import {
 import { activeMember } from "./auth/auth.ts";
 import { orgSettings } from "./db/core/schema.ts";
 import { catalogModelsOf, parseModelRef } from "./model-catalog.ts";
+import { canStart, quoteModel } from "./model-meter.ts";
+import { nanosPerDollar } from "./model-prices.ts";
 import { graspAiMonth, spendMonth } from "./model-spend.ts";
 import { keyReplaced, providerHealthOf } from "./model-usage.ts";
 import type { ProviderHealth } from "./model-usage.ts";
@@ -249,16 +252,36 @@ const namedOf = ({ provider, model }: GraspAiModel) =>
   catalogModelsOf(provider).find((each) => each.model === model);
 
 /**
+ * Whether a chat on `model` can start is the gateway's own check
+ * (`canStart`); its quote against the month only says why one can't.
+ */
+const chatsBlockedOn = async (
+  env: Env,
+  model: string,
+  { spentUsd, limitUsd }: GraspAiListed["month"]
+): Promise<GraspChatsBlocked | null> => {
+  const ref = parseModelRef(model);
+  if (ref === undefined || (await canStart(env, ref))) {
+    return null;
+  }
+  const chatUsd = quoteModel(ref).reservedNanos / nanosPerDollar;
+  if (chatUsd > limitUsd) {
+    return "limit";
+  }
+  return spentUsd + chatUsd > limitUsd ? "spent" : "held";
+};
+
+/**
  * Grasp's AI as an organization's admins see it: its one model (the one
  * Grasp's staff chose, `chosen`, where it runs here), the one its small
  * tasks go to, where it runs, and whether it can be chosen here.
  */
-const graspListed = (
+const graspListed = async (
   env: Env,
   routes: AiProviderRoutes,
   chosen: string | null,
   month: GraspAiListed["month"]
-): GraspAiListed => {
+): Promise<GraspAiListed> => {
   // Where Grasp has no key for it, the first it would run on, shown as not available.
   const here = graspAiOf(routes, chosen);
   const grasp = here ?? graspAi.models[0];
@@ -272,6 +295,7 @@ const graspListed = (
       platformRouteOf(grasp.provider, usualHostsOf(env))?.whereItRuns ??
       aiProviders[grasp.provider].whereItRuns,
     month,
+    chatsBlocked: await chatsBlockedOn(env, grasp.model, month),
   };
 };
 
@@ -287,7 +311,7 @@ const listing = async (env: Env): Promise<AiProvidersListing> => {
   return {
     access: settings.access,
     source: settings.source,
-    grasp: graspListed(env, routes, settings.grasp, month),
+    grasp: await graspListed(env, routes, settings.grasp, month),
     providers: settings.access.organization
       ? keys.map((key) => listed(key, health))
       : [],

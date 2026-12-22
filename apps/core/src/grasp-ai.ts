@@ -5,7 +5,7 @@ import type {
 } from "@grasp-os/shared/admin-command";
 import type { AdminGraspAi } from "@grasp-os/shared/admin-snapshot";
 import { aiProviders, platformRouteOf } from "@grasp-os/shared/ai-providers";
-import type { AiAccess, AiProviderRoutes } from "@grasp-os/shared/ai-providers";
+import type { AiProviderRoutes } from "@grasp-os/shared/ai-providers";
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import { and, eq, gt, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
@@ -73,7 +73,8 @@ import { wakeAiWaits } from "./workflows/ai-waits.ts";
 // - A limit that isn't one: the command's schema takes whole US dollars
 //   from 1 to `graspAi.maxMonthlyLimitUsd`, and nothing else.
 // - Two changes at once, or one lost from the audit log: each write
-//   stores its audit event in the same batch, with what it changed from as
+//   stores its audit event and its command's mark in the same batch, with
+//   what it changed from as
 //   SQL reads it in that batch, so whichever lands second records the first
 //   one's value as its `from`; a change to what is already kept records
 //   nothing.
@@ -94,15 +95,37 @@ const limitValue = (limitUsd: number): string => JSON.stringify({ limitUsd });
 const storedField = (kind: string, path: string): SQL =>
   sql`(SELECT CASE WHEN json_valid(${orgSettings.value}) THEN json_extract(${orgSettings.value}, ${path}) END FROM ${orgSettings} WHERE ${orgSettings.kind} = ${kind})`;
 
+/** A staff command of one type: its own ID, and what it carries. */
+interface GivenCommand<Type extends AdminCommandType> {
+  id: string;
+  payload: Extract<AdminCommandEnvelope, { type: Type }>["payload"];
+}
+
 /**
- * Keeps `value` as setting `kind`, by `by`, with its audit event in the
- * same batch: `action`, from what was kept (`from`, as SQL reads it then)
- * to `to`. Nothing is written or recorded when it is kept already. Every
+ * Marks the command `id` applied, in the batch of its change: a delivery
+ * whose answer was lost is then found applied when it comes again. Marked
+ * after the change instead, it would be let go and apply a second time,
+ * over whatever staff changed since, such as access they took back.
+ */
+const markApplied = (db: DrizzleD1Database, id: string, at: Date, only?: SQL) =>
+  db
+    .update(adminCommands)
+    .set({ appliedAt: at })
+    .where(
+      and(eq(adminCommands.id, id), isNull(adminCommands.appliedAt), only)
+    );
+
+/**
+ * Keeps `value` as setting `kind`, by `by`, with its audit event and the
+ * mark of its command `commandId` in the same batch: `action`, from what
+ * was kept (`from`, as SQL reads it then) to `to`. Nothing is written or
+ * recorded when it is kept already, but its command has applied. Every
  * workflow run held for its AI tries again once it changed.
  */
 const writeSetting = async (
   env: Env,
   by: AuditActor,
+  commandId: string,
   {
     kind,
     value,
@@ -145,6 +168,7 @@ const writeSetting = async (
         set: { value, updatedAt: now },
         setWhere: sql`${orgSettings.value} <> ${value}`,
       }),
+    markApplied(db, commandId, now),
   ]);
   if (recorded.meta.changes > 0) {
     await wakeAiWaits(env);
@@ -159,9 +183,9 @@ const writeSetting = async (
 export const setGraspAiModel = async (
   env: Env,
   by: AuditActor,
-  model: string
+  { id, payload }: GivenCommand<"grasp_ai.model">
 ): Promise<void> => {
-  const standing = graspModelStanding(await aiRoutesOf(env), model);
+  const standing = graspModelStanding(await aiRoutesOf(env), payload.model);
   if ("refused" in standing) {
     throw graspAiErrors.create(
       standing.refused === "no_key"
@@ -169,7 +193,7 @@ export const setGraspAiModel = async (
         : "grasp_ai.model_not_offered"
     );
   }
-  await writeSetting(env, by, {
+  await writeSetting(env, by, id, {
     kind: graspAiModelKind,
     value: modelValue(standing.runs.model),
     action: "grasp_ai.model_set",
@@ -188,9 +212,9 @@ export const setGraspAiModel = async (
 export const setGraspAiLimit = async (
   env: Env,
   by: AuditActor,
-  limitUsd: number
+  { id, payload: { limitUsd } }: GivenCommand<"grasp_ai.limit">
 ): Promise<void> => {
-  await writeSetting(env, by, {
+  await writeSetting(env, by, id, {
     kind: graspAiLimitKind,
     value: limitValue(limitUsd),
     action: "grasp_ai.limit_set",
@@ -204,10 +228,10 @@ export const setGraspAiLimit = async (
 export const setAiAccess = async (
   env: Env,
   by: AuditActor,
-  { scope, allowed }: { scope: keyof AiAccess; allowed: boolean }
+  { id, payload: { scope, allowed } }: GivenCommand<"grasp_ai.access">
 ): Promise<void> => {
   const kind = aiAccessKind(scope);
-  await writeSetting(env, by, {
+  await writeSetting(env, by, id, {
     kind,
     value: aiAccessValue(allowed),
     action: "grasp_ai.access_set",
@@ -216,20 +240,13 @@ export const setAiAccess = async (
   });
 };
 
-/** A command about one request on Grasp's AI, with what it carries. */
-interface HoldCommand<Type extends AdminCommandType> {
-  id: string;
-  payload: Extract<AdminCommandEnvelope, { type: Type }>["payload"];
-}
-
 /**
  * Ends what one request holds of this month's limit, by `by`: only one of
  * this month, sent over an hour ago, in one of `states` and as `only` says,
  * as its row stands in that write. Its audit event, which says what it
  * was, comes first and only for such a request; everything after it
- * happens where that event did: the command's own mark, so a delivery
- * whose answer was lost is found applied when it comes again and never
- * refused, the request's end (`set`), and what else goes with it (`also`).
+ * happens where that event did: the command's own mark (`markApplied`), the
+ * request's end (`set`), and what else goes with it (`also`).
  * Whether it ended; where not, nothing changed.
  */
 const endHold = async (
@@ -287,16 +304,7 @@ const endHold = async (
       },
       sql`EXISTS (SELECT 1 FROM ${graspAiRequests} WHERE ${endable})`
     ),
-    db
-      .update(adminCommands)
-      .set({ appliedAt: now })
-      .where(
-        and(
-          eq(adminCommands.id, commandId),
-          isNull(adminCommands.appliedAt),
-          ended
-        )
-      ),
+    markApplied(db, commandId, now, ended),
     db
       .update(graspAiRequests)
       .set({
@@ -325,7 +333,7 @@ const endHold = async (
 export const releaseGraspAiHold = async (
   env: Env,
   by: AuditActor,
-  command: HoldCommand<"grasp_ai.release">
+  command: GivenCommand<"grasp_ai.release">
 ): Promise<void> => {
   const released = await endHold(env, by, command, {
     action: "grasp_ai.hold_released",
@@ -351,7 +359,7 @@ export const releaseGraspAiHold = async (
 export const settleGraspAiHold = async (
   env: Env,
   by: AuditActor,
-  command: HoldCommand<"grasp_ai.settle">
+  command: GivenCommand<"grasp_ai.settle">
 ): Promise<void> => {
   const { id, providerRequestId, providerUsage } = command.payload;
   const { cacheWriteHourTokens, ...counts } = providerUsage;
