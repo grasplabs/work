@@ -2513,36 +2513,56 @@ export class ChatHarness {
         break;
       }
       checks.checked = check.drafts;
+      const { notice } = check;
       // oxlint-disable-next-line no-await-in-loop -- see above
-      await this.#conversation.submit(
-        {
-          type: "input",
-          content: check.notice,
-          // Once a round, however often the turn is asked.
-          requestId: `${noticeRequestPrefix(request.turnId)}check:${checks.round}`,
-          whenBusy: "steer",
-          entry: { kind: noticeKind },
-        },
-        context
-      );
+      const told = await this.#admitUnlessStopped(request.turnId, () => ({
+        type: "input",
+        content: notice,
+        // Once a round, however often the turn is asked.
+        requestId: `${noticeRequestPrefix(request.turnId)}check:${checks.round}`,
+        whenBusy: "steer",
+        entry: { kind: noticeKind },
+      }));
+      if (!told) {
+        break;
+      }
       // oxlint-disable-next-line no-await-in-loop -- see above
       ({ settled, newest } = await this.#ended(request.turnId, submission));
     }
-    if (await this.#wantsWords(newest)) {
+    if (
+      (await this.#wantsWords(newest)) &&
       // Once a turn, by its request ID, however often it is asked.
-      await this.#conversation.submit(
-        {
-          type: "input",
-          content: wordsPlease,
-          requestId: `${noticeRequestPrefix(request.turnId)}words`,
-          whenBusy: "steer",
-          entry: { kind: noticeKind },
-        },
-        context
-      );
+      (await this.#admitUnlessStopped(request.turnId, () => ({
+        type: "input",
+        content: wordsPlease,
+        requestId: `${noticeRequestPrefix(request.turnId)}words`,
+        whenBusy: "steer",
+        entry: { kind: noticeKind },
+      })))
+    ) {
       ({ settled, newest } = await this.#ended(request.turnId, submission));
     }
     return newest === undefined ? { settled } : { settled, newest };
+  }
+
+  /**
+   * Puts what `draft` makes into pi for turn `turnId`, unless the turn was
+   * stopped, by its person or the chat: read in the same commit, as a stop
+   * that finds pi idle has no run to end, and an input would start one
+   * after it. Whether it was put in.
+   */
+  async #admitUnlessStopped(
+    turnId: string,
+    draft: (tx: Tx) => SubmissionDraft | Promise<SubmissionDraft>
+  ): Promise<boolean> {
+    return await this.#conversation.commit(async (tx) => {
+      const stop = await tx.doc(StoppedDoc);
+      if (this.#stopped !== undefined || stop.turnId === turnId) {
+        return false;
+      }
+      await this.#conversation.admit(tx, await draft(tx));
+      return true;
+    }, context);
   }
 
   /** A question pi already accepted, even if its caller lost the reply. */
@@ -3707,32 +3727,23 @@ export class ChatHarness {
     const input = questionInput(question);
     // Its mode is decided in the commit that queues it too, on the queue as
     // that commit finds it, so two sent at once are each decided on the
-    // other's place in it. Never queued once the turn was stopped, where it
-    // would start a run of its own.
-    const stopped = await this.#conversation.commit(async (tx) => {
-      const stop = await tx.doc(StoppedDoc);
-      if (this.#stopped !== undefined || stop.turnId === turnId) {
-        return true;
-      }
-      const whenBusy: "followUp" | "steer" =
-        follows || (await this.#followsDecision(tx)) ? "followUp" : "steer";
-      await this.#conversation.admit(tx, {
-        ...input,
-        // Shown as a question like any other; its answer's capture owes
-        // the one before it (`#showNew`).
-        entry: {
-          ...input.entry,
-          data: { ...input.entry.data, queued: true },
-        },
-        requestId,
-        whenBusy,
-        // Kept through Send now's stop, which then places it (`sendNow`);
-        // every other stop withdraws it (`#halt`).
-        onAbort: "keep",
-      });
-      return false;
-    }, context);
-    if (stopped) {
+    // other's place in it.
+    const taken = await this.#admitUnlessStopped(turnId, async (tx) => ({
+      ...input,
+      // Shown as a question like any other; its answer's capture owes
+      // the one before it (`#showNew`).
+      entry: {
+        ...input.entry,
+        data: { ...input.entry.data, queued: true },
+      },
+      requestId,
+      whenBusy:
+        follows || (await this.#followsDecision(tx)) ? "followUp" : "steer",
+      // Kept through Send now's stop, which then places it (`sendNow`);
+      // every other stop withdraws it (`#halt`).
+      onAbort: "keep",
+    }));
+    if (!taken) {
       // After those pi held queued, which were sent before it.
       await this.#keepUnanswered();
       await this.#keepAsUnanswered(requestId, question.text, input.entry.data);

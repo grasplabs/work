@@ -27,6 +27,7 @@ import {
   chatOf,
   codeResults,
   codeStep,
+  connectBefore,
   conversationIn,
   decidedHeld,
   decidedNotes,
@@ -366,26 +367,6 @@ const decidedUntold = async (
     ? confirmPendingAction(untold, identity, held.id, held.inputHash)
     : declinePendingAction(untold, identity, held.id));
 };
-
-/**
- * Connect, as the chat's Harness reaches it, with `before` awaited before
- * each call of its `method`, which may throw in the call's place.
- */
-const connectBefore = (
-  method: string,
-  before: () => Promise<void>
-): Env["CONNECT"] =>
-  new Proxy(env.CONNECT, {
-    get: (target, name): unknown => {
-      const value: unknown = Reflect.get(target, name);
-      return name === method && typeof value === "function"
-        ? async (...args: unknown[]): Promise<unknown> => {
-            await before();
-            return await Reflect.apply(value, target, args);
-          }
-        : value;
-    },
-  });
 
 /** Connect failing its next `times` calls of `method`, as one out of reach does. */
 const connectFailing = (method: string, times: number) => {

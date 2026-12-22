@@ -1,6 +1,7 @@
 import { definitionText } from "@grasp-os/runtime/definition";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import { pageErrors } from "@grasp-os/shared/pages";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -19,8 +20,12 @@ import {
   unclosed,
 } from "./agent-builds-harness.ts";
 import {
+  chatObjectOf,
   codeResults,
   codeStep,
+  connectBefore,
+  model,
+  pausedReply,
   says,
   setObjectEnv,
   toolResults,
@@ -35,6 +40,7 @@ import { agentWriting } from "./draft-writers.ts";
 import { mockIdpWith } from "./idp.ts";
 import { revisionOf } from "./live-version.ts";
 import { defineNotes, notesCode, notesFiles } from "./notes-client-app.ts";
+import { outcome } from "./sign-in.ts";
 
 // the `build` API in a chat's code: the chat's agent building Apps for its
 // person in a draft of its own, and repairing what its checks report.
@@ -345,6 +351,90 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
       worked: [{ kind: "app", id: existing }],
       written: mistyped,
     });
+  });
+
+  it("asks nothing more of a turn stopped after its answer, whose failed check waited on a message still being taken", async () => {
+    const answer = pausedReply(says("The desk is written."), 3);
+    const { person, chat } = await setUp((app) => [
+      writeAttempt(app, 1),
+      answer.reply,
+      says("Never asked: the person stopped it."),
+    ]);
+    const { id } = chat.chat;
+    const object = chatObjectOf(chat.stub, id);
+    // Whose key pays for the message, read only once the test says.
+    const payer = { held: false, asked: false };
+    const restore = await setObjectEnv(object, {
+      CONNECT: connectBefore("personalAiProviderKey", async () => {
+        payer.asked ||= payer.held;
+        await vi.waitFor(
+          () => {
+            if (payer.held) {
+              throw new Error("Not to be read yet");
+            }
+          },
+          { timeout: 9000, interval: 5 }
+        );
+      }),
+    });
+    try {
+      const asking = chat.ask("Add a desk page to the Ledger");
+      await answer.reached;
+      payer.held = true;
+      const sending = outcome(
+        person.api.chats.send(id, { text: "And a chair?", model })
+      );
+      await vi.waitFor(() => {
+        expect(payer.asked).toBeTruthy();
+      });
+      // The answer ends: only the message keeps the turn from its check.
+      answer.release();
+      await vi.waitFor(
+        async () => {
+          const last = await transcript(chat.stub, id);
+          expect(last.at(-1)).toMatchObject({ stopReason: "stop" });
+        },
+        { timeout: 5000, interval: 20 }
+      );
+      const stopping = outcome(person.api.chats.cancel(id));
+      await vi.waitFor(async () => {
+        const stops = await runInDurableObject(
+          object,
+          (_object, state) =>
+            state.storage.sql
+              .exec<{ rows: number }>(
+                "SELECT count(*) AS rows FROM pi_documents WHERE json_extract(kind, '$') = 'grasp.stopped'"
+              )
+              .one().rows
+        );
+        expect(stops).toBe(1);
+      });
+      payer.held = false;
+      const settled = [await sending, await stopping];
+      const asked = await asking;
+      const kept = await transcript(chat.stub, id);
+
+      expect({
+        settled,
+        outcome: asked.outcome,
+        answer: asked.answer,
+        // The mistyped page's check never reached the model.
+        checks: turnChecks(chat.provider),
+        requests: chat.provider.requests.length,
+        last: kept.at(-1)?.role,
+      }).toStrictEqual({
+        settled: ["ok", "ok"],
+        outcome: "answered",
+        answer: "The desk is written.",
+        checks: [],
+        requests: 2,
+        last: "unanswered",
+      });
+    } finally {
+      payer.held = false;
+      answer.release();
+      await restore();
+    }
   });
 
   it("ends a turn that never fixes its drafts after three checks, telling it what failed twice", async () => {
