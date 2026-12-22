@@ -93,28 +93,36 @@ export const whenTried = (
   };
 };
 
-/**
- * The chats whose page Chat's start opened as it started them, by the
- * seed each was named with (`ChatStart.title`): that page shows the title
- * coming (chat-title.tsx) until core's own name replaces the seed. Only
- * that page, once: a chat opened again later, or started elsewhere,
- * shows its name as it stands.
- */
-const naming = new Map<string, string>();
+/** How a page Chat's start opened stands: the chat's first title, and whether a better one is to come. */
+interface OpenedTitle {
+  /** What the page named the chat (`ChatStart.title`). */
+  seed: string;
+  /** Core names the chat from its question's words; a chat of files alone keeps its seed. */
+  coming: boolean;
+}
 
-/** Chat Chat's start is starting, `chatId`, opens its page now: its title is still to come. */
-export const openedStarting = (chatId: string): void => {
+/**
+ * The chats whose page Chat's start opened as it started them: that page
+ * has the seed before core has the chat, and shows the title coming
+ * (chat-title.tsx) until core's own name replaces the seed. Only that
+ * page, once: a chat opened again later, or started elsewhere, shows its
+ * name as it stands.
+ */
+const opened = new Map<string, OpenedTitle>();
+
+/** Chat Chat's start is starting, `chatId`, opens its page now, its title still to come if `coming`. */
+export const openedStarting = (chatId: string, coming: boolean): void => {
   const start = starts.get(chatId);
   if (start !== undefined) {
-    naming.set(chatId, start.title);
+    opened.set(chatId, { seed: start.title, coming });
   }
 };
 
-/** The seed chat `chatId`'s page waits to see replaced, while its title is still to come. */
-export const namingSeedOf = (chatId: string): string | undefined =>
-  naming.get(chatId);
+/** What chat `chatId`'s page opens with, where Chat's start opened it. */
+export const openedTitleOf = (chatId: string): OpenedTitle | undefined =>
+  opened.get(chatId);
 
-/** Chat `chatId`'s page has shown its title coming: never again. */
-export const namingShown = (chatId: string): void => {
-  naming.delete(chatId);
+/** Chat `chatId`'s page stands with its title: never again. */
+export const openedTitleShown = (chatId: string): void => {
+  opened.delete(chatId);
 };

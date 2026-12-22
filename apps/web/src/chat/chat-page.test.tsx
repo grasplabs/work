@@ -984,7 +984,7 @@ describe("a chat's own page", () => {
       // list say until core's own comes.
       const seed = summaryOf("chat-new").title;
       starting("chat-new", { key: crypto.randomUUID(), title: seed });
-      openedStarting("chat-new");
+      openedStarting("chat-new", true);
       const { listChanged } = await opened("chat-new");
       const naming = headTitle();
 
@@ -1020,7 +1020,7 @@ describe("a chat's own page", () => {
     try {
       const seed = summaryOf("chat-new").title;
       starting("chat-new", { key: crypto.randomUUID(), title: seed });
-      openedStarting("chat-new");
+      openedStarting("chat-new", true);
       const { listChanged } = await opened("chat-new");
       act(() => {
         vi.advanceTimersByTime(12_000);
@@ -1043,7 +1043,7 @@ describe("a chat's own page", () => {
   it("names a chat Chat's start opened as it stands when opened again after it was left while still being named", async () => {
     const seed = summaryOf("chat-new").title;
     starting("chat-new", { key: crypto.randomUUID(), title: seed });
-    openedStarting("chat-new");
+    openedStarting("chat-new", true);
     await opened("chat-new");
     const naming = headTitle();
     act(() => {
@@ -1062,7 +1062,7 @@ describe("a chat's own page", () => {
     try {
       const seed = summaryOf("chat-new").title;
       starting("chat-new", { key: crypto.randomUUID(), title: seed });
-      openedStarting("chat-new");
+      openedStarting("chat-new", true);
       const { listChanged, rename } = await opened("chat-new");
       const naming = headTitle();
 

@@ -1,4 +1,8 @@
-import { chatMentionKinds, fileReference } from "@grasp-os/shared/chat";
+import {
+  chatMentionKinds,
+  fileReference,
+  needsFileSpace,
+} from "@grasp-os/shared/chat";
 import type {
   ChatMention,
   ChatMentionKind,
@@ -18,7 +22,6 @@ import { roleLabel } from "../labels.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { useAdmin } from "../use-admin.ts";
 import { useCore } from "../use-core.ts";
-import { needsFileSpace } from "./chat-files.tsx";
 import { marks, partsOf, tokenMark, triggerOf } from "./mention-pills.tsx";
 import type { PendingFile } from "./pending-question.ts";
 

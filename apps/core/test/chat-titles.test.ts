@@ -227,6 +227,66 @@ describe("a new chat's title", () => {
     expect(seeds).toStrictEqual(cases.map(({ seed }) => seed));
   });
 
+  it("is made from the words round a question's files, and of files alone stays the name the page gave it, never asked for", async () => {
+    const ann = await person();
+    const provider = await fakeProvider(
+      says("Here it is."),
+      says("Here it is.")
+    );
+    titlesAnswer(provider, says("Supplier contract changes"));
+    const list = await followList(ann);
+    const askedWithFiles = async (
+      text: string,
+      title: string,
+      others: string[] = []
+    ) => {
+      const id = crypto.randomUUID();
+      const key = crypto.randomUUID();
+      const start = { key, title };
+      const attach = async (name: string) => {
+        const file = await ann.api.chats.attachFile(
+          id,
+          { name, bytes: new TextEncoder().encode("Net 30.") },
+          crypto.randomUUID(),
+          start
+        );
+        return file.id;
+      };
+      // The first makes the chat.
+      const first = await attach("contract.txt");
+      const files = [first, ...(await Promise.all(others.map(attach)))];
+      await ann.api.chats.send(id, {
+        text,
+        model,
+        key,
+        files,
+        start,
+      });
+      await until(() => {
+        expect(list.answered({ id })).toBeTruthy();
+      });
+      return { id };
+    };
+
+    const alone = await askedWithFiles(
+      "[Attachment 1] [Attachment 2]",
+      "contract.txt",
+      ["annex.txt"]
+    );
+    const withWords = await askedWithFiles(
+      "[Attachment 1] What changed in it?",
+      "What changed in it?"
+    );
+    await until(() => {
+      expect(list.title(withWords)).toBe("Supplier contract changes");
+    });
+
+    expect(list.title(alone)).toBe("contract.txt");
+    expect(
+      provider.titles.map(({ body }) => said(body).includes("[Attachment"))
+    ).toStrictEqual([false]);
+  });
+
   it("is seeded with the first line trimmed and well-formed, cut between whole code points", () => {
     const start = "x".repeat(77);
     const seeds = {

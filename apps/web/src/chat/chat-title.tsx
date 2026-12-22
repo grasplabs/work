@@ -7,7 +7,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useState } from "react";
 
-import { namingSeedOf, namingShown } from "./chat-starts.ts";
+import { openedTitleOf, openedTitleShown } from "./chat-starts.ts";
 
 // A new chat's title coming in, on the page Chat's start opened for it
 // (chat-page.tsx), as T3 Code and Vercel's chat template name a thread:
@@ -56,19 +56,22 @@ export interface TitleShown {
 /**
  * The stage of chat `chatId`'s title, whose names are `names`, newest
  * first (a rename, core's read, the person's list): `naming` only on the
- * page Chat's start opened for it (chat-starts.ts `openedStarting`), while
- * no name but its seed has come and for no longer than `namingWaitMs`. A
- * read can still say the seed after the list has core's own name, so a
- * name other than the seed wins wherever it comes from, before the wait
- * ends or after.
+ * page Chat's start opened for it (chat-starts.ts `openedStarting`), where
+ * core names the chat, while no name but its seed has come and for no
+ * longer than `namingWaitMs`. A read can still say the seed after the
+ * list has core's own name, so a name other than the seed wins wherever
+ * it comes from, before the wait ends or after.
  */
 export const useTitleStage = (
   chatId: string,
   names: readonly (string | undefined)[]
 ): TitleShown => {
   const [title, setTitle] = useState<TitleState>(() => {
-    const seed = namingSeedOf(chatId);
-    return { seed, stage: seed === undefined ? "named" : "naming" };
+    const opened = openedTitleOf(chatId);
+    return {
+      seed: opened?.seed,
+      stage: opened?.coming === true ? "naming" : "named",
+    };
   });
   const { stage, seed } = title;
   const fresh = names.find((name) => name !== undefined && name !== seed);
@@ -79,7 +82,7 @@ export const useTitleStage = (
   // Shown once, from the moment the page stands: opened again, even
   // before its name came, the chat shows its name as it stands.
   useEffect(() => {
-    namingShown(chatId);
+    openedTitleShown(chatId);
   }, [chatId]);
   useEffect(() => {
     if (stage === "named") {
