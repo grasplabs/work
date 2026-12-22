@@ -14132,6 +14132,10 @@ msgid "Look up contacts, ledger accounts, and bookkeeping"
 msgstr "Contacten, grootboekrekeningen en boekhouding opzoeken"
 
 #: src/connections/descriptions.ts
+msgid "Look up contacts, orders, receipts, and transactions"
+msgstr "Contacten, orders, bonnen en transacties opzoeken"
+
+#: src/connections/descriptions.ts
 msgid "Look up contracts, bills, and journal entries"
 msgstr "Contracten, inkoopfacturen en journaalposten opzoeken"
 
@@ -28960,6 +28964,10 @@ msgstr "Wat er is verstuurd wordt niet meer bewaard, dus je kunt alleen bevestig
 msgid "What was sent is no longer kept."
 msgstr "Wat is verstuurd wordt niet meer bewaard."
 
+#: src/connections/connector-prompts.ts
+msgid "What was the balance of each of our bank accounts at the end of last month?"
+msgstr "Wat was het saldo van elk van onze bankrekeningen aan het eind van vorige maand?"
+
 #: src/workflows/insert-data.tsx
 msgid "What went wrong"
 msgstr "Wat er misging"
@@ -29191,6 +29199,10 @@ msgstr "Welke apps"
 msgid "Which Apps and agents hold permissions"
 msgstr "Welke Apps en agents rechten hebben"
 
+#: src/connections/connector-prompts.ts
+msgid "Which bank transactions from this month aren't booked yet?"
+msgstr "Welke banktransacties van deze maand zijn nog niet geboekt?"
+
 #: src/connections/integrations-skeleton.tsx
 #: src/routes/_shell.connectors.index.tsx
 msgid "Which connectors"
@@ -29247,6 +29259,10 @@ msgstr "Welke projecten gaan over het budget heen, en met hoeveel?"
 #: src/brain/brain-lists.tsx
 msgid "Which questions to show"
 msgstr "Welke vragen je ziet"
+
+#: src/connections/connector-prompts.ts
+msgid "Which quotes are still open, and what are they worth in all?"
+msgstr "Welke offertes staan nog open, en wat zijn ze samen waard?"
 
 #: src/connections/connector-prompts.ts
 msgid "Which quotes are still waiting for an answer, and what are they worth in all?"

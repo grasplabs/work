@@ -45,6 +45,10 @@ export const ownDescriptions: Readonly<
       msg`Look up construction projects, invoices, and orders`,
       "Look up construction projects, invoices, and orders"
     ),
+    sevdesk: tagline(
+      msg`Look up contacts, orders, receipts, and transactions`,
+      "Look up contacts, orders, receipts, and transactions"
+    ),
   },
   connector: {
     agorapulse: tagline(
