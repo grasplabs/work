@@ -1,0 +1,1 @@
+ALTER TABLE `connector_trigger_holds` ADD `settled_reason` text;

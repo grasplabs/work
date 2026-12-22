@@ -1,6 +1,11 @@
 import { ValueDefinitionError } from "@grasp-os/runtime/app";
 import { schemaFromDescriptor } from "@grasp-os/runtime/host";
 import { actorOf } from "@grasp-os/shared/audit";
+import type { AuditEntry } from "@grasp-os/shared/audit";
+import type {
+  CatalogSource,
+  ConnectorContractAction,
+} from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -12,6 +17,7 @@ import {
   roleErrors,
 } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import type { WorkflowActionRef } from "@grasp-os/shared/workflow-actions";
 import {
   catalogBindingKinds,
   catalogContractSchema,
@@ -28,6 +34,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import type { Acting } from "./auth/identity.ts";
 import { workflowCatalogContracts } from "./db/core/schema.ts";
 import { inList, isUniqueViolation } from "./db/d1.ts";
 import { insertWhere } from "./db/insert-where.ts";
@@ -61,9 +68,21 @@ import { takesPageAnswers } from "./workflows/exact-values.ts";
 //   needs) and each of its descriptors compiled by the SDK before it is
 //   stored; one refused is never stored.
 // - Who publishes: only the organization's admins, re-checked in the
-//   statement that stores it, and audited; and the release's install, the
+//   statement that stores it, and audited; the release's install, the
 //   contracts a built-in blueprint's workflows bind
-//   (`ensureReleaseContract`), only under a key nobody has taken.
+//   (`ensureReleaseContract`), only under a key nobody has taken; and, for
+//   a builder, an app's action as connect describes it
+//   (`ensureActionContract`). A builder only says which action: what the
+//   contract holds is read from connect by core, its key is its content's
+//   hash, so nobody chooses what a key means, and it is audited as theirs.
+//   It grants nothing, as no contract does: what serves its binding is
+//   still an admin's approval. Its schemas are a native action's, confirmed
+//   as an admin's are, or a server's as connect serves it to a shared
+//   connection, which holds no pattern (connect's served-schemas.ts), so
+//   core runs none a server wrote (GRA-982). That it only reads is what
+//   connect took it for then, checked again as its binding is approved and
+//   at every start (binding-targets.ts), and by connect at every call
+//   (workflows/resource-calls.ts).
 
 /** A stored contract, as a validation resolves it. */
 const storedSchema = z.strictObject({
@@ -325,13 +344,20 @@ const requireDescriptors = (
  * compiles, and a decision contract's response schema takes what a person
  * can answer (`workflow.contract_invalid`).
  */
-const checkedContract = async (env: Env, input: unknown) => {
+const checkedContract = async (
+  env: Env,
+  input: unknown,
+  /** Its operations are a connector's server's, as connect served them to core. */
+  served = false
+) => {
   const { key, ...contract } = workflowResourceErrors.parse(
     "workflow.contract_invalid",
     catalogContractSchema,
     input
   );
-  await requireNativeOperations(env, contract);
+  if (!served) {
+    await requireNativeOperations(env, contract);
+  }
   requireDescriptors(contract);
   // A decision is answered on its page, with no payload or a comment: a
   // response schema taking neither could never be answered.
@@ -408,26 +434,21 @@ export const publishCatalogContract = async (
   };
 };
 
-/** Who the catalog names as publishing what the release ships. */
+/** Who the catalog names as publishing what no admin wrote. */
 const releasePublisher = "grasp";
 
+type CheckedContract = Awaited<ReturnType<typeof checkedContract>>;
+
 /**
- * Publishes `input`, a contract a built-in blueprint ships, as the
- * release's install (app-blueprints.ts): checked as an admin's is, and
- * stored only while its key isn't taken, audited only then. A key is
- * never changed once published, so one taken already, by an earlier
- * install or by an admin, stays as it is: a different contract under it
- * is logged, and a definition binding the key is checked against the
- * contract stored, as any is. A contract grants nothing: what serves its
- * binding is still an admin's approval.
+ * Stores `checked` as published by Grasp unless its key is taken, audited
+ * by `entry` only when it is stored: the fingerprint the catalog has under
+ * its key, whoever published it. A key is never changed once published.
  */
-export const ensureReleaseContract = async (
+const ensureContract = async (
   env: Env,
-  input: unknown,
-  /** What the audit event names it shipped with: the built-in. */
-  detail: Readonly<Record<string, string>>
-): Promise<void> => {
-  const { key, kind, text, fingerprint } = await checkedContract(env, input);
+  { key, kind, text, fingerprint }: CheckedContract,
+  entry: Pick<AuditEntry, "actor" | "detail">
+): Promise<string | undefined> => {
   const db = drizzle(env.DB);
   // Not an insert over the key's row, which the database refuses whatever
   // the conflict clause (migrations 0080 and 0101): one only while there is
@@ -447,10 +468,10 @@ export const ensureReleaseContract = async (
       sql`NOT EXISTS (SELECT 1 FROM workflow_catalog_contracts WHERE key = ${key})`
     ),
     outboxedIfChanged(db, {
-      actor: { type: "system" },
+      actor: entry.actor,
       action: "workflow.contract.published",
       target: { type: "workflow_contract", id: key },
-      detail: { kind, fingerprint, ...detail },
+      detail: { kind, fingerprint, ...entry.detail },
     }),
   ]);
   const stored = await db
@@ -458,9 +479,96 @@ export const ensureReleaseContract = async (
     .from(workflowCatalogContracts)
     .where(eq(workflowCatalogContracts.key, key))
     .get();
-  if (stored?.fingerprint !== fingerprint) {
-    log.warn("builtins.contract_differs", { key, ...detail });
+  return stored?.fingerprint;
+};
+
+/**
+ * Publishes `input`, a contract a built-in blueprint ships, as the
+ * release's install (app-blueprints.ts): checked as an admin's is, and
+ * stored only while its key isn't taken, audited only then. One taken
+ * already, by an earlier install or by an admin, stays as it is: a
+ * different contract under it is logged, and a definition binding the key
+ * is checked against the contract stored, as any is. A contract grants
+ * nothing: what serves its binding is still an admin's approval.
+ */
+export const ensureReleaseContract = async (
+  env: Env,
+  input: unknown,
+  /** What the audit event names it shipped with: the built-in. */
+  detail: Readonly<Record<string, string>>
+): Promise<void> => {
+  const checked = await checkedContract(env, input);
+  const stored = await ensureContract(env, checked, {
+    actor: { type: "system" },
+    detail,
+  });
+  if (stored !== checked.fingerprint) {
+    log.warn("builtins.contract_differs", { key: checked.key, ...detail });
   }
+};
+
+/** What starts the key of a contract made of an app's action, by who describes it. */
+export const actionKeyPrefix: Readonly<Record<CatalogSource, string>> = {
+  native: "native/",
+  connector: "connector/",
+};
+
+/** `text` as part of a catalog key, at most `max` characters: a label, never what tells two apart. */
+const keyPart = (text: string, max: number): string =>
+  text
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9.-]+/gu, "-")
+    .replace(/^[.-]+/u, "")
+    .slice(0, max);
+
+/** A connector's JSON Schema text as a contract stores it (connector-schemas.ts), canonically. */
+const enveloped = (schema: string): string =>
+  canonicalJson({
+    format: "json",
+    document: z.json().parse(JSON.parse(schema)),
+  });
+
+/**
+ * Has the catalog hold the contract of one action of an app alone, as
+ * connect `served` it, for builder `by`: its key, which its content's hash tells
+ * apart, so the same action is the same key every time and a changed one
+ * another. Audited as `by`'s when it is new.
+ */
+export const ensureActionContract = async (
+  env: Env,
+  by: Acting,
+  { source, connector }: Pick<WorkflowActionRef, "source" | "connector">,
+  served: ConnectorContractAction
+): Promise<string> => {
+  requireBuilder(by);
+  const contract = {
+    kind: "connector",
+    operations: {
+      [served.tool]: {
+        input: enveloped(served.input),
+        output: enveloped(served.output),
+        readOnly: served.readOnly,
+        ...(served.answersFile === true ? { answersFile: true } : {}),
+        ...(served.takesFiles === true ? { takesFiles: true } : {}),
+      },
+    },
+  };
+  const hash = await sha256Hex(canonicalJson(contract));
+  const key = `${actionKeyPrefix[source]}${keyPart(connector, 40)}/${keyPart(served.tool, 50)}.${hash.slice(0, 16)}`;
+  const checked = await checkedContract(
+    env,
+    { key, ...contract },
+    source === "connector"
+  );
+  const stored = await ensureContract(env, checked, {
+    actor: by.actor ?? actorOf(by),
+    detail: { source, connector, action: served.tool },
+  });
+  if (stored !== checked.fingerprint) {
+    // An admin published something else under this very key.
+    throw workflowResourceErrors.create("workflow.contract_exists");
+  }
+  return key;
 };
 
 /** The catalog's contracts, by key, for builders. */
@@ -582,9 +690,10 @@ const termsOf = ({
 };
 
 /**
- * The catalog's contracts with their terms, for builders: everything a
- * definition can bind, as a workflow binds no other workflow. Only those
- * intact, as validation resolves them (`intactContract`), read once.
+ * The catalog's contracts with their terms, for builders, but those made
+ * of an app's action (`ensureActionContract`), which workflow-actions.ts
+ * lists as its app offers them now. Only those intact, as validation
+ * resolves them (`intactContract`), read once.
  */
 export const catalogContractTerms = async (
   env: Env,
@@ -596,7 +705,10 @@ export const catalogContractTerms = async (
     .from(workflowCatalogContracts)
     .orderBy(asc(workflowCatalogContracts.key));
   const terms: CatalogContractTerms[] = [];
-  for (const row of rows) {
+  const ofActions = Object.values(actionKeyPrefix);
+  for (const row of rows.filter(
+    ({ key }) => !ofActions.some((prefix) => key.startsWith(prefix))
+  )) {
     // oxlint-disable-next-line no-await-in-loop -- one hash per contract
     const contract = await intactContract(row);
     if (contract !== undefined) {

@@ -4,6 +4,7 @@ import { runIdSchema, workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import {
+  workflowEventSubjectSchema,
   workflowEventTypeSchema,
   workflowResourceErrors,
 } from "@grasp-os/shared/workflow-resources";
@@ -93,7 +94,7 @@ const deliverySchema = z.strictObject({
   binding: z.string().regex(resourceAliasPattern),
   type: workflowEventTypeSchema,
   data: z.json(),
-  subject: z.string().max(1024).regex(oneLine).optional(),
+  subject: workflowEventSubjectSchema.optional(),
   key: z.string().min(1).max(200).regex(oneLine),
   source: z
     .string()

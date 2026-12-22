@@ -3886,6 +3886,15 @@ export interface ConnectApi
     request: ConnectionToolsRequest
   ) => Promise<ConnectionTool[]>;
   /**
+   * The actions a workflow of `person`'s could call: every action of the
+   * native apps the catalog lists, as this release describes them,
+   * connected or not, and those each active shared connection to a
+   * connector offers, by its list as kept (a stale one is read again
+   * after): never their own connection's to one, whose list is theirs. Never one an admin blocked, or one Grasp never runs. Which
+   * apps core offers is core's to decide.
+   */
+  offeredActions: (person: ConnectionPerson) => Promise<OfferedAction[]>;
+  /**
    * Whether an action of a connection only reads, the input properties it
    * takes and the connection's provider (`ActionShape`), by the rules a
    * call of it goes by. `connect.action_not_found` for one the connection
@@ -4504,6 +4513,35 @@ export interface NativeOperation {
   answersFile?: true;
   /** That it attaches files, as the connector declares (GRA-887). */
   takesFiles?: true;
+}
+
+/**
+ * An action a workflow's step could call, of an app the release has or a
+ * connection reaches (`ConnectApi.offeredActions`): what it is, never its
+ * schemas, which `connectorContract` answers exactly.
+ */
+export interface OfferedAction {
+  source: CatalogSource;
+  /** The app's catalog entry: a native provider, or a connector's ID. */
+  connector: string;
+  /** The app's name, as the catalog shows it. */
+  app: string;
+  /** The generated contract that serves it. */
+  contract: string;
+  /** The tool a call names, exactly. */
+  action: string;
+  /** The start of what its connector or server says it does. */
+  description: string;
+  readOnly: boolean;
+  answersFile?: true;
+  takesFiles?: true;
+  /**
+   * The active connections that offer it, newest first: for a native app
+   * the shared ones and the person's own, for a connector the shared ones.
+   */
+  connections: string[];
+  /** Whether its input and answer can be checked exactly (`readContractSchema`). */
+  checkable: boolean;
 }
 
 /** A generated contract, as connect serves it now. */

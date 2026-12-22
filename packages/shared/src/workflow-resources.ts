@@ -5,13 +5,24 @@ import { askLine } from "./chat.ts";
 import { defineErrorFamily } from "./errors.ts";
 import type { EventSourcesApi } from "./event-sources.ts";
 import { resourceAliasPattern } from "./function-limits.ts";
-import { chatIdSchema, identifierSchema, workspaceIdSchema } from "./ids.ts";
+import {
+  chatIdSchema,
+  identifierSchema,
+  runIdSchema,
+  workspaceIdSchema,
+} from "./ids.ts";
 import type { Json } from "./json.ts";
 import type { SubscriptionApi } from "./pages.ts";
 import { platformLimits } from "./platform-limits.ts";
 import type { RunFileListing } from "./run-files.ts";
 import { isEventType } from "./sealed-builds.ts";
 import type { MemberRole, SubjectMembersApi } from "./subject-members.ts";
+import type {
+  PreparedWorkflowAction,
+  WorkflowAction,
+  WorkflowActionInput,
+  WorkflowAppFunction,
+} from "./workflow-actions.ts";
 import type {
   WorkflowCandidateTrace,
   WorkflowDiagram,
@@ -21,7 +32,7 @@ import type {
   ListedTrigger,
   WorkflowTriggersApi,
 } from "./workflow-triggers.ts";
-import type { RunAiProviderWait } from "./workflows.ts";
+import type { RunAiProviderWait, RunSource } from "./workflows.ts";
 
 // Independent workflows (platform specification 3, 13.2 and 24): a
 // workflow is a resource of its own, with its own owner, members and
@@ -163,6 +174,8 @@ export const workflowResourceErrors = defineErrorFamily({
     "That isn't a contract the host catalog can hold.",
   "workflow.contract_exists":
     "The catalog already has this contract key: a contract never changes, so publish another key.",
+  "workflow.action_unavailable":
+    "This action can't be used in a workflow now. Check that its app is still connected, or choose another action.",
   "workflow.binding_unapproved":
     "This workflow can't start until an admin approves what it uses. Ask an admin to approve it under the workflow's Settings › What it may use.",
   "workflow.params_invalid":
@@ -257,6 +270,9 @@ export const catalogKeySchema = z
     message: "Workflow contract keys are this deployment's workflows",
   });
 
+/** An operation's name in a connector contract: the tool a call names. */
+export const catalogOperationPattern = /^[A-Za-z][\w.-]{0,63}$/u;
+
 /** The most a catalog contract holds, as JSON. */
 const catalogContractMaxBytes = 512 * 1024;
 
@@ -284,6 +300,13 @@ export const workflowEventTypeSchema = z
     isEventType,
     "1 to 256 characters on one line, with no control character and no space at either end"
   );
+
+/** An event's subject, as whoever sends it gives it: text on one line. */
+export const workflowEventSubjectSchema = z
+  .string()
+  .max(1024)
+  // oxlint-disable-next-line no-control-regex -- control characters are what it refuses
+  .regex(/^[^\u0000-\u001F\u007F]*$/u);
 
 /**
  * The fields each kind of contract can't do without: one missing would
@@ -329,7 +352,7 @@ export const catalogContractSchema = z
       .optional(),
     operations: z
       .record(
-        z.string().regex(/^[A-Za-z][\w.-]{0,63}$/u),
+        z.string().regex(catalogOperationPattern),
         z.strictObject({
           input: z.string().max(256 * 1024),
           output: z.string().max(256 * 1024),
@@ -663,6 +686,8 @@ export interface WorkflowResourceRun {
   /** The executable identity it runs (`WorkflowVersionBuild.hash`). */
   buildHash: string;
   principal: string;
+  /** What started it. */
+  source: RunSource;
   status: WorkflowRunStatus;
   /**
    * While it runs, a step of it waiting for its AI provider: which, what it
@@ -687,8 +712,16 @@ export interface WorkflowResourceRun {
 }
 
 /**
+ * Which input of a workflow is read: its live version's, or its draft's,
+ * as its builders set up what will start it.
+ */
+export const workflowInputOfSchema = z.enum(["live", "draft"]);
+
+export type WorkflowInputOf = z.infer<typeof workflowInputOfSchema>;
+
+/**
  * How a workflow is started by hand: the version a start runs, its live
- * one (null before any is published), and the JSON Schema its args must match exactly (null when
+ * one (null before any is published, and for the draft's input), and the JSON Schema its args must match exactly (null when
  * it can't be read). A field of the args that takes a person, team or
  * role (`person:<id>`, `team:<id>` or `role:<role>`) carries
  * `"x-grasp-value": { "kind": "person" }`, as a workflow's JSON writes it;
@@ -746,6 +779,12 @@ export interface WorkflowResource {
  */
 export interface ListedWorkflowResource extends WorkflowResource {
   triggers: ListedTrigger[] | null;
+  /**
+   * What a run of its live version asks for as it starts
+   * (`WorkflowStartForm.args`), where a trigger fills that in, so its row
+   * says whether each still can; null where none does or it can't be read.
+   */
+  args: Record<string, unknown> | null;
 }
 
 /**
@@ -911,11 +950,14 @@ export const workflowDraftEditSchema = z.strictObject({
     ),
 });
 
-/** Most bindings a test run's start answers for. */
 /** Most steps a definition has, at every level together. */
 export const maxDefinitionSteps = 200;
 
+/** Most bindings and App functions a workflow holds, and a test run's start answers for. */
 export const maxCandidateFixtures = 64;
+
+/** Most answers a test run's start gives: one for each of those, and each step. */
+const maxCandidateAnswers = maxCandidateFixtures + maxDefinitionSteps;
 
 /** Most bytes of a test run's fixtures, as JSON text, all answers together. */
 export const maxCandidateFixtureBytes = 256 * 1024;
@@ -946,7 +988,8 @@ export const workflowRunsListed = 50;
 export const workflowOwnListed = 100;
 
 /**
- * The longest a test run may wait or sleep, from its start: a wait past it
+ * The longest a test run that doesn't simulate its waits may wait or
+ * sleep, from its start: a wait past it
  * fails the run (`workflow.candidate_wait_limit`).
  */
 export const maxCandidateWaitMs = 15 * 60 * 1000;
@@ -959,27 +1002,65 @@ export const maxCandidateWaitMs = 15 * 60 * 1000;
 export const maxCandidateLifetimeMs = 60 * 60 * 1000;
 
 /**
+ * How an event wait ends in a test run that simulates its waits
+ * (`simulateWaits`), as its fixture's `result`: with an event of one of
+ * the wait's types, its data what the binding's contract takes, or with
+ * none in time. A wait's `match` needs no value of its field here: left
+ * out, it is the one the run waits for; another value is refused, as a
+ * real run wouldn't take that event.
+ */
+export const workflowCandidateEventAnswerSchema = z.discriminatedUnion(
+  "timedOut",
+  [
+    z.strictObject({ timedOut: z.literal(true) }),
+    z.strictObject({
+      timedOut: z.literal(false),
+      event: z.strictObject({
+        type: workflowEventTypeSchema,
+        data: z.json(),
+        subject: workflowEventSubjectSchema.optional(),
+      }),
+    }),
+  ]
+);
+export type WorkflowCandidateEventAnswer = z.infer<
+  typeof workflowCandidateEventAnswerSchema
+>;
+
+/**
  * A test run of a workflow's draft (GRA-815): the draft's exact revision,
  * which must still be the draft's and pass the profile, the run's args, the parameter values it runs with (each
  * left out takes its default; the workflow's own values never count),
- * and the result each binding it calls answers, by alias, and each App
- * function by `<alias>/<function ID>`. A test run never calls anything:
- * a call with no answer here fails (`workflow.candidate_unfixtured`).
+ * and the result each binding it calls answers, by alias (`ai` for the
+ * model), and each App function by `<alias>/<function ID>`. A step's own
+ * answer, under that same key and its ID (`ai/<step ID>`,
+ * `<alias>/<function ID>/<step ID>`), goes before the one its key's steps
+ * share; every loop item and retry of the step gets it. A test run never
+ * calls anything: a call with no answer here fails
+ * (`workflow.candidate_unfixtured`).
+ *
+ * With `simulateWaits`, no wait of the run is real: a wait, a catch's
+ * backoff and an event wait nobody answers pass at once, the run's own
+ * clock moved on by them, and each event wait it reaches needs an answer
+ * under its events alias, as a call does
+ * (`workflowCandidateEventAnswerSchema`). Without it the run waits for
+ * real, at most `maxCandidateWaitMs`, and an event's answer is refused.
  */
 export const workflowCandidateStartSchema = z.strictObject({
   revision: z.int().min(0),
+  simulateWaits: z.boolean().optional(),
   args: z.json(),
   params: z.record(z.string().max(64), z.json()).optional(),
   fixtures: z
     .record(
-      // An alias, or an App permission's alias and a function's ID.
-      z.string().min(1).max(129),
+      // An alias, an App permission's alias and a function's ID, or
+      // either and a step's ID: 64 characters each at most.
+      z.string().min(1).max(194),
       z.strictObject({ result: z.json() })
     )
-    .refine(
-      (fixtures) => Object.keys(fixtures).length <= maxCandidateFixtures,
-      { message: `At most ${maxCandidateFixtures} bindings.` }
-    )
+    .refine((fixtures) => Object.keys(fixtures).length <= maxCandidateAnswers, {
+      message: `At most ${maxCandidateAnswers} answers.`,
+    })
     .refine(
       (fixtures) =>
         new TextEncoder().encode(JSON.stringify(fixtures)).byteLength <=
@@ -1000,6 +1081,11 @@ export interface WorkflowCandidateRun {
   status: WorkflowRunStatus;
   /** How many kept keys it started without, if any, as a run says it. */
   stateWithheld?: number;
+  /**
+   * Set when its waits were simulated (`simulateWaits`). Its times, here
+   * and in its trace, are still real: a wait of days shows as none.
+   */
+  simulatedWaits?: true;
   createdAt: string;
   endedAt: string | null;
   /** What it returned, once completed. */
@@ -1021,10 +1107,15 @@ export const maxItemTestItems = maxLiveCandidateRuns;
  * still kept (`items` of them, at most `maxItemTestItems`), each as a test
  * run (`workflowCandidateStartSchema`): with the parameters given here or
  * their defaults, and every call answered from `fixtures`, never made.
+ * With `source`, on that one run's args instead, held to the same: one it
+ * can't take is refused as none is (`workflow.item_test_empty`).
  */
 export const workflowItemTestStartSchema = workflowCandidateStartSchema
   .omit({ args: true })
-  .extend({ items: z.int().min(1).max(maxItemTestItems).optional() });
+  .extend({
+    items: z.int().min(1).max(maxItemTestItems).optional(),
+    source: runIdSchema.optional(),
+  });
 
 /** One real item of a test, and how the draft did on it. */
 export interface WorkflowItemTestItem {
@@ -1066,13 +1157,17 @@ export type WorkflowDraftOutdated = "starter";
  * draft, @grasp-os/shared/drafts): its text at `revision` (0 while nobody
  * has written it: the live version's definition, or a starting one with
  * no steps), what the check says of it, and its diagram, drawn from
- * that very text while it has no problems.
+ * that very text.
  */
 export interface WorkflowDraft {
   revision: number;
   source: string;
   problems: WorkflowDefinitionProblem[];
-  /** Null while the text has problems: there is nothing sound to draw. */
+  /**
+   * Null while a problem of the text leaves nothing sound to draw. A call
+   * that only lacks an input (`call.missing_input`), or an early end part of
+   * its result (`end.missing_result`), is drawn, to be given it.
+   */
   diagram: WorkflowDiagram | null;
   /**
    * Set when the draft starts from the starting one because its live
@@ -1232,15 +1327,19 @@ export interface WorkflowResourcesApi {
   /**
    * How to start it by hand (`WorkflowStartForm`): the version a start
    * from its page runs and the input it takes; for anyone with a role.
+   * With `of` `draft`, the draft's input instead, for its builders.
    */
-  startForm: (id: string) => Promise<WorkflowStartForm>;
+  startForm: (id: string, of?: WorkflowInputOf) => Promise<WorkflowStartForm>;
   /**
    * Whom a field of its live input that takes a person may name
    * (`WorkflowStartPeople`), for anyone with a role, as its Run dialog
    * opens on such a form; the read is recorded. Null when its input takes
-   * no person.
+   * no person. With `of` `draft`, of the draft's input, for its builders.
    */
-  startPeople: (id: string) => Promise<WorkflowStartPeople | null>;
+  startPeople: (
+    id: string,
+    of?: WorkflowInputOf
+  ) => Promise<WorkflowStartPeople | null>;
   /**
    * Starts the live version of a workflow the caller has a role in,
    * acting for them (`workflowStartSchema`): its admitted receipt.
@@ -1334,6 +1433,24 @@ export interface WorkflowResourcesApi {
   appBindings: (app: string) => Promise<AppWorkflowBinding[]>;
   /** The host catalog's contracts, for builders. */
   catalog: () => Promise<CatalogContractEntry[]>;
+  /** The app actions a step may call (`WorkflowAction`), for builders. */
+  actions: () => Promise<WorkflowAction[]>;
+  /**
+   * Has the catalog hold the exact contract of one of those actions
+   * (`workflowActionRefSchema`), and answers its key, for builders: the
+   * same key each time while the action stays the same. It grants nothing.
+   */
+  prepareAction: (action: unknown) => Promise<PreparedWorkflowAction>;
+  /**
+   * What a call of a bound action or an App's function takes
+   * (`workflowActionInputSchema`), for builders.
+   */
+  actionInput: (call: unknown) => Promise<WorkflowActionInput>;
+  /**
+   * The queries and mutations App `app`'s current version gives a
+   * workflow; for builders, none of an App they can't use.
+   */
+  appFunctions: (app: string) => Promise<WorkflowAppFunction[]>;
   /** Publishes a catalog contract; for the organization's admins. */
   publishContract: (input: unknown) => Promise<CatalogContractEntry>;
   /**

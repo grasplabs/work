@@ -295,6 +295,50 @@ describe("the agent building an independent workflow", () => {
     });
   });
 
+  it("test-runs a draft's long wait at once, and reads that it was simulated", async () => {
+    const { person, chat } = await setUp([]);
+    const made = await person.api.workflowResources.create(`waits-${unique()}`);
+    const source = canonicalText({
+      ...JSON.parse(definitionOf("waited")),
+      steps: [{ id: "hold", type: "wait", for: "3 days" }],
+    });
+    await fakeProvider(
+      codeStep(`const id = ${JSON.stringify(made.id)};
+        const { revision: base } = await tools.workflowBuildDraft({ workflow: id });
+        const { revision } = await tools.editWorkflow({ workflow: id, source: ${JSON.stringify(source)}, revision: base });
+        return await tools.workflowBuildStartTest({ workflow: id, revision, args: { who: "Ada" }, fixtures: {}, simulateWaits: true });`),
+      says("Started.")
+    );
+    await chat.ask("Test the wait");
+    const [started] = await codeResults(chat.stub, chat.chat.id);
+    const { runId } = z
+      .object({ runId: z.string() })
+      .parse(returned(started?.text));
+    await vi.waitFor(
+      async () => {
+        const run = await person.api.workflowResources.candidateRun(
+          made.id,
+          runId
+        );
+        expect(["starting", "running"]).not.toContain(run.status);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await fakeProvider(
+      codeStep(
+        `const { status, simulatedWaits, result } = await tools.workflowBuildTestRun({ workflow: ${JSON.stringify(made.id)}, run: ${JSON.stringify(runId)} }); return { status, simulatedWaits, result };`
+      ),
+      says("Done.")
+    );
+    await chat.ask("How did it go?");
+    const [, tested] = await codeResults(chat.stub, chat.chat.id);
+    expect(returned(tested?.text)).toStrictEqual({
+      status: "completed",
+      simulatedWaits: true,
+      result: { status: "waited" },
+    });
+  });
+
   it("writes and reads a draft whose check can't run as not checked yet, and test-runs it only once checked", async () => {
     const { person, chat } = await setUp([]);
     const made = await person.api.workflowResources.create(`down-${unique()}`);
@@ -420,7 +464,7 @@ describe("the agent building an independent workflow", () => {
         }, revision: saved.revision });
       const paused = await tools.workflowBuildEditStep({ workflow: created.id, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } }, revision: renamed.revision });
       return {
-        catalog: catalog.filter(({ key }) => key === ${JSON.stringify(judge)}),
+        catalog: catalog.contracts.filter(({ key }) => key === ${JSON.stringify(judge)}),
         problems: paused.problems,
         steps: JSON.parse(paused.source).steps.map(({ id, title }) => [id, title ?? null]),
         revision: paused.revision,

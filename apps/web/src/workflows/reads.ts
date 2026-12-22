@@ -93,7 +93,7 @@ export const listRuns = async (
 ): Promise<RunsPage> =>
   (await nullIfRefused(session.workflows.runs(filter))) ?? {
     runs: [],
-    more: false,
+    next: null,
   };
 
 /**

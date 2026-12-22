@@ -29,6 +29,7 @@ import type {
   BlueprintWorkflow,
   DeclaredPermission,
 } from "@grasp-os/shared/permissions";
+import { arrivalRefusals } from "@grasp-os/shared/workflow-triggers";
 /**
  * Core D1 database: identity (Better Auth), permissions and the App registry.
  *
@@ -4296,6 +4297,12 @@ export const connectorTriggerHolds = sqliteTable(
     eventKey: text("event_key").notNull(),
     heldSince: timestamp("held_since").notNull(),
     settled: text({ enum: ["dropped", "refused"] }),
+    /**
+     * Why it was refused, as one of `arrivalRefusals`, never an error's
+     * text or anything of the event; null for one not refused, and for one
+     * refused before this was kept.
+     */
+    settledReason: text("settled_reason", { enum: arrivalRefusals }),
     settledAt: timestamp("settled_at"),
   },
   (table) => [

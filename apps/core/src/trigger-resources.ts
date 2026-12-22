@@ -1,6 +1,8 @@
+import { descriptorFromText } from "@grasp-os/runtime/host";
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import type { ConnectionEvent } from "@grasp-os/shared/connect";
+import { draftErrors } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { EventSourceTrigger } from "@grasp-os/shared/event-sources";
@@ -13,7 +15,12 @@ import { isAdmin, requireBuilder } from "@grasp-os/shared/roles";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
 import {
+  arrivalsListed,
+  connectorTriggerConfigSchema,
+  emailTriggerConfigSchema,
   inputMappingSchema,
+  scheduleTriggerConfigSchema,
+  webhookTriggerConfigSchema,
   workflowTriggerCreateSchema,
 } from "@grasp-os/shared/workflow-triggers";
 import type {
@@ -21,6 +28,8 @@ import type {
   ConnectorTriggerConfig,
   InputMapping,
   ListedTrigger,
+  ScheduleTriggerConfig,
+  TriggerArrival,
   TriggerConfig,
   TriggerKind,
   TriggerSource,
@@ -29,7 +38,7 @@ import type {
   WorkflowTrigger,
 } from "@grasp-os/shared/workflow-triggers";
 import { maxFailedStarts, nextScheduledRun } from "@grasp-os/shared/workflows";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -46,26 +55,32 @@ import type { Acting } from "./auth/identity.ts";
 import { servesRecordedBinding } from "./binding-approvals.ts";
 import {
   bindingApprovals,
+  connectorTriggerHolds,
   sdkResourceBindings,
   eventSources,
   permissions,
   triggerResources,
   triggerSchedules,
   workflowResources,
+  workflowStartReceipts,
 } from "./db/core/schema.ts";
 import { inList, notNullFailed } from "./db/d1.ts";
 import { triggerWorkflowNoticed } from "./notifications.ts";
 import { triggerRequests } from "./permissions.ts";
 import { triggersDeleted } from "./triggers-deleted.ts";
 import { requireWorkflowRole } from "./workflow-resources.ts";
+import { draftInput } from "./workflow-start-form.ts";
 import { acceptedInput, liveVersionOf } from "./workflow-starts.ts";
-import { randomEmailAddress } from "./workflows/email-addresses.ts";
+import {
+  emailKeyPrefix,
+  randomEmailAddress,
+} from "./workflows/email-addresses.ts";
 import { quotaLimits } from "./workflows/quotas.ts";
 
 // Independent triggers (platform specification 15, 24): each a resource of
 // its own that starts one workflow on its own, at the version live as it
-// starts, configured once as it is created: a trigger has no versions of
-// its own. This is their registry: listing, creating one, disabling and
+// starts: a trigger has no versions of its own. This is their registry:
+// listing, creating one, changing its configuration, disabling and
 // deleting it, each served to a signed-in person
 // over `/rpc` (workflow-triggers-rpc.ts). What it may start is decided as
 // for any other subject, by a permission of its own (`start` on the workflow), granted
@@ -85,6 +100,25 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   by someone else changes what runs as the trigger's person:
 //   allowed, audited for each trigger it affects (`trigger.updated`, by
 //   whoever made it live), and its owner told (`triggersFollowing`).
+// - A trigger of a workflow never published starting something. It may be
+//   made ready then, and granted, but nothing reaches it: its mail bounces
+//   as at an address nobody has, no event finds it and connect listens
+//   for none (`startsPublished`), and its schedule isn't due. The first
+//   publish moves its schedule past every occurrence that came before
+//   (`triggersFollowing`), so none of those starts a run.
+// - A change of its configuration carrying a grant over to what no admin
+//   approved. A change keeps the trigger's ID, address and grants, so it
+//   never touches what a grant or its request names: a connector trigger's
+//   connection, part of it and event, and a webhook trigger's source and
+//   type, stay as they are (`changedFieldsOf`), and its event's read action
+//   is never read anew. Only its owner, whom it acts for, changes it, while
+//   they still build the workflow (`requireTriggerManager`, `own`).
+// - A change breaking a live trigger from a draft. A published workflow's
+//   trigger is checked against its live version's input, never the
+//   draft's, in the statement's own terms: the write lands only while that
+//   version is still live and the configuration is the one read
+//   (`draft.conflict` otherwise), audited in the same batch with what
+//   changed and both hashes, never its input.
 // - Creating a trigger grants it something. Nothing: its creator must
 //   build the workflow, and its starts still need a permission an admin
 //   grants, naming the workflow it starts. Creating it only asks for that.
@@ -103,8 +137,9 @@ import { quotaLimits } from "./workflows/quotas.ts";
 //   live and enabled in the statement that admits it, so one admitted
 //   after either never lands. Runs already started go on (spec 15.3).
 // - A schedule trigger starting what its workflow doesn't take: its input
-//   is literal JSON, checked against the live version's input schema when
-//   the trigger is created, and by every start against the version it
+//   is literal JSON, checked against the live version's input schema (the
+//   draft's before the first publish) when the trigger is created or
+//   changed, and by every start against the version it
 //   starts (a refusal audited, and after `maxFailedStarts` in a row the
 //   schedule stops and its owner is told, workflows/schedule-triggers.ts);
 //   its expression and time zone are checked to name a time to come.
@@ -197,33 +232,91 @@ export const nextOccurrence = (
   after: Date
 ): Date | undefined => nextScheduledRun({ cron, timeZone }, after, "skip");
 
+/** The workflow a trigger starts, as `requireWorkflowRole` reads it. */
+type TriggerWorkflow = Awaited<ReturnType<typeof requireWorkflowRole>>;
+
+/** Refuses a trigger's configuration for `issue`s of its input. */
+const inputRefused = (issues: readonly string[]) =>
+  workflowResourceErrors.create("workflow.resource_invalid", {
+    issues: [...issues],
+  });
+
 /**
- * `input` as version `version` of workflow `workflowId` (its live one)
- * takes it, as canonical JSON; `workflow.resource_invalid` with the
- * issues otherwise. Every start checks it again, against the version it
- * starts.
+ * The input descriptor `workflow`'s triggers are configured for, as text:
+ * its live version's, or its draft's before the first is published. A
+ * draft whose input can't be read is `workflow.resource_invalid`.
  */
-const scheduleInputFor = async (
+const inputDescriptorOf = async (
   env: Env,
-  workflowId: string,
-  version: number,
-  input: unknown
+  workflow: TriggerWorkflow
 ): Promise<string> => {
-  const { inputDescriptor } = await liveVersionOf(env, workflowId, version);
+  if (workflow.currentVersion !== null) {
+    const live = await liveVersionOf(env, workflow.id, workflow.currentVersion);
+    return live.inputDescriptor;
+  }
+  const drafted = await draftInput(env, workflow);
+  if (drafted === null) {
+    throw inputRefused([
+      "config.input: The draft's input has errors. Fix them first.",
+    ]);
+  }
+  return JSON.stringify(drafted);
+};
+
+/**
+ * `input` as `descriptor` takes it, as canonical JSON;
+ * `workflow.resource_invalid` with the issues, at `at`, otherwise.
+ */
+const inputFor = (descriptor: string, input: unknown, at: string): string => {
   try {
-    return acceptedInput(inputDescriptor, input, "config.input");
+    return acceptedInput(descriptor, input, at);
   } catch (error) {
     if (isExpectedError(error)) {
-      // What the version's contract said of each field (its path and the
-      // contract's words, never a value); an input that isn't JSON at all
-      // has none.
+      // What the contract said of each field (its path and the contract's
+      // words, never a value); an input that isn't JSON at all has none.
+      const { issues } = error.details ?? {};
       throw workflowResourceErrors.create("workflow.resource_invalid", {
-        issues: error.details?.issues ?? [
-          "config.input: Not an input the workflow takes.",
-        ],
+        issues: issues ?? [`${at}: Not an input the workflow takes.`],
       });
     }
     throw error;
+  }
+};
+
+/**
+ * Refuses `mapping` where it can't make an input `descriptor` takes: it
+ * fills a field the input doesn't have, leaves out one it needs, or gives
+ * a default the field doesn't take. Whether what a pointer finds fits is
+ * each start's to check.
+ */
+const requireMappingFits = (
+  descriptor: string,
+  { fields, defaults }: InputMapping
+): void => {
+  const taken = descriptorFromText(descriptor);
+  if (taken.kind !== "object") {
+    return;
+  }
+  const filled = new Set([...Object.keys(fields), ...Object.keys(defaults)]);
+  const issues = [
+    ...[...filled]
+      .filter((name) => !Object.hasOwn(taken.fields, name))
+      .map((name) => `config.input.${name}: Not an input the workflow takes.`),
+    ...Object.entries(taken.fields)
+      .filter(
+        ([name, field]) => field.presence === "required" && !filled.has(name)
+      )
+      .map(([name]) => `config.input.${name}: The workflow needs this input.`),
+  ];
+  if (issues.length > 0) {
+    throw inputRefused(issues);
+  }
+  for (const [name, value] of Object.entries(defaults)) {
+    inputFor(
+      JSON.stringify(taken.fields[name]),
+      value,
+      `config.input.defaults.${name}`
+    );
   }
 };
 
@@ -334,18 +427,49 @@ const webhookFieldsOf = async (
 };
 
 /**
+ * A schedule trigger's fields, from its `config`, checked: its schedule
+ * names a time to come, first `firstAt` after `now`, and `workflow` takes
+ * its input (`inputDescriptorOf`). Every start checks the input again,
+ * against the version it starts.
+ */
+const scheduleFieldsOf = async (
+  env: Env,
+  { schedule, input }: ScheduleTriggerConfig,
+  workflow: TriggerWorkflow,
+  now: Date
+) => {
+  const firstAt = nextOccurrence(schedule.cron, schedule.timeZone, now);
+  if (firstAt === undefined) {
+    throw invalid(
+      "config.schedule: Not five cron fields in a known time zone that name a time to come."
+    );
+  }
+  return {
+    fields: {
+      scheduleCron: schedule.cron,
+      scheduleTimeZone: schedule.timeZone,
+      scheduleInput: inputFor(
+        await inputDescriptorOf(env, workflow),
+        input,
+        "config.input"
+      ),
+    },
+    firstAt,
+  };
+};
+
+/**
  * What trigger `created` keeps of its configuration, checked
  * (`workflow.resource_invalid`): a schedule trigger's schedule and input,
- * accepted by version `version` of workflow `workflowId`, its live one,
- * with its first occurrence after `now` (`firstAt`); a connector trigger's
+ * accepted by `workflow`, with its first occurrence after `now`
+ * (`firstAt`); a connector trigger's
  * connection, event and mapping, for `principal`; a webhook trigger's
  * source and type; an email trigger's mapping and name.
  */
 const kindFieldsOf = async (
   env: Env,
   created: CheckedTriggerCreate,
-  workflowId: string,
-  version: number,
+  workflow: TriggerWorkflow,
   principal: string,
   now: Date
 ): Promise<{ fields: KindFields; firstAt?: Date }> => {
@@ -369,27 +493,13 @@ const kindFieldsOf = async (
       };
     }
     case "schedule": {
-      const { schedule, input } = created.config;
-      const firstAt = nextOccurrence(schedule.cron, schedule.timeZone, now);
-      if (firstAt === undefined) {
-        throw invalid(
-          "config.schedule: Not five cron fields in a known time zone that name a time to come."
-        );
-      }
-      return {
-        fields: {
-          ...noKindFields,
-          scheduleCron: schedule.cron,
-          scheduleTimeZone: schedule.timeZone,
-          scheduleInput: await scheduleInputFor(
-            env,
-            workflowId,
-            version,
-            input
-          ),
-        },
-        firstAt,
-      };
+      const { fields, firstAt } = await scheduleFieldsOf(
+        env,
+        created.config,
+        workflow,
+        now
+      );
+      return { fields: { ...noKindFields, ...fields }, firstAt };
     }
     default: {
       return created satisfies never;
@@ -518,30 +628,10 @@ const creationRefusal = (error: unknown): unknown => {
 };
 
 /**
- * Workflow `workflowId`, with the version a trigger would start, if `by`
- * builds it: creating a trigger and listing a connection's events for one
- * both check it here, after `requireBuilder`, so neither offers what
- * the other refuses. One never published has no
- * version to start (`workflow.version_not_found`).
- */
-const requireTriggerWorkflow = async (
-  env: Env,
-  by: Acting,
-  workflowId: unknown
-) => {
-  const workflow = await requireWorkflowRole(env, by, workflowId, "builder");
-  const version = workflow.currentVersion;
-  if (version === null) {
-    throw workflowResourceErrors.create("workflow.version_not_found");
-  }
-  return { workflow, version };
-};
-
-/**
  * Creates a trigger of `input.kind` that starts workflow
  * `input.workflowId`, at the version live as each run starts, acting for
- * `by`, who must build the workflow; one never published has no version to
- * start (`workflow.version_not_found`). It may start nothing until an admin grants it
+ * `by`, who must build the workflow; one never published starts nothing
+ * until it is. It may start nothing until an admin grants it
  * `start` on the workflow, which it asks for as it is created, in the same
  * batch (`triggerRequests`); a connector trigger hears nothing until an
  * admin grants it its event's read on its connection, which it asks for
@@ -563,17 +653,17 @@ export const createTriggerResource = async (
     input
   );
   const { kind } = created;
-  const { workflow, version } = await requireTriggerWorkflow(
+  const workflow = await requireWorkflowRole(
     env,
     by,
-    created.workflowId
+    created.workflowId,
+    "builder"
   );
   const now = new Date();
   const { fields, firstAt } = await kindFieldsOf(
     env,
     created,
-    workflow.id,
-    version,
+    workflow,
     by.userId,
     now
   );
@@ -664,8 +754,8 @@ export const createTriggerResource = async (
 /**
  * The events connection `connectionId` reports, for `by` to create a
  * connector trigger of workflow `workflowId` on: checked as creating one
- * is, in the same order and by the same code (`requireTriggerWorkflow`,
- * `requireUsableConnection`),
+ * is, in the same order and by the same code (`requireBuilder`,
+ * `requireWorkflowRole`, `requireUsableConnection`),
  * so it lists exactly what `by` could create a trigger for, and refuses
  * a connection they may not use as one that doesn't exist.
  */
@@ -676,7 +766,7 @@ export const listConnectionEvents = async (
   connectionId: unknown
 ): Promise<ConnectionEvent[]> => {
   requireBuilder(by);
-  await requireTriggerWorkflow(env, by, workflowId);
+  await requireWorkflowRole(env, by, workflowId, "builder");
   const connection = workflowResourceErrors.parse(
     "workflow.resource_invalid",
     connectionIdSchema,
@@ -781,7 +871,9 @@ const scheduleOf = async (
  * triggers, enabled or not, start it from then on, so each is audited
  * (`trigger.updated`, by `by`, with the version and the one before), and
  * each owner other than `by`, whose person those triggers act for, is told
- * (`triggerWorkflowNoticed`). Written by the statements answered, each only
+ * (`triggerWorkflowNoticed`). The first version live also moves each
+ * schedule whose next occurrence came before it on to the first after now.
+ * Written by the statements answered, each only
  * while `live` (SQL) holds, in the batch that makes the version live; a
  * try of the batch again after one that landed audits nothing twice.
  */
@@ -793,10 +885,15 @@ export const triggersFollowing = async (
   live: SQL
 ) => {
   const db = drizzle(env.DB);
+  // Read before the triggers: one created or rescheduled since has a next
+  // occurrence after it, which is let be.
+  const now = new Date();
   const following = await db
     .select({
       id: triggerResources.id,
       owner: triggerResources.ownerId,
+      cron: triggerResources.scheduleCron,
+      timeZone: triggerResources.scheduleTimeZone,
     })
     .from(triggerResources)
     .where(
@@ -835,6 +932,22 @@ export const triggersFollowing = async (
         personId: owner,
         recorded: live,
       })
+    ),
+    ...(previous === null ? following : []).flatMap(({ id, cron, timeZone }) =>
+      cron === null || timeZone === null
+        ? []
+        : [
+            db
+              .update(triggerSchedules)
+              .set({ nextAt: nextOccurrence(cron, timeZone, now) ?? null })
+              .where(
+                and(
+                  eq(triggerSchedules.triggerId, id),
+                  lte(triggerSchedules.nextAt, now),
+                  live
+                )
+              ),
+          ]
     ),
   ];
 };
@@ -973,6 +1086,9 @@ interface TriggerRow extends KindFields {
   emailAddress: string | null;
   sourceName: string | null;
   sourceDeletedAt: Date | null;
+  configHash: string;
+  /** Its workflow's live version; null before the first is published. */
+  liveVersion: number | null;
   nextAt: Date | null;
   failedStarts: number | null;
   start: string | null;
@@ -996,7 +1112,11 @@ const sourceOf = (row: {
 /** What a workflow's listing carries of a trigger (`ListedTrigger`). */
 const listedOf = (row: TriggerRow): ListedTrigger => ({
   ...configOf(row),
-  nextAt: row.kind === "schedule" ? (row.nextAt?.toISOString() ?? null) : null,
+  // Nothing starts before the workflow is published, so it has no next.
+  nextAt:
+    row.kind === "schedule" && row.liveVersion !== null
+      ? (row.nextAt?.toISOString() ?? null)
+      : null,
   source: sourceOf(row),
   // Stopped by its own failing starts (workflows/schedule-triggers.ts):
   // no next time, after `maxFailedStarts` in a row.
@@ -1044,6 +1164,16 @@ const heldStatusSql = (
   ORDER BY CASE ${permissions.status}
     WHEN 'active' THEN 0 WHEN 'requested' THEN 1 ELSE 2 END
   LIMIT 1)`;
+
+/**
+ * That a trigger's workflow has a live version, as SQL: until its first
+ * publish nothing that arrives reaches the trigger.
+ */
+export const startsPublished = (): SQL => sql`EXISTS (
+  SELECT 1 FROM workflow_resources AS started
+  WHERE started.id = ${triggerResources.workflowResourceId}
+    AND started.current_version IS NOT NULL
+)`;
 
 // A publish can change where data goes. Keep a schedule due and stop
 // listening for events while a fixed connector awaits its version review.
@@ -1128,6 +1258,8 @@ const triggerRowsWhere = async (
       label: triggerResources.label,
       sourceName: eventSources.name,
       sourceDeletedAt: eventSources.deletedAt,
+      configHash: triggerResources.configHash,
+      liveVersion: workflowResources.currentVersion,
       nextAt: triggerSchedules.nextAt,
       failedStarts: triggerSchedules.failedStarts,
       start: startStatusSql,
@@ -1138,10 +1270,222 @@ const triggerRowsWhere = async (
       triggerSchedules,
       eq(triggerSchedules.triggerId, triggerResources.id)
     )
+    .leftJoin(
+      workflowResources,
+      eq(workflowResources.id, triggerResources.workflowResourceId)
+    )
     .leftJoin(eventSources, eq(eventSources.id, triggerResources.eventSourceId))
     .where(and(isNull(triggerResources.deletedAt), where))
     .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id))
     .all();
+
+/** A configuration read by its kind's `schema`, or `workflow.resource_invalid`. */
+const configIn = <T extends z.ZodType>(
+  schema: T,
+  config: unknown
+): z.output<T> =>
+  workflowResourceErrors.parse("workflow.resource_invalid", schema, config);
+
+/**
+ * What trigger `row` keeps of `config`, its whole configuration anew,
+ * checked (`workflow.resource_invalid`): its schedule and input, its
+ * mapping, or an email trigger's name. What a grant of the trigger names
+ * must be as it is (a connector trigger's connection, part and event; a
+ * webhook trigger's source and type): another needs a trigger, and an
+ * approval, of its own. A mapping must fit the input of the version live;
+ * before the first is published it may name inputs the draft has yet to
+ * have.
+ */
+const changedFieldsOf = async (
+  env: Env,
+  row: TriggerRow,
+  workflow: TriggerWorkflow,
+  config: unknown,
+  now: Date
+): Promise<{ fields: Partial<KindFields>; firstAt?: Date }> => {
+  const mappingOf = async (input: InputMapping): Promise<string> => {
+    if (workflow.currentVersion !== null) {
+      requireMappingFits(await inputDescriptorOf(env, workflow), input);
+    }
+    return canonicalJson(input);
+  };
+  switch (row.kind) {
+    case "connector": {
+      const { connection, event, input } = configIn(
+        connectorTriggerConfigSchema,
+        config
+      );
+      if (
+        connection.connectionId !== row.connectionId ||
+        (connection.resource ?? null) !== row.connectionResource ||
+        event !== row.eventType
+      ) {
+        throw invalid(
+          "config: A trigger keeps its connection and event. Add another trigger for a different one."
+        );
+      }
+      return { fields: { inputMapping: await mappingOf(input) } };
+    }
+    case "webhook": {
+      const { source, type } = configIn(webhookTriggerConfigSchema, config);
+      if (source !== row.eventSourceId || type !== row.eventType) {
+        throw invalid(
+          "config: A trigger keeps its source and event type. Add another trigger for a different one."
+        );
+      }
+      return { fields: {} };
+    }
+    case "email": {
+      const { input, name } = configIn(emailTriggerConfigSchema, config);
+      return {
+        fields: { inputMapping: await mappingOf(input), label: name ?? null },
+      };
+    }
+    case "schedule": {
+      return await scheduleFieldsOf(
+        env,
+        configIn(scheduleTriggerConfigSchema, config),
+        workflow,
+        now
+      );
+    }
+    default: {
+      return row.kind satisfies never;
+    }
+  }
+};
+
+/** A trigger's schedule as its audit events name it. */
+const scheduleText = ({
+  scheduleCron,
+  scheduleTimeZone,
+}: Pick<KindFields, "scheduleCron" | "scheduleTimeZone">): string =>
+  `${scheduleCron ?? ""} ${scheduleTimeZone ?? ""}`;
+
+/**
+ * Replaces trigger `id`'s configuration with `config`, the whole of it in
+ * its kind's schema, for its owner, whom its runs act for, while they
+ * still build the workflow. Its ID, address, grants and whether it is
+ * enabled stay as they are. Written only while its configuration and the
+ * workflow's live version are the ones checked (`draft.conflict`
+ * otherwise), and audited in the same batch: both hashes, which parts
+ * changed, and its new name or schedule, never its input. An event already
+ * being taken may still start with the mapping it was read with.
+ *
+ * A schedule at other times goes on from its first occurrence after now;
+ * one at the same times keeps its next, tried at once. Either way its
+ * failed starts count from none again, but one that stopped stays stopped
+ * until its owner enables it.
+ */
+export const updateTriggerResource = async (
+  env: Env,
+  by: Acting,
+  id: unknown,
+  config: unknown
+): Promise<void> => {
+  const trigger = await requireTriggerManager(env, by, id, "own");
+  const workflow = await requireWorkflowRole(
+    env,
+    by,
+    trigger.workflowId,
+    "builder"
+  );
+  const [row] = await triggerRowsWhere(
+    env,
+    eq(triggerResources.id, trigger.id)
+  );
+  if (row === undefined) {
+    throw unavailable();
+  }
+  const { fields, firstAt } = await changedFieldsOf(
+    env,
+    row,
+    workflow,
+    config,
+    new Date()
+  );
+  const next = { ...row, ...fields };
+  const configHash = await sha256Hex(canonicalJson(configOf(next).config));
+  if (configHash === row.configHash) {
+    return;
+  }
+  const rescheduled = scheduleText(next) !== scheduleText(row);
+  const renamed = next.label !== row.label;
+  const remapped =
+    next.inputMapping !== row.inputMapping ||
+    next.scheduleInput !== row.scheduleInput;
+  const db = drizzle(env.DB);
+  const live = and(
+    eq(triggerResources.id, trigger.id),
+    isNull(triggerResources.deletedAt)
+  );
+  const [changed] = await auditedBatch(env, db, [
+    db
+      .update(triggerResources)
+      .set({ ...fields, configHash })
+      .where(
+        and(
+          live,
+          eq(triggerResources.configHash, row.configHash),
+          sql`EXISTS (SELECT 1 FROM workflow_resources AS started
+            WHERE started.id = ${workflow.id} AND started.deleted_at IS NULL
+              AND started.current_version IS ${workflow.currentVersion})`
+        )
+      )
+      .returning({ id: triggerResources.id }),
+    outboxedIfChanged(
+      db,
+      entry(by, "trigger.updated", trigger.id, {
+        kind: row.kind,
+        workflowId: workflow.id,
+        configHash,
+        previousConfigHash: row.configHash,
+        inputChanged: remapped,
+        ...(renamed ? { name: next.label, previousName: row.label } : {}),
+        ...(rescheduled
+          ? {
+              schedule: scheduleText(next),
+              previousSchedule: scheduleText(row),
+            }
+          : {}),
+      })
+    ),
+    ...(firstAt === undefined
+      ? []
+      : [
+          db
+            .update(triggerSchedules)
+            .set({
+              ...(rescheduled ? { nextAt: firstAt } : {}),
+              failedStarts: 0,
+              attempts: 0,
+              lastAttemptAt: null,
+            })
+            .where(
+              and(
+                eq(triggerSchedules.triggerId, trigger.id),
+                lt(triggerSchedules.failedStarts, maxFailedStarts),
+                // Only as configured here: not where the change above
+                // didn't land.
+                sql`EXISTS (SELECT 1 FROM trigger_resources
+                  WHERE id = ${trigger.id} AND deleted_at IS NULL
+                    AND config_hash = ${configHash})`
+              )
+            ),
+        ]),
+  ]);
+  if (changed.length > 0) {
+    return;
+  }
+  const still = await db
+    .select({ id: triggerResources.id })
+    .from(triggerResources)
+    .where(live)
+    .get();
+  throw still === undefined
+    ? unavailable()
+    : draftErrors.create("draft.conflict");
+};
 
 /** The live triggers `where` finds, oldest first. */
 const triggersWhere = async (
@@ -1230,8 +1574,8 @@ export const triggerSummaries = async (
 };
 
 /**
- * The live webhook triggers on event source `sourceId`,
- * oldest first, each with the workflow it starts: every one, as only an
+ * The live webhook triggers on event source `sourceId` of published
+ * workflows, oldest first, each with the workflow it starts: every one, as only an
  * admin sees them, so whoever calls decides who asks
  * (`sendTestEvent`, workflows/source-events.ts).
  */
@@ -1259,7 +1603,8 @@ export const triggersOnSource = async (
       and(
         eq(triggerResources.kind, "webhook"),
         eq(triggerResources.eventSourceId, sourceId),
-        isNull(triggerResources.deletedAt)
+        isNull(triggerResources.deletedAt),
+        startsPublished()
       )
     )
     .orderBy(asc(triggerResources.createdAt), asc(triggerResources.id))
@@ -1285,6 +1630,91 @@ export const workflowTrigger = async (
     throw unavailable();
   }
   return view;
+};
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+/**
+ * What became of the latest messages to email trigger `id`, newest first
+ * (`arrivalsListed`), for `by`, who must build its workflow now: narrower
+ * than seeing the trigger, as an owner who no longer builds it still may.
+ * Read where each is recorded: its start's receipt, or the row that holds
+ * or settled it (workflows/connector-triggers.ts), never both, as one
+ * started whose hold is yet to go is its start. Those rows are kept seven
+ * days, so nothing older is read of either. It answers when, what and why,
+ * and nothing of the message or its run.
+ */
+export const triggerArrivals = async (
+  env: Env,
+  by: Acting,
+  id: unknown,
+  now = new Date()
+): Promise<TriggerArrival[]> => {
+  const trigger = await requireTriggerManager(env, by, id);
+  try {
+    await requireWorkflowRole(env, by, trigger.workflowId, "builder");
+  } catch (error) {
+    throw isExpectedError(error) ? unavailable() : error;
+  }
+  if (trigger.kind !== "email") {
+    throw invalid("id: Only an email trigger lists what arrived.");
+  }
+  const since = new Date(now.getTime() - arrivalsListed.days * dayMs);
+  const receipts = workflowStartReceipts;
+  const holds = connectorTriggerHolds;
+  const db = drizzle(env.DB);
+  const [started, held] = await db.batch([
+    // By the workflow's index on time, over the days read alone.
+    db
+      .select({ at: receipts.createdAt })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.workflowResourceId, trigger.workflowId),
+          gte(receipts.createdAt, since),
+          eq(receipts.invokerType, "trigger"),
+          eq(receipts.invokerId, trigger.id)
+        )
+      )
+      .orderBy(desc(receipts.createdAt))
+      .limit(arrivalsListed.most),
+    db
+      .select({
+        at: holds.heldSince,
+        settled: holds.settled,
+        reason: holds.settledReason,
+      })
+      .from(holds)
+      .where(
+        and(
+          eq(holds.triggerId, trigger.id),
+          gte(holds.heldSince, since),
+          sql`NOT EXISTS (SELECT 1 FROM ${receipts}
+            WHERE ${receipts.invokerType} = 'trigger'
+              AND ${receipts.invokerId} = ${trigger.id}
+              AND ${receipts.principalId} = ${trigger.principal}
+              AND ${receipts.idempotencyKey} =
+                ${emailKeyPrefix(trigger.id)} || ${holds.eventKey})`
+        )
+      )
+      .orderBy(desc(holds.heldSince))
+      .limit(arrivalsListed.most),
+  ]);
+  return [
+    ...started.map(({ at }) => ({
+      at,
+      outcome: "started" as const,
+      reason: null,
+    })),
+    ...held.map(({ at, settled, reason }) => ({
+      at,
+      outcome: settled ?? ("waiting" as const),
+      reason,
+    })),
+  ]
+    .toSorted((one, other) => other.at.getTime() - one.at.getTime())
+    .slice(0, arrivalsListed.most)
+    .map(({ at, ...arrival }) => ({ ...arrival, at: at.toISOString() }));
 };
 
 /**

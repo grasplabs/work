@@ -52,6 +52,13 @@ export const approvalContract = "grasp/approval";
  */
 export const emailReplyContract = "grasp/email-reply";
 
+/**
+ * The run's own files (`grasp.files`, workflows/run-files.ts), for a step
+ * to read, write, list or delete them, and to keep a file an app's action
+ * answers or attach one to it.
+ */
+export const runFilesContract = "grasp/files";
+
 /** The type of a reply to a run's mail. */
 export const emailReplyType = "grasp.email.reply";
 
@@ -148,6 +155,7 @@ export const emailReplyData = JSON.stringify(
 /** The contracts this release ships, by key. */
 export const releaseContracts: readonly CatalogContractDefinition[] = [
   { key: modelStepContract, kind: "model" },
+  { key: runFilesContract, kind: "files" },
   {
     key: approvalContract,
     kind: "decision",

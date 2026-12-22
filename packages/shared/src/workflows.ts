@@ -14,6 +14,7 @@ import { maxEventPayloadLength, maxPollEvents } from "./poll-limits.ts";
 import type { RunFilterStatus } from "./run-filter.ts";
 import { syncItemLimits } from "./sync-limits.ts";
 import type { WorkflowRunStatus } from "./workflow-resources.ts";
+import type { TriggerKind } from "./workflow-triggers.ts";
 
 export { runFilterStatuses } from "./run-filter.ts";
 export type { RunFilterStatus } from "./run-filter.ts";
@@ -447,6 +448,8 @@ const workflowRetryableCodes: ReadonlySet<unknown> = new Set([
   "model.provider_unavailable",
   // Nothing was sent; a provider's rate comes back as its window passes.
   "model.rate_limited",
+  // Nothing was read; room comes back as other files are read.
+  "file.read_busy",
   // Nothing ran; room comes back as the lineage's attempts under way settle.
   "workflow.lineage_busy",
   // Nothing ran; a slot comes back as attempts running at once settle.
@@ -707,7 +710,18 @@ export type StepUse = "do" | "sleep" | "waitForDecision";
 /** Which runs `WorkflowsApi.runs` lists. */
 export interface RunFilter {
   status?: RunFilterStatus;
+  /** Only this workflow's runs, by its ID; none where the person has no role in it. */
+  workflow?: string;
+  /** Only what comes after a page: that page's `next`. */
+  after?: string;
 }
+
+/**
+ * What started a run: a person by hand, an App, an agent, or a trigger, by
+ * its kind (`trigger` where the trigger is gone). Never who sent what
+ * started it, nor what it said.
+ */
+export type RunSource = "person" | "app" | "agent" | "trigger" | TriggerKind;
 
 /**
  * A run of an independent workflow as the Runs list has it: what its
@@ -723,6 +737,7 @@ export interface ListedRun {
   version: number;
   /** The person it acts for: who started it, or whom its start named. */
   startedBy: { type: "person"; userId: string };
+  source: RunSource;
   status: RunStatus;
   /** While it is `queued` for an AI provider: which, and what's wrong. */
   aiProvider?: RunAiProviderWait;
@@ -739,10 +754,10 @@ export interface ListedRun {
 /** Most runs one `runs` call returns. */
 export const runsPageSize = 100;
 
-/** A page of runs, and whether more matched than it holds. */
+/** A page of runs, and what lists the ones after it (`RunFilter.after`): null where it holds the last. */
 export interface RunsPage {
   runs: ListedRun[];
-  more: boolean;
+  next: string | null;
 }
 
 /** How many days back a workflow's failed runs are counted. */
@@ -791,6 +806,11 @@ export interface WorkflowSummary {
    * in the last {@link handledRunDays} days.
    */
   handled: number;
+  /**
+   * How many of the things its live version uses no admin has approved:
+   * while there are any, core refuses every start of it.
+   */
+  unapproved: number;
 }
 
 /** Most UTC days one `activity` read looks back over, today included. */
@@ -938,7 +958,7 @@ export interface WorkflowsApi {
    * for a builder, their own for a user), as `filter` narrows them:
    * waiting first (latest to wait first), then failed (latest ended
    * first), then the rest, newest first; at most {@link runsPageSize},
-   * with `more` when more matched.
+   * with `next` to list the ones after them when more matched.
    */
   runs: (filter?: RunFilter) => Promise<RunsPage>;
   /**

@@ -63,6 +63,7 @@ const tally: WorkflowSummary = {
   owner: { userId: "me", name: "Ada" },
   lastRun: null,
   waiting: 0,
+  unapproved: 0,
   failed: 0,
   handled: 0,
 };

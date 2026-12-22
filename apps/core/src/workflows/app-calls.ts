@@ -15,7 +15,7 @@ import { heldOnceAnswered, outsideHeld } from "../app-provenance.ts";
 import { memberOf } from "../auth/identity.ts";
 import { teamBrainOfAppSql } from "../permissions.ts";
 import { requireAppCallAuthority } from "./resource-authority.ts";
-import type { CallingRun, CandidateBinding } from "./resource-authority.ts";
+import type { CallingRun } from "./resource-authority.ts";
 import { boundedAnswer, requireShape } from "./resource-calls.ts";
 import type { AppCall } from "./resource-calls.ts";
 import { markOutsideData, outsideMarked } from "./run-evidence.ts";
@@ -257,31 +257,17 @@ export const callApp = async (
 };
 
 /**
- * The key a test run's start answers `call` under (candidate-runs.ts):
- * its App's ID and its function's, as an App call goes through no
- * binding.
- */
-export const appCallKey = ({
-  app,
-  function: fn,
-}: Pick<AppCall, "app" | "function">): string => `app:${app}/${fn}`;
-
-/**
- * What `call` of a test run of a draft at one revision answers: the answer
- * its start gave under `appCallKey` (`binding`, of kind `app`), checked
- * against what the function answers in the App's current version, as a
+ * What `call` of a test run of a draft at one revision answers: `answer`,
+ * its step's (candidate-answers.ts), checked against what the function answers in the App's current version, as a
  * real call's would be. Nothing is called: only the App's release is
  * read, for a person with a role in the App.
  */
 export const candidateAppAnswer = async (
   env: Env,
   run: CallingRun,
-  binding: CandidateBinding | undefined,
+  answer: Json,
   call: AppCall
 ): Promise<Json> => {
-  if (binding?.kind !== "app" || binding.answer === undefined) {
-    throw workflowResourceErrors.create("workflow.candidate_unfixtured");
-  }
   const app = appIdSchema.safeParse(call.app);
   const person = await memberOf(env, run.principal);
   if (!app.success || person === undefined) {
@@ -301,6 +287,6 @@ export const candidateAppAnswer = async (
     throw actionRefused();
   }
   return fn.returns === null
-    ? boundedAnswer(binding.answer, "output")
-    : requireShape(JSON.stringify(fn.returns), binding.answer, "output");
+    ? boundedAnswer(answer, "output")
+    : requireShape(JSON.stringify(fn.returns), answer, "output");
 };

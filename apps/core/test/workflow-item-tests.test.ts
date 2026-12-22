@@ -441,25 +441,90 @@ describe("a test of a draft over recent real items", () => {
     });
   });
 
+  it("retests one run the tester names, however many are newer, only if it is one they could test: never another person's, unless they are an admin, nor another workflow's", async () => {
+    const owner = await person("builder");
+    const other = await person("builder");
+    const admin = await person("admin");
+    const { workflow, revision } = await workflowOf(owner, {
+      steps: [{ id: "hold", type: "wait", for: "3 days" }],
+    });
+    const elsewhere = await workflowOf(owner, echo);
+    await shareWorkflowResource(env, owner, workflow.id, {
+      type: "person",
+      id: other.userId,
+      role: "builder",
+    });
+    const first = await ranFor(owner, workflow.id, "Ada");
+    await ranFor(owner, workflow.id, "Grace");
+    const theirs = await ranFor(other, workflow.id, "Linus");
+    const foreign = await ranFor(owner, elsewhere.workflow.id, "Mary");
+
+    const start = async (by: Identity, source: string) =>
+      await startItemTest(env, by, workflow.id, {
+        revision,
+        source,
+        fixtures: {},
+        simulateWaits: true,
+      });
+    const own = await start(owner, first);
+    const asAdmin = await start(admin, theirs);
+    const [item] = own.items;
+
+    expect({
+      own: resultsOf(await settled(owner, workflow.id, own.id)),
+      // Its input stays its tester's alone, as any item's.
+      read: await outcome(
+        candidateRunFor(env, other, workflow.id, item?.run?.id)
+      ),
+      admin: asAdmin.items.map(({ sourceRunId }) => sourceRunId),
+      theirs: await outcome(start(owner, theirs)),
+      foreign: await outcome(start(owner, foreign)),
+      none: await outcome(start(owner, crypto.randomUUID())),
+    }).toStrictEqual({
+      own: [
+        {
+          sourceRunId: first,
+          sourceStatus: "completed",
+          status: "completed",
+          output: { status: "Ada" },
+        },
+      ],
+      read: "workflow.candidate_unavailable",
+      admin: [theirs],
+      theirs: "workflow.item_test_empty",
+      foreign: "workflow.item_test_empty",
+      none: "workflow.item_test_empty",
+    });
+  });
+
   it("takes no run whose retention is over", async () => {
     const by = await person("builder");
     const { workflow, revision } = await workflowOf(by, echo);
-    await ranFor(by, workflow.id, "Ada");
+    const source = await ranFor(by, workflow.id, "Ada");
     // Past the 30 days its details are kept.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 31 * 24 * 60 * 60 * 1000);
-    let refused: unknown;
+    const refused: unknown[] = [];
     try {
-      refused = await outcome(
-        startItemTest(env, by, workflow.id, {
-          revision,
-          fixtures: {},
-        })
-      );
+      for (const named of [{}, { source }]) {
+        refused.push(
+          // oxlint-disable-next-line no-await-in-loop -- one start after another
+          await outcome(
+            startItemTest(env, by, workflow.id, {
+              revision,
+              fixtures: {},
+              ...named,
+            })
+          )
+        );
+      }
     } finally {
       vi.useRealTimers();
     }
-    expect(refused).toBe("workflow.item_test_empty");
+    expect(refused).toStrictEqual([
+      "workflow.item_test_empty",
+      "workflow.item_test_empty",
+    ]);
   });
 
   it("is its tester's alone: no other builder reads it or the runs of its items, and a user starts none", async () => {

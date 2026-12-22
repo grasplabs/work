@@ -1,10 +1,16 @@
 import type { WorkflowResource } from "@grasp-os/shared/workflow-resources";
+import type { RunSource } from "@grasp-os/shared/workflows";
 import { and, eq, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import type { Member } from "../auth/identity.ts";
-import { workflowDecisions, workflowResourceRuns } from "../db/core/schema.ts";
+import {
+  triggerResources,
+  workflowDecisions,
+  workflowResourceRuns,
+  workflowStartReceipts,
+} from "../db/core/schema.ts";
 import { resourceDecisionPending } from "../decisions/decisions.ts";
 import { listWorkflowResources } from "../workflow-resources.ts";
 import type { RunRow } from "./resource-runs.ts";
@@ -22,6 +28,37 @@ import type { RunRow } from "./resource-runs.ts";
 /** A list of values, as one bound JSON parameter (D1 binds at most 100). */
 export const listOf = (values: readonly string[]): SQL =>
   sql`(SELECT value FROM json_each(${JSON.stringify(values)}))`;
+
+/**
+ * What started each of the runs `runIds`, by its ID, from the receipt it
+ * was admitted with: looked up by ID, so it reads as many as it is asked.
+ */
+export const sourcesOf = async (
+  db: DrizzleD1Database,
+  runIds: readonly string[]
+): Promise<Map<string, RunSource>> => {
+  if (runIds.length === 0) {
+    return new Map();
+  }
+  const rows = await db
+    .select({
+      id: workflowStartReceipts.id,
+      invoker: workflowStartReceipts.invokerType,
+      trigger: triggerResources.kind,
+    })
+    .from(workflowStartReceipts)
+    .leftJoin(
+      triggerResources,
+      and(
+        eq(workflowStartReceipts.invokerType, "trigger"),
+        eq(triggerResources.id, workflowStartReceipts.invokerId)
+      )
+    )
+    .where(sql`${workflowStartReceipts.id} IN ${listOf(runIds)}`);
+  return new Map(
+    rows.map(({ id, invoker, trigger }) => [id, trigger ?? invoker])
+  );
+};
 
 /** Whose runs the view shows. */
 export interface RunScope {

@@ -12,7 +12,6 @@ import { draftOf } from "../src/app-drafted.ts";
 import { appKind } from "../src/apps.ts";
 import { publish, restoreVersion } from "../src/publish.ts";
 import { createWorkflowResource } from "../src/workflow-resources.ts";
-import { appCallKey } from "../src/workflows/app-calls.ts";
 import type { CallingRun } from "../src/workflows/resource-authority.ts";
 import { makeCall } from "../src/workflows/resource-calls.ts";
 import {
@@ -825,12 +824,12 @@ export const list = query({
     const source = notes();
     const { builder, app, workflow } = await setUp(source);
     const titles = await idOf(app, "notes.titles");
-    const key = appCallKey({ app, function: titles });
     const candidate = (answer?: Json): CallingRun => ({
       ...runOf(workflow.id, builder.userId),
-      candidate: new Map([
-        [key, { kind: "app", contractId: key, fingerprint: "", answer }],
-      ]),
+      candidate: {
+        bindings: new Map(),
+        answers: new Map(answer === undefined ? [] : [["write-note", answer]]),
+      },
     });
 
     const answers = {

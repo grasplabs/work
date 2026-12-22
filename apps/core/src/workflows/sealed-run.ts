@@ -51,6 +51,7 @@ import type { AttemptCalls } from "./attempt-host.ts";
 import { writeJson } from "./bounded-json.ts";
 import { eventTypeKey, matchAttribute } from "./event-envelopes.ts";
 import { matchHashOf } from "./event-matches.ts";
+import type { EventMatchValue } from "./event-matches.ts";
 import { fixtureCall, fixtureCalls } from "./fixture-calls.ts";
 import {
   fixtureDecisionDeadline,
@@ -304,7 +305,7 @@ import { engineStepOf } from "./sealed-steps.ts";
 //     age), whatever its code asks. A replay reuses the decision
 //     it prepared (one per run and step). A test's run reaches nobody: a
 //     draft's opens none, its outcome the answer its start gave the
-//     binding (`candidateDecision`); one an App's test started opens its
+//     step (`candidateDecision`); one an App's test started opens its
 //     decision with its test, asking its fixture's principals alone,
 //     never among the organization's (fixture-decisions.ts,
 //     `openFixtureDecision`). Neither is asked by any notice.
@@ -350,7 +351,9 @@ import { engineStepOf } from "./sealed-steps.ts";
 // - A test run sitting waiting. Its sleeps, its deadlines (from its start,
 //   as recorded), its event waits' deadlines and its retries' backoffs are
 //   held to its `maxSleepMs`
-//   (`requireWait`): one past it fails the run, and no catch takes it.
+//   (`requireWait`): one past it fails the run, and no catch takes it. One
+//   that simulates its waits sits through none: each passes at once, its
+//   object's clock moved on by it (host.ts, `#waits`; run-object.ts).
 // - State a step keeps between its workflow's runs (workflow-state.ts)
 //   that the build didn't seal, or kept by a step that didn't succeed. A
 //   task keeps only its sealed `state`'s keys, by its task step alone, and
@@ -408,7 +411,8 @@ import { engineStepOf } from "./sealed-steps.ts";
 //   carried in an event's data, answers `file.not_found`, as a file that
 //   isn't there does; a name is a run file's name for its type or is
 //   refused; a file is read whole only when it is text of a run file's
-//   text types, at most one call's bytes; a write is text of those types
+//   text types, at most one call's bytes, or a PDF with text, extracted in
+//   a sandbox; a write is text of those text types
 //   only, checked against its type as a connector's kept read is, under the
 //   run's and the workflow's limits; a delete takes only a finished file.
 //   Every files permission of a run reaches all of the run's files, never
@@ -473,8 +477,8 @@ export interface HostedResourceRun {
   /** The most model calls it may make: the host's ceiling (resource-runs.ts). */
   maxModelCalls: number;
   /**
-   * For a test run (candidate-runs.ts): the longest any one of its waits
-   * may last, and the furthest past its start a sleep until a time may end,
+   * For a test run that waits for real (candidate-runs.ts): the longest any
+   * one of its waits may last, and the furthest past its start a sleep until a time may end,
    * in ms. One past it fails the run (`workflow.candidate_wait_limit`), so
    * no test run sits waiting for long.
    */
@@ -556,8 +560,8 @@ export interface HostedSealedRun extends HostedRun {
   /** The most model calls it may make: the host's ceiling. */
   readonly maxModelCalls: number;
   /**
-   * For a test run (candidate-runs.ts): the longest any one of its waits
-   * may last, a retry's backoff included, and the furthest past its start
+   * For a test run that waits for real (candidate-runs.ts): the longest any
+   * one of its waits may last, a retry's backoff included, and the furthest past its start
    * a sleep until a deadline may end, in ms. One past it fails the run
    * (`workflow.candidate_wait_limit`, which no catch takes), so no test
    * run sits waiting for long.
@@ -1362,15 +1366,15 @@ const fixtureRunOf = ({
 /** The prefix of the decision a draft's test run opens nowhere. */
 const candidateDecisionPrefix = "candidate:";
 
-/** The decision a draft's test run "opens" through binding `alias`. */
-const candidateDecisionOf = (alias: string): string =>
-  `${candidateDecisionPrefix}${alias}`;
+/** The decision a draft's test run "opens" for its step `task`. */
+const candidateDecisionOf = (task: string): string =>
+  `${candidateDecisionPrefix}${task}`;
 
-/** Its deadline: the run's longest wait past its start. */
-const candidateDeadlineOf = ({
-  createdAt,
-  maxSleepMs,
-}: HostedSealedRun): number => createdAt + (maxSleepMs ?? 0);
+/**
+ * Its deadline: long past, on any clock, so the run waits for nobody and
+ * takes how its start said the decision ends, an answer or none in time.
+ */
+const candidateDeadline = 0;
 
 /**
  * Where `run`'s decisions are kept, for a test's run (`RunKind.decisionsKept`):
@@ -1387,18 +1391,21 @@ const decisionsKeptOf = (
   if (candidate !== undefined) {
     return {
       outcome: async (decision) => {
-        const alias = decision.startsWith(candidateDecisionPrefix)
-          ? decision.slice(candidateDecisionPrefix.length)
-          : "";
-        const { approved, by, value } = await candidateDecision(
+        const task = run.build.tasks
+          .filter(isDecisionTask)
+          .find(({ id }) => candidateDecisionOf(id) === decision);
+        if (task === undefined) {
+          throw workflowResourceErrors.create("workflow.call_denied");
+        }
+        return await candidateDecision(
           env,
           candidate,
-          alias
+          task.id,
+          task.call.binding
         );
-        return { answered: true, approved, by, payload: value };
       },
-      deadline: async () => await Promise.resolve(candidateDeadlineOf(run)),
-      // Never waited on: its first look finds it answered.
+      deadline: async () => await Promise.resolve(candidateDeadline),
+      // Never waited on: its deadline has passed.
       lookMs: fixtureDecisionLookMs,
     };
   }
@@ -1484,6 +1491,7 @@ class SealedRun implements SealedRunKind {
   readonly decisionsKept: DecisionsKept | undefined;
   readonly aiWaitRun: RunKind["aiWaitRun"];
   readonly stepsAudited: boolean;
+  readonly simulatesWaits: boolean;
 
   constructor(
     env: Env,
@@ -1509,6 +1517,7 @@ class SealedRun implements SealedRunKind {
     this.decisionsKept = decisionsKeptOf(env, run);
     this.aiWaitRun = { runId: run.runId };
     this.stepsAudited = run.calling.fixture !== true;
+    this.simulatesWaits = run.calling.candidate?.simulatesWaits === true;
   }
 
   /**
@@ -2308,7 +2317,9 @@ class SealedRun implements SealedRunKind {
     if (!isDecisionTask(task)) {
       throw new Error(`Step "${step}" is no decision task's`);
     }
-    if (!outcome.answered) {
+    // A draft's test run has its outcome from its start's fixtures, held to
+    // the contract as it was read (`decisionsKeptOf`).
+    if (!outcome.answered || this.run.calling.candidate !== undefined) {
       return outcome;
     }
     try {
@@ -2346,6 +2357,7 @@ class SealedRun implements SealedRunKind {
           }))
         ),
         timeoutMs: task.timeoutMs,
+        ...this.#simulatedEvent(step, task),
       };
     }
     // With a match, only an event core handed the run for exactly the
@@ -2368,6 +2380,11 @@ class SealedRun implements SealedRunKind {
       ),
       timeoutMs: task.timeoutMs,
       // A test run's events are its fixtures': nothing outside reaches it.
+      ...this.#simulatedEvent(step, task, {
+        field: match.field,
+        key,
+        hash: matchHash,
+      }),
       ...(real
         ? {
             enter: async (until: number) => {
@@ -2401,6 +2418,53 @@ class SealedRun implements SealedRunKind {
   }
 
   /**
+   * What entering event wait `step` of a test run that simulates its waits
+   * does: its inbox takes the event its answer gives, if it gives one
+   * (candidate-events.ts), for the wait to take as it takes any. One with
+   * no answer fails the run (`workflow.candidate_unfixtured`), as a call's
+   * does. Nothing for any other run.
+   */
+  #simulatedEvent(
+    step: string,
+    { id, listen }: ListenTask,
+    match?: EventMatchValue
+  ): Pick<EventWaitPlan, "enter"> {
+    const { runId, candidate } = this.run.calling;
+    if (candidate?.simulatesWaits !== true) {
+      return {};
+    }
+    const answer = candidate.answers.get(id);
+    if (answer === undefined) {
+      throw workflowResourceErrors.create("workflow.candidate_unfixtured");
+    }
+    return {
+      enter: async () => {
+        // Loaded as it is reached: it admits to the run's inbox, whose
+        // engine runs this host.
+        const { admitCandidateEvent } = await import("./candidate-events.ts");
+        try {
+          await admitCandidateEvent(
+            this.#env,
+            {
+              runId,
+              step,
+              listen,
+              binding: candidate.bindings.get(listen.binding),
+            },
+            answer,
+            match
+          );
+        } catch (error) {
+          // The same answer tried again is refused the same.
+          throw isExpectedError(error)
+            ? namedError("NonRetryableError", error.message, error.code)
+            : error;
+        }
+      },
+    };
+  }
+
+  /**
    * Refuses a wait for events through `alias` unless the run may still
    * take them: an event binding its start froze, its authority holding
    * now (resource-authority.ts, `requireCallAuthority`), as a call's must
@@ -2410,7 +2474,7 @@ class SealedRun implements SealedRunKind {
   async #requireEventAuthority(alias: string): Promise<void> {
     const { calling } = this.run;
     if (calling.candidate !== undefined) {
-      if (calling.candidate.get(alias)?.kind !== "event") {
+      if (calling.candidate.bindings.get(alias)?.kind !== "event") {
         throw workflowResourceErrors.create("workflow.event_denied");
       }
       return;
@@ -2431,9 +2495,8 @@ class SealedRun implements SealedRunKind {
 
   /**
    * The answer of decision task `task`, once its decision was answered as
-   * `outcome`: a draft's test run's from its start's fixtures, one an
-   * App's test started as its fixture allows, any other's as its binding
-   * still allows (`takeDecision`).
+   * `outcome`: one of a run an App's test started as its fixture allows,
+   * any other's as its binding still allows (`takeDecision`).
    */
   async #taken(
     task: DecisionTask,
@@ -2441,9 +2504,6 @@ class SealedRun implements SealedRunKind {
   ): Promise<DecisionAnswer> {
     const { calling } = this.run;
     const { binding } = task.call;
-    if (calling.candidate !== undefined) {
-      return await candidateDecision(this.#env, calling.candidate, binding);
-    }
     if (calling.fixture === true) {
       return await takeFixtureDecision(
         this.#env,
@@ -2625,7 +2685,7 @@ class SealedRun implements SealedRunKind {
         ...(call.timeoutMs === undefined ? {} : { timeoutMs: call.timeoutMs }),
       };
       // A test run of a draft at one revision reaches no person: its decision
-      // is the answer its start gave the binding (`candidateDecision`,
+      // is the answer its start gave the step (`candidateDecision`,
       // checked here), never stored (`decisionsKeptOf`).
       if (calling.candidate !== undefined) {
         // Asked as a real run's is (its input the contract's, never of the
@@ -2636,10 +2696,15 @@ class SealedRun implements SealedRunKind {
           built,
           calling.principal
         );
-        await candidateDecision(this.#env, calling.candidate, call.binding);
+        await candidateDecision(
+          this.#env,
+          calling.candidate,
+          task.id,
+          call.binding
+        );
         const prepared = {
-          decision: candidateDecisionOf(call.binding),
-          deadline: candidateDeadlineOf(this.run),
+          decision: candidateDecisionOf(task.id),
+          deadline: candidateDeadline,
         };
         this.#preparations.set(attempt, prepared);
         return prepared;
