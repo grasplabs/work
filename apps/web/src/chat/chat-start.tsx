@@ -20,6 +20,7 @@ import { Link, useRouteContext } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { useOwnSidebarTrigger } from "../frame/header-presence.tsx";
+import { sidebarTriggerPlace } from "../frame/sidebar-trigger-place.ts";
 import { useMinute } from "../use-minute.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
 import { useChatList } from "./chat-list.ts";
@@ -176,18 +177,12 @@ const styles = stylex.create({
   // the sidebar's round icon button as it is in the sidebar's head (no
   // ground of its own, the same fill under a pointer). It comes in as the
   // sidebar folds away and goes as it opens, on the fold's own time, so
-  // the hand-over has no pop (at once with reduced motion). A finger's
-  // larger button grows evenly round its place, as the frame's does.
+  // the hand-over has no pop (at once with reduced motion).
   trigger: {
     position: "absolute",
     insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
     insetInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
     zIndex: 1,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    width: size.sidebarIconButton,
-    height: size.sidebarIconButton,
     transitionProperty: "opacity, visibility",
     transitionDuration: motionVars.sidebarFold,
     transitionTimingFunction: duration.easeDrawer,
@@ -337,7 +332,11 @@ export const ChatStart = () => {
   const trigger = (
     <span
       inert={!away}
-      {...stylex.props(styles.trigger, !away && styles.triggerAway)}
+      {...stylex.props(
+        sidebarTriggerPlace,
+        styles.trigger,
+        !away && styles.triggerAway
+      )}
     >
       <SidebarTrigger />
     </span>

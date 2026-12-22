@@ -126,6 +126,52 @@ for (const width of [390, 1440]) {
   });
 }
 
+/** The middle of what is drawn, and how wide it is. */
+const middleOf = async (at: Locator) =>
+  await at.evaluate((el) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return { x: left + width / 2, y: top + height / 2, width };
+  });
+
+test("on a phone the menu button stands level with a chat's title, and at the same spot on Chat's start", async ({
+  pageOf,
+}) => {
+  const { member } = peopleIn("frameSidebar");
+  const page = await pageOf(member, {
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const { core, api } = apiOf(member);
+  let id: string;
+  try {
+    id = await chatFrom(
+      api,
+      "Plan the week",
+      [{ question: "What is on this week?", answer: "Two meetings." }],
+      Date.now() - 3_600_000
+    );
+  } finally {
+    core[Symbol.dispose]();
+  }
+  const menu = page.getByRole("main").getByRole("button", { name: TOGGLE });
+  await page.goto(`/chats/${id}`);
+  const title = page.getByRole("button", {
+    name: "Plan the week",
+    exact: true,
+  });
+  await expect(title).toBeVisible();
+  const onChat = await middleOf(menu);
+  const level = await middleOf(title);
+  // A finger's button, larger than the place it stands in.
+  expect(onChat.width).toBe(44);
+  expect(Math.abs(onChat.y - level.y)).toBeLessThan(1);
+
+  await page.goto("/");
+  await expect(menu).toBeVisible();
+  expect(await middleOf(menu)).toStrictEqual(onChat);
+});
+
 test("a person folds the sidebar away and opens it by its triggers and its keys, focus on the trigger that is left", async ({
   pageOf,
 }) => {
