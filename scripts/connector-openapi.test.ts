@@ -13,10 +13,15 @@ import path from "node:path";
 import { text } from "node:stream/consumers";
 
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { z } from "zod";
+
+import { optionsOf } from "./connector-openapi.ts";
 
 // The generator's script, run as a person runs it, on a spec already
 // downloaded: its address is a name that never resolves, so a run that
-// asked for it would fail.
+// asked for it would fail. Refusals for the arguments alone are asked of the
+// function that reads them: a process for each is slow enough on a busy
+// machine to time the test out.
 
 const script = path.join(import.meta.dirname, "connector-openapi.ts");
 
@@ -171,37 +176,52 @@ describe("the connector generator's script", () => {
     expect(again).toStrictEqual(made.map(() => [0, true]));
   });
 
-  it("makes nothing of a method no connector calls, or of pages of lists it isn't told of, or told of in two ways", async () => {
+  it("makes nothing of a method no connector calls", async () => {
     const { folder, file } = folderOf();
-    const given = [folder, "https://docs.hire.invalid/s", "--file", file];
-    const listed = [...given, "--list", "entries"];
-    const byOffset = ["--offset", "skip", "--limit", "size"];
-    // Each refuses before it writes anything, so they run side by side in
-    // one folder, which the last check reads.
-    const ends = await Promise.all(
-      [
-        [...given, "--methods", "GET,DELETE"],
-        [...given, "--page", "sheet"],
-        [...given, ...byOffset, "--most", "100"],
-        [...listed, "--page", "sheet", ...byOffset, "--most", "100"],
-        [...listed, ...byOffset],
-        [...listed, ...byOffset, "--most", "100000"],
-        [...listed, "--offset", "at", "--limit", "at", "--most", "9"],
-        [...given, "--every-list"],
-        [...listed, "--every-list"],
-        [...listed, "--limit", "size", "--most", "9", "--every-list"],
-        [...listed, ...byOffset, "--most", "2.5"],
-        [...listed, ...byOffset, "--most", "ten"],
-      ].map(async (args) => await run(args))
-    );
-    expect(ends.map(({ code }) => code)).toStrictEqual(ends.map(() => 1));
-    expect(ends[0]?.stderr).toContain("No connector calls DELETE.");
-    const unlisted = "--page and --offset page the lists --list names.";
-    expect(
-      [ends[1]?.stderr, ends[2]?.stderr, ends[7]?.stderr].map((said) =>
-        said?.includes(unlisted)
-      )
-    ).toStrictEqual([true, true, true]);
+    const { code, stderr } = await run([
+      folder,
+      "https://docs.hire.invalid/s",
+      "--file",
+      file,
+      "--methods",
+      "GET,DELETE",
+    ]);
+    expect(code).toBe(1);
+    expect(stderr).toContain("No connector calls DELETE.");
     expect(readdirSync(folder)).toStrictEqual(["downloaded.yml"]);
+  });
+
+  it("takes no pages of lists it isn't told of", () => {
+    const given = ["folder", "https://docs.hire.invalid/s"];
+    const unlisted = "--page and --offset page the lists --list names.";
+    for (const flags of [
+      ["--page", "sheet"],
+      ["--offset", "skip", "--limit", "size", "--most", "100"],
+      ["--every-list"],
+    ]) {
+      expect(() => optionsOf([...given, ...flags])).toThrow(unlisted);
+    }
+  });
+
+  it("takes no lists told of in two ways, or half told of", () => {
+    const listed = [
+      "folder",
+      "https://docs.hire.invalid/s",
+      "--list",
+      "entries",
+    ];
+    const byOffset = ["--offset", "skip", "--limit", "size"];
+    for (const flags of [
+      ["--page", "sheet", ...byOffset, "--most", "100"],
+      byOffset,
+      [...byOffset, "--most", "100000"],
+      ["--offset", "at", "--limit", "at", "--most", "9"],
+      ["--every-list"],
+      ["--limit", "size", "--most", "9", "--every-list"],
+      [...byOffset, "--most", "2.5"],
+      [...byOffset, "--most", "ten"],
+    ]) {
+      expect(() => optionsOf([...listed, ...flags])).toThrow(z.ZodError);
+    }
   });
 });
