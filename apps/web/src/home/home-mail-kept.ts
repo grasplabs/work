@@ -84,6 +84,9 @@ export const useWorks = (): [
   ];
 };
 
+/** What the person did to their replies, as it is now. */
+export const worksOf = (core: CoreConnection): Works => keptOn(core).works;
+
 /** Has `hears` told what becomes of each reply, until it is called off. */
 export const hearReplies = (
   core: CoreConnection,

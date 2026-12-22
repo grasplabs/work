@@ -1229,6 +1229,7 @@ msgid "{more, plural, one {# more file} other {# more files}}"
 msgstr "{more, plural, one {# weitere Datei} other {# weitere Dateien}}"
 
 #: src/chat/app-plan-card.tsx
+#: src/home/home-mail-words.ts
 msgid "{more, plural, one {# more} other {# more}}"
 msgstr "{more, plural, one {# weitere} other {# weitere}}"
 
@@ -1961,44 +1962,44 @@ msgid "{total, plural, one {{runs} run in the last {days} days} other {{runs} ru
 msgstr "{total, plural, one {{runs} Lauf in den letzten {days} Tagen} other {{runs} Läufe in den letzten {days} Tagen}}"
 
 #: src/home/home-mail-words.ts
-msgid "{total, plural, one {# draft dismissed} other {# drafts dismissed}}"
-msgstr "{total, plural, one {# Entwurf verworfen} other {# Entwürfe verworfen}}"
+msgid "{total, plural, one {# email dismissed} other {# emails dismissed}}"
+msgstr "{total, plural, one {# E-Mail verworfen} other {# E-Mails verworfen}}"
+
+#: src/home/home-mail-stack.ts
+msgid "{total, plural, one {# email for you} other {# emails for you}}"
+msgstr "{total, plural, one {# E-Mail für Sie} other {# E-Mails für Sie}}"
 
 #: src/home/home-mail-words.ts
-msgid "{total, plural, one {# draft left out} other {# drafts left out}}"
-msgstr "{total, plural, one {# Entwurf ausgeblendet} other {# Entwürfe ausgeblendet}}"
+msgid "{total, plural, one {# email left out} other {# emails left out}}"
+msgstr "{total, plural, one {# E-Mail ausgeblendet} other {# E-Mails ausgeblendet}}"
 
 #: src/home/home-mail-words.ts
-msgid "{total, plural, one {# draft marked done} other {All # drafts marked done}}"
-msgstr "{total, plural, one {# Entwurf erledigt} other {Alle # Entwürfe erledigt}}"
+msgid "{total, plural, one {# email marked done} other {All # emails marked done}}"
+msgstr "{total, plural, one {# E-Mail erledigt} other {Alle # E-Mails erledigt}}"
 
 #: src/home/home-mail-words.ts
-msgid "{total, plural, one {# draft ready} other {# drafts ready}}"
-msgstr "{total, plural, one {# Entwurf bereit} other {# Entwürfe bereit}}"
+msgid "{total, plural, one {# email snoozed} other {# emails snoozed}}"
+msgstr "{total, plural, one {# E-Mail zurückgestellt} other {# E-Mails zurückgestellt}}"
 
 #: src/home/home-mail-words.ts
-msgid "{total, plural, one {# draft sent} other {All # drafts sent}}"
-msgstr "{total, plural, one {# Entwurf gesendet} other {Alle # Entwürfe gesendet}}"
-
-#: src/home/home-mail-words.ts
-msgid "{total, plural, one {# draft snoozed} other {# drafts snoozed}}"
-msgstr "{total, plural, one {# Entwurf zurückgestellt} other {# Entwürfe zurückgestellt}}"
+msgid "{total, plural, one {# email} other {# emails}}"
+msgstr "{total, plural, one {# E-Mail} other {# E-Mails}}"
 
 #: src/brain/interviews.tsx
 msgid "{total, plural, one {# interview finished so far.} other {# interviews finished so far.}}"
 msgstr "{total, plural, one {Bisher # Interview abgeschlossen.} other {Bisher # Interviews abgeschlossen.}}"
 
-#: src/home/home-mail-stack.ts
-msgid "{total, plural, one {Created # draft for you} other {Created # drafts for you}}"
-msgstr "{total, plural, one {# Entwurf für Sie erstellt} other {# Entwürfe für Sie erstellt}}"
+#: src/home/home-mail-words.ts
+msgid "{total, plural, one {# reply sent} other {All # replies sent}}"
+msgstr "{total, plural, one {# Antwort gesendet} other {Alle # Antworten gesendet}}"
 
 #: src/frame/ui-words.tsx
 msgid "{total, plural, one {Ran # test} other {Ran # tests}}"
 msgstr "{total, plural, one {# Test ausgeführt} other {# Tests ausgeführt}}"
 
 #: src/home/home-mail-words.ts
-msgid "{total, plural, one {Sending # draft} other {Sending # drafts}}"
-msgstr "{total, plural, one {# Entwurf wird gesendet} other {# Entwürfe werden gesendet}}"
+msgid "{total, plural, one {Sending # reply} other {Sending # replies}}"
+msgstr "{total, plural, one {# Antwort wird gesendet} other {# Antworten werden gesendet}}"
 
 #: ../research/client/results.tsx
 msgid "{total, plural, one {The interviewer found {found} of # fact.} other {The interviewer found {found} of # facts.}}"
@@ -6523,7 +6524,7 @@ msgid "Code of {file}"
 msgstr "Code von {file}"
 
 #: src/apps/app-code.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-mail-tray.tsx
 msgid "Collapse all"
 msgstr "Alle einklappen"
 
@@ -8860,10 +8861,6 @@ msgstr "Entwerfen: „{title}“"
 msgid "Drafting for {topic}"
 msgstr "Schreibt einen Entwurf für {topic}"
 
-#: src/home/home-draft-bundle.tsx
-msgid "Drafts"
-msgstr "Entwürfe"
-
 #: src/agents/new-agent-steps.tsx
 msgid "Drafts and events, once confirmed"
 msgstr "Entwürfe und Termine, nach Bestätigung"
@@ -9214,6 +9211,10 @@ msgstr "Von Grasp gemailt"
 #: src/brain/interviews.tsx
 msgid "Emailed by Grasp, from {domain}"
 msgstr "Von Grasp gemailt, von {domain}"
+
+#: src/home/home-mail-tray.tsx
+msgid "Emails"
+msgstr "E-Mails"
 
 #: src/agents/agent-look.tsx
 msgid "Ember"
@@ -9910,7 +9911,7 @@ msgid "Existing App"
 msgstr "Bestehende App"
 
 #: src/apps/app-code.tsx
-#: src/home/home-draft-bundle.tsx
+#: src/home/home-mail-tray.tsx
 msgid "Expand all"
 msgstr "Alle ausklappen"
 
@@ -14951,6 +14952,11 @@ msgstr "Bereich {position}, {name}, nach oben verschieben"
 msgid "Move the panel"
 msgstr "Bereich verschieben"
 
+#: src/home/home-mail-envelope.tsx
+msgctxt "puts someone on an email's To, Cc or Bcc line"
+msgid "Move to {name}"
+msgstr "Nach „{name}“ verschieben"
+
 #: src/home/home-filtered.tsx
 msgid "Move to Home"
 msgstr "Nach Home verschieben"
@@ -15272,12 +15278,6 @@ msgid "Newer event"
 msgstr "Neueres Ereignis"
 
 #: src/settings/event-sources.tsx
-msgid "Next"
-msgstr "Weiter"
-
-#: src/home/home-draft-bundle.tsx
-#: src/home/home-mail-parts.tsx
-msgctxt "goes to the next item on Home"
 msgid "Next"
 msgstr "Weiter"
 
@@ -18365,6 +18365,10 @@ msgstr "Die Vorschau wird vorbereitet"
 msgid "Preparing your reply…"
 msgstr "Ihre Antwort wird vorbereitet…"
 
+#: src/home/home-card.tsx
+msgid "Preparing…"
+msgstr "In Arbeit…"
+
 #: src/frame/ui-words.tsx
 msgctxt "ranges of dates to pick"
 msgid "Presets"
@@ -19427,6 +19431,7 @@ msgstr "Heute erinnert"
 #: src/apps/field-editor.tsx
 #: src/drafts/share-access.tsx
 #: src/drafts/sharing.tsx
+#: src/home/home-mail-envelope.tsx
 #: src/interview/transcript-looks.tsx
 #: src/interview/transcript.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -30362,6 +30367,11 @@ msgstr "Ihre Änderungen gehen für alle live, mit denen sie geteilt ist."
 #: src/error-words.ts
 msgid "Your changes were only partly published. Publish again to finish."
 msgstr "Ihre Änderungen wurden nur teilweise veröffentlicht. Veröffentlichen Sie erneut, um abzuschließen."
+
+#: src/home/home-card.tsx
+msgctxt "a mail that needs a decision"
+msgid "Your choice"
+msgstr "Ihre Wahl"
 
 #: ../research/client/choose.tsx
 msgid "Your choice wasn’t saved. Check your connection and try again."

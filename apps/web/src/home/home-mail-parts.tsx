@@ -32,7 +32,6 @@ import { useCore } from "../use-core.ts";
 import { useMinute } from "../use-minute.ts";
 import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
-import { give } from "./give-core.ts";
 import type { CardOutcome } from "./home-card.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { isMail } from "./home-mail-stack.ts";
@@ -40,13 +39,14 @@ import type { MailItem } from "./home-mail-stack.ts";
 import { layout, prose } from "./home-mail-styles.ts";
 import { mailTime, markOf, receiptWords } from "./home-mail-words.ts";
 import type { MailMark } from "./home-mail-words.ts";
+import { keptOriginal, readOriginal } from "./home-originals.ts";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
 
 // What Home's cards are read from: who wrote a mail and what about, a
 // hairline, why a card is here with what it is about a press away, and the
 // line it leaves once it was settled. Everything read is in one size and one weight; only
-// its ink says what comes first. The same parts draw one mail in a tray of
-// its own and each draft of a bundle (home-mail-card.tsx).
+// its ink says what comes first. The same parts draw a mail by itself and
+// each among others (home-mail-card.tsx).
 
 const styles = stylex.create({
   chevron: {
@@ -68,6 +68,9 @@ const styles = stylex.create({
     minHeight: "4rem",
     paddingBlock: space["3"],
   },
+  // A long name gives way to what the mail still needs.
+  sender: { alignItems: "baseline", display: "flex", minWidth: 0 },
+  needs: { flexShrink: 0, whiteSpace: "pre" },
   // Centred on the two lines before it, never on the first alone.
   tail: {
     display: "flex",
@@ -138,7 +141,11 @@ const styles = stylex.create({
     minWidth: 0,
     minHeight: size.controlLg,
     paddingBlock: space["1"],
+    scrollMarginBlockStart: space["5"],
   },
+  // Brought into view, the line of a mail shows the start of the next too.
+  among: { scrollMarginBlockEnd: "20rem" },
+  line: { borderRadius: radius.sm },
   // As wide as the logo it takes the place of, so its words stay in line.
   mark: {
     display: "inline-flex",
@@ -170,27 +177,38 @@ export const Chevron = ({ turned }: { turned: boolean }) => (
  */
 export const MailLines = ({
   item,
+  word,
   end,
 }: {
   item: MailItem;
+  /** What it still needs, beside who wrote. */
+  word?: string | undefined;
   /** What stands after the time. */
   end?: ReactNode;
 }) => {
   const { t } = useLingui();
   const now = useMinute();
   const { entry } = item.subject;
+  const urgent = t`Urgent`;
+  // Among others no row of the list says it is urgent.
+  const said = word ?? (end !== undefined && item.urgent ? urgent : undefined);
   return (
     <>
       <HomeSourceBadge source={item.source} />
       <span {...stylex.props(layout.grow)}>
-        <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
-          <span {...stylex.props(layout.strong)}>
+        <span {...stylex.props(styles.sender)}>
+          <Text as="span" color="default" size="sm" truncate>
             {entry.from ?? item.source?.name}
-          </span>
-          {item.urgent ? (
-            <span {...stylex.props(visuallyHidden)}>{` · ${t`Urgent`}`}</span>
+          </Text>
+          {said === undefined ? null : (
+            <span {...stylex.props(styles.needs)}>
+              <Text as="span" color="muted" size="sm">{` · ${said}`}</Text>
+            </span>
+          )}
+          {item.urgent && said !== urgent ? (
+            <span {...stylex.props(visuallyHidden)}>{` · ${urgent}`}</span>
           ) : null}
-        </Text>
+        </span>
         <Text as="span" color="muted" size="sm" style={layout.inline} truncate>
           {entry.subject ?? item.title}
         </Text>
@@ -213,9 +231,9 @@ export const WhoLine = ({ item }: { item: MailItem }) => (
 );
 
 /**
- * The mail's own words, read once they are asked for and again when the
- * conversation goes on meanwhile: undefined until they are there, null when
- * they can't be read.
+ * The mail's own words, read once they are asked for, kept while Home is
+ * (home-originals.ts), and read again only when the conversation went on:
+ * undefined until they are there, null when they can't be read.
  */
 const useOriginal = (
   { id, subject: { state } }: MailItem,
@@ -226,20 +244,18 @@ const useOriginal = (
     state: string;
     mail: OriginalEmail | null;
   }>();
-  const wanted = reading && state !== null && read?.state !== state;
+  const known = state === null ? undefined : keptOriginal(core, id, state);
+  const wanted =
+    reading && state !== null && known === undefined && read?.state !== state;
   useEffect(() => {
     let current = true;
     const load = async () => {
       if (!wanted) {
         return;
       }
-      const given = await give(
-        core,
-        async (session) =>
-          await session.home.originalEmail({ itemId: id, state })
-      );
+      const mail = await readOriginal(core, id, state);
       if (current) {
-        setRead({ state, mail: given.went ? given.value : null });
+        setRead({ state, mail });
       }
     };
     void load();
@@ -250,7 +266,7 @@ const useOriginal = (
   if (state === null) {
     return null;
   }
-  return read?.state === state ? read.mail : undefined;
+  return known ?? (read?.state === state ? read.mail : undefined);
 };
 
 /** The mail's own words, with the way to it in its mailbox under them. */
@@ -409,18 +425,15 @@ export interface ReceiptProps {
   problem: string | undefined;
   /** Puts it back; none for what went out already. */
   onUndo: (() => void) | undefined;
-  /** On to the next item that waits, where nothing else of Home's leads there. */
-  onNext?: (() => void) | undefined;
 }
 
-/** One line for what was settled: its mark, what became of it, what it was, and a way back or on. */
+/** One line for what was settled: its mark, what became of it, what it was, and a way back. */
 export const Receipt = ({
   item,
   outcome,
   busy,
   problem,
   onUndo,
-  onNext,
   heading = false,
 }: ReceiptProps & {
   /** The line is the card's own heading, to land focus on. */
@@ -438,7 +451,15 @@ export const Receipt = ({
   );
   return (
     <>
-      <div {...stylex.props(styles.receipt, layout.edge, arrival.fade)}>
+      <div
+        data-home-receipt=""
+        {...stylex.props(
+          styles.receipt,
+          !heading && styles.among,
+          layout.edge,
+          arrival.fade
+        )}
+      >
         <span {...stylex.props(styles.mark)}>
           <OutcomeMark mark={markOf([outcome])} />
         </span>
@@ -447,7 +468,13 @@ export const Receipt = ({
             {line}
           </Heading>
         ) : (
-          <span {...stylex.props(layout.grow)}>{line}</span>
+          // Focus lands here where the next mail is above it.
+          <span
+            tabIndex={-1}
+            {...stylex.props(layout.grow, styles.line, focusRing)}
+          >
+            {line}
+          </span>
         )}
         {onUndo === undefined ? null : (
           <Button
@@ -461,11 +488,6 @@ export const Receipt = ({
               message: "Undo",
               context: "puts a card set aside back on Home",
             })}
-          </Button>
-        )}
-        {onNext === undefined ? null : (
-          <Button onClick={onNext} size="sm" variant="outline">
-            {t({ message: "Next", context: "goes to the next item on Home" })}
           </Button>
         )}
       </div>

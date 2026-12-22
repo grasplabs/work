@@ -48,8 +48,10 @@ import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
 import { Route as homeRoute } from "../routes/_shell.inbox.tsx";
 import { tabOn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
+import { useCore } from "../use-core.ts";
 import { at, person } from "./home-fixtures.ts";
 import { countOpenHomeItems } from "./home-items.ts";
+import { useUnsentGuard } from "./home-unsent.ts";
 
 // Home at its address in tests, under a frame that counts what waits as
 // the sidebar's Home row does (`useWaitingFeed`) and holds Grasp's chat
@@ -100,6 +102,7 @@ const ChatBox = () => <ChatFooter chat={useGlobalChat()} listening={false} />;
 /** The frame's count of what waits, as the sidebar's Home row shows it, and the chat's box. */
 const Frame = ({ who }: { who: Identity }) => {
   const feed = useWaitingFeed(who);
+  useUnsentGuard(useCore());
   return (
     <>
       {feed === undefined ? null : (
@@ -865,14 +868,16 @@ export const openHome = async ({
   };
 };
 
-/** The one card or bundle shown beside the list: one looked at before may wait out of sight. */
+/** The card looked at: the one whose row is lit. */
 export const staged = (): HTMLElement => {
-  const cards = [
-    ...document.querySelectorAll<HTMLElement>("[data-home-item]"),
-  ].filter((card) => card.style.display !== "none");
-  const [card] = cards;
-  if (card === undefined || cards.length > 1) {
-    throw new Error(`${cards.length} cards shown`);
+  const id = document
+    .querySelector('[data-home-row] [aria-current="page"]')
+    ?.closest<HTMLElement>("[data-home-row]")?.dataset.homeRow;
+  const card = document.querySelector<HTMLElement>(
+    `[data-home-item="${CSS.escape(id ?? "")}"]`
+  );
+  if (card === null) {
+    throw new Error("No card looked at");
   }
   return card;
 };
@@ -888,13 +893,41 @@ export const press = async (button: HTMLElement | undefined) => {
   });
 };
 
-/** Shows the card or the bundle of the row of `id`, as a person does. */
+/** The mail of `id`, in the card of all mail. */
+export const mailOf = (id: string): HTMLElement => {
+  const mail = document.querySelector<HTMLElement>(`[data-home-mail="${id}"]`);
+  if (mail === null) {
+    throw new Error(`No mail ${id}`);
+  }
+  return mail;
+};
+
+/**
+ * Goes to `id` as a person does: to its card by its row, or, a mail among
+ * others, by opening it where it is folded. Gives that card, or that mail.
+ */
 export const pickRow = async (id: string): Promise<HTMLElement> => {
-  await press(
-    document.querySelector<HTMLElement>(`[data-home-row="${id}"] a`) ??
-      undefined
+  const toggle = document.querySelector<HTMLElement>(
+    `[data-home-mail="${id}"] h3 button[aria-expanded]`
   );
-  return staged();
+  if (toggle === null) {
+    // With the mouse: from the keyboard (`press`), focus goes to the card too.
+    await act(async () => {
+      document.querySelector(`[data-home-row="${id}"] a`)?.dispatchEvent(
+        new MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          detail: 1,
+        })
+      );
+      await Promise.resolve();
+    });
+    return staged();
+  }
+  if (toggle.getAttribute("aria-expanded") === "false") {
+    await press(toggle);
+  }
+  return mailOf(id);
 };
 
 /** The button in `within` whose name is `name`: its label, else its words. */

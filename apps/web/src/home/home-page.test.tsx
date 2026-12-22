@@ -29,6 +29,7 @@ import {
   buttonIn,
   closeHome,
   counts,
+  mailOf,
   openHome,
   pickRow,
   press,
@@ -45,8 +46,8 @@ import {
 // by, naming its exact input, and why it waits said through a refusal; a
 // refusal said at the card's foot (beside Undo once it left), and pressed
 // again, tried again; Undo after a snooze or marking done, never after a
-// verdict; one card on the stage at a time, its row the current one, what
-// was typed in it kept while another is shown; a card that left kept in
+// verdict; a card for each row, the one looked at its row the current one, what
+// was typed in it kept while the person is at another; a card that left kept in
 // its place, saying in a word what became of it, its row struck; Ask in chat, which never takes the place of the
 // person's draft but offers its question above it, and offers nothing
 // while the chat is off for want of an AI provider; the count Home says and the sidebar's, the same through
@@ -145,20 +146,20 @@ const cardWith = (words: string): HTMLElement => {
   return card;
 };
 
-/** The card of item `id`, which is the one on the stage. */
+/** The card of item `id`. */
 const card = (id: string): HTMLElement => {
-  const shown = staged();
-  if (shown.dataset.homeItem !== id) {
-    throw new Error(`${shown.dataset.homeItem} is shown, not ${id}`);
+  const found = document.querySelector<HTMLElement>(`[data-home-item="${id}"]`);
+  if (found === null) {
+    throw new Error(`No card of ${id}`);
   }
-  return shown;
+  return found;
 };
 
 /** The element whose id is `id`. */
 const byId = (id: string): Element | null =>
   document.querySelector(`[id="${id}"]`);
 
-/** What the card on the stage is named by: its title, or the line it left. */
+/** What the card of `id` is named by: its title, or the line it left. */
 const headingOf = (id: string): string =>
   card(id).querySelector("h2")?.textContent ?? "";
 
@@ -286,7 +287,7 @@ const shutter = (): HTMLElement | null =>
 const shutterBubble = (): HTMLElement | null =>
   shutter()?.querySelector<HTMLElement>('[data-slot="shutter-bubble"]') ?? null;
 
-/** The item whose card is on the stage; none on a clear day. */
+/** The item whose card is the lit row's; none on a clear day. */
 const stagedId = (): string | undefined =>
   document.querySelector("[data-home-item]") === null
     ? undefined
@@ -306,7 +307,7 @@ const released = async (item: WaitingItem, opener: "Show more" | "Details") => {
   return [before, off(buttonIn(shownCard, "Confirm"))];
 };
 
-/** `count` drafts ready to send, in their order: one bundle. */
+/** `count` drafts ready to send, in their order: one card. */
 const readyDrafts = (count: number) =>
   Array.from({ length: count }, (_, index) =>
     briefReply(`draft-${index}`, `Draft ${index}`, {
@@ -316,25 +317,14 @@ const readyDrafts = (count: number) =>
     })
   );
 
-/** The line or card of draft `id` in the bundle on the stage. */
-const draft = (id: string): HTMLElement => {
-  const found = staged().querySelector<HTMLElement>(
-    `[data-home-draft="${id}"]`
-  );
-  if (found === null) {
-    throw new Error(`No draft ${id}`);
-  }
-  return found;
-};
-
-/** What folds and opens a draft that waits. */
+/** What folds and opens a mail that waits. */
 const toggleOf = (id: string) =>
-  draft(id).querySelector<HTMLButtonElement>("h3 button[aria-expanded]") ??
+  mailOf(id).querySelector<HTMLButtonElement>("h3 button[aria-expanded]") ??
   undefined;
 
-/** Each draft of the bundle on the stage: whether it is open; undefined once it left. */
+/** Each mail of their card: whether it is open; undefined once it left. */
 const unfolded = () =>
-  [...staged().querySelectorAll<HTMLElement>("[data-home-draft]")].map((each) =>
+  [...staged().querySelectorAll<HTMLElement>("[data-home-mail]")].map((each) =>
     each
       .querySelector("h3 button[aria-expanded]")
       ?.getAttribute("aria-expanded")
@@ -742,12 +732,12 @@ describe("Home", () => {
       apps: connectors,
     });
     await untilMoreApps();
-    // It stands where it is read: under the list, before the stage.
+    // It stands where it is read: under the list, before the cards.
     const read = [
       ...document.querySelectorAll(
         '[aria-label="Connect more apps"], [data-home-item]'
       ),
-    ].map((each) => each.getAttribute("aria-label") ?? "stage");
+    ].map((each) => each.getAttribute("aria-label") ?? "cards");
     await press(buttonIn(document, "Connect Linear"));
     await escape();
     const cancelled = document.activeElement?.getAttribute("aria-label");
@@ -771,7 +761,7 @@ describe("Home", () => {
         document.activeElement !== document.body &&
         document.activeElement?.contains(document.querySelector("h1")),
     }).toStrictEqual({
-      read: ["Connect more apps", "stage"],
+      read: ["Connect more apps", "cards"],
       cancelled: "Connect Linear",
       rows: ["Notion"],
       focusKept: true,
@@ -914,7 +904,7 @@ describe("Home", () => {
     });
   });
 
-  it("leaves a line in the place of a card that left, saying in a word what became of it, with a way back where there is one and on to the next", async () => {
+  it("leaves a line in the place of a card that left, saying in a word what became of it, with a way back where there is one", async () => {
     const sent = heldWrite(
       heldAction({
         id: "write-2",
@@ -939,18 +929,11 @@ describe("Home", () => {
       expect(card("heldWrite:write-1").dataset.homeCardStage).toBe("done");
     });
     const approved = left("heldWrite:write-1");
-    // Next leads to what comes after it, and takes focus along.
-    await press(buttonIn(card("heldWrite:write-1"), "Next"));
-    const next = {
-      shown: stagedId(),
-      focused: document.activeElement === card(sent.id).querySelector("h2"),
-    };
     await press(buttonIn(card(sent.id), "Decline"));
     await vi.waitFor(() => {
       expect(card(sent.id).dataset.homeCardStage).toBe("done");
     });
     const declined = { ...left(sent.id), said: said() };
-    await press(buttonIn(card(sent.id), "Next"));
     await press(buttonIn(card("appMessage:note-2"), "Mark done"));
     await vi.waitFor(() => {
       expect(card("appMessage:note-2").dataset.homeCardStage).toBe("done");
@@ -960,7 +943,6 @@ describe("Home", () => {
     expect({
       lines: [approved.line, declined.line, done.line],
       undo: [approved.undo, declined.undo, done.undo],
-      next,
       said: declined.said,
       // A tick for what was approved or marked done; never for a decline.
       marks: [approved.mark === done.mark, declined.mark === approved.mark],
@@ -977,41 +959,47 @@ describe("Home", () => {
         "Marked done · Invoices overdue",
       ],
       undo: [false, false, true],
-      next: { shown: sent.id, focused: true },
       said: "Declined: Send an invoice",
       marks: [true, false],
       rows: [
-        { title: "Create an invoice", left: true, current: false },
+        { title: "Create an invoice", left: true, current: true },
         { title: "Send an invoice", left: true, current: false },
-        { title: "Invoices overdue", left: true, current: true },
+        { title: "Invoices overdue", left: true, current: false },
         { title: "Who signs off on travel?", left: false, current: false },
       ],
       counts: { home: 1, sidebar: 1 },
     });
   });
 
-  it("shows one card at a time, the one its row picks, and keeps what was typed in another", async () => {
+  it("shows a card for every row in the list's order, lights the row gone to or typed in, and keeps what was typed", async () => {
     await openHome({
       items: [heldWrite(), appMessage("note-2", "Invoices overdue"), question],
     });
-    const seen = [
-      { shown: stagedId(), rows: rows().map((row) => row.current) },
-    ];
-    await pickRow(question.id);
-    seen.push({ shown: stagedId(), rows: rows().map((row) => row.current) });
-    await writeAnswer("Finance, up to a thousand");
+    const order = [
+      ...document.querySelectorAll<HTMLElement>("[data-home-item]"),
+    ].map(({ dataset }) => dataset.homeItem);
+    const seen = [stagedId()];
     await pickRow("appMessage:note-2");
-    seen.push({ shown: stagedId(), rows: rows().map((row) => row.current) });
-    await pickRow(question.id);
+    seen.push(stagedId());
+    const box = await writeAnswer("Finance, up to a thousand");
+    act(() => {
+      box.focus();
+    });
+    seen.push(stagedId());
+    await pickRow("heldWrite:write-1");
+    seen.push(stagedId());
 
     expect({
+      order,
       seen,
       typed: card(question.id).querySelector("textarea")?.value,
     }).toStrictEqual({
+      order: ["heldWrite:write-1", "appMessage:note-2", question.id],
       seen: [
-        { shown: "heldWrite:write-1", rows: [true, false, false] },
-        { shown: question.id, rows: [false, false, true] },
-        { shown: "appMessage:note-2", rows: [false, true, false] },
+        "heldWrite:write-1",
+        "appMessage:note-2",
+        question.id,
+        "heldWrite:write-1",
       ],
       typed: "Finance, up to a thousand",
     });
@@ -1079,7 +1067,7 @@ describe("Home", () => {
         beforeDismiss: async () => await gate.promise,
         beforeSnooze: gate.promise,
       });
-      await press(buttonIn(draft(first.id), action));
+      await press(buttonIn(mailOf(first.id), action));
       if (action === "Snooze") {
         await press(
           [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
@@ -1116,9 +1104,9 @@ describe("Home", () => {
       items: drafts,
       beforeDismiss: async () => await gate.promise,
     });
-    await press(buttonIn(draft(first.id), "Dismiss"));
+    await press(buttonIn(mailOf(first.id), "Dismiss"));
     await press(toggleOf(third.id));
-    const box = draft(third.id).querySelector("textarea");
+    const box = mailOf(third.id).querySelector("textarea");
     act(() => {
       box?.focus();
     });
@@ -1147,13 +1135,13 @@ describe("Home", () => {
     // Both first and third are already open (and third is even touched once)
     // before the person returns to first and presses Dismiss.
     await press(toggleOf(third.id));
-    const box = draft(third.id).querySelector("textarea");
+    const box = mailOf(third.id).querySelector("textarea");
     act(() => {
       box?.focus();
     });
     await press(toggleOf(first.id));
     await press(toggleOf(first.id));
-    const dismiss = buttonIn(draft(first.id), "Dismiss");
+    const dismiss = buttonIn(mailOf(first.id), "Dismiss");
     act(() => {
       dismiss?.focus();
     });
@@ -1188,15 +1176,15 @@ describe("Home", () => {
     await press(toggleOf(third.id));
     await press(toggleOf(first.id));
     await press(toggleOf(first.id));
-    await press(buttonIn(draft(first.id), "Dismiss"));
+    await press(buttonIn(mailOf(first.id), "Dismiss"));
     await vi.waitFor(() => {
-      expect(buttonIn(draft(first.id), "Undo: Subject 0")).toBeDefined();
+      expect(buttonIn(mailOf(first.id), "Undo: Subject 0")).toBeDefined();
     });
-    draft(first.id).dispatchEvent(
+    mailOf(first.id).dispatchEvent(
       new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" })
     );
-    await press(buttonIn(draft(first.id), "Undo: Subject 0"));
-    const box = draft(third.id).querySelector("textarea");
+    await press(buttonIn(mailOf(first.id), "Undo: Subject 0"));
+    const box = mailOf(third.id).querySelector("textarea");
     act(() => {
       box?.focus();
     });
@@ -1227,7 +1215,7 @@ describe("Home", () => {
     // Both drafts are open and second is current; dismiss first, then switch
     // to the notice before core answers. Cleanup must not pull back to first.
     await press(toggleOf(second.id));
-    await press(buttonIn(draft(first.id), "Dismiss"));
+    await press(buttonIn(mailOf(first.id), "Dismiss"));
     await pickRow(note.id);
     await release(gate);
     await vi.waitFor(() => {
@@ -1256,8 +1244,8 @@ describe("Home", () => {
     await press(toggleOf(second.id));
     await press(toggleOf(first.id));
     await press(toggleOf(first.id));
-    await press(buttonIn(draft(first.id), "Dismiss"));
-    await press(buttonIn(draft(second.id), "Dismiss"));
+    await press(buttonIn(mailOf(first.id), "Dismiss"));
+    await press(buttonIn(mailOf(second.id), "Dismiss"));
     await release(gate);
     await vi.waitFor(() => {
       expect(counts().sidebar).toBe(2);
@@ -1271,7 +1259,7 @@ describe("Home", () => {
   });
 
   it.each(["notice", "draft"])(
-    "puts a %s back without taking the stage when the person goes on while its Undo is on its way",
+    "puts a %s back without leading to it when the person goes on while its Undo is on its way",
     async (kind) => {
       const gate = Promise.withResolvers<null>();
       const [first, second] = readyDrafts(2);
@@ -1287,7 +1275,7 @@ describe("Home", () => {
         beforeReopen: gate.promise,
       });
       await pickRow(item.id);
-      const place = () => (isDraft ? draft(item.id) : card(item.id));
+      const place = () => (isDraft ? mailOf(item.id) : card(item.id));
       await press(buttonIn(place(), isDraft ? "Dismiss" : "Mark done"));
       const name = isDraft ? "Undo: Subject 0" : "Undo";
       await vi.waitFor(() => {
@@ -1373,20 +1361,19 @@ describe("Home", () => {
   });
 
   it.each([
-    { named: "a later draft", index: 2, top: 900 },
-    { named: "the bundle's first draft", index: 0, top: 100 },
+    { named: "a later mail", index: 2, top: 900 },
+    { named: "the card of all mail", index: 0, top: 100 },
   ])("scrolls to $named when the address names it", async ({ index, top }) => {
-    // Where things stand on a page that isn't laid out here: the stage at
-    // 100, its third draft far down it, in a body that scrolls.
+    // Where things stand on a page that isn't laid out here: the card at
+    // 100, its third mail far down it, in a body that scrolls.
     const drafts = readyDrafts(3);
     const named = drafts[index];
     document.body.style.overflowY = "auto";
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       function place(this: Element) {
-        const row = this.closest<HTMLElement>("[data-home-draft]");
-        const holdsCard = this.querySelector("[data-home-item]") !== null;
-        let y = holdsCard && this !== document.body ? 100 : 0;
-        if (row?.dataset.homeDraft === drafts[2]?.id) {
+        const row = this.closest<HTMLElement>("[data-home-mail]");
+        let y = this.matches("[data-home-slot]") ? 100 : 0;
+        if (row?.dataset.homeMail === drafts[2]?.id) {
           y = 900;
         }
         return new DOMRect(0, y, 100, 50);
@@ -1402,6 +1389,22 @@ describe("Home", () => {
       times: scrolled.mock.calls.length,
       open: toggleOf(named?.id ?? "")?.getAttribute("aria-expanded"),
     }).toStrictEqual({ times: 1, open: "true" });
+  });
+
+  it("takes focus to the card of a row pressed with the keys, and leaves it on the row for the mouse", async () => {
+    const meeting = briefMeeting("9", "Standup");
+    await openHome({ items: [appMessage("note-2", "Invoices"), meeting] });
+    await pickRow(meeting.id);
+    const byMouse = card(meeting.id).contains(document.activeElement);
+    await press(
+      document.querySelector<HTMLElement>(
+        `[data-home-row="${meeting.id}"] a`
+      ) ?? undefined
+    );
+    expect({
+      byMouse,
+      byKeys: card(meeting.id).contains(document.activeElement),
+    }).toStrictEqual({ byMouse: false, byKeys: true });
   });
 
   it("asks about a card in the chat's empty box, its title quoted whole", async () => {
@@ -2379,7 +2382,7 @@ describe("Home", () => {
       stage: card(first.id).dataset.homeCardStage,
     };
 
-    // Tick the second item off and let 15 s + leave pass: its row is gone, and the first takes the stage.
+    // Tick the second item off and let 15 s + leave pass: its row is gone, and the first is the lit one.
     await pickRow(second.id);
     await press(buttonIn(card(second.id), "Mark done"));
     await act(async () => {

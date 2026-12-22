@@ -8,6 +8,7 @@ import { CoreTimeoutError, timeoutMs } from "../core.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
 import { frameReadsIn } from "../frame/frame-entered.ts";
 import { readUnlessFresh } from "../frame/frame-read.ts";
+import { useUnsentGuard } from "../home/home-unsent.ts";
 import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
 import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
 
@@ -22,6 +23,7 @@ import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
 const ShellFrame = () => {
   const { core, identity } = Route.useRouteContext();
   const panels = useChatPanels();
+  useUnsentGuard(core);
   return (
     <AppFrame core={core} identity={identity} panels={panels}>
       <Outlet />

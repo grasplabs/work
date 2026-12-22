@@ -71,6 +71,8 @@ test("an admin approves a permission request, finds it in the audit log, and exp
     page,
     new RegExp(`^Grant ${brainApp}: brain on Company Brain, read only\\.`, "u")
   );
+  // Just after a card left, Home takes no press on another: no person is that quick.
+  await page.waitForTimeout(1500);
   await recalling.getByRole("button", { name: "Decline" }).click();
   await expect(
     saidOf(page).filter({ hasText: `Declined: Grant ${brainApp}` })

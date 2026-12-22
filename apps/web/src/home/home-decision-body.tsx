@@ -114,7 +114,10 @@ const BindingsBody = ({
   };
   return (
     <>
-      <div {...stylex.props(layout.section, layout.ruled, layout.edge)}>
+      <div
+        data-home-acts=""
+        {...stylex.props(layout.section, layout.ruled, layout.edge)}
+      >
         <PendingBindingList
           pending={pending}
           busy={act.busy}

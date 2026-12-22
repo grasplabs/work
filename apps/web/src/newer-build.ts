@@ -52,8 +52,9 @@ import { notYetInTab, rememberInTab } from "./first-in-tab.ts";
 // A full load keeps what a client-side navigation keeps: what is typed in
 // a chat's box or the onboarding's is in the browser's storage, a change
 // waiting with Undo goes and the browser asks before leaving
-// (use-grace.ts), and an App's unsaved edits have the browser ask before
-// leaving (page-frame.tsx).
+// (use-grace.ts), and an App's unsaved edits and what was written in a
+// reply on Home have the browser ask before leaving (page-frame.tsx,
+// home/home-unsent.ts).
 
 /** This page's build, when it is a built one: its entry file's name (`entryBuild`). */
 let ownBuild: string | undefined;

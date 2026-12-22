@@ -196,8 +196,9 @@ const THRESHOLD = 3;
 
 /**
  * Follows the pointer from a press until it is let go: `move` with how far it has travelled on the
- * screen (dx right, dy down), once it has travelled past the threshold, and `end` when it is let go.
- * Returns the clean-up.
+ * screen (dx right, dy down), once it has travelled past the threshold, and `end` when it is let go,
+ * with where that was: nowhere when the browser took the pointer away (`pointercancel`), which lets
+ * go of nothing. Returns the clean-up.
  */
 export const followPointer = (
   start: { pointerId: number; clientX: number; clientY: number },
@@ -230,7 +231,7 @@ export const followPointer = (
   const stop = (event: PointerEvent) => {
     if (event.pointerId === start.pointerId) {
       listening.abort();
-      end(moved, moved ? event : undefined);
+      end(moved, moved && event.type === "pointerup" ? event : undefined);
     }
   };
   window.addEventListener("pointerup", stop, { signal: listening.signal });

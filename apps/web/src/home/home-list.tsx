@@ -33,7 +33,7 @@ import { HomeSourceBadge } from "./home-source-badge.tsx";
 // order and with their titles: its source's mark on a tile (a done/left
 // mark once it left this visit, with a line drawn through its title), what
 // to do, who it is from or when on a quiet line under it, and how much or
-// how pressing at its end. The drafts ready to send are one row. A row
+// how pressing at its end. All mail is one row. A row
 // leads to its card (`?item=`), which is shown beside the list; its row
 // stands out, also once what it leads to was settled. Past the first few,
 // the rest fold under Show all. Only that row is the current one
@@ -50,8 +50,8 @@ export interface HomeRow {
   outcome?: CardOutcome | undefined;
   /** Departure stage: struck while `striking` or `done`, collapsing while `leaving`. */
   stage?: DepartStage | undefined;
-  /** The drafts ready to send, as this one row. */
-  bundle?: {
+  /** All of Home's mail, as this one row. */
+  mails?: {
     /** What became of them, once all of them left. */
     mark: MailMark | undefined;
     under: string;
@@ -69,11 +69,11 @@ const styles = stylex.create({
   },
 });
 
-/** The quiet line under a row's title: how the drafts stand, who wrote, when it is, or whose it is. */
-const useUnder = ({ item, outcome, bundle }: HomeRow): string | undefined => {
+/** The quiet line under a row's title: how the mails stand, who wrote, when it is, or whose it is. */
+const useUnder = ({ item, outcome, mails }: HomeRow): string | undefined => {
   const now = useMinute();
-  if (bundle !== undefined) {
-    return bundle.under;
+  if (mails !== undefined) {
+    return mails.under;
   }
   const { subject, title, context } = item;
   if (isMail(item)) {
@@ -117,8 +117,8 @@ const RowLeftMark = ({ outcome }: { outcome: CardOutcome }) => {
 };
 
 /** Where a row comes from, on its tile; once it left, what became of it. */
-const RowMark = ({ item, outcome, bundle }: HomeRow) => {
-  const mark = bundle?.mark;
+const RowMark = ({ item, outcome, mails }: HomeRow) => {
+  const mark = mails?.mark;
   if (outcome === undefined && mark === undefined) {
     return <HomeSourceBadge source={item.source} />;
   }
@@ -130,13 +130,13 @@ const RowMark = ({ item, outcome, bundle }: HomeRow) => {
   );
 };
 
-/** What stands at a row's end while it waits: how many drafts are left, that a mail is urgent, or that a meeting is near. */
-const RowEnd = ({ item, outcome, bundle }: HomeRow) => {
+/** What stands at a row's end while it waits: how many mails are left, that a mail is urgent, or that a meeting is near. */
+const RowEnd = ({ item, outcome, mails }: HomeRow) => {
   const { t } = useLingui();
   const now = useMinute();
   const { subject } = item;
-  if (bundle !== undefined) {
-    const { left } = bundle;
+  if (mails !== undefined) {
+    const { left } = mails;
     return left === 0 ? null : (
       <Badge size="sm">
         {plural(left, { one: "# left", other: "# left" })}
@@ -157,8 +157,8 @@ const RowEnd = ({ item, outcome, bundle }: HomeRow) => {
 };
 
 /** Whether a row that left is finished: what was only put off comes back, and a reply on its way still may. */
-const isStruck = ({ outcome, bundle }: HomeRow): boolean => {
-  const mark = outcome === undefined ? bundle?.mark : markOf([outcome]);
+const isStruck = ({ outcome, mails }: HomeRow): boolean => {
+  const mark = outcome === undefined ? mails?.mark : markOf([outcome]);
   return mark === "done" || mark === "neutral";
 };
 
@@ -169,7 +169,8 @@ const HomeListRow = ({
 }: {
   row: HomeRow;
   selected: boolean;
-  onPick: (id: string) => void;
+  /** `byKeys`: pressed from the keyboard. */
+  onPick: (item: HomeItem, byKeys: boolean) => void;
 }) => {
   const { item, stage } = row;
   const under = useUnder(row);
@@ -187,7 +188,8 @@ const HomeListRow = ({
         event.shiftKey ||
         event.altKey;
       if (!elsewhere) {
-        onPick(item.id);
+        // A click from the keyboard counts no presses.
+        onPick(item, event.detail === 0);
       }
     },
   });
@@ -261,7 +263,8 @@ export const HomeList = ({
   /** The row whose card is looked at. */
   selected: string | undefined;
   all: boolean;
-  onPick: (id: string) => void;
+  /** `byKeys`: pressed from the keyboard. */
+  onPick: (item: HomeItem, byKeys: boolean) => void;
   /** Ref to the list element, measured on single-column shutter openings. */
   listRef?: RefObject<HTMLUListElement | null>;
 }) => {

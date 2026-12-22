@@ -134,6 +134,7 @@ const FollowUps = ({
       </div>
       <Button
         aria-describedby={`${id}-${index}`}
+        data-home-acts=""
         disabled={act.busy || done}
         onClick={() => {
           void act.settle(
@@ -354,6 +355,7 @@ const Answer = ({
       {/* Sends the reply; while it can't go out, it waits and says why. */}
       <Why why={held}>
         <Button
+          data-home-acts=""
           disabled={off}
           focusableWhenDisabled
           onClick={() => {
@@ -367,6 +369,7 @@ const Answer = ({
       {anyway ? (
         <Why why={held}>
           <Button
+            data-home-acts=""
             disabled={off}
             focusableWhenDisabled
             onClick={() => {
@@ -501,7 +504,7 @@ export const HomeMailBody = ({
           question={askInChat}
           reply={reply}
         />
-        <div {...stylex.props(layout.end)}>
+        <div data-home-acts="" {...stylex.props(layout.end)}>
           <QuietActions
             busy={act.busy}
             dismissLabel={entry.dismissLabel}
