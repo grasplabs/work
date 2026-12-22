@@ -1,7 +1,7 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { ghostVars } from "@grasp-os/ui/components/button.stylex";
 import { Icon, XIcon } from "@grasp-os/ui/lib/icons";
-import { focusRing } from "@grasp-os/ui/lib/styles";
+import { focusRing, pictureEdge } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -220,7 +220,12 @@ export const PictureTile = ({
       <DialogTrigger
         aria-label={t`Open ${name}`}
         ref={tile}
-        {...stylex.props(styles.thumb, small && styles.small, focusRing)}
+        {...stylex.props(
+          styles.thumb,
+          small && styles.small,
+          pictureEdge,
+          focusRing
+        )}
       >
         {own === undefined ? null : (
           <img

@@ -381,6 +381,11 @@
   },
   {
     "path": "src/lib/styles.ts",
+    "reason": "A picture tile has an edge of its own (pictureEdge): a hairline inside its corner, over the picture, so a white screenshot on a white ground, or a black one on a dark ground, still shows where it ends.",
+    "since": "2026-12-22"
+  },
+  {
+    "path": "src/lib/styles.ts",
     "reason": "Every menu's rows (menuStyles.item: dropdown, context menu, menubar, their checkbox, radio and submenu items) and every list's rows (listStyles.item: Command, Combobox) at the regular weight, as the sidebar's rows are, not the medium: a pop-up's choices read as the rest of the interface. A checked or chosen row is said by its tick, not its weight.",
     "since": "2026-12-14"
   },
