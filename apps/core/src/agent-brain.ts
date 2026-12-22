@@ -457,7 +457,7 @@ export const brainAgentApi: AgentApi = {
       reads: true,
       callers: ["code"],
       description:
-        'What your person may read that answers `question` (at most 2,000 characters), within `budget.tokens` (1 to 32,000), each with its source, version and place, best first. `asOf`, an ISO 8601 date-time with its offset, reads each source as it was then (for "on a day", that day\'s last millisecond).',
+        'What this chat may read (same scope as `tools.brainFindEntities`) that answers `question` (at most 2,000 characters), within `budget.tokens` (1 to 32,000), each with its source, version and place, best first. `asOf`, an ISO 8601 date-time with its offset, reads each source as it was then (for "on a day", that day\'s last millisecond).',
       // Open: what else a request names is refused as the Brain refuses it.
       parameters: obj(
         { ...recallParameters, asOf: opt(str()) },
@@ -478,7 +478,7 @@ export const brainAgentApi: AgentApi = {
       reads: true,
       callers: ["code"],
       description:
-        "Who may know about `question`: the people whose uploads `tools.brainRecall` finds for it, as your person may read them, within `budget.tokens`, each with the one passage of theirs it found first; a person is named only while they are a member, and for a team's upload only while they are still in that team. Judge from the passage's text whether the person really knows about the topic before you name them: a passage that doesn't speak to the topic is no evidence, whatever its `found` says (`found` names only the first way recall found the passage, and a real match can say `\"stop words\"` while an unrelated one says `\"meaning\"`). Say only what the passage shows. People by name, never a ranking; someone whose passage didn't fit the budget isn't named.",
+        "Who may know about `question`: the people whose uploads `tools.brainRecall` finds for it, within this chat’s access and `budget.tokens`, each with the one passage of theirs it found first; a person is named only while they are a member, and for a team's upload only while they are still in that team. Judge from the passage's text whether the person really knows about the topic before you name them: a passage that doesn't speak to the topic is no evidence, whatever its `found` says (`found` names only the first way recall found the passage, and a real match can say `\"stop words\"` while an unrelated one says `\"meaning\"`). Say only what the passage shows. People by name, never a ranking; someone whose passage didn't fit the budget isn't named.",
       parameters: obj(recallParameters, { open: true }),
       returns: obj({
         people: arr(obj({ id: str(), name: str(), passage: packItem })),
