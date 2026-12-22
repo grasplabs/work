@@ -51,6 +51,9 @@ const wide = "@container chat-page (width >= 68rem)";
 // Rows dissolve under the bar: nearly gone where its title stands, and at
 // full strength where the first one starts, so nothing dims as it scrolls.
 const fadeTop = `transparent, rgb(0 0 0 / 4%) ${space["4"]}, rgb(0 0 0 / 12%) ${space["6"]}, rgb(0 0 0 / 22%) ${space["8"]}, rgb(0 0 0 / 40%) ${space["10"]}, rgb(0 0 0 / 65%) ${space["12"]}, black ${space["16"]}`;
+// Where the title stands over the reading column, as on a phone, they are gone
+// before they reach it: no words run through its own.
+const fadeUnderTitle = `transparent ${space["8"]}, rgb(0 0 0 / 15%) ${space["10"]}, rgb(0 0 0 / 50%) ${space["12"]}, black ${space["16"]}`;
 
 const styles = stylex.create({
   // The page down the card: borderless header row over the reading column.
@@ -65,7 +68,12 @@ const styles = stylex.create({
     minHeight: 0,
     position: "relative",
     [threadTop.room]: size.appShellBar,
-    [messageScrollerVars.fadeTop]: fadeTop,
+  },
+  thread: {
+    [messageScrollerVars.fadeTop]: {
+      default: fadeUnderTitle,
+      [wide]: fadeTop,
+    },
   },
   header: {
     boxSizing: "border-box",
@@ -221,7 +229,10 @@ export const ChatPage = ({
           </div>
         )}
       </header>
-      <section aria-label={name} {...stylex.props(chatColumn.canvas)}>
+      <section
+        aria-label={name}
+        {...stylex.props(chatColumn.canvas, styles.thread)}
+      >
         {ours ? (
           <>
             <ChatConversation
