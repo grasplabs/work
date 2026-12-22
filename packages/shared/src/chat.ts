@@ -1547,6 +1547,8 @@ export interface ChatQueued {
   mentions?: ShownMention[];
   /** Stable while it waits. */
   id: string;
+  /** The key the page sent it with (`ChatQuestion.key`), as a question's. */
+  key?: string;
   /** The person's own words. */
   text: string;
   /** The same file cards the question will show once taken. */

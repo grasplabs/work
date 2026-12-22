@@ -5420,6 +5420,7 @@ msgstr "Kann Dateien, die Personen lesen dürfen, an ihre Workflows weitergeben.
 msgid "Can’t be read"
 msgstr "Nicht lesbar"
 
+#: src/chat/picture-view.tsx
 #: src/workflows/kept-state.tsx
 msgid "Can't be shown right now."
 msgstr "Kann gerade nicht angezeigt werden."
@@ -6473,6 +6474,7 @@ msgstr "Einstempeln, Urlaub beantragen und Kollegen nachschlagen"
 #: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/mention-panel.tsx
+#: src/chat/picture-view.tsx
 #: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
@@ -17267,6 +17269,7 @@ msgid "Open {app}"
 msgstr "{app} öffnen"
 
 #: src/chat/connector-proposal-card.tsx
+#: src/chat/picture-view.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
@@ -18262,6 +18265,10 @@ msgstr "Im Chat ausgewählt"
 #: src/frame/ui-words.tsx
 msgid "Picked up {name}, position {position} of {total}."
 msgstr "{name} aufgenommen, Position {position} von {total}."
+
+#: src/chat/chat-files.tsx
+msgid "Pictures"
+msgstr "Bilder"
 
 #: src/brain/brain.ts
 msgctxt "a kind of note in the brain: work worth turning into a workflow"

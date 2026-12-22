@@ -1502,6 +1502,36 @@ const tileStyles = stylex.create({
 /** A tile's edge: the system's strong edge, and in forced colours, where shadows drop, a hairline. */
 export const tileEdge = tileStyles.edge;
 
+const pictureStyles = stylex.create({
+  edge: {
+    position: "relative",
+    boxShadow: "none",
+    "::after": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      borderRadius: "inherit",
+      cornerShape: "inherit",
+      boxShadow: {
+        default: `inset 0 0 0 ${size.hairline} ${colors.border}`,
+        [FORCED]: "none",
+      },
+      outline: {
+        default: "none",
+        [FORCED]: `${size.hairline} solid CanvasText`,
+      },
+      outlineOffset: `calc(-1 * ${size.hairline})`,
+      pointerEvents: "none",
+    },
+  },
+});
+
+/**
+ * A picture tile's edge: a hairline inside its corner, over the picture, so a white one on a white
+ * ground, or a black one on a dark ground, still ends somewhere. It takes no room.
+ */
+export const pictureEdge = pictureStyles.edge;
+
 // ---- Texture ------------------------------------------------------------------------------------
 
 const textureStyles = stylex.create({

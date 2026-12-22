@@ -5420,6 +5420,7 @@ msgstr "Can hand files people can read to its workflows."
 msgid "Can’t be read"
 msgstr "Can’t be read"
 
+#: src/chat/picture-view.tsx
 #: src/workflows/kept-state.tsx
 msgid "Can't be shown right now."
 msgstr "Can't be shown right now."
@@ -6473,6 +6474,7 @@ msgstr "Clock in, request time off, and look up colleagues"
 #: src/brain/forget.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/chat/mention-panel.tsx
+#: src/chat/picture-view.tsx
 #: src/connections/app/skills.tsx
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
@@ -17267,6 +17269,7 @@ msgid "Open {app}"
 msgstr "Open {app}"
 
 #: src/chat/connector-proposal-card.tsx
+#: src/chat/picture-view.tsx
 #: src/connections/connector-form.tsx
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
@@ -18262,6 +18265,10 @@ msgstr "Picked in the chat"
 #: src/frame/ui-words.tsx
 msgid "Picked up {name}, position {position} of {total}."
 msgstr "Picked up {name}, position {position} of {total}."
+
+#: src/chat/chat-files.tsx
+msgid "Pictures"
+msgstr "Pictures"
 
 #: src/brain/brain.ts
 msgctxt "a kind of note in the brain: work worth turning into a workflow"

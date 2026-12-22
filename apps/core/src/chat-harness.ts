@@ -1238,11 +1238,12 @@ const inboxText = ({ content }: InboxQuestion): string =>
 
 /** Look up the cards only when the queue changes, never on every streamed token. */
 const queuedOf = (question: InboxQuestion, host: ChatHost): ChatQueued => {
-  const { files: ids, mentions } = questionDataOf(question.data);
+  const { files: ids, mentions, key } = questionDataOf(question.data);
   const files = ids.flatMap((id) => host.queuedFile?.(id) ?? []);
   return {
     id: String(question.id),
     text: inboxText(question),
+    ...(key === undefined ? {} : { key }),
     ...(files.length === 0 ? {} : { files }),
     ...(mentions === undefined ? {} : { mentions }),
   };

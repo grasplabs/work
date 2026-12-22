@@ -9,6 +9,7 @@ import type {
   ChatQueued,
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
+import { chatFilePath } from "@grasp-os/shared/chat";
 import type { ModelWait } from "@grasp-os/shared/models";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
@@ -70,6 +71,18 @@ const questionOf = (id: number, text: string): ChatMessage => ({
   text,
   at: "2026-10-27T09:00:00.000Z",
 });
+
+/** What each sent file shows as: a picture by its button's name, another file by its chip's. */
+const filesShown = () =>
+  [
+    ...document.querySelectorAll(
+      'ul:is([aria-label="Pictures"], [aria-label="Files"]) > li'
+    ),
+  ].map(
+    (each) =>
+      each.querySelector("button")?.getAttribute("aria-label") ??
+      each.querySelector('[data-slot="attachment-title"]')?.textContent
+  );
 
 const asked: ChatMessage = {
   id: 1,
@@ -558,7 +571,6 @@ describe(ChatThread, () => {
         mentions: [],
         at: asked.at,
         queues: true,
-        alreadyQueued: 0,
         key: "key",
         asked: "",
         owner: "box",
@@ -572,16 +584,23 @@ describe(ChatThread, () => {
     expect(
       waiting.map((row) => ({
         file: row.querySelector('[data-slot="attachment-title"]')?.textContent,
+        picture: row.querySelector("li button")?.getAttribute("aria-label"),
         bubble: row.querySelector('[data-slot="bubble"]')?.textContent,
         queued: row.textContent.includes("Queued"),
       }))
     ).toStrictEqual([
       {
-        file: "before.png",
+        file: undefined,
+        picture: "Open before.png",
         bubble: "/Check against [File: literal.txt]",
         queued: true,
       },
-      { file: "notes.txt", bubble: undefined, queued: true },
+      {
+        file: "notes.txt",
+        picture: undefined,
+        bubble: undefined,
+        queued: true,
+      },
     ]);
   });
 
@@ -1290,15 +1309,63 @@ describe(ChatThread, () => {
       },
     ]);
     expect({
-      titles: [
-        ...document.querySelectorAll('[data-slot="attachment-title"]'),
-      ].map((node) => node.textContent),
+      pictures: [...document.querySelectorAll("li img")].map((node) =>
+        node.getAttribute("src")
+      ),
       words: [...document.querySelectorAll('[data-slot="bubble-content"]')].map(
         (node) => node.textContent
       ),
     }).toStrictEqual({
-      titles: ["shot [1].png", "shot [1].png"],
+      pictures: [chatFilePath("chat", "a"), chatFilePath("chat", "b")],
       words: ["Read and [Attachment 2]"],
+    });
+  });
+
+  it("shows a sent picture before the other files, opens it large, and shows its chip where it can't be read", async () => {
+    await thread([
+      {
+        ...asked,
+        role: "user",
+        text: "[Attachment 1] [Attachment 2]",
+        files: [
+          {
+            id: "a",
+            name: "costs.csv",
+            type: "csv",
+            bytes: 42,
+            createdAt: asked.at,
+          },
+          {
+            id: "b",
+            name: "roof.png",
+            type: "png",
+            bytes: 42,
+            createdAt: asked.at,
+          },
+        ],
+      },
+    ]);
+    expect(filesShown()).toStrictEqual(["Open roof.png", "costs.csv"]);
+
+    await act(async () => {
+      document
+        .querySelector<HTMLElement>('[aria-label="Open roof.png"]')
+        ?.click();
+      await setImmediate();
+    });
+    const large = document.querySelector('[role="dialog"], dialog');
+    expect({
+      name: large?.querySelector("h2")?.textContent,
+      picture: large?.querySelector("img")?.getAttribute("src"),
+    }).toStrictEqual({ name: "roof.png", picture: chatFilePath("chat", "b") });
+
+    await act(async () => {
+      document.querySelector("li img")?.dispatchEvent(new Event("error"));
+      document.querySelector<HTMLElement>('[aria-label="Close"]')?.click();
+      await setImmediate();
+    });
+    await vi.waitFor(() => {
+      expect(filesShown()).toStrictEqual(["roof.png", "costs.csv"]);
     });
   });
 
@@ -1330,7 +1397,6 @@ describe(ChatThread, () => {
         files: [{ id: "f1", file: new File(["1,2"], "sums.csv") }],
         at,
         queues: false,
-        alreadyQueued: 0,
         key: "key-1",
         asked: "",
         owner: "box",
@@ -1460,7 +1526,6 @@ describe(ChatThread, () => {
         files: [],
         at,
         queues: false,
-        alreadyQueued: 0,
         key: "key-1",
         asked: "",
         owner: "box",

@@ -90,6 +90,8 @@ const follow = async (person: Person, chatId: string) => {
         ),
     /** The questions it shows queued now, by their words. */
     queued: () => (last()?.queued ?? []).map(({ text }) => text),
+    /** The keys of the questions it shows queued now. */
+    queuedKeys: () => (last()?.queued ?? []).map(({ key }) => key),
     /** Every question seen in the queue, even for a single update. */
     everQueued: () => [
       ...new Set(
@@ -442,6 +444,8 @@ describe("a question sent while the agent answers", slow, () => {
           ["Germany?"],
         ]);
       });
+      // Queued too, the page knows its own question by its key.
+      expect(tab.queuedKeys()).toStrictEqual([germany]);
       first.release();
       await settled(tab);
       await settled(otherTab);

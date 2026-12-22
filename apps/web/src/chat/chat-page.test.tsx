@@ -9,6 +9,7 @@ import type {
   ChatListUpdate,
   ChatMessage,
   ChatPlanApproval,
+  ChatQueued,
   ChatStop,
   ChatUpdate,
   ChatWaits,
@@ -51,7 +52,7 @@ import {
   useGlobalChat,
 } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import { setPending } from "./pending-question.ts";
+import { pendingAt, setPending } from "./pending-question.ts";
 import { typeInPrompt } from "./test-typing.ts";
 
 // A chat's own page, read as its route reads it, against core's chats
@@ -399,6 +400,12 @@ const drawn = (words = "Spain?") =>
     .filter((row) => row.textContent.includes(words))
     .map((row) => wordsOf(row));
 
+/** The first row of the thread holding `words`, itself. */
+const rowOf = (words: string) =>
+  [...document.querySelectorAll("article")].find((row) =>
+    row.textContent.includes(words)
+  );
+
 /**
  * Whether `words` show only on a hover or focus: in a message's footer,
  * which a pointer device shows only then (Damsko's MessageFooter).
@@ -409,7 +416,7 @@ const hoverOnly = (words: string): boolean =>
   );
 
 /** Grasp answering France?, with `queued` behind it, as core sends it. */
-const answering = (queued: { id: string; text: string }[]): ChatUpdate => ({
+const answering = (queued: ChatQueued[]): ChatUpdate => ({
   messages: [
     {
       id: 1,
@@ -1389,7 +1396,6 @@ describe("a chat's own page", () => {
       files: [{ id: "file-b", file: new File(["b"], "for-b.csv") }],
       at: "2026-11-01T08:00:00.000Z",
       queues: false,
-      alreadyQueued: 0,
       key: "key-b",
       asked: "",
       owner: "a box no longer here",
@@ -1940,8 +1946,14 @@ describe("a chat's own page", () => {
       expect(document.body.textContent).toContain("Spain?");
     });
     const onItsWay = drawn();
+    const before = rowOf("Spain?");
     await act(async () => {
-      update?.(answering([{ id: "8", text: "Spain?" }]));
+      const key = pendingAt("chat-a")?.key;
+      update?.(
+        answering([
+          { id: "8", text: "Spain?", ...(key === undefined ? {} : { key }) },
+        ])
+      );
       taken.resolve(true);
       await taken.promise;
     });
@@ -1950,10 +1962,13 @@ describe("a chat's own page", () => {
     expect({
       onItsWay,
       queuedByCore: drawn(),
+      // The very same row, so a picture in it isn't drawn anew.
+      same: before !== undefined && rowOf("Spain?") === before,
       hidden: hoverOnly("Queued"),
     }).toStrictEqual({
       onItsWay: [expect.stringContaining("Queued")],
       queuedByCore: [expect.stringContaining("Queued")],
+      same: true,
       hidden: true,
     });
   });

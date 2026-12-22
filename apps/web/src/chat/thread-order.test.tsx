@@ -53,7 +53,6 @@ const sent: PendingQuestion = {
   files: [],
   at,
   queues: false,
-  alreadyQueued: 0,
   key,
   asked: "",
   owner: "box",

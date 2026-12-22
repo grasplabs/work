@@ -636,7 +636,6 @@ export const useAsk = (
       files: carried,
       at: new Date().toISOString(),
       queues: running,
-      alreadyQueued: queued.filter((each) => each.text === question).length,
       key,
       asked: askedAt(askedIn),
       ...purpose,
