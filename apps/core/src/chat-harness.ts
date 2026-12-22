@@ -4519,6 +4519,8 @@ export class ChatHarness {
         scope.companyBrain = true;
       }
     };
+    // A turn set up again after a restart recalls before it opens a run.
+    narrow();
     return {
       env,
       apis: apisFor({

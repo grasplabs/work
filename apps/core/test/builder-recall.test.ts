@@ -1,5 +1,6 @@
 import type { ChatMake, ChatPlan } from "@grasp-os/shared/chat";
 import type { ChatSubject } from "@grasp-os/shared/subject";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -179,6 +180,14 @@ const readIn = async (
 const nothing = { own: false, team: false, company: false, colleague: false };
 const companyAlone = { ...nothing, company: true };
 
+/** Reopen a chat saved before draft work was marked, with its real Pi log intact. */
+const restartBeforeDraftMarker = async (object: DurableObjectStub) => {
+  await runInDurableObject(object, (_instance, state) => {
+    state.storage.kv.delete("onDraft");
+  });
+  await restartObject(object);
+};
+
 /** Code that writes the connector's draft, over what it is now. */
 const writesConnector = (id: string) => {
   const connector = JSON.stringify(id);
@@ -349,6 +358,7 @@ describe("a chat that works on a draft", { timeout: 120_000 }, () => {
     const chat = await startedChat(builder, "Depots");
     await builder.api.chats.send(chat.id, { text: `Hello ${word()}.`, model });
     await idle(builder, chat.id);
+    await restartBeforeDraftMarker(chatObjectOf(chats.stub, chat.id));
 
     await builder.api.chats.send(chat.id, {
       text: `When does depot ${depot.depot} open?`,
@@ -508,8 +518,9 @@ describe("a chat that works on a draft", { timeout: 120_000 }, () => {
       model,
     });
     await idle(builder, chat.id);
-    // Revised before Build it, also once the chat's object restarted.
-    await restartObject(chatObjectOf(chats.stub, chat.id));
+    // The plan predates the draft marker. Even the first skill list must
+    // respect it, before the next question revises it and Build it runs.
+    await restartBeforeDraftMarker(chatObjectOf(chats.stub, chat.id));
     const offeredAfter = await offered();
     await personalChatsOf(
       builder.userId,
