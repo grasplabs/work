@@ -64,6 +64,10 @@ const boxOf = async (compact: boolean): Promise<HTMLElement> => {
   return host;
 };
 
+/** What the open tooltip says, if one is open. */
+const told = () =>
+  document.querySelector('[role="tooltip"][data-open]')?.textContent;
+
 /** The names of the box's controls, in their order, by the side they stand at. */
 const controlsOf = async (compact: boolean) => {
   const host = await boxOf(compact);
@@ -94,22 +98,35 @@ describe("the box's controls", () => {
     ["in one row", true],
     ["in a row of their own", false],
   ])(
-    "tell the model's name on focus, as a narrow box folds it to its mark, %s",
+    "tell the model's name on focus only while a narrow box folds it away, %s",
     async (_, compact) => {
       const host = await boxOf(compact);
+      const model = host.querySelector<HTMLElement>(
+        'button[aria-label^="Model: "]'
+      );
+      const name = [...(model?.querySelectorAll("span") ?? [])].find(
+        (part) => part.childElementCount === 0 && part.textContent === "GPT-5"
+      );
+      const focus = () => {
+        act(() => {
+          document.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
+          );
+          model?.focus();
+        });
+      };
+
+      // Keyboard focus opens a tooltip at once, so none now is none at all.
+      focus();
+      expect(told()).toBeUndefined();
       act(() => {
-        document.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Tab", bubbles: true })
-        );
-        host
-          .querySelector<HTMLElement>('button[aria-label^="Model: "]')
-          ?.focus();
+        model?.blur();
       });
+      name?.style.setProperty("display", "none");
+      focus();
 
       await vi.waitFor(() => {
-        expect(
-          document.querySelector('[role="tooltip"][data-open]')?.textContent
-        ).toBe("GPT-5");
+        expect(told()).toBe("GPT-5");
       });
     }
   );
