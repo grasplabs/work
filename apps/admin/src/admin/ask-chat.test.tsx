@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   act,
@@ -67,7 +67,54 @@ const askedOf = (calls: { fn: string; data: unknown }[]): unknown[] =>
     .filter(({ fn }) => fn === "askGraspFn")
     .map(({ data }) => fieldOf(data, "said"));
 
+const conversation = (): HTMLElement => {
+  const log = document.querySelector<HTMLElement>(
+    '[aria-label="The conversation"]'
+  );
+  if (log === null) {
+    throw new Error("Nothing was asked yet");
+  }
+  return log;
+};
+
+/** Reads back up the conversation, by the wheel. */
+const readBack = async (): Promise<void> => {
+  await act(() => {
+    const log = conversation();
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+    log.scrollTop = 40;
+    log.dispatchEvent(new Event("scroll"));
+  });
+  await settle();
+};
+
+/** Writes `question` in the box and sends it. */
+const askInBox = async (question: string): Promise<void> => {
+  await act(() => {
+    const box = document.querySelector<HTMLElement>(
+      '[aria-label="Your question"]'
+    );
+    box?.focus();
+    box?.append(question);
+    box?.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        data: question,
+        inputType: "insertText",
+      })
+    );
+  });
+  await act(() => {
+    document.querySelector("form")?.requestSubmit();
+  });
+  await settle();
+};
+
 describe("Ask Grasp", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("asks one of its questions at once as the conversation's first turn, and shows the answer after it", async () => {
     const page = await openAdmin("/ask", {
       fetchClientGrid: [],
@@ -128,6 +175,30 @@ describe("Ask Grasp", () => {
         [{ role: "user", text: question }],
       ],
     });
+  });
+
+  it("brings a later question into view when it is asked from further up the conversation", async () => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(
+      1600
+    );
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    await openAdmin("/ask", {
+      fetchClientGrid: [],
+      fetchClientAdmins: [],
+      askGraspFn: {
+        text: "None is live yet.",
+        truncated: false,
+        refused: null,
+      },
+    });
+    await askFirstQuestion();
+    await readBack();
+    const readingAt = conversation().scrollTop;
+    await askInBox("And which one is next?");
+
+    expect(turns().at(-2)).toBe("And which one is next?");
+    expect(readingAt).toBe(40);
+    await until(() => conversation().scrollTop === 1000);
   });
 
   it("says before anything is asked which organizations it can answer from, naming those it can't read now", async () => {

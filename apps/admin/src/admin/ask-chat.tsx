@@ -267,6 +267,37 @@ const Failed = ({
   );
 };
 
+/** What stands under the last question while it has no answer: that one is coming, or was stopped. */
+const Unanswered = ({
+  waiting,
+  stopped,
+  onAgain,
+}: {
+  waiting: boolean;
+  stopped: boolean;
+  onAgain: () => void;
+}) => {
+  if (waiting) {
+    return (
+      <MessageScrollerItem messageId="waiting" style={styles.row}>
+        <Shimmer>Reading the admin</Shimmer>
+      </MessageScrollerItem>
+    );
+  }
+  return stopped ? (
+    <MessageScrollerItem messageId="stopped" style={styles.row}>
+      <div {...stylex.props(styles.actions)}>
+        <Text as="span" color="muted" size="sm">
+          Stopped before it answered.
+        </Text>
+        <Button onClick={onAgain} size="xs" variant="outline">
+          Ask again
+        </Button>
+      </div>
+    </MessageScrollerItem>
+  ) : null;
+};
+
 /** The chat: `document` is the admin as the page shows it when a question is asked. */
 export const AskChat = ({
   document,
@@ -399,7 +430,20 @@ export const AskChat = ({
       <MessageScrollerProvider autoScroll>
         <MessageScroller style={styles.scroller}>
           <MessageScrollerViewport aria-label="The conversation">
-            <MessageScrollerContent aria-busy={waiting}>
+            <MessageScrollerContent
+              aria-busy={waiting}
+              // No turn of its own, so a question asked after it is still
+              // the newest, which the conversation goes to.
+              foot={
+                <Unanswered
+                  onAgain={() => {
+                    void ask(said);
+                  }}
+                  stopped={stopped}
+                  waiting={waiting}
+                />
+              }
+            >
               {said.map((turn, index) => (
                 <MessageScrollerItem
                   // Turns are only added, or dropped from the end to ask again: their place is their identity.
@@ -439,37 +483,6 @@ export const AskChat = ({
                   )}
                 </MessageScrollerItem>
               ))}
-              {waiting ? (
-                <MessageScrollerItem
-                  key="waiting"
-                  messageId="waiting"
-                  style={styles.row}
-                >
-                  <Shimmer>Reading the admin</Shimmer>
-                </MessageScrollerItem>
-              ) : null}
-              {stopped ? (
-                <MessageScrollerItem
-                  key="stopped"
-                  messageId="stopped"
-                  style={styles.row}
-                >
-                  <div {...stylex.props(styles.actions)}>
-                    <Text as="span" color="muted" size="sm">
-                      Stopped before it answered.
-                    </Text>
-                    <Button
-                      onClick={() => {
-                        void ask(said);
-                      }}
-                      size="xs"
-                      variant="outline"
-                    >
-                      Ask again
-                    </Button>
-                  </div>
-                </MessageScrollerItem>
-              ) : null}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageScrollerButton />
