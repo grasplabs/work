@@ -659,7 +659,7 @@ export const MemoriesPage = ({
       </>
     );
   return (
-    <div {...stylex.props(brainStyles.pane)}>
+    <div {...stylex.props(brainStyles.pillsPane)}>
       {/* The entity open, in the frame's page panel: beside the page in its
           card, outside the page's scroll; in a sheet over it on a narrow card. */}
       <PagePanel

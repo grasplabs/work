@@ -1,4 +1,4 @@
-import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -21,16 +21,6 @@ export interface ArticleView {
 }
 
 const styles = stylex.create({
-  // The page scrolls on its own, clear of the chat's box at the card's foot. It reaches out over
-  // the page's gutter, so on a narrow window it doesn't cut off the first pill's fill, which
-  // stands out to the left of the column.
-  scroll: {
-    flexGrow: 1,
-    minHeight: 0,
-    overflowY: "auto",
-    marginInline: `calc(-1 * ${size.appShellPageInline})`,
-    paddingInline: size.appShellPageInline,
-  },
   column: {
     display: "flex",
     flexDirection: "column",
@@ -83,7 +73,7 @@ export const NoteArticle = ({
     : views[0]?.value;
   const [only] = views;
   return (
-    <div {...stylex.props(styles.scroll)}>
+    <div {...stylex.props(brainStyles.pillsPane)}>
       <article {...stylex.props(brainStyles.noteColumn, styles.column)}>
         {header}
         {views.length < 2 ? (

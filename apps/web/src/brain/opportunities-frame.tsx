@@ -42,7 +42,7 @@ export const OpportunitiesFrame = ({
   panel?: ReactNode;
   title?: ReactNode;
 }) => (
-  <div {...stylex.props(brainStyles.pane)}>
+  <div {...stylex.props(brainStyles.pillsPane)}>
     {panel}
     <div {...stylex.props(brainStyles.wideColumn, styles.page)}>
       <PageHeader

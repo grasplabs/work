@@ -38,6 +38,16 @@ export const brainStyles = stylex.create({
     minWidth: 0,
   },
   pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
+  // The pane of a page with pills: it reaches out over the page's gutter, as a
+  // scroll box cuts off what stands outside it, and the first pill's fill and
+  // focus ring stand out to the left of the column (frame/pill-tabs.tsx).
+  pillsPane: {
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: "auto",
+    marginInline: `calc(-1 * ${size.appShellPageInline})`,
+    paddingInline: size.appShellPageInline,
+  },
   // The parent breadcrumb, lists and their placeholders share the page's edges.
   wideColumn: {
     display: "flex",
