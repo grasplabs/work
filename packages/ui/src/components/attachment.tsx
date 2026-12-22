@@ -53,6 +53,7 @@ import {
   edgeFade,
   focusRing,
   focusRingInset,
+  pictureEdge,
   scrollbarHidden,
   tapTarget,
   tileEdge,
@@ -154,6 +155,8 @@ export interface AttachmentMediaProps {
    * (`<Icon icon={SheetIcon} />`). A picture from `src` still shows over it.
    */
   children?: ReactNode;
+  /** The picture from `src` will not load, and the mark shows in its place. */
+  onError?: () => void;
   /** Where it sits. */
   style?: LayoutStyle;
 }
@@ -186,6 +189,12 @@ export interface AttachmentDescriptionProps {
 export interface AttachmentActionsProps {
   /** Its AttachmentAction buttons. */
   children: ReactNode;
+  /**
+   * Always there, not only under a pointer. Over a picture they stand in its corner on solid dark
+   * discs, which read on any picture.
+   * @default false
+   */
+  standing?: boolean;
   /** Where it sits. */
   style?: LayoutStyle;
 }
@@ -228,6 +237,10 @@ export interface AttachmentTriggerProps extends Omit<
 const HOVER = media.hover;
 const FORCED = media.forcedColors;
 const COARSE = media.pointerCoarse;
+
+/** A card that holds words, and a thumb with words after it. */
+const WORDS_IN = ":has(> [data-slot=attachment-content])";
+const WORDS_AFTER = ":has(~ [data-slot=attachment-content])";
 
 const styles = stylex.create({
   group: {
@@ -302,8 +315,12 @@ const styles = stylex.create({
     flexDirection: "column",
     alignItems: "stretch",
     width: `calc(${sizes.attachmentThumb} * 3)`,
-    paddingInlineEnd: space["1"],
-    paddingBottom: space["2"],
+    // A picture without words is the tile itself, with no card round it.
+    padding: { default: 0, [WORDS_IN]: space["1"] },
+    paddingInlineEnd: { default: 0, [WORDS_IN]: space["1"] },
+    paddingBottom: { default: 0, [WORDS_IN]: space["2"] },
+    backgroundColor: { default: "transparent", [WORDS_IN]: colors.muted },
+    boxShadow: { default: "none", [WORDS_IN]: sizes.borderStrong },
     borderRadius: radius.xl,
     cornerShape: radius.shape,
   },
@@ -343,9 +360,13 @@ const styles = stylex.create({
     width: "100%",
     height: "auto",
     aspectRatio: "1",
-    // The card's own corner, less its padding.
-    borderRadius: `calc(${radius.xl} - ${space["1"]})`,
+    // The card's own corner, less its padding where words give it one.
+    borderRadius: {
+      default: radius.xl,
+      [WORDS_AFTER]: `calc(${radius.xl} - ${space["1"]})`,
+    },
     cornerShape: radius.shape,
+    backgroundColor: { default: colors.muted, [WORDS_AFTER]: colors.card },
   },
   thumbBusy: {
     opacity: 0.6,
@@ -441,6 +462,34 @@ const styles = stylex.create({
     transitionProperty: "opacity",
     transitionDuration: { default: duration.ui, [media.reducedMotion]: "0s" },
     transitionTimingFunction: duration.ease,
+  },
+  standing: { opacity: 1 },
+  standingVertical: {
+    top: space["1"],
+    insetInlineEnd: space["1"],
+    "--tap-reach": null,
+  },
+  disc: {
+    width: 24,
+    height: 24,
+    borderWidth: 1,
+    borderColor: "rgb(255 255 255 / 70%)",
+    backgroundColor: {
+      default: "rgb(0 0 0 / 68%)",
+      ":hover": { default: null, [HOVER]: "rgb(0 0 0 / 88%)" },
+      ":active": "#000",
+    },
+    color: "#fff",
+    boxShadow: "0 1px 3px rgb(0 0 0 / 35%)",
+  },
+  // A finger's room that stays inside the card, which clips what reaches past its corner: from
+  // the corner inwards, past the disc's own edge and the step it stands in from it.
+  discReach: {
+    position: "absolute",
+    top: -5,
+    insetInlineEnd: -5,
+    width: { default: null, [COARSE]: sizes.tapTarget },
+    height: { default: null, [COARSE]: sizes.tapTarget },
   },
   // On the card that opens: each action's target keeps to its own circle, so a press on the card
   // round it opens the card.
@@ -606,6 +655,7 @@ export const AttachmentMedia = ({
   allowRemote = false,
   type,
   children,
+  onError,
   style,
 }: AttachmentMediaProps) => {
   const { state, size, orientation } = use(CardContext);
@@ -614,6 +664,10 @@ export const AttachmentMedia = ({
   const safe = safeMediaSrc(src, { remote: allowRemote });
   const picture = safe !== null && safe !== broken ? safe : null;
   const video = type?.startsWith("video/") === true;
+  const fail = () => {
+    setBroken(picture);
+    onError?.();
+  };
   return (
     <span
       aria-hidden="true"
@@ -623,7 +677,7 @@ export const AttachmentMedia = ({
         styles.thumb,
         size === "sm" && styles.thumbSm,
         size === "xs" && styles.thumbXs,
-        orientation === "vertical" && styles.thumbVertical,
+        orientation === "vertical" && [styles.thumbVertical, pictureEdge],
         (state === "uploading" || state === "processing") && styles.thumbBusy,
         state === "error" && styles.thumbError,
         style
@@ -635,9 +689,7 @@ export const AttachmentMedia = ({
           src={picture}
           muted
           preload="metadata"
-          onError={() => {
-            setBroken(picture);
-          }}
+          onError={fail}
           {...stylex.props(styles.picture)}
         />
       )}
@@ -649,12 +701,10 @@ export const AttachmentMedia = ({
           // A picture that failed before the page came alive sent its error to no one.
           ref={(node) => {
             if (node?.complete === true && node.naturalWidth === 0) {
-              setBroken(picture);
+              fail();
             }
           }}
-          onError={() => {
-            setBroken(picture);
-          }}
+          onError={fail}
           {...stylex.props(styles.picture)}
         />
       )}
@@ -737,9 +787,13 @@ export const AttachmentDescription = ({
   );
 };
 
+/** Whether an action stands on a picture, so it draws its own dark disc. */
+const Standing = createContext(false);
+
 /** The file's actions, at the end of its card. */
 export const AttachmentActions = ({
   children,
+  standing = false,
   style,
 }: AttachmentActionsProps) => {
   const vertical = use(CardContext).orientation === "vertical";
@@ -749,11 +803,13 @@ export const AttachmentActions = ({
       {...stylex.props(
         styles.actions,
         vertical && styles.actionsVertical,
+        standing && styles.standing,
+        standing && vertical && styles.standingVertical,
         ringInsetMarker,
         style
       )}
     >
-      {children}
+      <Standing value={standing && vertical}>{children}</Standing>
     </span>
   );
 };
@@ -836,40 +892,46 @@ export const AttachmentAction = ({
   onClick,
   disabled = false,
   style,
-}: AttachmentActionProps) => (
-  <button
-    type="button"
-    data-slot="attachment-action"
-    aria-label={label}
-    disabled={disabled}
-    onClick={(event) => {
-      const button = event.currentTarget;
-      const neighbour =
-        button === document.activeElement ? neighbourOf(button) : null;
-      onClick?.(event);
-      if (neighbour === null) {
-        return;
-      }
-      // Once the press has drawn, a file taken off has taken its focused button with it: focus
-      // goes on to the neighbour, unless something else has taken it.
-      requestAnimationFrame(() => {
-        const place = neighbour();
-        if (
-          !button.isConnected &&
-          place?.isConnected === true &&
-          (document.activeElement === null ||
-            document.activeElement === document.body)
-        ) {
-          place.focus();
+}: AttachmentActionProps) => {
+  const disc = use(Standing);
+  return (
+    <button
+      type="button"
+      data-slot="attachment-action"
+      aria-label={label}
+      disabled={disabled}
+      onClick={(event) => {
+        const button = event.currentTarget;
+        const neighbour =
+          button === document.activeElement ? neighbourOf(button) : null;
+        onClick?.(event);
+        if (neighbour === null) {
+          return;
         }
-      });
-    }}
-    {...stylex.props(styles.action, focusRing, style)}
-  >
-    <span aria-hidden="true" {...stylex.props(tapTarget)} />
-    {children}
-  </button>
-);
+        // Once the press has drawn, a file taken off has taken its focused button with it: focus
+        // goes on to the neighbour, unless something else has taken it.
+        requestAnimationFrame(() => {
+          const place = neighbour();
+          if (
+            !button.isConnected &&
+            place?.isConnected === true &&
+            (document.activeElement === null ||
+              document.activeElement === document.body)
+          ) {
+            place.focus();
+          }
+        });
+      }}
+      {...stylex.props(styles.action, disc && styles.disc, focusRing, style)}
+    >
+      <span
+        aria-hidden="true"
+        {...stylex.props(disc ? styles.discReach : tapTarget)}
+      />
+      {children}
+    </button>
+  );
+};
 
 /** The whole card as one press, behind its actions: it opens the file, a link or a dialog. */
 export const AttachmentTrigger = ({

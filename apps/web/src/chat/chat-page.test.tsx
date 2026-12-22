@@ -363,6 +363,22 @@ const typed = async (text: string): Promise<void> => {
   });
 };
 
+/** Pastes `file` into the box. */
+const pasted = async (file: File): Promise<void> => {
+  await act(async () => {
+    const data = new DataTransfer();
+    data.items.add(file);
+    box()?.dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: data,
+      })
+    );
+    await Promise.resolve();
+  });
+};
+
 /** Takes back all that is typed, as a person deletes it. */
 const cleared = async (): Promise<void> => {
   await act(async () => {
@@ -1292,20 +1308,55 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("offers a page question above an inline-only draft until the person adds it", async () => {
-    await opened("chat-files");
+  it("puts a picture that failed to send back over words and a file added since, each reference still its own file's", async () => {
+    const taken = Promise.withResolvers<undefined>();
+    const { asked, named } = await opened(
+      "chat-picture",
+      undefined,
+      undefined,
+      async () => {
+        await taken.promise.catch((error: unknown) => {
+          if (asked.length === 1) {
+            throw error;
+          }
+        });
+      }
+    );
     await act(async () => {
-      const data = new DataTransfer();
-      data.items.add(new File(["image"], "shot.png", { type: "image/png" }));
-      box()?.dispatchEvent(
-        new ClipboardEvent("paste", {
-          bubbles: true,
-          cancelable: true,
-          clipboardData: data,
-        })
-      );
+      seen.chat?.composer.onAttach?.([
+        new File(["image"], "roof.png", { type: "image/png" }),
+      ]);
       await Promise.resolve();
     });
+    await sent();
+    await typed("Check ");
+    await pasted(new File(["a,b"], "costs.csv", { type: "text/csv" }));
+    await act(async () => {
+      taken.reject(agentErrors.create("agent.invalid_question"));
+      await taken.promise.catch(() => {});
+    });
+    await settled();
+    const back = {
+      words: seen.chat?.composer.text.trimEnd(),
+      over: seen.chat?.composer.files.map(({ name }) => name),
+      inWords: seen.chat?.composer.inlineFiles.map(({ file }) => file.name),
+    };
+    await sent();
+
+    expect({ back, asked, named }).toStrictEqual({
+      back: { words: "Check", over: ["roof.png"], inWords: ["costs.csv"] },
+      asked: [
+        "send chat-picture [Attachment 1]",
+        expect.stringMatching(/^send chat-picture Check \[Attachment 1\]\s*$/u),
+      ],
+      // The picture core has already, after the file the words name first.
+      named: [["file-1"], ["file-2", "file-1"]],
+    });
+  });
+
+  it("offers a page question above an inline-only draft until the person adds it", async () => {
+    await opened("chat-files");
+    await pasted(new File(["a,b"], "shot.csv", { type: "text/csv" }));
     act(() => {
       seen.ask?.("Summarise this", "Summary");
     });
@@ -1323,7 +1374,7 @@ describe("a chat's own page", () => {
       before: "",
       offered: "Summarise this",
       after: "Summarise this",
-      files: ["shot.png"],
+      files: ["shot.csv"],
     });
   });
 
@@ -2153,10 +2204,19 @@ describe("a chat's own page", () => {
       }
     );
     await settled();
-    // A file alone is no question: Stop still stands in Send's place.
-    await act(async () => {
-      seen.chat?.composer.onAttach?.([new File(["a,b"], "rows.csv")]);
-      await Promise.resolve();
+    const attach = async (file: File) => {
+      await act(async () => {
+        seen.chat?.composer.onAttach?.([file]);
+        await Promise.resolve();
+      });
+      await settled();
+    };
+    // A picture over the box is a question without words: Send takes Stop's
+    // place, until it is taken off.
+    await attach(new File(["image"], "roof.png", { type: "image/png" }));
+    const withPicture = offered();
+    act(() => {
+      buttonLabelled("Remove roof.png")?.click();
     });
     await settled();
     const stoppable = offered();
@@ -2164,6 +2224,7 @@ describe("a chat's own page", () => {
       buttonLabelled("Stop")?.click();
     });
     await settled();
+    await attach(new File(["a,b"], "rows.csv"));
     // Core stops the answer and keeps what was queued, not answered.
     await act(async () => {
       update?.({
@@ -2197,12 +2258,14 @@ describe("a chat's own page", () => {
     );
 
     expect({
+      withPicture,
       stoppable,
       asked,
       kept: kept?.textContent.endsWith("Not answered"),
       box: box()?.textContent,
       files: seen.chat?.composer.files.map(({ name }) => name),
     }).toStrictEqual({
+      withPicture: { stop: false, send: true, working: false },
       stoppable: { stop: true, send: false, working: true },
       asked: ["cancel chat-a"],
       kept: true,

@@ -310,6 +310,12 @@ export interface PromptInputProps {
   /** Handle picked, pasted and dropped files directly. Insert accepted tokens at the selection in one edit. */
   onFiles?: (files: readonly File[], insert: (tokens: Token[]) => void) => void;
   /**
+   * The message carries something besides its words, such as files the product keeps itself: it can
+   * then be sent without any words.
+   * @default false
+   */
+  wordless?: boolean;
+  /**
    * The kinds of file it takes, as an `<input type="file">`'s `accept` ("image/*,.pdf"): the picker
    * offers only these, and others pasted or dropped are left out.
    */
@@ -2130,6 +2136,10 @@ const tokensOf = (value: TokenInputValue): Token[] =>
 const emptyOf = (value: TokenInputValue) =>
   tokensOf(value).length === 0 && toLabel(value).trim() === "";
 
+/** Whether there is nothing to send: no words, where the message carries nothing else. */
+const unsendable = (value: TokenInputValue, wordless: boolean | undefined) =>
+  wordless !== true && emptyOf(value);
+
 /** Says `words` once, until `said` is let go again. */
 const sayOnce = (said: { current: boolean }, words: string) => {
   if (!said.current) {
@@ -3559,6 +3569,7 @@ export const PromptInput = ({
   codec,
   controller: given,
   onFiles,
+  wordless,
   accept,
   globalDrop = false,
   maxLength,
@@ -3610,7 +3621,7 @@ export const PromptInput = ({
   const failureSaid = useRef(false);
   const busy = status === "submitted" || status === "streaming";
   const { length } = toLabel(current);
-  const empty = emptyOf(current);
+  const empty = unsendable(current, wordless);
   const still = disabled || loading;
   // Opening the picker moves focus to the menu. Keep the range the person
   // left there, including a selection to replace. A drop elsewhere appends.
@@ -3628,6 +3639,9 @@ export const PromptInput = ({
         if (tokens.length > 0 || text !== "") {
           controller.editor.element?.focus({ preventScroll: true });
           controller.insert([...tokens, text], { at });
+        } else if (controller.editor.selection() === null) {
+          // The caller keeps the files elsewhere: the person writes on.
+          controller.focus({ at: "end" });
         }
       }
     );
@@ -3745,7 +3759,13 @@ export const PromptInput = ({
     const message = controller.getValue();
     // Nothing goes while a dictation's bar stands where Submit was, nor while a file is on its
     // way or refused: Submit is hidden or off then, and Enter does no more than it would.
-    if (still || busy || dictating || holds > 0 || emptyOf(message)) {
+    if (
+      still ||
+      busy ||
+      dictating ||
+      holds > 0 ||
+      unsendable(message, wordless)
+    ) {
       return;
     }
     await oneAtATime(running, async () => {
