@@ -389,8 +389,12 @@ const DialogPart = ({
   if (section === "triggers") {
     return (
       <WorkflowTriggers
+        admin={admin}
         builder={builder}
+        live={resource.currentVersion}
         me={names.me}
+        paused={resource.paused}
+        unapproved={undefined}
         workflow={resource.id}
       />
     );
@@ -399,6 +403,7 @@ const DialogPart = ({
     return (
       <FilesAndApps
         approves={admin}
+        builds={builder}
         currentVersion={resource.currentVersion}
         names={names}
         versions={versions}

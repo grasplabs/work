@@ -54,9 +54,16 @@ const units = [
 /**
  * `ms` in its two largest whole units, the second left out where it is
  * none ("12s", "2m 14s", "3h", "2d 4h"), as `locale` writes units narrow
- * and lists them.
+ * and lists them; under a second, in milliseconds ("66ms").
  */
 export const durationWords = (ms: number, locale: string): string => {
+  if (ms < 1000) {
+    return new Intl.NumberFormat(locale, {
+      style: "unit",
+      unit: "millisecond",
+      unitDisplay: "narrow",
+    }).format(Math.max(0, Math.floor(ms)));
+  }
   const seconds = Math.max(0, Math.floor(ms / 1000));
   const at = units.findIndex((each) => seconds >= each.seconds);
   const [largest, next] = units.slice(at === -1 ? units.length - 1 : at);

@@ -45,6 +45,9 @@ describe("a workflow parameter's field", () => {
         paramKindOf(schedule),
         // A sensitive value is replaced as JSON, never shown in parts.
         paramKindOf(money, true),
+        // A choice is picked from its options; a sensitive one is typed.
+        paramKindOf({ type: "string", enum: ["low", "high"] }),
+        paramKindOf({ type: "string", enum: ["low", "high"] }, true),
       ],
       money: [
         paramValueOf("money", typed({ amount: "5000.5", currency: "eur" })),
@@ -82,7 +85,7 @@ describe("a workflow parameter's field", () => {
         isBlank("money", typed({ amount: "1" })),
       ],
     }).toStrictEqual({
-      kinds: ["money", "schedule", "json"],
+      kinds: ["money", "schedule", "json", "json", "string"],
       money: [
         { value: { minorUnits: 500_050, currency: "EUR" } },
         { value: { minorUnits: 12, currency: "JPY" } },

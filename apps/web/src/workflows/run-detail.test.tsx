@@ -46,10 +46,41 @@ const textOf = (
     .trim();
 
 describe("an opened run's result", () => {
-  it("shows what it returned, as JSON", () => {
-    expect(textOf(run({ result: { status: "sent", count: 2 } }))).toContain(
-      '{ "status": "sent", "count": 2 }'
+  it("shows what it returned field by field in words, what is nested and money included", () => {
+    expect(
+      textOf(
+        run({
+          result: {
+            replySent: true,
+            invoice: {
+              lines: ["Desk", "Chair"],
+              total: { minorUnits: 12_050, currency: "EUR" },
+            },
+            note: null,
+          },
+        })
+      )
+    ).toBe(
+      "Reply sent Yes Invoice Lines Desk Chair Total 120.50 EUR Note Empty"
     );
+  });
+
+  it("shows a moment in words, and keeps to the letter a text that only looks like one", () => {
+    const texts = {
+      thirteenth: "2026-13-01T12:00:00Z",
+      thirtieth: "2026-02-30T12:00:00Z",
+      hour: "2026-01-01T25:00:00+02:00",
+      words: "2026-01-01T12:00 or later, in Zone Z",
+    };
+    const shown = textOf(
+      run({ result: { ...texts, at: "2026-10-28T09:00:00.000Z" } })
+    );
+
+    expect(shown).toContain(
+      `Thirteenth ${texts.thirteenth} Thirtieth ${texts.thirtieth} Hour ${texts.hour} Words ${texts.words} At `
+    );
+    expect(shown).toMatch(/At .*2026/u);
+    expect(shown).not.toContain("2026-10-28T09");
   });
 
   it("says why it failed in core's words, its code only to its builders, under Details", () => {

@@ -11,15 +11,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
-import { useSidebar } from "@grasp-os/ui/components/sidebar";
 import {
   EllipsisIcon,
-  HistoryIcon,
   Icon,
   InboxIcon,
   SettingsIcon,
+  UsersIcon,
   WorkflowIcon,
 } from "@grasp-os/ui/lib/icons";
+import { media } from "@grasp-os/ui/lib/tokens.stylex";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -35,8 +35,22 @@ const styles = stylex.create({
   // On a phone the dot stays with the menu and the count. The reason is
   // still in the button's name and in the menu itself.
   words: {
-    display: { default: "inline", "@container bar (width < 26rem)": "none" },
+    display: { default: "inline", "@container bar (width < 36rem)": "none" },
   },
+  // Then the count beside the dot, and the menu's own mark, so the bar's
+  // views and Publish are never cut on a phone.
+  whole: { display: "contents" },
+  count: {
+    display: { default: "contents", "@container bar (width < 36rem)": "none" },
+  },
+  markByCount: {
+    display: { default: "contents", "@container bar (width < 26rem)": "none" },
+  },
+  markByDot: {
+    display: { default: "contents", "@container bar (width < 21rem)": "none" },
+  },
+  // The workflow's name, which the bar leaves to it on a phone.
+  name: { display: { default: "none", [media.maxSm]: "block" } },
 });
 
 const approvals: Record<
@@ -102,6 +116,9 @@ const MenuTrigger = ({
   const name = label === undefined ? menu : t`${label} · ${menu}`;
   const count =
     waiting > 0 ? <Badge size="sm">{formatNumber(waiting)}</Badge> : null;
+  // A count says it is a button by itself; the dot only where nothing else fits.
+  const counted = waiting > 0 ? styles.markByCount : styles.whole;
+  const mark = label === undefined ? counted : styles.markByDot;
   return (
     <DropdownMenuTrigger asChild>
       <Button
@@ -115,8 +132,16 @@ const MenuTrigger = ({
             <span {...stylex.props(styles.words)}>{label}</span>
           </Badge>
         )}
-        <Icon icon={EllipsisIcon} />
-        {count}
+        <span {...stylex.props(mark)}>
+          <Icon icon={EllipsisIcon} />
+        </span>
+        {count === null ? null : (
+          <span
+            {...stylex.props(label === undefined ? styles.whole : styles.count)}
+          >
+            {count}
+          </span>
+        )}
       </Button>
     </DropdownMenuTrigger>
   );
@@ -125,6 +150,7 @@ const MenuTrigger = ({
 /** Runs is the canvas's panel, never the builder-only Runs and tests page. */
 export const WorkflowMenu = ({
   workflow,
+  name,
   view,
   admin,
   builder,
@@ -133,6 +159,8 @@ export const WorkflowMenu = ({
   waiting,
 }: {
   workflow: string;
+  /** What people call it. */
+  name: string;
   view: WorkflowView | undefined;
   admin: boolean;
   builder: boolean;
@@ -143,14 +171,8 @@ export const WorkflowMenu = ({
 }) => {
   const { t, i18n } = useLingui();
   const { shown, show } = usePagePanelShown();
-  const { isMobile, open } = useSidebar();
-  // Builders navigate in the sidebar. Readers keep the main sidebar.
-  const navigation = !builder || isMobile || !open;
   const issue = issueOf(paused, blocked, admin);
   const runs = t`Recent runs`;
-  if (view !== undefined && !navigation && issue === null && waiting === 0) {
-    return null;
-  }
   return (
     <DropdownMenu>
       <MenuTrigger
@@ -158,6 +180,11 @@ export const WorkflowMenu = ({
         waiting={waiting}
       />
       <DropdownMenuContent align="end">
+        <div {...stylex.props(styles.name)}>
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{name}</DropdownMenuLabel>
+          </DropdownMenuGroup>
+        </div>
         {issue === null ? null : (
           <>
             <DropdownMenuGroup>
@@ -172,7 +199,7 @@ export const WorkflowMenu = ({
                   <Link
                     to="/workflows/$workflow"
                     params={{ workflow }}
-                    search={{ view: "settings", section: "triggers" }}
+                    search={{ view, section: "triggers" }}
                   >{t`View triggers`}</Link>
                 </DropdownMenuItem>
               ) : null}
@@ -192,7 +219,8 @@ export const WorkflowMenu = ({
               <Badge size="sm">{formatNumber(waiting)}</Badge>
             ) : null}
           </DropdownMenuCheckboxItem>
-        ) : (
+        ) : null}
+        {view === undefined || builder ? null : (
           <DropdownMenuItem asChild icon={WorkflowIcon}>
             <Link
               to="/workflows/$workflow"
@@ -200,21 +228,19 @@ export const WorkflowMenu = ({
             >{t`Back to workflow`}</Link>
           </DropdownMenuItem>
         )}
-        {navigation && builder && view !== "runs" ? (
-          <DropdownMenuItem asChild icon={HistoryIcon}>
+        {builder ? (
+          // Apart from Publish: sharing makes nothing live.
+          <DropdownMenuItem asChild icon={UsersIcon}>
             <Link
               to="/workflows/$workflow"
               params={{ workflow }}
-              search={{ view: "runs" }}
+              search={{ view, section: "sharing" }}
             >
-              {t({
-                message: "Runs and tests",
-                context: "a workflow's builder view",
-              })}
+              {t`Share`}
             </Link>
           </DropdownMenuItem>
         ) : null}
-        {navigation && view !== "settings" ? (
+        {!builder && view !== "settings" ? (
           <DropdownMenuItem asChild icon={SettingsIcon}>
             <Link
               to="/workflows/$workflow"

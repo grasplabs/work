@@ -29,8 +29,7 @@ import { StartIndependentRun } from "./start-run.tsx";
 // input sent (the same input again after a lost answer, the same key);
 // whom a person field may name is read only as Run opens on one, never as
 // the page loads; a field it can't send stops the start before core is asked; one core
-// gives no version for has no Run. An App's workflow starts with the
-// JSON typed, or none, and links to its run. A start form core can't give
+// gives no version for has no Run. A start form core can't give
 // says why there is no Run; a start refused for an unapproved binding
 // says what to do and leads to where it is approved.
 
@@ -58,8 +57,9 @@ const form: WorkflowStartForm = {
 
 /**
  * `page` shown with core faked, its start form `given` or refused with it,
- * whom a person field may name `people`, and its starts refused, one each,
- * with `refusals` while any are left: what core was asked to start, the
+ * whom a person field may name `people`, and its starts and the reads of
+ * those people refused, one each, with `refusals` and `peopleRefusals`
+ * while any are left: what core was asked to start, the
  * key of each start it was asked, and how often it was asked whom a
  * person field may name.
  */
@@ -67,7 +67,8 @@ const shown = async (
   page: () => ReactNode,
   given: WorkflowStartForm | Error | (() => WorkflowStartForm),
   refusals: Error[] = [],
-  people: WorkflowStartPeople | null = null
+  people: WorkflowStartPeople | null = null,
+  peopleRefusals: Error[] = []
 ) => {
   const asked: Record<string, unknown>[] = [];
   const keys: string[] = [];
@@ -83,6 +84,10 @@ const shown = async (
     startPeople: async () => {
       await Promise.resolve();
       peopleRead.times += 1;
+      const refusal = peopleRefusals.shift();
+      if (refusal !== undefined) {
+        throw refusal;
+      }
       return people;
     },
     start: async (
@@ -253,6 +258,48 @@ const choose = async (text: string): Promise<void> => {
   });
 };
 
+/** What a screen reader calls `control`: a label it is wired to before its own. */
+const nameOf = (control: Element): string => {
+  const wired = control.getAttribute("aria-labelledby")?.split(" ") ?? [];
+  const words = wired.map(
+    (id) => document.querySelector(`#${CSS.escape(id)}`)?.textContent ?? ""
+  );
+  return words.join(" ").trim() || (control.getAttribute("aria-label") ?? "");
+};
+
+/** Sets `control`, or the one a selector finds, to `value`, as a person types or picks it. */
+const set = async (
+  control: string | Element | undefined,
+  value: string
+): Promise<void> => {
+  const field =
+    typeof control === "string" ? document.querySelector(control) : control;
+  if (field === null || field === undefined) {
+    throw new TypeError("No control to set");
+  }
+  await act(async () => {
+    Reflect.getOwnPropertyDescriptor(
+      Reflect.getPrototypeOf(field) ?? {},
+      "value"
+    )?.set?.call(field, value);
+    const event = field instanceof HTMLSelectElement ? "change" : "input";
+    field.dispatchEvent(new Event(event, { bubbles: true }));
+    await settled();
+  });
+};
+
+/** Types `value` as the day called `name`, and leaves it, as a person does. */
+const typeDay = async (name: string, value: string): Promise<void> => {
+  const field = [
+    ...document.querySelectorAll('[data-slot="date-picker"] input'),
+  ].find((each) => nameOf(each) === name);
+  await set(field, value);
+  await act(async () => {
+    field?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    await settled();
+  });
+};
+
 /** What the dialog says now. */
 const said = (): string => document.body.textContent;
 
@@ -265,19 +312,33 @@ describe("starting a workflow by hand", () => {
     document.body.replaceChildren();
   });
 
-  it("starts an independent workflow at core's version with exactly the input its form makes, after a field it can't send", async () => {
+  it("says which workflow it starts, and starts it at core's version with exactly the input its form makes, after a field it can't send", async () => {
     const { asked } = await shown(
-      () => <StartIndependentRun live={1} workflow="workflow-1" />,
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
       form
     );
     await press("Run");
-    await type("who", "Ada");
-    await type("times", "two");
+    const dialog = document.querySelector('[role="dialog"]');
+    const described = document.querySelector(
+      `#${CSS.escape(dialog?.getAttribute("aria-describedby") ?? "")}`
+    )?.textContent;
+    await type("Who", "Ada");
+    await type("Times", "two");
     await press("Start the run");
     const refused = { asked: asked.length, said: said() };
-    await type("times", "2");
+    await type("Times", "2");
     await press("Start the run");
 
+    expect(dialog === null ? "" : nameOf(dialog)).toBe("Start a run");
+    expect(described).toBe(
+      "Invoice review Runs version 3 for real, as you, with what you fill in here."
+    );
     expect({
       refusedAsked: refused.asked,
       refusedSaid: refused.said.includes("Type a number."),
@@ -298,9 +359,92 @@ describe("starting a workflow by hand", () => {
     });
   });
 
+  it("starts at nothing made up, sends a No and a 0 that were chosen, and leaves out what was not", async () => {
+    const { asked } = await shown(
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
+      {
+        version: 3,
+        args: {
+          type: "object",
+          properties: {
+            count: { type: "number" },
+            paid: { type: "boolean" },
+            urgent: { type: "boolean" },
+          },
+          required: ["count"],
+        },
+      }
+    );
+    await press("Run");
+    await type("Count", "0");
+    // Of two that may be left out, one is given: a No until it is turned on.
+    await press("Paid");
+    await press("Start the run");
+
+    expect(asked.map(({ input }) => input)).toStrictEqual([
+      { count: 0, paid: false },
+    ]);
+  });
+
+  it("asks for an input that nests part by part, marks what is missing before core is asked, and sends exactly what was filled in", async () => {
+    const { asked } = await shown(
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
+      {
+        version: 3,
+        args: {
+          type: "object",
+          properties: {
+            order: {
+              type: "object",
+              properties: {
+                amount: { type: "integer" },
+                paid: { type: "boolean" },
+                note: { type: "string" },
+              },
+              required: ["amount", "paid"],
+            },
+          },
+          required: ["order"],
+        },
+      }
+    );
+    await press("Run");
+    await press("Start the run");
+    const refused = { asked: asked.length, said: said() };
+    await type("Amount", "0");
+    await press("Start the run");
+
+    expect(refused.said).toContain("Fill this in.");
+    expect({
+      refused: refused.asked,
+      asked: asked.map(({ input }) => input),
+    }).toStrictEqual({
+      refused: 0,
+      asked: [{ order: { amount: 0, paid: false } }],
+    });
+  });
+
   it("has a person picked from a search, never typed, for a field that takes one: a person, a team or a role, read only once Run opens", async () => {
     const { asked, peopleRead } = await shown(
-      () => <StartIndependentRun live={1} workflow="workflow-1" />,
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
       {
         version: 3,
         args: {
@@ -325,7 +469,7 @@ describe("starting a workflow by hand", () => {
     await press("Start the run");
     const unpicked = {
       asked: asked.length,
-      said: said().includes("Fill this in."),
+      said: said().includes("Choose a person or team."),
     };
     const [approver, watcher] = choiceButtons();
     await click(approver);
@@ -373,9 +517,471 @@ describe("starting a workflow by hand", () => {
     });
   });
 
+  it("searches for a person beside a list too, and sends the two together", async () => {
+    const { asked, peopleRead } = await shown(
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
+      {
+        version: 3,
+        args: {
+          type: "object",
+          properties: {
+            approver: { type: "string", "x-grasp-value": { kind: "person" } },
+            lines: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: { amount: { type: "number" } },
+                required: ["amount"],
+              },
+            },
+          },
+          required: ["approver", "lines"],
+        },
+      },
+      [],
+      { people: [{ id: "user-ada", name: "Ada Lovelace" }], teams: [] }
+    );
+    await press("Run");
+    await press("Add item");
+    await type("Amount", "12.5");
+    await press("Start the run");
+    const unpicked = {
+      asked: asked.length,
+      said: said().includes("Choose a person or team."),
+    };
+    await click(choiceButtons()[0]);
+    await choose("Ada Lovelace");
+    await press("Start the run");
+
+    expect({
+      read: peopleRead.times,
+      unpicked,
+      asked: asked.map(({ input }) => input),
+    }).toStrictEqual({
+      read: 1,
+      unpicked: { asked: 0, said: true },
+      asked: [{ approver: "person:user-ada", lines: [{ amount: 12.5 }] }],
+    });
+  });
+
+  it("has the people of a list and of a group in it picked too, read once as Run opens, and sends each where it was picked", async () => {
+    const person = { type: "string", "x-grasp-value": { kind: "person" } };
+    const { asked, peopleRead } = await shown(
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
+      {
+        version: 3,
+        args: {
+          type: "object",
+          properties: {
+            reviewers: { type: "array", items: person },
+            order: {
+              type: "object",
+              properties: { owner: person },
+              required: ["owner"],
+            },
+          },
+          required: ["reviewers", "order"],
+        },
+      },
+      [],
+      {
+        people: [{ id: "user-ada", name: "Ada Lovelace" }],
+        teams: [{ id: "team-finance", name: "Finance" }],
+      }
+    );
+    const readOnLoad = peopleRead.times;
+    await press("Run");
+    await press("Add item");
+    await press("Add item");
+    const [first, second, owner] = choiceButtons();
+    await click(first);
+    await choose("Ada Lovelace");
+    await click(second);
+    await choose("Everyone with the Admin role");
+    await press("Start the run");
+    const unpicked = {
+      asked: asked.length,
+      said: said().includes("Choose a person or team."),
+    };
+    await click(owner);
+    await choose("Finance");
+    await press("Start the run");
+
+    expect({
+      reads: [readOnLoad, peopleRead.times],
+      unpicked,
+      asked: asked.map(({ input }) => input),
+    }).toStrictEqual({
+      reads: [0, 1],
+      unpicked: { asked: 0, said: true },
+      asked: [
+        {
+          reviewers: ["person:user-ada", "role:admin"],
+          order: { owner: "team:team-finance" },
+        },
+      ],
+    });
+  });
+
+  it("still offers roles when people's names can't be read, and Try again names them with everything filled in kept", async () => {
+    const { asked, peopleRead } = await shown(
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
+      {
+        version: 3,
+        args: {
+          type: "object",
+          properties: {
+            subject: { type: "string" },
+            approver: { type: "string", "x-grasp-value": { kind: "person" } },
+            watcher: { type: "string", "x-grasp-value": { kind: "person" } },
+          },
+          required: ["subject", "approver", "watcher"],
+        },
+      },
+      [],
+      { people: [{ id: "user-ada", name: "Ada Lovelace" }], teams: [] },
+      [new CoreDroppedError(new Error("socket closed"))]
+    );
+    const failed =
+      "Grasp couldn't read people's names just now. You can still choose a role.";
+    await press("Run");
+    const before = said().includes(failed);
+    await type("Subject", "Weekly report");
+    await click(choiceButtons()[0]);
+    await choose("Everyone with the Admin role");
+    await press("Try again");
+    const after = { said: said().includes(failed), asked: asked.length };
+    await click(choiceButtons()[1]);
+    await choose("Ada Lovelace");
+    await press("Start the run");
+
+    expect({
+      before,
+      after,
+      reads: peopleRead.times,
+      asked: asked.map(({ input }) => input),
+    }).toStrictEqual({
+      before: true,
+      after: { said: false, asked: 0 },
+      reads: 2,
+      asked: [
+        {
+          subject: "Weekly report",
+          approver: "role:admin",
+          watcher: "person:user-ada",
+        },
+      ],
+    });
+  });
+
+  it("says beside its field what is wrong with an address, and asks for a day again once it is cleared", async () => {
+    const { asked } = await shown(
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
+      {
+        version: 3,
+        args: {
+          type: "object",
+          properties: {
+            contact: { type: "string", format: "email" },
+            due: { type: "string", format: "date" },
+          },
+          required: ["contact", "due"],
+        },
+      }
+    );
+    await press("Run");
+    await type("Contact", "nobody");
+    await typeDay("Due", "3/4/2026");
+    await press("Start the run");
+    const address = said().includes("Type an email address.");
+    await type("Contact", "ada@acme.test");
+    await typeDay("Due", "");
+    await press("Start the run");
+    const cleared = {
+      asked: asked.length,
+      said: said().includes("Fill this in."),
+    };
+    await typeDay("Due", "3/5/2026");
+    await press("Start the run");
+
+    expect({
+      address,
+      cleared,
+      asked: asked.map(({ input }) => input),
+    }).toStrictEqual({
+      address: true,
+      cleared: { asked: 0, said: true },
+      asked: [{ contact: "ada@acme.test", due: "2026-03-05" }],
+    });
+  });
+
+  it("takes money as an amount and a currency, sent in that currency's smallest unit, and one of a few choices, with none made for the person", async () => {
+    const { asked } = await shown(
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
+      {
+        version: 3,
+        args: {
+          type: "object",
+          properties: {
+            total: {
+              type: "object",
+              properties: {
+                minorUnits: { type: "integer" },
+                currency: { type: "string", pattern: "^[A-Z]{3}$" },
+              },
+              required: ["minorUnits", "currency"],
+              additionalProperties: false,
+              "x-grasp-value": { kind: "money" },
+            },
+            tone: { type: "string", enum: ["warm", "formal"] },
+          },
+          required: ["total", "tone"],
+        },
+      }
+    );
+    const amount = 'input[aria-label="Amount"]';
+    const currency = 'input[aria-label="Currency"]';
+    const wrongAmount = "Type an amount, such as 100.00, and a currency";
+    await press("Run");
+    const fields = said();
+    await press("Start the run");
+    const blank = said().includes(wrongAmount);
+    await set(amount, "1234.5");
+    await set(currency, "eur");
+    await press("Start the run");
+    const unchosen = {
+      asked: asked.length,
+      said: said().includes("Fill this in."),
+    };
+    await set("select", "formal");
+    await press("Start the run");
+    // The yen has no smaller unit: a half of one is refused, never rounded.
+    await set(currency, "JPY");
+    await press("Start the run");
+    const half = { asked: asked.length, said: said().includes(wrongAmount) };
+    await set(amount, "1234");
+    await press("Start the run");
+
+    expect(fields).not.toContain("Minor units");
+    expect({ blank, unchosen, half }).toStrictEqual({
+      blank: true,
+      unchosen: { asked: 0, said: true },
+      half: { asked: 1, said: true },
+    });
+    expect(asked.map(({ input }) => input)).toStrictEqual([
+      { total: { minorUnits: 123_450, currency: "EUR" }, tone: "formal" },
+      { total: { minorUnits: 1234, currency: "JPY" }, tone: "formal" },
+    ]);
+  });
+
+  it("has a moment a workflow waits for picked as a day and a time, sent as the milliseconds they are here, and asked for again once cleared", async () => {
+    const { asked } = await shown(
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
+      {
+        version: 3,
+        args: {
+          type: "object",
+          properties: {
+            startsAt: {
+              type: "integer",
+              "x-grasp-value": { kind: "timestamp" },
+            },
+            // Kept as text, as before: only the mark makes it a number.
+            endsAt: { type: "string", format: "date-time" },
+          },
+          required: ["startsAt", "endsAt"],
+        },
+      }
+    );
+    const time = 'input[aria-label="Time of Starts at"]';
+    await press("Run");
+    await typeDay("Ends at", "3/5/2026");
+    await typeDay("Starts at", "3/4/2026");
+    await set(time, "14:30");
+    await press("Start the run");
+    await typeDay("Starts at", "");
+    await press("Start the run");
+    const cleared = {
+      asked: asked.length,
+      said: said().includes("Fill this in."),
+    };
+    await typeDay("Starts at", "3/6/2026");
+    await press("Start the run");
+
+    const endsAt = new Date("2026-03-05T09:00").toISOString();
+    expect(cleared).toStrictEqual({ asked: 1, said: true });
+    expect(asked.map(({ input }) => input)).toStrictEqual([
+      { startsAt: new Date("2026-03-04T14:30").getTime(), endsAt },
+      // The time stays as it was picked while its day is changed.
+      { startsAt: new Date("2026-03-06T14:30").getTime(), endsAt },
+    ]);
+  });
+
+  it("reads a number and an amount as the page's language writes them, holds them to their limits, and refuses one that may be another", async () => {
+    const { asked } = await shown(
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
+      {
+        version: 3,
+        args: {
+          type: "object",
+          properties: {
+            order: { type: "number", maximum: 1500.5 },
+            total: { type: "object", "x-grasp-value": { kind: "money" } },
+          },
+          required: ["order", "total"],
+        },
+      }
+    );
+    const tried = async (order: string, amount: string): Promise<string> => {
+      await type("Order", order);
+      await set('input[aria-label="Amount"]', amount);
+      await set('input[aria-label="Currency"]', "KWD");
+      const before = asked.length;
+      await press("Start the run");
+      return asked.length > before
+        ? JSON.stringify(asked.at(-1)?.input)
+        : [...document.querySelectorAll("form [role='alert']")]
+            .map((each) => each.textContent)
+            .join(" ");
+    };
+    const inBoth = async (): Promise<string[]> => [
+      await tried("1,000", "1,000"),
+      await tried("1.000", "1.000"),
+      await tried("2000", "1"),
+    ];
+    await press("Run");
+    const english = await inBoth();
+    await act(async () => {
+      i18n.loadAndActivate({ locale: "nl", messages: {} });
+      await settled();
+    });
+    const dutch = await inBoth();
+    const cents = await tried("0,004", "12,5");
+    const unclear = await tried("1.5", "1");
+    await act(async () => {
+      i18n.loadAndActivate({ locale: "en", messages: {} });
+      await settled();
+    });
+
+    const thousand =
+      '{"order":1000,"total":{"minorUnits":1000000,"currency":"KWD"}}';
+    const one = '{"order":1,"total":{"minorUnits":1000,"currency":"KWD"}}';
+    expect({ english, dutch }).toStrictEqual({
+      english: [thousand, one, "Type 1,500.5 or less."],
+      dutch: [one, thousand, "Type 1.500,5 or less."],
+    });
+    expect(cents).toBe(
+      '{"order":0.004,"total":{"minorUnits":12500,"currency":"KWD"}}'
+    );
+    expect(unclear).toBe("Type a number.");
+  });
+
+  it("tells the parts of a date with a time and of money apart by name, in a group of their field's, and marks them where it is wrong", async () => {
+    await shown(
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
+      {
+        version: 3,
+        args: {
+          type: "object",
+          properties: {
+            due: { type: "string", format: "date" },
+            startsAt: { type: "string", format: "date-time" },
+            total: { type: "object", "x-grasp-value": { kind: "money" } },
+          },
+          required: ["due", "startsAt", "total"],
+        },
+      }
+    );
+    const parts = (group: string) =>
+      [
+        ...document.querySelectorAll(`fieldset[aria-label="${group}"] input`),
+      ].map((each) => [nameOf(each), each.getAttribute("aria-invalid")]);
+    await press("Run");
+    const names = [...document.querySelectorAll("form input")].map(nameOf);
+    await typeDay("Due", "3/4/2026");
+    await press("Start the run");
+    const undated = parts("Starts at");
+    await typeDay("Starts at", "3/4/2026");
+    await press("Start the run");
+
+    expect(names).toStrictEqual([
+      "Due",
+      "Starts at",
+      "Time of Starts at",
+      "Amount",
+      "Currency",
+    ]);
+    expect(undated).toStrictEqual([
+      ["Starts at", "true"],
+      ["Time of Starts at", "true"],
+    ]);
+    expect(parts("Total")).toStrictEqual([
+      ["Amount", "true"],
+      ["Currency", "true"],
+    ]);
+    expect(
+      document.querySelector('fieldset[aria-label="Total"] [role="alert"]')
+        ?.textContent
+    ).toContain("Type an amount");
+  });
+
   it("names the person picked apart from someone of the same name, with no Teams heading where the organization has no teams", async () => {
     await shown(
-      () => <StartIndependentRun live={1} workflow="workflow-1" />,
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
       {
         version: 3,
         args: {
@@ -413,7 +1019,13 @@ describe("starting a workflow by hand", () => {
 
   it("sends the same input again under its key after a start whose answer was lost, and input changed since under a new one", async () => {
     const { asked, keys, peopleRead } = await shown(
-      () => <StartIndependentRun live={1} workflow="workflow-1" />,
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
       form,
       [
         new CoreDroppedError(new Error("socket closed")),
@@ -421,11 +1033,11 @@ describe("starting a workflow by hand", () => {
       ]
     );
     await press("Run");
-    await type("who", "Ada");
-    await type("times", "2");
+    await type("Who", "Ada");
+    await type("Times", "2");
     await press("Start the run");
     await press("Start the run");
-    await type("times", "3");
+    await type("Times", "3");
     await press("Start the run");
     const [lost, again, changed] = keys;
 
@@ -453,17 +1065,32 @@ describe("starting a workflow by hand", () => {
   });
 
   it("offers no Run for a workflow core gives no version to start", async () => {
-    await shown(() => <StartIndependentRun live={1} workflow="workflow-1" />, {
-      version: null,
-      args: null,
-    });
+    await shown(
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
+      {
+        version: null,
+        args: null,
+      }
+    );
 
     expect(button("Run")).toBeUndefined();
   });
 
   it("says why it can't offer Run when core can't say how the workflow starts", async () => {
     await shown(
-      () => <StartIndependentRun live={1} workflow="workflow-1" />,
+      () => (
+        <StartIndependentRun
+          name="Invoice review"
+          live={1}
+          workflow="workflow-1"
+        />
+      ),
       workflowResourceErrors.create("workflow.resource_unavailable")
     );
 
@@ -480,6 +1107,7 @@ describe("starting a workflow by hand", () => {
     await shown(
       () => (
         <StartIndependentRun
+          name="Invoice review"
           live={1}
           onFiles={() => {
             shownFiles.push("files");
@@ -491,8 +1119,8 @@ describe("starting a workflow by hand", () => {
       [workflowResourceErrors.create("workflow.binding_unapproved")]
     );
     await press("Run");
-    await type("who", "Ada");
-    await type("times", "2");
+    await type("Who", "Ada");
+    await type("Times", "2");
     await press("Start the run");
     const refused = said().includes(
       "Ask an admin to approve it under the workflow's Settings › What it may use."
@@ -536,7 +1164,11 @@ describe("starting a workflow by hand", () => {
           >
             Publish v4
           </button>
-          <StartIndependentRun live={live} workflow="workflow-1" />
+          <StartIndependentRun
+            name="Invoice review"
+            live={live}
+            workflow="workflow-1"
+          />
         </>
       );
     };

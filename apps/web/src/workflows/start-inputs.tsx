@@ -8,8 +8,9 @@ import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { FactRow } from "../frame/setting-row.tsx";
 import { GroupLine, SettingsGroup } from "../frame/settings-group.tsx";
-import { startFieldsOf } from "./start-input.ts";
-import type { StartField } from "./start-input.ts";
+import { fieldLabel } from "../inbox/json-fields.tsx";
+import { asksOf } from "./trigger-inputs.ts";
+import type { Ask } from "./trigger-inputs.ts";
 
 // What a run of a workflow is given as it starts, as its live version asks
 // for it (`workflowResources.startForm`, the form Run fills in): a row each,
@@ -20,10 +21,7 @@ import type { StartField } from "./start-input.ts";
 // at all where people looked for what it asks for, so both stand there.
 
 /** What each kind of input takes, in words, required or not: each a whole message. */
-const kindWords: Record<
-  StartField["kind"],
-  { required: MessageDescriptor; optional: MessageDescriptor }
-> = {
+const kindWords = {
   text: {
     required: msg({ message: "Text", context: "what a workflow input takes" }),
     optional: msg({
@@ -71,29 +69,83 @@ const kindWords: Record<
       context: "what a workflow input takes",
     }),
   },
+  date: {
+    required: msg({
+      message: "A date",
+      context: "what a workflow input takes",
+    }),
+    optional: msg({
+      message: "A date, optional",
+      context: "what a workflow input takes",
+    }),
+  },
+  money: {
+    required: msg({
+      message: "An amount of money",
+      context: "what a workflow input takes",
+    }),
+    optional: msg({
+      message: "An amount of money, optional",
+      context: "what a workflow input takes",
+    }),
+  },
+  list: {
+    required: msg({
+      message: "A list",
+      context: "what a workflow input takes",
+    }),
+    optional: msg({
+      message: "A list, optional",
+      context: "what a workflow input takes",
+    }),
+  },
+  details: {
+    required: msg({
+      message: "Several details",
+      context: "what a workflow input takes",
+    }),
+    optional: msg({
+      message: "Several details, optional",
+      context: "what a workflow input takes",
+    }),
+  },
+} satisfies Record<
+  string,
+  { required: MessageDescriptor; optional: MessageDescriptor }
+>;
+
+/** Which of the words above say what `ask` takes. */
+const kindOf = ({ person, shape }: Ask): keyof typeof kindWords => {
+  if (person) {
+    return "person";
+  }
+  return shape.kind === "group" ||
+    shape.kind === "any" ||
+    shape.kind === "fixed"
+    ? "details"
+    : shape.kind;
 };
 
 /** The rows of a live version's inputs, or one calm line. */
 const InputRows = ({ form }: { form: WorkflowStartForm }) => {
   const { t, i18n } = useLingui();
-  const fields = form.args === null ? undefined : startFieldsOf(form.args);
-  if (fields === undefined) {
-    return <GroupLine>{t`A run starts with a JSON value.`}</GroupLine>;
+  const asks = asksOf(form.args);
+  if (asks === undefined) {
+    return <GroupLine>{t`A run starts with one value.`}</GroupLine>;
   }
-  if (fields.length === 0) {
+  if (asks.length === 0) {
     return <GroupLine>{t`A run asks for nothing to start.`}</GroupLine>;
   }
   return (
     <FieldGroup>
-      {fields.map((field) => (
-        <FactRow key={field.name} label={field.name}>
-          {i18n._(
-            field.required
-              ? kindWords[field.kind].required
-              : kindWords[field.kind].optional
-          )}
-        </FactRow>
-      ))}
+      {asks.map((ask) => {
+        const words = kindWords[kindOf(ask)];
+        return (
+          <FactRow key={ask.name} label={fieldLabel(ask.name)}>
+            {i18n._(ask.required ? words.required : words.optional)}
+          </FactRow>
+        );
+      })}
     </FieldGroup>
   );
 };

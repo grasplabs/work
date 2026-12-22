@@ -41,7 +41,7 @@ const running: ListedRun = {
   name: "invoices",
   version: 1,
   startedBy: { type: "person", userId: "me" },
-  source: "person",
+  source: "schedule",
   status: "running",
   createdAt: "2026-12-05T09:00:00.000Z",
   endedAt: null,
@@ -97,7 +97,16 @@ const everyRun = [
 const shown = async ({
   runs = [running],
   activity = null,
-}: { runs?: ListedRun[]; activity?: RunActivity | null } = {}) => {
+  pageSize = 100,
+  at = "/workflows/runs",
+}: {
+  runs?: ListedRun[];
+  activity?: RunActivity | null;
+  /** How many runs core lists at a time. */
+  pageSize?: number;
+  /** The address it opens at. */
+  at?: string;
+} = {}) => {
   const reads: RunFilter[] = [];
   const session = {
     members: { list: async () => await Promise.resolve([]) },
@@ -113,6 +122,7 @@ const shown = async ({
           id,
           status: "failed",
           principal: "another",
+          source: "email",
           endedAt: "2026-12-05T09:00:01.000Z",
         }),
       runTrace: async () =>
@@ -148,16 +158,20 @@ const shown = async ({
           cutOff: 0,
           unseen: 0,
         }),
-      // The runs under no filter, else those of its status.
+      // The runs its filter lets through, `pageSize` at a time.
       runs: async (filter: RunFilter): Promise<RunsPage> => {
         reads.push(filter);
         await Promise.resolve();
+        const matched = runs.filter(
+          ({ status, workflowId }) =>
+            (filter.status === undefined || filter.status === status) &&
+            (filter.workflow === undefined || filter.workflow === workflowId)
+        );
+        const from = Number(filter.after ?? 0);
+        const to = from + pageSize;
         return {
-          runs: runs.filter(
-            ({ status }) =>
-              filter.status === undefined || filter.status === status
-          ),
-          next: null,
+          runs: matched.slice(from, to),
+          next: to < matched.length ? String(to) : null,
         };
       },
     },
@@ -183,7 +197,7 @@ const shown = async ({
   const page = Route.update(pageAt as Parameters<typeof Route.update>[0]);
   const router = createRouter({
     routeTree: top.addChildren([shell.addChildren([page])]),
-    history: createMemoryHistory({ initialEntries: ["/workflows/runs"] }),
+    history: createMemoryHistory({ initialEntries: [at] }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -227,7 +241,19 @@ const statusNamed = (words: string): Element | undefined =>
     each.textContent.startsWith(words)
   );
 
-describe("Workflows › Runs, filtered by status", () => {
+/** The runs its rows open, in their order. */
+const rows = (): (string | null)[] =>
+  [...document.querySelectorAll("a[data-row-target]")].map((link) =>
+    new URLSearchParams(link.getAttribute("href")?.split("?")[1]).get("run")
+  );
+
+/** The way to the runs after those shown, if there is one. */
+const older = (): Element | undefined =>
+  [...document.querySelectorAll("button")].find((each) =>
+    each.textContent.includes("Show older runs")
+  );
+
+describe("Workflows › Runs, filtered by status and workflow", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -256,6 +282,25 @@ describe("Workflows › Runs, filtered by status", () => {
       address: "/workflows/runs?status=failed",
       reads: [{}, { status: "failed" }],
       none: true,
+    });
+  });
+
+  it("lists the runs of the workflow a link names, read for it, and older ones under them as asked, each once", async () => {
+    const { reads } = await shown({
+      at: "/workflows/runs?workflow=invoices",
+      runs: everyRun,
+      pageSize: 1,
+    });
+    await turns(10);
+    const first = rows();
+    await press(older());
+    await turns(10);
+
+    expect({ first, all: rows(), more: older(), reads }).toStrictEqual({
+      first: ["run-1"],
+      all: ["run-1", "run-3"],
+      more: undefined,
+      reads: [{ workflow: "invoices" }, { workflow: "invoices", after: "1" }],
     });
   });
 

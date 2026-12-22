@@ -1,5 +1,5 @@
 import type { WorkflowRunStatus } from "@grasp-os/shared/workflow-resources";
-import type { RunStatus } from "@grasp-os/shared/workflows";
+import type { RunSource, RunStatus } from "@grasp-os/shared/workflows";
 import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -31,6 +31,33 @@ export const runStatusLabels: Readonly<
   failed: msg({ message: "Failed", context: "status of a workflow run" }),
   cancelled: msg({ message: "Stopped", context: "status of a workflow run" }),
 };
+
+/** What started a run, in words: how a run is told from the others of its workflow. */
+export const runSourceLabels: Readonly<Record<RunSource, MessageDescriptor>> = {
+  person: msg({ message: "By hand", context: "what started a run" }),
+  app: msg({ message: "From an app", context: "what started a run" }),
+  agent: msg({ message: "By an agent", context: "what started a run" }),
+  schedule: msg({ message: "On schedule", context: "what started a run" }),
+  connector: msg({ message: "From an event", context: "what started a run" }),
+  email: msg({ message: "From an email", context: "what started a run" }),
+  webhook: msg({ message: "From a webhook", context: "what started a run" }),
+  trigger: msg({ message: "Automatically", context: "what started a run" }),
+};
+
+/**
+ * How a test stands that ran to its end but whose result the reader isn't
+ * shown (kept from them, or gone): over, and no word that it went well.
+ */
+export const endedLabel = msg({
+  message: "Ended",
+  context: "status of a workflow run",
+});
+
+/** Whether `run`, a test, ran to its end with no result to show for it. */
+export const endsUnseen = (run: {
+  status: AnyRunStatus;
+  result?: unknown;
+}): boolean => run.status === "completed" && run.result === undefined;
 
 /**
  * How a run's status stands as a Badge: warning only where it waits for

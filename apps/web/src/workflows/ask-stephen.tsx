@@ -1,6 +1,7 @@
 import { FieldStatus } from "@grasp-os/ui/components/field";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import { SettingRow } from "../frame/setting-row.tsx";
@@ -11,7 +12,12 @@ import { useCoreAction } from "../use-core-action.ts";
 // they turn it on. He offers it on a card to anyone who could start it
 // themselves, and it starts, as them, only when they press Start.
 
-/** The owner's switch for letting people ask Stephen to start `workflow`. */
+const styles = stylex.create({
+  // On the row's end edge, under its name too, as on a phone.
+  end: { marginInlineStart: "auto" },
+});
+
+/** The owner's switch for letting people start `workflow` from Teams, where Stephen answers them. */
 export const AskStephen = ({
   workflow,
   askable,
@@ -34,13 +40,14 @@ export const AskStephen = ({
   return (
     <SettingRow
       error={failure}
-      info={t`Stephen can offer it in Microsoft Teams to anyone who may start it. It starts only when they press Start, and runs as them.`}
-      label={t`Let people ask Stephen to start it`}
+      info={t`Stephen, Grasp in Microsoft Teams, can offer it to anyone who may start it. It starts only when they press Start, and runs as them.`}
+      label={t`Start from Microsoft Teams`}
     >
       <>
         <Switch
           checked={on}
           disabled={busy}
+          style={styles.end}
           onCheckedChange={(next) => {
             void change(next);
           }}

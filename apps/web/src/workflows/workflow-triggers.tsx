@@ -1,10 +1,8 @@
-import type {
-  ConnectionEvent,
-  ListedConnection,
-} from "@grasp-os/shared/connect";
+import type { ListedConnection } from "@grasp-os/shared/connect";
 import type { EventSource } from "@grasp-os/shared/event-sources";
 import { taggedAddress } from "@grasp-os/shared/inbound-mail";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
+import type { StartPrefill } from "@grasp-os/shared/start-prefill";
 import type { WorkflowStartForm } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowTrigger } from "@grasp-os/shared/workflow-triggers";
 import {
@@ -19,34 +17,12 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@grasp-os/ui/components/alert-dialog";
 import { Badge } from "@grasp-os/ui/components/badge";
-import type { BadgeVariant } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import { CopyButton } from "@grasp-os/ui/components/copy-button";
-import {
-  Dialog,
-  DialogBody,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@grasp-os/ui/components/dialog";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-} from "@grasp-os/ui/components/empty";
-import {
-  Field,
-  FieldDescription,
-  FieldLabel,
-} from "@grasp-os/ui/components/field";
-import { Form, FormRow } from "@grasp-os/ui/components/form";
-import { Input } from "@grasp-os/ui/components/input";
+import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
+import type { DropdownMenuMoreItem } from "@grasp-os/ui/components/dropdown-menu";
 import {
   Item,
   ItemActions,
@@ -56,92 +32,81 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
-import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
+import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
-import { Textarea } from "@grasp-os/ui/components/textarea";
 import {
-  CableIcon,
-  CalendarIcon,
   Icon,
-  LinkIcon,
-  MailIcon,
+  PauseIcon,
+  PencilIcon,
+  PlayIcon,
   PlusIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
-import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, ph } from "@lingui/core/macro";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useId, useState } from "react";
-import { z } from "zod";
+import { Link, useRouter } from "@tanstack/react-router";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { flushSync } from "react-dom";
 
-import { eventNameOf } from "../connections/event-names.ts";
-import type { CoreConnection } from "../core-connection.ts";
 import { ErrorText } from "../error-text.tsx";
-import { codeOf, failureText } from "../error-words.ts";
-import { formatDateTime } from "../format.ts";
+import { failureText } from "../error-words.ts";
+import { LoadingLines } from "../frame/page-states.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { useHeldDialog } from "./held-dialog.ts";
-import { workflowVersions } from "./reads.ts";
 import { SectionCard } from "./section-card.tsx";
-import { inputSketchOf } from "./start-input.ts";
-import { ExpectedInput } from "./start-run.tsx";
+import {
+  askedKey,
+  heldTrigger,
+  KindChoice,
+  kindIcons,
+  startFormOf,
+  TriggerForm,
+  useTriggerDraft,
+} from "./trigger-add.tsx";
+import type { AddedKind, FormOf } from "./trigger-add.tsx";
+import { RecentEmails } from "./trigger-arrivals.tsx";
 import {
   summaryOf,
   triggerDescription,
   triggerLabel,
 } from "./trigger-description.ts";
+import { isUnmet, unmetBy } from "./trigger-inputs.ts";
+import {
+  awaitsApproval,
+  readinessBadge,
+  readinessOf,
+  readinessText,
+} from "./trigger-readiness.ts";
+import type { Readiness, StartedWorkflow } from "./trigger-readiness.ts";
 
-// When an independent workflow runs, in its Settings (GRA-1303): what starts it on
+// How a workflow starts, in the Start of its canvas and in its Settings
+// alike (GRA-1303): by hand or from a chat, always, and by what starts it on
 // its own, as core lists its triggers (`workflowResources.triggers`):
 // every one to its builders and the organization's admins, a person's own
-// to anyone else. Its builders add a schedule (a cron expression in a time
-// zone, with the input each run starts with) or a connection's event (a
-// connection first, then one of the events it reports, in its connector's
-// words, with how the event becomes the run's input)
-// or an email to an address of its own (the organization's inbox with
-// `+` and a code nobody can guess, which core makes; the name they give
-// it is only its label), with how the message becomes the run's input,
-// shown by its label and its whole address, with a button to copy it;
-// where the deployment has no inbox, each says inbound mail isn't set
-// up. A trigger starts the workflow's live version, whichever
-// that is as it starts, and acts for whoever made it: they alone turn it
-// on again; its builders
-// and admins turn it off and delete it (deleting asks first). A schedule
-// whose starts kept failing stopped, and says so, with Turn on again for
-// its owner. Core decides every change again (trigger-resources.ts) and
-// what it refuses is said where it was asked; nothing starts until an
-// admin grants the trigger `start` on the workflow, and a connector
-// trigger hears nothing until one grants it its event's read on its
-// connection; core asks for both as the trigger is created. Each trigger
-// says while it waits for either, and once refused offers to ask again
-// for whatever was refused. A connection's trigger whose connection now
-// reports its event otherwise (a release of its connector changed how)
-// says it no longer listens, and to add it again. One compact card, a
-// row per trigger with its
-// kind's mark (a provider's mark waits for the product's brand logos,
-// which Damsko draws none of); a new trigger is added in a dialog.
+// to anyone else. Its builders add an email (to an address of its own, which
+// core makes, shown whole with a button to copy it), a schedule, an event a
+// connection reports or a webhook's, each with what its runs start with
+// (trigger-add.tsx), before the workflow is published too: nothing starts
+// until a version is live. A trigger starts the live version, whichever
+// that is as it starts, and acts for whoever made it: they alone change it
+// or turn it on again; its builders and admins turn it off and delete it
+// (deleting asks first). Core decides every change again
+// (trigger-resources.ts) and what it refuses is said where it was asked.
 //
-// A webhook trigger (GRA-1560) starts on the events of one of the
-// workspace's event sources, of one type, chosen by name: an admin makes
-// the sources, with their URLs and secrets, in Workflows › Webhooks.
+// Each says one thing of where it stands (trigger-readiness.ts): the first
+// that keeps it from starting a run, with what to do about it. Core asks for
+// its approvals as it is created; once refused, whoever manages it may ask
+// again. A published change that asks for more than a trigger fills in is
+// said on it before and after.
 
 /** What starts a run of `trigger`, in words; an email trigger by its name when it has one. */
-const TriggerWhat = ({
-  trigger,
-  connections,
-}: {
-  trigger: WorkflowTrigger;
-  connections: readonly ListedConnection[];
-}) => {
+const whatOf = (
+  trigger: WorkflowTrigger,
+  connections: readonly ListedConnection[]
+): string => {
   const label = triggerLabel(trigger);
   if (label !== null) {
     return label;
@@ -161,14 +126,7 @@ const TriggerWhat = ({
 };
 
 const styles = stylex.create({
-  triggers: { display: "flex", flexDirection: "column", gap: space["4"] },
-  // Under a row's title: its state, and what it waits for.
-  line: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: space["2"],
-  },
+  // Under a row's title: where it stands, and what to do about it.
   lines: {
     display: "flex",
     flexDirection: "column",
@@ -176,55 +134,31 @@ const styles = stylex.create({
     gap: space["2"],
     paddingTop: space["1"],
   },
-  actions: {
+  // An address beside its Copy, whole however narrow the panel is.
+  address: {
     display: "flex",
-    flexWrap: "wrap",
     alignItems: "center",
-    justifyContent: "flex-end",
-    gap: space["1"],
+    gap: space["2"],
+    minWidth: 0,
+    overflowWrap: "anywhere",
   },
-  // What core said is wrong with a config it refused, one line each.
-  issues: {
-    margin: 0,
-    paddingInlineStart: space["5"],
-    color: colors.destructive,
-    fontSize: font.textSm,
-    lineHeight: font.textSmLine,
+  addressText: { minWidth: 0 },
+  // The list, the choice of a kind or the form of one, focus landing on it
+  // as one takes the other's place.
+  stage: { outline: "none", display: "grid", rowGap: space["4"] },
+  foot: {
+    display: "flex",
+    justifyContent: "flex-end",
+    gap: space["2"],
   },
 });
 
-/** The kind of trigger's icon. */
-const kindIcons: Record<WorkflowTrigger["kind"], IconData> = {
-  schedule: CalendarIcon,
-  email: MailIcon,
-  webhook: LinkIcon,
-  connector: CableIcon,
-};
-
-/**
- * Where an email trigger's mail goes: its whole address, the
- * organization's inbox with its tag, with a button to copy it; or that no
- * email reaches it while the organization has no inbox.
- */
-const TriggerAddress = ({
-  trigger,
-  inbox,
-}: {
-  trigger: WorkflowTrigger;
-  inbox: string | null;
-}) => {
+/** Where an email trigger's mail goes: its whole address, to copy. */
+const TriggerAddress = ({ address }: { address: string }) => {
   const { t } = useLingui();
-  if (inbox === null || trigger.address === null) {
-    return (
-      <Text as="span" color="muted" size="sm">
-        {t`Incoming email isn't set up for this organization, so no email reaches it.`}
-      </Text>
-    );
-  }
-  const address = taggedAddress(inbox, trigger.address);
   return (
-    <span {...stylex.props(styles.line)}>
-      <Text as="span" size="sm">
+    <span {...stylex.props(styles.address)}>
+      <Text as="span" size="sm" style={styles.addressText}>
         {address}
       </Text>
       <CopyButton aria-label={t`Copy the address`} value={address} />
@@ -232,192 +166,24 @@ const TriggerAddress = ({
   );
 };
 
-/** A trigger's mark: its kind's icon. */
-const TriggerMark = ({ trigger }: { trigger: WorkflowTrigger }) => (
-  <ItemMedia>
-    <Icon icon={kindIcons[trigger.kind]} />
-  </ItemMedia>
-);
-
-/**
- * Where `trigger` stands: off, stopped, or when it next starts a run. Off
- * wins: a stopped trigger someone turned off says so, not that it stopped.
- */
-const TriggerState = ({ trigger }: { trigger: WorkflowTrigger }) => {
-  const { t } = useLingui();
-  if (!trigger.enabled) {
-    return (
-      <Badge size="sm">
-        {t({ message: "Off", context: "a trigger that is turned off" })}
-      </Badge>
-    );
-  }
-  if (trigger.stopped) {
-    return (
-      <Badge size="sm" variant="warning">
-        {t`Stopped`}
-      </Badge>
-    );
-  }
-  if (trigger.eventChanged) {
-    return (
-      <Badge size="sm" variant="warning">
-        {t`Not listening`}
-      </Badge>
-    );
-  }
-  const next =
-    trigger.nextAt === null ? undefined : formatDateTime(trigger.nextAt);
-  return next === undefined ? (
-    <Badge size="sm" variant="success">
-      {t({ message: "On", context: "a trigger that is turned on" })}
-    </Badge>
-  ) : (
-    t`Next run: ${next}`
-  );
-};
-
-/** A permission a trigger asks an admin for, and where it stands. */
-interface Asked {
-  what: "start" | "events";
-  status: WorkflowTrigger["start"];
-}
-
-/** What waiting for, being refused or never asking for `what` means, in words. */
-const askedTexts = {
-  start: {
-    requested: msg`It starts nothing until an admin allows it to start this workflow.`,
-    revoked: msg`An admin declined or withdrew this trigger, so it starts nothing.`,
-    never: msg`No admin has been asked to let it start this workflow: it starts nothing until one allows it.`,
-  },
-  events: {
-    requested: msg`It hears nothing until an admin allows it to read these events on its connection.`,
-    revoked: msg`An admin declined or withdrew this trigger's access to these events, so it doesn't react to them.`,
-    never: msg`No admin has been asked to let it read these events on its connection: it hears nothing until one allows it.`,
-  },
-} as const satisfies Record<
-  Asked["what"],
-  Record<"requested" | "revoked" | "never", MessageDescriptor>
->;
-
-/** Each status of a permission not granted, as its badge says it. */
-const askedBadge = (
-  status: Asked["status"]
-): { variant: BadgeVariant; words: MessageDescriptor } => {
-  if (status === "requested") {
-    return { variant: "warning", words: msg`Waiting for an admin` };
-  }
-  // Never asked (a trigger made before triggers asked as they were
-  // created): nobody refused it, so it isn't said to be refused.
-  if (status === null) {
-    return { variant: "warning", words: msg`Not requested yet` };
-  }
-  return { variant: "destructive", words: msg`Not allowed` };
-};
-
-/** Where one of a trigger's permissions that isn't granted stands. */
-const AskedLine = ({ what, status }: Asked) => {
-  const { t } = useLingui();
-  const { variant, words } = askedBadge(status);
-  let text: MessageDescriptor = askedTexts[what].revoked;
-  if (status === "requested") {
-    text = askedTexts[what].requested;
-  } else if (status === null) {
-    text = askedTexts[what].never;
-  }
-  return (
-    <span {...stylex.props(styles.line)}>
-      <Badge size="sm" variant={variant}>
-        {t(words)}
-      </Badge>
-      <Text as="span" color="muted" size="sm">
-        {t(text)}
-      </Text>
-    </span>
-  );
-};
-
-/**
- * What `trigger` asks an admin for as it is created: to start its
- * workflow, and for a connector trigger to read its event on its
- * connection. Each it holds says nothing; each else says that it waits,
- * was refused or taken back, or was never asked. Whoever manages it may
- * ask again for each refused or never asked, at once (`onAsk`).
- */
-const TriggerAccess = ({
-  asked,
-  manages,
-  busy,
-  onAsk,
-}: {
-  asked: readonly Asked[];
-  manages: boolean;
-  busy: boolean;
-  onAsk: () => void;
-}) => {
-  const { t } = useLingui();
-  const open = asked.filter(({ status }) => status !== "active");
-  if (open.length === 0) {
-    return null;
-  }
-  const refused = open.some(({ status }) => status === "revoked");
-  const askable = open.some(
-    ({ status }) => status === "revoked" || status === null
-  );
-  return (
-    <>
-      {open.map(({ what, status }) => (
-        <AskedLine key={what} status={status} what={what} />
-      ))}
-      {manages && askable ? (
-        <Button disabled={busy} onClick={onAsk} size="xs" variant="outline">
-          {refused
-            ? t`Request again`
-            : t({
-                message: "Request",
-                context: "ask an admin to let a trigger start",
-              })}
-        </Button>
-      ) : null}
-    </>
-  );
-};
-
-/**
- * What `trigger` asks an admin for, and where each stands. A connection's
- * trigger that no longer hears its event says nothing of either: what an
- * admin allows changes nothing for it, and asking again would only renew
- * its read of the event as it was. The one thing to do is add it again.
- */
-const askedOf = (trigger: WorkflowTrigger): Asked[] => {
-  if (trigger.eventChanged) {
-    return [];
-  }
-  return [
-    { what: "start", status: trigger.start },
-    ...(trigger.kind === "connector"
-      ? [{ what: "events" as const, status: trigger.events }]
-      : []),
-  ];
-};
+/** Whether a permission of `status` may be asked for: it was refused, or never was. */
+const isAskable = (status: WorkflowTrigger["start"]): boolean =>
+  status === "revoked" || status === null;
 
 /**
  * The requests that ask again for what `trigger` was refused or never
  * asked for, under the names it asked with as it was created: a refused
- * or revoked one no longer holds them.
+ * or revoked one no longer holds them. None for one that no longer hears its
+ * event: asking would only renew its read of the event as it was.
  */
-const requestsAgain = (trigger: WorkflowTrigger): PermissionRequest[] =>
-  askedOf(trigger).flatMap(({ what, status }) => {
-    if (status !== "revoked" && status !== null) {
-      return [];
-    }
-    if (what === "start") {
-      return [triggerStartRequest(trigger.id, trigger.workflowId)];
-    }
-    const { connection, eventAction } = summaryOf(trigger);
-    return connection === null || eventAction === null
-      ? []
-      : [
+const requestsAgain = (trigger: WorkflowTrigger): PermissionRequest[] => {
+  const { connection, eventAction } = summaryOf(trigger);
+  return [
+    ...(isAskable(trigger.start)
+      ? [triggerStartRequest(trigger.id, trigger.workflowId)]
+      : []),
+    ...(isAskable(trigger.events) && connection !== null && eventAction !== null
+      ? [
           triggerEventsRequest(
             trigger.id,
             {
@@ -426,36 +192,222 @@ const requestsAgain = (trigger: WorkflowTrigger): PermissionRequest[] =>
             },
             eventAction
           ),
-        ];
-  });
+        ]
+      : []),
+  ];
+};
 
 /** What a row's change asks of core's triggers. */
 type TriggersApi = Parameters<
   Parameters<ReturnType<typeof useCoreAction>["run"]>[0]
 >[0]["workflowResources"]["triggers"];
 
+/** The way every workflow starts, and whether it can now. */
+const ByHandRow = ({
+  live,
+  paused,
+  unapproved = 0,
+}: Pick<StartedWorkflow, "live" | "paused" | "unapproved">) => {
+  const { t } = useLingui();
+  let when = t`Anyone it's shared with.`;
+  if (live === null) {
+    when = t`Anyone it's shared with, once published.`;
+  } else if (paused) {
+    when = t`Nobody can start it while it's paused.`;
+  } else if (unapproved > 0) {
+    when = t`Nobody can start it until what it uses is approved.`;
+  }
+  return (
+    <Item size="xs">
+      <ItemMedia variant="icon">
+        <Icon icon={PlayIcon} />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{t`By hand or from a chat`}</ItemTitle>
+        <ItemDescription>{when}</ItemDescription>
+      </ItemContent>
+    </Item>
+  );
+};
+
+/** Where a trigger stands, in a badge and a sentence, and the one thing to do about it. */
+const TriggerNotes = ({
+  trigger,
+  started,
+  readiness,
+  later,
+  admin,
+  manages,
+  runsIt,
+  showsArrivals,
+  busy,
+  onEdit,
+  onTurnOn,
+  onAsk,
+}: {
+  trigger: WorkflowTrigger;
+  started: StartedWorkflow;
+  readiness: Readiness;
+  later: boolean;
+  /** Whether the reader is an admin, who allows it in the Inbox. */
+  admin: boolean;
+  manages: boolean;
+  runsIt: boolean;
+  /** Whether what came in at its address is the reader's to see. */
+  showsArrivals: boolean;
+  busy: boolean;
+  /** Changes it; none where the reader can't. */
+  onEdit: (() => void) | undefined;
+  onTurnOn: () => void;
+  onAsk: () => void;
+}) => {
+  const { t, i18n } = useLingui();
+  const { is } = readiness;
+  const badge = readinessBadge(trigger, readiness);
+  const text = readinessText(trigger, readiness, i18n);
+  let act: { label: string; handleAct: () => void } | undefined;
+  if (is === "unmet" && onEdit !== undefined) {
+    act = {
+      label: t({ message: "Edit", context: "what starts a workflow" }),
+      handleAct: onEdit,
+    };
+  } else if (is === "stopped" && runsIt) {
+    act = { label: t`Turn on again`, handleAct: onTurnOn };
+  } else if (is === "refused" && manages) {
+    act = { label: t`Request again`, handleAct: onAsk };
+  } else if (is === "unasked" && manages) {
+    act = {
+      label: t({
+        message: "Request",
+        context: "ask an admin to let a trigger start",
+      }),
+      handleAct: onAsk,
+    };
+  }
+  return (
+    <>
+      <Badge size="sm" variant={badge.variant}>
+        {i18n._(badge.words)}
+      </Badge>
+      {text === undefined ? null : (
+        <Text as="span" color="muted" size="sm">
+          {text}
+        </Text>
+      )}
+      {trigger.address === null || typeof started.inbox !== "string" ? null : (
+        <TriggerAddress
+          address={taggedAddress(started.inbox, trigger.address)}
+        />
+      )}
+      {act === undefined ? null : (
+        <Button
+          disabled={busy}
+          onClick={act.handleAct}
+          size="xs"
+          variant="outline"
+        >
+          {act.label}
+        </Button>
+      )}
+      {admin && awaitsApproval(trigger, readiness) ? (
+        <TextLink asChild variant="plain">
+          <Link to="/inbox">
+            {t({
+              message: "Allow it",
+              context: "go to the Inbox to allow a trigger",
+            })}
+          </Link>
+        </TextLink>
+      ) : null}
+      {later ? (
+        <Text as="span" color="muted" size="sm">
+          {t`Your draft changes what a run starts with. Edit this once you publish it, or it stops starting runs.`}
+        </Text>
+      ) : null}
+      {showsArrivals ? <RecentEmails trigger={trigger.id} /> : null}
+    </>
+  );
+};
+
+/** The question before a trigger is deleted, held open while it is. */
+const DeleteQuestion = ({
+  kind,
+  asking,
+  onDelete,
+}: {
+  kind: WorkflowTrigger["kind"];
+  asking: ReturnType<typeof useHeldDialog>;
+  onDelete: () => Promise<void>;
+}) => {
+  const { t } = useLingui();
+  return (
+    <AlertDialog onOpenChange={asking.handleOpenChange} open={asking.open}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t`Delete this trigger?`}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {kind === "email"
+              ? t`Its address stops working for good, and a new one will be different. Runs it already started go on. This can't be undone.`
+              : t`It starts no more runs. Runs it already started go on. This can't be undone.`}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel />
+          <Button
+            errorText={t`Not deleted`}
+            onClick={async () => {
+              await asking.hold(onDelete);
+            }}
+            variant="destructive"
+          >
+            {t`Delete the trigger`}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+};
+
 /** One trigger: what starts it, where it stands, and what the reader may change. */
 const TriggerRow = ({
   trigger,
-  connections,
-  inbox,
+  what,
+  started,
+  later,
   me,
+  admin,
   builder,
   onChanged,
+  onEdit,
 }: {
   trigger: WorkflowTrigger;
-  connections: readonly ListedConnection[];
-  /** The organization's inbox; null where none is set. */
-  inbox: string | null;
+  /** What starts it, in words (`whatOf`). */
+  what: string;
+  started: StartedWorkflow;
+  /** Whether it won't fit what the draft asks for, once that is published. */
+  later: boolean;
   me: string;
+  admin: boolean;
   builder: boolean;
-  onChanged: () => Promise<void>;
+  onChanged: () => void;
+  onEdit: () => void;
 }) => {
   const { t } = useLingui();
   const { busy, failure, run } = useCoreAction();
   const own = trigger.owner === me;
   const manages = own || builder;
+  // Turning it on runs it as its owner, so core asks them to build the
+  // workflow still, as it does to change it; turning off and deleting don't.
+  const runsIt = own && builder;
   const deleting = useHeldDialog();
+  const readiness = readinessOf(trigger, started);
+  // A webhook's source and event are what was approved: another is another
+  // trigger. One whose event changed is added again.
+  const editable =
+    runsIt &&
+    trigger.kind !== "webhook" &&
+    trigger.config !== null &&
+    readiness.is !== "changed";
 
   // Whether core made the change; read again whatever came of it, as a
   // change core made can still fail as it reads the trigger back.
@@ -466,8 +418,14 @@ const TriggerRow = ({
       await action(session.workflowResources.triggers);
       return true;
     });
-    await onChanged();
+    onChanged();
     return done === true;
+  };
+
+  const setEnabled = async (enabled: boolean): Promise<void> => {
+    await change(
+      async (triggers) => await triggers.setEnabled(trigger.id, enabled)
+    );
   };
 
   const askAgain = async (): Promise<void> => {
@@ -477,7 +435,7 @@ const TriggerRow = ({
         await session.permissions.request(request);
       }
     });
-    await onChanged();
+    onChanged();
   };
 
   const deleted = async (): Promise<void> => {
@@ -490,860 +448,93 @@ const TriggerRow = ({
     }
   };
 
+  const actions: DropdownMenuMoreItem[] = [
+    ...(editable
+      ? [
+          {
+            label: t({ message: "Edit", context: "what starts a workflow" }),
+            icon: PencilIcon,
+            onSelect: onEdit,
+          },
+        ]
+      : []),
+    {
+      label: trigger.enabled ? t`Turn off` : t`Turn on`,
+      icon: trigger.enabled ? PauseIcon : PlayIcon,
+      disabled: busy || (!trigger.enabled && !runsIt),
+      onSelect: () => {
+        void setEnabled(!trigger.enabled);
+      },
+    },
+    {
+      label: t`Delete`,
+      icon: TrashIcon,
+      variant: "destructive",
+      disabled: busy,
+      onSelect: deleting.show,
+    },
+  ];
+
   return (
-    <Item size="sm">
-      <TriggerMark trigger={trigger} />
+    <Item size="xs">
+      <ItemMedia variant="icon">
+        <Icon icon={kindIcons[trigger.kind]} />
+      </ItemMedia>
       <ItemContent>
-        <ItemTitle>
-          <TriggerWhat connections={connections} trigger={trigger} />
-        </ItemTitle>
-        <ItemDescription>
-          {/* Each in its own box: two runs of text side by side would
-              merge into one and lose the gap between them. */}
-          <span {...stylex.props(styles.line)}>
-            <span>
-              <TriggerState trigger={trigger} />
-            </span>
-          </span>
-        </ItemDescription>
+        <ItemTitle>{what}</ItemTitle>
         <div {...stylex.props(styles.lines)}>
-          {trigger.stopped ? (
-            <Text as="span" color="muted" size="sm">
-              {t`Its runs kept failing to start, so it starts no more until whoever made it turns it on again.`}
-            </Text>
-          ) : null}
-          {trigger.eventChanged ? (
-            <Text as="span" color="muted" size="sm">
-              {t`This connection no longer reports this event as it did when the trigger was added, so the trigger no longer reacts to it. If the connection still offers the event, add the trigger again. Then delete this one.`}
-            </Text>
-          ) : null}
-          {trigger.kind === "email" ? (
-            <TriggerAddress inbox={inbox} trigger={trigger} />
-          ) : null}
-          {trigger.source?.deleted === true ? (
-            <Text as="span" color="muted" size="sm">
-              {t`Its webhook was deleted, so it starts nothing: delete this trigger, or add one on another webhook.`}
-            </Text>
-          ) : null}
-          <TriggerAccess
-            asked={askedOf(trigger)}
+          <TriggerNotes
+            admin={admin}
             busy={busy}
+            later={later}
             manages={manages}
             onAsk={() => {
               void askAgain();
             }}
+            onEdit={editable ? onEdit : undefined}
+            onTurnOn={() => {
+              void setEnabled(true);
+            }}
+            readiness={readiness}
+            runsIt={runsIt}
+            // Before a version is live every email is returned: none to show.
+            showsArrivals={
+              trigger.kind === "email" &&
+              started.live !== null &&
+              (builder || admin)
+            }
+            started={started}
+            trigger={trigger}
           />
           <ErrorText>{failure}</ErrorText>
         </div>
       </ItemContent>
       {manages ? (
         <ItemActions>
-          <div {...stylex.props(styles.actions)}>
-            {/* Turning it on runs it as its owner, so core asks them to
-                build the workflow still; turning off and deleting don't. */}
-            {own && builder && (trigger.stopped || !trigger.enabled) ? (
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  void change(
-                    async (triggers) =>
-                      await triggers.setEnabled(trigger.id, true)
-                  );
-                }}
-                size="sm"
-                variant="outline"
-              >
-                {trigger.stopped ? t`Turn on again` : t`Turn on`}
-              </Button>
-            ) : null}
-            {/* A stopped trigger is still on in core: turned off, it stays
-                off once someone turns it on again elsewhere. */}
-            {trigger.enabled ? (
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  void change(
-                    async (triggers) =>
-                      await triggers.setEnabled(trigger.id, false)
-                  );
-                }}
-                size="sm"
-                variant="outline"
-              >
-                {t({ message: "Turn off", context: "turn a trigger off" })}
-              </Button>
-            ) : null}
-            <AlertDialog
-              onOpenChange={deleting.handleOpenChange}
-              open={deleting.open}
-            >
-              <AlertDialogTrigger asChild>
-                <Button disabled={busy} size="sm" variant="ghost">
-                  <Icon icon={TrashIcon} />
-                  {t({ message: "Delete", context: "delete a trigger" })}
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>{t`Delete this trigger?`}</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    {t`It starts no more runs. Runs it already started go on. This can't be undone.`}
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel />
-                  <Button
-                    errorText={t`Not deleted`}
-                    onClick={async () => {
-                      await deleting.hold(deleted);
-                    }}
-                    variant="destructive"
-                  >
-                    {t`Delete the trigger`}
-                  </Button>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          </div>
+          <DropdownMenuMore aria-label={t`More for ${what}`} items={actions} />
+          <DeleteQuestion
+            asking={deleting}
+            kind={trigger.kind}
+            onDelete={deleted}
+          />
         </ItemActions>
       ) : null}
     </Item>
   );
 };
 
-/** JSON typed into a field, or why it isn't. */
-const jsonOf = (text: string): { ok: true; value: unknown } | { ok: false } => {
-  try {
-    const value: unknown = JSON.parse(text);
-    return { ok: true, value };
-  } catch {
-    return { ok: false };
-  }
-};
+/** What shows in the list's place: the choice of a kind, a new trigger of one, or one being changed; none is the list. */
+type Setting = "choice" | AddedKind | { edit: string };
 
-const refusalSchema = z.object({
-  details: z.object({ issues: z.array(z.string()) }),
-});
-
-/**
- * What core said is wrong with a config it refused, field by field
- * (`details.issues`, core's own words): nothing for any other failure.
- */
-const issuesIn = (error: unknown): string[] => {
-  const refusal = refusalSchema.safeParse(error);
-  return refusal.success ? refusal.data.details.issues : [];
-};
-
-/** The person's own time zone, as the browser has it. */
-const ownTimeZone = (): string =>
-  Intl.DateTimeFormat().resolvedOptions().timeZone;
-
-/**
- * A mapping, as the help text of a connection's trigger and of an email
- * trigger shows one: JSON, never translated. One example for every event
- * a connection reports, as the web knows no event's fields.
- */
-const eventMappingExample = '{"subject": "/payload/subject"}';
-const messageMappingExample = '{"subject": "/subject"}';
-
-/** The kinds of trigger a builder adds here. */
-const addedKinds = ["schedule", "connector", "email", "webhook"] as const;
-
-type AddedKind = (typeof addedKinds)[number];
-
-/** The kinds of trigger a builder adds here, in words. */
-const kindLabels = {
-  schedule: msg`A schedule`,
-  connector: msg`An event at a connection`,
-  email: msg`An email to its own address`,
-  webhook: msg`An event from a webhook`,
-} as const satisfies Record<AddedKind, MessageDescriptor>;
-
-/**
- * The input's shape, for the live version new runs run, to start a schedule's
- * JSON from; undefined when it can't be read, and the JSON starts empty.
- */
-const startFormOf = async (
-  core: CoreConnection,
-  workflow: string
-): Promise<WorkflowStartForm | undefined> => {
-  try {
-    return await core.withSession(
-      async (session) => await session.workflowResources.startForm(workflow),
-      undefined,
-      { repeatable: true }
-    );
-  } catch {
-    return undefined;
-  }
-};
-
-/**
- * What a connection offers a trigger to start on, as core listed it for
- * the connection chosen: its events once read (none, if it reports
- * none), `failed` when they couldn't be read just now, `refused` when
- * core won't list them for a reason reading again doesn't change, and
- * none of these while they are being read.
- */
-interface Offered {
-  connection: string;
-  /** The read of `connection` this is, or awaits, the answer of: the latest. */
-  read: symbol;
-  events?: ConnectionEvent[];
-  failed?: true;
-  /** Why, and what to do instead, in the picker's words for its code. */
-  refused?: MessageDescriptor;
-}
-
-/**
- * What the picker says for each code core refuses to list a connection's
- * events with, for a reason reading again doesn't change. Here, where
- * all that is sent is the workflow and a connection, each code means
- * one thing, so the picker says it plainly instead of the page's words for
- * the code, or core's issue line, which name no connection: the
- * connection was disconnected or isn't the reader's
- * (`workflow.resource_invalid`), the workflow was deleted or is no longer
- * shared with them (`workflow.resource_unavailable`), it was never
- * published (`workflow.version_not_found`), or they no longer build it
- * (`role.forbidden`: no longer shared with them as a builder, or no longer
- * a builder in the company at all, so its sentence names who can help
- * with each).
- */
-const refusalWords: Readonly<Partial<Record<string, MessageDescriptor>>> = {
-  "workflow.resource_invalid": msg`You can't use this connection any more: it was disconnected, or it's someone else's. Choose another connection.`,
-  "workflow.resource_unavailable": msg`This workflow was deleted or is no longer shared with you, so you can't add a trigger to it. Close this and go back to your workflows.`,
-  "workflow.version_not_found": msg`This workflow hasn't been published yet, so nothing can start it. Publish it, then add the trigger.`,
-  "role.forbidden": msg`You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows.`,
-};
-
-/**
- * The event a connection's trigger starts on, from what its connection
- * reports (`offered`), each in words (`eventNameOf`): while they are
- * read, a list that waits; when they couldn't be read just now, that,
- * and a way to ask again (`onRetry`); when core refused them, why, and
- * nothing to ask again; when there are none, that, so another connection
- * is chosen.
- */
-const EventField = ({
-  offered,
-  event,
-  onChoose,
-  onRetry,
-}: {
-  offered: Offered | undefined;
-  event: string;
-  onChoose: (type: string) => void;
-  onRetry: () => void;
-}) => {
-  const { t } = useLingui();
-  if (offered?.refused !== undefined) {
-    return <ErrorText>{t(offered.refused)}</ErrorText>;
-  }
-  if (offered?.failed === true) {
-    return (
-      <span {...stylex.props(styles.line)}>
-        <ErrorText>{t`Grasp couldn't read this connection's events just now.`}</ErrorText>
-        <Button onClick={onRetry} size="xs" variant="outline">
-          {t`Try again`}
-        </Button>
-      </span>
-    );
-  }
-  const events = offered?.events;
-  if (events?.length === 0) {
-    return (
-      <Text color="muted" size="sm">
-        {t`This connection has no events that can start a workflow. Choose another connection.`}
-      </Text>
-    );
-  }
-  return (
-    <Field>
-      <FieldLabel>{t`Event`}</FieldLabel>
-      <Select
-        disabled={events === undefined}
-        items={(events ?? []).map(({ type, description }) => ({
-          value: type,
-          label: eventNameOf(type, description),
-        }))}
-        onValueChange={(value) => {
-          onChoose(value ?? "");
-        }}
-        value={event === "" ? null : event}
-      >
-        <SelectTrigger truncate>
-          <SelectValue
-            placeholder={events === undefined ? t`Loading…` : t`Choose…`}
-          />
-        </SelectTrigger>
-        <SelectContent />
-      </Select>
-    </Field>
-  );
-};
-
-/** A connection's trigger's connection, event and part, as a builder picks them. */
-interface EventPick {
-  /** The connection chosen, or "" for none yet. */
-  connection: string;
-  /** What it offers, once asked for: undefined while none is chosen. */
-  offered: Offered | undefined;
-  /** The event chosen, or "" for none yet. */
-  event: string;
-  /** The part of the connection typed, if the event takes one. */
-  resource: string;
-  /** The event chosen, as the connection reports it now. */
-  chosen: ConnectionEvent | undefined;
-  /** Whether the chosen event takes a part of the connection, and how. */
-  part: "optional" | "required" | undefined;
-  /** Chooses connection `id`, and reads what it offers. */
-  choose: (id: string) => void;
-  handleEvent: (type: string) => void;
-  handleResource: (resource: string) => void;
-  /** Reads what the chosen connection offers again. */
-  handleReadAgain: () => void;
-}
-
-/**
- * Picks a connection's trigger's connection, then one of the events it
- * reports, as core lists them to a builder of `workflow`, and the part of
- * the connection where that event takes one. Read again for the
- * connection already shown, its list stays until the answer is in; only
- * the latest read's answer is taken, so an answer for a connection no
- * longer chosen, or an older read of the one chosen again, is dropped.
- * The event chosen is the one picked as the shown list has it, so a list
- * that no longer has it, or a late answer for another connection, never
- * leaves an event chosen that the shown connection doesn't report.
- */
-const useEventPick = (workflow: string): EventPick => {
-  const core = useCore();
-  const [connection, setConnection] = useState("");
-  const [offered, setOffered] = useState<Offered>();
-  const [event, setEvent] = useState("");
-  const [resource, setResource] = useState("");
-  const shown = offered?.connection === connection ? offered : undefined;
-  const chosen = shown?.events?.find(({ type }) => type === event);
-  const readEvents = async (id: string): Promise<void> => {
-    const read = Symbol("read");
-    setOffered((now) =>
-      now?.connection === id && now.events !== undefined
-        ? { ...now, read }
-        : { connection: id, read }
-    );
-    try {
-      const events = await core.withSession(
-        async (session) =>
-          await session.workflowResources.triggers.connectionEvents(
-            workflow,
-            id
-          ),
-        undefined,
-        { repeatable: true }
-      );
-      setOffered((now) =>
-        now?.read === read ? { connection: id, read, events } : now
-      );
-    } catch (error) {
-      const code = codeOf(error);
-      const refused = code === undefined ? undefined : refusalWords[code];
-      const failed: Offered =
-        refused === undefined
-          ? { connection: id, read, failed: true }
-          : { connection: id, read, refused };
-      setOffered((now) => (now?.read === read ? failed : now));
-    }
-  };
-  return {
-    connection,
-    offered: shown,
-    event: chosen?.type ?? "",
-    resource,
-    chosen,
-    part:
-      chosen === undefined || chosen.resource === "none"
-        ? undefined
-        : chosen.resource,
-    choose: (id) => {
-      setConnection(id);
-      setEvent("");
-      setResource("");
-      if (id !== "") {
-        void readEvents(id);
-      }
-    },
-    handleEvent: setEvent,
-    handleResource: setResource,
-    handleReadAgain: () => {
-      if (connection !== "") {
-        void readEvents(connection);
-      }
-    },
-  };
-};
-
-/**
- * What a builder fills in for a connection's trigger: any native, active
- * connection first (which events it reports, it says), then one of its
- * events, the part of the connection where the event takes one, and how
- * the event becomes the run's input.
- */
-const ConnectionTriggerFields = ({
-  picked,
-  connections,
-  connectionsFailure,
-  mapping,
-  onMapping,
-}: {
-  picked: EventPick;
-  connections: readonly ListedConnection[];
-  connectionsFailure: string | undefined;
-  mapping: string;
-  onMapping: (mapping: string) => void;
-}) => {
-  const { t } = useLingui();
-  const usable = connections.filter(
-    (each) => each.source === "native" && each.status === "active"
-  );
-  let none: string | undefined;
-  if (connectionsFailure !== undefined) {
-    none = t`Grasp couldn't read your connections just now. Close this and try again in a moment.`;
-  } else if (
-    usable.length === 0 &&
-    connections.some(
-      (each) => each.source === "native" && each.status === "needs_reauth"
-    )
-  ) {
-    // One could start a run once its account is signed in to again.
-    none = t`An account that can start a workflow needs you to sign in to it again. Sign in again under Connectors, then come back here.`;
-  } else if (usable.length === 0 && connections.length > 0) {
-    // Accounts connected, but none of them can start a run: their apps'
-    // servers tell Grasp nothing of what changes.
-    none = t`None of your connected accounts can start a workflow. Connect an account of an app that can under Connectors, then come back here.`;
-  } else if (usable.length === 0) {
-    none = t`You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here.`;
-  }
-  return (
-    <>
-      <Field>
-        <FieldLabel>{t`Connection`}</FieldLabel>
-        <Select
-          items={usable.map((each) => ({
-            value: each.id,
-            label: each.name,
-            ...(each.accountName === null
-              ? {}
-              : { description: each.accountName }),
-          }))}
-          onValueChange={(value) => {
-            picked.choose(value ?? "");
-          }}
-          value={picked.connection === "" ? null : picked.connection}
-        >
-          <SelectTrigger truncate>
-            <SelectValue placeholder={t`Choose…`} />
-          </SelectTrigger>
-          <SelectContent />
-        </Select>
-        {none === undefined ? null : (
-          <FieldDescription>{none}</FieldDescription>
-        )}
-      </Field>
-      {picked.connection === "" ? null : (
-        <EventField
-          event={picked.event}
-          offered={picked.offered}
-          onChoose={picked.handleEvent}
-          onRetry={picked.handleReadAgain}
-        />
-      )}
-      {picked.part === undefined ? null : (
-        <Field>
-          <FieldLabel>
-            {picked.part === "optional"
-              ? t`ID of the mailbox or drive (optional)`
-              : t`ID of the place where it happens`}
-          </FieldLabel>
-          <Input
-            onValueChange={picked.handleResource}
-            spellCheck={false}
-            value={picked.resource}
-          />
-          <FieldDescription>
-            {picked.part === "optional"
-              ? t`Leave it empty for the account's own mailbox or drive. Otherwise enter the ID of the one you mean.`
-              : t`This event happens in one place, such as a shared drive or a pipeline. Enter its ID.`}
-          </FieldDescription>
-        </Field>
-      )}
-      <Field>
-        <FieldLabel>{t`What each run gets from the event`}</FieldLabel>
-        <Textarea
-          mono
-          onValueChange={onMapping}
-          placeholder='{ "subject": "/payload/subject" }'
-          spellCheck={false}
-          value={mapping}
-        />
-        <FieldDescription>
-          {t`Name each of the workflow's input fields and the place in the event its value comes from, as JSON, such as ${ph({ example: eventMappingExample })}. Each place is a path (a JSON Pointer).`}
-        </FieldDescription>
-      </Field>
-    </>
-  );
-};
-
-/**
- * Where a new email trigger's mail will go: an address core makes as it
- * is added, the organization's inbox with `+` and a code nobody can
- * guess, shown as its shape; that no email reaches it while the
- * organization has no inbox.
- */
-const AddressPreview = ({ inbox }: { inbox: string | null }) => {
-  const { t } = useLingui();
-  if (inbox === null) {
-    return t`Incoming email isn't set up for this organization, so no email reaches it.`;
-  }
-  const address = taggedAddress(inbox, "t-…");
-  return t`Its address is made when you add it: ${address}, with a code nobody can guess.`;
-};
-
-/**
- * A new trigger, for a builder, in a dialog: a schedule, a connection's
- * event, an email or an event from a webhook.
- * What is typed stays while the list behind it is read again, and when
- * the dialog closes without adding.
- */
-const AddTrigger = ({
-  workflow,
-  connections,
-  connectionsFailure,
-  sources,
-  inbox,
-  onAdded,
-}: {
-  workflow: string;
-  connections: readonly ListedConnection[];
-  /** Why the connections couldn't be read, if they couldn't. */
-  connectionsFailure: string | undefined;
-  sources: readonly EventSource[];
-  /** The organization's inbox, an email trigger's address before its name; null where none is set. */
-  inbox: string | null;
-  onAdded: () => Promise<void>;
-}) => {
-  const { t } = useLingui();
-  const core = useCore();
-  const formId = useId();
-  const { busy, failure, run } = useCoreAction();
-  const [open, setOpen] = useState(false);
-  const [shape, setShape] = useState<WorkflowStartForm>();
-  const [problem, setProblem] = useState<string>();
-  const [issues, setIssues] = useState<string[]>([]);
-  const [kind, setKind] = useState<AddedKind>("schedule");
-  const [cron, setCron] = useState("");
-  const [timeZone, setTimeZone] = useState(ownTimeZone);
-  const [input, setInput] = useState("{}");
-  const picked = useEventPick(workflow);
-  const [mapping, setMapping] = useState("{}");
-  const [name, setName] = useState("");
-  const [source, setSource] = useState("");
-  const [sourceType, setSourceType] = useState("");
-  // The shape of the live version, which new runs run.
-  const sketch = shape === undefined ? undefined : inputSketchOf(shape.args);
-  /** Opens the dialog, and starts an input not typed yet from the shape. */
-  const opened = async (): Promise<void> => {
-    setOpen(true);
-    const given = await startFormOf(core, workflow);
-    setShape(given);
-    const next = given === undefined ? undefined : inputSketchOf(given.args);
-    if (next !== undefined) {
-      setInput((typed) => (typed === "{}" ? next.json : typed));
-    }
-  };
-  const configOf = (): unknown => {
-    // Each event's data is its run's input, as is.
-    if (kind === "webhook") {
-      if (source === "") {
-        setProblem(t`Choose a webhook.`);
-        return undefined;
-      }
-      return { source, type: sourceType.trim() };
-    }
-    if (kind === "schedule") {
-      const parsed = jsonOf(input);
-      if (!parsed.ok) {
-        setProblem(t`The input isn't JSON.`);
-        return undefined;
-      }
-      return {
-        schedule: { cron: cron.trim(), timeZone: timeZone.trim() },
-        input: parsed.value,
-        missedOccurrences: "coalesce",
-      };
-    }
-    const fields = jsonOf(mapping);
-    if (!fields.ok) {
-      setProblem(t`The input fields aren't JSON.`);
-      return undefined;
-    }
-    if (kind === "email") {
-      // Its name is its label; core gives it an address of its own.
-      const label = name.trim();
-      return {
-        input: { fields: fields.value, defaults: {} },
-        ...(label === "" ? {} : { name: label }),
-      };
-    }
-    if (picked.connection === "") {
-      setProblem(t`Choose a connection.`);
-      return undefined;
-    }
-    if (picked.chosen === undefined) {
-      setProblem(t`Choose an event.`);
-      return undefined;
-    }
-    const named = picked.part === undefined ? "" : picked.resource.trim();
-    return {
-      connection: {
-        connectionId: picked.connection,
-        ...(named === "" ? {} : { resource: named }),
-      },
-      event: picked.chosen.type,
-      input: { fields: fields.value, defaults: {} },
-    };
-  };
-
-  const add = async (): Promise<void> => {
-    setProblem(undefined);
-    setIssues([]);
-    const config = configOf();
-    if (config === undefined) {
-      return;
-    }
-    const created = await run(async (session) => {
-      try {
-        return await session.workflowResources.triggers.create({
-          kind,
-          workflowId: workflow,
-          config,
-        });
-      } catch (error) {
-        setIssues(issuesIn(error));
-        throw error;
-      }
-    });
-    if (created === undefined && kind === "connector") {
-      // Refused, maybe for an event the connection no longer reports:
-      // what it reports now.
-      picked.handleReadAgain();
-    }
-    if (created !== undefined) {
-      setCron("");
-      setInput(sketch?.json ?? "{}");
-      setMapping("{}");
-      setName("");
-      setSourceType("");
-      setOpen(false);
-    }
-    // Read again however it ended, as the rows' own changes are: a trigger
-    // core saved before its answer was lost shows, rather than being added
-    // twice on a retry.
-    await onAdded();
-  };
-
-  return (
-    <>
-      <Button
-        onClick={() => {
-          void opened();
-        }}
-        size="sm"
-        variant="outline"
-      >
-        <Icon icon={PlusIcon} />
-        {t`Add a trigger`}
-      </Button>
-      <Dialog onOpenChange={setOpen} open={open}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t`Add a trigger`}</DialogTitle>
-            <DialogDescription>
-              {t`It runs as you, and starts nothing until an admin allows it.`}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody>
-            <Form
-              id={formId}
-              onSubmit={(submitted) => {
-                submitted.preventDefault();
-                void add();
-              }}
-            >
-              <Field>
-                <FieldLabel>{t`What starts it`}</FieldLabel>
-                <Select
-                  items={addedKinds.map((each) => ({
-                    value: each,
-                    label: t(kindLabels[each]),
-                  }))}
-                  onValueChange={(value) => {
-                    setKind(
-                      addedKinds.find((each) => each === value) ?? "schedule"
-                    );
-                  }}
-                  value={kind}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent />
-                </Select>
-              </Field>
-              {kind === "schedule" ? (
-                <>
-                  <FormRow>
-                    <Field>
-                      <FieldLabel>{t`When, as a cron expression`}</FieldLabel>
-                      <Input
-                        mono
-                        onValueChange={setCron}
-                        placeholder="0 9 * * 1-5"
-                        spellCheck={false}
-                        value={cron}
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel>{t`Time zone`}</FieldLabel>
-                      <Input
-                        onValueChange={setTimeZone}
-                        spellCheck={false}
-                        value={timeZone}
-                      />
-                    </Field>
-                  </FormRow>
-                  <Field>
-                    <FieldLabel>
-                      {t`The input each run starts with, as JSON`}
-                    </FieldLabel>
-                    <Textarea
-                      mono
-                      onValueChange={setInput}
-                      spellCheck={false}
-                      value={input}
-                    />
-                    {sketch === undefined ? null : (
-                      <ExpectedInput keys={sketch.keys} />
-                    )}
-                  </Field>
-                </>
-              ) : null}
-              {kind === "email" ? (
-                <>
-                  <Field>
-                    <FieldLabel>{t`Name`}</FieldLabel>
-                    <Input
-                      maxLength={80}
-                      onValueChange={setName}
-                      placeholder={t`Invoices`}
-                      value={name}
-                    />
-                    <FieldDescription>
-                      {t`What it's called in Grasp, never part of its address.`}{" "}
-                      <AddressPreview inbox={inbox} />
-                    </FieldDescription>
-                  </Field>
-                  <Field>
-                    <FieldLabel>
-                      {t`What each run gets from the message`}
-                    </FieldLabel>
-                    <Textarea
-                      mono
-                      onValueChange={setMapping}
-                      placeholder='{ "subject": "/subject", "from": "/from/address", "attachments": "/attachments" }'
-                      spellCheck={false}
-                      value={mapping}
-                    />
-                    <FieldDescription>
-                      {t`Name each of the workflow's input fields and the place in the message its value comes from, as JSON, such as ${ph({ example: messageMappingExample })}. Each place is a path (a JSON Pointer).`}
-                    </FieldDescription>
-                  </Field>
-                </>
-              ) : null}
-              {kind === "connector" ? (
-                <ConnectionTriggerFields
-                  connections={connections}
-                  connectionsFailure={connectionsFailure}
-                  mapping={mapping}
-                  onMapping={setMapping}
-                  picked={picked}
-                />
-              ) : null}
-              {kind === "webhook" ? (
-                <>
-                  <FormRow>
-                    <Field>
-                      <FieldLabel>{t`Webhook`}</FieldLabel>
-                      <Select
-                        items={sources.map((each) => ({
-                          value: each.id,
-                          label: each.name,
-                        }))}
-                        onValueChange={(value) => {
-                          setSource(value ?? "");
-                        }}
-                        value={source === "" ? null : source}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder={t`Choose…`} />
-                        </SelectTrigger>
-                        <SelectContent />
-                      </Select>
-                    </Field>
-                    <Field>
-                      <FieldLabel>{t`Event type`}</FieldLabel>
-                      <Input
-                        onValueChange={setSourceType}
-                        placeholder="payment.paid"
-                        spellCheck={false}
-                        value={sourceType}
-                      />
-                    </Field>
-                  </FormRow>
-                  {sources.length === 0 ? (
-                    <Text color="muted" size="sm">
-                      {t`No webhook yet: an admin adds one in Workflows › Webhooks, with the URL and secret its sender uses.`}
-                    </Text>
-                  ) : null}
-                </>
-              ) : null}
-              <ErrorText>{problem ?? failure}</ErrorText>
-              {issues.length === 0 ? null : (
-                <ul {...stylex.props(styles.issues)}>
-                  {issues.map((issue) => (
-                    <li key={issue}>{issue}</li>
-                  ))}
-                </ul>
-              )}
-            </Form>
-          </DialogBody>
-          <DialogFooter>
-            <DialogClose>{t`Cancel`}</DialogClose>
-            <Button disabled={busy} form={formId} type="submit">
-              {t`Add the trigger`}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-};
-
-/** What the tab read from core. */
+/** What was read from core. */
 interface Read {
   triggers: WorkflowTrigger[];
   /** The organization's inbox, which email triggers receive mail at; null where none is set. */
   inbox: string | null;
-  /** Whether a version of the workflow is live, for its triggers to start. */
-  live: boolean;
+  /** What a run asks for, for a builder: by the live version, or by the draft before the first; undefined when it couldn't be read. */
+  form: WorkflowStartForm | undefined;
+  /** What the draft of a live workflow asks for; undefined when it couldn't be read, and before one is live. */
+  draft: WorkflowStartForm | undefined;
   connections: ListedConnection[];
   /** The workspace's webhook sources, for a builder to add a trigger on. */
   sources: EventSource[];
@@ -1366,47 +557,149 @@ const accountsOf = async (
   }
 };
 
-/**
- * Workflow `workflow`'s triggers, read as it mounts and again for each
- * `generation`, which a change asks for with `onChanged`. The list shown
- * stays until the next read is in, so the Add dialog keeps what was typed.
- */
-const TriggersRead = ({
-  workflow,
-  me,
-  builder,
-  generation,
-  onChanged,
+/** A trigger being changed, from what it keeps. */
+const EditTrigger = ({
+  trigger,
+  ...rest
 }: {
+  trigger: WorkflowTrigger;
+} & Omit<
+  ComponentProps<typeof TriggerForm>,
+  "kind" | "making" | "editing"
+>) => {
+  const { told } = rest;
+  const making = useTriggerDraft(told.workflow, () =>
+    heldTrigger(trigger, told.form)
+  );
+  return (
+    <TriggerForm
+      {...rest}
+      editing={{ trigger, what: whatOf(trigger, told.connections) }}
+      kind={trigger.kind}
+      making={making}
+    />
+  );
+};
+
+/** What the forms are told of the workflow, from what was read. */
+const toldOf = (
+  workflow: string,
+  of: FormOf["of"],
+  {
+    form,
+    draft,
+    connections,
+    connectionsFailure,
+    sources,
+    inbox,
+  }: Omit<Read, "triggers">
+): FormOf => ({
+  workflow,
+  form,
+  of,
+  // A draft that doesn't read says nothing of what it will ask for.
+  ahead:
+    draft !== undefined &&
+    draft.args !== null &&
+    askedKey(draft) !== askedKey(form),
+  connections,
+  connectionsFailure,
+  sources,
+  inbox,
+});
+
+/** What the page tells of the workflow whose starts these are. */
+interface StartsOf {
   workflow: string;
   me: string;
+  /** Whether `me` is an admin, who allows what a trigger asks for. */
+  admin: boolean;
+  /** Whether `me` builds it, and so may set what starts it. */
   builder: boolean;
-  generation: number;
-  onChanged: () => void;
-}) => {
+  /** Its live version; null before the first is published. */
+  live: number | null;
+  paused: boolean;
+  /** How many of the things it uses wait for approval; undefined while that isn't known. */
+  unapproved: number | undefined;
+  /** Its draft's revision, where the page follows it: what it asks for is read again as it changes. */
+  revision?: number | undefined;
+  /** Has its draft take in what an email brings; none where that isn't changed from here. */
+  onTakeIn?: (() => Promise<boolean>) | undefined;
+  /** Hears whether one is being set up, in the list's place: where the workflow's fields stand beside it, they wait. */
+  onSettingUp?: ((settingUp: boolean) => void) | undefined;
+  /** What a link fills a new one in with, for `me` to check and add, once: never added by itself. */
+  prefill?: StartPrefill | undefined;
+}
+
+/**
+ * How workflow `workflow` starts, for `me`: read as it mounts, and again
+ * after each change and as its draft moves. The list shown stays until the
+ * next read is in, so a trigger half made keeps what was picked for it.
+ */
+export const WorkflowTriggers = ({
+  workflow,
+  me,
+  admin,
+  builder,
+  live,
+  paused,
+  unapproved,
+  revision,
+  onTakeIn,
+  onSettingUp,
+  prefill,
+}: StartsOf) => {
   const { t } = useLingui();
   const core = useCore();
+  const router = useRouter();
+  // One more each time a change asks for the triggers to be read again.
+  const [generation, setGeneration] = useState(0);
   const [read, setRead] = useState<Read>();
   const [failure, setFailure] = useState<string>();
+  const [setting, setSetting] = useState<Setting>();
+  const making = useTriggerDraft(workflow);
+  // Where focus goes as the list, the choice and the form take each other's
+  // place, as the button pressed goes with it.
+  const stage = useRef<HTMLDivElement>(null);
+  const show = (next?: Setting): void => {
+    flushSync(() => {
+      setSetting(next);
+    });
+    stage.current?.focus();
+  };
+  const of = live === null ? "draft" : "live";
+  const settingUp =
+    typeof setting === "object"
+      ? read?.triggers.some(({ id }) => id === setting.edit) === true
+      : setting !== undefined;
+  const tellSettingUp = useEffectEvent((up: boolean) => {
+    onSettingUp?.(up);
+  });
+  useEffect(() => {
+    tellSettingUp(settingUp);
+  }, [settingUp]);
 
   useEffect(() => {
     let stopped = false;
     const readAll = async (): Promise<void> => {
       try {
-        const [triggers, versions, sources, accounts, organization] =
+        const [triggers, sources, accounts, organization, form, draft] =
           await core.withSession(
-            async (session) =>
-              await Promise.all([
+            async (session) => {
+              const formOf = async (version: "live" | "draft") =>
+                await startFormOf(
+                  async () =>
+                    await session.workflowResources.startForm(workflow, version)
+                );
+              return await Promise.all([
                 session.workflowResources.triggers.list(workflow),
-                builder
-                  ? workflowVersions(session, workflow)
-                  : Promise.resolve([]),
-                builder
-                  ? session.workflowResources.sources.list()
-                  : Promise.resolve([]),
+                builder ? session.workflowResources.sources.list() : [],
                 accountsOf(async () => await session.connections.list()),
                 session.organization.get(),
-              ]),
+                builder ? formOf(of) : undefined,
+                builder && of === "live" ? formOf("draft") : undefined,
+              ]);
+            },
             undefined,
             { repeatable: true }
           );
@@ -1415,8 +708,9 @@ const TriggersRead = ({
           setRead({
             triggers,
             inbox: organization.inbox,
-            live: versions.some(({ label }) => label !== null),
             sources,
+            form,
+            draft,
             ...accounts,
           });
         }
@@ -1430,91 +724,188 @@ const TriggersRead = ({
     return () => {
       stopped = true;
     };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `generation` says when to read again
-  }, [builder, core, generation, workflow]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `generation` and `revision` say when to read again
+  }, [builder, core, generation, of, live, revision, workflow]);
 
-  const changed = async (): Promise<void> => {
-    onChanged();
-    await Promise.resolve();
+  const readAgain = (): void => {
+    setGeneration((current) => current + 1);
   };
+  // The page says what starts it too: on its canvas, its bar and Settings.
+  const changed = (): void => {
+    readAgain();
+    void router.invalidate();
+  };
+
+  // Filled in once what it is filled in for is known, as if it were typed.
+  const filled = useRef<StartPrefill>(undefined);
+  const fillIn = useEffectEvent((given: StartPrefill, from: Read) => {
+    if (filled.current !== given) {
+      filled.current = given;
+      making.fill(given, toldOf(workflow, of, from));
+      setSetting(given.kind);
+    }
+  });
+  useEffect(() => {
+    if (builder && prefill !== undefined && read !== undefined) {
+      fillIn(prefill, read);
+    }
+  }, [builder, prefill, read]);
 
   if (failure !== undefined) {
     return <ErrorText>{failure}</ErrorText>;
   }
   if (read === undefined) {
-    return null;
+    return <LoadingLines lines={4} />;
   }
-  return (
+  const { triggers, form, draft, inbox } = read;
+  const none = triggers.length === 0;
+  const started: StartedWorkflow = {
+    live,
+    paused,
+    unapproved,
+    inbox,
+    args: form?.args,
+  };
+  const told = toldOf(workflow, of, read);
+  const isLater = (trigger: WorkflowTrigger): boolean =>
+    told.ahead &&
+    !isUnmet(unmetBy(trigger, form?.args ?? null)) &&
+    isUnmet(unmetBy(trigger, draft?.args ?? null));
+  const list = (
     <>
-      <ErrorText>{read.connectionsFailure}</ErrorText>
-      <SectionCard
-        aria-label={t`Triggers`}
-        flush
-        {...(builder && read.live
-          ? {
-              footer: (
-                <AddTrigger
-                  connections={read.connections}
-                  connectionsFailure={read.connectionsFailure}
-                  inbox={read.inbox}
-                  onAdded={changed}
-                  sources={read.sources}
-                  workflow={workflow}
-                />
-              ),
-            }
-          : {})}
-      >
-        {read.triggers.length === 0 ? (
-          <Empty size="sm">
-            <EmptyHeader>
-              <EmptyDescription>{t`Nothing starts it on its own yet.`}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <ItemGroup separated>
-            {read.triggers.map((trigger) => (
+      <SectionCard aria-label={t`What starts it`} flush>
+        <ItemGroup separated>
+          {[
+            <ByHandRow
+              key="by-hand"
+              live={live}
+              paused={paused}
+              unapproved={unapproved}
+            />,
+            ...triggers.map((trigger) => (
               <TriggerRow
-                key={trigger.id}
+                admin={admin}
                 builder={builder}
-                connections={read.connections}
-                inbox={read.inbox}
+                key={trigger.id}
+                later={isLater(trigger)}
                 me={me}
                 onChanged={changed}
+                onEdit={() => {
+                  show({ edit: trigger.id });
+                }}
+                started={started}
                 trigger={trigger}
+                what={whatOf(trigger, read.connections)}
               />
-            ))}
-          </ItemGroup>
-        )}
+            )),
+          ]}
+        </ItemGroup>
       </SectionCard>
+      {builder && !none ? (
+        <span>
+          <Button
+            onClick={() => {
+              show("choice");
+            }}
+            size="sm"
+            variant="outline"
+          >
+            <Icon icon={PlusIcon} />
+            {t`Add another way`}
+          </Button>
+        </span>
+      ) : null}
+      {builder && none ? (
+        <SectionCard aria-label={t`Start it automatically`} flush>
+          <KindChoice onPick={show} />
+        </SectionCard>
+      ) : null}
     </>
   );
-};
-
-/** Workflow `workflow`'s triggers, in its Settings, for `me`, who builds it when `builder`. */
-export const WorkflowTriggers = ({
-  workflow,
-  me,
-  builder,
-}: {
-  workflow: string;
-  me: string;
-  builder: boolean;
-}) => {
-  // One more each time a change asks for the triggers to be read again.
-  const [generation, setGeneration] = useState(0);
-  return (
-    <div {...stylex.props(styles.triggers)}>
-      <TriggersRead
-        builder={builder}
-        // Read again, as core has them now, after each change.
-        generation={generation}
-        me={me}
-        onChanged={() => {
-          setGeneration((current) => current + 1);
+  const choice = (
+    <>
+      <SectionCard aria-label={t`Start it automatically`} flush>
+        <KindChoice onPick={show} />
+      </SectionCard>
+      <div {...stylex.props(styles.foot)}>
+        <Button
+          onClick={() => {
+            show();
+          }}
+          variant="ghost"
+        >
+          {t({ message: "Back", context: "to the step before" })}
+        </Button>
+      </div>
+    </>
+  );
+  const editing =
+    typeof setting === "object"
+      ? triggers.find(({ id }) => id === setting.edit)
+      : undefined;
+  const shown = (): ReactNode => {
+    // One being changed that someone deleted meanwhile leaves the list.
+    if (
+      setting === undefined ||
+      (typeof setting === "object" && editing === undefined)
+    ) {
+      return list;
+    }
+    if (setting === "choice") {
+      return choice;
+    }
+    const shared = {
+      told,
+      onReadAgain: readAgain,
+      // The fields stand under the list, for the draft's own to change.
+      onEditFields:
+        of === "draft" && onSettingUp !== undefined
+          ? () => {
+              show();
+            }
+          : undefined,
+      // Only what is mapped by the draft can take in more of it at once.
+      onTakeIn: of === "draft" ? onTakeIn : undefined,
+      // Read again however it ended, as the rows' own changes are: a
+      // trigger core saved before its answer was lost shows, rather than
+      // being added twice on a retry.
+      onSaved: (saved: boolean) => {
+        if (saved) {
+          making.clear();
+          show();
+        }
+        changed();
+      },
+    };
+    if (editing !== undefined) {
+      return (
+        <EditTrigger
+          {...shared}
+          // What it asks for changed meanwhile: from what it keeps again.
+          key={`${editing.id}/${askedKey(form)}`}
+          onBack={() => {
+            show();
+          }}
+          trigger={editing}
+        />
+      );
+    }
+    return typeof setting === "object" ? null : (
+      <TriggerForm
+        {...shared}
+        key={setting}
+        kind={setting}
+        making={making}
+        onBack={() => {
+          show(none ? undefined : "choice");
         }}
-        workflow={workflow}
       />
+    );
+  };
+  return (
+    <div ref={stage} tabIndex={-1} {...stylex.props(styles.stage)}>
+      <ErrorText>{read.connectionsFailure}</ErrorText>
+      {shown()}
     </div>
   );
 };

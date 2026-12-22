@@ -9,6 +9,7 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg, select } from "@lingui/core/macro";
 
 import { eventNameOf } from "../connections/event-names.ts";
+import { scheduleWords } from "./schedule.ts";
 
 // What starts a trigger's runs, in words: one wording for the workflow's
 // When it runs and for an admin deciding what a trigger asked for
@@ -105,9 +106,7 @@ export const triggerDescription = (
 ): string => {
   const { kind, schedule } = summary;
   if (kind === "schedule") {
-    const cron = schedule?.cron ?? "";
-    const zone = schedule?.timeZone ?? "";
-    return i18n._(msg`On the schedule ${cron}, in ${zone}`);
+    return scheduleWords(schedule ?? { cron: "", timeZone: "" }, i18n);
   }
   if (kind === "connector") {
     const { where, account, person } = placeValues(connection);

@@ -1,3 +1,4 @@
+import { expectedMessageOf } from "@grasp-os/shared/errors";
 import type { WorkflowRunTrace } from "@grasp-os/shared/workflow-diagrams";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
 import { Badge } from "@grasp-os/ui/components/badge";
@@ -13,18 +14,27 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { isTransient } from "../core.ts";
 import { ErrorText } from "../error-text.tsx";
 import { codeText, failureText } from "../error-words.ts";
+import { useFocusLanding } from "../focus-landing.ts";
+import { formatDuration, formatSince } from "../format.ts";
+import { LoadingLines } from "../frame/page-states.tsx";
 import { useCore } from "../use-core.ts";
 import { personOf } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
-import { Code } from "./code.tsx";
+import {
+  holdsSubjectKey,
+  useSubjectNames,
+  useWorkflowPeople,
+} from "./people-names.ts";
 import { followRunReads } from "./run-reads.ts";
 import type { RunWatch } from "./run-reads.ts";
-import { runStatusLabels, runToneOf } from "./run-status.ts";
+import { ResultValue } from "./run-result.tsx";
+import { runSourceLabels, runStatusLabels, runToneOf } from "./run-status.ts";
 import type { AnyRunStatus } from "./run-status.ts";
 
 // What a run of an independent workflow shows wherever it is shown (its
@@ -44,6 +54,14 @@ const styles = stylex.create({
     paddingInline: space.sidePanelPadding,
     minWidth: 0,
   },
+  facts: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: space["3"],
+    rowGap: space["1"],
+  },
+  named: { display: "grid", rowGap: space["3"], minWidth: 0, outline: "none" },
   // Why a read failed, with the press that reads again under it.
   readFailed: {
     display: "grid",
@@ -51,6 +69,14 @@ const styles = stylex.create({
     rowGap: space["2"],
   },
 });
+
+/**
+ * Why a step or a start failed, by its code alone: the page's words for
+ * it, else core's where core has them (the workflow errors register with
+ * `@grasp-os/shared/workflow-resources`), else its code.
+ */
+export const failureOf = (code: string): string =>
+  codeText(code, expectedMessageOf(code) ?? code);
 
 /** Whether `run` has ended: nothing about it changes after. */
 const ended = (run: WorkflowResourceRun): boolean => run.endedAt !== null;
@@ -83,6 +109,58 @@ export const RunReadFailed = ({
   );
 };
 
+/** What a run returned, whom it names by name, once those are read. */
+const NamedResult = ({
+  workflow,
+  value,
+}: {
+  workflow: string;
+  value: unknown;
+}) => {
+  const { t } = useLingui();
+  const { people, reading, unread, again, regained } = useWorkflowPeople(
+    workflow,
+    true
+  );
+  const nameOf = useSubjectNames(people);
+  const shown = useRef<HTMLDivElement>(null);
+  // Try again goes with the names it brought.
+  useFocusLanding(regained, () => shown.current);
+  return reading ? (
+    <LoadingLines lines={1} />
+  ) : (
+    <div ref={shown} tabIndex={-1} {...stylex.props(styles.named)}>
+      <RunReadFailed
+        failure={
+          unread ? t`Grasp couldn't read people's names just now.` : undefined
+        }
+        retry={again}
+      />
+      <ResultValue nameOf={nameOf} value={value} />
+    </div>
+  );
+};
+
+/**
+ * What a run of `workflow` returned, in words. Whom it names shows by name
+ * to its `builder`s, who may read those names; a text that only looks like
+ * a key, of nobody known, stays as it is.
+ */
+export const WorkflowResult = ({
+  workflow,
+  value,
+  builder,
+}: {
+  workflow: string;
+  value: unknown;
+  builder: boolean;
+}) =>
+  builder && holdsSubjectKey(value) ? (
+    <NamedResult value={value} workflow={workflow} />
+  ) : (
+    <ResultValue value={value} />
+  );
+
 /** A run's status, in words, as a Badge. */
 export const RunStatusBadge = ({ status }: { status: AnyRunStatus }) => {
   const { t } = useLingui();
@@ -98,7 +176,11 @@ export const RunStatusBadge = ({ status }: { status: AnyRunStatus }) => {
  * as the runs that kept them read something no longer there to read, and
  * the run read them as unset (core's workflow-state.ts).
  */
-export const StartedWithout = ({ run }: { run: WorkflowResourceRun }) => {
+export const StartedWithout = ({
+  run,
+}: {
+  run: Pick<WorkflowResourceRun, "stateWithheld">;
+}) => {
   const { t } = useLingui();
   const count = run.stateWithheld;
   if (count === undefined) {
@@ -114,6 +196,126 @@ export const StartedWithout = ({ run }: { run: WorkflowResourceRun }) => {
         })}`}
       </Text>
     </div>
+  );
+};
+
+/** A run's name among its workflow's others: what started it, and when. */
+export const useRunTitle = () => {
+  const { i18n } = useLingui();
+  return ({
+    source,
+    createdAt,
+  }: Pick<WorkflowResourceRun, "source" | "createdAt">): string =>
+    `${i18n._(runSourceLabels[source])} · ${formatSince(createdAt)}`;
+};
+
+/** Whom a run acts for, in words: who started it by hand, else whose access it has. */
+export const useRunPerson = (names: Names) => {
+  const { t } = useLingui();
+  return ({
+    source,
+    principal,
+  }: Pick<WorkflowResourceRun, "source" | "principal">): string => {
+    const own = principal === names.me;
+    const who = personOf(names, principal);
+    if (source === "person") {
+      return own
+        ? t({ message: "By you", context: "who started a workflow run" })
+        : t({ message: `By ${who}`, context: "who started a workflow run" });
+    }
+    return own
+      ? t({ message: "Acts for you", context: "whose access a run has" })
+      : t({ message: `Acts for ${who}`, context: "whose access a run has" });
+  };
+};
+
+/** A run at a glance, under its title: how it stands, how long it took, whom it acts for and its version. */
+export const RunFacts = ({
+  run,
+  waits,
+  names,
+  title,
+}: {
+  run: WorkflowResourceRun;
+  /** Whether it waits for an answer the reader may give. */
+  waits: boolean;
+  names: Names;
+  /** The run's own name, where the title over it says its workflow's. */
+  title?: string;
+}) => {
+  const { t, i18n } = useLingui();
+  const person = useRunPerson(names)(run);
+  const shown = waits ? "waiting" : run.status;
+  const { version } = run;
+  const took =
+    run.endedAt === null
+      ? undefined
+      : formatDuration(Date.parse(run.endedAt) - Date.parse(run.createdAt));
+  return (
+    <span {...stylex.props(styles.facts)}>
+      <Badge dot variant={runToneOf(shown)}>
+        {i18n._(runStatusLabels[shown])}
+      </Badge>
+      <Text as="span" color="muted" size="sm">
+        {[
+          title,
+          took === undefined
+            ? undefined
+            : t({
+                message: `Took ${took}`,
+                context: "how long a workflow run took",
+              }),
+          person,
+          t`Version ${version}`,
+        ]
+          .filter((part) => part !== undefined)
+          .join(" · ")}
+      </Text>
+    </span>
+  );
+};
+
+/**
+ * The failures that end once someone gives the workflow access again: to
+ * a connection, an App or an event it uses.
+ */
+const accessCodes: ReadonlySet<string | null> = new Set([
+  "workflow.binding_unapproved",
+  "workflow.call_denied",
+  "workflow.event_denied",
+  "workflow.event_unconsented",
+]);
+
+/**
+ * For who builds the workflow, the ways on from a failed run: to what it may
+ * use where that stopped it, else to the step it stopped at in the draft;
+ * and, where the reader sees what it started with, a test of the draft on
+ * that. Only a test: the run itself is never made again.
+ */
+export const FixRun = ({
+  run,
+}: {
+  run: WorkflowResourceRun;
+  /** The step it stopped at, by ID, where that is known. */
+  step?: string | undefined;
+  /** Whether the draft can be tested on its input. */
+  tests?: boolean;
+}) => {
+  const { t } = useLingui();
+  const params = { workflow: run.workflowId };
+  const access = accessCodes.has(run.error?.code ?? null);
+  return (
+    <span {...stylex.props(styles.facts)}>
+      <Button asChild size="sm">
+        <Link
+          params={params}
+          search={access ? { view: "settings", section: "files" } : {}}
+          to="/workflows/$workflow"
+        >
+          {access ? t`Open What it may use` : t`Fix it in the workflow`}
+        </Link>
+      </Button>
+    </span>
   );
 };
 
@@ -168,7 +370,13 @@ export const RunResultView = ({
     );
   }
   if (run.result !== undefined) {
-    return <Code code={JSON.stringify(run.result, null, 2)} language="json" />;
+    return (
+      <WorkflowResult
+        builder={builder}
+        value={run.result}
+        workflow={run.workflowId}
+      />
+    );
   }
   // Core keeps the result from whoever may not see it, and says nothing
   // of one that is gone (a run cancelled, or kept past its retention).
@@ -179,7 +387,7 @@ export const RunResultView = ({
   );
 };
 
-/** A run's steps as its page shows them. */
+/** A run's steps as shown. */
 interface ShownSteps {
   trace?: WorkflowRunTrace;
   /** Why its steps' last read failed. */
@@ -190,18 +398,17 @@ interface ShownSteps {
 
 /**
  * Run `opened`, read again each time it changed until it ended; whether
- * the reader builds the workflow, and so may stop it; and the stop. While
- * the page shows its steps (`steps`) to a builder, what it did step by
- * step (`trace`) is read as they open and after each read of the run, as
- * a read of its own, one at a time: a steps read that fails never fails
- * the run's, and says why in their place (`stepsFailure`). A failure that
+ * the reader builds the workflow, and so may stop it; and the stop. For a
+ * builder, what it did step by step (`trace`) is read with it and after
+ * each read of the run, as a read of its own, one at a time: a steps read
+ * that fails never fails the run's, and says why in their place
+ * (`stepsFailure`). A failure that
  * may pass keeps what was read before, with `retrySteps`; one that won't
  * (a refusal) shows alone, what was read before gone with it.
  */
 export const useFollowedRun = (
   workflow: string,
-  opened: WorkflowResourceRun,
-  { steps = false }: { steps?: boolean } = {}
+  opened: WorkflowResourceRun
 ) => {
   const core = useCore();
   const [run, setRun] = useState(opened);
@@ -217,10 +424,9 @@ export const useFollowedRun = (
   // Only its builders may stop a run, or read its steps: the reader's
   // role, as core says it.
   const [builder, setBuilder] = useState(false);
-  const withSteps = steps && builder;
   useEffect(() => {
-    // Closed, or not theirs to see: nothing is read.
-    let stopped = !withSteps;
+    // Not theirs to see: nothing is read.
+    let stopped = !builder;
     // One read at a time; what asks while one is on its way reads once
     // more after it, as `followRunReads` reads the run.
     let reading = false;
@@ -270,7 +476,7 @@ export const useFollowedRun = (
         // Not shown.
       };
     };
-  }, [core, opened.id, workflow, withSteps]);
+  }, [core, opened.id, workflow, builder]);
 
   useEffect(() => {
     const watch: RunWatch = async (session, onTold) =>
@@ -344,9 +550,5 @@ export const useFollowedRun = (
   };
 };
 
-/** Who started a run, in words, by its person's ID. */
-export const useStartedBy = (names: Names) => {
-  const { t } = useLingui();
-  return (principal: string): string =>
-    principal === names.me ? t`You` : personOf(names, principal);
-};
+/** A followed run, as `useFollowedRun` answers it. */
+export type FollowedRun = ReturnType<typeof useFollowedRun>;

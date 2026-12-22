@@ -3,7 +3,6 @@ import type { MemberRole } from "@grasp-os/shared/subject-members";
 import { workflowLabel } from "@grasp-os/shared/workflow-resources";
 import type { ListedWorkflowResource } from "@grasp-os/shared/workflow-resources";
 import type {
-  ListedTrigger,
   TriggerKind,
   WorkflowTrigger,
 } from "@grasp-os/shared/workflow-triggers";
@@ -14,6 +13,12 @@ import { loadFromCore, orNull } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { listWorkflows } from "./reads.ts";
 import { triggerLabel } from "./trigger-description.ts";
+import { blockOf, readinessOf } from "./trigger-readiness.ts";
+import type {
+  Blocked,
+  ReadTrigger,
+  StartedWorkflow,
+} from "./trigger-readiness.ts";
 
 // What the Workflows page shows (workflow-rows.tsx): every workflow the
 // person has a role in, each in the phase it stands in. What is published is what runs, so a workflow runs once a
@@ -28,42 +33,40 @@ const phases = ["needsYou", "running", "building"] as const;
 export type Phase = (typeof phases)[number];
 
 /**
- * The phase a workflow stands in. It needs the reader while runs of it
- * wait for a decision or failed lately, or, for an admin, while its
- * trigger waits for an admin to allow it. Otherwise it runs once a version
- * of it is live, unless it is paused or its triggers can't start it; it
- * doesn't run before ("building", said "Not running").
+ * The phase a workflow stands in. It needs attention while runs of it wait
+ * for a decision or failed lately, and while a version of it is live that
+ * can't run: its triggers can't start it, or something it uses has no
+ * admin's approval. Otherwise it runs once a version of it is live, unless
+ * it is paused; it doesn't run before ("building").
  */
 export const phaseOf = (workflow: {
   live: boolean;
   waiting: number;
   failed: number;
   paused?: boolean;
-  /** Why its triggers can't start it (`TriggerBlock`), if they can't. */
-  blocked?: TriggerBlock["why"] | null;
-  /** Whether the reader is an admin, who allows a trigger. */
-  admin?: boolean;
+  /** Whether its triggers can't start it (`TriggerBlock`). */
+  blocked?: boolean;
+  /** How many of the things it uses no admin approved. */
+  unapproved?: number;
 }): Phase => {
-  const { blocked = null, paused = false } = workflow;
+  const { blocked = false, paused = false, unapproved = 0 } = workflow;
   if (workflow.waiting > 0 || workflow.failed > 0) {
     return "needsYou";
   }
-  // Only a trigger waiting for one is an admin's to allow: a refused or
-  // stopped one waits on its builders.
-  if (blocked === "waiting" && workflow.admin === true && !paused) {
-    return "needsYou";
+  if (!workflow.live || paused) {
+    return "building";
   }
-  return workflow.live && !paused && blocked === null ? "running" : "building";
+  return blocked || unapproved > 0 ? "needsYou" : "running";
 };
 
-/**
- * Why a workflow's triggers start nothing: the first of them waits for an
- * admin to allow it, or an admin refused it (`why`), by its kind.
- */
+/** Why a workflow's triggers start nothing: what keeps the first of them from it (`why`), by its kind. */
 export interface TriggerBlock {
   kind: TriggerKind;
-  why: "waiting" | "refused";
+  why: Blocked;
 }
+
+/** What of its workflow, besides whether that may run, its triggers' blocks rest on: undefined for what isn't known. */
+export type StartsWith = Pick<StartedWorkflow, "inbox" | "args">;
 
 /** One workflow on the page. */
 export interface OverviewRow {
@@ -77,6 +80,8 @@ export interface OverviewRow {
    * can start it; null otherwise, and while they aren't read.
    */
   blocked: TriggerBlock | null;
+  /** How many of the things its live version uses no admin approved: it can't run while there are any. */
+  unapproved: number;
   /**
    * What starts it: its enabled triggers, oldest first, where the reader
    * manages them; null where they aren't read (core lists anyone else only
@@ -91,6 +96,8 @@ export interface OverviewRow {
   owner: string | null;
   /** The runs it completed this week; null before its first run. */
   runs: number | null;
+  /** When it was made, which tells apart drafts of one name. Null where its record wasn't read. */
+  madeAt: string | null;
   /** The version new runs run; null before the first is published. */
   version: number | null;
   /** Its runs waiting for a decision now. */
@@ -104,12 +111,13 @@ export interface OverviewRow {
 /**
  * How a workflow stands, as its row's mark says it: what it needs of the
  * reader first (a failure before a decision), then that someone paused it,
- * then whether a version of it runs.
+ * then whether a version of it can run.
  */
 export const states = [
   "failing",
   "waiting",
   "paused",
+  "unapproved",
   "blocked",
   "live",
   "building",
@@ -117,13 +125,14 @@ export const states = [
 export type WorkflowState = (typeof states)[number];
 
 /**
- * How a workflow stands: live only where something can start it, so a
- * live version whose triggers can't start it is `blocked`.
+ * How a workflow stands: live only where it can run, so a live version
+ * that uses something no admin approved is `unapproved`, and one whose
+ * triggers can't start it `blocked`.
  */
 export const stateOf = (
   row: Pick<
     OverviewRow,
-    "failed" | "waiting" | "paused" | "version" | "blocked"
+    "failed" | "waiting" | "paused" | "version" | "unapproved" | "blocked"
   >
 ): WorkflowState => {
   if (row.failed > 0) {
@@ -138,6 +147,9 @@ export const stateOf = (
   if (row.version === null) {
     return "building";
   }
+  if (row.unapproved > 0) {
+    return "unapproved";
+  }
   return row.blocked === null ? "live" : "blocked";
 };
 
@@ -149,41 +161,24 @@ export interface RowTrigger {
   /** When a schedule trigger next starts a run; null for any other kind. */
   nextAt: string | null;
   /**
-   * Why it starts nothing, if it can't: it waits for an admin to allow it,
-   * or an admin refused it; null when it can start its workflow.
+   * What of its own keeps it from starting its workflow; null for nothing
+   * known.
    */
   blocked: TriggerBlock["why"] | null;
 }
 
 /**
- * Why a trigger starts nothing (`RowTrigger.blocked`): a permission it
- * needs (its start on its workflow, a connection trigger's events too)
- * waits for an admin or was never asked for, or was refused or taken back;
- * a schedule that stopped, a deleted source, or one holding no start (it
- * asks for none, so no request waits), as refused: no admin allowing
- * anything makes it start. Null when it can start.
+ * A trigger as its workflow's row has it, blocked by the one assessment its
+ * own row makes (trigger-readiness.ts), the workflow taken as live and
+ * running: whether it is, is said of the workflow itself.
  */
-const blockOf = ({
-  start,
-  events,
-  stopped,
-  source,
-}: ListedTrigger): TriggerBlock["why"] | null => {
-  const needs = events === null ? [start] : [start, events];
-  if (stopped || source?.deleted === true || start === null) {
-    return "refused";
-  }
-  if (needs.some((status) => status === "revoked")) {
-    return "refused";
-  }
-  return needs.every((status) => status === "active") ? null : "waiting";
-};
-
-const rowTrigger = (trigger: ListedTrigger): RowTrigger => ({
+const rowTrigger = (trigger: ReadTrigger, of: StartsWith): RowTrigger => ({
   kind: trigger.kind,
   name: triggerLabel(trigger),
   nextAt: trigger.nextAt,
-  blocked: blockOf(trigger),
+  blocked: blockOf(
+    readinessOf(trigger, { live: 1, paused: false, unapproved: 0, ...of })
+  ),
 });
 
 /**
@@ -207,25 +202,27 @@ const blockOfRows = (own: readonly RowTrigger[]): TriggerBlock | null => {
  * every workflow the person has a role in, each by the name people see
  * (`workflowLabel`). A live workflow with triggers none of which can start
  * it is blocked (by the first, as its row names it), and stands in the
- * phase that says so (`phaseOf`), needing an admin reading it.
+ * phase that says so (`phaseOf`).
  */
 const overviewRows = ({
   listed,
   resources,
-  admin,
+  inbox,
 }: {
   listed: readonly WorkflowSummary[];
   /** The workflows' own records, for the process each serves, whether it is paused and what starts it; none read without them. */
   resources: readonly ListedWorkflowResource[];
-  /** Whether the reader is an admin, who allows a trigger. */
-  admin: boolean;
+  inbox: StartsWith["inbox"];
 }): OverviewRow[] => {
   const records = new Map(resources.map((each) => [each.id, each]));
   return listed
     .map((summary): OverviewRow => {
       const record = records.get(summary.workflowId);
       const paused = record?.paused ?? false;
-      const triggers = record?.triggers?.map(rowTrigger) ?? null;
+      const triggers =
+        record?.triggers?.map((trigger) =>
+          rowTrigger(trigger, { inbox, args: record.args ?? undefined })
+        ) ?? null;
       const blocked = blockOfRows(triggers ?? []);
       return {
         id: summary.workflowId,
@@ -235,15 +232,17 @@ const overviewRows = ({
           waiting: summary.waiting,
           failed: summary.failed,
           paused,
-          blocked: blocked?.why ?? null,
-          admin,
+          blocked: blocked !== null,
+          unapproved: summary.unapproved,
         }),
         paused,
         blocked,
+        unapproved: summary.unapproved,
         triggers,
         role: record?.role ?? null,
         process: record?.process ?? null,
         owner: summary.owner.name,
+        madeAt: record?.createdAt ?? null,
         runs: summary.lastRun === null ? null : summary.handled,
         version: summary.version,
         waiting: summary.waiting,
@@ -257,25 +256,38 @@ const overviewRows = ({
 };
 
 /**
- * Reads the page's rows, for a reader who is an admin or not: the
+ * Reads the page's rows: the
  * workflows core lists for the person, and their records beside them, for
  * the process each serves, whether it is paused and what starts it, left
  * out if they can't be read.
  */
 export const readOverview = async (
-  core: Pick<CoreConnection, "withSession">,
-  { admin }: { admin: boolean }
+  core: Pick<CoreConnection, "withSession">
 ): Promise<Loaded<OverviewRow[]>> =>
   await loadFromCore(core, async (session) => {
-    const [listed, resources] = await Promise.all([
+    const [listed, resources, organization] = await Promise.all([
       listWorkflows(session),
       orNull(async () => await session.workflowResources.list()),
+      orNull(async () => await session.organization.get()),
     ]);
-    return overviewRows({ listed, resources: resources ?? [], admin });
+    return overviewRows({
+      listed,
+      resources: resources ?? [],
+      inbox: organization?.inbox,
+    });
   });
+
+/** What starts a workflow whose triggers are `triggers`: those that are on, as its row has them. */
+export const rowTriggersOf = (
+  triggers: readonly WorkflowTrigger[],
+  of: StartsWith
+): RowTrigger[] =>
+  triggers
+    .filter(({ enabled }) => enabled)
+    .map((trigger) => rowTrigger(trigger, of));
 
 /** Why a workflow with `triggers` (all it has) starts nothing (`blockOfRows`). */
 export const workflowBlock = (
-  triggers: readonly WorkflowTrigger[]
-): TriggerBlock | null =>
-  blockOfRows(triggers.filter(({ enabled }) => enabled).map(rowTrigger));
+  triggers: readonly WorkflowTrigger[],
+  of: StartsWith
+): TriggerBlock | null => blockOfRows(rowTriggersOf(triggers, of));

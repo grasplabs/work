@@ -7,8 +7,7 @@ import { formatNumber } from "../format.ts";
 
 // How many activity entries a workflow has, beside the name of the part
 // that lists them (traces.tsx). Core answers the newest only, up to a cap:
-// at the cap there may be more, so it says "50+". Its runs are counted on
-// the sidebar's row (workflow-section.tsx).
+// at the cap there may be more, so it says "50+".
 
 export const ListedCount = ({
   count,

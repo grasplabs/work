@@ -177,9 +177,11 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
     .click(pageRead);
   await pick(asAdmin, decider);
   await waiting
-    .getByRole("button", { name: "Approve permission for approval" })
+    .getByRole("button", { name: "Approve permission for “Ask for approval”" })
     .click();
-  await expect(asAdmin.getByText("Approved: approval.")).toBeVisible(pageRead);
+  await expect(asAdmin.getByText("Approved: “Ask for approval”.")).toBeVisible(
+    pageRead
+  );
 
   // The builder starts a run with Run, naming the approver.
   await page.reload();
@@ -258,13 +260,25 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
     await expect(run).toBeVisible(pageRead);
     await expect(run).toContainText("Done", { timeout: 1000 });
   }).toPass(untilItHappens);
-  // Its own page, with what it returned folded under its updates.
+  // Its own page leads with the answer the approver gave.
   await run.getByRole("button").first().click();
   await expect(page).toHaveURL(/\/runs\/[^/?]+$/u, pageRead);
-  await page.getByRole("button", { name: "What it returned" }).click(pageRead);
-  const returned = page.locator("[data-slot=code-block]");
-  await expect(returned).toContainText('"status": "approved"', pageRead);
-  await expect(returned).toContainText('"comment": "Paid on time."');
+  await expect(
+    page.getByRole("heading", { name: "What it returned" })
+  ).toBeVisible(pageRead);
+  // Each part of it by its name, in one list: the answer and its comment.
+  const term = (label: string) =>
+    page.getByRole("term").filter({ hasText: new RegExp(`^${label}$`, "u") });
+  const result = page
+    .locator('[data-slot="key-value-list"]')
+    .filter({ has: term("Status") });
+  const returned = (label: string) =>
+    result
+      .locator('[data-slot="key-value-item"]')
+      .filter({ has: term(label) })
+      .getByRole("definition");
+  await expect(returned("Status")).toHaveText("approved", pageRead);
+  await expect(returned("Comment")).toHaveText("Paid on time.");
   await page.goBack();
 
   // A webhook: an admin adds one, its secret shown once.
@@ -295,18 +309,20 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
     .getByRole("link", { name: "Settings", exact: true })
     .click(pageRead);
   await page.getByRole("button", { name: /^When it runs: /u }).click(pageRead);
-  await page.getByRole("button", { name: "Add a trigger" }).click();
-  const adder = page.getByRole("dialog", { name: "Add a trigger" });
-  await adder.getByRole("combobox", { name: "What starts it" }).click();
-  await page.getByRole("option", { name: "An event from a webhook" }).click();
+  // Nothing starts it on its own yet: its dialog offers what can at once.
+  const adder = page.getByRole("dialog", { name: "When it runs" });
+  await adder
+    .getByRole("button", { name: "From a webhook", exact: true })
+    .click(pageRead);
   await adder.getByRole("combobox", { name: "Webhook", exact: true }).click();
   await page.getByRole("option", { name: sourceName }).click();
-  await adder.getByLabel("Event type").fill("invoice.received");
-  await adder.getByRole("button", { name: "Add the trigger" }).click();
-  const triggers = page.getByRole("region", { name: "Triggers", exact: true });
-  await expect(triggers.getByText("Waiting for an admin")).toBeVisible(
-    pageRead
-  );
+  await adder.getByLabel("Event name").fill("invoice.received");
+  await adder.getByRole("button", { name: "Set up webhook" }).click();
+  const triggers = page.getByRole("region", {
+    name: "What starts it",
+    exact: true,
+  });
+  await expect(triggers.getByText("Needs approval")).toBeVisible(pageRead);
 
   // Its start waits for an admin, who allows it from Home: the request
   // asks to let the workflow start, by its title.
@@ -326,7 +342,7 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
   await expect(
     page.getByText(`On invoice.received events from ${sourceName}`)
   ).toBeVisible(pageRead);
-  await expect(triggers.getByText("Waiting for an admin")).toHaveCount(0);
+  await expect(triggers.getByText("Needs approval")).toHaveCount(0);
 
   // An event signed with the source's secret starts a run.
   const body = JSON.stringify({

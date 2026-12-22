@@ -19,7 +19,7 @@ import { RunsList } from "./runs.tsx";
 // The runs list as core lists an independent workflow's runs: one waiting
 // for a decision the reader may answer leads to it, as an App's run does;
 // one core names no decision for offers none. Each row names its workflow,
-// how it stands (for a screen reader), who it ran for and how long it took.
+// how it stands and what started it, who it ran for and how long it took.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -32,7 +32,7 @@ const runOf = (id: string, fields: Partial<ListedRun>): ListedRun => ({
   name: "Quotes",
   version: 1,
   startedBy: { type: "person", userId: "user-ada" },
-  source: "person",
+  source: "email",
   status: "running",
   createdAt: "2026-11-04T09:00:00.000Z",
   endedAt: null,
@@ -42,7 +42,7 @@ const runOf = (id: string, fields: Partial<ListedRun>): ListedRun => ({
 /** Shows the list of `runs`, the workflows `workflows` known. */
 const shown = async (
   log: Pick<Parameters<typeof RunsList>[0], "runs" | "workflows"> &
-    Partial<Pick<Parameters<typeof RunsList>[0], "more" | "opened">>
+    Partial<Pick<Parameters<typeof RunsList>[0], "older" | "opened">>
 ) => {
   const Page = createContext(log);
   const List = () => {
@@ -50,7 +50,7 @@ const shown = async (
     return (
       <RunsList
         empty="Nothing has run yet."
-        more={false}
+        older={undefined}
         names={{ people: new Map(), me: "user-ada" }}
         opened={undefined}
         {...page}
@@ -83,11 +83,14 @@ const shown = async (
   };
 };
 
-/** The words each row opens its run by: its workflow's name, and how it stands. */
+/** The words each row opens its run by: its workflow's name, described by how it stands. */
 const rowNames = (): string[] =>
-  [...document.querySelectorAll("[data-row-target]")].map((target) =>
-    target.textContent.trim()
-  );
+  [...document.querySelectorAll("[data-row-target]")].map((target) => {
+    const stands = document.querySelector(
+      `[id="${target.getAttribute("aria-describedby") ?? ""}"]`
+    );
+    return `${target.textContent.trim()}, ${stands?.textContent.trim() ?? ""}`;
+  });
 
 describe("the runs list", () => {
   afterEach(() => {
@@ -98,20 +101,31 @@ describe("the runs list", () => {
     document.body.replaceChildren();
   });
 
-  it("limits the filter summary to the page and follows the arrows when rows return", async () => {
-    const page = { workflows: new Map<string, string>(), more: true };
+  it("offers the runs after those shown while there are any, and follows the arrows when rows return", async () => {
+    let asked = 0;
+    const page = {
+      workflows: new Map<string, string>(),
+      older: {
+        busy: false,
+        failure: undefined,
+        onShow: () => {
+          asked += 1;
+        },
+      },
+    };
     const update = await shown({ ...page, runs: [] });
-    expect(document.body.textContent).toContain(
-      "No matches in the first 100 runs."
-    );
+    expect(document.body.textContent).toContain("Nothing has run yet.");
     update({
       ...page,
       runs: [runOf("first", {}), runOf("second", {})],
       opened: { run: "first", workflow: "other" },
     });
-    expect(document.body.textContent).toContain(
-      "Only the first 100 runs are included."
-    );
+    act(() => {
+      [...document.querySelectorAll("button")]
+        .find((each) => each.textContent.includes("Show older runs"))
+        ?.click();
+    });
+    expect(asked).toBe(1);
     const [first, second] =
       document.querySelectorAll<HTMLAnchorElement>("a[data-row-target]");
     expect(first?.getAttribute("aria-current")).toBeNull();
@@ -151,8 +165,8 @@ describe("the runs list", () => {
     });
 
     expect(rowNames()).toStrictEqual([
-      "Quote approval, Running",
-      "review-56c5a0d9, Running",
+      "Quote approval, Running · From an email",
+      "review-56c5a0d9, Running · From an email",
     ]);
   });
 
@@ -178,7 +192,7 @@ describe("the runs list", () => {
 
     expect(
       [...document.querySelectorAll("li")].map((row) =>
-        [...row.children].slice(2, 4).map((cell) => cell.textContent.trim())
+        [...row.children].slice(3, 5).map((cell) => cell.textContent.trim())
       )
     ).toStrictEqual([
       ["You", "12s"],

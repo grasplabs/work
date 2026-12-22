@@ -225,29 +225,30 @@ test("a builder sees every declared branch of the checked definition, a test run
     .click();
   await expect(page).toHaveURL(/\/runs\/[^/?]+$/u, pageRead);
   await expect(
-    page.getByRole("button", { name: "What it returned" })
+    page.getByRole("heading", { name: "What it returned" })
   ).toBeVisible({ timeout: 30_000 });
-  // Its steps speak the workflow's code: folded away until a builder asks.
-  await page.getByRole("button", { name: "Open its steps" }).click();
+  // The run lists the steps it took. A builder can expand the whole diagram.
+  await page
+    .getByRole("button", { name: "Show the paths it could take" })
+    .click();
   const ran = page.getByRole("region", {
     name: "What the run of version 1 did",
   });
-  // Each task's own mark: `route` holds its branches' tasks, and their
-  // marks, inside it.
-  for (const task of ["route", "greetAda", "finished"]) {
+  // Each task's own mark, by its name on the canvas: Route holds its
+  // branches' tasks, and their marks, inside it.
+  for (const task of ["Route", "Greet ada", "Finished"]) {
     // oxlint-disable-next-line no-await-in-loop -- one task at a time
-    await expect(ran.getByRole("listitem", { name: task })).toHaveAttribute(
-      "data-state",
-      "reached"
-    );
+    await expect(
+      ran.getByRole("listitem", { name: task, exact: true })
+    ).toHaveAttribute("data-state", "reached");
   }
   await expect(
     ran
-      .getByRole("listitem", { name: "greetAda" })
+      .getByRole("listitem", { name: "Greet ada", exact: true })
       .getByText("Done", { exact: true })
   ).toBeVisible();
   await expect(
-    ran.getByRole("listitem", { name: "greetOther" })
+    ran.getByRole("listitem", { name: "Greet other", exact: true })
   ).toHaveAttribute("data-state", "none");
   await page.goBack();
 

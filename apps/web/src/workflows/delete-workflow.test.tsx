@@ -15,7 +15,9 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { LeaveConfirmDialog } from "../pages/leave-confirm-dialog.tsx";
 import { DeleteWorkflow } from "./delete-workflow.tsx";
+import { useLeaveUnsaved } from "./use-leave-unsaved.ts";
 
 // Deleting a workflow from its page, against core's workflowResources as
 // the page reaches them over RPC, faked: nothing is deleted until the
@@ -36,11 +38,24 @@ const settled = async (): Promise<void> => {
   }
 };
 
+/** A step of the workflow with something typed that can't be saved, as its page guards it. */
+const Unfinished = () => {
+  const leave = useLeaveUnsaved({ state: "stuck", onShow: () => {} });
+  return <LeaveConfirmDialog {...leave} />;
+};
+
+/** Whether the page asks before it is left. */
+const asksToLeave = (): boolean =>
+  [...document.querySelectorAll('[role="alertdialog"]')].some((each) =>
+    each.textContent.includes("Leave this page?")
+  );
+
 /** The section for a reader in `role`, core refusing as `refuses` says. */
 const shown = async (
   role: MemberRole,
   admin: boolean,
-  refuses: { delete?: string; release?: string } = {}
+  refuses: { delete?: string; release?: string } = {},
+  unfinished = false
 ) => {
   const asked: unknown[] = [];
   const workflowResources = {
@@ -71,10 +86,13 @@ const shown = async (
     getParentRoute: () => rootRoute,
     path: "/",
     component: () => (
-      <DeleteWorkflow
-        admin={admin}
-        resource={{ id: "workflow-1", name: "invoices", title: null, role }}
-      />
+      <>
+        <DeleteWorkflow
+          admin={admin}
+          resource={{ id: "workflow-1", name: "invoices", title: null, role }}
+        />
+        {unfinished ? <Unfinished /> : null}
+      </>
     ),
   });
   const list = createRoute({
@@ -99,7 +117,16 @@ const shown = async (
     await router.load();
     await settled();
   });
-  return { asked, at: () => router.state.location.pathname };
+  return {
+    asked,
+    at: () => router.state.location.pathname,
+    leave: async () => {
+      await act(async () => {
+        router.history.push("/workflows");
+        await settled();
+      });
+    },
+  };
 };
 
 /**
@@ -155,6 +182,23 @@ describe("deleting a workflow from its page", () => {
       offersRelease: false,
       asked: [{ delete: "workflow-1" }],
       at: "/workflows",
+    });
+  });
+
+  it("leaves a workflow it deleted without asking about what was typed there, as leaving it otherwise does", async () => {
+    const { at, leave } = await shown("builder", false, {}, true);
+    await leave();
+    const before = { asks: asksToLeave(), at: at() };
+    await press("Stay");
+    await press("Delete");
+    await press("Delete the workflow");
+
+    expect({
+      before,
+      after: { asks: asksToLeave(), at: at() },
+    }).toStrictEqual({
+      before: { asks: true, at: "/" },
+      after: { asks: false, at: "/workflows" },
     });
   });
 

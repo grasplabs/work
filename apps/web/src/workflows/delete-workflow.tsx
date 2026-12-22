@@ -15,6 +15,7 @@ import { Checkbox } from "@grasp-os/ui/components/checkbox";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Icon, TrashIcon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -32,6 +33,11 @@ import { useHeldDialog } from "./held-dialog.ts";
 // release the name as it goes, so a new workflow may take it
 // (`workflowResources.releaseName`), which core refuses while anything
 // still names one of its versions.
+
+const styles = stylex.create({
+  // On the row's end edge, under its name too, as on a phone.
+  end: { marginInlineStart: "auto" },
+});
 
 /** Delete, for workflow `resource`'s builders; release its name too, for `admin`s. */
 export const DeleteWorkflow = ({
@@ -76,7 +82,8 @@ export const DeleteWorkflow = ({
         return;
       }
     }
-    await router.navigate({ to: "/workflows" });
+    // It is gone, and what was typed in it with it: nothing to stay for.
+    await router.navigate({ to: "/workflows", ignoreBlocker: true });
   };
   const remove = async (): Promise<void> => {
     await dialog.hold(removed);
@@ -94,7 +101,7 @@ export const DeleteWorkflow = ({
     >
       <AlertDialog onOpenChange={dialog.handleOpenChange} open={dialog.open}>
         <AlertDialogTrigger asChild>
-          <Button size="sm" variant="destructive">
+          <Button size="sm" style={styles.end} variant="destructive">
             <Icon icon={TrashIcon} />
             {t({ message: "Delete", context: "delete a workflow" })}
           </Button>

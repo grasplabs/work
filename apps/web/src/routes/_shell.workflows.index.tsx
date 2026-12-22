@@ -66,12 +66,12 @@ const Workflows = () => {
   }
   return (
     <CalmPage>
-      <PageHeader style={calmPageStyles.heading} title={t`Workflows`} />
-      <WorkflowRows
-        admin={isAdmin(identity.role)}
-        aside={<PageLinks />}
-        rows={page.overview.data}
+      <PageHeader
+        actions={<PageLinks />}
+        style={calmPageStyles.heading}
+        title={t`Workflows`}
       />
+      <WorkflowRows admin={isAdmin(identity.role)} rows={page.overview.data} />
     </CalmPage>
   );
 };
@@ -94,9 +94,10 @@ const WorkflowsPending = () => {
 };
 
 export const Route = createFileRoute("/_shell/workflows/")({
+  codeSplitGroupings: [["loader", "component"]],
   pendingComponent: WorkflowsPending,
-  loader: async ({ context: { core, identity } }) => ({
-    overview: await readOverview(core, { admin: isAdmin(identity.role) }),
+  loader: async ({ context: { core } }) => ({
+    overview: await readOverview(core),
   }),
   component: Workflows,
 });

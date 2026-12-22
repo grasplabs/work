@@ -1,42 +1,52 @@
 import { workflowRunsListed } from "@grasp-os/shared/workflow-resources";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
+import { Button } from "@grasp-os/ui/components/button";
 import { DataTable } from "@grasp-os/ui/components/data-table";
 import type { DataTableColumn } from "@grasp-os/ui/components/data-table";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
+import { HistoryIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 
 import { formatDateTime } from "../format.ts";
 import { useCore } from "../use-core.ts";
 import type { Names } from "./activity-words.ts";
 import { listRuns } from "./reads.ts";
-import { RunStatusBadge, useStartedBy } from "./run-detail.tsx";
-import { WaitingForAiProvider } from "./runs.tsx";
+import { RunStatusBadge, useRunPerson } from "./run-detail.tsx";
+import { runSourceLabels } from "./run-status.ts";
+import { OlderRunsLink, WaitingForAiProvider } from "./runs.tsx";
 
 // An independent workflow's runs (GRA-674), newest first, the latest page,
-// as core lists them for the reader: every run for its builders, their own
-// for its users (`workflowResources.runs`). A run its engine holds for a
+// as core lists them for its builders, who see every run
+// (`workflowResources.runs`). A run its engine holds for a
 // decision says so, with the way to answer it, as the Runs log does: core
 // says which decision only there (`workflows.runs`). Each row opens the
 // run's own page (run-page.tsx).
 
 const styles = stylex.create({
-  // Its status over what it waits for, at the row's end.
+  // Its status over what it waits for.
   status: {
     display: "flex",
     flexDirection: "column",
-    alignItems: "flex-end",
+    alignItems: "flex-start",
     gap: space["1"],
   },
+  // What it waits for, a sentence: a few words a line where the table is
+  // too narrow for its columns, as on a phone, never one.
+  waits: { minWidth: "9rem" },
   table: { display: "grid", rowGap: space["2"] },
   // Decide, under its status, over the row's press area so it stays its
   // own. Not the column's `control`: that holds one line, and this cell
@@ -44,21 +54,43 @@ const styles = stylex.create({
   above: { position: "relative", zIndex: 1 },
 });
 
+/** Which empty list of runs stands there, by who reads it and what is known. */
+type NoRunsCase =
+  /** The reader's own alone: they use the workflow, and don't build it. */
+  | "own"
+  /** Its builders', and no version of it was ever published. */
+  | "unpublished"
+  /** Its builders', once published, or where that isn't known. */
+  | "live";
+
 /**
- * No runs yet, where a list of them would stand; for a reader who sees
- * only their own (`own`), that none of theirs are.
+ * No runs yet, where a list of them would stand: what will, and, for its
+ * builders, that a test of the draft isn't a run and where it shows. The
+ * way on (`children`), where the list has one.
  */
-const NoRuns = ({ own }: { own: boolean }) => {
+export const NoRuns = ({
+  of,
+  children,
+}: {
+  of: NoRunsCase;
+  children?: ReactNode;
+}) => {
   const { t } = useLingui();
+  const about = {
+    own: t`Only your own runs show here.`,
+    unpublished: t`Live runs show here once you publish it. Tests use sample answers and show their results in Flow.`,
+    live: t`Each run of the published workflow shows here. Tests use sample answers and show their results in Flow.`,
+  } satisfies Record<NoRunsCase, string>;
   return (
-    <Empty>
+    <Empty size={children === undefined ? "sm" : "default"}>
       <EmptyHeader>
-        <EmptyDescription>
-          {own
-            ? t`You haven't run it yet. Only your own runs show here.`
-            : t`No runs yet.`}
-        </EmptyDescription>
+        <EmptyMedia icon={HistoryIcon} variant="icon" />
+        <EmptyTitle>
+          {of === "own" ? t`You haven't run it yet` : t`No live runs yet`}
+        </EmptyTitle>
+        <EmptyDescription>{about[of]}</EmptyDescription>
       </EmptyHeader>
+      {children === undefined ? null : <EmptyContent>{children}</EmptyContent>}
     </Empty>
   );
 };
@@ -149,7 +181,7 @@ const RunStatus = ({
         </span>
       )}
       {run.aiProvider === undefined ? null : (
-        <Text as="span" color="muted" size="xs">
+        <Text as="span" color="muted" size="xs" style={styles.waits}>
           <WaitingForAiProvider wait={run.aiProvider} />
         </Text>
       )}
@@ -160,8 +192,10 @@ const RunStatus = ({
 /** A workflow's runs' columns, under their headers' words. */
 const runColumns = (words: {
   decisions: Decisions;
-  startedBy: (principal: WorkflowResourceRun["principal"]) => string;
+  person: (run: WorkflowResourceRun) => string;
+  sourceOf: (run: WorkflowResourceRun) => string;
   started: string;
+  source: string;
   version: string;
   /** A version as people call it everywhere: its label, as History has it. */
   versionOf: (version: number) => string;
@@ -175,23 +209,8 @@ const runColumns = (words: {
     value: (run) => run.createdAt,
     cell: (run) => formatDateTime(run.createdAt),
   },
-  {
-    id: "version",
-    header: words.version,
-    value: (run) => run.version,
-    cell: (run) => words.versionOf(run.version),
-  },
-  {
-    id: "by",
-    header: words.by,
-    value: (run) => words.startedBy(run.principal),
-  },
-  {
-    id: "ended",
-    header: words.ended,
-    value: (run) => run.endedAt ?? "",
-    cell: (run) => (run.endedAt === null ? "" : formatDateTime(run.endedAt)),
-  },
+  // Beside when it started, so it shows on a phone too, where the columns
+  // after it are a scroll away. It wraps for what a run waits for, a sentence.
   {
     id: "status",
     header: words.status,
@@ -204,22 +223,43 @@ const runColumns = (words: {
         run={run}
       />
     ),
-    align: "end",
+    wrap: true,
+  },
+  {
+    id: "source",
+    header: words.source,
+    value: words.sourceOf,
+  },
+  {
+    id: "version",
+    header: words.version,
+    value: (run) => run.version,
+    cell: (run) => words.versionOf(run.version),
+  },
+  {
+    id: "by",
+    header: words.by,
+    value: words.person,
+  },
+  {
+    id: "ended",
+    header: words.ended,
+    value: (run) => run.endedAt ?? "",
+    cell: (run) => (run.endedAt === null ? "" : formatDateTime(run.endedAt)),
   },
 ];
 
 /**
- * A workflow's runs, newest first, on the library's Data table as the
- * tables pattern has it: when it started names the row; its version, who
- * started it and when it ended; its status at the row's end. The whole
- * row opens its page.
+ * A workflow's runs for its builders, newest first, on the library's Data
+ * table as the tables pattern has it: when it started names the row; then
+ * its status, what started it, its version, whom it acts for and when it
+ * ended. The whole row opens its page.
  */
 export const WorkflowRunsTable = ({
   workflow,
   runs,
   names,
   labels,
-  own = false,
 }: {
   workflow: string;
   runs: WorkflowResourceRun[];
@@ -229,27 +269,35 @@ export const WorkflowRunsTable = ({
    * when the versions couldn't be read, when each is named by its number.
    */
   labels: ReadonlyMap<number, string> | undefined;
-  /** Whether core lists the reader's own runs alone: they use it, not build it. */
-  own?: boolean;
 }) => {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const navigate = useNavigate();
-  const startedBy = useStartedBy(names);
+  const person = useRunPerson(names);
   const decisions = useDecisions(workflow, runs);
   if (runs.length === 0) {
-    return <NoRuns own={own} />;
+    // A version is labelled as it first goes live: none means none ever was.
+    return (
+      <NoRuns of={labels?.size === 0 ? "unpublished" : "live"}>
+        <Button asChild size="sm" variant="outline">
+          <Link params={{ workflow }} replace to="/workflows/$workflow">
+            {t`Back to Flow`}
+          </Link>
+        </Button>
+      </NoRuns>
+    );
   }
   const columns = runColumns({
     decisions,
-    startedBy,
+    person,
+    sourceOf: ({ source }) => i18n._(runSourceLabels[source]),
     started: t`Started`,
+    source: t`What started it`,
     version: t`Version`,
     versionOf: (version) => labels?.get(version) ?? t`Version ${version}`,
-    by: t`Started by`,
+    by: t({ message: "Who", context: "whom a run acts for" }),
     ended: t`Ended`,
     status: t`Status`,
   });
-  const newest = workflowRunsListed;
   return (
     <div {...stylex.props(styles.table)}>
       <DataTable
@@ -268,10 +316,8 @@ export const WorkflowRunsTable = ({
         unit={{ one: t`run`, other: t`runs` }}
       />
       {/* Core lists the newest runs only: the count above them is of those. */}
-      {runs.length >= newest ? (
-        <Text color="muted" size="sm">
-          {t`Only the newest ${newest} runs show here.`}
-        </Text>
+      {runs.length >= workflowRunsListed ? (
+        <OlderRunsLink workflow={workflow} />
       ) : null}
     </div>
   );

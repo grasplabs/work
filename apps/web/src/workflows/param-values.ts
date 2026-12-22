@@ -1,11 +1,16 @@
 import { currencyDecimals } from "@grasp-os/runtime/app";
+import { i18n } from "@lingui/core";
+
+import { numberText, typedNumber } from "./typed-number.ts";
 
 // How an independent workflow's parameter is taken from a field, by the
 // JSON Schema its current version seals for it (`WorkflowParamSetting`):
 // a switch for a boolean, a number for a number, plain text for a string,
 // an amount and a currency for money, cron fields and a time zone for a
 // schedule (core marks both, `x-grasp-value`), and JSON for anything
-// else. Core checks every value against the schema itself (`setParams`);
+// else, which a person fills in with ordinary fields wherever those show
+// it whole (resource-params.tsx). A number and an amount are typed and shown as the page's language
+// writes them (typed-number.ts). Core checks every value against the schema itself (`setParams`);
 // this only reads what was typed.
 
 /** How a parameter's field takes its value. */
@@ -40,7 +45,8 @@ const markOf = (schema: object): unknown => {
 /**
  * The kind of field a parameter of JSON Schema `schema` takes. A
  * sensitive one's value is never shown, so it never takes parts: what is
- * typed to replace money or a schedule is its JSON.
+ * typed to replace money or a schedule is its JSON, and a choice's is its
+ * text; any other choice is picked from its options, as fields do.
  */
 export const paramKindOf = (schema: unknown, sensitive = false): ParamKind => {
   if (typeof schema !== "object" || schema === null) {
@@ -58,7 +64,9 @@ export const paramKindOf = (schema: unknown, sensitive = false): ParamKind => {
     return "number";
   }
   if (type === "string") {
-    return "string";
+    return Array.isArray(Reflect.get(schema, "enum")) && !sensitive
+      ? "json"
+      : "string";
   }
   return "json";
 };
@@ -93,29 +101,36 @@ export const isBlank = (kind: ParamKind, text: string): boolean =>
     ? Object.values(partsOf(text)).every((part) => part.trim() === "")
     : text.trim() === "";
 
-const amountPattern = /^(?<sign>-?)(?<whole>\d+)(?:\.(?<fraction>\d+))?$/u;
+/** What stands before a number's decimals in the page's language. */
+const decimalMark = (): string => numberText(0.5, i18n.locale).slice(1, -1);
 
-/** `amount`, a decimal of major units, in whole minor units. */
+/** `amount`, a number of major units as typed, in whole minor units: none where it is no number, or has more decimals than its currency. */
 const minorUnitsOf = (amount: string, digits: number): number | undefined => {
-  const groups = amountPattern.exec(amount.trim())?.groups;
-  const fraction = groups?.fraction ?? "";
-  if (groups === undefined || fraction.length > digits) {
+  if (typedNumber(amount, i18n.locale) === undefined) {
     return undefined;
   }
-  const units = Number(`${groups.whole}${fraction.padEnd(digits, "0")}`);
-  if (!Number.isSafeInteger(units)) {
+  const [whole = "", fraction = ""] = amount
+    .trim()
+    .replace("−", "-")
+    .split(decimalMark());
+  if (fraction.length > digits) {
     return undefined;
   }
-  return groups.sign === "-" ? -units : units;
+  // What else stands in it only sets its thousands apart.
+  const units = Number(
+    `${whole.replaceAll(/[^\d-]/gu, "")}${fraction.padEnd(digits, "0")}`
+  );
+  // Never `-0`.
+  return Number.isSafeInteger(units) ? units + 0 : undefined;
 };
 
-/** `minorUnits` as a decimal of major units, with every minor digit. */
+/** `minorUnits` as its field shows it: in major units, with every minor digit. */
 const amountOf = (minorUnits: number, digits: number): string => {
   const sign = minorUnits < 0 ? "-" : "";
   const text = String(Math.abs(minorUnits)).padStart(digits + 1, "0");
   return digits === 0
     ? `${sign}${text}`
-    : `${sign}${text.slice(0, -digits)}.${text.slice(-digits)}`;
+    : `${sign}${text.slice(0, -digits)}${decimalMark()}${text.slice(-digits)}`;
 };
 
 /** A money or schedule value as its field's parts, as JSON text. */
@@ -166,13 +181,17 @@ const partsValue = (
 
 /**
  * A value as a field of kind `kind` shows it: a string field the string
- * as it is, money and a schedule as their parts, any other its JSON, a
+ * as it is, a number as the page's language writes it, money and a
+ * schedule as their parts, any other its JSON, a
  * string's quotes included, so what is shown reads back as the same value
  * (`paramValueOf`).
  */
 export const paramText = (kind: ParamKind, value: unknown): string => {
   if (isPartsKind(kind)) {
     return partsText(kind, value);
+  }
+  if (kind === "number" && typeof value === "number") {
+    return numberText(value, i18n.locale);
   }
   return kind === "string" && typeof value === "string"
     ? value
@@ -194,16 +213,12 @@ export const paramValueOf = (
   if (isPartsKind(kind)) {
     return partsValue(kind, text);
   }
-  const trimmed = text.trim();
-  if (trimmed === "") {
-    return undefined;
-  }
   if (kind === "number") {
-    const number = Number(trimmed);
-    return Number.isFinite(number) ? { value: number } : undefined;
+    const value = typedNumber(text, i18n.locale);
+    return value === undefined ? undefined : { value };
   }
   try {
-    const value: unknown = JSON.parse(trimmed);
+    const value: unknown = JSON.parse(text);
     return { value };
   } catch {
     return undefined;
