@@ -27,9 +27,10 @@ const SettingsLayout = () => {
   // or one left.
   const { pathname } = useShownPage();
   const { identity } = Route.useRouteContext();
-  const current = sectionsFor(identity).find((section) =>
-    pathname.startsWith(section.href)
-  );
+  const current = sectionsFor({
+    role: identity.role,
+    personalAvailable: !identity.staff,
+  }).find((section) => pathname.startsWith(section.href));
   // One header: the section's own name; the sidebar names Settings.
   const header = (
     <PageHeader

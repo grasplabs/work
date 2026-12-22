@@ -1968,9 +1968,10 @@ export interface ChatsApi {
   /**
    * The models a question may name, the default first, with the efforts
    * it may name with each and the one it gets naming none: no levels for
-   * a model that doesn't think, so none is offered for it.
+   * a model that doesn't think, so none is offered for it. Ask for the
+   * organization's list when configuring automation outside the chat.
    */
-  offered: () => Promise<OfferedModels>;
+  offered: (scope?: "organization") => Promise<OfferedModels>;
   /**
    * A page of the person's chats (`chatListPage`), in `listOrder`: those
    * in their list, or with `{ archived: true }` those they archived; from

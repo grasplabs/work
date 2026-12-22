@@ -79,7 +79,7 @@ interface SkeletonSection {
    * `settings`, rows with a control; `items`, two-line Items at the
    * setting rows' size, for a list of things (Security's devices);
    * `texts`, a text to write each (Instructions); `chart`, a chart's own
-   * frame at 240px (AI and spend). @default "settings"
+   * frame at 240px (Organization AI). @default "settings"
    */
   variant?: "settings" | "items" | "texts" | "chart";
 }

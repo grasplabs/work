@@ -43,13 +43,15 @@ import { useMinute } from "../use-minute.ts";
 import { monthEnd } from "./money.ts";
 import { RowAlert, SettingsGroup } from "./section.tsx";
 
-// Settings › AI and spend, its last card: what the models cost this month
+// Settings › Organization AI, its last card: what the models cost this month
 // on the organization's keys (core's `models.spend()` and the Apps' model
 // bindings from `models.settings()`). The month's total as the key figure,
 // with where it ends at this pace; the month so far as one area, day by
 // day; then the breakdown, where it went (chat, each workflow and each
 // App), ranked: what each cost and its share of the month, a thin line
-// under its name showing it against the first. Read-only: nothing in Grasp
+// under its name showing it against the first. All at list prices, which a
+// custom endpoint has none of: the card says so, as its $0.00 isn't free.
+// Read-only: nothing in Grasp
 // limits what an organization spends on its own keys.
 
 const styles = stylex.create({
@@ -232,7 +234,7 @@ const SpendSummary = ({ spend }: { spend: ModelMonthSpend }) => {
             ? ""
             : t`About ${ending} by the end of the month`
         }
-        label={t`Spent this month`}
+        label={t`Estimated spend this month`}
         unstyled
         value={total}
       />
@@ -344,7 +346,11 @@ export const SpendCard = ({
       ? undefined
       : (notLoadedText(settings, i18n) ?? "");
   return (
-    <SettingsGroup flush title={t`Spend`}>
+    <SettingsGroup
+      description={t`Estimated from list prices, so your invoice may differ. OpenAI Compatible endpoints are not included. Their provider bills you separately.`}
+      flush
+      title={t`Spend`}
+    >
       <div>
         <SpendSummary spend={month} />
         {month.total < centMin ? null : (

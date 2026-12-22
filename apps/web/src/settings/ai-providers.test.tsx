@@ -16,6 +16,10 @@ import type {
   AiSource,
 } from "@grasp-os/shared/ai-providers";
 import type { ModelMonthSpend, ModelSettings } from "@grasp-os/shared/models";
+import type {
+  PersonalAiApi,
+  PersonalAiProviderKey,
+} from "@grasp-os/shared/personal-ai";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -32,6 +36,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Route as aiPage } from "../routes/_shell.settings.ai-providers.tsx";
 import { AiProvidersSettings } from "./ai-providers.tsx";
+import { PersonalAiSettings } from "./personal-ai.tsx";
 
 // Settings › AI providers against core's `aiProviders` as the page reaches
 // it over RPC (the boundary from the web app), faked: it keeps what an
@@ -59,6 +64,7 @@ const catalogs: Record<OrganizationProviderId, AiProviderListed["models"]> = {
     { model: "openai/gpt-5.4", name: "GPT-5.4" },
     { model: "openai/gpt-4.1", name: "GPT-4.1" },
   ],
+  gemini: [{ model: "gemini/gemini-3.8-flash", name: "Gemini 3.8 Flash" }],
   mistral: [{ model: "mistral/mistral-small-latest", name: "Mistral Small" }],
   openrouter: [],
   "openai-compatible": [],
@@ -70,6 +76,7 @@ const fakeAiProviders = ({
   choice: initial = null,
   tested = { ok: true, model: "openai/gpt-5-mini" },
   platform = [],
+  organization = true,
   graspAvailable = false,
   graspSpentUsd = 12.5,
   switchFails = false,
@@ -82,6 +89,7 @@ const fakeAiProviders = ({
   /** The model chosen for small tasks; none for Automatic. */
   small?: string | null;
   /** Whether this deployment has Grasp's key for Grasp's AI. */
+  organization?: boolean;
   graspAvailable?: boolean;
   /** What this month came to on Grasp's AI, against its limit of $100. */
   graspSpentUsd?: number;
@@ -149,6 +157,7 @@ const fakeAiProviders = ({
         throw new Error("The read failed.");
       }
       const listing: AiProvidersListing = {
+        access: { organization, personal: false },
         source,
         grasp: {
           available: graspAvailable,
@@ -309,6 +318,78 @@ const shown = async (
     );
     await router.load();
   });
+};
+
+const personalPage = async (
+  initial: PersonalAiProviderKey | null = null,
+  access = true
+) => {
+  let saved = initial;
+  const calls: unknown[][] = [];
+  const api: PersonalAiApi = {
+    get: async () =>
+      await Promise.resolve({
+        access,
+        key: saved,
+        available: organizationProviderIds.map((provider) => ({
+          provider,
+          models: catalogs[provider],
+        })),
+      }),
+    save: async (request, revision) => {
+      calls.push(["save", request, revision]);
+      saved = {
+        provider: request.provider,
+        mask: `…${request.key.slice(-4)}`,
+        baseUrl: "baseUrl" in request ? request.baseUrl : null,
+        addedAt: 0,
+        updatedAt: 1,
+        model: request.model,
+        enabled: request.enabled,
+        revision: "first",
+      };
+      return await Promise.resolve(saved);
+    },
+    update: async (request) => {
+      calls.push(["update", request]);
+      if (saved === null) {
+        throw new Error("Missing key");
+      }
+      saved = { ...saved, ...request, revision: "second" };
+      return await Promise.resolve(saved);
+    },
+    remove: async (revision) => {
+      calls.push(["remove", revision]);
+      saved = null;
+      await Promise.resolve();
+    },
+  };
+  const core = {
+    withSession: async <T,>(
+      action: (session: { personalAi: PersonalAiApi }) => Promise<T>
+    ) => await action({ personalAi: api }),
+  };
+  const rootRoute = createRootRoute({
+    loader: async () => await api.get(),
+    component: () => <PersonalAiSettings listing={rootRoute.useLoaderData()} />,
+  });
+  const router = createRouter({
+    routeTree: rootRoute,
+    history: createMemoryHistory(),
+    context: { core },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nProvider>
+    );
+    await router.load();
+  });
+  return calls;
 };
 
 /** Lets every pending promise and render settle. */
@@ -497,7 +578,7 @@ const warning = async (
   await api.setSource(from);
   await shown(api);
   await press(
-    button(from === "own" ? "Switch to Grasp’s AI" : "Switch to your own keys")
+    button(from === "own" ? "Switch to Grasp AI" : "Switch to Organization AI")
   );
   const { says } = question();
   act(() => {
@@ -585,9 +666,7 @@ const graspStanding = async (graspSpentUsd: number) => {
   const { api } = fakeAiProviders({ graspAvailable: true, graspSpentUsd });
   await api.setSource("grasp");
   await shown(api);
-  const card = document.querySelector(
-    '[aria-label="Grasp’s AI or your own keys"]'
-  );
+  const card = document.querySelector('[aria-label="AI source"]');
   const bar = card?.querySelector('[role="meter"]');
   const said = {
     model: card?.textContent.includes("Claude Sonnet 5.5"),
@@ -597,7 +676,7 @@ const graspStanding = async (graspSpentUsd: number) => {
     value: bar?.getAttribute("aria-valuetext"),
     active: card?.textContent.includes("Active"),
     near: card?.textContent.includes("Approaching monthly limit"),
-    stopped: text().includes("is reached: AI is stopped until next month"),
+    stopped: text().includes("It resets next month."),
   };
   act(() => {
     root?.unmount();
@@ -615,6 +694,92 @@ describe("Settings › AI providers", () => {
     document.body.replaceChildren();
   });
 
+  it("saves one personal key and changes its model without sending the key again", async () => {
+    const calls = await personalPage();
+    await pick("Provider", "OpenAI");
+    await enter(textField("Key"), pastedKey);
+    await pick("Model", "GPT-5.4");
+    await press(button("Use Personal AI"));
+    expect(textField("Key").value).toBe("");
+    expect(text()).toContain("…a3f2");
+    await pick("Model", "GPT-4.1");
+    await press(button("Save changes"));
+    expect(calls).toStrictEqual([
+      [
+        "save",
+        {
+          provider: "openai",
+          model: "openai/gpt-5.4",
+          key: pastedKey,
+          enabled: true,
+        },
+        null,
+      ],
+      ["update", { revision: "first", model: "openai/gpt-4.1", enabled: true }],
+    ]);
+  });
+
+  it("requires a new personal key when the provider or endpoint changes", async () => {
+    const calls = await personalPage();
+    await pick("Provider", "Gemini");
+    await enter(textField("Key"), pastedKey);
+    await pick("Provider", "OpenAI Compatible");
+    expect(textField("Key").value).toBe("");
+    // No price is known for it, and the person pays for it themselves.
+    expect(document.body.textContent).toContain(
+      "Grasp can’t estimate its cost"
+    );
+    await enter(textField("Address"), "https://models.example.com/v1");
+    await enter(textField("Your endpoint's model"), "org/model");
+    await enter(textField("Key"), pastedKey);
+    await enter(textField("Address"), "https://other.example.com/v1");
+    expect(button("Use Personal AI").disabled).toBeTruthy();
+    await enter(textField("Key"), pastedKey);
+    await press(button("Use Personal AI"));
+    expect(calls).toStrictEqual([
+      [
+        "save",
+        {
+          provider: "openai-compatible",
+          baseUrl: "https://other.example.com/v1",
+          model: "openai-compatible/org/model",
+          key: pastedKey,
+          enabled: true,
+        },
+        null,
+      ],
+    ]);
+  });
+
+  it("lets a member explicitly switch off and remove a personal key after access is revoked", async () => {
+    const calls = await personalPage(
+      {
+        provider: "gemini",
+        model: "gemini/gemini-3.8-flash",
+        mask: "…a3f2",
+        baseUrl: null,
+        addedAt: 0,
+        updatedAt: 1,
+        revision: "first",
+        enabled: true,
+      },
+      false
+    );
+    expect(text()).toContain(
+      "To continue, select “Use organization default” or delete your key."
+    );
+    await press(button("Use organization default"));
+    await press(button("Delete key"));
+    await press(await confirmation());
+    expect(calls).toStrictEqual([
+      [
+        "update",
+        { revision: "first", model: "gemini/gemini-3.8-flash", enabled: false },
+      ],
+      ["remove", "second"],
+    ]);
+  });
+
   it("connects the first provider from its tile: adds the key, tests it, starts on its main model, and shows only its mask on the connected row", async () => {
     const { api, asked } = fakeAiProviders();
     await shown(api);
@@ -622,7 +787,8 @@ describe("Settings › AI providers", () => {
     const offered = [
       "Anthropic",
       "OpenAI",
-      "Mistral AI",
+      "Gemini",
+      "Mistral",
       "OpenRouter",
       "Use an OpenAI-compatible endpoint",
     ].map((name) => button(name).disabled);
@@ -630,7 +796,7 @@ describe("Settings › AI providers", () => {
       offered,
       asks: text().includes("Use an OpenAI-compatible endpoint"),
     }).toStrictEqual({
-      offered: [false, false, false, false, false],
+      offered: [false, false, false, false, false, false],
       asks: true,
     });
 
@@ -811,8 +977,19 @@ describe("Settings › AI providers", () => {
       ),
     };
     expect(sheet).toStrictEqual({
-      groups: ["European Union", "United States", "Your own endpoint"],
-      tiles: ["mistral", "anthropic", "openrouter", "openai-compatible"],
+      groups: [
+        "European Union",
+        "United States",
+        "Global",
+        "Your own endpoint",
+      ],
+      tiles: [
+        "mistral",
+        "anthropic",
+        "openrouter",
+        "gemini",
+        "openai-compatible",
+      ],
     });
 
     await press(button("Anthropic"));
@@ -1257,7 +1434,7 @@ describe("Settings › AI providers", () => {
 
     await openRouting();
     // A fallback's provider removed: a later change sends none of its models.
-    await remove("Mistral AI");
+    await remove("Mistral");
     await pick("Add a fallback", "GPT-5 mini");
     // The default's provider removed: the fallbacks wait for a new default.
     await remove("Anthropic");
@@ -1303,7 +1480,7 @@ describe("Settings › AI providers", () => {
       fallbacks: [],
     });
     // Any change here reads the providers again.
-    await testKey("OpenAI-compatible endpoint");
+    await testKey("OpenAI Compatible");
 
     const picked = choice("Main model");
     const shownNow = shownIn(picked);
@@ -1341,13 +1518,11 @@ describe("Settings › AI providers", () => {
     });
     await shown(api);
     // The way to switch is in the row that says which it is.
-    const card = document.querySelector(
-      '[aria-label="Grasp’s AI or your own keys"]'
-    );
-    expect(card?.contains(button("Switch to Grasp’s AI"))).toBeTruthy();
+    const card = document.querySelector('[aria-label="AI source"]');
+    expect(card?.contains(button("Switch to Grasp AI"))).toBeTruthy();
 
     // Cancelled, nothing changes.
-    await press(button("Switch to Grasp’s AI"));
+    await press(button("Switch to Grasp AI"));
     const toGrasp = question().says;
     await press(question().answer("Cancel"));
     await vi.waitFor(() => {
@@ -1355,21 +1530,21 @@ describe("Settings › AI providers", () => {
     });
     expect({
       asked: [...asked],
-      still: text().includes("Your AI runs on your own keys"),
+      still: text().includes("Your organization pays its provider directly."),
     }).toStrictEqual({ asked: [], still: true });
 
-    await switchTo("Switch to Grasp’s AI");
+    await switchTo("Switch to Grasp AI");
     const onGrasp = text();
-    await press(button("Switch to your own keys"));
+    await press(button("Switch to Organization AI"));
     const toOwn = question().says;
     expect(asked).toStrictEqual([["source", "grasp"]]);
-    await press(question().answer("Switch to your own keys"));
+    await press(question().answer("Switch to Organization AI"));
 
     expect({
       asked,
       toGrasp: [
         toGrasp.includes(
-          "runs on Grasp’s AI right away, using Claude Sonnet 5.5, and GPT-6 Luna for small tasks, up to $100.00 a month."
+          "Grasp AI becomes the default for chats, apps, and workflows, using Claude Sonnet 5.5, and GPT-6 Luna for small tasks, up to $100.00 a month."
         ),
         toGrasp.includes("Your provider keys stay saved"),
       ],
@@ -1378,9 +1553,9 @@ describe("Settings › AI providers", () => {
         onGrasp.includes("GPT-6 Luna"),
       ],
       toOwn: toOwn.includes(
-        "runs on your own provider keys right away, using GPT-5.4."
+        "Your organization pays its provider directly for requests using GPT-5.4."
       ),
-      back: text().includes("Your AI runs on your own keys"),
+      back: text().includes("Your organization pays its provider directly."),
     }).toStrictEqual({
       asked: [
         ["source", "grasp"],
@@ -1401,7 +1576,7 @@ describe("Settings › AI providers", () => {
       warning({ connected: [{ provider: "openai" }] }, "grasp")
     ).resolves.toContain("You haven’t chosen a main model, so AI stops");
     await expect(warning({ graspSpentUsd: 100 }, "own")).resolves.toContain(
-      "is already reached, so AI stops"
+      "is already reached."
     );
   });
 
@@ -1432,9 +1607,9 @@ describe("Settings › AI providers", () => {
       switchHeld: held.promise,
     });
     await shown(api);
-    await press(button("Switch to Grasp’s AI"));
+    await press(button("Switch to Grasp AI"));
     const fresh = question().says;
-    await press(question().answer("Switch to Grasp’s AI"));
+    await press(question().answer("Switch to Grasp AI"));
     await press(question().answer("Cancel"));
     await escape();
     const cancels = !question().answer("Cancel").hasAttribute("disabled");
@@ -1449,13 +1624,13 @@ describe("Settings › AI providers", () => {
     await vi.waitFor(() => {
       expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     });
-    await press(button("Switch to Grasp’s AI"));
+    await press(button("Switch to Grasp AI"));
 
     expect({
       asked,
       cancels,
       refused: refused.includes("The switch failed."),
-      still: text().includes("Your AI runs on your own keys"),
+      still: text().includes("Your organization pays its provider directly."),
       again: question().says,
     }).toStrictEqual({
       asked: [["source", "grasp"]],
@@ -1508,7 +1683,7 @@ describe("Settings › AI providers", () => {
     await shown(api);
     const asks = () => text().includes("Use an OpenAI-compatible endpoint");
     const onOwn = asks();
-    await switchTo("Switch to Grasp’s AI");
+    await switchTo("Switch to Grasp AI");
 
     expect({
       onOwn,
@@ -1525,9 +1700,23 @@ describe("Settings › AI providers", () => {
     const { api } = fakeAiProviders();
     await shown(api);
     expect(text()).not.toContain("Your AI runs on");
-    expect(
-      document.querySelector('[aria-label="Grasp’s AI or your own keys"]')
-    ).toBeNull();
+    expect(document.querySelector('[aria-label="AI source"]')).toBeNull();
+  });
+
+  it("lets an organization switch away from a disabled provider without offering to switch back", async () => {
+    const { api, asked } = fakeAiProviders({
+      organization: false,
+      graspAvailable: true,
+    });
+    await shown(api);
+    expect(text()).toContain(
+      "Organization AI is disabled. Switch to Grasp AI, or contact Grasp support to restore it."
+    );
+    await switchTo("Switch to Grasp AI");
+    expect(asked).toStrictEqual([["source", "grasp"]]);
+    expect(text()).toContain("Managed by Grasp.");
+    expect(text()).not.toContain("Switch to Organization AI");
+    expect(text()).not.toContain("Add a provider");
   });
 
   it("shows whose AI it runs on, with no way to switch, to anyone who can't", async () => {
@@ -1571,7 +1760,7 @@ describe("Settings › AI providers", () => {
   });
 });
 
-/** Settings › AI and spend through its route, for an admin, core answering from `api`. */
+/** Settings › Organization AI through its route, for an admin, core answering from `api`. */
 const pageShown = async (
   api: ReturnType<typeof fakeAiProviders>["api"]
 ): Promise<void> => {
@@ -1635,7 +1824,7 @@ const pageShown = async (
   });
 };
 
-describe("Settings › AI and spend, as its route puts it together", () => {
+describe("Settings › Organization AI, as its route puts it together", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -1654,9 +1843,9 @@ describe("Settings › AI and spend, as its route puts it together", () => {
     );
 
     expect({
-      providers: group?.textContent.includes("Mistral AI"),
+      providers: group?.textContent.includes("Mistral"),
       models: group?.textContent.includes("Main model"),
-      spent: page.includes("Spent this month"),
+      spent: page.includes("Estimated spend this month"),
     }).toStrictEqual({ providers: true, models: true, spent: true });
   });
 });

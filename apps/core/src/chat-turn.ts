@@ -10,7 +10,7 @@ import { withinTime } from "@grasp-os/shared/deadline";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatId, ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { modelEfforts } from "@grasp-os/shared/models";
+import { modelEfforts, modelErrors } from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import type { Authority } from "@grasp-os/shared/permissions";
 import type { Role } from "@grasp-os/shared/roles";
@@ -290,6 +290,9 @@ export const turnStopError = (stop: TurnStop): Error => {
     }
     case "person_inactive": {
       return permissionErrors.create("permission.person_inactive");
+    }
+    case "personal_unavailable": {
+      return modelErrors.create("model.personal_unavailable");
     }
     case "unreadable": {
       return internalErrors.create("internal.unexpected");

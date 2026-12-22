@@ -69,6 +69,7 @@ const settled = async (): Promise<void> => {
 
 /** The organization's providers: OpenAI, its key refused since an hour ago unless `fixed`. */
 const providersWith = (fixed: boolean): AiProvidersListing => ({
+  access: { organization: true, personal: false },
   source: "own",
   grasp: {
     available: false,

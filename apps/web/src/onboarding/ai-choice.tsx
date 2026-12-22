@@ -241,7 +241,7 @@ export const AiChoice = ({
   const connect = useConnect(listing);
   // A refused key is said in the bar at the top, as every error in the setup is.
   const [refusal, setRefusal] = useState<string | null>(null);
-  if (listing === undefined) {
+  if (listing === undefined || !listing.access.organization) {
     return null;
   }
   const providers: ConnectApiKeyProvider[] = listing.offered
@@ -270,7 +270,6 @@ export const AiChoice = ({
       {/* On the page, no card: the step's own title and line already say what a card's would. */}
       <ConnectApiKey
         aria-label={t`Your own key`}
-        // Two and two: the four providers stand as a square, not three and one.
         columns={2}
         connected={connected}
         // Sent by the step's own Continue in the foot, not a Connect of the block's.
@@ -346,14 +345,14 @@ export const AiChoice = ({
   }[] = [
     {
       value: "grasp",
-      label: t`Use our built-in system`,
+      label: t`Grasp AI`,
       description: t`Ready right away, nothing to configure.`,
       recommended: true,
     },
     {
       value: "own",
-      label: t`Use your own API key`,
-      description: t`Connect a provider your company already uses. You pay them directly.`,
+      label: t`Organization AI`,
+      description: t`Your organization pays its provider directly.`,
     },
   ];
   return (

@@ -8,10 +8,13 @@ import {
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { describe, beforeEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { removeSource } from "../src/brain/index.ts";
+import { graspAiRequests } from "../src/db/core/schema.ts";
 import { workspace } from "../src/durable-objects.ts";
 import { autoRefreshHomeBrief } from "../src/home-auto-refresh.ts";
 import { homeBriefThreadDecisionSchema } from "../src/home-brief-cache.ts";
@@ -851,6 +854,36 @@ describe("Home decision gateway", () => {
       requests: 3,
     });
     expect(result.microDollars).toBeGreaterThan(25);
+  });
+
+  it.each([
+    {
+      name: "releases the hold when Google refuses",
+      reply: { status: 429 },
+      request: { state: "refused", heldNanos: 0 },
+    },
+    {
+      name: "keeps the hold for review when Google fails",
+      reply: { status: 503 },
+      // The whole window at $0.10 a million, not what this mail weighs.
+      request: { state: "review", heldNanos: 26_214_400 },
+    },
+    {
+      name: "settles an answer",
+      reply: { status: 200, body: valid },
+      request: { state: "reported", heldNanos: 0 },
+    },
+  ])("$name, with the provider's request ID", async ({ reply, request }) => {
+    const id = `goog-${crypto.randomUUID()}`;
+    await plan(token, [{ ...reply, headers: { "x-request-id": id } }]);
+    await models(hosted()).decide(call);
+    await vi.waitFor(async () => {
+      const [row] = await drizzle(env.DB)
+        .select()
+        .from(graspAiRequests)
+        .where(eq(graspAiRequests.providerRequestId, id));
+      expect(row).toMatchObject({ ...request, reservedNanos: 26_214_400 });
+    });
   });
 
   it("rejects a shadow call without both approval and explicit opt-in", async () => {

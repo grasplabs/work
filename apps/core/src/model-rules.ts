@@ -48,6 +48,7 @@ export interface Refusal {
   code:
     | "model.no_provider"
     | "model.not_allowed"
+    | "model.personal_unavailable"
     | "model.answer_too_long"
     | "model.grasp_limit_reached"
     | "permission.context_invalid";

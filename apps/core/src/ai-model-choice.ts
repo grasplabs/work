@@ -5,13 +5,14 @@ import {
   graspAi,
 } from "@grasp-os/shared/ai-providers";
 import type {
+  AiAccess,
   AiModelChoiceNow,
   AiProviderId,
   AiProviderRoutes,
   AiSource,
 } from "@grasp-os/shared/ai-providers";
 import { log } from "@grasp-os/shared/log";
-import { eq, inArray } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -118,60 +119,77 @@ export const storedGraspLimitSchema = z.strictObject({
 export const storedGraspModelOf = (value: string): string | undefined =>
   storedAs(value, storedGraspModelSchema)?.model;
 
+/** Each switch is a separate, staff-only setting. Only the exact grant opens access. */
+export const aiAccessKind = (scope: keyof AiAccess) => `ai_access_${scope}`;
+export const aiAccessValue = (allowed: boolean) => JSON.stringify({ allowed });
+
+const setting = (kind: string) =>
+  sql`(SELECT ${orgSettings.value} FROM ${orgSettings} WHERE ${orgSettings.kind} = ${kind})`;
+
+export const personalAiAllowed = sql`coalesce(${setting(aiAccessKind("personal"))} = ${aiAccessValue(true)}, 0)`;
+
+/** Plain workerd and local development have no hosted staff to grant access. */
+export const organizationAiAllowed = (env: Pick<Env, "RUNTIME_PROFILE">) =>
+  sql`coalesce(${setting(aiAccessKind("organization"))} = ${aiAccessValue(true)}, ${env.RUNTIME_PROFILE === "workerd" ? 1 : 0})`;
+
+const storedModels = (small: string | null, grasp: string | null) => {
+  const storedSmall =
+    small === null ? undefined : storedAs(small, storedSmallModelSchema);
+  if (small !== null && storedSmall === undefined) {
+    log.warn("ai_small_model.unreadable", {});
+  }
+  const storedGrasp = grasp === null ? undefined : storedGraspModelOf(grasp);
+  if (grasp !== null && storedGrasp === undefined) {
+    log.warn("grasp_ai_model.unreadable", {});
+  }
+  return { small: storedSmall?.model ?? null, grasp: storedGrasp ?? null };
+};
+
 /**
- * The models the organization's admins chose (none until they chose, or
- * when it no longer parses) and whose key its AI runs on, in one query.
- * Its AI runs on its own key until its admins chose Grasp's AI, and on its
- * own again when what is stored no longer parses: never Grasp's key by
- * default or by mistake, as Grasp pays for every call on it. And the
- * model they chose for small tasks: Automatic until they chose one, or
- * when it no longer parses.
+ * Read access and the choices it governs together. A fresh hosted deployment
+ * starts on Grasp AI. A revoked permission never changes who pays. Keep the
+ * source and withhold the models until access is restored or an admin switches.
+ * An unreadable source also stops routing instead of guessing whose key to use.
  */
 export const readAiSettings = async (
-  env: Pick<Env, "DB">
+  env: Pick<Env, "DB" | "RUNTIME_PROFILE">
 ): Promise<{
+  access: AiAccess;
   choice: AiModelChoiceNow | null;
   source: AiSource;
   small: string | null;
   grasp: string | null;
 }> => {
-  const rows = await drizzle(env.DB)
-    .select({ kind: orgSettings.kind, value: orgSettings.value })
-    .from(orgSettings)
-    .where(
-      inArray(orgSettings.kind, [
-        aiModelsKind,
-        aiSourceKind,
-        aiSmallModelKind,
-        graspAiModelKind,
-      ])
-    );
-  const valueOf = (kind: string) =>
-    rows.find((row) => row.kind === kind)?.value;
-  const choice = valueOf(aiModelsKind);
-  const source = valueOf(aiSourceKind);
+  const { organization, personal, choice, source, small, grasp } =
+    await drizzle(env.DB).get<{
+      organization: number;
+      personal: number;
+      choice: string | null;
+      source: string | null;
+      small: string | null;
+      grasp: string | null;
+    }>(sql`SELECT
+    ${organizationAiAllowed(env)} AS organization,
+    ${personalAiAllowed} AS personal,
+    ${setting(aiModelsKind)} AS choice,
+    ${setting(aiSourceKind)} AS source,
+    ${setting(aiSmallModelKind)} AS small,
+    ${setting(graspAiModelKind)} AS grasp`);
   const stored =
-    source === undefined ? undefined : storedAs(source, storedSourceSchema);
-  if (source !== undefined && stored === undefined) {
+    source === null ? undefined : storedAs(source, storedSourceSchema);
+  const unreadable = source !== null && stored === undefined;
+  if (unreadable) {
     log.warn("ai_source.unreadable", {});
   }
-  const small = valueOf(aiSmallModelKind);
-  const storedSmall =
-    small === undefined ? undefined : storedAs(small, storedSmallModelSchema);
-  if (small !== undefined && storedSmall === undefined) {
-    log.warn("ai_small_model.unreadable", {});
-  }
-  const grasp = valueOf(graspAiModelKind);
-  const storedGrasp =
-    grasp === undefined ? undefined : storedGraspModelOf(grasp);
-  if (grasp !== undefined && storedGrasp === undefined) {
-    log.warn("grasp_ai_model.unreadable", {});
-  }
+  const models = storedModels(small, grasp);
+  const canUseOwn = organization === 1 && !unreadable;
+  const freshHosted = source === null && env.RUNTIME_PROFILE === "cloudflare";
   return {
-    choice: choice === undefined ? null : storedChoiceOf(choice),
-    source: stored?.source ?? "own",
-    small: storedSmall?.model ?? null,
-    grasp: storedGrasp ?? null,
+    access: { organization: organization === 1, personal: personal === 1 },
+    choice: canUseOwn && choice !== null ? storedChoiceOf(choice) : null,
+    source: stored?.source ?? (freshHosted ? "grasp" : "own"),
+    small: canUseOwn ? models.small : null,
+    grasp: models.grasp,
   };
 };
 

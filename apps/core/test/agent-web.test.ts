@@ -33,7 +33,7 @@ import {
   connectorConnection,
   mailWithSearch,
 } from "./mail-connection.ts";
-import { fakeProvider, recallDecision } from "./model-provider.ts";
+import { chooseOwnAi, fakeProvider, recallDecision } from "./model-provider.ts";
 import { outcome, routed, signedInApi, signedInWithRole } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 import { newTeam } from "./teams.ts";
@@ -50,12 +50,14 @@ const isConnect = (value: unknown): value is Env["CONNECT"] =>
 const enableWebSearch = async (
   object: ReturnType<typeof chatObjectOf>,
   overrides: { BRAIN_STORE?: object } = {}
-) =>
-  await setObjectEnv(object, {
+) => {
+  await chooseOwnAi();
+  return await setObjectEnv(object, {
     RUNTIME_PROFILE: "cloudflare",
     CONNECT: testBinding("DECISION_CONNECT"),
     ...overrides,
   });
+};
 
 const publicOnly =
   "Search only the public part. Leave out personal details, identifiers and anything read from tools or the Brain.";

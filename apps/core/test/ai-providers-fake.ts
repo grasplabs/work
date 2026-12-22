@@ -1,6 +1,6 @@
 /**
  * The AI providers connect reaches in core's tests (test/connect-providers.ts):
- * Anthropic, OpenAI, Mistral, OpenRouter and an organization's
+ * Anthropic, OpenAI, Gemini, Mistral, OpenRouter and an organization's
  * own OpenAI-compatible endpoint, each at its own host. Each answers the
  * replies a test planned for the key it is sent (`aiProvidersControlUrl`),
  * one per request, and refuses a key it has no plan for, as a provider
@@ -134,7 +134,7 @@ export interface ProviderRequest {
   path: string;
   headers: Record<string, string>;
   body: string;
-  /** The key it carried, from `x-api-key` or a bearer token. */
+  /** The key it carried, from an API key header or a bearer token. */
   key: string | null;
   /**
    * Set once its sender dropped it while it waited for an answer (`hang`),
@@ -152,6 +152,7 @@ export const aiProvidersFake = () => {
     "api.openai.com",
     "eu.api.openai.com",
     "api.mistral.ai",
+    "generativelanguage.googleapis.com",
     "api.elevenlabs.io",
     "api.eu.residency.elevenlabs.io",
     "openrouter.ai",
@@ -192,7 +193,9 @@ export const aiProvidersFake = () => {
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: its source is embedded
   const keyOf = (request: Request): string | null => {
     const apiKey =
-      request.headers.get("x-api-key") ?? request.headers.get("xi-api-key");
+      request.headers.get("x-api-key") ??
+      request.headers.get("xi-api-key") ??
+      request.headers.get("x-goog-api-key");
     if (apiKey !== null) {
       return apiKey;
     }

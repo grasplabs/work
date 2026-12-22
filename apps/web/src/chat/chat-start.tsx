@@ -346,6 +346,7 @@ export const ChatStart = () => {
       <Composer
         placeholder={t`Ask anything, or describe a process`}
         style={styles.box}
+        personalUnavailable={modelsUnavailable?.why === "personal"}
         {...(unavailable === undefined ? {} : { unavailable })}
         onRetry={retry}
         {...composer}

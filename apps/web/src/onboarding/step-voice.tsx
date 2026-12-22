@@ -12,7 +12,7 @@ import { keptLinesKey, writeKept } from "./kept.ts";
 // i clicked previously so it feels continuously smooth and interactive").
 //
 // As a step arrives he first answers how the step before was left, the
-// choice made there ("Great, we’re using our built-in system."), then says the step. While
+// choice made there ("Great, Grasp AI is ready."), then says the step. While
 // on a step he answers what just happened on it: files dropped in, someone
 // marked as a lead, the message copied, something that went wrong. Each of
 // those is one of a few fixed lines, never words of the admin's own, so

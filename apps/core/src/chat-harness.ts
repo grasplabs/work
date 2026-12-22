@@ -47,7 +47,7 @@ import type {
   Wake,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
-import { auditEventSchema, delegateActorOf } from "@grasp-os/shared/audit";
+import { auditEventSchema } from "@grasp-os/shared/audit";
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { shownMentionSchema } from "@grasp-os/shared/chat";
 import type {
@@ -76,7 +76,6 @@ import {
 import type { TurnGuard } from "./agent-conversation.ts";
 import { isMessage, showThinkingName } from "./agent-messages.ts";
 import { rememberTool } from "./agent-remember.ts";
-import { chatAuthority, chatContext } from "./agent-scope.ts";
 import type { AgentScope } from "./agent-scope.ts";
 import { showThinking } from "./agent-thinking.ts";
 import { lastWordsOf, textOf } from "./agent.ts";
@@ -144,7 +143,7 @@ import {
   webDecisionEvent,
 } from "./held-web-search.ts";
 import { allInOrder } from "./in-order.ts";
-import { chatTurnPurpose } from "./model-spend.ts";
+import { modelCredentialSchema } from "./model-transport-connect.ts";
 import { inputTokens, modelFailureOf, models } from "./models.ts";
 import type { AdmittedSession, AgentModel } from "./models.ts";
 import type { PendingWrite, PendingWriteRow } from "./pending-write.ts";
@@ -327,6 +326,8 @@ export interface TurnRequest {
    */
   sentAt: number;
   scope: Omit<AgentScope, "runId">;
+  /** Who pays for this turn, including after a restart. No secret material. */
+  modelKey: AdmittedSession["key"];
   question: {
     text: string;
     /** `<provider>/<model>`, one the deployment allows. */
@@ -417,7 +418,8 @@ export type TurnStop =
   | "unreadable"
   | "overdue"
   | "lost"
-  | "held_unheard";
+  | "held_unheard"
+  | "personal_unavailable";
 
 /**
  * What the one check of a held write of the chat answers
@@ -1069,6 +1071,15 @@ const requestOf = (turn: Readonly<TurnRecord>): TurnRequest | undefined =>
     ? undefined
     : turnRequestSchema.parse(JSON.parse(turn.request));
 
+/**
+ * Whether the person's own key pays for `request`'s turn. No other payer's
+ * model may read what they ask in it, so nothing analyses its recall and
+ * the Brain's background work never gets the question. A record from
+ * before turns said who pays never ran on one.
+ */
+const onPersonalKey = ({ modelKey }: Pick<TurnRequest, "modelKey">): boolean =>
+  modelCredentialSchema.safeParse(modelKey).data?.credential === "personal";
+
 /** The prior accepted turn record saved on `turn`, if any. */
 const previousOf = (turn: Readonly<TurnRecord>): TurnRecord | undefined =>
   typeof turn.previous === "string" && turn.previous !== ""
@@ -1539,6 +1550,12 @@ const stopOf = (error: unknown): TurnStop => {
     }
     case "agent.held_unheard": {
       return "held_unheard";
+    }
+    case "agent.turn_lost": {
+      return "lost";
+    }
+    case "model.personal_unavailable": {
+      return "personal_unavailable";
     }
     default: {
       return "unreadable";
@@ -2475,7 +2492,8 @@ export class ChatHarness {
    * Settles turn `turnId`'s record, once: ended, with `end` (none for a
    * turn that never submitted its question), its request kept without
    * what it read, and its capture owed (`CaptureDoc`) for a turn that
-   * settled with an outcome its guard didn't stop. Settled by the sync as
+   * settled with an outcome its guard didn't stop, but never one on its
+   * person's own key (`onPersonalKey`). Settled by the sync as
    * one nothing waits on (`unwaited`) only while no `run` takes it. The
    * chat then takes its next turn; the sync this asks for keeps its end
    * and delivers the capture. A turn that ran and settled here
@@ -2508,7 +2526,11 @@ export class ChatHarness {
       const { viewing: _over, ...kept } = settling;
       turn.request = JSON.stringify({ ...kept, context: { skills: [] } });
       turn.previous = null;
-      if (end !== undefined && end.stopped === undefined) {
+      if (
+        end !== undefined &&
+        end.stopped === undefined &&
+        !onPersonalKey(settling)
+      ) {
         const owed: TurnCapture = {
           outcome: end.outcome,
           answerId: turn.answerId,
@@ -3001,9 +3023,10 @@ export class ChatHarness {
    */
   async #recall(
     turn: CodeTurn,
-    { question: { text }, shared, audience, personal }: TurnRequest,
+    request: TurnRequest,
     history: readonly Message[]
   ) {
+    const { question, shared, audience, personal } = request;
     return await recallForTurn(
       {
         env: this.#env,
@@ -3012,10 +3035,11 @@ export class ChatHarness {
           ? { outsiders: audience?.outsiders ?? null }
           : "own",
         personal,
+        literalSearch: onPersonalKey(request),
         history,
         provenance: this.#sources,
       },
-      text
+      question.text
     );
   }
 
@@ -4343,7 +4367,6 @@ export class ChatHarness {
   ): Promise<void> {
     const env = this.#env;
     const { scope } = request;
-    const authority = chatAuthority(scope);
     const viewing = await this.#viewedBy(request);
     // Shown in the chat as it goes (`#sync`): a rate limit waited out,
     // another model answering instead. Counted in the turn's record.
@@ -4358,24 +4381,22 @@ export class ChatHarness {
     // for this turn alone (`run`): passed directly, not admitted again. Each
     // request is admitted again all the same, by the rules as they stand
     // then (models.ts `relay`).
-    const asked = admittedForTurn;
+    // An older parked turn may not say who pays. Refuse only the attempt
+    // to run it. The transcript of a settled turn remains readable.
+    if (
+      admittedForTurn === undefined &&
+      !modelCredentialSchema.safeParse(request.modelKey).success
+    ) {
+      throw agentErrors.create("agent.turn_lost");
+    }
+    const asked =
+      admittedForTurn ??
+      (await models(env).admitChat(scope, request.question, this.#sources, {
+        key: request.modelKey,
+      }));
     // Every request carries everything the chat has read from, as of its
     // guard: the rules judge it by all of it.
-    const admitted =
-      asked === undefined
-        ? await models(env).agent(
-            {
-              model: request.question.model,
-              effort: request.question.effort,
-              purpose: chatTurnPurpose,
-              trigger: delegateActorOf(authority, scope.via),
-              provenance: this.#sources,
-              work: { authority, context: chatContext(scope) },
-            },
-            () => this.#sources,
-            onWait
-          )
-        : models(env).loopOf(asked, () => this.#sources, onWait);
+    const admitted = models(env).loopOf(asked, () => this.#sources, onWait);
     // The write the turn's code held, while it waits on its person.
     // A turn stopped waits on nothing: it ends, and its end declines.
     const waiting = () => {
@@ -4530,7 +4551,8 @@ export class ChatHarness {
                     guard.stop(stop);
                     throw stop;
                   }
-                }
+                },
+                asked
               ),
             }
           : {}),
@@ -4992,7 +5014,8 @@ export class ChatHarness {
       if (
         shown[0]?.queued === true &&
         turn.answerId !== null &&
-        request !== undefined
+        request !== undefined &&
+        !onPersonalKey(request)
       ) {
         await tx.doc(CaptureDoc, `${request.turnId}:${turn.answerId}`, {
           outcome: "answered",

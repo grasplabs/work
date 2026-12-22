@@ -58,12 +58,14 @@ import {
   smallModelOf,
   usableModels,
 } from "../src/ai-model-choice.ts";
-import { modelUsage } from "../src/db/core/schema.ts";
+import { modelUsage, graspAiRequests } from "../src/db/core/schema.ts";
+import { workspace } from "../src/durable-objects.ts";
 import { pricedModelOf } from "../src/model-catalog.ts";
 import { graspAiMonth, monthSpend, spendMonth } from "../src/model-spend.ts";
 import { modelFailureOf, models, modelSettings } from "../src/models.ts";
 import type { ModelCall } from "../src/models.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { personalWorkspaceId } from "../src/personal-workspace.ts";
 import {
   adminCommands,
   adminSnapshot,
@@ -73,12 +75,18 @@ import {
   envelopeOf,
   postCommand,
 } from "./admin-command.ts";
+import { askIn, codeStep, toolStep } from "./agent-chat.ts";
 import {
   aiProvidersControlUrl,
+  bridgeUrl,
   compatibleHost,
   releaseUrl,
 } from "./ai-providers-fake.ts";
-import type { PlannedReply, ProviderRequest } from "./ai-providers-fake.ts";
+import type {
+  BridgeCommand,
+  PlannedReply,
+  ProviderRequest,
+} from "./ai-providers-fake.ts";
 import { allEvents } from "./audit-events.ts";
 import {
   platformAnthropicKey,
@@ -101,6 +109,7 @@ import {
   staffPerson,
   unique,
 } from "./sign-in.ts";
+import { startedChat } from "./started-chats.ts";
 import { adminCallSecret, connectDb, testBinding } from "./test-env.ts";
 
 const idp = mockIdp();
@@ -215,6 +224,17 @@ const providerRequestDropped = async (key: string): Promise<void> => {
   );
 };
 
+/** Bridges a key to the test, or answers a request that came over it (`bridgeUrl`). */
+const onBridge = async (
+  asked: { key: string } | { id: string; commands: BridgeCommand[] }
+): Promise<void> => {
+  const response = await internet().fetch(bridgeUrl, {
+    method: "POST",
+    body: JSON.stringify(asked),
+  });
+  await response.body?.cancel();
+};
+
 /** Lets a reply held by `name` go on (`PlannedReply`). */
 const release = async (name: string): Promise<void> => {
   await internet().fetch(releaseUrl, {
@@ -239,6 +259,14 @@ const answered = (
     ...usage,
   }),
 });
+
+/**
+ * One answer for each request a chat's turn makes on the organization's
+ * key, in whatever order they come: its recall's analysis, its title and
+ * the answer itself.
+ */
+const organizationAnswers = ({ api }: { api: ProviderCase["api"] }) =>
+  Array.from({ length: 3 }, () => answered(api, "Organization answer."));
 
 /** A person no other test uses, so their audit events are this test's. */
 const newPerson = () =>
@@ -313,7 +341,7 @@ interface ProviderCase {
   api: Parameters<typeof streamText>[0];
   host: string;
   path: string;
-  header: "x-api-key" | "authorization";
+  header: "x-api-key" | "x-goog-api-key" | "authorization";
   region: string;
   baseUrl?: string;
 }
@@ -353,6 +381,15 @@ const compatibleCase: ProviderCase = {
 const providerCases: ProviderCase[] = [
   anthropicCase,
   openaiCase,
+  {
+    provider: "gemini",
+    model: "gemini/gemini-3.8-flash",
+    api: "google-generative-ai",
+    host: "generativelanguage.googleapis.com",
+    path: "/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse",
+    header: "x-goog-api-key",
+    region: "global",
+  },
   {
     provider: "mistral",
     model: "mistral/mistral-large-latest",
@@ -504,13 +541,454 @@ describe("AI providers", { timeout: 60_000 }, () => {
     // Each test starts with no provider connected and no model chosen.
     await connectDb().prepare("DELETE FROM ai_provider_keys").run();
     await env.DB.prepare(
-      "DELETE FROM org_settings WHERE kind IN ('ai_models', 'ai_source', 'ai_small_model', 'grasp_ai_model', 'grasp_ai_limit')"
+      "DELETE FROM org_settings WHERE kind IN ('ai_access_organization', 'ai_access_personal', 'ai_models', 'ai_source', 'ai_small_model', 'grasp_ai_model', 'grasp_ai_limit')"
     ).run();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
+
+  it("starts hosted clients on Grasp AI and accepts only staff grants for customer keys", async () => {
+    const hosted = { ...env, RUNTIME_PROFILE: "cloudflare" };
+    const { admin: by } = await admin();
+    const { core } = await openRpc(by.session, { coreEnv: hosted });
+    const providers = core.authenticate().aiProviders;
+    await expect(providers.list()).resolves.toMatchObject({
+      access: { organization: false, personal: false },
+      source: "grasp",
+      offered: [],
+    });
+    await expect(modelSettings(hosted)).resolves.toMatchObject({
+      models: [graspAi.models[0].model],
+    });
+    const staff = adminCommands(hosted);
+    const events = await auditedDuring(async () => {
+      await staff.setAiAccess("personal", true);
+      await staff.setAiAccess("personal", true);
+    });
+    expect(changesIn(events)).toStrictEqual([
+      {
+        action: "grasp_ai.access_set",
+        actor: staffActor,
+        detail: { from: null, to: 1 },
+      },
+    ]);
+    const snapshot = await adminSnapshot(hosted);
+    expect(snapshot.graspAi?.access).toStrictEqual({
+      organization: false,
+      personal: true,
+    });
+    expect({
+      add: await outcome(providers.add({ provider: "openai", key: newKey() })),
+      source: await outcome(providers.setSource("own")),
+    }).toStrictEqual({ add: "role.forbidden", source: "role.forbidden" });
+  });
+
+  it("revokes organization keys on an open session without changing the saved choice or charging Grasp AI", async () => {
+    const hosted = { ...env, RUNTIME_PROFILE: "cloudflare" };
+    const { admin: by } = await admin();
+    const { core } = await openRpc(by.session, { coreEnv: hosted });
+    const providers = core.authenticate().aiProviders;
+    const staff = adminCommands(hosted);
+    await staff.setAiAccess("personal", true);
+    await staff.setAiAccess("organization", true);
+    await providers.add({ provider: "openai", key: newKey() });
+    await providers.setModels({ defaultModel: openaiCase.model });
+    await expect(providers.list()).resolves.toMatchObject({
+      access: { organization: true, personal: true },
+      source: "grasp",
+    });
+    await providers.setSource("own");
+    await providers.setSmallModel(openaiCase.model);
+    await staff.setAiAccess("organization", false);
+
+    const blocked = await providers.list();
+    expect(blocked).toMatchObject({
+      access: { organization: false, personal: true },
+      source: "own",
+      choice: null,
+      small: { chosen: null, automatic: null },
+      providers: [],
+    });
+    expect({
+      test: await outcome(providers.test("openai")),
+      models: await outcome(
+        providers.setModels({ defaultModel: openaiCase.model })
+      ),
+      small: await outcome(providers.setSmallModel(null)),
+      remove: await outcome(providers.remove("openai")),
+    }).toStrictEqual({
+      test: "role.forbidden",
+      models: "role.forbidden",
+      small: "role.forbidden",
+      remove: "role.forbidden",
+    });
+
+    const before = await onGraspKey();
+    expect({
+      blocked: await modelSettings(hosted),
+      call: await outcome(
+        models(hosted).call(await callOf(graspAi.models[0].model))
+      ),
+      charged: (await onGraspKey()) - before,
+    }).toMatchObject({
+      blocked: { models: [] },
+      call: "model.no_provider",
+      charged: 0,
+    });
+
+    await staff.setAiAccess("organization", true);
+    const restored = await modelSettings(hosted);
+    await staff.setAiAccess("organization", false);
+    await providers.setSource("grasp");
+    const switched = await modelSettings(hosted);
+    expect({
+      restored: restored.models,
+      switched: switched.models,
+    }).toStrictEqual({
+      restored: [openaiCase.model],
+      switched: [graspAi.models[0].model],
+    });
+  });
+
+  it("stops hosted requests when a saved source is unreadable", async () => {
+    const hosted = { ...env, RUNTIME_PROFILE: "cloudflare" };
+    await env.DB.prepare(
+      "INSERT INTO org_settings (kind, value, updated_at) VALUES ('ai_source', 'invalid', ?)"
+    )
+      .bind(Date.now())
+      .run();
+    await expect(modelSettings(hosted)).resolves.toMatchObject({ models: [] });
+  });
+
+  // A person's key must never be reached by another member or an App,
+  // even when it asks for the same model with a chat's purpose. A refused,
+  // revoked or replaced key must never move a turn to another payer.
+  it("uses a personal provider only for that member's own chat and separates its usage", async () => {
+    const organization = await connected(openaiCase);
+    const { admin: owner } = await admin();
+    const other = await signedInApi(idp, "user");
+    const personal = newKey();
+    await adminCommands().setAiAccess("personal", true);
+    const { model } = anthropicCase;
+    await owner.api.personalAi.save(
+      { provider: "anthropic", model, key: personal, enabled: true },
+      null
+    );
+    expect({
+      own: await owner.api.chats.offered(),
+      organization: await owner.api.chats.offered("organization"),
+      other: await other.api.chats.offered(),
+    }).toMatchObject({
+      own: { personalAvailable: true, models: [model] },
+      organization: { models: [openaiCase.model] },
+      other: { models: [openaiCase.model] },
+    });
+    const mine = workspace(env, personalWorkspaceId(owner.userId));
+    const chat = await startedChat(owner, "Private chat");
+    expect({
+      other: await outcome(
+        other.api.chats.send(chat.id, { text: "Hello.", model })
+      ),
+      unchosen: await outcome(
+        owner.api.chats.send(chat.id, {
+          text: "Hello.",
+          model: openaiCase.model,
+        })
+      ),
+    }).toStrictEqual({
+      other: "agent.chat_not_found",
+      unchosen: "model.not_allowed",
+    });
+    await plan(personal, [answered(anthropicCase.api, "Personal answer.")]);
+    await plan(organization, [answered(openaiCase.api, "App answer.")]);
+    const turn = await askIn(mine, chat.id, { text: "Hello.", model });
+    const app = await callOf(openaiCase.model, {
+      trigger: { type: "person", userId: owner.userId },
+    });
+    const answer = await models(env).call(app);
+    const requests = await carrying(personal);
+    expect({
+      chat: turn.answer,
+      app: answer.text,
+      requests: requests.length,
+    }).toStrictEqual({
+      chat: "Personal answer.",
+      app: "App answer.",
+      requests: 1,
+    });
+    await expect(
+      recordedUsage(spendMonth(env), 1, {
+        credential: "personal",
+        personId: owner.userId,
+      })
+    ).resolves.toMatchObject([{ model, purpose: "chat.turn" }]);
+  });
+
+  it("asks a router at a person's own endpoint, below its path, and takes the answer of whichever model it picked", async () => {
+    // The organization has a key for the same host, which must stay unused.
+    const organization = await connected(compatibleCase);
+    const owner = await signedInApi(idp, "user");
+    await adminCommands().setAiAccess("personal", true);
+    const personal = newKey();
+    const model = "openai-compatible/auto";
+    await owner.api.personalAi.save(
+      {
+        provider: "openai-compatible",
+        baseUrl: `https://${compatibleHost}/inference/v1`,
+        model,
+        key: personal,
+        enabled: true,
+      },
+      null
+    );
+    const sse = streamText(compatibleCase.api, {
+      text: "Routed answer.",
+      inputTokens: 1000,
+      outputTokens: 100,
+    }).replaceAll('"model":"model"', '"model":"maker/picked-model"');
+    expect(sse).toContain("maker/picked-model");
+    await plan(personal, [{ sse }]);
+    const onGrasp = await onGraspKey();
+    const mine = workspace(env, personalWorkspaceId(owner.userId));
+    const chat = await startedChat(owner, "Private chat");
+    const turn = await askIn(mine, chat.id, { text: "Hello.", model });
+    const sent = await carrying(personal);
+    const others = await carrying(organization);
+    expect({
+      answer: turn.answer,
+      organization: others.length,
+      grasp: (await onGraspKey()) - onGrasp,
+    }).toStrictEqual({ answer: "Routed answer.", organization: 0, grasp: 0 });
+    expect(
+      sent.map(({ host, path, key, body }) => ({
+        host,
+        path,
+        key,
+        model: z.object({ model: z.string() }).parse(JSON.parse(body)).model,
+      }))
+    ).toStrictEqual([
+      {
+        host: compatibleHost,
+        path: "/inference/v1/chat/completions",
+        key: personal,
+        model: "auto",
+      },
+    ]);
+    // Counted under the model asked for, at no price: Grasp knows none.
+    await expect(
+      recordedUsage(spendMonth(env), 1, {
+        credential: "personal",
+        personId: owner.userId,
+      })
+    ).resolves.toMatchObject([
+      { model, inputTokens: 1000, outputTokens: 100, cost: 0, feature: null },
+    ]);
+  });
+
+  it("keeps a failed or revoked personal key off the organization's account even for the same model", async () => {
+    const organization = await connected(anthropicCase);
+    const owner = await signedInApi(idp, "user");
+    await adminCommands().setAiAccess("personal", true);
+    const personal = newKey();
+    const { model } = anthropicCase;
+    const saved = await owner.api.personalAi.save(
+      { provider: "anthropic", key: personal, model, enabled: true },
+      null
+    );
+    const mine = workspace(env, personalWorkspaceId(owner.userId));
+    // Matching the seed title would normally trigger a background title request.
+    const chat = await startedChat(owner, "Hello.");
+    const question = { text: "Hello.", model };
+    await plan(personal, [{ status: 401 }]);
+    await expect(askIn(mine, chat.id, question)).resolves.toMatchObject({
+      error: "model.personal_key_failed",
+    });
+    await adminCommands().setAiAccess("personal", false);
+    await expect(owner.api.chats.offered()).resolves.toMatchObject({
+      personalAvailable: true,
+      personalUnavailable: true,
+      models: [],
+    });
+    await expect(
+      outcome(owner.api.chats.send(chat.id, question))
+    ).resolves.toBe("model.personal_unavailable");
+    const ownRequests = await carrying(personal);
+    const orgRequests = await carrying(organization);
+    expect({
+      personal: ownRequests.length,
+      organization: orgRequests.length,
+    }).toStrictEqual({ personal: 1, organization: 0 });
+    await owner.api.personalAi.remove(saved.revision);
+    await plan(organization, organizationAnswers(anthropicCase));
+    await expect(askIn(mine, chat.id, question)).resolves.toMatchObject({
+      answer: "Organization answer.",
+    });
+  });
+
+  it("rechecks the personal key's revision before sending a tool result", async () => {
+    const organization = await connected(anthropicCase);
+    const owner = await signedInApi(idp, "user");
+    await adminCommands().setAiAccess("personal", true);
+    const personal = newKey();
+    const { model } = anthropicCase;
+    const saved = await owner.api.personalAi.save(
+      { provider: "anthropic", key: personal, model, enabled: true },
+      null
+    );
+    const mine = workspace(env, personalWorkspaceId(owner.userId));
+    const chat = await startedChat(owner, "Private chat");
+    const [begun = "", rest = ""] = streamParts(anthropicCase.api, {
+      ...codeStep("return 2 + 2;"),
+      text: "Adding.",
+      pause: { at: 3, until: Promise.resolve() },
+    });
+    const paused = crypto.randomUUID();
+    await plan(personal, [{ hold: begun, resume: { release: paused, rest } }]);
+    const call = watched(
+      askIn(mine, chat.id, { text: "What is 2 + 2?", model })
+    );
+    onTestFinished(async () => {
+      await release(paused);
+      await call.done;
+    });
+    await answerBegun(personal, call);
+    const replacement = newKey();
+    await owner.api.personalAi.save(
+      { provider: "anthropic", model, key: replacement, enabled: true },
+      saved.revision
+    );
+    await release(paused);
+    await expect(call.promise).resolves.toMatchObject({
+      error: "model.personal_unavailable",
+    });
+    await expect(carrying(personal)).resolves.toHaveLength(1);
+    await expect(carrying(replacement)).resolves.toHaveLength(0);
+    await expect(carrying(organization)).resolves.toHaveLength(0);
+  });
+
+  // The organization's background models would show what a person asks on
+  // their own key to whoever pays for those: the check of a memory, and the
+  // Brain, which reads the questions of answered turns.
+  it("keeps what a person asks on their own key from the organization's background models", async () => {
+    const organization = await connected(anthropicCase);
+    const owner = await signedInApi(idp, "user");
+    await adminCommands().setAiAccess("personal", true);
+    const personal = newKey();
+    const { model } = anthropicCase;
+    const saved = await owner.api.personalAi.save(
+      { provider: "anthropic", key: personal, model, enabled: true },
+      null
+    );
+    const mine = workspace(env, personalWorkspaceId(owner.userId));
+    const text = "Answer me in Dutch from now on.";
+    const chat = await startedChat(owner, "Private chat");
+    await plan(personal, [
+      {
+        sse: streamText(
+          anthropicCase.api,
+          toolStep("remember", {
+            about: "me",
+            attribute: "instruction",
+            value: "Answer in Dutch",
+            type: "instruction",
+            statement: "Answer in Dutch",
+            quote: text,
+          })
+        ),
+      },
+      answered(anthropicCase.api, '{"theirs":true}'),
+      answered(anthropicCase.api, "Remembered."),
+    ]);
+    const turn = await askIn(mine, chat.id, { text, model });
+    const ownRequests = await carrying(personal);
+    const orgRequests = await carrying(organization);
+    expect({
+      answer: turn.answer,
+      personal: ownRequests.length,
+      organization: orgRequests.length,
+    }).toStrictEqual({ answer: "Remembered.", personal: 3, organization: 0 });
+
+    // The next turn is the organization's, so the Brain is told of that one.
+    await owner.api.personalAi.update({
+      revision: saved.revision,
+      model,
+      enabled: false,
+    });
+    await plan(organization, organizationAnswers(anthropicCase));
+    const since = new Date().toISOString();
+    await askIn(mine, chat.id, { text: "And in German?", model });
+    const noted = await vi.waitFor(
+      async () => {
+        const events = await allEvents();
+        const theirs = events.filter(
+          ({ action, target }) =>
+            action === "chat.turn_noted" &&
+            target?.id.startsWith(`${owner.userId}/`) === true
+        );
+        expect(theirs.some(({ at }) => at >= since)).toBeTruthy();
+        return theirs;
+      },
+      { timeout: 10_000, interval: 50 }
+    );
+    expect(noted).toHaveLength(1);
+  });
+
+  // A retry reuses its route, so what changed while it waited must still
+  // stop it: a revoked key, or an account the organization no longer chose.
+  const rateLimited = { status: 429, headers: { "retry-after": "1" } };
+
+  it.each([
+    {
+      when: "staff revoke its keys after a rate limit",
+      source: "own",
+      first: rateLimited,
+      change: async () => {
+        await adminCommands().setAiAccess("organization", false);
+      },
+    },
+    {
+      when: "it switches to Grasp's AI after an answer that misses the schema",
+      source: "own",
+      first: answered(anthropicCase.api, "Not JSON."),
+      change: async () => {
+        const { admin: by } = await admin();
+        await by.api.aiProviders.setSource("grasp");
+      },
+    },
+    {
+      when: "it switches to its own keys after a rate limit on Grasp's AI",
+      source: "grasp",
+      first: rateLimited,
+      change: async () => {
+        const { admin: by } = await admin();
+        await by.api.aiProviders.setSource("own");
+      },
+    },
+  ] as const)(
+    "sends nothing more on the organization's earlier account when $when",
+    async ({ source, first, change }) => {
+      const own = await connected(anthropicCase);
+      const { admin: by } = await admin();
+      await by.api.aiProviders.setSource(source);
+      const key = source === "own" ? own : platformAnthropicKey;
+      await plan(key, [first]);
+      const before = await carrying(key);
+      // Changed as the first request goes: only the retry's check sees it.
+      const call = await callOf(
+        source === "own" ? anthropicCase.model : graspAi.models[0].model,
+        { reauthorize: change }
+      );
+      await expect(
+        outcome(
+          models(env).call({ ...call, schema: z.object({ ok: z.boolean() }) })
+        )
+      ).resolves.toBe("model.not_allowed");
+      const sent = await carrying(key);
+      expect(sent.length - before.length).toBe(1);
+    }
+  );
 
   describe("an organization's own keys", () => {
     it("keeps a key only in connect, sealed, and never logs, stores or answers it in core", async () => {
@@ -1251,6 +1729,38 @@ describe("AI providers", { timeout: 60_000 }, () => {
       ]);
     });
 
+    it("never falls back onto Grasp's account when the organization switches to it before its provider refuses", async () => {
+      const key = await connected(openaiCase);
+      await added(anthropicCase, newKey());
+      const { admin: by } = await admin();
+      // The model Grasp's AI runs on too, so the name alone would pass.
+      await by.api.aiProviders.setModels({
+        defaultModel: openaiCase.model,
+        fallbacks: [graspAi.models[0].model],
+      });
+      await onBridge({ key });
+      const before = await onGraspKey();
+      const failed = outcome(models(env).call(await callOf(openaiCase.model)));
+      const id = await vi.waitFor(async () => {
+        const response = await internet().fetch(
+          `${bridgeUrl}?key=${encodeURIComponent(key)}`
+        );
+        const { requests } = z
+          .object({ requests: z.array(z.object({ id: z.string() })) })
+          .parse(await response.json());
+        const [request] = requests;
+        if (request === undefined) {
+          throw new Error("The provider was not asked yet");
+        }
+        return request.id;
+      });
+      await by.api.aiProviders.setSource("grasp");
+      await onBridge({ id, commands: [{ status: 401 }] });
+
+      await expect(failed).resolves.toBe("model.provider_key_failed");
+      await expect(onGraspKey()).resolves.toBe(before);
+    });
+
     it("never falls back once a provider failed a call it may have billed", async () => {
       const keys = await fallingBack();
       await plan(keys.openai, [{ status: 503 }]);
@@ -1610,13 +2120,17 @@ describe("AI providers", { timeout: 60_000 }, () => {
     /** Whose usage the limit's tests record, so it is theirs to clear. */
     const graspSpender = "grasp-ai-limit-test";
 
+    beforeEach(async () => {
+      await drizzle(env.DB).delete(graspAiRequests);
+    });
+
     afterEach(async () => {
       await drizzle(env.DB)
         .delete(modelUsage)
         .where(eq(modelUsage.personId, graspSpender));
     });
 
-    it("is never used until one of the organization's own admins chooses it: not with no provider of its own, nor when its own key is refused", async () => {
+    it("keeps on-prem clients on their own keys by default, even with no provider or when the key is refused", async () => {
       const { admin: by } = await admin();
       const before = await onGraspKey();
 
@@ -1739,6 +2253,87 @@ describe("AI providers", { timeout: 60_000 }, () => {
       ]);
     });
 
+    it.each([
+      { missing: "final output", from: '"output_tokens":100', to: '"other":1' },
+      { missing: "input", from: '"input_tokens":1000', to: '"other":1' },
+      {
+        missing: "usable input",
+        from: '"input_tokens":1000',
+        to: '"input_tokens":-7',
+      },
+    ])(
+      "keeps the hold and records an estimate, in the audit log too, when Anthropic sends no $missing count",
+      async ({ from, to }) => {
+        const { admin: by } = await admin();
+        await by.api.aiProviders.setSource("grasp");
+        const sse = streamText("anthropic-messages", {
+          text: "A partial count.",
+          inputTokens: 1000,
+          outputTokens: 100,
+        }).replace(from, to);
+        await plan(platformAnthropicKey, [{ sse }]);
+        const trigger = newPerson();
+        await models(env).call(
+          await callOf(graspAi.models[0].model, { trigger })
+        );
+        const rows = await recordedUsage(spendMonth(env), 1, {
+          credential: "platform",
+          personId: trigger.userId,
+        });
+        const [event] = await auditedFor(trigger.userId, 1);
+        expect(rows).toMatchObject([{ estimated: true }]);
+        expect(event?.detail).toMatchObject({ estimated: true });
+        const snapshot = await adminSnapshot();
+        expect(snapshot.graspAi?.meter?.review).toBe(1);
+        expect(snapshot.graspAi?.meter?.heldUsd).toBeGreaterThan(0);
+      }
+    );
+
+    it("settles an answer the model declined at the provider's final counts, and releases its hold", async () => {
+      const { admin: by } = await admin();
+      await by.api.aiProviders.setSource("grasp");
+      await plan(platformAnthropicKey, [
+        {
+          sse: streamText("anthropic-messages", {
+            text: "I",
+            inputTokens: 1000,
+            outputTokens: 100,
+            refused: true,
+          }),
+        },
+      ]);
+      const trigger = newPerson();
+      await expect(
+        outcome(
+          models(env).call(await callOf(graspAi.models[0].model, { trigger }))
+        )
+      ).resolves.toBe("model.request_refused");
+      const rows = await recordedUsage(spendMonth(env), 1, {
+        credential: "platform",
+        personId: trigger.userId,
+      });
+      expect(rows).toMatchObject([
+        { estimated: false, inputTokens: 1000, outputTokens: 100 },
+      ]);
+      const snapshot = await adminSnapshot();
+      expect(snapshot.graspAi?.meter).toMatchObject({ heldUsd: 0, review: 0 });
+    });
+
+    it("asks only the model chosen, never one Anthropic would answer with in its place at another price", async () => {
+      const { admin: by } = await admin();
+      await by.api.aiProviders.setSource("grasp");
+      const fable = "anthropic/claude-fable-5-2";
+      await adminCommands().setGraspModel(fable);
+      await plan(platformAnthropicKey, [
+        answered("anthropic-messages", "As myself."),
+      ]);
+      await models(env).call(await callOf(fable));
+      const sent = await carrying(platformAnthropicKey);
+      const body: unknown = JSON.parse(sent.at(-1)?.body ?? "null");
+      expect(body).toMatchObject({ model: "claude-fable-5-2" });
+      expect(body).not.toHaveProperty("fallbacks");
+    });
+
     it("refuses every model but Grasp's one on Grasp's AI, and never uses the organization's own key in its place", async () => {
       const own = await connected(openaiCase);
       const { admin: by } = await admin();
@@ -1847,8 +2442,8 @@ describe("AI providers", { timeout: 60_000 }, () => {
       const own = await connected(openaiCase);
       const { admin: by } = await admin();
       await by.api.aiProviders.setSource("grasp");
-      // A cent under the limit: the next call still goes out.
-      await spentOnGraspAi(graspAi.monthlyLimitUsd - 0.01);
+      // Enough for a full request, even without a cache hit.
+      await spentOnGraspAi(graspAi.monthlyLimitUsd - 10);
       await plan(platformAnthropicKey, [
         answered("anthropic-messages", "Still here."),
       ]);
@@ -1857,7 +2452,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
       );
       const beforeLimit = await by.api.aiProviders.list();
 
-      await spentOnGraspAi(0.01);
+      await spentOnGraspAi(10);
       const before = await onGraspKey();
       const trigger = newPerson();
       const atLimit = await outcome(
@@ -1898,25 +2493,43 @@ describe("AI providers", { timeout: 60_000 }, () => {
       });
     });
 
-    it("refuses the call right after the one whose answer took the month's use to its limit", async () => {
+    it("refuses before dispatch when a request would put the month over its limit", async () => {
       const { admin: by } = await admin();
       await by.api.aiProviders.setSource("grasp");
-      // So close under the limit that what one answer costs reaches it,
-      // counting what this month's answered calls cost already.
       const { spentUsd } = await graspAiMonth(env, spendMonth(env));
       await spentOnGraspAi(graspAi.monthlyLimitUsd - spentUsd - 1e-9);
-      await plan(platformAnthropicKey, [
-        answered("anthropic-messages", "The last one."),
-      ]);
-      const last = await models(env).call(
-        await callOf(graspAi.models[0].model)
-      );
-      const next = await outcome(
+      const before = await onGraspKey();
+      const last = await outcome(
         models(env).call(await callOf(graspAi.models[0].model))
       );
-      expect({ last: last.text, next }).toStrictEqual({
-        last: "The last one.",
-        next: "model.grasp_limit_reached",
+      expect({ last, requests: (await onGraspKey()) - before }).toStrictEqual({
+        last: "model.grasp_limit_reached",
+        requests: 0,
+      });
+    });
+
+    it("under a limit smaller than a request may cost, refuses it before dispatch, and takes one whose capped answer makes it fit", async () => {
+      const { admin: by } = await admin();
+      await by.api.aiProviders.setSource("grasp");
+      const { spentUsd } = await graspAiMonth(env, spendMonth(env));
+      // Sonnet 5.5 holds $4 for its window and $1.28 for its longest answer.
+      await adminCommands().setGraspLimit(Math.ceil(spentUsd) + 5);
+      await spentOnGraspAi(Math.ceil(spentUsd) - spentUsd);
+      const before = await onGraspKey();
+      const uncapped = await outcome(
+        models(env).call(await callOf(graspAi.models[0].model))
+      );
+      const refusedUnsent = (await onGraspKey()) - before;
+      await plan(platformAnthropicKey, [
+        answered("anthropic-messages", "It fits."),
+      ]);
+      const capped = await models(env).call(
+        await callOf(graspAi.models[0].model, { maxTokens: 1000 })
+      );
+      expect({ uncapped, refusedUnsent, capped: capped.text }).toStrictEqual({
+        uncapped: "model.grasp_limit_reached",
+        refusedUnsent: 0,
+        capped: "It fits.",
       });
     });
 
@@ -2322,15 +2935,15 @@ describe("AI providers", { timeout: 60_000 }, () => {
         const set = await auditedDuring(async () => {
           await adminCommands().setGraspLimit(limitUsd);
         });
-        // A cent under its own limit: the next call still goes out.
-        await spentOnGraspAi(limitUsd - spentUsd - 0.01);
+        // Reserve the full request, then release what it did not use.
+        await spentOnGraspAi(limitUsd - spentUsd - 8);
         await plan(platformAnthropicKey, [
           answered("anthropic-messages", "Under it."),
         ]);
         const under = await models(env).call(
           await callOf(graspAi.models[0].model)
         );
-        await spentOnGraspAi(0.02);
+        await spentOnGraspAi(8);
         const before = await onGraspKey();
         const atLimit = await outcome(
           models(env).call(await callOf(graspAi.models[0].model))
@@ -2341,7 +2954,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         const snapshot = await adminSnapshot();
 
         const raised = await auditedDuring(async () => {
-          await adminCommands().setGraspLimit(limitUsd + 5);
+          await adminCommands().setGraspLimit(limitUsd + 10);
         });
         await plan(platformAnthropicKey, [
           answered("anthropic-messages", "Raised."),
@@ -2373,7 +2986,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
           listed: limitUsd,
           reported: limitUsd * 1_000_000,
           snapshot: { limitUsd, limitChosen: true },
-          raised: [{ from: limitUsd, to: limitUsd + 5 }],
+          raised: [{ from: limitUsd, to: limitUsd + 10 }],
           after: "Raised.",
         });
       });

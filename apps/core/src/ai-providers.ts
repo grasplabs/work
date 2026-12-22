@@ -53,6 +53,7 @@ import {
   graspSmallModelOf,
   isConnectedModel,
   isUsableSmallModel,
+  organizationAiAllowed,
   readAiSettings,
   readStoredChoice,
 } from "./ai-model-choice.ts";
@@ -99,6 +100,9 @@ import { wakeAiWaits } from "./workflows/ai-waits.ts";
 //   few minutes old), and is audited in their name with the provider and
 //   never the key: by connect, in the same write as the key's change, so
 //   a key never changes unrecorded.
+// - A stale page after staff revoked access: check access in the same
+//   statement as each settings write, immediately before sending a key
+//   to connect, and on every call through the gateway.
 // - A failure that quotes what was written: an error connect didn't name
 //   (a database's, which quotes its query's values) is answered as
 //   `ai_provider.failed`, never passed on.
@@ -120,15 +124,18 @@ const requireOwnAdmin = (by: Identity): void => {
   }
 };
 
-/**
- * `requireOwnAdmin`, and still an admin in the members table now: the
- * session's role is only as fresh as its last check, and a key change
- * can't wait for the next.
- */
+/** Choosing Grasp AI remains possible when staff have revoked access to shared keys. */
+const mayManageProviders = (env: Env, by: Identity, useGrasp = false) =>
+  and(
+    activeMember(env, by.userId, ["admin"]),
+    useGrasp ? undefined : organizationAiAllowed(env)
+  );
+
+/** Check the current role and access before using connect, even on an open session. */
 const requireOwnAdminNow = async (env: Env, by: Identity): Promise<void> => {
   requireOwnAdmin(by);
   const still = await drizzle(env.DB).get<{ admin: number }>(
-    sql`SELECT ${activeMember(env, by.userId, ["admin"])} AS admin`
+    sql`SELECT ${mayManageProviders(env, by)} AS admin`
   );
   if (still.admin !== 1) {
     log.warn("ai_provider.refused", { actor: by.userId });
@@ -173,7 +180,7 @@ const listed = (
 });
 
 /** Connect's refusal of a key, in the words of this API. */
-const refusalOf = (error: unknown): Error => {
+export const providerKeyRefusal = (error: unknown): Error => {
   const code = aiKeyErrors.codeOf(error);
   if (code === "ai_key.endpoint_refused") {
     return aiProviderErrors.create("ai_provider.endpoint_refused");
@@ -278,15 +285,20 @@ const listing = async (env: Env): Promise<AiProvidersListing> => {
     graspAiMonth(env, spendMonth(env)),
   ]);
   return {
+    access: settings.access,
     source: settings.source,
     grasp: graspListed(env, routes, settings.grasp, month),
-    providers: keys.map((key) => listed(key, health)),
-    offered: organizationProviderIds.map((provider) => ({
-      provider,
-      label: aiProviders[provider].label,
-      whereItRuns: aiProviders[provider].whereItRuns,
-      models: catalogModelsOf(provider),
-    })),
+    providers: settings.access.organization
+      ? keys.map((key) => listed(key, health))
+      : [],
+    offered: settings.access.organization
+      ? organizationProviderIds.map((provider) => ({
+          provider,
+          label: aiProviders[provider].label,
+          whereItRuns: aiProviders[provider].whereItRuns,
+          models: catalogModelsOf(provider),
+        }))
+      : [],
     // As it stands: never a model of a provider no longer connected.
     choice: choiceOf(
       keys.map(({ provider }) => provider),
@@ -324,7 +336,7 @@ const addProvider = async (
   try {
     saved = await env.CONNECT.saveAiProviderKey(add, actorOf(by));
   } catch (error) {
-    throw refusalOf(error);
+    throw providerKeyRefusal(error);
   }
   drainConnectOutboxSoon(env);
   await keyReplaced(env, add.provider);
@@ -351,7 +363,7 @@ const testProvider = async (
   provider: unknown,
   model: unknown
 ): Promise<AiProviderTest> => {
-  requireOwnAdmin(by);
+  await requireOwnAdminNow(env, by);
   const parsedProvider = organizationProviderIdSchema.safeParse(provider);
   if (
     !parsedProvider.success ||
@@ -414,12 +426,13 @@ const writeSetting = async (
   kind: string,
   value: string,
   event: Pick<AuditEntry, "action" | "detail">,
-  onlyOver?: SQL
+  options?: { onlyOver?: SQL; useGrasp?: boolean }
 ): Promise<boolean> => {
   const now = Date.now();
   const db = drizzle(env.DB);
   // A row only while they are still an admin; written only while it
   // differs, so the same setting twice records one change.
+  const authorized = mayManageProviders(env, by, options?.useGrasp);
   const whileAdmin = db
     .select({
       kind: sql<string>`${kind}`.as("kind"),
@@ -427,7 +440,7 @@ const writeSetting = async (
       updatedAt: sql<Date>`${now}`.as("updated_at"),
     })
     .from(sql`(SELECT 1)`)
-    .where(activeMember(env, by.userId, ["admin"]));
+    .where(authorized);
   const [written] = await auditedBatch(env, db, [
     db
       .insert(orgSettings)
@@ -435,7 +448,7 @@ const writeSetting = async (
       .onConflictDoUpdate({
         target: orgSettings.kind,
         set: { value, updatedAt: new Date(now) },
-        setWhere: and(sql`${orgSettings.value} <> ${value}`, onlyOver),
+        setWhere: and(sql`${orgSettings.value} <> ${value}`, options?.onlyOver),
       }),
     outboxedIfChanged(db, {
       ...event,
@@ -447,7 +460,7 @@ const writeSetting = async (
     return true;
   }
   const still = await db.get<{ admin: number }>(
-    sql`SELECT ${activeMember(env, by.userId, ["admin"])} AS admin`
+    sql`SELECT ${authorized} AS admin`
   );
   if (still.admin !== 1) {
     throw roleErrors.create("role.forbidden");
@@ -476,7 +489,9 @@ const writeChoice = async (
       detail: { defaultModel, fallbacks: fallbacks.join(" ") },
     },
     onlyIfNone
-      ? sql`json_extract(${orgSettings.value}, '$.defaultModel') IS NULL`
+      ? {
+          onlyOver: sql`json_extract(${orgSettings.value}, '$.defaultModel') IS NULL`,
+        }
       : undefined
   );
 };
@@ -519,7 +534,7 @@ const pruneChoice = async (env: Env, by: Identity): Promise<void> => {
           and(
             eq(orgSettings.kind, aiModelsKind),
             eq(orgSettings.value, stored.value),
-            activeMember(env, by.userId, ["admin"])
+            mayManageProviders(env, by)
           )
         ),
       outboxedIfChanged(db, {
@@ -535,8 +550,8 @@ const pruneChoice = async (env: Env, by: Identity): Promise<void> => {
     if (written.meta.changes > 0) {
       return;
     }
-    // Unchanged since it was read: what stopped the write was `by` no
-    // longer being an admin. Changed: another write got there first.
+    // Unchanged since it was read means access was revoked. Otherwise
+    // another write got there first.
     // oxlint-disable-next-line no-await-in-loop -- again only after a conflict
     const now = await readStoredChoice(env);
     if (now?.value === stored.value) {
@@ -559,7 +574,7 @@ const setModels = async (
   input: unknown,
   onlyIfNone: unknown
 ): Promise<void> => {
-  requireOwnAdmin(by);
+  await requireOwnAdminNow(env, by);
   const parsed = aiModelChoiceSchema.safeParse(input);
   if (!parsed.success) {
     throw aiProviderErrors.create("ai_provider.invalid");
@@ -606,7 +621,7 @@ const removeProvider = async (
       saved.data
     );
   } catch (error) {
-    throw refusalOf(error);
+    throw providerKeyRefusal(error);
   }
   if (removed) {
     drainConnectOutboxSoon(env);
@@ -641,7 +656,8 @@ const setSource = async (
     by,
     aiSourceKind,
     JSON.stringify({ source }),
-    { action: "ai_provider.source_set", detail: { source } }
+    { action: "ai_provider.source_set", detail: { source } },
+    { useGrasp: source === "grasp" }
   );
   if (changed) {
     await wakeAiWaits(env);
@@ -660,7 +676,7 @@ const setSmallModel = async (
   by: Identity,
   input: unknown
 ): Promise<void> => {
-  requireOwnAdmin(by);
+  await requireOwnAdminNow(env, by);
   const parsed = aiSmallModelSchema.safeParse(input);
   if (!parsed.success) {
     throw aiProviderErrors.create("ai_provider.invalid");

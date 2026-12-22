@@ -27,7 +27,13 @@ import { signInConfig } from "./auth/config.ts";
 import { adminSigned } from "./console-signed.ts";
 import { adminCommands } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
-import { setGraspAiLimit, setGraspAiModel } from "./grasp-ai.ts";
+import {
+  releaseGraspAiHold,
+  setAiAccess,
+  setGraspAiLimit,
+  setGraspAiModel,
+  settleGraspAiHold,
+} from "./grasp-ai.ts";
 import { eraseOwedOfPersonQuietly } from "./onboarding/brain-bridge.ts";
 import { closeGate, openGate, setGateThreshold } from "./onboarding/gate.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
@@ -86,7 +92,7 @@ const refuseUnless = (
 /** A command that steers the onboarding. */
 type OnboardingCommand = Exclude<
   AdminCommandEnvelope,
-  { type: "grasp_ai.model" | "grasp_ai.limit" }
+  { type: `grasp_ai.${string}` }
 >;
 
 /** Applies one onboarding command's change, as `by`; throws an onboarding error when it can't. */
@@ -223,6 +229,12 @@ const applyChange = async (
     await setGraspAiModel(env, by, command.payload.model);
   } else if (command.type === "grasp_ai.limit") {
     await setGraspAiLimit(env, by, command.payload.limitUsd);
+  } else if (command.type === "grasp_ai.access") {
+    await setAiAccess(env, by, command.payload);
+  } else if (command.type === "grasp_ai.release") {
+    await releaseGraspAiHold(env, by, command);
+  } else if (command.type === "grasp_ai.settle") {
+    await settleGraspAiHold(env, by, command);
   } else {
     await applyOnboardingChange(env, command, by);
   }
@@ -380,9 +392,9 @@ export const adminCommandResponse = async (
     const grasp = graspAiErrors.codeOf(error);
     if (grasp !== undefined) {
       log.info("admin.command.refused", { type: command.type, reason: grasp });
-      // A model it doesn't offer is no valid command; one without a key is how this deployment stands.
+      // A model it doesn't offer is no valid command; the rest is how this deployment stands.
       return errorResponse(
-        grasp === "grasp_ai.no_key" ? 409 : 400,
+        grasp === "grasp_ai.model_not_offered" ? 400 : 409,
         graspAiErrors.create(grasp),
         requestId
       );

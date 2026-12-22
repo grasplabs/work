@@ -33,6 +33,7 @@ import type { OrgSettingsApi } from "./org-settings.ts";
 import type { OrganizationApi } from "./organization.ts";
 import type { PagesApi } from "./pages.ts";
 import type { PermissionsApi } from "./permissions.ts";
+import type { PersonalAiApi } from "./personal-ai.ts";
 import type { Role } from "./roles.ts";
 import type { SessionsApi } from "./sign-in.ts";
 import type { SkillsApi } from "./skills.ts";
@@ -249,6 +250,8 @@ export interface SessionApi {
    * models its calls use. Admins read them; its admins change them.
    */
   readonly aiProviders: AiProvidersApi;
+  /** A member's own AI provider for their chats. */
+  readonly personalAi: PersonalAiApi;
   /**
    * Side effects the person's agents, Apps and runs asked for, held until
    * the person confirms or declines them: from chat, from a person using

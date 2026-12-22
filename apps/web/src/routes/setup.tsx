@@ -448,7 +448,7 @@ const aiReadinessOf = async (session: Session): Promise<AiReadiness | null> => {
   try {
     const [listing, { models }] = await Promise.all([
       session.aiProviders.list(),
-      session.chats.offered(),
+      session.chats.offered("organization"),
     ]);
     return { listing, ready: models.length > 0 };
   } catch {

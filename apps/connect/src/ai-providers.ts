@@ -22,6 +22,7 @@ import {
 import type {
   AiProviderId,
   AiProviderKey,
+  AiProviderKeySave,
   AiProviderRoutes,
   AiRefusal,
 } from "@grasp-os/shared/ai-providers";
@@ -30,7 +31,14 @@ import type { AuditActor, AuditEntry } from "@grasp-os/shared/audit";
 import { verifyModelGrant } from "@grasp-os/shared/capability";
 import type { ModelGrantClaims } from "@grasp-os/shared/capability";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { identifierSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import {
+  personalAiProviderKeySaveSchema,
+  personalAiRevisionSchema,
+  personalAiUpdateSchema,
+} from "@grasp-os/shared/personal-ai";
+import type { PersonalAiProviderKey } from "@grasp-os/shared/personal-ai";
 import { and, eq, like, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -40,8 +48,13 @@ import { z } from "zod";
 import { checkEndpoint } from "./ai-endpoint-guard.ts";
 import type { EndpointPolicy } from "./ai-endpoint-guard.ts";
 import { recordEventIf } from "./audit.ts";
-import { aiProviderKeys, auditOutbox } from "./db/schema.ts";
+import {
+  aiProviderKeys,
+  auditOutbox,
+  personalAiProviderKeys,
+} from "./db/schema.ts";
 import { decisionToken, forgetDecisionToken } from "./decision-token.ts";
+import { erasureBegan } from "./erased-people.ts";
 import { resealBatchSize, vaultFor } from "./vault.ts";
 
 type ProviderClaims = Exclude<
@@ -56,8 +69,8 @@ type ProviderClaims = Exclude<
 // request (@grasp-os/shared/capability, `signModelGrant`). Connect adds the
 // key and sends it. Core never holds a key.
 //
-// Two credentials, one path: the organization's own key per provider
-// (sealed in `ai_provider_keys`, src/vault.ts), and Grasp's own keys for
+// Three sources: the organization's own key per provider, a person's
+// own key (both sealed here, src/vault.ts), and Grasp's own keys for
 // platform features, as connect Worker secrets (`OPENAI_API_KEY` and the
 // like, @grasp-os/shared/ai-providers). Threat model, and how each is
 // closed:
@@ -71,6 +84,11 @@ type ProviderClaims = Exclude<
 //   query's values: the sealed key, its mask), only identifiers, statuses
 //   and timings; a save or removal that fails is `ai_key.failed`, which
 //   carries nothing of it.
+// - A personal key used by another person or after a switch: core names
+//   the authenticated person. Only a personal grant naming that owner,
+//   provider and current enabled revision may use it. The vault binds all
+//   three so swapping sealed rows never works. Organization listings and
+//   routes read a different table, and audit events omit key metadata.
 // - A key changed with no trace: a save or removal and its audit event
 //   are one write (connect's audit outbox, which core drains), so one is
 //   never kept without the other.
@@ -238,6 +256,24 @@ const baseUrlOf = (
   return `${checked.url.origin}${checked.url.pathname.replace(/\/+$/u, "")}`;
 };
 
+const checkedBaseUrl = (
+  env: Env,
+  { provider, baseUrl }: AiProviderKeySave
+): string | null => {
+  if ((provider === "openai-compatible") !== (baseUrl !== undefined)) {
+    throw aiKeyErrors.create("ai_key.invalid");
+  }
+  if (baseUrl === undefined) {
+    return null;
+  }
+  const checked = baseUrlOf(baseUrl, policyOf(env));
+  if (checked === undefined) {
+    log.warn("ai.key_refused", { provider, reason: "endpoint" });
+    throw aiKeyErrors.create("ai_key.endpoint_refused");
+  }
+  return checked;
+};
+
 /** A row as core may see it: never the key. */
 const keyOf = (row: typeof aiProviderKeys.$inferSelect): AiProviderKey => ({
   provider: organizationProviderIdSchema.parse(row.provider),
@@ -269,7 +305,7 @@ const changerOf = (by: unknown): AuditActor => {
  * them, and must reach neither the logs nor core.
  */
 const writing = async <T>(
-  provider: AiProviderId,
+  provider: AiProviderId | undefined,
   write: () => Promise<T>
 ): Promise<T> => {
   try {
@@ -320,18 +356,7 @@ export const saveAiProviderKey = async (
   }
   const actor = changerOf(by);
   const { provider, key } = parsed.data;
-  const custom = provider === "openai-compatible";
-  if (custom !== (parsed.data.baseUrl !== undefined)) {
-    throw aiKeyErrors.create("ai_key.invalid");
-  }
-  let baseUrl: string | null = null;
-  if (parsed.data.baseUrl !== undefined) {
-    baseUrl = baseUrlOf(parsed.data.baseUrl, policyOf(env)) ?? null;
-    if (baseUrl === null) {
-      log.warn("ai.key_refused", { provider, reason: "endpoint" });
-      throw aiKeyErrors.create("ai_key.endpoint_refused");
-    }
-  }
+  const baseUrl = checkedBaseUrl(env, parsed.data);
   const vault = await vaultFor(env);
   if (vault === undefined) {
     throw aiKeyErrors.create("ai_key.vault_unavailable");
@@ -426,6 +451,216 @@ export const removeAiProviderKey = async (
   return removed;
 };
 
+type PersonalKeyRow = typeof personalAiProviderKeys.$inferSelect;
+
+const isPersonalKey = (
+  row: typeof aiProviderKeys.$inferSelect
+): row is PersonalKeyRow => "userId" in row;
+
+/** The owner ID is opaque. Encode the tuple unambiguously, even with newlines. */
+const personalContext = ({
+  userId,
+  revision,
+  provider,
+  baseUrl,
+  model,
+  enabled,
+}: Omit<
+  PersonalKeyRow,
+  "createdAt" | "updatedAt" | "sealed" | "mask"
+>): string =>
+  `personal-ai-provider-key\n${JSON.stringify([userId, revision, provider, baseUrl, model, enabled])}`;
+
+const personalKeyOf = (row: PersonalKeyRow): PersonalAiProviderKey => ({
+  ...keyOf(row),
+  revision: row.revision,
+  model: row.model,
+  enabled: row.enabled,
+});
+
+const personalEvent = (userId: string, action: string): AuditEntry => ({
+  actor: { type: "person", userId },
+  action,
+  target: { type: "person", id: userId },
+});
+
+const currentKey = (userId: string, revision: string): SQL =>
+  sql`${personalAiProviderKeys.userId} = ${userId} AND ${personalAiProviderKeys.revision} = ${revision}`;
+
+export const personalAiProviderKey = async (
+  env: Env,
+  owner: unknown
+): Promise<PersonalAiProviderKey | null> => {
+  const userId = aiKeyErrors.parse("ai_key.invalid", identifierSchema, owner);
+  const row = await drizzle(env.DB)
+    .select()
+    .from(personalAiProviderKeys)
+    .where(eq(personalAiProviderKeys.userId, userId))
+    .get();
+  return row === undefined ? null : personalKeyOf(row);
+};
+
+/**
+ * The revision is random even if two writes share a timestamp. The event
+ * is conditional on this exact revision having been written in the batch.
+ */
+const writePersonalKey = async (
+  env: Env,
+  value: Omit<
+    PersonalKeyRow,
+    "createdAt" | "updatedAt" | "sealed" | "mask" | "revision"
+  >,
+  key: string,
+  previous: string | null,
+  action: string
+): Promise<PersonalAiProviderKey | null> => {
+  const vault = await vaultFor(env);
+  if (!vault) {
+    throw aiKeyErrors.create("ai_key.vault_unavailable");
+  }
+  const revision = crypto.randomUUID();
+  const { userId, provider, baseUrl, model, enabled } = value;
+  const sealed = await vault.seal(key, personalContext({ ...value, revision }));
+  const mask = maskOf(key);
+  const now = Date.now();
+  const db = drizzle(env.DB);
+  // Erasure drops the existing row atomically with marking the owner.
+  // Only an insert can recreate it, so it checks the mark itself.
+  const write =
+    previous === null
+      ? db
+          .insert(personalAiProviderKeys)
+          .select(sql`
+        SELECT ${userId}, ${revision}, ${provider}, ${sealed}, ${mask},
+          ${baseUrl}, ${model}, ${Number(enabled)}, ${now}, ${now}
+        WHERE NOT ${erasureBegan(userId)}`)
+          .onConflictDoNothing()
+          .returning()
+      : db
+          .update(personalAiProviderKeys)
+          .set({
+            revision,
+            provider,
+            sealed,
+            mask,
+            baseUrl,
+            model,
+            enabled,
+            updatedAt: new Date(now),
+          })
+          .where(currentKey(userId, previous))
+          .returning();
+  const [[row]] = await db.batch([
+    write,
+    outboxedWhere(
+      db,
+      personalEvent(userId, action),
+      sql`EXISTS (SELECT 1 FROM ${personalAiProviderKeys} WHERE ${currentKey(userId, revision)})`
+    ),
+  ]);
+  return row === undefined ? null : personalKeyOf(row);
+};
+
+export const savePersonalAiProviderKey = async (
+  env: Env,
+  request: unknown,
+  owner: unknown,
+  expected: unknown
+): Promise<PersonalAiProviderKey | null> => {
+  const userId = aiKeyErrors.parse("ai_key.invalid", identifierSchema, owner);
+  const revision = aiKeyErrors.parse(
+    "ai_key.invalid",
+    personalAiRevisionSchema.nullable(),
+    expected
+  );
+  const input = aiKeyErrors.parse(
+    "ai_key.invalid",
+    personalAiProviderKeySaveSchema,
+    request
+  );
+  const { provider, key, model, enabled } = input;
+  const baseUrl = checkedBaseUrl(env, input);
+  return await writing(
+    provider,
+    async () =>
+      await writePersonalKey(
+        env,
+        { userId, provider, baseUrl, model, enabled },
+        key,
+        revision,
+        revision === null ? "personal_ai.added" : "personal_ai.replaced"
+      )
+  );
+};
+
+/** A change that keeps the key never takes it back through core. */
+export const updatePersonalAiProviderKey = async (
+  env: Env,
+  owner: unknown,
+  revision: unknown,
+  model: unknown,
+  enabled: unknown
+): Promise<PersonalAiProviderKey | null> => {
+  const userId = aiKeyErrors.parse("ai_key.invalid", identifierSchema, owner);
+  const change = aiKeyErrors.parse("ai_key.invalid", personalAiUpdateSchema, {
+    revision,
+    model,
+    enabled,
+  });
+  return await writing(undefined, async () => {
+    const row = await drizzle(env.DB)
+      .select()
+      .from(personalAiProviderKeys)
+      .where(currentKey(userId, change.revision))
+      .get();
+    if (!row) {
+      return null;
+    }
+    const vault = await vaultFor(env);
+    if (!vault) {
+      throw aiKeyErrors.create("ai_key.vault_unavailable");
+    }
+    const key = await vault.open(row.sealed, personalContext(row));
+    return await writePersonalKey(
+      env,
+      {
+        userId,
+        provider: row.provider,
+        baseUrl: row.baseUrl,
+        model: change.model,
+        enabled: change.enabled,
+      },
+      key,
+      change.revision,
+      "personal_ai.updated"
+    );
+  });
+};
+
+export const removePersonalAiProviderKey = async (
+  env: Env,
+  owner: unknown,
+  expected: unknown
+): Promise<boolean> => {
+  const userId = aiKeyErrors.parse("ai_key.invalid", identifierSchema, owner);
+  const revision = aiKeyErrors.parse(
+    "ai_key.invalid",
+    personalAiRevisionSchema,
+    expected
+  );
+  const where = currentKey(userId, revision);
+  return await writing(
+    undefined,
+    async () =>
+      await recordEventIf(
+        env,
+        personalEvent(userId, "personal_ai.removed"),
+        { from: personalAiProviderKeys, where },
+        [drizzle(env.DB).delete(personalAiProviderKeys).where(where)]
+      )
+  );
+};
+
 /** The organization's keys, as masks, in the providers' order. */
 export const listAiProviderKeys = async (
   env: Env
@@ -478,25 +713,43 @@ export const aiProviderRoutes = async (env: Env): Promise<AiProviderRoutes> => {
   };
 };
 
-/**
- * The organization's key for `provider`, opened, with the base URL it may
- * go to; none without one, or when it doesn't open.
- */
-const organizationKeyOf = async (
+/** An enabled key matching the grant, opened only in its original context. */
+const savedKeyOf = async (
   env: Env,
-  provider: AiProviderId
+  claims: ProviderClaims
 ): Promise<{ key: string; baseUrl: string | null } | undefined> => {
-  const [row] = await drizzle(env.DB)
-    .select()
-    .from(aiProviderKeys)
-    .where(eq(aiProviderKeys.provider, provider));
+  const { provider } = claims;
+  const db = drizzle(env.DB);
+  const row =
+    claims.credential === "personal"
+      ? await db
+          .select()
+          .from(personalAiProviderKeys)
+          .where(
+            and(
+              currentKey(claims.userId, claims.revision),
+              eq(personalAiProviderKeys.provider, provider),
+              eq(personalAiProviderKeys.enabled, true)
+            )
+          )
+          .get()
+      : await db
+          .select()
+          .from(aiProviderKeys)
+          .where(eq(aiProviderKeys.provider, provider))
+          .get();
   const vault = row === undefined ? undefined : await vaultFor(env);
   if (row === undefined || vault === undefined) {
     return undefined;
   }
   try {
     return {
-      key: await vault.open(row.sealed, contextOf(provider, row.baseUrl)),
+      key: await vault.open(
+        row.sealed,
+        isPersonalKey(row)
+          ? personalContext(row)
+          : contextOf(provider, row.baseUrl)
+      ),
       baseUrl: row.baseUrl,
     };
   } catch (error) {
@@ -637,8 +890,9 @@ interface Destination {
 /** The key and where it may go, for `claims`; none when there is no key. */
 const destinationOf = async (
   env: Env,
-  { provider, credential }: ProviderClaims
+  claims: ProviderClaims
 ): Promise<Destination | undefined> => {
+  const { provider, credential } = claims;
   if (credential === "platform") {
     // Grasp's own key goes only to its provider's one platform host, its
     // EU data residency host where it has one (`platformHostOf`): a grant
@@ -655,7 +909,7 @@ const destinationOf = async (
       ? undefined
       : { key, base: new URL(`https://${host}`) };
   }
-  const found = await organizationKeyOf(env, provider);
+  const found = await savedKeyOf(env, claims);
   if (found === undefined) {
     return undefined;
   }
@@ -894,8 +1148,14 @@ const sendDecision = async (
     AbortSignal.timeout(remaining),
   ]);
   try {
-    const token = await decisionToken(secret, route.project, signal);
-    signal.throwIfAborted();
+    let token: Awaited<ReturnType<typeof decisionToken>>;
+    try {
+      token = await decisionToken(secret, route.project, signal);
+      signal.throwIfAborted();
+    } catch {
+      // No token, so no request: the model was never asked, whatever failed.
+      return refused("no_credential", claims);
+    }
     const response = await fetch(route.url, {
       method: "POST",
       body,
@@ -1217,7 +1477,7 @@ export const modelSocket = async (
 };
 
 /**
- * Seals again, with the current key, the organization's AI keys the
+ * Seals again, with the current key, the personal and organization AI keys the
  * previous key sealed, a batch at a time (src/clock.ts).
  */
 export const resealAiProviderKeys = async (env: Env): Promise<void> => {
@@ -1231,19 +1491,26 @@ export const resealAiProviderKeys = async (env: Env): Promise<void> => {
     .from(aiProviderKeys)
     .where(like(aiProviderKeys.sealed, vault.sealedWithPrevious))
     .limit(resealBatchSize);
-  for (const row of rows) {
+  const personal = await db
+    .select()
+    .from(personalAiProviderKeys)
+    .where(like(personalAiProviderKeys.sealed, vault.sealedWithPrevious))
+    .limit(resealBatchSize);
+  for (const row of [...rows, ...personal]) {
     const parsed = organizationProviderIdSchema.safeParse(row.provider);
     if (!parsed.success) {
       continue;
     }
-    const context = contextOf(parsed.data, row.baseUrl);
+    const context = isPersonalKey(row)
+      ? personalContext(row)
+      : contextOf(parsed.data, row.baseUrl);
     let key: string;
     try {
       // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn
       key = await vault.open(row.sealed, context);
     } catch (error) {
       // Left as it is: it goes on failing its provider's calls as
-      // `no_credential`, and an admin adds the key again.
+      // `no_credential`, until the owner adds the key again.
       log.error("ai.key_unreadable", {
         provider: parsed.data,
         ...errorFields(error),
@@ -1252,15 +1519,27 @@ export const resealAiProviderKeys = async (env: Env): Promise<void> => {
     }
     // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn
     const sealed = await vault.seal(key, context);
+    const write = isPersonalKey(row)
+      ? db
+          .update(personalAiProviderKeys)
+          .set({ sealed })
+          .where(
+            and(
+              currentKey(row.userId, row.revision),
+              eq(personalAiProviderKeys.sealed, row.sealed)
+            )
+          )
+      : db
+          .update(aiProviderKeys)
+          .set({ sealed })
+          .where(
+            and(
+              eq(aiProviderKeys.provider, row.provider),
+              eq(aiProviderKeys.sealed, row.sealed)
+            )
+          );
+    // A database error can quote both copies of the sealed value.
     // oxlint-disable-next-line no-await-in-loop -- a small batch, in turn
-    await db
-      .update(aiProviderKeys)
-      .set({ sealed })
-      .where(
-        and(
-          eq(aiProviderKeys.provider, row.provider),
-          eq(aiProviderKeys.sealed, row.sealed)
-        )
-      );
+    await writing(parsed.data, async () => await write);
   }
 };

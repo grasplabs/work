@@ -72,6 +72,7 @@ const anaOut = {
 const aiOn = (source: "grasp" | "own", ready: boolean): AiReadiness => ({
   ready,
   listing: {
+    access: { organization: true, personal: false },
     source,
     grasp: {
       available: true,

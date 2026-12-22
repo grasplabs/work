@@ -34,7 +34,6 @@ import {
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
 import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
-import type { ComboboxItems } from "@grasp-os/ui/components/combobox";
 import {
   Dialog,
   DialogBody,
@@ -76,12 +75,12 @@ import {
   CableIcon,
   ChevronDownIcon,
   ChevronUpIcon,
+  GlobeIcon,
   Icon,
   XIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { i18n as active } from "@lingui/core";
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -99,6 +98,7 @@ import { formatDollars } from "../format.ts";
 import {
   BrandChatGpt,
   BrandClaude,
+  BrandGoogle,
   BrandMistral,
   BrandOpenRouter,
 } from "../frame/brands.ts";
@@ -106,6 +106,15 @@ import { EU, Flag, US } from "../frame/flag.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { AddConnection } from "./add-connection/add-connection.tsx";
+import {
+  compatiblePrefix,
+  keyStarts,
+  KeyInput,
+  modelItems,
+  ModelPicker,
+  providerRequest,
+  useOrganizationAiDisabled,
+} from "./ai-provider-fields.tsx";
 import { ReadOnlyRow } from "./read-only-row.tsx";
 import {
   FactRow,
@@ -153,25 +162,9 @@ const fallbacksMax = 5;
 /** The part of the month's limit on Grasp's AI from which its bar warns. */
 const nearLimit = 0.8;
 
-/** The prefix of an OpenAI-compatible endpoint's models, which the organization names. */
-const compatiblePrefix = "openai-compatible/";
-
-/**
- * How each provider's keys start, shown in the key field so a person can
- * see they pasted the right kind; none where its keys have no fixed start
- * (Mistral's, a custom endpoint's). Core takes any key: this is a hint.
- */
-const keyStarts: Readonly<Record<OrganizationProviderId, string | undefined>> =
-  {
-    anthropic: "sk-ant-…",
-    openai: "sk-proj-…",
-    mistral: undefined,
-    openrouter: "sk-or-v1-…",
-    "openai-compatible": undefined,
-  };
-
 /** Where each provider makes its keys, linked from the key step; none for an endpoint of one's own. */
 const keyPages: Readonly<Record<OrganizationProviderId, string | undefined>> = {
+  gemini: "https://aistudio.google.com/apikey",
   anthropic: "https://console.anthropic.com/settings/keys",
   openai: "https://platform.openai.com/api-keys",
   mistral: "https://console.mistral.ai/api-keys",
@@ -182,6 +175,7 @@ const keyPages: Readonly<Record<OrganizationProviderId, string | undefined>> = {
 /** Each provider's mark, where there is one. */
 const marks: Readonly<Record<OrganizationProviderId, IconData | undefined>> = {
   anthropic: BrandClaude,
+  gemini: BrandGoogle,
   openai: BrandChatGpt,
   mistral: BrandMistral,
   openrouter: BrandOpenRouter,
@@ -347,39 +341,6 @@ const nameOf = (
     : model;
 };
 
-// A custom endpoint has no name of its own: core's label for it is English
-// words, so the page says them in its own language.
-const customEndpoint = msg`OpenAI-compatible endpoint`;
-
-/** A provider's name, in the page's language for a custom endpoint. */
-const providerName = (
-  provider: OrganizationProviderId,
-  label: string
-): string =>
-  provider === "openai-compatible" ? active._(customEndpoint) : label;
-
-/** A key field: a password field, never shown, nor offered by the browser later; its placeholder how the provider's keys start. */
-const KeyInput = ({
-  provider,
-  value,
-  onValueChange,
-}: {
-  provider: OrganizationProviderId;
-  value: string;
-  onValueChange: (value: string) => void;
-}) => (
-  <Input
-    autoComplete="off"
-    onValueChange={onValueChange}
-    placeholder={keyStarts[provider]}
-    required
-    secret
-    spellCheck={false}
-    type="password"
-    value={value}
-  />
-);
-
 /** Why a change failed, in the person's words. */
 const reasonOf = (error: unknown): string => changeFailureText(error);
 
@@ -453,7 +414,7 @@ const KeyDialog = ({
   const { t } = useLingui();
   const formId = useId();
   const [key, setKey] = useState("");
-  const label = providerName(provider.provider, provider.label);
+  const { label } = provider;
   const save = useAction(
     async () => {
       await onReplace(key);
@@ -596,7 +557,7 @@ const ProviderRow = ({
   const statusOf = useStatus();
   const [managing, setManaging] = useState(false);
   const test = useTest(provider.provider, testModel ?? undefined);
-  const label = providerName(provider.provider, provider.label);
+  const { label } = provider;
   const last = provider.mask.replace("…", "");
   const status = statusOf(provider.status);
   const testFailure =
@@ -685,6 +646,7 @@ const AddProviderSheet = ({
   const regions = [
     { id: "eu", label: t`European Union` },
     { id: "us", label: t`United States` },
+    { id: "global", label: t`Global` },
     { id: "custom", label: t`Your own endpoint` },
   ] as const;
   const groups = regions
@@ -700,7 +662,7 @@ const AddProviderSheet = ({
           const [address] = Object.values(aiProviders[provider].baseUrls);
           return {
             id: provider,
-            name: providerName(provider, name),
+            name,
             host:
               address === undefined
                 ? t`Wherever your endpoint runs`
@@ -723,10 +685,7 @@ const AddProviderSheet = ({
         const addable = offered.find((each) => each.provider === provider);
         if (addable === undefined) {
           const tile = shown.find((each) => each.provider === provider);
-          const name =
-            tile === undefined
-              ? provider
-              : providerName(tile.provider, tile.label);
+          const name = tile === undefined ? provider : tile.label;
           throw new Error(t`${name} is connected already.`);
         }
         await withReason(connect(addable.provider, key, address ?? ""));
@@ -768,63 +727,6 @@ const namedOf = (chosen: readonly string[], namedHere: readonly string[]) => [
     )
   ),
 ];
-
-/**
- * The models to choose from: the connected providers' main ones first
- * (`featuredModels`, core's own list of what most organizations choose),
- * then every other, by provider. `except` are left out.
- */
-const modelItems = (
-  providers: readonly AiProviderListed[],
-  named: readonly string[],
-  except: readonly string[],
-  recommendedLabel: string
-): ComboboxItems => {
-  const modelsOf = (provider: AiProviderListed) =>
-    provider.provider === "openai-compatible"
-      ? named.map((model) => ({
-          model,
-          name: model.slice(compatiblePrefix.length),
-        }))
-      : provider.models;
-  const recommended = providers.flatMap((provider) =>
-    featuredModels[provider.provider].flatMap((model) => {
-      const found = provider.models.find((each) => each.model === model);
-      return found === undefined || except.includes(model) ? [] : [found];
-    })
-  );
-  const shown = new Set(recommended.map(({ model }) => model));
-  const groups = providers.flatMap((provider) => {
-    const left = modelsOf(provider).filter(
-      ({ model }) => !except.includes(model) && !shown.has(model)
-    );
-    return left.length === 0
-      ? []
-      : [
-          {
-            type: "group" as const,
-            label: providerName(provider.provider, provider.label),
-            items: left.map(({ model, name }) => ({
-              value: model,
-              label: name,
-            })),
-          },
-        ];
-  });
-  return recommended.length === 0
-    ? groups
-    : [
-        {
-          type: "group" as const,
-          label: recommendedLabel,
-          items: recommended.map(({ model, name }) => ({
-            value: model,
-            label: name,
-          })),
-        },
-        ...groups,
-      ];
-};
 
 /** Naming a model a custom endpoint serves, so it can be chosen. */
 const NameModel = ({ onName }: { onName: (model: string) => void }) => {
@@ -994,7 +896,7 @@ const SmallModel = ({
   if (onGrasp !== undefined) {
     return (
       <ReadOnlyRow
-        help={t`Your AI runs on Grasp’s AI`}
+        help={t`Your organization uses Grasp AI`}
         label={label}
         value={onGrasp}
       />
@@ -1295,15 +1197,15 @@ const useMainHelp = (
 ): string => {
   const { t } = useLingui();
   if (onGrasp !== undefined) {
-    return t`Used once you switch to your own keys.`;
+    return t`Used once you switch to Organization AI.`;
   }
   const onItsOwn =
     (small.chosen === null || !small.usable) &&
     small.automatic !== null &&
     small.automatic !== defaultModel;
   return onItsOwn
-    ? t`Used for chats, apps, and workflows. Small background tasks automatically use a low-cost model.`
-    : t`Used for chats, apps, and workflows.`;
+    ? t`The default for chats, apps, and workflows. Small background tasks automatically use a low-cost model.`
+    : t`The default for chats, apps, and workflows.`;
 };
 
 /** The main model, saved as it is chosen, over Advanced routing: the card's parts under its providers. */
@@ -1389,24 +1291,20 @@ const Models = ({
               status={status}
               {...words}
             >
-              <Combobox
+              <ModelPicker
                 disabled={status === "saving"}
-                items={modelItems(providers, named, [], t`Recommended`)}
-                style={styles.control}
-                onValueChange={(model) => {
-                  if (model !== null && model !== "") {
-                    save({
-                      defaultModel: model,
-                      fallbacks: fallbacks.filter((each) => each !== model),
-                    });
-                  }
-                }}
-                placeholder={t`Search models`}
-                size="sm"
+                providers={providers}
+                named={named}
                 value={defaultModel}
-              >
-                <ComboboxEmpty>{t`No model has that name`}</ComboboxEmpty>
-              </Combobox>
+                onChoose={(defaultChoice) => {
+                  save({
+                    defaultModel: defaultChoice,
+                    fallbacks: fallbacks.filter(
+                      (each) => each !== defaultChoice
+                    ),
+                  });
+                }}
+              />
             </SettingRow>
           ) : (
             <ReadOnlyRow
@@ -1473,21 +1371,21 @@ const useSwitchConsequence = () => {
       const model = graspModelsOf(graspAi);
       const limit = formatDollars(graspAi.month.limitUsd);
       const runs = graspAi.month.reached
-        ? t`This month’s limit of ${limit} on Grasp’s AI is already reached, so AI stops for every chat, app, and workflow in your company until next month, or until you switch back.`
-        : t`Every chat, app, and workflow in your company runs on Grasp’s AI right away, using ${model}, up to ${limit} a month.`;
-      return providers.length === 0
+        ? t`This month’s Grasp AI limit of ${limit} is already reached. Requests using Grasp AI will stop until next month.`
+        : t`Grasp AI becomes the default for chats, apps, and workflows, using ${model}, up to ${limit} a month.`;
+      return providers.length === 0 || !listing.access.organization
         ? runs
         : `${runs} ${t`Your provider keys stay saved, so you can switch back at any time.`}`;
     }
     if (providers.length === 0) {
-      return t`You have no provider connected, so AI stops for every chat, app, and workflow in your company until you add one.`;
+      return t`You have no provider connected, so AI stops for requests using Organization AI until you add one.`;
     }
     const [first] = chosenOf(choice);
     if (first === undefined) {
-      return t`You haven’t chosen a main model, so AI stops for every chat, app, and workflow in your company until you choose one.`;
+      return t`You haven’t chosen a main model, so AI stops for requests using Organization AI until you choose one.`;
     }
     const model = nameOf(first, providers);
-    return t`Every chat, app, and workflow in your company runs on your own provider keys right away, using ${model}.`;
+    return t`Your organization pays its provider directly for requests using ${model}.`;
   };
 };
 
@@ -1522,7 +1420,7 @@ const SwitchQuestion = ({
     <>
       <AlertDialogHeader>
         <AlertDialogTitle>
-          {toGrasp ? t`Switch to Grasp’s AI?` : t`Switch to your own keys?`}
+          {toGrasp ? t`Switch to Grasp AI?` : t`Switch to Organization AI?`}
         </AlertDialogTitle>
         <AlertDialogDescription>
           {consequenceOf(to, listing)}
@@ -1549,7 +1447,7 @@ const SwitchQuestion = ({
           status={change.status}
           successText={change.labels.success}
         >
-          {toGrasp ? t`Switch to Grasp’s AI` : t`Switch to your own keys`}
+          {toGrasp ? t`Switch to Grasp AI` : t`Switch to Organization AI`}
         </Button>
       </AlertDialogFooter>
     </>
@@ -1591,8 +1489,8 @@ const SwitchSource = ({
         variant="outline"
       >
         {other === "grasp"
-          ? t`Switch to Grasp’s AI`
-          : t`Switch to your own keys`}
+          ? t`Switch to Grasp AI`
+          : t`Switch to Organization AI`}
       </Button>
       <AlertDialog
         onOpenChange={(next, details) => {
@@ -1682,20 +1580,21 @@ const Source = ({
 }) => {
   const { t } = useLingui();
   const { source, grasp: graspAi } = listing;
-  if (!graspAi.available && source !== "grasp") {
+  const disabled = useOrganizationAiDisabled(graspAi.available);
+  if (!graspAi.available && source !== "grasp" && listing.access.organization) {
     return null;
   }
   const limit = formatDollars(graspAi.month.limitUsd);
   const onGrasp = source === "grasp";
   const answers = graspAi.available && !graspAi.month.reached;
   return (
-    <SettingsCard aria-label={t`Grasp’s AI or your own keys`}>
+    <SettingsCard aria-label={t`AI source`}>
       <Item size="xs">
         <ItemContent>
           <ItemTitle>
             {onGrasp ? (
               <span {...stylex.props(styles.named)}>
-                {t`Grasp’s AI`}
+                {t`Grasp AI`}
                 {answers ? (
                   <Badge size="sm" variant="success">
                     {t({ message: "Active", context: "Grasp's AI is in use" })}
@@ -1703,16 +1602,23 @@ const Source = ({
                 ) : null}
               </span>
             ) : (
-              t`Your AI runs on your own keys`
+              t`Organization AI`
             )}
           </ItemTitle>
           {onGrasp ? (
             <ItemDescription>
-              {t`Managed by Grasp. No provider keys needed.`}
+              {t`Managed by Grasp. Usage counts toward your organization’s monthly limit.`}
             </ItemDescription>
-          ) : null}
+          ) : (
+            <ItemDescription>
+              {listing.access.organization
+                ? t`Your organization pays its provider directly.`
+                : disabled}
+            </ItemDescription>
+          )}
         </ItemContent>
-        {editable ? (
+        {editable &&
+        (onGrasp ? listing.access.organization : graspAi.available) ? (
           <ItemActions>
             <SwitchSource busy={busy} listing={listing} onSwitch={onSwitch} />
           </ItemActions>
@@ -1725,7 +1631,7 @@ const Source = ({
               <ItemContent>
                 <ItemTitle>{t`Model`}</ItemTitle>
                 <ItemDescription>
-                  {t`Used for chats, apps, and workflows.`}
+                  {t`The default for chats, apps, and workflows.`}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
@@ -1757,12 +1663,12 @@ const Source = ({
       ) : null}
       {onGrasp && !graspAi.available ? (
         <RowAlert variant="warning">
-          {t`Grasp’s AI isn’t available here any more: AI is off until you switch to your own keys.`}
+          {t`Grasp AI is unavailable. Contact Grasp support.`}
         </RowAlert>
       ) : null}
       {onGrasp && graspAi.available && graspAi.month.reached ? (
         <RowAlert variant="warning">
-          {t`This month’s limit of ${limit} is reached: AI is stopped until next month, or until you switch to your own keys.`}
+          {t`You’ve reached this month’s Grasp AI limit of ${limit}. It resets next month.`}
         </RowAlert>
       ) : null}
     </SettingsCard>
@@ -1776,9 +1682,7 @@ const addProvider = async (
   key: string,
   baseUrl: string
 ): Promise<AiProviderListed> =>
-  await (provider === "openai-compatible"
-    ? session.aiProviders.add({ provider, key, baseUrl })
-    : session.aiProviders.add({ provider, key }));
+  await session.aiProviders.add(providerRequest(provider, key, baseUrl));
 
 /**
  * A working key and no default model yet: its provider's main model
@@ -1819,6 +1723,11 @@ const FirstProvider = ({
   connect: Connect;
 }) => {
   const { t } = useLingui();
+  const regions = {
+    eu: { icon: <Flag flag={EU} />, label: t`European Union` },
+    global: { icon: <Icon icon={GlobeIcon} />, label: t`Global` },
+    us: { icon: <Flag flag={US} />, label: t`United States` },
+  };
   const providers = offered.map(({ provider, label }) => {
     const logo = marks[provider];
     const placeholder = keyStarts[provider];
@@ -1826,20 +1735,17 @@ const FirstProvider = ({
     if (region === "custom") {
       return {
         id: provider,
-        name: providerName(provider, label),
+        name: label,
         address: true,
         addressLabel: t`Use an OpenAI-compatible endpoint`,
       };
     }
     return {
       id: provider,
-      name: providerName(provider, label),
+      name: label,
       ...(logo === undefined ? {} : { logo }),
       ...(placeholder === undefined ? {} : { placeholder }),
-      region:
-        region === "eu"
-          ? { icon: <Flag flag={EU} />, label: t`European Union` }
-          : { icon: <Flag flag={US} />, label: t`United States` },
+      region: regions[region],
     };
   });
   return (
@@ -1966,18 +1872,24 @@ export const AiProvidersSettings = ({
   const unanswered = providers.length === 0 && listing.source !== "grasp";
   // Why the last change failed, or that a deleted key had been replaced.
   const said = failure ?? replaced;
+  const sourceCard = (
+    <Source
+      busy={busy}
+      editable={editable}
+      listing={listing}
+      onSwitch={async (source) => {
+        await changeOrThrow(async (session) => {
+          await session.aiProviders.setSource(source);
+        });
+      }}
+    />
+  );
+  if (!listing.access.organization) {
+    return sourceCard;
+  }
   return (
     <>
-      <Source
-        busy={busy}
-        editable={editable}
-        listing={listing}
-        onSwitch={async (source) => {
-          await changeOrThrow(async (session) => {
-            await session.aiProviders.setSource(source);
-          });
-        }}
-      />
+      {sourceCard}
       {unanswered && failure !== undefined ? (
         <Alert variant="destructive">{failure}</Alert>
       ) : null}
@@ -2038,10 +1950,7 @@ export const AiProvidersSettings = ({
                             (each) => each.provider === provider.provider
                           )
                         ) {
-                          const label = providerName(
-                            provider.provider,
-                            provider.label
-                          );
+                          const { label } = provider;
                           const why = t`Someone saved a new ${label} key since you opened it, so nothing was deleted.`;
                           setReplaced(why);
                           throw new Error(why);

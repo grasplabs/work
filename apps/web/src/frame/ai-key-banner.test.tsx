@@ -38,6 +38,7 @@ const listingWith = (
   openai: NonNullable<AiProvidersListing["providers"][number]["status"]>,
   provider: "openai" | "openai-compatible" = "openai"
 ): AiProvidersListing => ({
+  access: { organization: true, personal: false },
   source: "own",
   grasp: {
     available: false,
@@ -265,7 +266,7 @@ describe("the AI key banner", () => {
 
     expect({ admin, member }).toStrictEqual({
       admin: {
-        said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
+        said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › Organization AI.`,
         links: ["/settings/ai-providers"],
       },
       member: { said: "", links: [] },
@@ -313,7 +314,7 @@ describe("the AI key banner", () => {
     const { host } = await mounted(core, "admin", { strict: true });
 
     expect({ firstRender: host.textContent, reads: reads() }).toStrictEqual({
-      firstRender: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
+      firstRender: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › Organization AI.`,
       reads: 1,
     });
   });
@@ -338,7 +339,7 @@ describe("the AI key banner", () => {
     await settled();
 
     expect({ said: host.textContent, reads: reads() }).toStrictEqual({
-      said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
+      said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › Organization AI.`,
       reads: 2,
     });
   });
@@ -384,7 +385,7 @@ describe("the AI key banner", () => {
     }).toStrictEqual({
       asMember: { said: "", reads: 0 },
       asAdmin: {
-        said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › AI and spend.`,
+        said: `OpenAI is refusing your key since ${since}.Check or replace it in Settings › Organization AI.`,
         reads: 1,
       },
     });

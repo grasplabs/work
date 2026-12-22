@@ -131,6 +131,7 @@ const sessionOf = (
       personId,
       via: "web",
     },
+    modelKey: { credential: "organization" as const },
     question: { text, model: asked, files: [] },
     shared: false,
     personal: true,
@@ -1090,6 +1091,78 @@ describe("a chat's ChatSession", () => {
           answered: true,
         },
       ]);
+    } finally {
+      cut.release();
+    }
+  });
+
+  it("sends nothing more of a turn left running with no record of who pays for it, and takes the next question", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const cut = pausedReply(says("Never."), 0);
+    const { id, stub, provider, newChat } = await personalChatsOf(
+      userId,
+      cut.reply,
+      says("Answered now.")
+    );
+    const { chat } = await newChat();
+    const session = () =>
+      chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
+    try {
+      // Sent as the page sends it; nothing asks after it.
+      void stub
+        .send(chat.id, userId, { text: "Hello?", model })
+        .catch(() => "settled");
+      await vi.waitFor(
+        () => {
+          expect(provider.requests).toHaveLength(1);
+        },
+        { timeout: 10_000 }
+      );
+      // Its record as a release that kept no payer left it.
+      const recorded = await runInDurableObject(
+        session(),
+        (_instance, state) => {
+          const { sql } = state.storage;
+          const named = () =>
+            sql
+              .exec<{ rows: number }>(
+                "SELECT count(*) AS rows FROM pi_document_revisions WHERE content LIKE '%modelKey%'"
+              )
+              .one().rows;
+          const before = named();
+          sql.exec(
+            "UPDATE pi_document_revisions SET content = replace(content, ?, '')",
+            String.raw`\"modelKey\":{\"credential\":\"organization\"},`
+          );
+          return { before: before > 0, after: named() };
+        }
+      );
+      expect(recorded).toStrictEqual({ before: true, after: 0 });
+      // The Workspace first, so nothing asks for the turn again, then the
+      // chat's object.
+      await restartObject(stub);
+      await restartObject(session());
+      await runDurableObjectAlarm(session());
+      await vi.waitFor(
+        async () => {
+          await expect(
+            workspace(env, id).chatSummary(chat.id, userId)
+          ).resolves.toMatchObject({ running: false });
+        },
+        { timeout: 15_000 }
+      );
+      const resent = provider.requests.length - 1;
+      const next = await askIn(workspace(env, id), chat.id, {
+        text: "Again?",
+        model,
+      });
+      expect({ resent, next: next.answer }).toStrictEqual({
+        resent: 0,
+        next: "Answered now.",
+      });
     } finally {
       cut.release();
     }

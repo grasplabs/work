@@ -298,6 +298,39 @@ describe("Grasp staff's views, audited", () => {
     }
   });
 
+  it("distinguishes provider submissions by provider alone, including refused changes", async () => {
+    const { api } = await staffOn();
+    const keys = [crypto.randomUUID(), crypto.randomUUID()];
+    const events = await auditedDuring(
+      async () => {
+        for (const key of keys) {
+          // A malformed request with an ID-shaped credential field must
+          // reach neither provenance nor the hash, even before validation.
+          const request = { provider: "openai", key, clientId: key } as const;
+          // oxlint-disable-next-line no-await-in-loop -- consecutive views
+          await outcome(api.aiProviders.add(request));
+          // oxlint-disable-next-line no-await-in-loop -- consecutive views
+          await outcome(
+            api.personalAi.save(
+              { ...request, model: "openai/gpt-5.4", enabled: true },
+              null
+            )
+          );
+        }
+        await outcome(api.aiProviders.add({ provider: "anthropic", key: "" }));
+      },
+      { staffAccesses: true }
+    );
+    expect(surfacesOf(events)).toStrictEqual([
+      "aiProviders.add",
+      "personalAi.save",
+      "aiProviders.add",
+    ]);
+    for (const key of keys) {
+      expect(JSON.stringify(events)).not.toContain(key);
+    }
+  });
+
   it("write a streaming call of an App's functions whose body is past its bound, refused as too large", async () => {
     const { api } = await staffOn();
     const { frame } = await ownFrame(api);

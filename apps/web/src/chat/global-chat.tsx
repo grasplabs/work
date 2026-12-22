@@ -113,6 +113,7 @@ const chatNames: FrameRead<Loaded<ChatNames>> = {
 /** Why nothing can be asked yet: no AI provider, or the models unreadable. */
 export type ModelsUnavailable =
   | { why: "provider" }
+  | { why: "personal"; text: string }
   | { why: "read"; offline: boolean; text: string };
 
 /**
@@ -123,7 +124,13 @@ export type ModelsUnavailable =
 const useModelsUnavailable = (
   models: Loaded<OfferedModels> | undefined
 ): ModelsUnavailable | undefined => {
-  const { i18n } = useLingui();
+  const { i18n, t } = useLingui();
+  if (models?.state === "ready" && models.data.personalUnavailable === true) {
+    return {
+      why: "personal",
+      text: t`Personal AI is unavailable. Check Settings › Personal AI.`,
+    };
+  }
   if (models === undefined || models.state === "ready") {
     return models?.state === "ready" && models.data.models.length === 0
       ? { why: "provider" }

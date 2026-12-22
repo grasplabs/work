@@ -84,6 +84,7 @@ export const sessionAreaNames = [
   "audit",
   "models",
   "aiProviders",
+  "personalAi",
   "pendingActions",
   "unknownOutcomes",
   "waiting",
@@ -267,6 +268,10 @@ export const sessionAreas = (
       const { AiProvidersRpc } = await import("./ai-providers.ts");
       return new AiProvidersRpc(env, check);
     }),
+    personalAi: once(ended, async () => {
+      const { PersonalAiRpc } = await import("./personal-ai-rpc.ts");
+      return new PersonalAiRpc(env, check);
+    }),
     pendingActions: once(ended, async () => {
       const { PendingActionsRpc } = await import("./pending-actions.ts");
       return new PendingActionsRpc(env, check);
@@ -408,6 +413,7 @@ export class SessionRpc
   declare readonly audit: RpcPromise<SessionArea<"audit">>;
   declare readonly models: RpcPromise<SessionArea<"models">>;
   declare readonly aiProviders: RpcPromise<SessionArea<"aiProviders">>;
+  declare readonly personalAi: RpcPromise<SessionArea<"personalAi">>;
   declare readonly pendingActions: RpcPromise<SessionArea<"pendingActions">>;
   declare readonly unknownOutcomes: RpcPromise<SessionArea<"unknownOutcomes">>;
   declare readonly waiting: RpcPromise<SessionArea<"waiting">>;

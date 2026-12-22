@@ -6,9 +6,8 @@ import { defineErrorFamily } from "./errors.ts";
 // The AI providers an organization can reach its models through, one list
 // for core and connect. Core's model gateway decides, meters and audits
 // every call (apps/core/src/models.ts); connect holds the credentials and
-// makes the provider's HTTP call (apps/connect/src/ai-providers.ts). Two
-// credential sources go the same way: the organization's own key per
-// provider ("bring your own key", sealed in connect), and Grasp's own keys
+// makes the provider's HTTP call (apps/connect/src/ai-providers.ts). Keys
+// belong to a person or organization (sealed in connect), or to Grasp
 // for platform features (connect Worker secrets, named here).
 //
 // A model is named `<provider>/<model>`, by the provider's catalog in pi
@@ -21,9 +20,10 @@ import { defineErrorFamily } from "./errors.ts";
 
 /** The providers an organization can add a key of its own for, in the order they are offered. */
 export const organizationProviderIds = [
-  "anthropic",
   "openai",
+  "gemini",
   "mistral",
+  "anthropic",
   "openrouter",
   "openai-compatible",
 ] as const;
@@ -54,11 +54,16 @@ export type AiProviderId = z.infer<typeof aiProviderIdSchema>;
 /** The APIs a provider speaks, as pi's adapters name them. */
 export type AiProviderApi =
   | "anthropic-messages"
+  | "google-generative-ai"
   | "openai-responses"
   | "openai-completions";
 
 /** The one request header a provider takes its key in. */
-export type AiKeyHeader = "x-api-key" | "xi-api-key" | "authorization";
+export type AiKeyHeader =
+  | "x-api-key"
+  | "xi-api-key"
+  | "x-goog-api-key"
+  | "authorization";
 
 /** One provider, as core routes to it and connect sends to it. */
 export interface AiProviderSpec {
@@ -107,16 +112,15 @@ export interface AiProviderSpec {
    * joins with a signed address, not a token. None for a provider without.
    */
   agentSignedUrls: string | undefined;
-  /** Where its key goes: `x-api-key: <key>`, `xi-api-key: <key>` or `authorization: Bearer <key>`. */
+  /** Only the authorization header prefixes the key with Bearer. */
   keyHeader: AiKeyHeader;
   /** Where it runs, in plain words, for the admin. */
   whereItRuns: string;
   /** Its region, as the model gateway records each call's route. */
-  region: "us" | "eu" | "custom";
+  region: "us" | "eu" | "global" | "custom";
   /**
    * The connect Worker secret holding Grasp's own key for it, for platform
-   * features; none for an OpenAI-compatible endpoint, which is only ever
-   * the organization's.
+   * features. None for Gemini or an OpenAI-compatible endpoint.
    */
   platformSecret:
     | "ANTHROPIC_API_KEY"
@@ -143,6 +147,23 @@ export interface AiProviderSpec {
    */
   statusPage: string | undefined;
 }
+
+/**
+ * Gemini names the model in the request path. Share the supported chat
+ * models between core's pi catalog and connect's exact path allowlist.
+ * Google's catalog also includes research agents and retired models.
+ */
+export const geminiModelIds = [
+  "gemini-4-neon",
+  "gemini-4-hydrogen",
+  "gemini-4-carbon",
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.1-pro-preview",
+  "gemini-3-flash-preview",
+] as const;
 
 /**
  * The providers. Mistral is reached through its OpenAI-compatible chat
@@ -192,9 +213,30 @@ export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
     smallModel: "openai/gpt-6-luna",
     statusPage: "https://status.openai.com",
   },
+  gemini: {
+    id: "gemini",
+    label: "Gemini",
+    baseUrls: {
+      "google-generative-ai":
+        "https://generativelanguage.googleapis.com/v1beta",
+    },
+    paths: geminiModelIds.map(
+      (id) => `/v1beta/models/${id}:streamGenerateContent`
+    ),
+    queries: ["?alt=sse"],
+    realtime: [],
+    agentTokens: undefined,
+    agentSignedUrls: undefined,
+    keyHeader: "x-goog-api-key",
+    whereItRuns: "Google, global",
+    region: "global",
+    platformSecret: undefined,
+    smallModel: "gemini/gemini-3.5-flash-lite",
+    statusPage: "https://aistudio.google.com/status",
+  },
   mistral: {
     id: "mistral",
-    label: "Mistral AI",
+    label: "Mistral",
     baseUrls: { "openai-completions": "https://api.mistral.ai/v1" },
     // Its chat completions, which the onboarding interview's notes also
     // run on with Grasp's key.
@@ -238,7 +280,7 @@ export const aiProviders: Readonly<Record<AiProviderId, AiProviderSpec>> = {
   },
   "openai-compatible": {
     id: "openai-compatible",
-    label: "OpenAI-compatible endpoint",
+    label: "OpenAI Compatible",
     baseUrls: {},
     paths: ["/chat/completions"],
     queries: [""],
@@ -446,8 +488,12 @@ export const aiRefusals = [
 ] as const;
 export type AiRefusal = (typeof aiRefusals)[number];
 
-/** Where a credential comes from: the organization's own, or Grasp's. */
-export const aiCredentialSourceSchema = z.enum(["organization", "platform"]);
+/** Whose key a request uses. */
+export const aiCredentialSourceSchema = z.enum([
+  "organization",
+  "personal",
+  "platform",
+]);
 export type AiCredentialSource = z.infer<typeof aiCredentialSourceSchema>;
 
 /** The most characters a key may have. */
@@ -476,7 +522,7 @@ export const compatibleModelNamePattern = /^[\w.:@-]+(?:\/[\w.:@-]+)*$/u;
 /** A key to add, as the admin's request to core says it. */
 export const aiProviderAddSchema = z.discriminatedUnion("provider", [
   z.strictObject({
-    provider: z.enum(["anthropic", "openai", "mistral", "openrouter"]),
+    provider: organizationProviderIdSchema.exclude(["openai-compatible"]),
     key: aiKeySchema,
   }),
   z.strictObject({
@@ -639,6 +685,11 @@ export const featuredModels: Readonly<
     "anthropic/claude-haiku-5-5",
   ],
   openai: ["openai/gpt-5.5", "openai/gpt-5.4", "openai/gpt-5.4-mini"],
+  gemini: [
+    "gemini/gemini-3.8-flash",
+    "gemini/gemini-4-neon",
+    "gemini/gemini-3.5-flash-lite",
+  ],
   mistral: [
     "mistral/mistral-large-latest",
     "mistral/mistral-medium-latest",
@@ -737,8 +788,15 @@ export interface GraspAiListed {
   month: { spentUsd: number; limitUsd: number; reached: boolean };
 }
 
+/** Whose keys staff allow this organization to use. */
+export interface AiAccess {
+  organization: boolean;
+  personal: boolean;
+}
+
 /** The organization's AI providers and its choice of models. */
 export interface AiProvidersListing {
+  access: AiAccess;
   /** Whose key its AI runs on. */
   source: AiSource;
   /** Grasp's AI, which it can run on in place of a provider of its own. */

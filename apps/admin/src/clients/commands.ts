@@ -66,7 +66,8 @@ export const commandInputSchema = z.object({
  * - `pending`: the same command is being applied right now;
  * - one of the onboarding's own codes, for a change it refused as it stands;
  * - one of Grasp's AI's own codes, for a model its core doesn't offer or
- *   has no key for;
+ *   has no key for, or a reservation it can't
+ *   release or settle;
  * - `not_answered`: the delivery failed or took too long.
  */
 export type CommandRefusal =
@@ -86,6 +87,8 @@ export type CommandRefusal =
   | "onboarding.interviews_kept"
   | "grasp_ai.model_not_offered"
   | "grasp_ai.no_key"
+  | "grasp_ai.hold_not_releasable"
+  | "grasp_ai.hold_not_settleable"
   | "not_answered";
 
 /** What the page gets back: applied, or why not. */

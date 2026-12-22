@@ -1148,7 +1148,7 @@ export const erasedPeople = sqliteTable("erased_people", {
  * sealed with the vault, bound to its provider and, for an
  * OpenAI-compatible endpoint, the base URL it goes to: a key moved to
  * another row, or a base URL changed in the database, doesn't open. Never
- * read back to core: only its mask, its first and last characters.
+ * read back to core: only a mask showing at most the last four characters.
  */
 export const aiProviderKeys = sqliteTable("ai_provider_keys", {
   provider: text().primaryKey(),
@@ -1156,6 +1156,24 @@ export const aiProviderKeys = sqliteTable("ai_provider_keys", {
   mask: text().notNull(),
   /** Only for an OpenAI-compatible endpoint: the base URL its key goes to. */
   baseUrl: text("base_url"),
+  createdAt: timestamp("created_at").notNull(),
+  updatedAt: timestamp("updated_at").notNull(),
+});
+
+/**
+ * One personal AI provider per person. Every change issues a fresh revision
+ * for core's grants. The vault binds the key to its owner and revision as
+ * well as its provider and destination.
+ */
+export const personalAiProviderKeys = sqliteTable("personal_ai_provider_keys", {
+  userId: text("user_id").primaryKey(),
+  revision: text().notNull(),
+  provider: text().notNull(),
+  sealed: text().notNull(),
+  mask: text().notNull(),
+  baseUrl: text("base_url"),
+  model: text().notNull(),
+  enabled: integer({ mode: "boolean" }).notNull(),
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
 });

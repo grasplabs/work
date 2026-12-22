@@ -1,14 +1,23 @@
 import { graspAiErrors } from "@grasp-os/shared/admin-command";
+import type {
+  AdminCommandEnvelope,
+  AdminCommandType,
+} from "@grasp-os/shared/admin-command";
 import type { AdminGraspAi } from "@grasp-os/shared/admin-snapshot";
 import { aiProviders, platformRouteOf } from "@grasp-os/shared/ai-providers";
-import type { AiProviderRoutes } from "@grasp-os/shared/ai-providers";
+import type { AiAccess, AiProviderRoutes } from "@grasp-os/shared/ai-providers";
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
 import {
+  aiAccessKind,
+  aiAccessValue,
   aiRoutesOf,
   graspAiLimitKind,
   graspAiModelKind,
@@ -17,14 +26,32 @@ import {
   graspModelStanding,
   readAiSettings,
 } from "./ai-model-choice.ts";
-import { auditedBatch, outboxedEventWithDetailWhere } from "./audit-outbox.ts";
-import { orgSettings } from "./db/core/schema.ts";
-import { graspAiLimit, graspAiSpent, spendMonth } from "./model-spend.ts";
+import {
+  auditedBatch,
+  outboxedEventWithDetailWhere,
+  storedEvent,
+} from "./audit-outbox.ts";
+import {
+  adminCommands,
+  graspAiRequests,
+  modelUsage,
+  orgSettings,
+} from "./db/core/schema.ts";
+import { parseModelRef } from "./model-catalog.ts";
+import { quoteModel } from "./model-meter.ts";
+import { frozenListNanos, nanosPerDollar } from "./model-prices.ts";
+import {
+  graspAiLimit,
+  graspAiSpent,
+  graspAiMeter,
+  reviewAfterMs,
+  spendMonth,
+} from "./model-spend.ts";
 import { usualHostsOf } from "./platform-hosts.ts";
 import { wakeAiWaits } from "./workflows/ai-waits.ts";
 
 // Grasp's AI as Grasp's staff set it for this organization, from Grasp's
-// admin (`grasp_ai.model` and `grasp_ai.limit`, admin-command.ts): the
+// admin (admin-command.ts): who can connect their own keys, the
 // model its own calls on Grasp's key go to, and the most they may come to
 // in a month. Each kept once in `org_settings`, changed only by its
 // command, and read by every call (`graspAiOf`, `graspAiMonth`). The
@@ -34,6 +61,9 @@ import { wakeAiWaits } from "./workflows/ai-waits.ts";
 // - Someone but Grasp's staff changing them: only the admin's command,
 //   signed for this company (admin-command.ts), reaches these writes; no
 //   route or RPC of the organization's does.
+// - One switch overwriting another staff member's change: each is its
+//   own command and row. Turning one off revokes access without changing
+//   a saved source or sending a request to a different payer.
 // - A model the deployment can't run or price: core checks the command
 //   against its own catalog (`graspModelStanding`), never a list the admin
 //   sent, as the admin can be on another release; one whose provider
@@ -47,6 +77,12 @@ import { wakeAiWaits } from "./workflows/ai-waits.ts";
 //   SQL reads it in that batch, so whichever lands second records the first
 //   one's value as its `from`; a change to what is already kept records
 //   nothing.
+// - A hold given back that the provider did bill, or one still out: staff
+//   confirm one exact request after reading the provider's records, and
+//   core takes it only while nothing here says otherwise
+//   (`releaseGraspAiHold`). One settled at another request's counts, twice
+//   or for more than it held: both IDs must be its own, and its cost is
+//   core's, at its own prices (`settleGraspAiHold`).
 // - A call in flight as the model changes: it ends on the model it went
 //   to, its cost counted; the next call reads the new one.
 
@@ -164,6 +200,208 @@ export const setGraspAiLimit = async (
   });
 };
 
+/** Grant or revoke one permission without changing any saved key or billing choice. */
+export const setAiAccess = async (
+  env: Env,
+  by: AuditActor,
+  { scope, allowed }: { scope: keyof AiAccess; allowed: boolean }
+): Promise<void> => {
+  const kind = aiAccessKind(scope);
+  await writeSetting(env, by, {
+    kind,
+    value: aiAccessValue(allowed),
+    action: "grasp_ai.access_set",
+    from: storedField(kind, "$.allowed"),
+    to: Number(allowed),
+  });
+};
+
+/** A command about one request on Grasp's AI, with what it carries. */
+interface HoldCommand<Type extends AdminCommandType> {
+  id: string;
+  payload: Extract<AdminCommandEnvelope, { type: Type }>["payload"];
+}
+
+/**
+ * Ends what one request holds of this month's limit, by `by`: only one of
+ * this month, sent over an hour ago, in one of `states` and as `only` says,
+ * as its row stands in that write. Its audit event, which says what it
+ * was, comes first and only for such a request; everything after it
+ * happens where that event did: the command's own mark, so a delivery
+ * whose answer was lost is found applied when it comes again and never
+ * refused, the request's end (`set`), and what else goes with it (`also`).
+ * Whether it ended; where not, nothing changed.
+ */
+const endHold = async (
+  env: Env,
+  by: AuditActor,
+  { id: commandId, payload: { id } }: { id: string; payload: { id: string } },
+  {
+    action,
+    detail,
+    states,
+    only,
+    set,
+    also,
+  }: {
+    action: string;
+    detail: Record<string, boolean | number>;
+    states: (typeof graspAiRequests.$inferSelect)["state"][];
+    only: SQL | undefined;
+    set: Partial<typeof graspAiRequests.$inferInsert>;
+    also?: (db: DrizzleD1Database, ended: SQL) => BatchItem<"sqlite">;
+  }
+): Promise<boolean> => {
+  const db = drizzle(env.DB);
+  const now = new Date();
+  const endable = and(
+    eq(graspAiRequests.id, id),
+    eq(graspAiRequests.period, spendMonth(env, now)),
+    inArray(graspAiRequests.state, states),
+    gt(graspAiRequests.heldNanos, 0),
+    lt(graspAiRequests.createdAt, new Date(now.getTime() - reviewAfterMs)),
+    only
+  );
+  const kept = (column: SQLiteColumn): SQL =>
+    sql`(SELECT ${column} FROM ${graspAiRequests} WHERE ${graspAiRequests.id} = ${id})`;
+  const event = createAuditEvent(
+    {
+      actor: by,
+      action,
+      target: { type: "grasp_ai_request", id },
+      requestId: commandId,
+      detail,
+    },
+    "core"
+  );
+  const ended = storedEvent(event.id);
+  const [recorded] = await auditedBatch(env, db, [
+    outboxedEventWithDetailWhere(
+      db,
+      event,
+      {
+        from: kept(graspAiRequests.state),
+        model: kept(graspAiRequests.model),
+        heldNanos: kept(graspAiRequests.heldNanos),
+        providerRequestId: kept(graspAiRequests.providerRequestId),
+      },
+      sql`EXISTS (SELECT 1 FROM ${graspAiRequests} WHERE ${endable})`
+    ),
+    db
+      .update(adminCommands)
+      .set({ appliedAt: now })
+      .where(
+        and(
+          eq(adminCommands.id, commandId),
+          isNull(adminCommands.appliedAt),
+          ended
+        )
+      ),
+    db
+      .update(graspAiRequests)
+      .set({
+        ...set,
+        heldNanos: 0,
+        endedAt: sql`coalesce(${graspAiRequests.endedAt}, ${now.getTime()})`,
+      })
+      .where(and(eq(graspAiRequests.id, id), ended)),
+    ...(also === undefined ? [] : [also(db, ended)]),
+  ]);
+  if (recorded.meta.changes === 0) {
+    return false;
+  }
+  // The limit has room again for the runs it held.
+  await wakeAiWaits(env);
+  return true;
+};
+
+/**
+ * Gives back what a request holds, as Grasp's staff member `by` found it
+ * unbilled in the provider's records. Only one of which nothing used was
+ * ever recorded: an answer that broke off was begun, and so is not
+ * unbilled (`settleGraspAiHold`). It ends as one the provider refused,
+ * with everything else it kept as it was.
+ */
+export const releaseGraspAiHold = async (
+  env: Env,
+  by: AuditActor,
+  command: HoldCommand<"grasp_ai.release">
+): Promise<void> => {
+  const released = await endHold(env, by, command, {
+    action: "grasp_ai.hold_released",
+    detail: { confirmedUnbilled: true },
+    states: ["pending", "review"],
+    only: sql`NOT EXISTS (SELECT 1 FROM ${modelUsage} WHERE ${modelUsage.id} = ${graspAiRequests.id})`,
+    set: { state: "refused" },
+  });
+  if (!released) {
+    throw graspAiErrors.create("grasp_ai.hold_not_releasable");
+  }
+};
+
+/**
+ * Counts a request whose answer broke off at what Grasp's staff member
+ * `by` read in the provider's records, at the prices it was reserved at,
+ * in place of its estimate and its hold. Only one under review with an
+ * estimated usage of its own model and month, and whose provider ID is the
+ * one named and no other request's. Counts that would cost more than it
+ * holds can't be its own, so they are refused. The month's spend grows by
+ * its cost with the usage itself (`grasp_ai_settled`, migration 0365).
+ */
+export const settleGraspAiHold = async (
+  env: Env,
+  by: AuditActor,
+  command: HoldCommand<"grasp_ai.settle">
+): Promise<void> => {
+  const { id, providerRequestId, providerUsage } = command.payload;
+  const { cacheWriteHourTokens, ...counts } = providerUsage;
+  // Its model and prices never change once it is made.
+  const [request] = await drizzle(env.DB)
+    .select()
+    .from(graspAiRequests)
+    .where(eq(graspAiRequests.id, id));
+  const ref = request === undefined ? undefined : parseModelRef(request.model);
+  const costNanos =
+    request === undefined || ref === undefined
+      ? null
+      : frozenListNanos(ref.catalog, request.prices, providerUsage);
+  const estimate = and(
+    eq(modelUsage.id, id),
+    eq(modelUsage.estimated, true),
+    eq(modelUsage.credential, "platform"),
+    eq(modelUsage.feature, "organization"),
+    isNotNull(modelUsage.costNanos)
+  );
+  const settled =
+    request !== undefined &&
+    costNanos !== null &&
+    costNanos <= request.reservedNanos &&
+    (await endHold(env, by, command, {
+      action: "grasp_ai.usage_settled",
+      detail: { confirmedUsage: true, costNanos, ...providerUsage },
+      states: ["review"],
+      only: and(
+        eq(graspAiRequests.providerRequestId, providerRequestId),
+        sql`(SELECT count(*) FROM grasp_ai_requests AS same WHERE same.provider_request_id = ${providerRequestId}) = 1`,
+        sql`EXISTS (SELECT 1 FROM ${modelUsage} WHERE ${estimate} AND ${modelUsage.model} = ${graspAiRequests.model} AND ${modelUsage.period} = ${graspAiRequests.period})`
+      ),
+      set: { state: "reported", cacheWriteHourTokens },
+      also: (db, ended) =>
+        db
+          .update(modelUsage)
+          .set({
+            ...counts,
+            costNanos,
+            cost: costNanos / nanosPerDollar,
+            estimated: false,
+          })
+          .where(and(estimate, ended)),
+    }));
+  if (!settled) {
+    throw graspAiErrors.create("grasp_ai.hold_not_settleable");
+  }
+};
+
 /** Each model staff can choose, with whether Grasp has a key here for its provider and where it runs. */
 const offeredOf = (
   env: Env,
@@ -179,20 +417,30 @@ const offeredOf = (
 
 /** Grasp's AI for the admin's snapshot: as staff set it, as it runs now, and what they can choose. */
 export const graspAiForAdmin = async (env: Env): Promise<AdminGraspAi> => {
-  const [routes, settings, limit, spentUsd] = await Promise.all([
+  const month = spendMonth(env);
+  const [routes, settings, limit, spentUsd, meter] = await Promise.all([
     aiRoutesOf(env),
     readAiSettings(env),
     graspAiLimit(env),
-    graspAiSpent(env, spendMonth(env)),
+    graspAiSpent(env, month),
+    graspAiMeter(env, month),
   ]);
+  const model = graspAiOf(routes, settings.grasp)?.model ?? null;
+  const ref = model === null ? undefined : parseModelRef(model);
   return {
+    access: settings.access,
     source: settings.source,
     chosen: settings.grasp,
-    model: graspAiOf(routes, settings.grasp)?.model ?? null,
+    model,
     defaultModel: graspAiOf(routes, null)?.model ?? null,
     limitUsd: limit.limitUsd,
     limitChosen: limit.chosen,
     spentUsd,
+    // As the gateway quotes it for a chat (`canStart`).
+    ...(ref === undefined
+      ? {}
+      : { chatHoldUsd: quoteModel(ref).reservedNanos / nanosPerDollar }),
+    meter,
     models: offeredOf(env, routes),
   };
 };

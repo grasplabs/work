@@ -28,6 +28,7 @@ import type { Remembered } from "./brain/index.ts";
 import { rememberFor } from "./brain/memory-actions.ts";
 import { resultLimits } from "./code-mode.ts";
 import { models } from "./models.ts";
+import type { AdmittedSession } from "./models.ts";
 
 // The agent remembers on its own (GRA-1814, the plan's decision 13): in a
 // person's own chat, in a turn they started, it may keep what they said
@@ -216,10 +217,12 @@ export const statedByThem = async (
   subject: Subject,
   proposed: Omit<Proposed, "about" | "replaces">,
   /** What each earlier memory it replaces says, as the store holds it. */
-  replacing: readonly string[] = []
+  replacing: readonly string[] = [],
+  /** The turn it is proposed in, whose key pays (`models(env).smallInTurn`). */
+  turn: AdmittedSession | null = null
 ): Promise<boolean> => {
   const authority = chatAuthority(scope);
-  const { output } = await models(env).small({
+  const { output } = await models(env).smallInTurn(turn, {
     effort: "low",
     system: checkInstructions,
     input: JSON.stringify({
@@ -355,7 +358,8 @@ export const rememberTool = (
   env: Env,
   scope: Omit<AgentScope, "runId">,
   recent: () => Promise<Said>,
-  admitted: () => Promise<void>
+  admitted: () => Promise<void>,
+  turn: AdmittedSession | null
 ) =>
   defineTool<typeof parameters, ChatSavedMemory>({
     name: rememberName,
@@ -405,7 +409,8 @@ export const rememberTool = (
         { messages, answering: questions.answering },
         about.subject,
         input,
-        replaced
+        replaced,
+        turn
       );
       if (!stated) {
         throw new Error(notTheirWords);

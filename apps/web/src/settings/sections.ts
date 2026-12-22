@@ -8,6 +8,7 @@ import {
   ContrastIcon,
   FileInvoiceIcon,
   LockIcon,
+  KeyIcon,
   SparklesIcon,
   StickyNoteIcon,
   UsersIcon,
@@ -36,10 +37,11 @@ type SettingsHref =
   | "/settings/profile"
   | "/settings/appearance"
   | "/settings/instructions"
+  | "/settings/personal-ai"
   | "/settings/security";
 
 /** Who may see a section: everyone, or the organization's admins, Grasp staff among them. */
-type SettingsAudience = "everyone" | "admins";
+type SettingsAudience = "everyone" | "admins" | "personal";
 
 type SettingsGroupId = "workspace" | "account";
 
@@ -102,6 +104,14 @@ const settingsSections: readonly SettingsSection[] = [
     audience: "everyone",
   },
   {
+    id: "personal-ai",
+    label: msg`Personal AI`,
+    href: "/settings/personal-ai",
+    group: "account",
+    icon: KeyIcon,
+    audience: "personal",
+  },
+  {
     id: "security",
     label: msg`Security`,
     href: "/settings/security",
@@ -143,7 +153,7 @@ const settingsSections: readonly SettingsSection[] = [
   },
   {
     id: "ai-providers",
-    label: msg`AI and spend`,
+    label: msg`Organization AI`,
     href: "/settings/ai-providers",
     group: "workspace",
     icon: CableIcon,
@@ -171,10 +181,13 @@ const settingsSections: readonly SettingsSection[] = [
 /** Who is looking: their role. */
 interface SettingsViewer {
   role: Role;
+  personalAvailable?: boolean;
 }
 
 const maySee = (audience: SettingsAudience, viewer: SettingsViewer): boolean =>
-  audience === "everyone" || isAdmin(viewer.role);
+  audience === "personal"
+    ? viewer.personalAvailable === true
+    : audience === "everyone" || isAdmin(viewer.role);
 
 /** The sections `viewer` may see, in their order. */
 export const sectionsFor = (viewer: SettingsViewer): SettingsSection[] =>

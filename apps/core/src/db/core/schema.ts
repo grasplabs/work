@@ -5291,14 +5291,43 @@ export const stephenRequestQuestions = sqliteTable(
   (table) => [index("stephen_request_questions_topic_idx").on(table.topicId)]
 );
 
-/**
- * What each model request used and cost, one row per response, written
- * after it (src/model-usage.ts) in the same batch as its `model.call`
- * audit event: the spend overview is a query over these rows
- * (src/model-spend.ts). Never on the request's path, so it can't fail a
- * call; a row whose batch failed is logged and lost, as an overview may
- * be. Identifiers and counts only, never the prompt or the answer.
- */
+/** One attempt on Grasp AI. Its ID joins the counts on model_usage.
+ * Only outstanding holds participate in admission. No participant data,
+ * provider payloads or keys are kept here. */
+export const graspAiRequests = sqliteTable(
+  "grasp_ai_requests",
+  {
+    id: text().primaryKey(),
+    period: text().notNull(),
+    model: text().notNull(),
+    prices: text().notNull(),
+    reservedNanos: integer("reserved_nanos").notNull(),
+    heldNanos: integer("held_nanos").notNull(),
+    state: text({
+      enum: ["pending", "reported", "review", "refused"],
+    }).notNull(),
+    providerRequestId: text("provider_request_id"),
+    cacheWriteHourTokens: integer("cache_write_hour_tokens"),
+    createdAt: timestamp("created_at").notNull(),
+    endedAt: timestamp("ended_at"),
+  },
+  (table) => [
+    index("grasp_ai_holds_idx")
+      .on(table.period, table.heldNanos)
+      .where(sql`held_nanos > 0`),
+    index("grasp_ai_period_idx").on(table.period),
+    index("grasp_ai_created_idx").on(table.createdAt),
+  ]
+);
+
+/** Maintained by the usage triggers in migration 0365. Admission reads
+ * one row plus outstanding holds, even at the end of a busy month. */
+export const graspAiMonths = sqliteTable("grasp_ai_months", {
+  period: text().primaryKey(),
+  spentNanos: integer("spent_nanos").notNull(),
+});
+
+/** One row per answer, written atomically with settlement and its audit event. */
 export const modelUsage = sqliteTable(
   "model_usage",
   {
@@ -5344,6 +5373,8 @@ export const modelUsage = sqliteTable(
     cacheWriteTokens: integer("cache_write_tokens").notNull(),
     /** US dollars at the provider's list prices (pi's `calculateCost`). */
     cost: real().notNull(),
+    /** Frozen list cost for Grasp AI. Never an invoice or a customer charge. */
+    costNanos: integer("cost_nanos"),
     /** Whether any of it is an estimate, not the provider's count. */
     estimated: integer({ mode: "boolean" }).notNull(),
     createdAt: timestamp("created_at").notNull(),

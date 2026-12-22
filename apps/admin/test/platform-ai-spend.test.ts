@@ -246,7 +246,7 @@ describe("what Grasp's own AI features cost", () => {
         `By model, ${thisMonth} and ${lastMonth}`,
         "OpenAI gpt-4o-transcribe $2.00 $0.00",
         "OpenAI gpt-5.4-mini $1.25 $0.00",
-        "Mistral AI voxtral-mini-tts-3-0 $0.30 $0.50",
+        "Mistral voxtral-mini-tts-3-0 $0.30 $0.50",
       ],
       dollars: true,
       controls: false,

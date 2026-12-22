@@ -5,12 +5,14 @@ import type {
   StreamFunction,
 } from "@earendil-works/pi-ai";
 import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models";
+import { GOOGLE_MODELS } from "@earendil-works/pi-ai/providers/google.models";
 import { MISTRAL_MODELS } from "@earendil-works/pi-ai/providers/mistral.models";
 import { OPENAI_MODELS } from "@earendil-works/pi-ai/providers/openai.models";
 import { OPENROUTER_MODELS } from "@earendil-works/pi-ai/providers/openrouter.models";
 import {
   aiProviders,
   compatibleModelNamePattern,
+  geminiModelIds,
 } from "@grasp-os/shared/ai-providers";
 import type {
   AiProviderId,
@@ -63,6 +65,9 @@ const mistralModels: Readonly<Record<string, Model<"openai-completions">>> =
 const providers = {
   anthropic: ANTHROPIC_MODELS,
   openai: OPENAI_MODELS,
+  gemini: Object.fromEntries(
+    geminiModelIds.map((id) => [id, GOOGLE_MODELS[id]])
+  ),
   mistral: mistralModels,
   // By OpenRouter's own ID, its slash and all: `openrouter/openai/gpt-5`.
   openrouter: OPENROUTER_MODELS,
@@ -73,15 +78,6 @@ const providers = {
  * organization's OpenAI-compatible endpoint, whose models it names itself.
  */
 export type Provider = keyof typeof providers | "openai-compatible";
-
-/** Every provider the gateway offers, in a stable order. */
-export const providerNames: readonly Provider[] = [
-  "anthropic",
-  "openai",
-  "mistral",
-  "openrouter",
-  "openai-compatible",
-];
 
 const isCatalogProvider = (value: string): value is keyof typeof providers =>
   Object.hasOwn(providers, value);
@@ -220,6 +216,11 @@ const adapters = {
   "anthropic-messages": async () => {
     const { streamSimple } =
       await import("@earendil-works/pi-ai/api/anthropic-messages");
+    return streamSimple;
+  },
+  "google-generative-ai": async () => {
+    const { streamSimple } =
+      await import("@earendil-works/pi-ai/api/google-generative-ai");
     return streamSimple;
   },
   "openai-responses": async () => {

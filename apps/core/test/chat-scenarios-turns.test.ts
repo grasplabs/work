@@ -25,7 +25,11 @@ import {
   writing,
 } from "./chat-scenarios.ts";
 import { mockIdp } from "./idp.ts";
-import { answeringProvider, fakeProvider } from "./model-provider.ts";
+import {
+  answeringProvider,
+  fakeProvider,
+  fakeProviderFor,
+} from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 
 // A chat's turns end to end, as the person and the outside see them: the
@@ -363,6 +367,25 @@ describe("a chat's turn", slow, () => {
       queued: [],
       asked: 3,
     });
+  });
+
+  it("returns Gemini's signature with the tool call before asking it to finish the turn", async () => {
+    const ann = await member(idp);
+    const gemini = "gemini/gemini-3.8-flash";
+    const provider = await fakeProviderFor(
+      [gemini],
+      codeStep("return 2 * 3;"),
+      says("Six.")
+    );
+    const question = "What is two times three?";
+    const chatId = await startChat(ann.api.chats, question, { model: gemini });
+    const tab = await openTab(ann.api.chats, chatId);
+    await answered(tab, question);
+    expect(tab.shown()).toContainEqual(returnedResult(6));
+    expect(tab.shown().at(-1)?.text).toBe("Six.");
+    expect(sentText(provider.requests.slice(1))).toContain(
+      '"thoughtSignature":"c2lnbmVk"'
+    );
   });
 
   it("shows the words between its steps the same in a tab that joined and one that followed again at a step's end", async () => {

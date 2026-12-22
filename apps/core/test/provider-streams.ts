@@ -1,10 +1,12 @@
 /**
  * A model provider's scripted replies, and an answer as the provider's API
- * streams it (Anthropic's messages, chat completions and OpenAI's
+ * streams it (Anthropic's messages, Gemini, chat completions and OpenAI's
  * responses), as server-sent events. Plain TypeScript with nothing of
  * workerd's, so the e2e stack's fake providers (e2e/model-fake.ts) answer
  * in the same wire format as core's tests (model-provider.ts).
  */
+
+import type { AiProviderApi } from "@grasp-os/shared/ai-providers";
 
 /** A tool call the model makes in a scripted answer. */
 export interface ScriptedToolCall {
@@ -76,8 +78,8 @@ export type ProviderReply =
        */
       refused?: true;
       /**
-       * Cache reads and writes are included in chat completions' prompt
-       * count and separate from Anthropic's input. Anthropic writes
+       * Cache reads and writes are included in chat completions' and
+       * OpenAI's responses' prompt count and separate from Anthropic's input. Anthropic writes
        * include both lifetimes.
        */
       cache?: { read: number; write: number };
@@ -575,6 +577,10 @@ const responsesEvents = (answer: Answer) => {
             : { incomplete_details: { reason: incomplete } }),
           usage: {
             input_tokens: inputTokens,
+            input_tokens_details: {
+              cached_tokens: answer.cache?.read ?? 0,
+              cache_write_tokens: answer.cache?.write ?? 0,
+            },
             output_tokens: outputTokens,
             total_tokens: inputTokens + outputTokens,
             output_tokens_details: { reasoning_tokens: thinking?.tokens ?? 0 },
@@ -585,21 +591,60 @@ const responsesEvents = (answer: Answer) => {
   ];
 };
 
+/** Gemini streams content parts, then the finish reason and usage. */
+const geminiEvents = ({
+  text,
+  pause,
+  cut,
+  toolCalls,
+  inputTokens,
+  outputTokens,
+}: Answer): (StreamEvent | StreamPause)[] => {
+  const events = piecesOf(text.slice(0, cut), pause, (part) => ({
+    data: {
+      candidates: [{ content: { role: "model", parts: [{ text: part }] } }],
+    },
+  }));
+  if (cut === undefined) {
+    events.push({
+      data: {
+        candidates: [
+          {
+            finishReason: "STOP",
+            content: {
+              role: "model",
+              parts: (toolCalls ?? []).map(({ name, arguments: args }) => ({
+                functionCall: { name, args },
+                thoughtSignature: "c2lnbmVk",
+              })),
+            },
+          },
+        ],
+        usageMetadata: {
+          promptTokenCount: inputTokens,
+          candidatesTokenCount: outputTokens,
+          totalTokenCount: inputTokens + outputTokens,
+        },
+      },
+    });
+  }
+  return events;
+};
+
 /**
  * The whole stream `api` sends for `answer`, as text, in its parts either
  * side of each pause (`Answer.pause`), or only its beginning for one that
  * breaks off (`cut`): what a provider's own API answers
  * (test/ai-providers-fake.ts).
  */
-export const streamParts = (
-  api: "anthropic-messages" | "openai-completions" | "openai-responses",
-  answer: Answer
-): string[] => {
+export const streamParts = (api: AiProviderApi, answer: Answer): string[] => {
   const { cut } = answer;
   // An answer that breaks off: only the events up to its first text.
   const begun = { ...answer, text: answer.text.slice(0, cut), toolCalls: [] };
   let events: (StreamEvent | StreamPause)[] = [];
-  if (api === "anthropic-messages") {
+  if (api === "google-generative-ai") {
+    events = geminiEvents(answer);
+  } else if (api === "anthropic-messages") {
     events =
       cut === undefined
         ? anthropicEvents(answer)
@@ -647,6 +692,9 @@ export const eventsFor = (
   // An answer that breaks off: only the events up to its first text.
   const begun = { ...answer, text: answer.text.slice(0, cut), toolCalls: [] };
   const { pathname } = new URL(path, "https://provider.test");
+  if (pathname.endsWith(":streamGenerateContent")) {
+    return geminiEvents(answer);
+  }
   if (pathname.endsWith("/messages")) {
     return cut === undefined
       ? anthropicEvents(answer)

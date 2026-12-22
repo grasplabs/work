@@ -30,6 +30,10 @@ import {
 import type { PackageRegistryApi } from "./packages.ts";
 import { codeSubjectSchema, permissionActionSchema } from "./permissions.ts";
 import type { CodeSubject, HeldContext, WorkContext } from "./permissions.ts";
+import type {
+  PersonalAiProviderKey,
+  PersonalAiProviderKeySave,
+} from "./personal-ai.ts";
 import { isRoutingHeader } from "./request-headers.ts";
 import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
@@ -3504,6 +3508,29 @@ export interface WebSearchHit {
  */
 export interface ConnectApi
   extends PackageRegistryApi, ChannelApi, AiProviderConnectApi, WebhookApi {
+  /**
+   * Only core names the signed-in person. No listing across people, and
+   * no key is ever returned. Every write compares the expected revision
+   * (null when adding) and refuses a stale change or an erased owner.
+   */
+  personalAiProviderKey: (
+    userId: string
+  ) => Promise<PersonalAiProviderKey | null>;
+  savePersonalAiProviderKey: (
+    request: PersonalAiProviderKeySave,
+    userId: string,
+    revision: string | null
+  ) => Promise<PersonalAiProviderKey | null>;
+  updatePersonalAiProviderKey: (
+    userId: string,
+    revision: string,
+    model: string,
+    enabled: boolean
+  ) => Promise<PersonalAiProviderKey | null>;
+  removePersonalAiProviderKey: (
+    userId: string,
+    revision: string
+  ) => Promise<boolean>;
   webSearchPolicy: () => Promise<string | null>;
   webSearch: (request: WebSearchRequest) => Promise<WebSearchHit[]>;
   /**
@@ -3762,8 +3789,8 @@ export interface ConnectApi
   disconnect: (request: Disconnect) => Promise<{ revoked: boolean }>;
   /**
    * Disconnects every personal connection of someone an admin removed from
-   * the organization, as `disconnect` does each one, and spends the flows
-   * they still have open. Admins only, or core itself (`person` null); core
+   * the organization, as `disconnect` does each one, spends the flows they
+   * still have open and deletes their personal AI key. Admins only, or core itself (`person` null); core
    * calls it only for people it removed. Returns how many it stopped.
    */
   disconnectPersonal: (
@@ -3779,8 +3806,8 @@ export interface ConnectApi
    */
   erasePersonal: (request: ErasePersonal) => Promise<{ connections: number }>;
   /**
-   * Marks a person's erasure begun in connect, and nothing else: from then
-   * on connect makes nothing of theirs, a flow already under way included
+   * Marks a person's erasure begun and deletes their personal AI key.
+   * Connect makes nothing of theirs again, a flow under way included
    * (its insert refuses them). For core only, first of all in the erasure
    * (person-erasure.ts `identity`), before it reads their accounts.
    * `erasePersonal` marks it too. Safe to ask again.

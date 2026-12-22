@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { Loaded } from "../load-from-core.tsx";
 import { SpendCard } from "./ai-spend.tsx";
 
-// Settings › AI and spend › Spend, on what core's `models.spend()` and
+// Settings › Organization AI › Spend, on what core's `models.spend()` and
 // `models.settings()` answered: the month's total, and where it went,
 // with the Apps' part from the settings.
 
@@ -46,7 +46,7 @@ const shown = (
   return host.textContent ?? "";
 };
 
-describe("Settings › AI and spend › Spend", () => {
+describe("Settings › Organization AI › Spend", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -167,7 +167,7 @@ describe("Settings › AI and spend › Spend", () => {
     ]);
   });
 
-  it("says nothing of it once the Apps' spend was read", () => {
+  it("says a month at $0.00 is an estimate that leaves out custom endpoints, once the Apps' spend was read", () => {
     const text = shown(
       { state: "ready", data: quietMonth },
       {
@@ -180,6 +180,18 @@ describe("Settings › AI and spend › Spend", () => {
       }
     );
 
-    expect(text).not.toContain("couldn't be loaded");
+    expect({
+      total: text.includes("$0.00"),
+      estimate: text.includes("Estimated spend this month"),
+      leftOut: text.includes(
+        "OpenAI Compatible endpoints are not included. Their provider bills you separately."
+      ),
+      missing: text.includes("couldn't be loaded"),
+    }).toStrictEqual({
+      total: true,
+      estimate: true,
+      leftOut: true,
+      missing: false,
+    });
   });
 });

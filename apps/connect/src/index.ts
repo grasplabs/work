@@ -99,6 +99,7 @@ import type {
   NpmMalwareReports,
   NpmMetadata,
 } from "@grasp-os/shared/packages";
+import type { PersonalAiProviderKey } from "@grasp-os/shared/personal-ai";
 import type {
   PersonalConnectionPage,
   SyncPlaceChoices,
@@ -114,6 +115,10 @@ import {
   modelSocket,
   removeAiProviderKey,
   saveAiProviderKey,
+  personalAiProviderKey,
+  savePersonalAiProviderKey,
+  updatePersonalAiProviderKey,
+  removePersonalAiProviderKey,
 } from "./ai-providers.ts";
 import { ackAuditEvents, auditCall, takeAuditEvents } from "./audit.ts";
 import type { CallOutcome, CallRecord } from "./audit.ts";
@@ -810,6 +815,42 @@ export default class Connect
     savedAt?: unknown
   ): Promise<boolean> {
     return await removeAiProviderKey(this.env, provider, by, savedAt);
+  }
+
+  async personalAiProviderKey(
+    userId: unknown
+  ): Promise<PersonalAiProviderKey | null> {
+    return await personalAiProviderKey(this.env, userId);
+  }
+
+  async savePersonalAiProviderKey(
+    request: unknown,
+    userId: unknown,
+    revision: unknown
+  ): Promise<PersonalAiProviderKey | null> {
+    return await savePersonalAiProviderKey(this.env, request, userId, revision);
+  }
+
+  async updatePersonalAiProviderKey(
+    userId: unknown,
+    revision: unknown,
+    model: unknown,
+    enabled: unknown
+  ): Promise<PersonalAiProviderKey | null> {
+    return await updatePersonalAiProviderKey(
+      this.env,
+      userId,
+      revision,
+      model,
+      enabled
+    );
+  }
+
+  async removePersonalAiProviderKey(
+    userId: unknown,
+    revision: unknown
+  ): Promise<boolean> {
+    return await removePersonalAiProviderKey(this.env, userId, revision);
   }
 
   async webSearchPolicy(): Promise<string | null> {

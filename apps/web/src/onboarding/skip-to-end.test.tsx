@@ -104,6 +104,7 @@ const withTeam = flowOf(["welcome", "company", "leads", "interviews", "about"]);
 
 /** Grasp's AI with no model answering yet, its own system offered. */
 const noModel: AiProvidersListing = {
+  access: { organization: true, personal: false },
   source: "own",
   grasp: {
     available: true,

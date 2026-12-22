@@ -137,6 +137,8 @@ interface Recalling {
    * own store: only where the answer reaches them alone (`TurnRequest`).
    */
   personal: boolean;
+  /** Search the question directly without sharing it with another provider. */
+  literalSearch?: boolean;
   /** The chat's messages before the question, as its model reads them. */
   history: readonly Message[];
   /** Everything the chat has read from: the analysis call's provenance. */
@@ -272,8 +274,12 @@ export const recallForTurn = async (
   try {
     const searched = await recallConversationAs(env, turn.scope.personId, {
       question,
-      history: recentChat(recalling.history),
-      model: recallModel(recalling),
+      history:
+        recalling.literalSearch === true ? [] : recentChat(recalling.history),
+      model:
+        recalling.literalSearch === true
+          ? async () => await Promise.resolve({ action: "search", query: null })
+          : recallModel(recalling),
       decisionDeadline: started + analysisWaitMs,
       budget: turnRecallBudget,
       personal: reads.personal,

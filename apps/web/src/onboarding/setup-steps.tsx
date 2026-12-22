@@ -8,6 +8,7 @@ import type { ComponentType } from "react";
 
 import { TopError } from "../frame/top-error.tsx";
 import { chooseLocale, isLocale } from "../i18n.ts";
+import { useOrganizationAiDisabled } from "../settings/ai-provider-fields.tsx";
 import { AiChoice, aiKeyForm, firstWay, useChooseGrasp } from "./ai-choice.tsx";
 import type { AiWay } from "./ai-choice.tsx";
 import { CalmStep } from "./calm-frame.tsx";
@@ -59,7 +60,7 @@ const talkingIn = msg({
 
 /** What Stephen says of the AI chosen, as the next step arrives. */
 const aiChosen = {
-  grasp: msg`Great, we’re using our built-in system. The AI is ready.`,
+  grasp: msg`Great, Grasp AI is ready.`,
   own: msg`Your API key is working. The AI is ready.`,
 };
 
@@ -109,6 +110,55 @@ const Welcome = ({ data, onward }: StepProps) => {
   );
 };
 
+/** What the AI step says on the screen, and what Stephen says of it. */
+const useAiWords = (
+  ai: StepProps["data"]["ai"]
+): { body: string; spoken: string } => {
+  const { t } = useLingui();
+  const disabled = useOrganizationAiDisabled(
+    ai?.listing.grasp.available === true
+  );
+  // On screen only what to do; Stephen says why (Ruben: no fluff with the sound off).
+  // What Stephen tells about it, as a tutor would: why it's asked, then the
+  // choice as it stands on the screen, neither way pressed on them (Ruben:
+  // "je moet mensen wel gewoon de keuze altijd geven").
+  // Of the language just picked, he has already said a word as the step arrived (talkingIn).
+  const because = t`Everything I do—reading your documents, running the interviews, and putting together the plan—runs on AI.`;
+  if (ai === null) {
+    // Core couldn't say: no providers are shown, so nothing is asked of them here.
+    return {
+      body: t`You can also set this up later in Settings.`,
+      spoken: `${because} ${t`Don’t let it hold you up, you can set it up later in Settings.`}`,
+    };
+  }
+  const { access, grasp, source } = ai.listing;
+  if (!access.organization) {
+    let body = t`Grasp AI is unavailable. Contact Grasp support.`;
+    if (source === "own") {
+      body = disabled;
+    } else if (grasp.available) {
+      body = t`Your organization uses Grasp AI.`;
+    }
+    return { body, spoken: body };
+  }
+  if (grasp.available) {
+    return {
+      body: t`Choose who provides AI for your organization.`,
+      spoken: `${because} ${t`Grasp AI is ready right away. For Organization AI, enter your company’s provider key.`}`,
+    };
+  }
+  if (ai.ready) {
+    return {
+      body: t`Your API key is connected.`,
+      spoken: `${because} ${t`Your own key is connected and works. You can keep it, or change it here.`}`,
+    };
+  }
+  return {
+    body: t`Paste an API key from your provider. You pay them directly.`,
+    spoken: `${because} ${t`Paste a key from your company’s provider here. You pay them directly, and I’ll check that it works.`}`,
+  };
+};
+
 /**
  * The AI Grasp runs on, said plainly: nothing works without one (Ruben:
  * "which AI should we use" was too vague). Our own system is the first
@@ -121,9 +171,11 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
   const { ai } = data;
   // Picked and not taken yet, it is as they left it (visit.ts).
   const from = ai === null ? "" : aiFrom(ai);
-  const [way, setWay] = useState<AiWay>(
+  const [picked, setPicked] = useState<AiWay>(
     () => (ai === null ? undefined : aiDraft.of(from)) ?? firstWay(ai)
   );
+  const canConnect = ai?.listing.access.organization !== false;
+  const way = canConnect ? picked : "grasp";
   const answer = useAnswer([ownKey]);
   // Left with a way that works: our own system, or a key of their own that answered (the setup
   // holds them here until one does). Core couldn't say: nothing to answer.
@@ -159,25 +211,8 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
     }
     onReady();
   };
-  // On screen only what to do; Stephen says why (Ruben: no fluff with the sound off).
-  let body = t`Paste an API key from your provider. You pay them directly.`;
-  // What Stephen tells about it, as a tutor would: why it's asked, then the
-  // choice as it stands on the screen, neither way pressed on them (Ruben:
-  // "je moet mensen wel gewoon de keuze altijd geven").
-  // Of the language just picked, he has already said a word as the step arrived (talkingIn).
-  const because = t`Everything I do—reading your documents, running the interviews, and putting together the plan—runs on AI.`;
-  let spoken = `${because} ${t`Paste a key from your company’s provider here. You pay them directly, and I’ll check that it works.`}`;
-  if (graspOffered) {
-    body = t`Use our built-in system, or your own API key.`;
-    spoken = `${because} ${t`The fastest way is to use our built-in setup; it’s ready right away. If your company prefers its own provider, you can enter your API key here instead.`}`;
-  } else if (ready && ai !== null) {
-    body = t`Your API key is connected.`;
-    spoken = `${because} ${t`Your own key is connected and works. You can keep it, or change it here.`}`;
-  } else if (ai === null) {
-    // Core couldn't say: no providers are shown, so nothing is asked of them here.
-    body = t`You can also set this up later in Settings.`;
-    spoken = `${because} ${t`Don’t let it hold you up, you can set it up later in Settings.`}`;
-  }
+  const revoked = !canConnect && ai?.listing.source === "own";
+  const { body, spoken } = useAiWords(ai);
   const canContinue = ready || way === "own" || graspOffered;
   const busy = grasp.busy || connecting;
   return (
@@ -193,7 +228,7 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
             size="lg"
             status={busy ? "loading" : "idle"}
           >
-            {t`Continue`}
+            {revoked ? t`Switch to Grasp AI` : t`Continue`}
           </Button>
         ) : null
       }
@@ -214,7 +249,7 @@ const Ai = ({ data, askedFor, path, go, onward }: StepProps) => {
           if (ai !== null) {
             aiDraft.keep(from, next);
           }
-          setWay(next);
+          setPicked(next);
         }}
         way={way}
       />

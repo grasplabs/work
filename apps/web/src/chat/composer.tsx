@@ -1285,6 +1285,7 @@ export const Composer = ({
   effort,
   onEffort,
   unavailable,
+  personalUnavailable,
   onRetry,
   finding,
   answer,
@@ -1340,6 +1341,7 @@ export const Composer = ({
   onEffort?: (model: string, effort: ModelEffort) => void;
   /** Why core can't say which models there are, while it can't: a question held for them goes unsent. */
   unavailable?: string;
+  personalUnavailable?: boolean;
   /** Reads the models once more, beside why they can't be read. */
   onRetry?: () => void;
   /** While the chat its questions go to is being found: a question is held for it. */
@@ -1467,7 +1469,11 @@ export const Composer = ({
   if (noProvider) {
     return (
       <>
-        <NoProviderBox canConnect={canConnect} {...layout} />
+        <NoProviderBox
+          personal={personalUnavailable === true}
+          canConnect={canConnect}
+          {...layout}
+        />
         {before}
       </>
     );

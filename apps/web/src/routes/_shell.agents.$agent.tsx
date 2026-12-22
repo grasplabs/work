@@ -112,7 +112,7 @@ export const Route = createFileRoute("/_shell/agents/$agent")({
             : undefined,
           // The models an agent can be given: none, and an agent then
           // keeps the one it has.
-          session.chats.offered(),
+          session.chats.offered("organization"),
           // The people a wake-up can work for.
           session.members.list(),
           session.connections.agentDocuments(id),

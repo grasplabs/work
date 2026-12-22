@@ -1263,7 +1263,8 @@ describe("the agent remembering in a person's own chat", () => {
           }),
         async () => {
           // The turn's guard lets each check through.
-        }
+        },
+        null
       );
       // The model's call as it comes in, checked by the tool's own schema.
       const input: unknown = {

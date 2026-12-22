@@ -105,6 +105,7 @@ const aiOf = ({ ready }: { ready: boolean }): AiReadiness => {
   return {
     ready,
     listing: {
+      access: { organization: true, personal: false },
       source: "own",
       grasp: {
         available: false,
@@ -253,6 +254,25 @@ describe("the AI step", () => {
     });
   });
 
+  it("asks before switching to Grasp AI when access to organization keys was revoked", () => {
+    const own = aiOf({ ready: false });
+    const shown = said("ai", {
+      ai: {
+        ...own,
+        listing: {
+          ...own.listing,
+          access: { organization: false, personal: false },
+          grasp: { ...own.listing.grasp, available: true },
+        },
+      },
+    });
+    expect(shown).toContain(
+      "Organization AI is disabled. Switch to Grasp AI, or contact Grasp support to restore it."
+    );
+    // The button's own words, apart from the sentence's.
+    expect(shown).toMatch(/Switch to Grasp AI(?!,)/u);
+  });
+
   it("offers our own system first where this deployment has it, so Continue goes on with no key", () => {
     const own = aiOf({ ready: false });
     const offered: AiReadiness = {
@@ -266,11 +286,11 @@ describe("the AI step", () => {
     const notOffered = said("ai", { ai: own });
     expect({
       offered: [
-        shown.includes("Use our built-in system"),
-        shown.includes("Use your own API key"),
+        shown.includes("Grasp AI"),
+        shown.includes("Organization AI"),
         shown.includes("Continue"),
       ],
-      notOffered: notOffered.includes("Use our built-in system"),
+      notOffered: notOffered.includes("Grasp AI"),
     }).toStrictEqual({
       offered: [true, true, true],
       notOffered: false,

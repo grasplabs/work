@@ -768,6 +768,7 @@ export const ChatFooter = ({
         }}
         {...(offer === undefined ? {} : { offer })}
         reveal={chat.asks}
+        personalUnavailable={modelsUnavailable?.why === "personal"}
         {...(unavailable === undefined ? {} : { unavailable })}
         onRetry={retry}
         {...(bar === undefined ? {} : { subject: bar })}

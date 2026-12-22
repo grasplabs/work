@@ -17,38 +17,33 @@ import {
   outboxedEvent,
 } from "./audit-outbox.ts";
 import type { Swept } from "./cleanup.ts";
-import { chatTurns, modelUsage, providerHealth } from "./db/core/schema.ts";
+import {
+  chatTurns,
+  graspAiRequests,
+  modelUsage,
+  providerHealth,
+} from "./db/core/schema.ts";
 import { retriedBatch } from "./db/d1.ts";
+import { settleRequest } from "./model-meter.ts";
+import type { Settlement } from "./model-meter.ts";
+import { nanosPerDollar } from "./model-prices.ts";
 import { spendKeysOf, spendMonth } from "./model-spend.ts";
 import type { SpendInput } from "./model-spend.ts";
 
-// What the model gateway (models.ts) records after each response, the way
-// the usual gateways meter spend: once the provider answered, from the
-// usage it reported, never as a reservation before the request.
-//
-// - The response's `model.call` audit event is stored first, one outbox
-//   row, awaited as every audited action in core is (`keepEvent`, which
-//   falls back to the log itself): it outlives the isolate.
-// - Its usage row (model-spend.ts reads them) and its provider's health
-//   follow in one D1 batch, in the background (`waitUntil`): the answer
-//   never waits on them, and nothing in them can fail or refuse a call.
-//   The batch stores the event again, so usage is kept with its event.
-// - Every write is by a stable ID (the event's, the provider request's),
-//   so a batch D1 failed for a moment is tried again (`retriedBatch`)
-//   without counting anything twice, even a try that committed though its
-//   answer was lost. One that still fails is logged as
-//   `model.usage_unrecorded`: an overview may miss a row; the provider's
-//   invoice is the bill.
+// Grasp AI settlement, usage and the audit event commit together. When
+// recording fails, the original hold remains visible for reconciliation.
+// Other keys contribute only to the asynchronous overview.
 
 /** What one response used, as its usage row keeps it. */
 export interface UsageRecord {
+  settlement?: Settlement;
   /** The provider request's ID: one row per response. */
   id: string;
   /** `<provider>/<model>`. */
   model: string;
   /** What the call was for, as its audit event says (`brain.recall_analysis`, say). */
   purpose: string;
-  credential: "organization" | "platform";
+  credential: "organization" | "platform" | "personal";
   /** Which of Grasp's own features, on Grasp's key. */
   feature?: string;
   inputTokens: number;
@@ -57,7 +52,10 @@ export interface UsageRecord {
   cacheWriteTokens: number;
   /** US dollars at list prices. */
   cost: number;
-  /** Whether any of it is an estimate, not the provider's count. */
+  /**
+   * Whether any of it is an estimate, not the provider's count. On Grasp's
+   * AI such a request keeps its hold (`settleRequest`).
+   */
   estimated: boolean;
 }
 
@@ -81,7 +79,7 @@ export interface ResponseRecord {
   /** Whom and what its spend counts for. */
   spend: SpendInput;
   /** What it used; none when no request was answered. */
-  usage?: UsageRecord;
+  usage?: UsageRecord | UsageRecord[];
   /** How its provider fared; none for a call its caller cancelled. */
   health?: ProviderNote;
 }
@@ -144,6 +142,13 @@ const healthNoted = (
     });
 };
 
+const responseRows = (usage: ResponseRecord["usage"]) => {
+  if (usage === undefined) {
+    return [];
+  }
+  return Array.isArray(usage) ? usage : [usage];
+};
+
 /** The batch that records `record`'s usage and health, its event again by its ID. */
 const recordOnce = async (
   env: Env,
@@ -151,24 +156,40 @@ const recordOnce = async (
   { at, spend, usage, health }: Omit<ResponseRecord, "entry">,
   event: AuditEvent
 ): Promise<void> => {
+  const statements = [];
+  for (const { settlement, ...counts } of responseRows(usage)) {
+    const costNanos = Math.round(counts.cost * nanosPerDollar);
+    if (settlement) {
+      if (
+        settlement.reservation.id !== counts.id ||
+        !Number.isSafeInteger(costNanos) ||
+        costNanos < 0
+      ) {
+        throw new Error("Invalid Grasp AI settlement");
+      }
+      const { estimated } = counts;
+      statements.push(
+        settleRequest(db, settlement, { costNanos, estimated }, new Date(at))
+      );
+    }
+    statements.push(
+      db
+        .insert(modelUsage)
+        .values({
+          ...counts,
+          ...spendKeysOf(spend),
+          feature: counts.feature ?? null,
+          costNanos: settlement ? costNanos : null,
+          period:
+            settlement?.reservation.period ?? spendMonth(env, new Date(at)),
+          createdAt: new Date(at),
+        })
+        .onConflictDoNothing()
+    );
+  }
   await auditedBatch(env, db, [
-    // Already stored (`recordResponse`): here so usage and its event are
-    // kept together, once by the event's ID.
     outboxedEvent(db, event),
-    ...(usage === undefined
-      ? []
-      : [
-          db
-            .insert(modelUsage)
-            .values({
-              ...usage,
-              ...spendKeysOf(spend),
-              feature: usage.feature ?? null,
-              period: spendMonth(env, new Date(at)),
-              createdAt: new Date(at),
-            })
-            .onConflictDoNothing(),
-        ]),
+    ...statements,
     ...(health === undefined ? [] : [healthNoted(db, health, at)]),
   ]);
 };
@@ -185,9 +206,14 @@ const recordUsage = async (
       await recordOnce(env, db, record, event);
     });
   } catch (error) {
+    if (
+      responseRows(record.usage).some((row) => row.settlement !== undefined)
+    ) {
+      await keepEvent(env, db, event);
+    }
     log.error("model.usage_unrecorded", {
       ...errorFields(error),
-      model: record.usage?.model,
+      model: responseRows(record.usage)[0]?.model,
     });
   }
 };
@@ -207,6 +233,10 @@ export const recordResponse = async (
   // can't fit.
   const event = eventOf(entry);
   if (event === undefined) {
+    return;
+  }
+  if (responseRows(record.usage).some((row) => row.settlement !== undefined)) {
+    await recordUsage(env, record, event);
     return;
   }
   await keepEvent(env, drizzle(env.DB), event);
@@ -265,7 +295,7 @@ export const sweepModelUsage = async (
 ): Promise<Swept> => {
   const before = new Date(now.getTime() - usageKeptDays * 24 * 60 * 60 * 1000);
   const db = drizzle(env.DB);
-  const [usage, turns] = await db.batch([
+  const [usage, turns, requests] = await db.batch([
     db
       .delete(modelUsage)
       .where(
@@ -292,12 +322,26 @@ export const sweepModelUsage = async (
             .limit(usageSweptAtMost)
         )
       ),
+    db
+      .delete(graspAiRequests)
+      .where(
+        inArray(
+          graspAiRequests.id,
+          db
+            .select({ id: graspAiRequests.id })
+            .from(graspAiRequests)
+            .where(lt(graspAiRequests.createdAt, before))
+            .orderBy(asc(graspAiRequests.createdAt))
+            .limit(usageSweptAtMost)
+        )
+      ),
   ]);
   return {
-    done: usage.meta.changes + turns.meta.changes,
+    done: usage.meta.changes + turns.meta.changes + requests.meta.changes,
     full:
       usage.meta.changes === usageSweptAtMost ||
-      turns.meta.changes === usageSweptAtMost,
+      turns.meta.changes === usageSweptAtMost ||
+      requests.meta.changes === usageSweptAtMost,
   };
 };
 
