@@ -381,15 +381,15 @@ const styles = stylex.create({
     alignItems: "flex-end",
     paddingBlock: 0,
   },
-  // Its own raised ground under the button, so the rows never show through it: one hairline and a
-  // soft lift, the only edge there is (the button on it draws none). The button's corner, so the two
+  // Its own solid ground under the button, so the rows never show through it: one hairline, the only
+  // edge there is (the button on it draws none). The button's corner, so the two
   // read as one. At the end it has no say: it has faded and shrunk a little, out of reach too.
   jumpButton: {
     display: "inline-flex",
     borderRadius: radius.full,
     cornerShape: "round",
     backgroundColor: colors.card,
-    boxShadow: `${size.borderStrong}, 0 ${space["1"]} ${space["4"]} ${colors.shadowColorSoft}`,
+    boxShadow: size.borderStrong,
     opacity: 0,
     visibility: "hidden",
     transform: `translateY(${space["1"]}) scale(0.9)`,

@@ -747,7 +747,7 @@ test("a reader scrolls from either margin and the question rail while the chat c
   );
   expect(
     (await log.evaluate((el) => el.getBoundingClientRect().top)) - view.y
-  ).toBe(24);
+  ).toBe(0);
   const top = async () => await log.evaluate((el) => el.scrollTop);
   const bottom = async () =>
     await log.evaluate(
@@ -766,7 +766,7 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await expect.poll(bottom).toBeGreaterThan(0);
   expect(await controls()).toStrictEqual(start);
 
-  // The chosen question lands below the fade. Its own row adds 16px
+  // The chosen question lands below the 96px fade. Its own row adds 16px
   // above the bubble.
   await rail.press("Home");
   await rail.press("ArrowDown");
@@ -784,16 +784,21 @@ test("a reader scrolls from either margin and the question rail while the chat c
             : undefined;
         })
     )
-    .toBe(16);
+    .toBe(80);
 
-  // Where a long title spans the column, the log begins below the bar.
+  // The log runs under the bar at any width, and its first question
+  // starts clear of it, though a long title spans the column.
   await page.setViewportSize({ width: 390, height: 840 });
   await expect(rail).toBeHidden();
   const header = page.locator('[data-slot="chat-page"] header');
+  await page.mouse.move(195, 400);
+  await page.mouse.wheel(0, -10_000);
+  await expect.poll(top).toBe(0);
+  const first = log.getByText("Question 1", { exact: true });
   await expect
     .poll(
       async () =>
-        (await log.evaluate((el) => el.getBoundingClientRect().top)) -
+        (await first.evaluate((el) => el.getBoundingClientRect().top)) -
         (await header.evaluate((el) => el.getBoundingClientRect().bottom))
     )
     .toBeGreaterThanOrEqual(0);

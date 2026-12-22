@@ -44,8 +44,11 @@ const mostLines = 80;
 /** How much of an answer the card reads: it shows three lines. */
 const answerRead = 600;
 
-/** The thread's fade at its top, in pixels: a question gone to stands clear below it. */
-const topFade = 16;
+/**
+ * Under the thread's fade at its top (chat-page.tsx's 96px), in pixels: with
+ * its row's own room over it, a question gone to stands clear below it.
+ */
+const topFade = 80;
 
 const apart = space["2"];
 

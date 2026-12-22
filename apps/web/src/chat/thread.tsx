@@ -107,7 +107,7 @@ import { QuoteSelection } from "./quote-selection.tsx";
 import { quoteOf } from "./quote.ts";
 import { QuotedOver } from "./quoted.tsx";
 import { KeepReadingPlace, openingPosition } from "./reading-place.ts";
-import { readingStyles } from "./reading.stylex.ts";
+import { readingStyles, threadTop } from "./reading.stylex.ts";
 import { recoveredSteps } from "./recovered.ts";
 import { SavedMemoryLine } from "./saved-memory.tsx";
 import { SecretRequestCard } from "./secret-request-card.tsx";
@@ -152,6 +152,11 @@ type Unanswered = Extract<ChatMessage, { role: "unanswered" }>;
 const styles = stylex.create({
   // The thread takes the room the chat gives it; the scroller is as tall as its box.
   room: {
+    // Only once rows are past the top: there the first one is at full strength.
+    maskImage: {
+      default: null,
+      ':has([data-scrollable^="start"])': threadTop.fade,
+    },
     containerType: "size",
     position: "relative",
     display: "flex",
@@ -2549,6 +2554,7 @@ export const ChatThread = ({
                 foot={footOf(items.slice(last), loaded)}
                 style={(!compact && readingStyles.column) satisfies LayoutStyle}
               >
+                <div key="top" {...stylex.props(readingStyles.topRoom)} />
                 <QuestionRail key="questions" questions={questionsOf(rows)} />
                 <OlderRow
                   key="older"
@@ -2561,6 +2567,10 @@ export const ChatThread = ({
                       <MessageScrollerItem
                         key={row.id}
                         messageId={row.id}
+                        style={
+                          (index === items.length - 1 &&
+                            readingStyles.endRoom) satisfies LayoutStyle
+                        }
                         scrollAnchor={
                           row.kind === "question" ||
                           row.kind === "pending" ||
@@ -2602,8 +2612,14 @@ export const ChatThread = ({
                         {row.kind === "after" ? row.children : null}
                       </MessageScrollerItem>
                     ))
-                  : loadingPairs.map((key) => (
-                      <MessageScrollerItem key={key}>
+                  : loadingPairs.map((key, index) => (
+                      <MessageScrollerItem
+                        key={key}
+                        style={
+                          (index === loadingPairs.length - 1 &&
+                            readingStyles.endRoom) satisfies LayoutStyle
+                        }
+                      >
                         <div {...stylex.props(styles.pair)}>
                           <MessageSkeleton align="end" />
                           <MessageSkeleton />
@@ -2612,7 +2628,9 @@ export const ChatThread = ({
                     ))}
               </MessageScrollerContent>
             </MessageScrollerViewport>
-            <MessageScrollerButton />
+            <MessageScrollerButton
+              style={readingStyles.aboveEndRoom satisfies LayoutStyle}
+            />
           </MessageScroller>
         </MessageScrollerProvider>
       </AnswerLinks>

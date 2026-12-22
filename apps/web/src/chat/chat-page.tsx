@@ -29,7 +29,7 @@ import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import { usePending } from "./pending-question.ts";
-import { reading, readingStyles } from "./reading.stylex.ts";
+import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
 
 // A chat as its own page (routes/_shell.chats.$chatId.tsx): its title in
 // a borderless top row, renamed where it stands or from the chat's menu
@@ -43,9 +43,12 @@ import { reading, readingStyles } from "./reading.stylex.ts";
 // paints, and until then the page shows no conversation and no box. A
 // chat core no longer has is not found, and not selected again.
 
-// Once the title fits in the left margin, the log can start halfway up
-// the bar. Keep the centre open to wheel gestures and message links.
+// Once the title fits in the left margin, it keeps out of the reading
+// column. The bar lets wheel gestures and message links through.
 const wide = "@container chat-page (width >= 68rem)";
+
+// Long and eased, so it has no edge where it starts or stops.
+const fade = `linear-gradient(to bottom, transparent, rgb(0 0 0 / 10%) calc(${space["24"]} * 0.2), rgb(0 0 0 / 35%) calc(${space["24"]} * 0.4), rgb(0 0 0 / 65%) calc(${space["24"]} * 0.6), rgb(0 0 0 / 90%) calc(${space["24"]} * 0.8), black ${space["24"]})`;
 
 const styles = stylex.create({
   // The page down the card: borderless header row over the reading column.
@@ -58,6 +61,9 @@ const styles = stylex.create({
     height: "100%",
     overflow: "clip",
     minHeight: 0,
+    position: "relative",
+    [threadTop.room]: size.appShellBar,
+    [threadTop.fade]: fade,
   },
   header: {
     boxSizing: "border-box",
@@ -68,11 +74,10 @@ const styles = stylex.create({
     gap: space["3"],
     height: size.appShellBar,
     paddingInlineEnd: space["4"],
-    marginBlockEnd: {
-      default: 0,
-      [wide]: `calc(-1 * ${size.appShellBar} / 2)`,
-    },
-    position: "relative",
+    // It floats over the thread, which runs up to the page's top edge.
+    position: "absolute",
+    insetBlockStart: 0,
+    insetInline: 0,
     zIndex: 1,
     pointerEvents: "none",
   },
@@ -108,12 +113,7 @@ const styles = stylex.create({
     alignItems: "center",
     gap: space["2"],
   },
-  loading: {
-    paddingBlockStart: {
-      default: 0,
-      [wide]: size.appShellBar,
-    },
-  },
+  loading: { paddingBlockStart: size.appShellBar },
 });
 
 /** Chat `chatId`'s page; `title` as core named it when the page loaded. */
@@ -231,7 +231,13 @@ export const ChatPage = ({
               // The page is keyed by its chat, and shows only that one.
               seen
             />
-            <div {...stylex.props(chatColumn.foot, readingStyles.column)}>
+            <div
+              {...stylex.props(
+                chatColumn.foot,
+                readingStyles.overThread,
+                readingStyles.column
+              )}
+            >
               {identity.staff ? null : (
                 <ChatSkillSuggestion
                   key={JSON.stringify([identity.userId, chatId])}

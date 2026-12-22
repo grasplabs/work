@@ -215,7 +215,10 @@ const Loading = ({ compact }: { compact: boolean }) => {
             <MessageScrollerContent
               style={(!compact && readingStyles.column) satisfies LayoutStyle}
             >
-              <MessageScrollerItem>
+              <div {...stylex.props(readingStyles.topRoom)} />
+              <MessageScrollerItem
+                style={readingStyles.endRoom satisfies LayoutStyle}
+              >
                 <div {...stylex.props(styles.stack)}>
                   <MessageSkeleton align="end" />
                   <MessageSkeleton />
