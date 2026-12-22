@@ -4,7 +4,8 @@
 //
 //   node scripts/connector-openapi.ts packages/connectors/e-boekhouden/src \
 //     https://api.e-boekhouden.nl/openapi/v1.json \
-//     --scheme bearer --reach company --methods GET
+//     --scheme bearer --reach company --methods GET \
+//     --list items --offset offset --limit limit --most 2000
 //
 // The person makes an API token in e-Boekhouden (Beheer > API-tokens).
 // Connect posts it to `/v1/session` for a session token that lasts as long
@@ -21,9 +22,11 @@
 // this before the person types it.
 //
 // The spec's server is the API's root, so the connector has no base path
-// (the generated `base` is empty). Lists page by `limit` (up to 2000, 100
-// unless given) and `offset`, which each list tool takes as the vendor
-// names them.
+// (the generated `base` is empty). Each list that pages declares `offset`
+// and `limit` (at most 2000) as query counts, and answers its page in
+// `items`, so its tool reads by offset and asks for 2000 unless told less.
+// The two lists that declare neither (ledger balances, product groups)
+// answer in one page.
 import { auth, defineConnector, v } from "@grasp-os/sdk/connector";
 
 import { hosts, openapi, tools } from "./tools.gen.ts";

@@ -261,7 +261,7 @@ describe("the catalog", () => {
           return (toolCount ?? 0) > 0 && tools.length === toolCount;
         })
     );
-    expect(counts).toHaveLength(19);
+    expect(counts).toHaveLength(20);
     expect(counts.every(Boolean)).toBeTruthy();
   });
 });

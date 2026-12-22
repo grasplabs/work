@@ -2,9 +2,9 @@
 // whose text hashes to `openapi.sha256`. Regeneration replaces this file:
 // change the connector in a file of its own.
 
-import { http, tool, v } from "@grasp-os/sdk/connector";
+import { countedPage, http, page, tool, v } from "@grasp-os/sdk/connector";
 
-export const openapi = { url: "https://api.e-boekhouden.nl/openapi/v1.json", sha256: "68797890da419914ac402a943a1500c775a99797805dcc7b4a6abbe11fe0769b", scheme: "bearer" } as const;
+export const openapi = { url: "https://api.e-boekhouden.nl/openapi/v1.json", sha256: "68797890da419914ac402a943a1500c775a99797805dcc7b4a6abbe11fe0769b", scheme: "bearer", list: {"items":"items","offset":"offset","limit":"limit","most":2000} } as const;
 
 export const hosts = ["api.e-boekhouden.nl"];
 
@@ -12,36 +12,124 @@ export const base = "";
 
 export const signIn = {"header":"authorization"} as const;
 
+/** The offset after `count` items from `offset`, `limit` asked for; none after a page that wasn't full or held more. */
+const offsetAfter = (offset: number, limit: number, count: number): number | null => {
+  const at = offset + count;
+  return count === limit && Number.isSafeInteger(at) ? at : null;
+};
+
 const items = {
+  get "administration.list"() {
+    return v.object({
+      guid: v.string().optional(),
+      company: v.string().optional(),
+    });
+  },
+  get "administration.linked.list"() {
+    return v.object({
+      guid: v.string().optional(),
+      company: v.string().optional(),
+    });
+  },
+  get "costcenter.list"() {
+    return v.object({
+      id: v.number().integer().optional(),
+      description: v.string().optional(),
+      parentId: v.number().integer().optional(),
+      active: v.boolean().optional(),
+    });
+  },
+  get "emailtemplate.list"() {
+    return v.object({
+      id: v.number().integer().optional(),
+      name: v.string().optional(),
+      useInvoice: v.boolean().optional(),
+      useQuote: v.boolean().optional(),
+      useMailing: v.boolean().optional(),
+    });
+  },
+  get "ledger.list"() {
+    return v.object({
+      id: v.number().integer().optional(),
+      code: v.string().optional(),
+      description: v.string().optional(),
+      category: v.string().optional(),
+      group: v.string().optional(),
+    });
+  },
+  get "ledger.balances.list"() {
+    return v.object({
+      code: v.string().optional(),
+      type: v.string().optional(),
+      balance: v.number().optional(),
+    });
+  },
+  get "member.list"() {
+    return v.object({
+      id: v.number().integer().optional(),
+      memberNumber: v.string().optional(),
+      name: v.string().optional(),
+    });
+  },
+  get "mutation.list"() {
+    return v.object({
+      id: v.number().integer().optional(),
+      type: v.string().optional(),
+      date: v.string().date().optional(),
+      invoiceNumber: v.string().optional(),
+      ledgerId: v.number().integer().optional(),
+      amount: v.number().optional(),
+      entryNumber: v.string().optional(),
+    });
+  },
+  get "product.list"() {
+    return v.object({
+      id: v.number().integer().optional(),
+      code: v.string().optional(),
+      description: v.string().optional(),
+      unitId: v.number().integer().optional(),
+      active: v.boolean().optional(),
+    });
+  },
+  get "product.groups.list"() {
+    return v.object({
+      id: v.number().integer().optional(),
+      code: v.string().optional(),
+      description: v.string().optional(),
+    });
+  },
+  get "relation.list"() {
+    return v.object({
+      id: v.number().integer().optional(),
+      type: v.string().optional(),
+      code: v.string().optional(),
+    });
+  },
+  get "unit.list"() {
+    return v.object({
+      id: v.number().integer().optional(),
+      singular: v.string().optional(),
+      plural: v.string().optional(),
+    });
+  },
 };
 
 const answers = {
-  get "administration.GetAdministrations"() {
+  get "administration.list"() {
     return v.object({
-      items: v.array(v.object({
-        guid: v.string().optional(),
-        company: v.string().optional(),
-      })).optional(),
+      items: v.array(items["administration.list"]).optional(),
       count: v.number().integer().optional(),
     });
   },
-  get "administration.linked.GetLinkedAdministrations"() {
+  get "administration.linked.list"() {
     return v.object({
-      items: v.array(v.object({
-        guid: v.string().optional(),
-        company: v.string().optional(),
-      })).optional(),
+      items: v.array(items["administration.linked.list"]).optional(),
       count: v.number().integer().optional(),
     });
   },
-  get "costcenter.GetCostCenters"() {
+  get "costcenter.list"() {
     return v.object({
-      items: v.array(v.object({
-        id: v.number().integer().optional(),
-        description: v.string().optional(),
-        parentId: v.number().integer().optional(),
-        active: v.boolean().optional(),
-      })).optional(),
+      items: v.array(items["costcenter.list"]).optional(),
       count: v.number().integer().optional(),
     });
   },
@@ -54,27 +142,15 @@ const answers = {
       fullPath: v.string().optional(),
     });
   },
-  get "emailtemplate.GetEmailTemplates"() {
+  get "emailtemplate.list"() {
     return v.object({
-      items: v.array(v.object({
-        id: v.number().integer().optional(),
-        name: v.string().optional(),
-        useInvoice: v.boolean().optional(),
-        useQuote: v.boolean().optional(),
-        useMailing: v.boolean().optional(),
-      })).optional(),
+      items: v.array(items["emailtemplate.list"]).optional(),
       count: v.number().integer().optional(),
     });
   },
-  get "ledger.GetLedgers"() {
+  get "ledger.list"() {
     return v.object({
-      items: v.array(v.object({
-        id: v.number().integer().optional(),
-        code: v.string().optional(),
-        description: v.string().optional(),
-        category: v.string().optional(),
-        group: v.string().optional(),
-      })).optional(),
+      items: v.array(items["ledger.list"]).optional(),
       count: v.number().integer().optional(),
     });
   },
@@ -94,13 +170,9 @@ const answers = {
       balance: v.number().optional(),
     });
   },
-  get "ledger.balances.GetBalances"() {
+  get "ledger.balances.list"() {
     return v.object({
-      items: v.array(v.object({
-        code: v.string().optional(),
-        type: v.string().optional(),
-        balance: v.number().optional(),
-      })).optional(),
+      items: v.array(items["ledger.balances.list"]).optional(),
       count: v.number().integer().optional(),
     });
   },
@@ -143,27 +215,15 @@ const answers = {
       mandateSignedDate: v.string().date().nullable().optional(),
     });
   },
-  get "member.GetMembers"() {
+  get "member.list"() {
     return v.object({
-      items: v.array(v.object({
-        id: v.number().integer().optional(),
-        memberNumber: v.string().optional(),
-        name: v.string().optional(),
-      })).optional(),
+      items: v.array(items["member.list"]).optional(),
       count: v.number().integer().optional(),
     });
   },
-  get "mutation.GetMutations"() {
+  get "mutation.list"() {
     return v.object({
-      items: v.array(v.object({
-        id: v.number().integer().optional(),
-        type: v.string().optional(),
-        date: v.string().date().optional(),
-        invoiceNumber: v.string().optional(),
-        ledgerId: v.number().integer().optional(),
-        amount: v.number().optional(),
-        entryNumber: v.string().optional(),
-      })).optional(),
+      items: v.array(items["mutation.list"]).optional(),
       count: v.number().integer().optional(),
     });
   },
@@ -195,25 +255,15 @@ const answers = {
       })).optional(),
     });
   },
-  get "product.GetProducts"() {
+  get "product.list"() {
     return v.object({
-      items: v.array(v.object({
-        id: v.number().integer().optional(),
-        code: v.string().optional(),
-        description: v.string().optional(),
-        unitId: v.number().integer().optional(),
-        active: v.boolean().optional(),
-      })).optional(),
+      items: v.array(items["product.list"]).optional(),
       count: v.number().integer().optional(),
     });
   },
-  get "product.groups.GetProductGroup"() {
+  get "product.groups.list"() {
     return v.object({
-      items: v.array(v.object({
-        id: v.number().integer().optional(),
-        code: v.string().optional(),
-        description: v.string().optional(),
-      })).optional(),
+      items: v.array(items["product.groups.list"]).optional(),
       count: v.number().integer().optional(),
     });
   },
@@ -285,71 +335,78 @@ const answers = {
       mandateSignedDate: v.string().date().nullable().optional(),
     });
   },
-  get "relation.GetRelations"() {
+  get "relation.list"() {
     return v.object({
-      items: v.array(v.object({
-        id: v.number().integer().optional(),
-        type: v.string().optional(),
-        code: v.string().optional(),
-      })).optional(),
+      items: v.array(items["relation.list"]).optional(),
       count: v.number().integer().optional(),
     });
   },
-  get "unit.GetUnits"() {
+  get "unit.list"() {
     return v.object({
-      items: v.array(v.object({
-        id: v.number().integer().optional(),
-        singular: v.string().optional(),
-        plural: v.string().optional(),
-      })).optional(),
+      items: v.array(items["unit.list"]).optional(),
       count: v.number().integer().optional(),
     });
   },
 };
 
 export const tools = {
-  get "administration.GetAdministrations"() {
-    const schema = answers["administration.GetAdministrations"];
+  get "administration.list"() {
+    const schema = answers["administration.list"];
     return tool({
-      description: "Get all administrations managed by the authorized accountant.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.",
+      description: "Get all administrations managed by the authorized accountant.\nFor the next page, give `next` as `offset`.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.",
       readOnly: true,
       reach: "company",
+      routes: ["GET /v1/administration"],
       args: {
-        limit: v.number().integer().optional(),
-        offset: v.number().integer().optional(),
+        limit: v.number().integer().min(1).max(2000).optional(),
+        offset: v.number().integer().min(0).optional(),
       },
-      returns: schema,
-      handler: http.get("/v1/administration", { query: ["limit","offset"] }),
+      returns: countedPage(items["administration.list"]),
+      handler: async ({ api }, args) => {
+        const answer = await api.get("/v1/administration", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0 }, returns: schema });
+        const listed = answer.items ?? [];
+        return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
+      },
     });
   },
-  get "administration.linked.GetLinkedAdministrations"() {
-    const schema = answers["administration.linked.GetLinkedAdministrations"];
+  get "administration.linked.list"() {
+    const schema = answers["administration.linked.list"];
     return tool({
-      description: "Get all administrations that are linked to the authorized administration.<br/>Please note that this endpoint will always return administrations linked to the administration of the user that created the API credentials.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.",
+      description: "Get all administrations that are linked to the authorized administration.<br/>Please note that this endpoint will always return administrations linked to the administration of the user that created the API credentials.\nFor the next page, give `next` as `offset`.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.",
       readOnly: true,
       reach: "company",
+      routes: ["GET /v1/administration/linked"],
       args: {
-        limit: v.number().integer().optional(),
-        offset: v.number().integer().optional(),
+        limit: v.number().integer().min(1).max(2000).optional(),
+        offset: v.number().integer().min(0).optional(),
       },
-      returns: schema,
-      handler: http.get("/v1/administration/linked", { query: ["limit","offset"] }),
+      returns: countedPage(items["administration.linked.list"]),
+      handler: async ({ api }, args) => {
+        const answer = await api.get("/v1/administration/linked", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0 }, returns: schema });
+        const listed = answer.items ?? [];
+        return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
+      },
     });
   },
-  get "costcenter.GetCostCenters"() {
-    const schema = answers["costcenter.GetCostCenters"];
+  get "costcenter.list"() {
+    const schema = answers["costcenter.list"];
     return tool({
-      description: "Get all cost centers.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; parentId: The parent ID of the cost center.; description: The description of the cost center.",
+      description: "Get all cost centers.\nFor the next page, give `next` as `offset`.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; parentId: The parent ID of the cost center.; description: The description of the cost center.",
       readOnly: true,
       reach: "company",
+      routes: ["GET /v1/costcenter"],
       args: {
-        limit: v.number().integer().optional(),
-        offset: v.number().integer().optional(),
+        limit: v.number().integer().min(1).max(2000).optional(),
+        offset: v.number().integer().min(0).optional(),
         parentId: v.string().optional(),
         description: v.string().optional(),
       },
-      returns: schema,
-      handler: http.get("/v1/costcenter", { query: ["limit","offset","parentId","description"] }),
+      returns: countedPage(items["costcenter.list"]),
+      handler: async ({ api }, args) => {
+        const answer = await api.get("/v1/costcenter", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, parentId: args.parentId, description: args.description }, returns: schema });
+        const listed = answer.items ?? [];
+        return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
+      },
     });
   },
   get "costcenter.get"() {
@@ -365,34 +422,44 @@ export const tools = {
       handler: http.get("/v1/costcenter/{id}"),
     });
   },
-  get "emailtemplate.GetEmailTemplates"() {
-    const schema = answers["emailtemplate.GetEmailTemplates"];
+  get "emailtemplate.list"() {
+    const schema = answers["emailtemplate.list"];
     return tool({
-      description: "Get all email templates.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.",
+      description: "Get all email templates.\nFor the next page, give `next` as `offset`.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.",
       readOnly: true,
       reach: "company",
+      routes: ["GET /v1/emailtemplate"],
       args: {
-        limit: v.number().integer().optional(),
-        offset: v.number().integer().optional(),
+        limit: v.number().integer().min(1).max(2000).optional(),
+        offset: v.number().integer().min(0).optional(),
       },
-      returns: schema,
-      handler: http.get("/v1/emailtemplate", { query: ["limit","offset"] }),
+      returns: countedPage(items["emailtemplate.list"]),
+      handler: async ({ api }, args) => {
+        const answer = await api.get("/v1/emailtemplate", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0 }, returns: schema });
+        const listed = answer.items ?? [];
+        return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
+      },
     });
   },
-  get "ledger.GetLedgers"() {
-    const schema = answers["ledger.GetLedgers"];
+  get "ledger.list"() {
+    const schema = answers["ledger.list"];
     return tool({
-      description: "Get all ledgers.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; code: The code of the ledger.; category: The category of the ledger.",
+      description: "Get all ledgers.\nFor the next page, give `next` as `offset`.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; code: The code of the ledger.; category: The category of the ledger.",
       readOnly: true,
       reach: "company",
+      routes: ["GET /v1/ledger"],
       args: {
-        limit: v.number().integer().optional(),
-        offset: v.number().integer().optional(),
+        limit: v.number().integer().min(1).max(2000).optional(),
+        offset: v.number().integer().min(0).optional(),
         code: v.string().optional(),
         category: v.string().optional(),
       },
-      returns: schema,
-      handler: http.get("/v1/ledger", { query: ["limit","offset","code","category"] }),
+      returns: countedPage(items["ledger.list"]),
+      handler: async ({ api }, args) => {
+        const answer = await api.get("/v1/ledger", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, code: args.code, category: args.category }, returns: schema });
+        const listed = answer.items ?? [];
+        return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
+      },
     });
   },
   get "ledger.get"() {
@@ -424,19 +491,23 @@ export const tools = {
       handler: http.get("/v1/ledger/{id}/balance", { query: ["costCenterId","from","to"] }),
     });
   },
-  get "ledger.balances.GetBalances"() {
-    const schema = answers["ledger.balances.GetBalances"];
+  get "ledger.balances.list"() {
+    const schema = answers["ledger.balances.list"];
     return tool({
       description: "Get the balances of the ledgers with mutations matching the optional filters.\nArguments: costCenterId: The ID of the cost center.; from: Show the balance starting from this date. When provided, the resulting balance is the difference over the period, rather than the actual balance.; to: Shows the active balance at this date. This date is inclusive.",
       readOnly: true,
       reach: "company",
+      routes: ["GET /v1/ledger/balances"],
       args: {
         costCenterId: v.number().integer().optional(),
         from: v.string().date().optional(),
         to: v.string().date().optional(),
       },
-      returns: schema,
-      handler: http.get("/v1/ledger/balances", { query: ["costCenterId","from","to"] }),
+      returns: page(items["ledger.balances.list"]),
+      handler: async ({ api }, args) => {
+        const answer = await api.get("/v1/ledger/balances", { query: { costCenterId: args.costCenterId, from: args.from, to: args.to }, returns: schema });
+        return { items: answer.items ?? [], next: null };
+      },
     });
   },
   get "member.get"() {
@@ -452,41 +523,51 @@ export const tools = {
       handler: http.get("/v1/member/{id}"),
     });
   },
-  get "member.GetMembers"() {
-    const schema = answers["member.GetMembers"];
+  get "member.list"() {
+    const schema = answers["member.list"];
     return tool({
-      description: "Get all members (only available to clubs or associations).\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; memberNumber: The number of the member.; name: Only retrieves members with this name.; email: Only retrieves members with this e-mailadress.; city: Only retrieves members from this city.",
+      description: "Get all members (only available to clubs or associations).\nFor the next page, give `next` as `offset`.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; memberNumber: The number of the member.; name: Only retrieves members with this name.; email: Only retrieves members with this e-mailadress.; city: Only retrieves members from this city.",
       readOnly: true,
       reach: "others",
+      routes: ["GET /v1/member"],
       args: {
-        limit: v.number().integer().optional(),
-        offset: v.number().integer().optional(),
+        limit: v.number().integer().min(1).max(2000).optional(),
+        offset: v.number().integer().min(0).optional(),
         memberNumber: v.string().optional(),
         name: v.string().optional(),
         email: v.string().optional(),
         city: v.string().optional(),
       },
-      returns: schema,
-      handler: http.get("/v1/member", { query: ["limit","offset","memberNumber","name","email","city"] }),
+      returns: countedPage(items["member.list"]),
+      handler: async ({ api }, args) => {
+        const answer = await api.get("/v1/member", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, memberNumber: args.memberNumber, name: args.name, email: args.email, city: args.city }, returns: schema });
+        const listed = answer.items ?? [];
+        return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
+      },
     });
   },
-  get "mutation.GetMutations"() {
-    const schema = answers["mutation.GetMutations"];
+  get "mutation.list"() {
+    const schema = answers["mutation.list"];
     return tool({
-      description: "Get all mutations.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; type: Only retrieves mutations of this type.; id: Only retrieves mutations with this number.; description: Only retrieves mutations with this description.; invoiceNumber: Only retrieves mutations with this invoice number.; date: Only retrieves mutations with this date.",
+      description: "Get all mutations.\nFor the next page, give `next` as `offset`.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; type: Only retrieves mutations of this type.; id: Only retrieves mutations with this number.; description: Only retrieves mutations with this description.; invoiceNumber: Only retrieves mutations with this invoice number.; date: Only retrieves mutations with this date.",
       readOnly: true,
       reach: "company",
+      routes: ["GET /v1/mutation"],
       args: {
-        limit: v.number().integer().optional(),
-        offset: v.number().integer().optional(),
+        limit: v.number().integer().min(1).max(2000).optional(),
+        offset: v.number().integer().min(0).optional(),
         type: v.number().integer().optional(),
         id: v.number().integer().optional(),
         description: v.string().optional(),
         invoiceNumber: v.string().optional(),
         date: v.string().optional(),
       },
-      returns: schema,
-      handler: http.get("/v1/mutation", { query: ["limit","offset","type","id","description","invoiceNumber","date"] }),
+      returns: countedPage(items["mutation.list"]),
+      handler: async ({ api }, args) => {
+        const answer = await api.get("/v1/mutation", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, type: args.type, id: args.id, description: args.description, invoiceNumber: args.invoiceNumber, date: args.date }, returns: schema });
+        const listed = answer.items ?? [];
+        return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
+      },
     });
   },
   get "mutation.get"() {
@@ -502,31 +583,40 @@ export const tools = {
       handler: http.get("/v1/mutation/{id}"),
     });
   },
-  get "product.GetProducts"() {
-    const schema = answers["product.GetProducts"];
+  get "product.list"() {
+    const schema = answers["product.list"];
     return tool({
-      description: "Get all products.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; code: The code of the product.; groupCode: The product group code.",
+      description: "Get all products.\nFor the next page, give `next` as `offset`.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; code: The code of the product.; groupCode: The product group code.",
       readOnly: true,
       reach: "company",
+      routes: ["GET /v1/product"],
       args: {
-        limit: v.number().integer().optional(),
-        offset: v.number().integer().optional(),
+        limit: v.number().integer().min(1).max(2000).optional(),
+        offset: v.number().integer().min(0).optional(),
         code: v.string().optional(),
         groupCode: v.string().optional(),
       },
-      returns: schema,
-      handler: http.get("/v1/product", { query: ["limit","offset","code","groupCode"] }),
+      returns: countedPage(items["product.list"]),
+      handler: async ({ api }, args) => {
+        const answer = await api.get("/v1/product", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, code: args.code, groupCode: args.groupCode }, returns: schema });
+        const listed = answer.items ?? [];
+        return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
+      },
     });
   },
-  get "product.groups.GetProductGroup"() {
-    const schema = answers["product.groups.GetProductGroup"];
+  get "product.groups.list"() {
+    const schema = answers["product.groups.list"];
     return tool({
       description: "Get all product groups.",
       readOnly: true,
       reach: "company",
+      routes: ["GET /v1/product/groups"],
       args: {},
-      returns: schema,
-      handler: http.get("/v1/product/groups"),
+      returns: page(items["product.groups.list"]),
+      handler: async ({ api }, _args) => {
+        const answer = await api.get("/v1/product/groups", { returns: schema });
+        return { items: answer.items ?? [], next: null };
+      },
     });
   },
   get "product.get"() {
@@ -555,15 +645,16 @@ export const tools = {
       handler: http.get("/v1/relation/{id}"),
     });
   },
-  get "relation.GetRelations"() {
-    const schema = answers["relation.GetRelations"];
+  get "relation.list"() {
+    const schema = answers["relation.list"];
     return tool({
-      description: "Get all relations.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; code: The code of the relation.; type: Business (`B`) or Private (`P`).; email: Only retrieves relations with this e-mailadress.; name: Only retrieves relations with this (company) name.; contact: Only retrieves relations with this contact information.; city: Only retrieves relations from this primary city.",
+      description: "Get all relations.\nFor the next page, give `next` as `offset`.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; code: The code of the relation.; type: Business (`B`) or Private (`P`).; email: Only retrieves relations with this e-mailadress.; name: Only retrieves relations with this (company) name.; contact: Only retrieves relations with this contact information.; city: Only retrieves relations from this primary city.",
       readOnly: true,
       reach: "others",
+      routes: ["GET /v1/relation"],
       args: {
-        limit: v.number().integer().optional(),
-        offset: v.number().integer().optional(),
+        limit: v.number().integer().min(1).max(2000).optional(),
+        offset: v.number().integer().min(0).optional(),
         code: v.string().optional(),
         type: v.string().optional(),
         email: v.string().optional(),
@@ -571,24 +662,33 @@ export const tools = {
         contact: v.string().optional(),
         city: v.string().optional(),
       },
-      returns: schema,
-      handler: http.get("/v1/relation", { query: ["limit","offset","code","type","email","name","contact","city"] }),
+      returns: countedPage(items["relation.list"]),
+      handler: async ({ api }, args) => {
+        const answer = await api.get("/v1/relation", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, code: args.code, type: args.type, email: args.email, name: args.name, contact: args.contact, city: args.city }, returns: schema });
+        const listed = answer.items ?? [];
+        return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
+      },
     });
   },
-  get "unit.GetUnits"() {
-    const schema = answers["unit.GetUnits"];
+  get "unit.list"() {
+    const schema = answers["unit.list"];
     return tool({
-      description: "Get all units.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; singular: The singular form for the unit.; plural: The plural form for the unit.",
+      description: "Get all units.\nFor the next page, give `next` as `offset`.\nArguments: limit: The number of items to retrieve.; offset: The number of items to skip.; singular: The singular form for the unit.; plural: The plural form for the unit.",
       readOnly: true,
       reach: "company",
+      routes: ["GET /v1/unit"],
       args: {
-        limit: v.number().integer().optional(),
-        offset: v.number().integer().optional(),
+        limit: v.number().integer().min(1).max(2000).optional(),
+        offset: v.number().integer().min(0).optional(),
         singular: v.string().optional(),
         plural: v.string().optional(),
       },
-      returns: schema,
-      handler: http.get("/v1/unit", { query: ["limit","offset","singular","plural"] }),
+      returns: countedPage(items["unit.list"]),
+      handler: async ({ api }, args) => {
+        const answer = await api.get("/v1/unit", { query: { limit: args.limit ?? 2000, offset: args.offset ?? 0, singular: args.singular, plural: args.plural }, returns: schema });
+        const listed = answer.items ?? [];
+        return { items: listed, next: offsetAfter(args.offset ?? 0, args.limit ?? 2000, listed.length) };
+      },
     });
   },
 };
