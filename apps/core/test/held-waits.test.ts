@@ -3945,6 +3945,9 @@ describe("the one check of a held change", setUpTime, () => {
       seen: { card: ["waiting"], listed: [held.id], approved: "ok" },
       sent: 1,
     });
+    // Its answer settled too: still on its way, its request would take the
+    // next test's first reply.
+    await decidedTurnEnded(chat);
   });
 
   it("is declined once the task pi holds for its run waits on another change, after a restart", async () => {
