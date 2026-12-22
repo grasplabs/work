@@ -7,7 +7,7 @@ import { forgetPlans } from "./app-plan.ts";
 import { resetChatLayout } from "./chat-layout.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
 import { forgetChatDraft } from "./drafts.ts";
-import { forgetChatNotSent } from "./pending-question.ts";
+import { forgetChatQuestions } from "./pending-question.ts";
 
 // The person's open chats in this tab: `chat`, the one Grasp's chat
 // carries on from page to page (global-chat.tsx), so what is asked there
@@ -175,7 +175,7 @@ export const setActiveChat = (
  */
 export const forgetChat = (chatId: string): void => {
   forgetChatDraft(chatId);
-  forgetChatNotSent(chatId);
+  forgetChatQuestions(chatId);
   for (const slot of new Set<ChatSlot>([
     "chat",
     ...active.keys(),

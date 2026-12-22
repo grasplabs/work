@@ -16393,6 +16393,10 @@ msgstr "Non envoyé"
 msgid "Not sent: {title}"
 msgstr "Non envoyé : {title}"
 
+#: src/chat/use-ask.ts
+msgid "Not sent. {why}"
+msgstr "Non envoyé. {why}"
+
 #: src/apps/resource-bindings.tsx
 msgid "Not served"
 msgstr "Non servi"
@@ -21669,6 +21673,7 @@ msgstr "Envoyez d’abord ce message à votre équipe. L’équipe de Grasp choi
 msgid "Sending"
 msgstr "Envoi en cours"
 
+#: src/chat/chat-body.tsx
 #: src/chat/starter-tip.tsx
 msgid "Sending a message…"
 msgstr "Envoi d'un message…"
@@ -30722,6 +30727,10 @@ msgstr "La connexion de votre entreprise l’enregistre, comme chaque connexion.
 #: src/agents/new-agent-steps.tsx
 msgid "Your connections"
 msgstr "Vos connexions"
+
+#: src/chat/why-not-sent.ts
+msgid "Your conversations are being deleted."
+msgstr "Vos conversations sont en cours de suppression."
 
 #: src/error-words.ts
 msgid "Your conversations are being deleted. If any remain, try again in a moment."

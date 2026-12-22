@@ -16,6 +16,8 @@ import type {
 } from "@grasp-os/shared/chat";
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
+import { announce } from "@grasp-os/ui/lib/utils";
+import { useLingui } from "@lingui/react/macro";
 import { useRouteContext } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -39,10 +41,12 @@ import { useFollowedChat } from "./chat-watch.ts";
 import type { Problem, StopNote } from "./dictation.ts";
 import {
   draftFilesAt,
+  draftFor,
   draftKeyOf,
   emptyDraft,
   forgetUnsent,
   isEmptyAt,
+  keepDraft,
   keepDraftFiles,
   keepUnsent,
   moveNewDraft,
@@ -64,22 +68,20 @@ import {
 } from "./model-choice.ts";
 import type { ModelChoice } from "./model-choice.ts";
 import {
-  clearPending,
-  forgetNotSent,
-  gapAfter,
-  keepNotSent,
-  pendingAt,
-  setPending,
+  askQuestion,
+  forgetQuestion,
+  settleQuestion,
   taken,
+  takenBack,
   usePending,
-  wordsBack,
+  useQuestions,
 } from "./pending-question.ts";
 import type {
+  NotSent,
   PendingFile,
   PendingQuestion,
   UnsentQuestion,
 } from "./pending-question.ts";
-import { quoteOf } from "./quote.ts";
 import { useReconnecting } from "./reconnecting.ts";
 import { whyNotSent } from "./why-not-sent.ts";
 
@@ -194,33 +196,20 @@ const attachAll = async (
 };
 
 /**
- * The files a question taken back carries, and the box's own
- * (`own`), into the box: at most as many as a question carries, the returned
- * ones first; any over that (`over`) stay out. Those in the words go before
- * those over them, as the words number them.
+ * `files` as the box takes them: at most as many as a question carries,
+ * the first ones; any over that (`over`) stay out. Those in the words go
+ * before those over them, as the words number them.
  */
-const filesBack = (
-  pending: PendingQuestion,
-  own: readonly PendingFile[]
+const fitting = (
+  files: readonly PendingFile[]
 ): { files: readonly PendingFile[]; over: readonly PendingFile[] } => {
-  const shift =
-    quoteOf(pending.draftText ?? pending.text).words.length +
-    gapAfter(pending).length;
-  const back = [
-    ...pending.files,
-    ...own.map((each) =>
-      each.offset === undefined
-        ? each
-        : { ...each, offset: each.offset + shift }
-    ),
-  ];
-  const kept = back.slice(0, chatFilesPerQuestionMax);
+  const kept = files.slice(0, chatFilesPerQuestionMax);
   return {
     files: [
       ...kept.filter(({ offset }) => offset !== undefined),
       ...kept.filter(({ offset }) => offset === undefined),
     ],
-    over: back.slice(chatFilesPerQuestionMax),
+    over: files.slice(chatFilesPerQuestionMax),
   };
 };
 
@@ -267,18 +256,15 @@ interface Starter {
 // failed starter. Starters elsewhere open the chat with the question.
 // A repair is an action whose turn the page may say is fixing what it
 // shows (chat-repairs.ts). One that wasn't sent goes again from the thread.
-type Source = "box" | "action" | "repair" | Starter | UnsentQuestion;
+type Source = "box" | "action" | "repair" | "thread" | Starter;
 
 const starterOf = (source: Source): Starter | undefined =>
-  typeof source === "object" && "restore" in source ? source : undefined;
-
-const againOf = (source: Source): UnsentQuestion | undefined =>
-  typeof source === "object" && "key" in source ? source : undefined;
+  typeof source === "object" ? source : undefined;
 
 /** Whether a question from `source` core doesn't take stays in the thread, as not sent; an action says so where it was pressed. */
 const staysNotSent = (source: Source): boolean =>
   source === "box" ||
-  againOf(source) !== undefined ||
+  source === "thread" ||
   starterOf(source)?.restore === false;
 
 /** Keeps that the question with `key` asks for a repair, if `source` says so. */
@@ -356,13 +342,19 @@ export const questionKeyFor = (
   asked: string
 ): string => (unsent?.asked === asked ? unsent.key : crypto.randomUUID());
 
-/** What `question`, not sent, is asked again with (`questionKeyFor`). */
-const unsentOf = (question: UnsentQuestion, chatId: string): Unsent => ({
-  key: question.key,
-  question: question.text,
-  asked: question.asked,
+/** What `question`, taken back, is asked again with (`questionKeyFor`). */
+const unsentOf = ({
+  key,
+  text: question,
+  asked,
   chatId,
-  ...(question.make === undefined ? {} : { make: question.make }),
+  make,
+}: UnsentQuestion): Unsent => ({
+  key,
+  question,
+  asked,
+  chatId,
+  ...(make === undefined ? {} : { make }),
 });
 
 /**
@@ -455,6 +447,7 @@ export const useAsk = (
   slot: ChatSlot = "chat",
   { onChat, subject, viewing, make, planMode = false }: AskOptions = noOptions
 ) => {
+  const { t } = useLingui();
   const { identity } = useRouteContext({ from: "/_shell" });
   const { busy, failure, run } = useCoreAction();
   const holdHeartbeat = useHoldHeartbeat();
@@ -507,19 +500,22 @@ export const useAsk = (
   // The question on its way here (pending-question.ts), and the box's own ID.
   const owner = useId();
   const here = usePending(chatId);
-  const { view } = useFollowedChat(chatId);
+  const { view, gone } = useFollowedChat(chatId);
   const { messages, queued, running } = view;
   const reconnecting = useReconnecting(busy || running);
-  // Core's copy is in the thread: it is no longer on its way.
+  // Core's copy is in the thread: it is no longer on its way, nor not sent,
+  // where a try whose answer was lost had reached core all the same.
+  const questions = useQuestions(chatId);
   useEffect(() => {
-    if (
-      chatId !== undefined &&
-      here?.state === "sent" &&
-      taken(here, messages, queued)
-    ) {
-      clearPending(chatId, here);
+    for (const each of questions) {
+      if (each.state !== "sending" && taken(each, messages, queued)) {
+        forgetQuestion(each);
+        for (const { id } of each.files) {
+          attachedFiles.delete(id);
+        }
+      }
     }
-  }, [here, messages, queued, chatId]);
+  }, [questions, messages, queued]);
   // Another box's question on its way into this chat (Chat's start, which
   // opened it): this one waits for it, so the two never pass each other.
   const otherOnItsWay = here?.state === "sending" && here.owner !== owner;
@@ -586,85 +582,29 @@ export const useAsk = (
       });
     }
   };
-  /** What the question from `source` was asked with before, when it failed to send. */
-  const beforeOf = (source: Source): Unsent | undefined => {
-    const again = againOf(source);
-    return again === undefined || chatId === undefined
-      ? unsentAt(draftKey)
-      : unsentOf(again, chatId);
-  };
-  /** The draft a question from `source` is taken back as (`PendingQuestion.draftText`). */
-  const draftTextOf = (source: Source, question: string): string =>
-    source === "box" ? text : (againOf(source)?.draftText ?? question);
-  /** `ask`, from the moment the box lets go of the question. */
-  const askOnItsWay = async (
-    question: string,
-    carried: readonly PendingFile[],
-    mentioned: readonly BoxMention[],
+  /**
+   * Sends `asked`, a question just asked or one from the thread that wasn't
+   * sent (`source`), as its record says and nothing else: what the box
+   * holds, the model chosen and the page open may have changed since.
+   */
+  const sendOnItsWay = async (
+    asked: PendingQuestion,
     source: Source,
-    planned: boolean
-  ): Promise<boolean> => {
-    if (sending.current || otherOnItsWay) {
-      return false;
+    {
+      coreNames,
+      askedNext,
+    }: {
+      /** Core names the chat it starts from its words. */
+      coreNames: boolean;
+      /** All it is asked with where it is asked again, if not from the thread. */
+      askedNext: string;
     }
+  ): Promise<boolean> => {
     sending.current = true;
     setReturnedWhy(undefined);
-    const fromBox = source === "box";
+    const { chatId: askedIn, key, text: question, files: carried } = asked;
+    const start = startOf(askedIn);
     const starter = starterOf(source);
-    const again = againOf(source);
-    const before = beforeOf(source);
-    const purpose = purposeFor(source, question, before, make);
-    const named = chatMentionsOf(mentioned);
-    /** All it is asked with, in chat `at`; none: a new one. */
-    const askedAt = (at: string | undefined): string =>
-      askedWith({
-        question,
-        chatId: at,
-        model,
-        effort: asksEffort,
-        files: carried.map(({ id }) => id),
-        mentions: named,
-        subject,
-        viewing,
-        ...purpose,
-        ...(planned ? { planMode: true as const } : {}),
-      });
-    // The same question goes with the same key (`questionKeyFor`).
-    const key = questionKeyFor(before, askedAt(chatId));
-    keepRepair(source, key);
-    const { title, named: coreNames } = firstTitleOf(question, carried);
-    const { chatId: askedIn, start } = chatFor(chatId, before, key, {
-      title,
-      ...purpose,
-    });
-    if (start !== undefined) {
-      starting(askedIn, start);
-    }
-    // The thread shows the question at once, and the box lets go of it.
-    const asked: PendingQuestion = {
-      text: question,
-      draftText: draftTextOf(source, question),
-      mentions: mentioned,
-      files: carried,
-      at: new Date().toISOString(),
-      queues: running,
-      key,
-      asked: askedAt(askedIn),
-      ...purpose,
-      owner,
-      ...(again === undefined ? {} : { again: true }),
-      state: "sending",
-    };
-    if (again !== undefined) {
-      forgetNotSent(askedIn, again);
-    }
-    setPending(askedIn, asked);
-    if (fromBox) {
-      // Clears the box only of what was sent from it: asking again sends
-      // an earlier question, and a draft the person started stays.
-      changeDraft((now) => (now.text === text ? emptyDraft : now));
-      changeFiles((now) => now.filter((each) => !carried.includes(each)));
-    }
     // A new chat is the open one, unless another was opened meanwhile, and
     // its page opens, once its first call is on its way: a read of it
     // after that call waits on core for it to be made.
@@ -695,15 +635,13 @@ export const useAsk = (
         start,
         going
       );
+      const named = chatMentionsOf(asked.mentions);
       const sent = session.chats.send(askedIn, {
+        ...asked.told,
         text: question,
-        model,
-        ...(asksEffort === undefined ? {} : { effort: asksEffort }),
         ...(fileIds.length === 0 ? {} : { files: fileIds }),
-        ...saidOf({ subject, viewing }, view, start),
         ...(named.length === 0 ? {} : { mentions: named }),
         ...(start === undefined ? {} : { start }),
-        ...(planned ? { planMode: true } : {}),
         key,
       });
       if (starter?.restore !== true) {
@@ -729,7 +667,7 @@ export const useAsk = (
     };
     // Why it failed, and whether the same question may go through on
     // another try, kept with the question in the thread.
-    let failed: { why: string; mayPass: boolean } | undefined;
+    let failed: NotSent | undefined;
     // Checked for as long as it is on its way, whatever box shows it then:
     // Chat's start goes as the chat's page opens.
     const letGo = holdAlive();
@@ -758,24 +696,20 @@ export const useAsk = (
     sending.current = false;
     if (sent === undefined) {
       if (failed === undefined) {
-        clearPending(askedIn, asked);
-        // Shown where it was pressed. A starter is pressed again there;
-        // anything else is asked again in the chat it went to, which opens
-        // with it.
+        forgetQuestion(asked);
+        // Shown where it was pressed.
         const next = starter ? chatId : askedIn;
         keepUnsent(draftKeyOf(identity.userId, next, slot), {
           key,
           question,
-          asked: askedAt(next),
+          asked: askedNext,
           chatId: askedIn,
-          ...purpose,
+          ...(asked.make === undefined ? {} : { make: asked.make }),
         });
       } else {
-        keepNotSent(askedIn, {
-          ...asked,
-          ...failed,
-          userId: identity.userId,
-        });
+        settleQuestion(asked, failed);
+        const { why } = failed;
+        announce(t`Not sent. ${why}`, "assertive");
       }
       if (starter && !opened) {
         // This chat never opened. Keep the retry key here, and keep any
@@ -807,12 +741,12 @@ export const useAsk = (
       }
       return false;
     }
-    unsentWent(draftKey, key, fromBox);
+    unsentWent(draftKey, key, source === "box");
     if (starter?.restore === true) {
       const restored = restoredStarter.current;
       restoredStarter.current = null;
       changeDraft((now) => draftAfterStarter(now, question, restored));
-    } else if (fromBox) {
+    } else if (source === "box") {
       restoredStarter.current = null;
     }
     going();
@@ -821,10 +755,86 @@ export const useAsk = (
       attached.delete(id);
     }
     // Taken: drawn until core's copy is in the thread.
-    if (pendingAt(askedIn) === asked) {
-      setPending(askedIn, { ...asked, state: "sent" });
-    }
+    settleQuestion(asked, "sent");
     return true;
+  };
+  /** `ask`, from the moment the box lets go of the question. */
+  const askOnItsWay = async (
+    question: string,
+    carried: readonly PendingFile[],
+    mentioned: readonly BoxMention[],
+    source: Source,
+    planned: boolean
+  ): Promise<boolean> => {
+    if (sending.current || otherOnItsWay) {
+      return false;
+    }
+    const fromBox = source === "box";
+    const starter = starterOf(source);
+    const before = unsentAt(draftKey);
+    const purpose = purposeFor(source, question, before, make);
+    const named = chatMentionsOf(mentioned);
+    /** All it is asked with, in chat `at`; none: a new one. */
+    const askedAt = (at: string | undefined): string =>
+      askedWith({
+        question,
+        chatId: at,
+        model,
+        effort: asksEffort,
+        files: carried.map(({ id }) => id),
+        mentions: named,
+        subject,
+        viewing,
+        ...purpose,
+        ...(planned ? { planMode: true as const } : {}),
+      });
+    // The same question goes with the same key (`questionKeyFor`).
+    const key = questionKeyFor(before, askedAt(chatId));
+    keepRepair(source, key);
+    const { title, named: coreNames } = firstTitleOf(question, carried);
+    const { chatId: askedIn, start } = chatFor(chatId, before, key, {
+      title,
+      ...purpose,
+    });
+    if (start !== undefined) {
+      starting(askedIn, start);
+    }
+    // The thread shows the question at once, and the box lets go of it.
+    const asked: PendingQuestion = {
+      chatId: askedIn,
+      userId: identity.userId,
+      text: question,
+      draftText: fromBox ? text : question,
+      mentions: mentioned,
+      files: carried,
+      at: new Date().toISOString(),
+      queues: running,
+      key,
+      told: {
+        model,
+        ...(asksEffort === undefined ? {} : { effort: asksEffort }),
+        ...saidOf({ subject, viewing }, view, start),
+        ...(planned ? { planMode: true } : {}),
+      },
+      asked: askedAt(askedIn),
+      ...purpose,
+      ...(start === undefined ? {} : { start }),
+      owner,
+      state: "sending",
+    };
+    askQuestion(asked);
+    if (fromBox) {
+      // Clears the box only of what was sent from it: asking again sends
+      // an earlier question, and a draft the person started stays.
+      changeDraft((now) => (now.text === text ? emptyDraft : now));
+      changeFiles((now) => now.filter((each) => !carried.includes(each)));
+    }
+    return await sendOnItsWay(asked, source, {
+      coreNames,
+      // A starter is pressed again where it is; anything else is asked
+      // again in the chat it went to, which opens with it.
+      askedNext: starter ? askedAt(chatId) : asked.asked,
+    });
   };
   /**
    * Asks `question`: true once core took it, false when it was not sent.
@@ -853,17 +863,46 @@ export const useAsk = (
       planned
     ).finally(arrived);
   };
-  /** Takes a question that wasn't sent back into the box, over what was typed since. */
+  /** Sends `question`, not sent, again as the same one. */
+  const sendAgain = async (question: UnsentQuestion): Promise<void> => {
+    const arrived = onItsWay();
+    const asked: PendingQuestion = {
+      ...question,
+      queues: running,
+      owner,
+      again: true,
+      state: "sending",
+    };
+    askQuestion(asked);
+    await sendOnItsWay(asked, "thread", {
+      coreNames: false,
+      askedNext: asked.asked,
+    }).finally(arrived);
+  };
+  /**
+   * Takes `question`, not sent, back into the box, over what it holds;
+   * into a new chat's once core has the question's own no more (`gone`).
+   * Pressed twice, once.
+   */
   const takeBack = (question: UnsentQuestion): void => {
-    if (chatId === undefined) {
+    if (!forgetQuestion(question)) {
       return;
     }
-    forgetNotSent(chatId, question);
-    // Sent again as it was, it goes with the same key.
-    keepUnsent(draftKey, unsentOf(question, chatId));
-    const { files: back, over } = filesBack(question, draftFilesAt(draftKey));
-    keepDraftFiles(draftKey, back);
-    changeDraft((now) => wordsBack(question, now));
+    const { userId } = identity;
+    const into = gone === true ? undefined : question.chatId;
+    const key = draftKeyOf(userId, into, slot);
+    if (into !== undefined) {
+      // Sent again as it was, it goes with the same key.
+      keepUnsent(key, unsentOf(question));
+    }
+    const back = takenBack(
+      question,
+      draftFor(userId, into, slot),
+      draftFilesAt(key)
+    );
+    const { files: fit, over } = fitting(back.files);
+    keepDraftFiles(key, fit);
+    keepDraft(userId, into, slot, back.draft);
     for (const { id } of over) {
       discard(id);
     }
@@ -1061,8 +1100,13 @@ export const useAsk = (
     ask,
     /** What a question core didn't take can do, in the thread. */
     notSent: {
-      onRetry: (question: UnsentQuestion) => {
-        void ask(question.text, question.files, question.mentions, question);
+      /** False while another is on its way, which it would pass. */
+      onRetry: (question: UnsentQuestion): boolean => {
+        const free = !sending.current && !otherOnItsWay;
+        if (free) {
+          void sendAgain(question);
+        }
+        return free;
       },
       onEdit: takeBack,
     },

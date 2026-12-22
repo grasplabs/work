@@ -56,12 +56,7 @@ import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
 import { unavailableText } from "./models-unavailable.tsx";
-import {
-  shownNotSent,
-  shownPending,
-  useNotSent,
-  usePending,
-} from "./pending-question.ts";
+import { isUnsent, taken, useQuestions } from "./pending-question.ts";
 import type { UnsentQuestion } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
 import { reading, readingStyles } from "./reading.stylex.ts";
@@ -446,33 +441,45 @@ const useThreadPlan = ({
 /**
  * What the person asked here that core has no copy of yet, drawn at once:
  * the question on its way, and those core didn't take, with what each can
- * do; and one of them, if there is any (`asked`).
+ * do; and one of them, if there is any (`asked`). One whose answer was lost
+ * may have reached core all the same, whose copy then stands in its place.
  */
 const useOwnAsked = (
-  { chatId, view, notSent: can }: GlobalChat,
+  { chatId, view, composer, asked, notSent: can }: GlobalChat,
   focusBox: () => void
 ) => {
-  const pending = shownPending(usePending(chatId), view.messages, view.queued);
-  const questions = shownNotSent(
-    useNotSent(chatId),
-    view.messages,
-    view.queued
+  const { t } = useLingui();
+  const own = useQuestions(chatId).filter(
+    (question) => !taken(question, view.messages, view.queued)
   );
+  const pending = own.findLast((question) => !isUnsent(question));
+  // The line goes as it is pressed: the person is taken to the box, over
+  // questions that wait for them too.
+  const toBox = (): void => {
+    asked();
+    requestAnimationFrame(focusBox);
+  };
   return {
     pending,
     notSent: {
-      questions,
-      // The line goes as it is pressed: the person is taken to the box.
+      questions: own.filter(isUnsent),
+      // One sent again keeps its place among them.
+      before:
+        pending?.again === true
+          ? own.slice(0, own.indexOf(pending)).filter(isUnsent).length
+          : 0,
+      busy: composer.busy ? t`Sending a message…` : undefined,
       onRetry: (question: UnsentQuestion) => {
-        focusBox();
-        can.onRetry(question);
+        if (can.onRetry(question)) {
+          toBox();
+        }
       },
       onEdit: (question: UnsentQuestion) => {
         can.onEdit(question);
-        focusBox();
+        toBox();
       },
     },
-    asked: pending ?? questions[0],
+    asked: own[0],
   };
 };
 

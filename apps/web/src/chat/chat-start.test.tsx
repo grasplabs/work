@@ -542,9 +542,12 @@ const notes = (): string[] =>
 const notSent = async (): Promise<string | undefined> =>
   await vi.waitFor(async () => {
     await settled();
-    const said = document.querySelector('article [role="alert"]');
-    expect(said).not.toBeNull();
-    return said?.textContent;
+    const line = [...document.querySelectorAll("article *")].findLast((each) =>
+      each.textContent.startsWith("Not sent. ")
+    );
+    expect(line).toBeDefined();
+    // Without what it offers to do about it.
+    return line?.textContent.replace(/\s*(?:Try again · )?Edit$/u, "");
   });
 
 /** Whether the tab is shown, as the page reads it. */

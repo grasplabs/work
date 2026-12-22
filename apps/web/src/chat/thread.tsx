@@ -122,6 +122,7 @@ import { useSendFlight } from "./send-flight.ts";
 import { readingFileOf, signOf } from "./sign.ts";
 import type { WorkState } from "./sign.ts";
 import type { SourceName } from "./sources.tsx";
+import { StarterTip } from "./starter-tip.tsx";
 import { thinkingCueOf } from "./thinking-cue.ts";
 import { latestThoughtTitle } from "./thoughts.ts";
 import { turnsOf, workedFor } from "./turns.ts";
@@ -220,8 +221,13 @@ const styles = stylex.create({
   },
   notSent: { maxWidth: size.messageBubbleWidth, textAlign: "end" },
   notSentMark: { color: colors.destructive },
-  // What to do about it, on one line whatever the words before it take.
-  together: { whiteSpace: "nowrap" },
+  // What to do about it, on one line whatever the words before it take;
+  // on touch far enough apart for a finger each.
+  together: {
+    whiteSpace: "nowrap",
+    "--tap-room-inline": `calc(${space["5"]} / 2)`,
+  },
+  between: { paddingInline: { default: 0, [media.pointerCoarse]: space["2"] } },
   // An action that is words in a line, not a button's shape beside it.
   inLine: {
     position: "relative",
@@ -231,7 +237,15 @@ const styles = stylex.create({
     color: colors.foreground,
     font: "inherit",
     cursor: "pointer",
-    textDecorationLine: { default: "none", ":hover": "underline" },
+    textDecorationLine: {
+      default: "none",
+      ":hover": { default: null, [media.hover]: "underline" },
+    },
+    ":is([aria-disabled=true])": {
+      color: colors.mutedForeground,
+      cursor: "default",
+      textDecorationLine: "none",
+    },
   },
   // The files a question came with, over its words, at its end.
   files: {
@@ -872,15 +886,21 @@ const pendingRowId = (question: PendingQuestion): string => `q:${question.key}`;
  */
 const queuedRowId = (key: string): string => `queued:${key}`;
 
-/** The row ID of the question on its way as it goes into the thread: its own, or the queue's while Grasp answers. */
+/**
+ * The row ID of a question core has no copy of yet: its own, or the queue's
+ * where it was sent while Grasp answered. The same whether it is on its way
+ * or not sent, so its row stays put as it fails.
+ */
+const ownRowId = (question: PendingQuestion): string =>
+  question.queues ? queuedRowId(question.key) : pendingRowId(question);
+
+/** The row ID of the question on its way as it goes into the thread; none for one that stands there already. */
 const flyingRowId = (
   question: PendingQuestion | undefined
-): string | undefined => {
-  if (question === undefined || question.again === true) {
-    return undefined;
-  }
-  return question.queues ? queuedRowId(question.key) : pendingRowId(question);
-};
+): string | undefined =>
+  question === undefined || question.again === true
+    ? undefined
+    : ownRowId(question);
 
 /**
  * An answer's row ID: after the question it answers, and how many answers
@@ -1224,26 +1244,28 @@ const QuestionFiles = ({
  * quiet line of words, that it wasn't sent and why, then the two things to
  * do about it, as words in that line.
  */
-const NotSent = ({ why, onRetry, onEdit }: Unsent) => (
+const NotSent = ({ why, busy, onRetry, onEdit }: Unsent) => (
   <div {...stylex.props(styles.standing, styles.notSent)}>
     <Text color="muted" size="xs">
-      <span role="alert">
-        <Trans>
-          <span {...stylex.props(styles.notSentMark)}>Not sent.</span> {why}
-        </Trans>
-      </span>{" "}
+      <Trans>
+        <span {...stylex.props(styles.notSentMark)}>Not sent.</span> {why}
+      </Trans>{" "}
       <span {...stylex.props(styles.together)}>
         {onRetry === undefined ? null : (
           <>
-            <button
-              type="button"
-              onClick={onRetry}
-              {...stylex.props(styles.inLine, focusRingText)}
-            >
-              <span aria-hidden="true" {...stylex.props(tapTarget)} />
-              <Trans>Try again</Trans>
-            </button>
-            <span aria-hidden="true">{" · "}</span>
+            <StarterTip reason={busy}>
+              <button
+                type="button"
+                onClick={busy === undefined ? onRetry : undefined}
+                {...stylex.props(styles.inLine, focusRingText)}
+              >
+                <span aria-hidden="true" {...stylex.props(tapTarget)} />
+                <Trans>Try again</Trans>
+              </button>
+            </StarterTip>
+            <span aria-hidden="true" {...stylex.props(styles.between)}>
+              {" · "}
+            </span>
           </>
         )}
         <button
@@ -2252,6 +2274,8 @@ const withLast = (
 /** What a question core didn't take says and can do, in its row. */
 interface Unsent {
   why: string;
+  /** Why it can't be sent again just now: another is on its way. */
+  busy: string | undefined;
   /** Only where sending it again may help. */
   onRetry: (() => void) | undefined;
   onEdit: () => void;
@@ -2260,31 +2284,57 @@ interface Unsent {
 /** The questions core didn't take, and sending one again or taking it back into the box. */
 interface NotTaken {
   questions: readonly UnsentQuestion[];
+  /** How many of them stand before the question on its way, one of them sent again. */
+  before: number;
+  busy: string | undefined;
   onRetry: (question: UnsentQuestion) => void;
   onEdit: (question: UnsentQuestion) => void;
 }
 
-/** `rows` with the questions core didn't take, each in the row it was sent in: before what the thread shows after its messages. */
-const withUnsent = (rows: Row[], notSent: NotTaken | undefined): Row[] => {
-  const unsent = (notSent?.questions ?? []).map((question): Row => ({
+/**
+ * `rows` with the questions core didn't take, each in the row it was sent
+ * in: last of what was asked, the questions a stop withdrew included, before
+ * what the thread shows after its messages. One of them sent again
+ * (`pending`) goes from its own place, those before it still before it.
+ */
+const withUnsent = (
+  rows: Row[],
+  notSent: NotTaken | undefined,
+  pending: PendingQuestion | undefined
+): Row[] => {
+  if (notSent === undefined) {
+    return rows;
+  }
+  const { questions, before, busy, onRetry, onEdit } = notSent;
+  const unsent = questions.map((question): Row => ({
     kind: "pending",
-    id: pendingRowId(question),
+    id: ownRowId(question),
     question,
     asked: undefined,
     unsent: {
-      why: question.why,
-      onRetry: question.mayPass
+      why: question.state.why,
+      busy,
+      onRetry: question.state.mayPass
         ? () => {
-            notSent?.onRetry(question);
+            onRetry(question);
           }
         : undefined,
       onEdit: () => {
-        notSent?.onEdit(question);
+        onEdit(question);
       },
     },
   }));
-  const after = rows.findIndex(({ kind }) => kind === "after");
-  return rows.toSpliced(after === -1 ? rows.length : after, 0, ...unsent);
+  const own = pending === undefined ? undefined : ownRowId(pending);
+  const end = rows.findLastIndex(({ kind }) => kind !== "after") + 1;
+  const found = rows.findIndex(({ id }) => id === own);
+  const at = found === -1 ? end : found;
+  return [
+    ...rows.slice(0, at),
+    ...unsent.slice(0, before),
+    ...rows.slice(at, end),
+    ...unsent.slice(before),
+    ...rows.slice(end),
+  ];
 };
 
 /** What a question's row draws, on its way or core's copy of it. */
@@ -2519,7 +2569,7 @@ export const ChatThread = ({
   /** The question on its way, drawn as the person's own until core's copy comes. */
   pending?: PendingQuestion | undefined;
   /** The questions core didn't take, under it. */
-  notSent?: NotTaken;
+  notSent?: NotTaken | undefined;
   /** The connections' names, by ID, which name where a step read from. */
   sourceNames: ReadonlyMap<string, SourceName>;
   /** The steps that hold a change for the person, by their call's ID, as it stands (`ChatHeldStep`). */
@@ -2662,7 +2712,7 @@ export const ChatThread = ({
     ),
     forYou
   );
-  const items = withUnsent(thread, notSent);
+  const items = withUnsent(thread, notSent, pending);
   // What it shows after its last message is no row of the log: a question
   // sent after it is still the newest, which the log goes to wherever the
   // reader is.
@@ -2712,7 +2762,7 @@ export const ChatThread = ({
                         messageId={row.id}
                         scrollAnchor={
                           row.kind === "question" ||
-                          row.kind === "pending" ||
+                          (row.kind === "pending" && !row.question.queues) ||
                           (row.kind === "answer" && row.again === true)
                         }
                       >

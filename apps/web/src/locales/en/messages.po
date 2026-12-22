@@ -16393,6 +16393,10 @@ msgstr "Not sent"
 msgid "Not sent: {title}"
 msgstr "Not sent: {title}"
 
+#: src/chat/use-ask.ts
+msgid "Not sent. {why}"
+msgstr "Not sent. {why}"
+
 #: src/apps/resource-bindings.tsx
 msgid "Not served"
 msgstr "Not served"
@@ -21669,6 +21673,7 @@ msgstr ""
 msgid "Sending"
 msgstr "Sending"
 
+#: src/chat/chat-body.tsx
 #: src/chat/starter-tip.tsx
 msgid "Sending a message…"
 msgstr "Sending a message…"
@@ -30722,6 +30727,10 @@ msgstr "Your company’s sign-in records it, like every sign-in."
 #: src/agents/new-agent-steps.tsx
 msgid "Your connections"
 msgstr "Your connections"
+
+#: src/chat/why-not-sent.ts
+msgid "Your conversations are being deleted."
+msgstr "Your conversations are being deleted."
 
 #: src/error-words.ts
 msgid "Your conversations are being deleted. If any remain, try again in a moment."

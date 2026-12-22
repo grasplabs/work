@@ -2,21 +2,28 @@
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { forgetTyped } from "../core-connection.ts";
 import { forgetChat } from "./active-chat.ts";
-import { draftFor, keepDraft } from "./drafts.ts";
+import { startOf } from "./chat-starts.ts";
 import {
-  forgetNotSent,
-  keepNotSent,
-  shownNotSent,
-  shownPending,
+  askQuestion,
+  forgetQuestion,
+  questionsIn,
+  restoreQuestions,
+  settleQuestion,
+  taken,
+  takenBack,
 } from "./pending-question.ts";
-import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
+import type {
+  NotSent,
+  PendingFile,
+  PendingQuestion,
+} from "./pending-question.ts";
 
-// The question on its way, drawn until core's copy of it comes, and kept
-// in the thread as not sent if core doesn't take it. These start from the
+// What the person asked that core has no copy of yet. These start from the
 // ways it could go wrong: drawn twice once core's copy is there, gone
-// before it is, still said to be unsent once core has it after all, its
-// words lost with the page, or left behind once the chat is deleted.
+// before it is, its words lost as the page goes, or found by the next
+// person on the browser.
 
 const at = "2026-11-26T09:00:00.000Z";
 
@@ -29,42 +36,56 @@ const asked = (id: number, text: string, key?: string): ChatMessage => ({
 });
 
 const pending: PendingQuestion = {
+  chatId: "chat-1",
+  userId: "ada",
   text: "Yes",
   mentions: [],
   files: [],
   at,
   queues: false,
   key: "key-1",
+  told: { model: "openai/gpt-5" },
   asked: "",
   owner: "start",
   state: "sending",
 };
 
-const refused: UnsentQuestion = {
-  ...pending,
-  why: "The chat is full.",
-  mayPass: false,
-  userId: "ada",
+const refusal: NotSent = { why: "Grasp can't be reached.", mayPass: true };
+
+/** What the browser's storage holds, by key. */
+const keptNow = (): [string, string][] =>
+  Array.from({ length: localStorage.length }, (_, index) => {
+    const key = localStorage.key(index) ?? "";
+    return [key, localStorage.getItem(key) ?? ""];
+  });
+
+/** Loads the page anew: what the browser stored is all there is. */
+const reloaded = (userId: string): void => {
+  const stored = keptNow();
+  forgetTyped();
+  for (const [key, value] of stored) {
+    localStorage.setItem(key, value);
+  }
+  restoreQuestions(userId);
 };
 
+const file = (id: string, offset?: number): PendingFile => ({
+  id,
+  file: new File(["a"], `${id}.csv`),
+  ...(offset === undefined ? {} : { offset }),
+});
+
 describe("the question on its way", () => {
-  it("is drawn until core's copy comes, even when an earlier question had the same words", () => {
+  it("is core's once its copy comes, never by an earlier question in the same words", () => {
     const before = [asked(1, "Yes"), asked(2, "Done?")];
 
     expect({
-      waiting: shownPending(pending, before),
-      taken: shownPending({ ...pending, state: "sent" }, [
-        ...before,
-        asked(3, "Yes", "key-1"),
-      ]),
-    }).toStrictEqual({
-      waiting: pending,
-      taken: undefined,
-    });
+      waiting: taken(pending, before),
+      there: taken(pending, [...before, asked(3, "Yes", "key-1")]),
+    }).toStrictEqual({ waiting: false, there: true });
   });
 
-  it("sent while Grasp works and withdrawn by a stop before its send came back, goes once core keeps it as not answered under its key", () => {
-    const queuing = { ...pending, queues: true, state: "sent" as const };
+  it("sent while Grasp works and withdrawn by a stop before its send came back, is core's once it keeps it as not answered under its key", () => {
     const before = [asked(1, "Send Ben the invoice.")];
     const kept: ChatMessage = {
       id: 2,
@@ -75,81 +96,169 @@ describe("the question on its way", () => {
     };
 
     expect({
-      onItsWay: shownPending(queuing, before),
-      kept: shownPending(queuing, [...before, kept]),
-    }).toStrictEqual({ onItsWay: queuing, kept: undefined });
+      onItsWay: taken(pending, before),
+      kept: taken(pending, [...before, kept]),
+    }).toStrictEqual({ onItsWay: false, kept: true });
   });
 
-  it("sent in the words of a question queued already, is drawn until core queues it too", () => {
-    const again = { ...pending, queues: true };
+  it("sent in the words of a question queued already, or asked meanwhile from another tab, is core's only under its own key", () => {
     const older = { id: "7", text: "Yes", key: "key-0" };
+    const otherTab = asked(4, "Yes", "key-2");
 
     expect({
-      older: shownPending(again, [], [older]),
-      both: shownPending(
-        again,
-        [],
+      older: taken(pending, [], [older]),
+      otherTab: taken(pending, [otherTab], [older]),
+      own: taken(
+        pending,
+        [otherTab],
         [older, { id: "8", text: "Yes", key: "key-1" }]
       ),
-    }).toStrictEqual({ older: again, both: undefined });
+    }).toStrictEqual({ older: false, otherTab: false, own: true });
+  });
+});
+
+describe("a question core didn't take", () => {
+  afterEach(() => {
+    forgetTyped();
+    localStorage.clear();
   });
 
-  it("stays put while an older queued question is taken and kept, and goes only once core keeps it under its own key", () => {
-    const before = [asked(1, "Yes"), asked(2, "Done?")];
-    // An older question, queued behind an answer, is taken and kept while
-    // this one is still on its way (its file uploading).
-    const older = asked(3, "And the totals?", "key-0");
-    // The same words asked meanwhile from another tab, under its own key.
-    const otherTab = asked(4, "Yes", "key-2");
-    const own = asked(5, "Yes", "key-1");
+  it("comes back after a reload with its key and all it was asked with, the chat it was starting still to start", () => {
+    const start = {
+      key: "6f1c1f0e-1c2b-4b4e-9d6e-0a7c4d3e2b1a",
+      title: "Yes",
+    };
+    const question: PendingQuestion = {
+      ...pending,
+      chatId: "chat-new",
+      told: {
+        model: "openai/gpt-5",
+        effort: "high",
+        viewing: { kind: "app", id: "app-1" },
+        planMode: true,
+      },
+      start,
+    };
+    askQuestion(question);
+    settleQuestion(question, refusal);
+
+    reloaded("ada");
 
     expect({
-      olderTaken: shownPending(pending, [...before, older]),
-      otherTab: shownPending(pending, [...before, older, otherTab]),
-      ownKept: shownPending(pending, [...before, older, otherTab, own]),
+      questions: questionsIn("chat-new"),
+      start: startOf("chat-new"),
     }).toStrictEqual({
-      olderTaken: pending,
-      otherTab: pending,
-      ownKept: undefined,
+      questions: [{ ...question, owner: "", state: refusal }],
+      start,
     });
   });
 
-  it("not sent, is drawn until core turns out to have it after all", () => {
-    const other = asked(1, "Yes", "key-0");
+  it("that carried files comes back as its words alone, to be taken back but not sent again without them", () => {
+    const question: PendingQuestion = {
+      ...pending,
+      text: "Compare [Attachment 1]",
+      draftText: "Compare ",
+      files: [{ id: "file", file: new File(["a"], "a.csv"), offset: 8 }],
+    };
+    askQuestion(question);
+    settleQuestion(question, refusal);
+
+    reloaded("ada");
+
+    expect(questionsIn("chat-1")).toMatchObject([
+      { text: "Compare ", files: [], state: { mayPass: false } },
+    ]);
+  });
+
+  it("stays in storage while it is sent again, and goes from it once core took it", () => {
+    const question = { ...pending, state: refusal };
+    askQuestion(pending);
+    settleQuestion(pending, refusal);
+    askQuestion({ ...question, state: "sending" });
+    const onItsWay = localStorage.length;
+    settleQuestion(pending, "sent");
+
+    expect({ onItsWay, taken: localStorage.length }).toStrictEqual({
+      onItsWay: 1,
+      taken: 0,
+    });
+  });
+
+  it.each([
+    {
+      when: "it is taken back, twice",
+      go: () => [forgetQuestion(pending), forgetQuestion(pending)],
+      said: [true, false],
+    },
+    {
+      when: "its chat is deleted",
+      go: () => {
+        forgetChat("chat-1");
+      },
+      said: undefined,
+    },
+    {
+      when: "its person signs out",
+      go: () => {
+        forgetTyped();
+      },
+      said: undefined,
+    },
+    {
+      when: "someone else signs in",
+      go: () => {
+        forgetTyped({ but: "ben" });
+      },
+      said: undefined,
+    },
+  ])(
+    "is gone from the page and from storage once $when, and a try that ends later doesn't bring it back",
+    ({ go, said }) => {
+      askQuestion(pending);
+      settleQuestion(pending, refusal);
+      const kept = [questionsIn("chat-1").length, localStorage.length];
+
+      const went = go();
+      settleQuestion(pending, refusal);
+
+      expect({
+        kept,
+        went,
+        left: [questionsIn("chat-1").length, localStorage.length],
+      }).toStrictEqual({ kept: [1, 1], went: said, left: [0, 0] });
+    }
+  );
+});
+
+describe("a question taken back into the box", () => {
+  it("goes before what the box holds, one quote over both, each file in the words where it was", () => {
+    const { draft, files } = takenBack(
+      {
+        ...pending,
+        text: "> Paid\n\nCompare [Attachment 1]",
+        draftText: "> Paid\n\nCompare ",
+        files: [file("theirs", 8)],
+      },
+      { text: "> Late\n\nAnd these", mentions: [] },
+      [file("own", 4)]
+    );
 
     expect({
-      notThere: shownNotSent([refused], [other]),
-      there: shownNotSent([refused], [other, asked(2, "Yes", "key-1")]),
-      queued: shownNotSent(
-        [refused],
-        [other],
-        [{ id: "8", text: "Yes", key: "key-1" }]
-      ),
-    }).toStrictEqual({ notThere: [refused], there: [], queued: [] });
+      text: draft.text,
+      offsets: files.map(({ id, offset }) => [id, offset]),
+    }).toStrictEqual({
+      text: "> Paid\n>\n> Late\n\nCompare \n\nAnd these",
+      offsets: [
+        ["theirs", 8],
+        // After "Compare ", the blank line and "And ".
+        ["own", 14],
+      ],
+    });
   });
 
-  describe("not sent, when the page goes", () => {
-    afterEach(() => {
-      forgetNotSent("chat-1", refused);
-      localStorage.clear();
-    });
-
-    it("leaves its words in the chat's draft, before what was typed since", () => {
-      keepDraft("ada", "chat-1", "chat", { text: "And no", mentions: [] });
-      keepNotSent("chat-1", refused);
-
-      window.dispatchEvent(new Event("pagehide"));
-
-      expect(draftFor("ada", "chat-1", "chat").text).toBe("Yes\n\nAnd no");
-    });
-
-    it("leaves nothing of a chat that was deleted", () => {
-      keepNotSent("chat-1", refused);
-      forgetChat("chat-1");
-
-      window.dispatchEvent(new Event("pagehide"));
-
-      expect(draftFor("ada", "chat-1", "chat").text).toBe("");
-    });
+  it("keeps a quote waiting in the box a quote", () => {
+    expect(
+      takenBack(pending, { text: "> Late\n\n", mentions: [] }, []).draft.text
+    ).toBe("> Late\n\nYes");
   });
 });

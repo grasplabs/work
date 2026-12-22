@@ -16393,6 +16393,10 @@ msgstr "Nicht gesendet"
 msgid "Not sent: {title}"
 msgstr "Nicht gesendet: {title}"
 
+#: src/chat/use-ask.ts
+msgid "Not sent. {why}"
+msgstr "Nicht gesendet. {why}"
+
 #: src/apps/resource-bindings.tsx
 msgid "Not served"
 msgstr "Nicht bedient"
@@ -21669,6 +21673,7 @@ msgstr "Schicken Sie Ihrem Team vorher diese Nachricht. Das Grasp-Team wählt mi
 msgid "Sending"
 msgstr "Wird gesendet"
 
+#: src/chat/chat-body.tsx
 #: src/chat/starter-tip.tsx
 msgid "Sending a message…"
 msgstr "Nachricht wird gesendet…"
@@ -30722,6 +30727,10 @@ msgstr "Die Anmeldung deines Unternehmens hält das fest, wie jede Anmeldung."
 #: src/agents/new-agent-steps.tsx
 msgid "Your connections"
 msgstr "Deine Verbindungen"
+
+#: src/chat/why-not-sent.ts
+msgid "Your conversations are being deleted."
+msgstr "Ihre Unterhaltungen werden gerade gelöscht."
 
 #: src/error-words.ts
 msgid "Your conversations are being deleted. If any remain, try again in a moment."

@@ -45,7 +45,7 @@ import { ChatPanel } from "./chat-panel.tsx";
 import { openedStarting, starting } from "./chat-starts.ts";
 import { slotOf } from "./chat-subject.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
-import { forgetDrafts } from "./drafts.ts";
+import { draftFor, forgetDrafts } from "./drafts.ts";
 import {
   askOfferOf,
   GlobalChatProvider,
@@ -53,7 +53,12 @@ import {
   useGlobalChat,
 } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
-import { pendingAt, setPending } from "./pending-question.ts";
+import {
+  forgetChatQuestions,
+  forgetQuestions,
+  questionsIn,
+  restoreQuestions,
+} from "./pending-question.ts";
 import { typeInPrompt } from "./test-typing.ts";
 
 // A chat's own page, read as its route reads it, against core's chats
@@ -170,6 +175,8 @@ const opened = async (
   const attachedWith: (string | undefined)[] = [];
   /** The files each question sent names. */
   const named: string[][] = [];
+  /** Each question sent, as core gets it. */
+  const questions: ChatQuestion[] = [];
   const rename = vi.fn<(id: string, title: string) => Promise<void>>();
   /** Core's push of the person's list, once the page follows it. */
   let pushList: ((update: ChatListUpdate) => void) | undefined;
@@ -180,7 +187,10 @@ const opened = async (
     markRead,
     rename,
     offered: async () =>
-      await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
+      await Promise.resolve({
+        models: ["openai/gpt-5", "openai/gpt-5-mini"],
+        efforts: {},
+      }),
     watchList: async (onUpdate: (update: ChatListUpdate) => void) => {
       pushList = onUpdate;
       onUpdate({
@@ -208,6 +218,7 @@ const opened = async (
     send: async (chatId: string, question: ChatQuestion) => {
       asked.push(`send ${chatId} ${question.text}`);
       named.push(question.files ?? []);
+      questions.push(question);
       await taking();
     },
     cancel: async (chatId: string) => {
@@ -341,6 +352,7 @@ const opened = async (
     asked,
     attachedWith,
     named,
+    questions,
     rename,
     router,
     listChanged,
@@ -369,6 +381,33 @@ const waysOn = (): string[] =>
   [...document.querySelectorAll("article button")]
     .map((button) => wordsOf(button))
     .filter((name) => ["Try again", "Edit"].includes(name));
+
+/** What the page's live regions say: UI SDK's pair, which Damsko's `announce` speaks through. */
+const spoken = (): string[] =>
+  [...document.querySelectorAll("[data-ui-sdk-announcer]")].map((region) =>
+    region.textContent.trim()
+  );
+
+/** What the browser's storage holds, by key. */
+const keptNow = (): [string, string][] =>
+  Array.from({ length: localStorage.length }, (_, index) => {
+    const key = localStorage.key(index) ?? "";
+    return [key, localStorage.getItem(key) ?? ""];
+  });
+
+/** Loads the page anew, as far as what wasn't sent goes: it has what the browser stored alone. */
+const reloaded = (): void => {
+  const stored = keptNow();
+  act(() => {
+    forgetQuestions();
+  });
+  for (const [key, value] of stored) {
+    localStorage.setItem(key, value);
+  }
+  act(() => {
+    restoreQuestions(identity.userId);
+  });
+};
 
 /** Pastes `file` into the box. */
 const pasted = async (file: File): Promise<void> => {
@@ -844,6 +883,7 @@ describe("a chat's own page", () => {
     document.body.replaceChildren();
     localStorage.clear();
     forgetDrafts();
+    forgetQuestions();
     sessionStorage.clear();
     // What the tab kept of chats is the person's: none for the next test.
     forgetActiveChats();
@@ -1276,13 +1316,18 @@ describe("a chat's own page", () => {
       });
       await settled();
 
+      // Said once, as it fails: the line itself is no live region.
+      await vi.waitFor(() => {
+        expect(spoken()).toContain(`Not sent. ${why}`);
+      });
+
       expect({
         meanwhile,
         box: box()?.textContent,
         thread: [...document.querySelectorAll("article")].filter((row) =>
           row.textContent.includes("And which are late?")
         ).length,
-        said: document.querySelector('article [role="alert"]')?.textContent,
+        said: rowOf("Not sent.")?.textContent.includes(`Not sent. ${why}`),
         ways: waysOn(),
       }).toStrictEqual({
         meanwhile: {
@@ -1294,7 +1339,7 @@ describe("a chat's own page", () => {
         },
         box: "Only this month",
         thread: 1,
-        said: `Not sent. ${why}`,
+        said: true,
         ways,
       });
     }
@@ -1523,6 +1568,183 @@ describe("a chat's own page", () => {
       ),
       attached: 1,
       named: [["file-1"], ["file-1"]],
+    });
+  });
+
+  it("sends a question that wasn't sent again as it was asked, whatever the box says since, after a reload too, and drops it once core has it", async () => {
+    let update: ((next: ChatUpdate) => void) | undefined;
+    let refuses = true;
+    const { questions } = await opened(
+      "unsent-same",
+      undefined,
+      async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        update = onUpdate;
+        return await Promise.withResolvers<never>().promise;
+      },
+      async () => {
+        await Promise.resolve();
+        if (refuses) {
+          throw new CoreTimeoutError(5000, { asked: true });
+        }
+      }
+    );
+    await typed("Are we on track?");
+    await sent();
+    act(() => {
+      seen.chat?.composer.onModel("openai/gpt-5-mini");
+    });
+    await typed("Another thing");
+    await press(buttonNamed("Try again"));
+    reloaded();
+    refuses = false;
+    await press(buttonNamed("Try again"));
+    const [first, ...again] = questions;
+    // Core had it all along: its copy takes the row's place.
+    act(() => {
+      update?.({
+        ...answering([]),
+        messages: [
+          {
+            id: 1,
+            role: "user",
+            text: "Are we on track?",
+            at: "2026-11-01T08:00:00.000Z",
+            ...(first?.key === undefined ? {} : { key: first.key }),
+          },
+        ],
+      });
+    });
+    await settled();
+    reloaded();
+    await settled();
+
+    expect({
+      model: seen.chat?.composer.model,
+      again,
+      rows: drawn("Are we on track?").length,
+      ways: waysOn(),
+      box: box()?.textContent,
+    }).toStrictEqual({
+      model: "openai/gpt-5-mini",
+      again: [first, first],
+      rows: 1,
+      ways: [],
+      box: "Another thing",
+    });
+  });
+
+  it("forgets a question that seemed not sent once core turns out to have it, never bringing it back after a reload", async () => {
+    let update: ((next: ChatUpdate) => void) | undefined;
+    const { questions } = await opened(
+      "unsent-had",
+      undefined,
+      async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        update = onUpdate;
+        return await Promise.withResolvers<never>().promise;
+      },
+      async () => {
+        await Promise.resolve();
+        throw new CoreTimeoutError(5000, { asked: true });
+      }
+    );
+    await typed("Did this arrive?");
+    await sent();
+    const failed = waysOn();
+    const key = questions[0]?.key;
+    act(() => {
+      update?.(
+        answering([
+          {
+            id: "8",
+            text: "Did this arrive?",
+            ...(key === undefined ? {} : { key }),
+          },
+        ])
+      );
+    });
+    await settled();
+    reloaded();
+
+    expect({
+      failed,
+      kept: questionsIn("unsent-had"),
+      rows: drawn("Did this arrive?").length,
+      ways: waysOn(),
+      box: box()?.textContent,
+    }).toStrictEqual({
+      failed: ["Try again", "Edit"],
+      kept: [],
+      rows: 1,
+      ways: [],
+      box: "",
+    });
+  });
+
+  it("takes a question that wasn't sent back into the box once, however fast Edit is pressed, under the quote waiting there, the cursor with it", async () => {
+    await opened("unsent-edit", undefined, undefined, async () => {
+      await Promise.resolve();
+      throw agentErrors.create("agent.busy");
+    });
+    await typed("Is this right?");
+    await sent();
+    act(() => {
+      seen.chat?.composer.onText("> Paid late\n\n");
+    });
+    const edit = buttonNamed("Edit");
+    act(() => {
+      edit?.click();
+      edit?.click();
+    });
+    await settled();
+
+    expect({
+      text: seen.chat?.composer.text,
+      ways: waysOn(),
+      focused: document.activeElement === box(),
+    }).toStrictEqual({
+      text: "> Paid late\n\nIs this right?",
+      ways: [],
+      focused: true,
+    });
+  });
+
+  it("keeps a question that wasn't sent in sight once core has its chat no more, and takes it into a new chat on Edit", async () => {
+    const dropped = Promise.withResolvers<never>();
+    const { router } = await opened(
+      "unsent-gone",
+      undefined,
+      async () => await dropped.promise,
+      async () => {
+        await Promise.resolve();
+        throw agentErrors.create("agent.chat_not_found");
+      }
+    );
+    await typed("Where were we?");
+    await sent();
+    await act(async () => {
+      dropped.reject(agentErrors.create("agent.chat_not_found"));
+      await dropped.promise.catch(() => {});
+    });
+    await settled();
+    const kept = {
+      rows: drawn("Where were we?").length,
+      ways: waysOn(),
+      open: activeChat("chat"),
+    };
+    await press(buttonNamed("Edit"));
+
+    expect({
+      kept,
+      at: router.state.location.pathname,
+      open: activeChat("chat"),
+      draft: draftFor(identity.userId, undefined, "chat").text,
+    }).toStrictEqual({
+      kept: { rows: 1, ways: ["Edit"], open: "unsent-gone" },
+      at: "/",
+      open: undefined,
+      draft: "Where were we?",
     });
   });
 
@@ -2057,7 +2279,7 @@ describe("a chat's own page", () => {
     const onItsWay = drawn();
     const before = rowOf("Spain?");
     await act(async () => {
-      const key = pendingAt("chat-a")?.key;
+      const key = questionsIn("chat-a").at(-1)?.key;
       update?.(
         answering([
           { id: "8", text: "Spain?", ...(key === undefined ? {} : { key }) },
@@ -2626,7 +2848,7 @@ describe("a chat's own page", () => {
       // The question asked again is on its way for good here (the watch
       // never sends it back): not the next test's.
       act(() => {
-        setPending("chat-a", undefined);
+        forgetChatQuestions("chat-a");
       });
       return { said, tryAgain: tryAgain !== undefined, askAgain, asked };
     };

@@ -1,6 +1,6 @@
-import { agentErrors } from "@grasp-os/shared/agent";
+import { codeOf } from "../error-words.ts";
 
-/** What core refuses only for now, among the agent's own refusals. */
+/** What core refuses only for now, of every family a question can be refused with. */
 const passing: ReadonlySet<string> = new Set([
   "agent.busy",
   "agent.change_waiting",
@@ -8,15 +8,26 @@ const passing: ReadonlySet<string> = new Set([
   "agent.delete_under_way",
   "agent.erasure_unchecked",
   "agent.file_busy",
+  "agent.history_unchecked",
+  "agent.payer_changed",
+  "agent.turn_unchecked",
+  "internal.unexpected",
+  "model.failed",
+  "model.provider_unavailable",
+  "model.rate_limited",
+  "model.timeout",
+  "request.rate_limited",
+  "request.timeout",
 ]);
 
 /**
  * Whether the same thing may go through on another try, so "Try again" is
  * worth offering: core refused it only for now, or the call never got its
- * answer. A chat that is full or a file that can't be read stays so.
+ * answer. Anything else core refused stays so: a full chat, a file that
+ * can't be read, a model or an App the person may not use.
  */
 export const mayPass = (error: unknown): boolean => {
-  const code = agentErrors.codeOf(error);
+  const code = codeOf(error);
   // A DOMException: the browser couldn't read a file, which moved or
   // changed on disk.
   return code === undefined

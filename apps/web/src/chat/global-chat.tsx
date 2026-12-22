@@ -71,7 +71,7 @@ import { giveNewDraft } from "./drafts.ts";
 import { emptyView } from "./follow-chat.ts";
 import type { ChatView } from "./follow-chat.ts";
 import type { BoxMention } from "./mentions.tsx";
-import { usePending } from "./pending-question.ts";
+import { useNotSent, usePending } from "./pending-question.ts";
 import type { SourceName } from "./sources.tsx";
 import { useAsk } from "./use-ask.ts";
 import type { AskOptions } from "./use-ask.ts";
@@ -198,6 +198,16 @@ const viewingOf = (
 };
 
 /**
+ * Whether chat `chatId`, which core has no more (`gone`), is left: not
+ * while a question that wasn't sent stands in its thread, which the person
+ * can still take back from there.
+ */
+const useLeft = (
+  chatId: string | undefined,
+  gone: boolean | undefined
+): boolean => useNotSent(chatId).length === 0 && gone === true;
+
+/**
  * The chat of what the page is about, for who builds it, whichever one the
  * dock shows: in its slot, found from core while the tab has none, and
  * followed, so its page knows what its agent does. One the tab kept from
@@ -212,8 +222,13 @@ const useHomeChat = (slot: ChatSlot, page: ShownPage | undefined) => {
   const home = page === undefined || page.at === "reading" ? slot : page.slot;
   const held = useActiveChat(home);
   const kept = useFollowedChat(held);
+  // One this tab is still starting is about this: it was started here.
+  const begun = useStarting(held);
   const unsure =
-    useRestored(home) && held !== undefined && subjectOf(home) !== undefined;
+    useRestored(home) &&
+    held !== undefined &&
+    subjectOf(home) !== undefined &&
+    !begun;
   const about = isAbout(home, kept.view);
   // Keep hidden until the effect moves any draft typed meanwhile (`giveNewDraft`)
   // and marks the restored chat verified (`setActiveChat`).
@@ -221,9 +236,9 @@ const useHomeChat = (slot: ChatSlot, page: ShownPage | undefined) => {
   // Core has no such chat (deleted, or not the person's), or one kept isn't
   // about this, or core won't say: the next question starts one, and a
   // subject's is found again.
+  const gone = useLeft(held, kept.gone);
   const lost =
-    kept.gone === true ||
-    (unsure && (about === false || kept.failure !== undefined));
+    gone || (unsure && (about === false || kept.failure !== undefined));
   const checking = unsure && !lost;
   const view = chatId === undefined ? emptyView : kept.view;
   const finding = useSubjectChat(
@@ -549,6 +564,7 @@ const useGlobalChatValue = () => {
   const about = subjectOf(slot);
   const make = useShownMake();
   const { view, failure, gone } = useFollowedChat(chatId);
+  const left = useLeft(chatId, gone);
   // Plan mode, in an App's chat alone (app-plan.ts).
   const planNow = usePlanNow(slot, about, chatId, view);
   const viewing = viewingOf(slot, page, useTellsViewing(), view);
@@ -582,10 +598,10 @@ const useGlobalChatValue = () => {
   const { summary, retitle } = useChatSummary(chatId, view.running);
   // As `useHomeChat` does for a subject's own: deleted, or not the person's.
   useEffect(() => {
-    if (chatId !== undefined && gone === true) {
+    if (chatId !== undefined && left) {
       setActiveChat(undefined, slot);
     }
-  }, [chatId, gone, slot]);
+  }, [chatId, left, slot]);
   const layout = useChatLayout();
   const roomBeside = !useMediaQuery(narrowQuery);
   const placement = placedAt(

@@ -1,22 +1,39 @@
-import type { ChatMake, ChatMessage, ChatQueued } from "@grasp-os/shared/chat";
+import { chatMakeSchema, chatStartSchema } from "@grasp-os/shared/chat";
+import type {
+  ChatMake,
+  ChatMessage,
+  ChatQuestion,
+  ChatQueued,
+  ChatStart,
+} from "@grasp-os/shared/chat";
 import { useSyncExternalStore } from "react";
+import { z } from "zod";
 
-import { draftFor, keepDraft } from "./drafts.ts";
+import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
+import type { Whose } from "../stored.ts";
+import { startOf, starting } from "./chat-starts.ts";
+import { isMention } from "./drafts.ts";
 import type { Draft } from "./drafts.ts";
 import type { BoxMention } from "./mentions.tsx";
-import { quoteOf } from "./quote.ts";
+import { quoteOf, withQuote } from "./quote.ts";
 
-// The question on its way to core, shown in the thread the moment it is
-// sent (as T3 Code and the AI SDK's `sendMessage` add the person's message
-// before the request goes): the box empties at once, and the thread draws
-// the question as its own until core's copy comes. A question from the box
-// that core doesn't take stays in the thread, marked as not sent, with why:
-// the box never fills again on its own. The person sends it again from
-// there, or takes it back into the box to change it. Kept for the page, by
-// chat (a new one the page named, chat-starts.ts), so the chat's page shows
-// the question Chat's start sent as it opened that page. A page that goes
-// leaves the words not sent in the chat's draft (drafts.ts), which the box
-// holds after a reload.
+// What the person asked that core has no copy of yet, shown in the thread
+// the moment it is sent (as T3 Code and the AI SDK's `sendMessage` add the
+// person's message before the request goes): the box empties at once, and
+// the thread draws the question as its own until core's copy comes. One
+// core doesn't take stays there, marked as not sent, with why, and the box
+// never fills again on its own: the person sends it again from there, or
+// takes it back into the box to change it.
+//
+// Each question is one record, from the moment it is sent: its words, its
+// key, and all it was asked with. Trying again sends that record as it is,
+// whatever the box says by then, so core takes it once however often it is
+// tried. Records are kept for the page, by chat (a new one the page named,
+// chat-starts.ts), so the chat's page shows the question Chat's start sent
+// as it opened that page; one not sent is in this browser's storage too,
+// for its person alone, from the moment it fails until core has it or the
+// person takes it back, so no reload loses its words. `forget` is the one
+// place a record goes, from the page and from storage alike.
 
 /** A file the question carries, as the box held it. */
 export interface PendingFile {
@@ -28,11 +45,18 @@ export interface PendingFile {
   spaceAfter?: true;
 }
 
-/** Where a question on its way stands. */
-export type PendingState = "sending" | "sent";
+/** Why core didn't take a question, and whether sending it again as it is may help. */
+export interface NotSent {
+  why: string;
+  mayPass: boolean;
+}
 
-/** A question on its way, or taken by core. */
+/** A question on its way, taken by core, or not taken. */
 export interface PendingQuestion {
+  /** The chat it went to, which it may start. */
+  chatId: string;
+  /** Who asked it. */
+  userId: string;
   text: string;
   /** The draft without the inline references, for taking back a failed send. */
   draftText?: string;
@@ -45,37 +69,48 @@ export interface PendingQuestion {
    * (`ChatUpdate.queued`), so it is drawn as queued, not answered yet.
    */
   queues: boolean;
-  /** The key it went with (`ChatQuestion.key`): the same question again goes with it. */
+  /** The key it went with (`ChatQuestion.key`): sent again, it goes with the same. */
   key: string;
+  /** What core was told beside its words: told the same when it is sent again. */
+  told: Pick<
+    ChatQuestion,
+    "model" | "effort" | "about" | "viewing" | "planMode"
+  >;
   /**
    * All it was asked with, in the chat it went to (use-ask.ts
-   * `askedWith`): sent again as it was, it goes with the same key.
+   * `askedWith`): taken back and sent as it was, it goes with the same key.
    */
   asked: string;
   /** What the chat it starts makes, if anything. */
   make?: ChatMake;
+  /** The chat it starts, while the tab was starting it. */
+  start?: ChatStart;
   /** The box that sent it: any other waits for it (use-ask.ts). */
   owner: string;
   /** Sent again from the thread, where its bubble stands already: it doesn't fly there from the box. */
   again?: true;
-  state: PendingState;
+  state: "sending" | "sent" | NotSent;
 }
 
-/** A question core didn't take, and why. */
+/** A question core didn't take. */
 export interface UnsentQuestion extends PendingQuestion {
-  why: string;
-  /** Whether sending it again as it is may help. */
-  mayPass: boolean;
-  /** Whose draft its words go to if the page goes. */
-  userId: string;
+  state: NotSent;
 }
 
-const pending = new Map<string, PendingQuestion>();
+export const isUnsent = (
+  question: PendingQuestion
+): question is UnsentQuestion => typeof question.state === "object";
 
-const noneUnsent: readonly UnsentQuestion[] = [];
+const noneAsked: readonly PendingQuestion[] = [];
 
-/** The questions core didn't take, by chat, oldest first. */
-const unsent = new Map<string, readonly UnsentQuestion[]>();
+/** The questions core has no copy of yet, by chat, in the order they were first sent. */
+const questions = new Map<string, readonly PendingQuestion[]>();
+
+/** The questions chat `chatId` has that core has no copy of yet, as they stand now (`questions`). */
+export const questionsIn = (
+  chatId: string | undefined
+): readonly PendingQuestion[] =>
+  chatId === undefined ? noneAsked : (questions.get(chatId) ?? noneAsked);
 
 const listeners = new Set<() => void>();
 
@@ -85,142 +120,281 @@ const told = (): void => {
   }
 };
 
-const subscribe = (listener: () => void): (() => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
+const prefix = "grasp.chat.unsent.";
+
+/** Where a question not sent is kept in storage; it names each record on the page too. */
+const storedKeyOf = ({
+  userId,
+  chatId,
+  key,
+}: Pick<PendingQuestion, "userId" | "chatId" | "key">): string =>
+  `${prefix}${userId}.${chatId}.${key}`;
+
+/** A question not sent, as storage keeps it (`store`). */
+const storedSchema = z.object({
+  chatId: z.string(),
+  userId: z.string(),
+  text: z.string(),
+  mentions: z.array(z.custom<BoxMention>(isMention)),
+  at: z.string(),
+  queues: z.boolean(),
+  key: z.string(),
+  told: z.custom<PendingQuestion["told"]>(
+    (value) => typeof value === "object" && value !== null
+  ),
+  asked: z.string(),
+  make: chatMakeSchema.optional(),
+  start: chatStartSchema.optional(),
+  state: z.object({ why: z.string(), mayPass: z.boolean() }),
+});
+
+/**
+ * Keeps `question`, not sent, in storage. Nothing is stored of its files,
+ * so one that had any is kept as its words alone, to be taken back and
+ * sent with its files added anew; never sent again without them.
+ */
+const store = (question: UnsentQuestion): void => {
+  const { files, draftText, state, ...rest } = question;
+  const words = draftText ?? question.text;
+  if (!writesTyped() || words.trim() === "") {
+    return;
+  }
+  const kept: z.input<typeof storedSchema> = {
+    ...rest,
+    mentions: [...question.mentions],
+    text: files.length === 0 ? question.text : words,
+    state: { ...state, mayPass: state.mayPass && files.length === 0 },
   };
+  try {
+    localStorage.setItem(storedKeyOf(question), JSON.stringify(kept));
+  } catch {
+    // Storage refused, or full: kept only while the page is open.
+  }
 };
 
-/** Sets, or with none clears, the question kept at `key`. */
-export const setPending = (
-  key: string,
-  question: PendingQuestion | undefined
+/** Takes the questions whose stored key `gone` names out of storage. */
+const unstore = (gone: (key: string) => boolean): void => {
+  forgetStoredUnder(
+    () => localStorage,
+    prefix,
+    (key) => !gone(key)
+  );
+};
+
+/** The question stored as `kept`; none when it isn't one. */
+const storedOf = (kept: string | null): UnsentQuestion | undefined => {
+  try {
+    const { data } = storedSchema.safeParse(JSON.parse(kept ?? "null"));
+    // No box sent it on this page.
+    return data === undefined ? undefined : { ...data, files: [], owner: "" };
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Keeps `question` as one just sent: a new one after those there, one sent
+ * again in its own place. One core took before it is core's to show.
+ */
+export const askQuestion = (question: PendingQuestion): void => {
+  const { chatId, key } = question;
+  const there = questionsIn(chatId).filter(
+    (each) => each.key === key || each.state !== "sent"
+  );
+  questions.set(
+    chatId,
+    there.some((each) => each.key === key)
+      ? there.map((each) => (each.key === key ? question : each))
+      : [...there, question]
+  );
+  told();
+};
+
+/**
+ * Keeps how sending `question` ended: taken, or not, and why. One gone
+ * meanwhile (its chat deleted, its person signed out) stays gone.
+ */
+export const settleQuestion = (
+  question: PendingQuestion,
+  state: "sent" | NotSent
 ): void => {
-  if (question === undefined) {
-    pending.delete(key);
+  const { chatId, key } = question;
+  const there = questionsIn(chatId);
+  if (!there.some((each) => each.key === key)) {
+    return;
+  }
+  const settled = { ...question, state };
+  questions.set(
+    chatId,
+    there.map((each) => (each.key === key ? settled : each))
+  );
+  if (isUnsent(settled)) {
+    store(settled);
   } else {
-    pending.set(key, question);
+    unstore((each) => each === storedKeyOf(settled));
   }
   told();
 };
 
-/** Clears `question` from `key`, unless another took its place since. */
-export const clearPending = (key: string, question: PendingQuestion): void => {
-  if (pending.get(key) === question) {
-    setPending(key, undefined);
+/** Forgets every question whose stored key `gone` names, on the page and in storage: whether the page had any. */
+const forget = (gone: (key: string) => boolean): boolean => {
+  let any = false;
+  for (const [chatId, there] of questions) {
+    const left = there.filter((each) => !gone(storedKeyOf(each)));
+    any ||= left.length < there.length;
+    if (left.length === 0) {
+      questions.delete(chatId);
+    } else if (left.length < there.length) {
+      questions.set(chatId, left);
+    }
+  }
+  unstore(gone);
+  told();
+  return any;
+};
+
+/** Forgets `question`: core has it, or the person took it back. False when it was gone already. */
+export const forgetQuestion = (question: PendingQuestion): boolean => {
+  const key = storedKeyOf(question);
+  return forget((each) => each === key);
+};
+
+/** Forgets every question of chat `chatId`: it was deleted. */
+export const forgetChatQuestions = (chatId: string): void => {
+  forget((key) => key.includes(`.${chatId}.`));
+};
+
+/** Forgets the questions of those `whose` names, as their drafts (drafts.ts `forgetDrafts`). */
+export const forgetQuestions = (whose?: Whose): void => {
+  forget(goes(whose, (key, userId) => key.startsWith(`${prefix}${userId}.`)));
+};
+
+/**
+ * Brings back what `userId` asked in this browser that wasn't sent, from
+ * storage, as they sign in or load the page: in its chat's thread, with
+ * the chat it was starting still to be started, so that chat's page shows
+ * it rather than "not found".
+ */
+export const restoreQuestions = (userId: string): void => {
+  const kept: UnsentQuestion[] = [];
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      const question =
+        key?.startsWith(`${prefix}${userId}.`) === true
+          ? storedOf(localStorage.getItem(key))
+          : undefined;
+      if (question !== undefined && storedKeyOf(question) === key) {
+        kept.push(question);
+      }
+    }
+  } catch {
+    // Storage refused: nothing was kept.
+  }
+  for (const question of kept.toSorted((a, b) => (a.at < b.at ? -1 : 1))) {
+    const { chatId, key, start } = question;
+    const there = questionsIn(chatId);
+    if (!there.some((each) => each.key === key)) {
+      questions.set(chatId, [...there, question]);
+      if (start !== undefined && startOf(chatId) === undefined) {
+        starting(chatId, start);
+      }
+    }
+  }
+  told();
+};
+
+/** Another tab forgot a question (sent since, or taken back there): so does this one, unless it is sending it. */
+const forgottenElsewhere = ({ key, newValue }: StorageEvent): void => {
+  if (key === null || newValue !== null || !key.startsWith(prefix)) {
+    return;
+  }
+  const isIt = (each: PendingQuestion): boolean =>
+    isUnsent(each) && storedKeyOf(each) === key;
+  if ([...questions.values()].some((there) => there.some(isIt))) {
+    forget((each) => each === key);
   }
 };
 
-/** The question kept at `key`, as it stands now. */
-export const pendingAt = (key: string): PendingQuestion | undefined =>
-  pending.get(key);
+const subscribe = (listener: () => void): (() => void) => {
+  if (listeners.size === 0) {
+    window.addEventListener("storage", forgottenElsewhere);
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) {
+      window.removeEventListener("storage", forgottenElsewhere);
+    }
+  };
+};
+
+/** `questionsIn`, followed as they change. */
+export const useQuestions = (
+  chatId: string | undefined
+): readonly PendingQuestion[] =>
+  useSyncExternalStore(subscribe, () => questionsIn(chatId));
 
 /** The question on its way into chat `chatId`; none without a chat. */
 export const usePending = (
   chatId: string | undefined
 ): PendingQuestion | undefined =>
-  useSyncExternalStore(subscribe, () =>
-    chatId === undefined ? undefined : pending.get(chatId)
-  );
+  useQuestions(chatId).findLast((each) => !isUnsent(each));
 
-/**
- * What parts the words of a question taken back from those typed since: a
- * blank line, or nothing where it was only pictures over the box.
- */
-export const gapAfter = ({ draftText, text, files }: PendingQuestion): string =>
-  quoteOf(draftText ?? text).words.trim() === "" &&
-  files.every(({ offset }) => offset === undefined)
-    ? ""
-    : "\n\n";
-
-/** The words of `question` back over those of `now`, with what they mention. */
-export const wordsBack = (question: PendingQuestion, now: Draft): Draft => {
-  const words = question.draftText ?? question.text;
-  return {
-    text: now.text === "" ? words : `${words}${gapAfter(question)}${now.text}`,
-    mentions: [
-      ...question.mentions,
-      ...now.mentions.filter(
-        (each) =>
-          !question.mentions.some(
-            ({ kind, id }) => kind === each.kind && id === each.id
-          )
-      ),
-    ],
-  };
-};
-
-/**
- * The page goes for good, and what wasn't sent with it: the words wait in
- * their chat's draft. Its files can't: nothing is stored of them.
- */
-const leaving = (event: PageTransitionEvent): void => {
-  if (event.persisted) {
-    return;
-  }
-  for (const [chatId, questions] of unsent) {
-    for (const question of questions.toReversed()) {
-      const { userId } = question;
-      // The slot names a draft only before there is a chat.
-      keepDraft(
-        userId,
-        chatId,
-        "chat",
-        wordsBack({ ...question, files: [] }, draftFor(userId, chatId, "chat"))
-      );
-    }
-  }
-};
-
-/** Keeps `questions` as those not sent in chat `chatId`. */
-const setNotSent = (
-  chatId: string,
-  questions: readonly UnsentQuestion[]
-): void => {
-  if (questions.length === 0) {
-    unsent.delete(chatId);
-  } else {
-    unsent.set(chatId, questions);
-  }
-  // The same listener each time: added once, however often.
-  if (unsent.size === 0) {
-    window.removeEventListener("pagehide", leaving);
-  } else {
-    window.addEventListener("pagehide", leaving);
-  }
-  told();
-};
-
-/** Keeps `question` in chat `chatId`'s thread as not sent, in place of the one on its way. */
-export const keepNotSent = (chatId: string, question: UnsentQuestion): void => {
-  pending.delete(chatId);
-  setNotSent(chatId, [...(unsent.get(chatId) ?? []), question]);
-};
-
-/** Takes `question` out of those not sent in chat `chatId`: it goes again, or back into the box. */
-export const forgetNotSent = (
-  chatId: string,
-  question: UnsentQuestion
-): void => {
-  setNotSent(
-    chatId,
-    (unsent.get(chatId) ?? []).filter((each) => each !== question)
-  );
-};
-
-/** Forgets every question not sent in chat `chatId`: it was deleted. */
-export const forgetChatNotSent = (chatId: string): void => {
-  setNotSent(chatId, noneUnsent);
-};
-
-/** The questions core didn't take in chat `chatId`, oldest first. */
+/** The questions core didn't take in chat `chatId`, in the order they were first sent. */
 export const useNotSent = (
   chatId: string | undefined
-): readonly UnsentQuestion[] =>
-  useSyncExternalStore(subscribe, () =>
-    chatId === undefined ? noneUnsent : (unsent.get(chatId) ?? noneUnsent)
+): readonly UnsentQuestion[] => useQuestions(chatId).filter(isUnsent);
+
+/**
+ * What the box holds once `question`, not sent, is taken back into it over
+ * what it holds by then (`now`, with `own` for files): its words first, a
+ * blank line between, unless it was only pictures over the box. Quotes
+ * lead a question's text (quote.ts), so both go first, as one, and each
+ * file in the words keeps its place in the words it was in.
+ */
+export const takenBack = (
+  question: PendingQuestion,
+  now: Draft,
+  own: readonly PendingFile[]
+): { draft: Draft; files: readonly PendingFile[] } => {
+  const back = quoteOf(question.draftText ?? question.text);
+  const since = quoteOf(now.text);
+  const inWords = (files: readonly PendingFile[]): boolean =>
+    files.some(({ offset }) => offset !== undefined);
+  const gap =
+    (back.words.trim() === "" && !inWords(question.files)) ||
+    (since.words === "" && !inWords(own))
+      ? ""
+      : "\n\n";
+  const quotes = [back.quote, since.quote].filter(
+    (quote) => quote !== undefined
   );
+  const shift = back.words.length + gap.length;
+  const files = [
+    ...question.files,
+    ...own.map((each) =>
+      each.offset === undefined
+        ? each
+        : { ...each, offset: each.offset + shift }
+    ),
+  ];
+  return {
+    draft: {
+      text: withQuote(`${back.words}${gap}${since.words}`, quotes.join("\n\n")),
+      mentions: [
+        ...question.mentions,
+        ...now.mentions.filter(
+          (each) =>
+            !question.mentions.some(
+              ({ kind, id }) => kind === each.kind && id === each.id
+            )
+        ),
+      ],
+    },
+    files,
+  };
+};
 
 /**
  * Whether core has its own copy of `question`: queued behind the answer
@@ -241,27 +415,3 @@ export const taken = (
       (message.role === "user" || message.role === "unanswered") &&
       message.key === question.key
   );
-
-/**
- * The question to draw in a chat of `messages` and `queued`: one on its
- * way, or taken, until core's copy of it is there, so it is drawn once.
- */
-export const shownPending = (
-  question: PendingQuestion | undefined,
-  messages: readonly ChatMessage[],
-  queued: readonly ChatQueued[] = []
-): PendingQuestion | undefined =>
-  question === undefined || taken(question, messages, queued)
-    ? undefined
-    : question;
-
-/**
- * Those of `questions` to draw as not sent: a try whose answer was lost
- * may have reached core all the same, whose copy then stands in its place.
- */
-export const shownNotSent = (
-  questions: readonly UnsentQuestion[],
-  messages: readonly ChatMessage[],
-  queued: readonly ChatQueued[] = []
-): readonly UnsentQuestion[] =>
-  questions.filter((question) => !taken(question, messages, queued));
