@@ -21,6 +21,7 @@ import { emptyDefinition } from "@grasp-os/runtime/definition";
 import {
   appSchemaUrl,
   packageSchemaUrl,
+  soulSchemaUrl,
   workflowSchemaUrl,
 } from "@grasp-os/shared/definition-formats";
 import { describe, expect, it } from "vite-plus/test";
@@ -69,6 +70,27 @@ describe("the definitions' published JSON Schemas", () => {
         ])
       )
     ).toStrictEqual(definitionSchemas());
+  });
+
+  it("accept only a Soul's portable setup, with its own format marker", () => {
+    const soul = {
+      $schema: soulSchemaUrl,
+      name: "Finn",
+      role: "Writer",
+      hue: "leaf",
+      shape: "oval",
+      starter: "answers",
+      description: "Writes replies to customer questions.",
+      playbook: "Ask for missing details.",
+    };
+    expect(
+      [
+        soul,
+        { ...soul, $schema: appSchemaUrl },
+        { ...soul, ownerId: "u" },
+        { ...soul, starter: "other" },
+      ].map((value) => valid(soulSchemaUrl, value))
+    ).toStrictEqual([true, false, false, false]);
   });
 
   it("accept a definition of their kind", () => {

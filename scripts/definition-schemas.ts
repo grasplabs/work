@@ -1,7 +1,7 @@
 /**
  * The published JSON Schemas of the definitions Grasp stores and exports
  * (@grasp-os/shared/definition-formats, D4): an App's definition
- * (`app.v1.json`), a workflow's (`workflow.v1.json`) and a definition
+ * (`app.v1.json`), a workflow's (`workflow.v1.json`), a Soul's (`soul.v1.json`) and a definition
  * package (`package.v1.json`), written from Grasp's own Zod schemas into
  * apps/schemas/public/schemas/, and committed. They describe the shape,
  * for editors and agents; rules written as refinements aren't in them,
@@ -20,9 +20,11 @@ import { definitionSchema } from "@grasp-os/runtime/definition";
 import {
   appSchemaUrl,
   packageSchemaUrl,
+  soulSchemaUrl,
   workflowSchemaUrl,
 } from "@grasp-os/shared/definition-formats";
 import { definitionPackageSchema } from "@grasp-os/shared/definition-packages";
+import { soulDefinitionSchema } from "@grasp-os/shared/teammates";
 import { workflowSchema } from "@grasp-os/workflow-schema/schema";
 import { z } from "zod";
 
@@ -62,6 +64,10 @@ const packagedDefinition = definitionPackageSchema.shape.app.shape.definition;
 export const definitionSchemas = (): Record<string, string> => {
   const schemas = {
     [path.basename(appSchemaUrl)]: jsonSchemaOf(appSchemaUrl, definitionSchema),
+    [path.basename(soulSchemaUrl)]: jsonSchemaOf(
+      soulSchemaUrl,
+      soulDefinitionSchema
+    ),
     [path.basename(workflowSchemaUrl)]: jsonSchemaOf(
       workflowSchemaUrl,
       workflowSchema

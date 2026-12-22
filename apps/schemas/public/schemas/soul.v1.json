@@ -1,0 +1,70 @@
+{
+  "$id": "https://joingrasp.app/schemas/soul.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "const": "https://joingrasp.app/schemas/soul.v1.json"
+    },
+    "name": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "hue": {
+      "type": "string",
+      "enum": [
+        "espresso",
+        "coral",
+        "tangerine",
+        "amber",
+        "leaf",
+        "mint",
+        "cobalt",
+        "violet",
+        "rose",
+        "slate"
+      ]
+    },
+    "shape": {
+      "type": "string",
+      "enum": [
+        "orb",
+        "oval",
+        "squircle",
+        "pill",
+        "triangle",
+        "hex",
+        "cloud",
+        "drop"
+      ]
+    },
+    "starter": {
+      "type": "string",
+      "enum": [
+        "answers",
+        "quotes",
+        "demos"
+      ]
+    },
+    "description": {
+      "type": "string"
+    },
+    "playbook": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "$schema",
+    "name",
+    "role",
+    "hue",
+    "shape",
+    "starter",
+    "description",
+    "playbook"
+  ],
+  "additionalProperties": false
+}

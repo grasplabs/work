@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { chatFileMaxBytes, chatFilesPerQuestionMax } from "./chat.ts";
+import { soulSchemaUrl } from "./definition-formats.ts";
 import { defineErrorFamily } from "./errors.ts";
 import { connectionIdSchema, identifierSchema } from "./ids.ts";
 
@@ -86,8 +87,24 @@ const shape = z.enum([
 ]);
 const starter = z.enum(["answers", "quotes", "demos"]);
 const outsideMail = z.enum(["review", "off"]);
-const profile = z.strictObject({ name, role, hue, shape, outsideMail });
-const setup = profile.extend({ starter, playbook });
+export const soulDefinitionSchema = z.strictObject({
+  $schema: z.literal(soulSchemaUrl),
+  name,
+  role,
+  hue,
+  shape,
+  starter,
+  description: teammateText(120),
+  playbook,
+});
+export type SoulDefinition = z.infer<typeof soulDefinitionSchema>;
+const profile = soulDefinitionSchema
+  .pick({ name: true, role: true, hue: true, shape: true })
+  .extend({ outsideMail });
+// Keep the field order used by the create request digest.
+const setup = profile.extend(
+  soulDefinitionSchema.pick({ starter: true, playbook: true }).shape
+);
 const sample = z.strictObject({ to: email, subject, message: task });
 const generation = z.int().positive();
 const key = z.strictObject({ teammateId: teammateIdSchema, generation });
