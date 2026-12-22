@@ -821,7 +821,7 @@ test("a reader scrolls from either margin and the question rail while the chat c
   await expect.poll(async () => await overBox(log)).toBe(0);
   // There the title stands over the column: rows are gone before they reach it.
   await page.mouse.wheel(0, 10_000);
-  await expect(log).toHaveCSS("mask-image", /rgba\(0, 0, 0, 0\) 32px/u);
+  await expect(log).toHaveCSS("mask-image", /rgba\(0, 0, 0, 0\) 40px/u);
 });
 
 test("a person opens a chat begun on an earlier day whose new answer fits the window, lands at its end, and follows the next answer as it comes", async ({

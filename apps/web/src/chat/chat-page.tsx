@@ -53,7 +53,7 @@ const wide = "@container chat-page (width >= 68rem)";
 const fadeTop = `transparent, rgb(0 0 0 / 4%) ${space["4"]}, rgb(0 0 0 / 12%) ${space["6"]}, rgb(0 0 0 / 22%) ${space["8"]}, rgb(0 0 0 / 40%) ${space["10"]}, rgb(0 0 0 / 65%) ${space["12"]}, black ${space["16"]}`;
 // Where the title stands over the reading column, as on a phone, they are gone
 // before they reach it: no words run through its own.
-const fadeUnderTitle = `transparent ${space["8"]}, rgb(0 0 0 / 15%) ${space["10"]}, rgb(0 0 0 / 50%) ${space["12"]}, black ${space["16"]}`;
+const fadeUnderTitle = `transparent ${space["10"]}, rgb(0 0 0 / 30%) ${space["12"]}, black ${space["16"]}`;
 
 const styles = stylex.create({
   // The page down the card: borderless header row over the reading column.
