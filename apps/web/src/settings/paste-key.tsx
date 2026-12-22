@@ -24,9 +24,11 @@ import type { ClipboardEvent, ReactNode } from "react";
  */
 export const submitOnPaste = (event: ClipboardEvent<HTMLElement>): void => {
   const field = event.target;
+  // The mark is read by its value: happy-dom's `dataset` reports no own
+  // properties, so `Object.hasOwn` on it finds nothing under test.
   if (
     !(field instanceof HTMLInputElement) ||
-    !Object.hasOwn(field.dataset, "agentSecret") ||
+    field.dataset.agentSecret === undefined ||
     field.readOnly ||
     event.clipboardData.getData("text").trim() === ""
   ) {
