@@ -326,7 +326,7 @@ export const FindServer = ({
           size="sm"
           variant="ghost"
         >
-          {t`Add by address`}
+          {t`Add custom MCP`}
         </Button>
         <Button onClick={onRequest} size="sm" variant="ghost">
           {t`Request app`}

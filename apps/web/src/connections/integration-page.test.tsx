@@ -1108,6 +1108,10 @@ const empty = (): string[] =>
     ),
   ].map((each) => wordsOf(each));
 
+/** The app's name as the Request app dialog holds it. */
+const requestName = () =>
+  document.querySelector<HTMLInputElement>("#request-name")?.value;
+
 const keyField = () =>
   document.querySelector<HTMLInputElement>(
     '[role="dialog"] input[type="password"]'
@@ -1524,6 +1528,67 @@ describe("the Connectors pages, back from a sign-in", () => {
         "Ask for the app you need, and an admin can add it.",
         "Request app",
       ],
+    });
+  });
+
+  it("leads a search that finds apps only outside its kind or pill to those, keeping the search", async () => {
+    await shown("/connectors?group=CRM&q=slack", [], person(), kindsCatalog);
+    const inKind = empty();
+    await press(button("See all connectors"));
+    const fromKind = appsIn("Search results").length;
+    unmounted();
+    await shown(
+      "/connectors?show=connected&q=slack",
+      [],
+      person({ role: "user" }),
+      kindsCatalog
+    );
+    const onConnected = empty();
+    await press(button("See all connectors"));
+
+    const said = [
+      "No apps here match your search",
+      "There are matches among all connectors.",
+      "See all connectors",
+    ];
+    expect({
+      inKind,
+      fromKind,
+      onConnected,
+      fromConnected: appsIn("Search results").length,
+    }).toStrictEqual({
+      inKind: said,
+      fromKind: 1,
+      onConnected: said,
+      fromConnected: 1,
+    });
+  });
+
+  it("starts the request from what the search that found nothing looked for, trimmed and as long as a name may be, and from nothing in the page's head", async () => {
+    await shown(
+      "/connectors?q=%20%20nowhere%20%20",
+      [],
+      person(),
+      kindsCatalog
+    );
+    await press(button("Request app"));
+    const admin = requestName();
+    unmounted();
+    await shown(
+      `/connectors?q=%20${"n".repeat(130)}`,
+      [],
+      person({ role: "user" }),
+      kindsCatalog
+    );
+    await press(document.querySelector('[data-slot="empty"] button'));
+    const member = requestName();
+    await press(button("Cancel"));
+    await press(button("Request app"));
+
+    expect({ admin, member, fromHead: requestName() }).toStrictEqual({
+      admin: "nowhere",
+      member: "n".repeat(128),
+      fromHead: "",
     });
   });
 

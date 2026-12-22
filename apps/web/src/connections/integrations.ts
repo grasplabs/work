@@ -272,6 +272,8 @@ export const keeps = (
  * says little about what is in it. By the ids the catalog gives them.
  */
 const knownFirst = [
+  "microsoft",
+  "google",
   "github",
   "googledocs",
   "outlook",
@@ -358,8 +360,8 @@ const rankOf = ({ id }: Integration): number =>
 /**
  * The integrations a search finds, as the prototype's `findApps`: by name
  * first, one that starts with what was typed before one that only holds it,
- * then by what they are for. Nothing typed: the well-known apps first, then
- * the rest in the catalog's order.
+ * then by what they are for. Nothing typed: the well-known apps first, in
+ * their fixed order, then the rest by name, A to Z.
  */
 export const find = (
   integrations: readonly Integration[],
@@ -367,7 +369,11 @@ export const find = (
 ): Integration[] => {
   const needle = (search ?? "").trim().toLocaleLowerCase();
   if (needle === "") {
-    return integrations.toSorted((one, other) => rankOf(one) - rankOf(other));
+    return integrations.toSorted(
+      (one, other) =>
+        rankOf(one) - rankOf(other) ||
+        one.name.localeCompare(other.name, undefined, { numeric: true })
+    );
   }
   // A product a suite reaches counts as its name: "Outlook" finds Microsoft 365.
   const byName = integrations.filter(({ name, id, products = [] }) =>
