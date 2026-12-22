@@ -70,6 +70,9 @@ import type { ModelChoice } from "./model-choice.ts";
 import {
   askQuestion,
   forgetQuestion,
+  forgetStart,
+  isUnsent,
+  questionsIn,
   settleQuestion,
   taken,
   takenBack,
@@ -501,12 +504,15 @@ export const useAsk = (
   const owner = useId();
   const here = usePending(chatId);
   const { view, gone } = useFollowedChat(chatId);
-  const { messages, queued, running } = view;
+  const { loaded, messages, queued, running } = view;
   const reconnecting = useReconnecting(busy || running);
   // Core's copy is in the thread: it is no longer on its way, nor not sent,
   // where a try whose answer was lost had reached core all the same.
   const questions = useQuestions(chatId);
   useEffect(() => {
+    if (chatId !== undefined && loaded) {
+      forgetStart(chatId);
+    }
     for (const each of questions) {
       if (each.state !== "sending" && taken(each, messages, queued)) {
         forgetQuestion(each);
@@ -515,7 +521,7 @@ export const useAsk = (
         }
       }
     }
-  }, [questions, messages, queued]);
+  }, [chatId, loaded, questions, messages, queued]);
   // Another box's question on its way into this chat (Chat's start, which
   // opened it): this one waits for it, so the two never pass each other.
   const otherOnItsWay = here?.state === "sending" && here.owner !== owner;
@@ -735,6 +741,7 @@ export const useAsk = (
       }
       going();
       if (refused) {
+        forgetStart(askedIn);
         startRefused(askedIn);
       } else {
         startTried(askedIn);
@@ -879,15 +886,8 @@ export const useAsk = (
       askedNext: asked.asked,
     }).finally(arrived);
   };
-  /**
-   * Takes `question`, not sent, back into the box, over what it holds;
-   * into a new chat's once core has the question's own no more (`gone`).
-   * Pressed twice, once.
-   */
-  const takeBack = (question: UnsentQuestion): void => {
-    if (!forgetQuestion(question)) {
-      return;
-    }
+  /** Puts `question`, not sent, back into the box, over what it holds. */
+  const intoBox = (question: UnsentQuestion): void => {
     const { userId } = identity;
     const into = gone === true ? undefined : question.chatId;
     const key = draftKeyOf(userId, into, slot);
@@ -908,6 +908,23 @@ export const useAsk = (
     }
     if (over.length > 0) {
       setFileProblem(failureText(agentErrors.create("agent.too_many_files")));
+    }
+  };
+  /**
+   * Takes `question`, not sent, back into its chat's box (`intoBox`);
+   * into a new chat's once core has the question's own no more (`gone`),
+   * with all that wasn't sent there, as the person leaves that chat.
+   * Pressed twice, once.
+   */
+  const takeBack = (question: UnsentQuestion): void => {
+    const all =
+      gone === true
+        ? questionsIn(question.chatId).filter(isUnsent).toReversed()
+        : [question];
+    for (const each of all) {
+      if (forgetQuestion(each)) {
+        intoBox(each);
+      }
     }
   };
   // What was queued behind the answer stays in the chat, not answered:

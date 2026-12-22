@@ -45,7 +45,7 @@ import { openChat, resetChatLayout } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { ChatPanel } from "./chat-panel.tsx";
 import { slotOf } from "./chat-subject.ts";
-import { forgetDrafts, keepDraft } from "./drafts.ts";
+import { draftFor, forgetDrafts, keepDraft } from "./drafts.ts";
 import {
   GlobalChatProvider,
   useChatAbout,
@@ -53,6 +53,12 @@ import {
   useGlobalChat,
 } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
+import {
+  askQuestion,
+  forgetQuestions,
+  settleQuestion,
+} from "./pending-question.ts";
+import type { PendingQuestion } from "./pending-question.ts";
 import { typeInPrompt } from "./test-typing.ts";
 
 // What Grasp's chat is about, and which chat shows beside an App, in the
@@ -513,6 +519,7 @@ describe("what Grasp's chat is about", () => {
     document.body.replaceChildren();
     localStorage.clear();
     forgetDrafts();
+    forgetQuestions();
     sessionStorage.clear();
     forgetActiveChats();
     resetChatLayout();
@@ -652,6 +659,74 @@ describe("what Grasp's chat is about", () => {
       shown: builder,
     });
   });
+
+  it.each([
+    {
+      while: "offline",
+      app: "stored-offline",
+      failure: new Error("Grasp can't be reached."),
+      left: { chat: "chat-kept", kept: "Which are late?", fresh: "" },
+    },
+    {
+      while: "after the chat was deleted",
+      app: "stored-deleted",
+      failure: agentErrors.create("agent.chat_not_found"),
+      left: { chat: undefined, kept: "", fresh: "Which are late?" },
+    },
+  ])(
+    "keeps the App's chat with what wasn't sent in it as the page loads again $while, to take back from there",
+    async ({ app, failure, left }) => {
+      const slot = slotOf({ kind: "app", id: app });
+      // As the tab kept it from before the page loaded.
+      sessionStorage.setItem(`grasp.chat.slot.${slot}`, "chat-kept");
+      const question: PendingQuestion = {
+        chatId: "chat-kept",
+        userId: identity.userId,
+        text: "Which are late?",
+        mentions: [],
+        files: [],
+        at: "2026-11-01T08:00:00.000Z",
+        queues: false,
+        key: "key-1",
+        told: { model: "openai/gpt-5" },
+        asked: "",
+        owner: "",
+        state: "sending",
+      };
+      askQuestion(question);
+      settleQuestion(question, { why: "Offline.", mayPass: true });
+      await opened(`/apps/${app}`, {
+        forSubject: async () => await Promise.resolve([]),
+        following: async (chatId) => {
+          await Promise.resolve();
+          if (chatId === "chat-kept") {
+            throw failure;
+          }
+          return firstOf(chatId);
+        },
+      });
+      const shown = {
+        chat: seen.chat?.chatId,
+        said: document
+          .querySelector("article")
+          ?.textContent.includes("Which are late?"),
+      };
+      await press("Edit");
+
+      expect({
+        shown,
+        chat: seen.chat?.chatId,
+        kept: draftFor(identity.userId, "chat-kept", slot).text,
+        fresh: draftFor(identity.userId, undefined, slot).text,
+      }).toStrictEqual({
+        shown: {
+          chat: "chat-kept",
+          said: true,
+        },
+        ...left,
+      });
+    }
+  );
 
   it("never asks a question that failed in one chat again in another: the same words there are a new question, with its files, for a chat of its own", async () => {
     setActiveChat(undefined, "chat");

@@ -11,6 +11,8 @@ const passing: ReadonlySet<string> = new Set([
   "agent.history_unchecked",
   "agent.payer_changed",
   "agent.turn_unchecked",
+  // Their session ran out as it went; a page they signed out of keeps none.
+  "auth.unauthenticated",
   "internal.unexpected",
   "model.failed",
   "model.provider_unavailable",

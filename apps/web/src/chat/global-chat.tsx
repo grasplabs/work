@@ -229,6 +229,9 @@ const useHomeChat = (slot: ChatSlot, page: ShownPage | undefined) => {
     held !== undefined &&
     subjectOf(home) !== undefined &&
     !begun;
+  // One with a question that wasn't sent was asked in here, and shows though
+  // core can't be reached, or has the chat no more.
+  const unsent = useNotSent(held).length > 0;
   const about = isAbout(home, kept.view);
   // Keep hidden until the effect moves any draft typed meanwhile (`giveNewDraft`)
   // and marks the restored chat verified (`setActiveChat`).
@@ -247,14 +250,14 @@ const useHomeChat = (slot: ChatSlot, page: ShownPage | undefined) => {
     checking || page?.handing === true
   );
   useEffect(() => {
-    if (held !== undefined && lost) {
-      setActiveChat(undefined, home);
-    } else if (held !== undefined && unsure && about === true) {
+    if (held !== undefined && unsure && (unsent || about === true)) {
       // Move anything typed or attached while core checked, then mark verified.
       giveNewDraft(userId, home, held);
       setActiveChat(held, home);
+    } else if (held !== undefined && lost) {
+      setActiveChat(undefined, home);
     }
-  }, [held, lost, unsure, about, userId, home]);
+  }, [held, lost, unsure, unsent, about, userId, home]);
   return {
     slot: home,
     chatId,
@@ -565,6 +568,7 @@ const useGlobalChatValue = () => {
   const make = useShownMake();
   const { view, failure, gone } = useFollowedChat(chatId);
   const left = useLeft(chatId, gone);
+  const begun = useStarting(chatId);
   // Plan mode, in an App's chat alone (app-plan.ts).
   const planNow = usePlanNow(slot, about, chatId, view);
   const viewing = viewingOf(slot, page, useTellsViewing(), view);
@@ -646,8 +650,13 @@ const useGlobalChatValue = () => {
     chatId,
     view,
     failure,
-    /** Before anything is asked: a chat not made yet, or one made empty. */
-    empty: chatId === undefined || (view.loaded && view.messages.length === 0),
+    /**
+     * Before anything is asked: a chat not made yet (its first question
+     * taken back, too), or one made empty.
+     */
+    empty:
+      chatId === undefined ||
+      (view.loaded ? view.messages.length === 0 : begun),
     // In an App's chat, the box turns Plan mode on and off.
     composer: {
       ...withPlanToggle(composer, planNow, slot, chatId, asking.setMode),

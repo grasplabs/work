@@ -7,7 +7,7 @@ import { CoreDroppedError } from "../core-dropped-error.ts";
 import { CoreTimeoutError } from "../core.ts";
 import { codeOf, failureText } from "../error-words.ts";
 
-/** The refusals whose own words end in trying again, said without it. */
+/** The refusals whose own words ask for what is done already, or beside them (trying again), said without it. */
 const refusals: ReadonlyMap<string | undefined, MessageDescriptor> = new Map([
   [
     "agent.conversation_answering",
@@ -16,7 +16,14 @@ const refusals: ReadonlyMap<string | undefined, MessageDescriptor> = new Map([
   ["agent.delete_under_way", msg`Your conversations are being deleted.`],
   ["agent.erasure_unchecked", msg`Grasp couldn't check this chat just now.`],
   ["agent.file_busy", msg`The file's text couldn't be read just now.`],
+  ["auth.unauthenticated", msg`You were signed out.`],
   ["internal.unexpected", msg`Something went wrong.`],
+  ["model.failed", msg`Grasp couldn't get an answer from the AI model.`],
+  ["model.provider_unavailable", msg`The AI model isn't responding.`],
+  ["model.rate_limited", msg`The AI model is busy.`],
+  ["model.timeout", msg`The AI model took too long to answer.`],
+  ["request.rate_limited", msg`Grasp is getting too many requests.`],
+  ["request.timeout", msg`This took too long to reach Grasp.`],
 ]);
 
 const causeOf = (error: unknown): MessageDescriptor | undefined => {

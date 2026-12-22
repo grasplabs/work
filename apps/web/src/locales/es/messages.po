@@ -11410,6 +11410,10 @@ msgstr "Grasp no ha podido terminar de comprobar tus cambios. Inténtalo de nuev
 msgid "Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening."
 msgstr "Grasp no ha podido terminar de iniciar tu sesión con la cuenta de tu empresa. Vuelve a iniciar sesión y contacta con el soporte de Grasp si sigue pasando."
 
+#: src/chat/why-not-sent.ts
+msgid "Grasp couldn't get an answer from the AI model."
+msgstr "Grasp no ha podido obtener una respuesta del modelo de IA."
+
 #: src/error-words.ts
 msgid "Grasp couldn't get an answer from the AI model. Try again."
 msgstr "Grasp no ha podido obtener una respuesta del modelo de IA. Vuelve a intentarlo."
@@ -11530,6 +11534,10 @@ msgstr "Grasp lo está construyendo. Tarda uno o dos minutos."
 #: src/interview/route.tsx
 msgid "Grasp is busy for a moment. Your interview opens by itself shortly."
 msgstr "Grasp está ocupado un momento. Tu entrevista se abrirá sola enseguida."
+
+#: src/chat/why-not-sent.ts
+msgid "Grasp is getting too many requests."
+msgstr "Grasp está recibiendo demasiadas solicitudes."
 
 #: src/onboarding/waiting-for-go.tsx
 msgid "Grasp is now processing your team’s interviews as they come in. Grasp will let you know when you can start using it."
@@ -24203,6 +24211,10 @@ msgstr "El modelo de IA dio una respuesta que Grasp no pudo usar. Vuelve a inten
 msgid "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening."
 msgstr "El modelo de IA está ocupado ahora mismo. Vuelve a intentarlo dentro de unos minutos, o pide a un administrador que revise el límite de gasto si sigue pasando."
 
+#: src/chat/why-not-sent.ts
+msgid "The AI model is busy."
+msgstr "El modelo de IA está ocupado."
+
 #: src/error-words.ts
 msgid "The AI model is busy. Try again in a few minutes."
 msgstr "El modelo de IA está ocupado. Vuelve a intentarlo dentro de unos minutos."
@@ -24211,6 +24223,10 @@ msgstr "El modelo de IA está ocupado. Vuelve a intentarlo dentro de unos minuto
 msgid "The AI model isn't responding, probably because of an outage. Try again later."
 msgstr "El modelo de IA no responde, probablemente por una caída en su servicio. Vuelve a intentarlo más tarde."
 
+#: src/chat/why-not-sent.ts
+msgid "The AI model isn't responding."
+msgstr "El modelo de IA no responde."
+
 #: src/error-words.ts
 msgid "The AI model isn't responding. Try again in a moment."
 msgstr "El modelo de IA no responde. Vuelve a intentarlo en un momento."
@@ -24218,6 +24234,10 @@ msgstr "El modelo de IA no responde. Vuelve a intentarlo en un momento."
 #: src/error-words.ts
 msgid "The AI model refused this request. Change what's asked, or tell an admin if it keeps happening."
 msgstr "El modelo de IA rechazó esta solicitud. Cambia lo que se pide, o avisa a un administrador si sigue pasando."
+
+#: src/chat/why-not-sent.ts
+msgid "The AI model took too long to answer."
+msgstr "El modelo de IA tardó demasiado en responder."
 
 #: src/error-words.ts
 msgid "The AI model took too long to answer. Try again."
@@ -26697,6 +26717,10 @@ msgstr "Este texto es demasiado largo para el Brain. Divídelo en partes más pe
 #: src/error-words.ts
 msgid "This took too long and was stopped. Some changes may already be saved."
 msgstr "Esto tardó demasiado y se detuvo. Puede que algunos cambios ya se hayan guardado."
+
+#: src/chat/why-not-sent.ts
+msgid "This took too long to reach Grasp."
+msgstr "Esto tardó demasiado en llegar a Grasp."
 
 #: src/error-words.ts
 msgid "This took too long to reach Grasp. Check your internet connection and try again."
@@ -30410,6 +30434,10 @@ msgstr "Hablaste de tu propio trabajo."
 #: src/error-words.ts
 msgid "You talked with Stephen already. There is nothing to remind you of."
 msgstr "Ya has hablado con Stephen. No hay nada que recordarte."
+
+#: src/chat/why-not-sent.ts
+msgid "You were signed out."
+msgstr "Tu sesión se había cerrado."
 
 #: src/error-words.ts
 msgid "You withdrew from this interview. Nothing more is taken from it."

@@ -28,7 +28,7 @@ describe(mayPass, () => {
     { error: agentErrors.create("agent.chat_full"), passes: false },
     { error: agentErrors.create("agent.chat_not_found"), passes: false },
     { error: functionErrors.create("permission.not_allowed"), passes: false },
-    { error: authErrors.create("auth.unauthenticated"), passes: false },
+    { error: authErrors.create("auth.unauthenticated"), passes: true },
     // The browser couldn't read a file, moved since it was picked.
     { error: new DOMException("gone", "NotFoundError"), passes: false },
   ])("says $error.message may pass: $passes", ({ error, passes }) => {

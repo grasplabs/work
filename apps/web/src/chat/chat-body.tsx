@@ -463,7 +463,8 @@ const useOwnAsked = (
     pending,
     notSent: {
       questions: own.filter(isUnsent),
-      // One sent again keeps its place among them.
+      // One sent again keeps its place among them; a new one goes before
+      // them, where core's copy of it will stand.
       before:
         pending?.again === true
           ? own.slice(0, own.indexOf(pending)).filter(isUnsent).length

@@ -14,7 +14,12 @@ import type {
   ChatUpdate,
   ChatWaits,
 } from "@grasp-os/shared/chat";
-import { internalErrors } from "@grasp-os/shared/errors";
+import {
+  authErrors,
+  internalErrors,
+  requestErrors,
+} from "@grasp-os/shared/errors";
+import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { Toaster } from "@grasp-os/ui/components/toast";
@@ -42,7 +47,7 @@ import { activeChat, forgetActiveChats, setActiveChat } from "./active-chat.ts";
 import { closeChat, openChat } from "./chat-layout.ts";
 import { LoadedChatPage } from "./chat-page.tsx";
 import { ChatPanel } from "./chat-panel.tsx";
-import { openedStarting, starting } from "./chat-starts.ts";
+import { openedStarting, startOf, starting } from "./chat-starts.ts";
 import { slotOf } from "./chat-subject.ts";
 import { forgetKeptViews } from "./chat-watch.ts";
 import { draftFor, forgetDrafts } from "./drafts.ts";
@@ -1264,6 +1269,42 @@ describe("a chat's own page", () => {
       why: "Something went wrong.",
       ways: ["Try again", "Edit"],
     },
+    {
+      refused: modelErrors.create("model.failed"),
+      why: "Grasp couldn't get an answer from the AI model.",
+      ways: ["Try again", "Edit"],
+    },
+    {
+      refused: modelErrors.create("model.provider_unavailable"),
+      why: "The AI model isn't responding.",
+      ways: ["Try again", "Edit"],
+    },
+    {
+      refused: modelErrors.create("model.rate_limited"),
+      why: "The AI model is busy.",
+      ways: ["Try again", "Edit"],
+    },
+    {
+      refused: modelErrors.create("model.timeout"),
+      why: "The AI model took too long to answer.",
+      ways: ["Try again", "Edit"],
+    },
+    {
+      refused: requestErrors.create("request.rate_limited"),
+      why: "Grasp is getting too many requests.",
+      ways: ["Try again", "Edit"],
+    },
+    {
+      refused: requestErrors.create("request.timeout"),
+      why: "This took too long to reach Grasp.",
+      ways: ["Try again", "Edit"],
+    },
+    // Read once they are signed in again.
+    {
+      refused: authErrors.create("auth.unauthenticated"),
+      why: "You were signed out.",
+      ways: ["Try again", "Edit"],
+    },
   ])(
     "shows a question in the thread the moment it is sent, and keeps it there as not sent, with why, once it is refused ($why), the box left as it is",
     async ({ refused, why, ways }) => {
@@ -1710,7 +1751,7 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("keeps a question that wasn't sent in sight once core has its chat no more, and takes it into a new chat on Edit", async () => {
+  it("keeps what wasn't sent in sight once core has its chat no more, and takes all of it into a new chat on Edit", async () => {
     const dropped = Promise.withResolvers<never>();
     const { router } = await opened(
       "unsent-gone",
@@ -1723,13 +1764,15 @@ describe("a chat's own page", () => {
     );
     await typed("Where were we?");
     await sent();
+    await typed("And what is next?");
+    await sent();
     await act(async () => {
       dropped.reject(agentErrors.create("agent.chat_not_found"));
       await dropped.promise.catch(() => {});
     });
     await settled();
     const kept = {
-      rows: drawn("Where were we?").length,
+      rows: drawn("Where were we?").length + drawn("And what is next?").length,
       ways: waysOn(),
       open: activeChat("chat"),
     };
@@ -1741,11 +1784,131 @@ describe("a chat's own page", () => {
       open: activeChat("chat"),
       draft: draftFor(identity.userId, undefined, "chat").text,
     }).toStrictEqual({
-      kept: { rows: 1, ways: ["Edit"], open: "unsent-gone" },
+      kept: { rows: 2, ways: ["Edit", "Edit"], open: "unsent-gone" },
       at: "/",
       open: undefined,
-      draft: "Where were we?",
+      draft: "Where were we?\n\nAnd what is next?",
     });
+  });
+
+  it.each([
+    { became: "refused", id: "start-refused", made: false },
+    { became: "made since", id: "start-made", made: true },
+  ])(
+    "never takes a chat for one still to be made after a reload, once it was $became",
+    async ({ id, made }) => {
+      starting(id, { key: crypto.randomUUID(), title: "Where were we?" });
+      let there = false;
+      await opened(
+        id,
+        undefined,
+        async (_chatId, _after, onUpdate) => {
+          await Promise.resolve();
+          if (!there) {
+            throw agentErrors.create("agent.chat_not_found");
+          }
+          onUpdate({ ...answering([]), running: false, partial: null });
+          return await Promise.withResolvers<never>().promise;
+        },
+        async () => {
+          await Promise.resolve();
+          there = made;
+          throw agentErrors.create(
+            made ? "agent.busy" : "agent.chat_not_found"
+          );
+        }
+      );
+      await typed("Where were we?");
+      await sent();
+      reloaded();
+      await settled();
+
+      expect({
+        kept: questionsIn(id).map(({ text }) => text),
+        starts: startOf(id),
+      }).toStrictEqual({ kept: ["Where were we?"], starts: undefined });
+    }
+  );
+
+  it.each([
+    { did: "sent it", id: "tab-sent", made: true },
+    { did: "took it back", id: "tab-took", made: false },
+  ])(
+    "looks for a new chat again once another tab $did, rather than wait for it for good",
+    async ({ id, made }) => {
+      starting(id, { key: crypto.randomUUID(), title: "Question 1" });
+      let there = false;
+      await opened(
+        id,
+        undefined,
+        async (_chatId, _after, onUpdate) => {
+          await Promise.resolve();
+          if (!there) {
+            throw agentErrors.create("agent.chat_not_found");
+          }
+          onUpdate({
+            ...answering([]),
+            messages: [
+              {
+                id: 1,
+                role: "user",
+                text: "Question 1",
+                at: "2026-11-01T08:00:00.000Z",
+              },
+            ],
+          });
+          return await Promise.withResolvers<never>().promise;
+        },
+        async () => {
+          await Promise.resolve();
+          throw new CoreTimeoutError(5000);
+        }
+      );
+      await typed("Question 1");
+      await sent();
+      there = made;
+      const [key = ""] =
+        keptNow().find(([each]) => each.includes(`.${id}.`)) ?? [];
+      act(() => {
+        localStorage.removeItem(key);
+        window.dispatchEvent(
+          new StorageEvent("storage", { key, newValue: null })
+        );
+      });
+      await settled();
+
+      expect({ ...shows(), asks: box() !== null }).toStrictEqual({
+        skeleton: false,
+        questions: made ? ["Question 1"] : [],
+        // Core has no such chat: not found, with nothing to ask in.
+        asks: made,
+      });
+    }
+  );
+
+  it("takes a new chat's first question back into its box with nothing left loading over it", async () => {
+    starting("start-edit", { key: crypto.randomUUID(), title: "Question 1" });
+    await opened(
+      "start-edit",
+      undefined,
+      async () => {
+        await Promise.resolve();
+        throw agentErrors.create("agent.chat_not_found");
+      },
+      async () => {
+        await Promise.resolve();
+        throw modelErrors.create("model.not_allowed");
+      }
+    );
+    await typed("Question 1");
+    await sent();
+    await press(buttonNamed("Edit"));
+
+    expect({
+      skeleton: shows().skeleton,
+      ways: waysOn(),
+      box: box()?.textContent,
+    }).toStrictEqual({ skeleton: false, ways: [], box: "Question 1" });
   });
 
   it("shows the chat to ask in at once, its name as the person's list has it, while core's read of it is still on its way", async () => {

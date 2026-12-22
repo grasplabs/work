@@ -6,12 +6,14 @@ import type {
   ChatQueued,
   ChatStart,
 } from "@grasp-os/shared/chat";
+import { modelEfforts } from "@grasp-os/shared/models";
+import { chatSubjectSchema } from "@grasp-os/shared/subject";
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
 
 import { forgetStoredUnder, goes, writesTyped } from "../stored.ts";
 import type { Whose } from "../stored.ts";
-import { startOf, starting } from "./chat-starts.ts";
+import { startOf, startRefused, startTried, starting } from "./chat-starts.ts";
 import { isMention } from "./drafts.ts";
 import type { Draft } from "./drafts.ts";
 import type { BoxMention } from "./mentions.tsx";
@@ -122,6 +124,12 @@ const told = (): void => {
 
 const prefix = "grasp.chat.unsent.";
 
+/**
+ * How long storage keeps a question not sent: a week, so one left behind
+ * (its tab closed for good, its chat deleted elsewhere) doesn't stay there.
+ */
+const keptForMs = 7 * 24 * 60 * 60 * 1000;
+
 /** Where a question not sent is kept in storage; it names each record on the page too. */
 const storedKeyOf = ({
   userId,
@@ -139,9 +147,13 @@ const storedSchema = z.object({
   at: z.string(),
   queues: z.boolean(),
   key: z.string(),
-  told: z.custom<PendingQuestion["told"]>(
-    (value) => typeof value === "object" && value !== null
-  ),
+  told: z.object({
+    model: z.string(),
+    effort: z.enum(modelEfforts).optional(),
+    about: chatSubjectSchema.optional(),
+    viewing: chatSubjectSchema.optional(),
+    planMode: z.literal(true).optional(),
+  }),
   asked: z.string(),
   make: chatMakeSchema.optional(),
   start: chatStartSchema.optional(),
@@ -154,21 +166,26 @@ const storedSchema = z.object({
  * sent with its files added anew; never sent again without them.
  */
 const store = (question: UnsentQuestion): void => {
-  const { files, draftText, state, ...rest } = question;
+  const { files, draftText, state } = question;
   const words = draftText ?? question.text;
   if (!writesTyped() || words.trim() === "") {
     return;
   }
-  const kept: z.input<typeof storedSchema> = {
-    ...rest,
-    mentions: [...question.mentions],
-    text: files.length === 0 ? question.text : words,
-    state: { ...state, mayPass: state.mayPass && files.length === 0 },
-  };
   try {
+    const kept = storedSchema.parse({
+      ...question,
+      text: files.length === 0 ? question.text : words,
+      state: { ...state, mayPass: state.mayPass && files.length === 0 },
+    });
     localStorage.setItem(storedKeyOf(question), JSON.stringify(kept));
   } catch {
     // Storage refused, or full: kept only while the page is open.
+  }
+};
+
+const storeUnsent = (there: readonly PendingQuestion[]): void => {
+  for (const question of there.filter(isUnsent)) {
+    store(question);
   }
 };
 
@@ -181,12 +198,20 @@ const unstore = (gone: (key: string) => boolean): void => {
   );
 };
 
-/** The question stored as `kept`; none when it isn't one. */
-const storedOf = (kept: string | null): UnsentQuestion | undefined => {
+/**
+ * The question stored at `key`, which no box sent on this page; none when
+ * it can't be read, or was kept long enough (`keptForMs`).
+ */
+const storedAt = (key: string): UnsentQuestion | undefined => {
   try {
-    const { data } = storedSchema.safeParse(JSON.parse(kept ?? "null"));
-    // No box sent it on this page.
-    return data === undefined ? undefined : { ...data, files: [], owner: "" };
+    const { data } = storedSchema.safeParse(
+      JSON.parse(localStorage.getItem(key) ?? "null")
+    );
+    return data !== undefined &&
+      storedKeyOf(data) === key &&
+      Date.parse(data.at) > Date.now() - keptForMs
+      ? { ...data, files: [], owner: "" }
+      : undefined;
   } catch {
     return undefined;
   }
@@ -223,17 +248,31 @@ export const settleQuestion = (
   if (!there.some((each) => each.key === key)) {
     return;
   }
-  const settled = { ...question, state };
-  questions.set(
-    chatId,
-    there.map((each) => (each.key === key ? settled : each))
+  const settled = there.map((each) =>
+    each.key === key ? { ...each, state } : each
   );
-  if (isUnsent(settled)) {
-    store(settled);
+  questions.set(chatId, settled);
+  if (state === "sent") {
+    unstore((each) => each === storedKeyOf(question));
   } else {
-    unstore((each) => each === storedKeyOf(settled));
+    storeUnsent(settled.filter((each) => each.key === key));
   }
   told();
+};
+
+/**
+ * Chat `chatId` was made, or core refused to make it: none of its
+ * questions starts it any more, after a reload either, so a chat deleted
+ * since reads as gone, never as one still to be made.
+ */
+export const forgetStart = (chatId: string): void => {
+  const there = questionsIn(chatId);
+  if (there.some(({ start }) => start !== undefined)) {
+    const left = there.map(({ start: _start, ...each }) => each);
+    questions.set(chatId, left);
+    storeUnsent(left);
+    told();
+  }
 };
 
 /** Forgets every question whose stored key `gone` names, on the page and in storage: whether the page had any. */
@@ -277,20 +316,14 @@ export const forgetQuestions = (whose?: Whose): void => {
  */
 export const restoreQuestions = (userId: string): void => {
   const kept: UnsentQuestion[] = [];
-  try {
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index);
-      const question =
-        key?.startsWith(`${prefix}${userId}.`) === true
-          ? storedOf(localStorage.getItem(key))
-          : undefined;
-      if (question !== undefined && storedKeyOf(question) === key) {
-        kept.push(question);
-      }
+  // Whoever's it is, one nobody can have back goes.
+  unstore((key) => {
+    const question = storedAt(key);
+    if (question?.userId === userId) {
+      kept.push(question);
     }
-  } catch {
-    // Storage refused: nothing was kept.
-  }
+    return question === undefined;
+  });
   for (const question of kept.toSorted((a, b) => (a.at < b.at ? -1 : 1))) {
     const { chatId, key, start } = question;
     const there = questionsIn(chatId);
@@ -304,15 +337,27 @@ export const restoreQuestions = (userId: string): void => {
   told();
 };
 
-/** Another tab forgot a question (sent since, or taken back there): so does this one, unless it is sending it. */
+/**
+ * Another tab forgot a question (sent since, or taken back there): so does
+ * this one, unless it is sending it. The chat it was starting is looked for
+ * again: there if it was sent, and gone if not, unless another starts it.
+ */
 const forgottenElsewhere = ({ key, newValue }: StorageEvent): void => {
   if (key === null || newValue !== null || !key.startsWith(prefix)) {
     return;
   }
-  const isIt = (each: PendingQuestion): boolean =>
-    isUnsent(each) && storedKeyOf(each) === key;
-  if ([...questions.values()].some((there) => there.some(isIt))) {
-    forget((each) => each === key);
+  const question = [...questions.values()]
+    .flat()
+    .find((each) => isUnsent(each) && storedKeyOf(each) === key);
+  if (question === undefined) {
+    return;
+  }
+  forget((each) => each === key);
+  const { chatId } = question;
+  if (questionsIn(chatId).some(({ start }) => start !== undefined)) {
+    startTried(chatId);
+  } else {
+    startRefused(chatId);
   }
 };
 

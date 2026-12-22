@@ -1,10 +1,17 @@
 // @vitest-environment happy-dom
 import type { ChatMessage } from "@grasp-os/shared/chat";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { forgetTyped } from "../core-connection.ts";
 import { forgetChat } from "./active-chat.ts";
-import { startOf } from "./chat-starts.ts";
+import { startOf, startRefused } from "./chat-starts.ts";
 import {
   askQuestion,
   forgetQuestion,
@@ -118,7 +125,12 @@ describe("the question on its way", () => {
 });
 
 describe("a question core didn't take", () => {
+  beforeEach(() => {
+    vi.setSystemTime(at);
+  });
+
   afterEach(() => {
+    vi.useRealTimers();
     forgetTyped();
     localStorage.clear();
   });
@@ -168,6 +180,39 @@ describe("a question core didn't take", () => {
     expect(questionsIn("chat-1")).toMatchObject([
       { text: "Compare ", files: [], state: { mayPass: false } },
     ]);
+  });
+
+  it("is gone after a week, from storage too, as is one that can't be read, and the chat it was starting is started no more", () => {
+    const old: PendingQuestion = {
+      ...pending,
+      chatId: "chat-left",
+      start: { key: "6f1c1f0e-1c2b-4b4e-9d6e-0a7c4d3e2b1a", title: "Yes" },
+    };
+    askQuestion(old);
+    settleQuestion(old, refusal);
+    const late: PendingQuestion = {
+      ...pending,
+      at: "2026-11-27T09:00:00.000Z",
+    };
+    askQuestion(late);
+    settleQuestion(late, refusal);
+    localStorage.setItem("grasp.chat.unsent.ada.chat-1.key-9", "{");
+    startRefused("chat-left");
+
+    vi.setSystemTime("2026-12-03T09:00:00.000Z");
+    reloaded("ada");
+
+    expect({
+      old: questionsIn("chat-left"),
+      starts: startOf("chat-left"),
+      late: questionsIn("chat-1").length,
+      stored: keptNow().map(([key]) => key),
+    }).toStrictEqual({
+      old: [],
+      starts: undefined,
+      late: 1,
+      stored: ["grasp.chat.unsent.ada.chat-1.key-1"],
+    });
   });
 
   it("stays in storage while it is sent again, and goes from it once core took it", () => {

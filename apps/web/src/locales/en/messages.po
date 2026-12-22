@@ -11410,6 +11410,10 @@ msgstr "Grasp couldn't finish checking your changes. Try again in a moment."
 msgid "Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening."
 msgstr "Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening."
 
+#: src/chat/why-not-sent.ts
+msgid "Grasp couldn't get an answer from the AI model."
+msgstr "Grasp couldn't get an answer from the AI model."
+
 #: src/error-words.ts
 msgid "Grasp couldn't get an answer from the AI model. Try again."
 msgstr "Grasp couldn't get an answer from the AI model. Try again."
@@ -11530,6 +11534,10 @@ msgstr "Grasp is building it. This takes a minute or two."
 #: src/interview/route.tsx
 msgid "Grasp is busy for a moment. Your interview opens by itself shortly."
 msgstr "Grasp is busy for a moment. Your interview opens by itself shortly."
+
+#: src/chat/why-not-sent.ts
+msgid "Grasp is getting too many requests."
+msgstr "Grasp is getting too many requests."
 
 #: src/onboarding/waiting-for-go.tsx
 msgid "Grasp is now processing your team’s interviews as they come in. Grasp will let you know when you can start using it."
@@ -24203,6 +24211,10 @@ msgstr "The AI model gave an answer Grasp couldn't use. Try again."
 msgid "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening."
 msgstr "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening."
 
+#: src/chat/why-not-sent.ts
+msgid "The AI model is busy."
+msgstr "The AI model is busy."
+
 #: src/error-words.ts
 msgid "The AI model is busy. Try again in a few minutes."
 msgstr "The AI model is busy. Try again in a few minutes."
@@ -24211,6 +24223,10 @@ msgstr "The AI model is busy. Try again in a few minutes."
 msgid "The AI model isn't responding, probably because of an outage. Try again later."
 msgstr "The AI model isn't responding, probably because of an outage. Try again later."
 
+#: src/chat/why-not-sent.ts
+msgid "The AI model isn't responding."
+msgstr "The AI model isn't responding."
+
 #: src/error-words.ts
 msgid "The AI model isn't responding. Try again in a moment."
 msgstr "The AI model isn't responding. Try again in a moment."
@@ -24218,6 +24234,10 @@ msgstr "The AI model isn't responding. Try again in a moment."
 #: src/error-words.ts
 msgid "The AI model refused this request. Change what's asked, or tell an admin if it keeps happening."
 msgstr "The AI model refused this request. Change what's asked, or tell an admin if it keeps happening."
+
+#: src/chat/why-not-sent.ts
+msgid "The AI model took too long to answer."
+msgstr "The AI model took too long to answer."
 
 #: src/error-words.ts
 msgid "The AI model took too long to answer. Try again."
@@ -26697,6 +26717,10 @@ msgstr "This text is too long for the Brain. Split it into smaller parts."
 #: src/error-words.ts
 msgid "This took too long and was stopped. Some changes may already be saved."
 msgstr "This took too long and was stopped. Some changes may already be saved."
+
+#: src/chat/why-not-sent.ts
+msgid "This took too long to reach Grasp."
+msgstr "This took too long to reach Grasp."
 
 #: src/error-words.ts
 msgid "This took too long to reach Grasp. Check your internet connection and try again."
@@ -30410,6 +30434,10 @@ msgstr "You talked about your own work."
 #: src/error-words.ts
 msgid "You talked with Stephen already. There is nothing to remind you of."
 msgstr "You talked with Stephen already. There is nothing to remind you of."
+
+#: src/chat/why-not-sent.ts
+msgid "You were signed out."
+msgstr "You were signed out."
 
 #: src/error-words.ts
 msgid "You withdrew from this interview. Nothing more is taken from it."

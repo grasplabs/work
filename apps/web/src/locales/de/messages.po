@@ -11410,6 +11410,10 @@ msgstr "Grasp konnte Ihre Änderungen nicht fertig prüfen. Versuchen Sie es gle
 msgid "Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening."
 msgstr "Grasp konnte Ihre Anmeldung mit dem Konto Ihres Unternehmens nicht abschließen. Melden Sie sich erneut an, und wenden Sie sich an den Grasp-Support, wenn es wieder passiert."
 
+#: src/chat/why-not-sent.ts
+msgid "Grasp couldn't get an answer from the AI model."
+msgstr "Grasp konnte keine Antwort vom KI-Modell bekommen."
+
 #: src/error-words.ts
 msgid "Grasp couldn't get an answer from the AI model. Try again."
 msgstr "Grasp konnte keine Antwort vom KI-Modell bekommen. Versuchen Sie es erneut."
@@ -11530,6 +11534,10 @@ msgstr "Grasp baut gerade daran. Das dauert ein, zwei Minuten."
 #: src/interview/route.tsx
 msgid "Grasp is busy for a moment. Your interview opens by itself shortly."
 msgstr "Grasp ist gerade kurz ausgelastet. Dein Interview öffnet sich gleich von selbst."
+
+#: src/chat/why-not-sent.ts
+msgid "Grasp is getting too many requests."
+msgstr "Grasp erhält zu viele Anfragen."
 
 #: src/onboarding/waiting-for-go.tsx
 msgid "Grasp is now processing your team’s interviews as they come in. Grasp will let you know when you can start using it."
@@ -24203,6 +24211,10 @@ msgstr "Das KI-Modell hat eine Antwort gegeben, die Grasp nicht verwenden konnte
 msgid "The AI model is busy right now. Try again in a few minutes, or ask an admin to check the spending limit if it keeps happening."
 msgstr "Das KI-Modell ist gerade ausgelastet. Versuchen Sie es in ein paar Minuten noch einmal, oder bitten Sie einen Admin, das Ausgabenlimit zu prüfen, wenn es wieder passiert."
 
+#: src/chat/why-not-sent.ts
+msgid "The AI model is busy."
+msgstr "Das KI-Modell ist ausgelastet."
+
 #: src/error-words.ts
 msgid "The AI model is busy. Try again in a few minutes."
 msgstr "Das KI-Modell ist ausgelastet. Versuchen Sie es in ein paar Minuten noch einmal."
@@ -24211,6 +24223,10 @@ msgstr "Das KI-Modell ist ausgelastet. Versuchen Sie es in ein paar Minuten noch
 msgid "The AI model isn't responding, probably because of an outage. Try again later."
 msgstr "Das KI-Modell antwortet nicht, wahrscheinlich wegen einer Störung beim Anbieter. Versuchen Sie es später noch einmal."
 
+#: src/chat/why-not-sent.ts
+msgid "The AI model isn't responding."
+msgstr "Das KI-Modell antwortet nicht."
+
 #: src/error-words.ts
 msgid "The AI model isn't responding. Try again in a moment."
 msgstr "Das KI-Modell antwortet nicht. Versuchen Sie es gleich noch einmal."
@@ -24218,6 +24234,10 @@ msgstr "Das KI-Modell antwortet nicht. Versuchen Sie es gleich noch einmal."
 #: src/error-words.ts
 msgid "The AI model refused this request. Change what's asked, or tell an admin if it keeps happening."
 msgstr "Das KI-Modell hat diese Anfrage abgelehnt. Ändern Sie die Anfrage, oder sagen Sie einem Admin Bescheid, wenn es wieder passiert."
+
+#: src/chat/why-not-sent.ts
+msgid "The AI model took too long to answer."
+msgstr "Das KI-Modell hat zu lange für eine Antwort gebraucht."
 
 #: src/error-words.ts
 msgid "The AI model took too long to answer. Try again."
@@ -26697,6 +26717,10 @@ msgstr "Dieser Text ist zu lang für das Brain. Teilen Sie ihn in kleinere Teile
 #: src/error-words.ts
 msgid "This took too long and was stopped. Some changes may already be saved."
 msgstr "Das hat zu lange gedauert und wurde gestoppt. Einige Änderungen sind möglicherweise schon gespeichert."
+
+#: src/chat/why-not-sent.ts
+msgid "This took too long to reach Grasp."
+msgstr "Das hat zu lange gebraucht, um Grasp zu erreichen."
 
 #: src/error-words.ts
 msgid "This took too long to reach Grasp. Check your internet connection and try again."
@@ -30410,6 +30434,10 @@ msgstr "Du hast über deine eigene Arbeit gesprochen."
 #: src/error-words.ts
 msgid "You talked with Stephen already. There is nothing to remind you of."
 msgstr "Sie haben schon mit Stephen gesprochen. Es gibt nichts, woran wir Sie erinnern müssten."
+
+#: src/chat/why-not-sent.ts
+msgid "You were signed out."
+msgstr "Sie waren abgemeldet."
 
 #: src/error-words.ts
 msgid "You withdrew from this interview. Nothing more is taken from it."
