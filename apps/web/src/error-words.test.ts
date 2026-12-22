@@ -628,6 +628,21 @@ describe("a refusal's text", () => {
     );
   });
 
+  it("says who can wake a paused teammate: the reader, its owner by name, or its owner where core names nobody", () => {
+    i18n.loadAndActivate({ locale: "nl", messages: dutch });
+    expect(
+      [
+        teammateErrors.create("teammate.paused", { canWake: true }),
+        teammateErrors.create("teammate.paused", { ownerName: "Ann" }),
+        teammateErrors.create("teammate.paused"),
+      ].map((error) => failureText(error))
+    ).toStrictEqual([
+      "Deze teamgenoot staat op pauze. Maak die eerst wakker.",
+      "Deze teamgenoot staat op pauze. Ann kan die wakker maken.",
+      "Deze teamgenoot staat op pauze. De eigenaar kan die wakker maken.",
+    ]);
+  });
+
   it("names the version that prevents erasure and explains permanent retention", () => {
     const blocked = [true, false].map((revoked) =>
       failureText({

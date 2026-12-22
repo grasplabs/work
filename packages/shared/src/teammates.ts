@@ -19,7 +19,8 @@ export const teammateErrors = defineErrorFamily({
   "teammate.not_found": "This isn’t here any more. Go back to Teammates.",
   "teammate.forbidden": "You can’t do that with this teammate.",
   "teammate.conflict": "This changed in the meantime. Load the page again.",
-  "teammate.paused": "This teammate is paused. Wake it up first.",
+  // Who can wake it is in the details (core's teammate-access.ts `refusePaused`).
+  "teammate.paused": "This teammate is paused. Its owner can wake it up.",
   "teammate.outside_off":
     "This teammate may not write to people outside the company.",
   "teammate.changed":

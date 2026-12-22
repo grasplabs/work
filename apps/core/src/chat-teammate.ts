@@ -1,7 +1,12 @@
 import { teammateIdSchema } from "@grasp-os/shared/teammates";
 
 import { teammateObject } from "./durable-objects.ts";
-import { live, refuse } from "./teammate-access.ts";
+import {
+  live,
+  readsPlaybook,
+  refuse,
+  refusePaused,
+} from "./teammate-access.ts";
 
 // The teammate a chat is with (`ChatBinding.about`), as the chat's person
 // may have it now: read by its ID alone as a question comes and again
@@ -24,12 +29,13 @@ export interface ChatTeammate {
 
 /**
  * Teammate `id` as `personId` may chat with it, each in a chat of their
- * own: its owner and its backup with its playbook, also while it is
- * paused; any other colleague without it, and only while it is active, as
- * for any new work (`teammate.paused`). A colleague's chat isn't told
- * that there is a playbook either: the model can't give away what it never
- * had. Refused as one that isn't there (`teammate.not_found`) for a
- * guest, and once it, its owner or the person is gone.
+ * own: its owner also while it is paused; anyone else, its backup too, only
+ * while it is active, as for any new work (`teammate.paused`). Its playbook
+ * is told to who may read it in its settings (`readsPlaybook`). Anyone
+ * else's chat isn't told that there is one either: the model can't give
+ * away what it never had. Refused as one that isn't there
+ * (`teammate.not_found`) for a guest, and once it, its owner or the person
+ * is gone.
  */
 export const chatTeammate = async (
   env: Env,
@@ -43,10 +49,13 @@ export const chatTeammate = async (
   const key = { teammateId: parsed.data };
   const row = await live(env, personId, key);
   const told = { name: row.name, role: row.role, ownerName: row.owner_name };
-  if (row.owner_id !== personId && row.backup_id !== personId) {
+  if (row.state !== "active" && row.owner_id !== personId) {
+    return refusePaused(row, personId);
+  }
+  if (!readsPlaybook(row, personId)) {
     // What an owner chooses to share of a playbook with colleagues would be
     // told here, and nowhere else.
-    return row.state === "active" ? told : refuse("paused");
+    return told;
   }
   const desk = teammateObject(env, key.teammateId);
   return { ...told, playbook: await desk.instructions(personId, key) };

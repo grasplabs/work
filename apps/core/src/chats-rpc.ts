@@ -452,7 +452,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
 
   /**
    * Makes chat `chatId`, which `start` names, unless that start made it
-   * already: its builder role checked only for a new one.
+   * already: its builder role, and whether its person may chat with the
+   * teammate it is with, checked only for a new one, before it is made, so
+   * a refused start leaves no chat behind.
    */
   async #start(
     person: Identity,
@@ -466,6 +468,9 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
     if (!(await chats.chatStartedWith(chatId, person.userId, start.key))) {
       if (start.make !== undefined) {
         requireBuilder(person);
+      }
+      if (start.about !== undefined) {
+        await this.#aboutOf(person, start.about);
       }
       await chats.startChat(chatId, person.userId, {
         ...start,

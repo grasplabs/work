@@ -28,7 +28,7 @@ import { mockIdp } from "./idp.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { SentRequest } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
-import { outcome, signedInApi, unique } from "./sign-in.ts";
+import { outcome, refusal, signedInApi, unique } from "./sign-in.ts";
 import { setup } from "./teammate-review.ts";
 
 // A chat with a teammate (`ChatBinding.about`), from the page's call to
@@ -98,8 +98,17 @@ const finnOf = async (
     erase: async () => {
       await teammates.erase(key());
     },
+    playbookFor: async (reader: Person) => {
+      await reader.api.teammates.playbook(key());
+    },
   };
 };
+
+/** A file someone attaches. */
+const prices = () => ({
+  name: "prices.csv",
+  bytes: new TextEncoder().encode("Desk,100"),
+});
 
 /** What `request` sent the model: its instructions and its messages. */
 const bodyOf = (request: SentRequest | undefined) =>
@@ -172,13 +181,49 @@ const idsOf = async (read: Promise<{ id: string }[]>): Promise<string[]> => {
   return chats.map(({ id }) => id);
 };
 
-/** What becomes of `person` starting a chat with the teammate `id`. */
-const startWith = async (person: Person, id: string): Promise<string> =>
-  await outcome(
-    startChat(person.api.chats, "Who are you?", {
-      about: { kind: "teammate", id },
-    })
-  );
+/**
+ * What becomes of `person` starting a chat with the teammate `id`, by a
+ * question and by a file: the refusal with what it says of who can wake
+ * it, and whether a chat was made.
+ */
+const startsWith = async ({ api: { chats } }: Person, id: string) => {
+  const about = { kind: "teammate", id } as const;
+  const start = () => ({ key: crypto.randomUUID(), title: "Finn", about });
+  const ways = {
+    question: async (chatId: string) => {
+      await chats.send(chatId, { text: "Hi?", model, about, start: start() });
+    },
+    file: async (chatId: string) => {
+      await chats.attachFile(chatId, prices(), crypto.randomUUID(), start());
+    },
+  };
+  const became = async (go: (chatId: string) => Promise<void>) => {
+    const chatId = crypto.randomUUID();
+    const refused = await refusal(go(chatId));
+    return {
+      refused:
+        refused === "ok"
+          ? null
+          : z
+              .object({ code: z.string(), details: z.unknown().optional() })
+              .parse(refused),
+      chat: await outcome(chats.summary(chatId)),
+    };
+  };
+  return {
+    question: await became(ways.question),
+    file: await became(ways.file),
+  };
+};
+
+/** What `startsWith` finds of a start refused, whichever way: no chat. */
+const noChat = (code: string, details?: Record<string, unknown>) => {
+  const became = {
+    refused: { code, ...(details === undefined ? {} : { details }) },
+    chat: "agent.chat_not_found",
+  };
+  return { question: became, file: became };
+};
 
 /** A question long enough that a few outgrow a small window. */
 const longQuestion = (turn: number): string =>
@@ -233,7 +278,7 @@ describe("a chat with a teammate", slow, () => {
     });
   });
 
-  it("tells a colleague's model whose teammate it is and nothing of a playbook, until they are its backup, and never again once they aren't", async () => {
+  it("tells the model of anyone but its owner whose teammate it is and nothing of a playbook, its backup's too, as they can't read it in its settings", async () => {
     const [ann, ben] = [await member(idp), await member(idp)];
     const secret = `Our floor price is ${unique()}.`;
     const finn = await finnOf(ann, { playbook: secret });
@@ -244,42 +289,28 @@ describe("a chat with a teammate", slow, () => {
     });
     const tab = await openTab(chats, chatId);
     await settled(tab);
-    const askNext = async (question: string) => {
-      await ask(chats, chatId, question);
-      await answered(tab, question);
-      return notesIn(provider.requests.at(-1));
-    };
-    const asColleague = {
-      notes: notesIn(provider.requests.at(-1)),
-      secret: sentText(provider.requests).includes(secret),
-    };
+    const asColleague = notesIn(provider.requests.at(-1));
     await finn.update({ backupId: ben.userId });
-    const asBackup = await askNext("And now?");
-    await finn.update({ backupId: null });
-    const from = provider.requests.length;
-    const after = await askNext("What was your floor price?");
+    await ask(chats, chatId, "What is your floor price?");
+    await answered(tab, "What is your floor price?");
 
     expect({
       asColleague,
-      asBackup,
-      after,
-      sentAfter: sentText(provider.requests.slice(from)).includes(secret),
-      kept: await keeps(ben, chatId, secret),
-      // What it does keep is found so.
-      question: await keeps(ben, chatId, "What was your floor price?"),
+      asBackup: notesIn(provider.requests.at(-1)),
+      told: sentText(provider.requests).includes(secret),
+      settings: await outcome(finn.playbookFor(ben)),
     }).toStrictEqual({
-      asColleague: { notes: [noteOf(nameOf(ann))], secret: false },
-      asBackup: [noteOf(nameOf(ann), secret)],
-      after: [noteOf(nameOf(ann))],
-      sentAfter: false,
-      kept: false,
-      question: true,
+      asColleague: [noteOf(nameOf(ann))],
+      asBackup: [noteOf(nameOf(ann))],
+      told: false,
+      settings: "teammate.forbidden",
     });
   });
 
-  it("follows the teammate to its new owner, whose playbook the one before no longer gets", async () => {
+  it("follows the teammate to its new owner: the one before gets its playbook no more, and finds none in what their chat keeps", async () => {
     const [ann, admin] = [await member(idp), await signedInApi(idp, "admin")];
-    const finn = await finnOf(ann, {});
+    const playbook = `Our floor price is ${unique()}.`;
+    const finn = await finnOf(ann, { playbook });
     const provider = await answeringProvider(() => says("Noted."));
     const { chats } = ann.api;
     const chatId = await startChat(chats, "Who are you?", {
@@ -287,6 +318,7 @@ describe("a chat with a teammate", slow, () => {
     });
     const tab = await openTab(chats, chatId);
     await settled(tab);
+    const asOwnerBefore = notesIn(provider.requests.at(-1));
     await finn.update({ ownerId: admin.userId }, admin);
     // It is handed over paused: to all but its new owner.
     const paused = await outcome(ask(chats, chatId, "Still there?"));
@@ -300,45 +332,57 @@ describe("a chat with a teammate", slow, () => {
     await answered(tab, "Whose are you?");
 
     expect({
+      asOwnerBefore,
       paused,
       forOwner,
       forFormer: notesIn(provider.requests.at(-1)),
+      kept: await keeps(ann, chatId, playbook),
+      // What it does keep is found so.
+      question: await keeps(ann, chatId, "Whose are you?"),
     }).toStrictEqual({
+      asOwnerBefore: [noteOf(nameOf(ann), playbook)],
       paused: "teammate.paused",
-      forOwner: [noteOf(nameOf(admin), setup.playbook)],
+      forOwner: [noteOf(nameOf(admin), playbook)],
       forFormer: [noteOf(nameOf(admin))],
+      kept: false,
+      question: true,
     });
   });
 
-  it("takes no question for one that is paused, but from its owner and backup, nor for one that isn't there", async () => {
-    const [ann, ben, cas] = [
+  it("starts no chat for one that is paused, but its owner's, saying who can wake it, nor for one that isn't there", async () => {
+    const [ann, ben, cas, admin] = [
       await member(idp),
       await member(idp),
       await member(idp),
+      await signedInApi(idp, "admin"),
     ];
     const finn = await finnOf(ann, { backup: ben });
     await finn.update({ state: "paused" });
     const provider = await answeringProvider(() => says("Noted."));
     const refused = {
-      paused: await startWith(cas, finn.about.id),
-      unknown: await startWith(cas, `tm_${crypto.randomUUID()}`),
-      forged: await startWith(cas, "' or 1=1 --"),
+      colleague: await startsWith(cas, finn.about.id),
+      backup: await startsWith(ben, finn.about.id),
+      admin: await startsWith(admin, finn.about.id),
+      unknown: await startsWith(cas, `tm_${crypto.randomUUID()}`),
+      forged: await startsWith(cas, "' or 1=1 --"),
       asked: provider.requests.length,
     };
+    const wokenByAnn = noChat("teammate.paused", { ownerName: nameOf(ann) });
+    const made = { refused: null, chat: "ok" };
 
     expect({
       refused,
-      owner: await startWith(ann, finn.about.id),
-      backup: await startWith(ben, finn.about.id),
+      owner: await startsWith(ann, finn.about.id),
     }).toStrictEqual({
       refused: {
-        paused: "teammate.paused",
-        unknown: "teammate.not_found",
-        forged: "teammate.not_found",
+        colleague: wokenByAnn,
+        backup: wokenByAnn,
+        admin: noChat("teammate.paused", { canWake: true }),
+        unknown: noChat("teammate.not_found"),
+        forged: noChat("teammate.not_found"),
         asked: 0,
       },
-      owner: "ok",
-      backup: "ok",
+      owner: { question: made, file: made },
     });
   });
 
@@ -355,9 +399,18 @@ describe("a chat with a teammate", slow, () => {
       return toolStep("searchBrain", { question: "Where is the invoice?" });
     });
     const { chats } = ann.api;
-    const chatId = await startChat(chats, "Who are you?", {
-      about: finn.about,
-    });
+    const chatId = crypto.randomUUID();
+    const key = crypto.randomUUID();
+    const start = async () => {
+      await chats.send(chatId, {
+        key,
+        text: "Who are you?",
+        model,
+        about: finn.about,
+        start: { key, title: "Finn" },
+      });
+    };
+    await start();
     const tab = await openTab(chats, chatId);
     await settled(tab);
     await ask(chats, chatId, "Where is the invoice?");
@@ -374,12 +427,15 @@ describe("a chat with a teammate", slow, () => {
     expect({
       asked: provider.requests.length,
       again: await outcome(ask(chats, chatId, "Finn?")),
+      // A page that never heard the first call's answer sends it again.
+      repeated: await outcome(start()),
       after: provider.requests.length,
       read: tab.shown().slice(0, 2),
       found: await idsOf(chats.listForSubject(finn.about)),
     }).toStrictEqual({
       asked: 2,
       again: "teammate.not_found",
+      repeated: "ok",
       after: 2,
       read: [
         { role: "user", text: "Who are you?" },
@@ -496,17 +552,13 @@ describe("a chat with a teammate", slow, () => {
     await settled(await openTab(chats, latest));
     const ordinary = await startChat(chats, "Ordinary?");
     await settled(await openTab(chats, ordinary));
-    // Started by a file, before anything is asked in it.
+    // Started by a file, and nothing asked in it.
     const byFile = crypto.randomUUID();
-    await chats.attachFile(
-      byFile,
-      {
-        name: "prices.csv",
-        bytes: new TextEncoder().encode("Desk,100"),
-      },
-      crypto.randomUUID(),
-      { key: crypto.randomUUID(), title: "Prices", ...about }
-    );
+    await chats.attachFile(byFile, prices(), crypto.randomUUID(), {
+      key: crypto.randomUUID(),
+      title: "Prices",
+      ...about,
+    });
     const theirs = await startChat(ben.api.chats, "Mine?", about);
     await settled(await openTab(ben.api.chats, theirs));
 
@@ -515,7 +567,7 @@ describe("a chat with a teammate", slow, () => {
       async () => {
         await expect(
           idsOf(elsewhere.listForSubject(finn.about))
-        ).resolves.toStrictEqual([byFile, latest, older]);
+        ).resolves.toStrictEqual([latest, older]);
         const hits = await elsewhere.search(word);
         expect(hits.map(({ chat }) => chat.about)).toStrictEqual([finn.about]);
       },
@@ -537,7 +589,7 @@ describe("a chat with a teammate", slow, () => {
       listed: [ordinary],
       archived: [],
       pushed: [ordinary],
-      left: [byFile, latest],
+      left: [latest],
       bens: [theirs],
     });
   });

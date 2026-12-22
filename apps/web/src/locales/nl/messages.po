@@ -29201,6 +29201,14 @@ msgid "This teammate has no owner. Choose one first."
 msgstr "Deze teamgenoot heeft geen eigenaar. Kies er eerst een."
 
 #: src/error-words.ts
+msgid "This teammate is paused. {ownerName} can wake it up."
+msgstr "Deze teamgenoot staat op pauze. {ownerName} kan die wakker maken."
+
+#: src/error-words.ts
+msgid "This teammate is paused. Its owner can wake it up."
+msgstr "Deze teamgenoot staat op pauze. De eigenaar kan die wakker maken."
+
+#: src/error-words.ts
 msgid "This teammate is paused. Wake it up first."
 msgstr "Deze teamgenoot staat op pauze. Maak die eerst wakker."
 

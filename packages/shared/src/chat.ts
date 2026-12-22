@@ -1910,10 +1910,11 @@ export interface ChatQuestion {
    *
    * Or the teammate the chat is with, by its ID alone: any member may have
    * chats of their own with one they can see. Core looks it up at every
-   * question and has it answer as itself: with its playbook for its owner
-   * and its backup, by its name and role alone for anyone else, for whom
-   * one that is paused takes no questions (`teammate.paused`). One that
-   * isn't there, or not for them, is `teammate.not_found`.
+   * question and has it answer as itself: with its playbook for its owner,
+   * by its name and role alone for anyone else, for whom one that is
+   * paused takes no questions (`teammate.paused`). One that isn't there, or
+   * not for them, is `teammate.not_found`. A first question refused so
+   * makes no chat.
    */
   about?: ChatAbout;
   /**
@@ -2118,8 +2119,9 @@ export interface ChatsApi {
   summary: (chatId: string) => Promise<ChatSummary>;
   /**
    * A page of the person's own chats about an App or a workflow
-   * (`ChatBinding.about`), as `list` gives one. Only for someone who may
-   * change it: not an archived App. Or of their own chats with a teammate,
+   * (`ChatBinding.about`), as `list` gives one, none that nothing was asked
+   * in. Only for someone who may change it: not an archived App. Or of
+   * their own chats with a teammate,
    * the latest first, on whatever device each was started: theirs to read
    * also once the teammate is paused or gone.
    */

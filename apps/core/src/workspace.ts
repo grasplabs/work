@@ -1427,8 +1427,9 @@ export class Workspace extends CoreObject {
    * `before`. Those they archived only with `archived`, and then only
    * those. With `about`, only those about that App or workflow, or with
    * that teammate (`ChatBinding.about`), as their own objects told last, by
-   * the index on it (`chats_subject`); without, those of the ordinary list
-   * (`ordinary`). Read by the index on the list's order, so a page costs its rows, however many
+   * the index on it (`chats_subject`), and none nothing was asked in: one
+   * whose first question was refused is no chat to carry on in. Without,
+   * those of the ordinary list (`ordinary`). Read by the index on the list's order, so a page costs its rows, however many
    * chats there are: SQLite plans the page after `before` as `SEARCH chats
    * USING INDEX chats_person (person_id=? AND (last_at,id)<(?,?))`, in
    * the index's order, with no sort.
@@ -1448,7 +1449,8 @@ export class Workspace extends CoreObject {
             ? ordinary
             : and(
                 eq(chats.subjectKind, about.kind),
-                eq(chats.subjectId, about.id)
+                eq(chats.subjectId, about.id),
+                isNotNull(chats.lastMessageId)
               ),
           archived ? isNotNull(chats.archivedAt) : isNull(chats.archivedAt),
           before === undefined
