@@ -63,6 +63,11 @@ msgstr "(antes: {before})"
 msgid "{0, plural, =0 {Nobody found by that name} one {# person found} other {# people found}}"
 msgstr "{0, plural, =0 {No hay nadie con ese nombre} one {# persona encontrada} other {# personas encontradas}}"
 
+#. placeholder {0}: read.more
+#: src/connections/installed-accounts.tsx
+msgid "{0, plural, one {{app} lists # more account that isn't shown here.} other {{app} lists # more accounts that aren't shown here.}}"
+msgstr "{0, plural, one {{app} muestra # cuenta más que no aparece aquí.} other {{app} muestra # cuentas más que no aparecen aquí.}}"
+
 #. placeholder {0}: teams.length
 #: src/onboarding/plan-story.tsx
 #: src/onboarding/team-step.tsx
@@ -240,6 +245,11 @@ msgstr "Dirección de {app}"
 #: src/connections/connect-dialog.tsx
 msgid "{app} address at {under}"
 msgstr "Dirección de {app} en {under}"
+
+#. app is the app's name.
+#: src/connections/installed-accounts.tsx
+msgid "{app} couldn't tell Grasp where its app is installed right now."
+msgstr "{app} no ha podido decirle a Grasp dónde está instalada su app en este momento."
 
 #: src/connections/connect-dialog.tsx
 msgid "{app} didn't accept these sign-in details. Check them and try again."
@@ -2714,6 +2724,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Account owner"
 msgstr "Responsable de la cuenta"
 
+#: src/connections/installed-accounts.tsx
+msgid "Accounts at {app} where Grasp's app is installed"
+msgstr "Cuentas en {app} donde está instalada la app de Grasp"
+
 #: ../research/client/info.tsx
 msgid "Across visits, Grasp keeps your first screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
 msgstr "Grasp guarda la categoría de tamaño de pantalla de tu primera visita y, a lo largo de todas tus visitas, el tiempo de habla estimado, las pausas, los solapamientos, los tiempos de respuesta y los posibles problemas de micrófono o conexión. Estas mediciones no contienen audio."
@@ -4750,6 +4764,10 @@ msgstr "Te preguntó sobre {list}"
 msgid "Asking"
 msgstr "Preguntando"
 
+#: src/connections/installed-accounts.tsx
+msgid "Asking {app} where Grasp's app is installed…"
+msgstr "Preguntando a {app} dónde está instalada la app de Grasp…"
+
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
 msgstr "Pidiendo conectar {binding}"
@@ -5646,6 +5664,10 @@ msgstr "Cambiar lo suyo"
 #: src/apps/app-workflows.tsx
 msgid "Change what {alias} starts"
 msgstr "Cambiar lo que inicia {alias}"
+
+#: src/connections/installed-accounts.tsx
+msgid "Change where it's installed"
+msgstr "Cambiar instalación"
 
 #: src/error-words.ts
 msgid "Change who can use the company's first agent, and what it may do, on its own page under Access."
@@ -11766,6 +11788,23 @@ msgstr "La IA de Grasp todavía no está configurada aquí. Un administrador pue
 msgid "Grasp’s AI or your own keys"
 msgstr "La IA de Grasp o tus propias claves"
 
+#. app is the app's name.
+#: src/connections/installed-accounts.tsx
+msgid "Grasp's app isn't installed on any account at {app} that this connection reaches. If you asked an owner there to install it, it shows here once they approve."
+msgstr "La app de Grasp no está instalada en ninguna cuenta de {app} a la que llegue esta conexión. Si le pediste a un propietario de allí que la instale, aparecerá aquí en cuanto lo apruebe."
+
+#: src/connections/installed-accounts.tsx
+msgid "Grasp's app reaches everything in it."
+msgstr "La app de Grasp llega a todo lo que contiene."
+
+#: src/connections/installed-accounts.tsx
+msgid "Grasp's app reaches only the accounts at {app} it is installed on."
+msgstr "La app de Grasp solo llega a las cuentas de {app} en las que está instalada."
+
+#: src/connections/installed-accounts.tsx
+msgid "Grasp's app reaches only what was selected in it."
+msgstr "La app de Grasp solo llega a lo que se seleccionó en ella."
+
 #: src/settings/stephen-settings.tsx
 msgid "Grasp's chat"
 msgstr "El chat de Grasp"
@@ -17467,6 +17506,7 @@ msgid "Or withdraw: nothing you said is used from now on, and you can still read
 msgstr "O retírate: nada de lo que dijiste se usa a partir de ahora, y todavía puedes leerlo aquí."
 
 #: src/agents/tabs.tsx
+#: src/connections/installed-accounts.tsx
 #: src/routes/_shell.settings.workspace.tsx
 #: src/settings/org-card.tsx
 msgid "Organization"
@@ -18052,6 +18092,10 @@ msgstr "Personal"
 #: src/apps/resource-bindings.tsx
 msgid "Personal — works only for you"
 msgstr "Personal — solo funciona para ti"
+
+#: src/connections/installed-accounts.tsx
+msgid "Personal account"
+msgstr "Cuenta personal"
 
 #: src/agents/own-agents-admin.tsx
 #: src/routes/_shell.settings.workspace.tsx
@@ -19026,6 +19070,10 @@ msgstr "Leyendo el espacio de trabajo"
 #: src/activity/audit-words.ts
 msgid "Reading what changed at a connection failed"
 msgstr "Falló la lectura de lo que cambió en una conexión"
+
+#: src/connections/installed-accounts.tsx
+msgid "Reading where Grasp's app is installed"
+msgstr "Leyendo dónde está instalada la app de Grasp"
 
 #: src/connections/app/words.ts
 msgctxt "a service's tools that only read"
@@ -23298,9 +23346,15 @@ msgctxt "the theme's colours"
 msgid "Surface"
 msgstr "Superficie"
 
+#: src/connections/installed-accounts.tsx
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Suspendido"
+
+#. Under an account Grasp's app is installed on at an app; app is the app's name.
+#: src/connections/installed-accounts.tsx
+msgid "Suspended at {app}. Grasp's app reaches nothing in it until it is unsuspended there."
+msgstr "Suspendida en {app}. La app de Grasp no llega a nada de ella hasta que se reactive allí."
 
 #: src/interview/composer.tsx
 msgid "Switch back to voice"
@@ -27134,6 +27188,7 @@ msgstr "Try / Si falla"
 #: src/chat/models-unavailable.tsx
 #: src/chat/thread.tsx
 #: src/connections/connection-tools.tsx
+#: src/connections/installed-accounts.tsx
 #: src/connections/sync-places.tsx
 #: src/drafts/draft-history.tsx
 #: src/drafts/publish-popover.tsx
@@ -29072,6 +29127,14 @@ msgstr "Lugar"
 #: src/onboarding/sources-step.tsx
 msgid "Where does your company’s knowledge live?"
 msgstr "¿Dónde está el conocimiento de tu empresa?"
+
+#: src/connections/installed-accounts.tsx
+msgid "Where Grasp's app is installed"
+msgstr "Dónde está instalada la app de Grasp"
+
+#: src/connections/installed-accounts.tsx
+msgid "Where Grasp's app is installed for {label}"
+msgstr "Dónde está instalada la app de Grasp para {label}"
 
 #: src/workflows/step-inspector.tsx
 msgid "Where in the event's data to look, like /orderId. Leave it empty to take any."

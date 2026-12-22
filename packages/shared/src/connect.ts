@@ -959,6 +959,54 @@ export const finishInstallSchema = flowReturnSchema;
 export type FinishInstall = FlowReturn;
 
 /**
+ * `ConnectApi.installedAccounts`'s request: the person, and their
+ * connection whose accounts to read.
+ */
+export const installedAccountsRequestSchema = z.strictObject({
+  person: connectionPersonSchema,
+  connectionId: connectionIdSchema,
+});
+export type InstalledAccountsRequest = z.input<
+  typeof installedAccountsRequestSchema
+>;
+
+/**
+ * `ConnectApi.startInstall`'s request: the person, their connection, and
+ * where its sign-in went: the deployment's `origin` and its relay
+ * (`callbackOrigin`), as `startConnectionSchema`'s, and the path to go
+ * back to.
+ */
+export const startInstallSchema = startConnectionSchema
+  .pick({ person: true, origin: true, returnTo: true })
+  .extend({ connectionId: connectionIdSchema, callbackOrigin: z.url() });
+export type StartInstall = z.input<typeof startInstallSchema>;
+
+/**
+ * One account at a vendor that Grasp's app is installed on, as the vendor
+ * lists it to the person whose connection read it: its name, shown as
+ * text alone; whether it is an organization or a person's own account,
+ * where the vendor said one of the two; whether the app reaches all of
+ * it or only what was selected there, likewise; and whether the vendor
+ * suspended the app there.
+ */
+export interface InstalledAccount {
+  name: string;
+  kind?: "organization" | "personal";
+  reach?: "all" | "selected";
+  suspended: boolean;
+}
+
+/**
+ * Where Grasp's app at a connection's vendor is installed, as the vendor
+ * answered just now: the accounts of its first answer (`InstalledAccount`)
+ * and how many more it counts than those (`more`); or that it couldn't be
+ * read now (`read: false`).
+ */
+export type InstalledAccounts =
+  | { read: true; accounts: InstalledAccount[]; more: number }
+  | { read: false };
+
+/**
  * What finishing a flow made: the connection, where its person goes back
  * to, and, where Grasp's app at the vendor they signed in with is
  * installed nowhere they can reach yet, its install page with the state
@@ -1771,6 +1819,24 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * picked; null when the connection syncs no picked places. Admins only.
    */
   syncPlaces: (connectionId: string) => Promise<SharedSyncPlaces | null>;
+  /**
+   * Where Grasp's app at the vendor of the connection `connectionId` is
+   * installed, read now from the vendor (connect's `installedAccounts`);
+   * null where the page shows nothing of it. Only for whoever may manage
+   * the connection: its owner, or an admin for a shared one.
+   */
+  installedAccounts: (
+    connectionId: string
+  ) => Promise<InstalledAccounts | null>;
+  /**
+   * The address to send the browser to, to add or change where Grasp's
+   * app at the connection's vendor is installed, coming back to
+   * `returnTo` on this deployment as a connection's install leg does.
+   */
+  startInstall: (request: {
+    connectionId: string;
+    returnTo: string;
+  }) => Promise<{ url: string }>;
   /**
    * Sets which places of the shared connection the sync `feed` reads: the
    * whole set, replacing the one before, from the picks the page started
@@ -3507,6 +3573,23 @@ export interface ConnectApi
    * connection stays as it is whatever the count says.
    */
   finishInstall: (request: FinishInstall) => Promise<InstallReturn>;
+  /**
+   * Where Grasp's app at the vendor of `connectionId` is installed, read
+   * now with the connection's token; null where its built-in lists no
+   * accounts, Grasp's app didn't sign it in, the deployment names no
+   * install page, or it isn't active. Only for whoever may manage it.
+   */
+  installedAccounts: (
+    request: InstalledAccountsRequest
+  ) => Promise<InstalledAccounts | null>;
+  /**
+   * The install page of Grasp's app at the vendor of `connectionId`, with a
+   * state that brings its person back through the relay as a flow's
+   * install leg does (`FlowFinished.install`), to add or change where it is
+   * installed. Only for whoever may manage it, and only where
+   * `installedAccounts` reads its accounts.
+   */
+  startInstall: (request: StartInstall) => Promise<{ url: string }>;
   sealedChatSecret: (
     binding: Pick<SealChatSecret, "userId" | "chatId" | "callId" | "target">
   ) => Promise<SealedChatSecret | undefined>;

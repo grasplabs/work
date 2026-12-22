@@ -63,6 +63,11 @@ msgstr "(was {before})"
 msgid "{0, plural, =0 {Nobody found by that name} one {# person found} other {# people found}}"
 msgstr "{0, plural, =0 {Niemand gevonden met die naam} one {# persoon gevonden} other {# mensen gevonden}}"
 
+#. placeholder {0}: read.more
+#: src/connections/installed-accounts.tsx
+msgid "{0, plural, one {{app} lists # more account that isn't shown here.} other {{app} lists # more accounts that aren't shown here.}}"
+msgstr "{0, plural, one {{app} noemt nog # account dat hier niet wordt getoond.} other {{app} noemt nog # accounts die hier niet worden getoond.}}"
+
 #. placeholder {0}: teams.length
 #: src/onboarding/plan-story.tsx
 #: src/onboarding/team-step.tsx
@@ -240,6 +245,11 @@ msgstr "{app}-adres"
 #: src/connections/connect-dialog.tsx
 msgid "{app} address at {under}"
 msgstr "{app}-adres bij {under}"
+
+#. app is the app's name.
+#: src/connections/installed-accounts.tsx
+msgid "{app} couldn't tell Grasp where its app is installed right now."
+msgstr "{app} kon Grasp nu niet laten weten waar de app is geïnstalleerd."
 
 #: src/connections/connect-dialog.tsx
 msgid "{app} didn't accept these sign-in details. Check them and try again."
@@ -2714,6 +2724,10 @@ msgctxt "what the Brain remembers about something"
 msgid "Account owner"
 msgstr "Accounteigenaar"
 
+#: src/connections/installed-accounts.tsx
+msgid "Accounts at {app} where Grasp's app is installed"
+msgstr "Accounts bij {app} waarop de app van Grasp is geïnstalleerd"
+
 #: ../research/client/info.tsx
 msgid "Across visits, Grasp keeps your first screen size category, estimated speaking time, pauses, overlap, response delays and any microphone or connection problems. These measurements contain no audio."
 msgstr "Grasp bewaart voor alle bezoeken samen de schermgroottecategorie van je eerste bezoek, de geschatte spreektijd, pauzes, overlap, reactietijden en eventuele problemen met je microfoon of verbinding. Deze metingen bevatten geen audio."
@@ -4750,6 +4764,10 @@ msgstr "Vroeg je naar {list}"
 msgid "Asking"
 msgstr "Vragen"
 
+#: src/connections/installed-accounts.tsx
+msgid "Asking {app} where Grasp's app is installed…"
+msgstr "{app} wordt gevraagd waar de app van Grasp is geïnstalleerd…"
+
 #: src/chat/thread.tsx
 msgid "Asking to connect {binding}"
 msgstr "Vraagt om {binding} te koppelen"
@@ -5646,6 +5664,10 @@ msgstr "Hun eigen wijzigen"
 #: src/apps/app-workflows.tsx
 msgid "Change what {alias} starts"
 msgstr "Wijzigen wat {alias} start"
+
+#: src/connections/installed-accounts.tsx
+msgid "Change where it's installed"
+msgstr "Installatie wijzigen"
 
 #: src/error-words.ts
 msgid "Change who can use the company's first agent, and what it may do, on its own page under Access."
@@ -11766,6 +11788,23 @@ msgstr "De AI van Grasp is hier nog niet ingesteld. Een beheerder kan de eigen A
 msgid "Grasp’s AI or your own keys"
 msgstr "De AI van Grasp of je eigen sleutels"
 
+#. app is the app's name.
+#: src/connections/installed-accounts.tsx
+msgid "Grasp's app isn't installed on any account at {app} that this connection reaches. If you asked an owner there to install it, it shows here once they approve."
+msgstr "De app van Grasp is niet geïnstalleerd op een account bij {app} dat deze verbinding bereikt. Heb je een eigenaar daar gevraagd hem te installeren, dan verschijnt hij hier zodra die het goedkeurt."
+
+#: src/connections/installed-accounts.tsx
+msgid "Grasp's app reaches everything in it."
+msgstr "De app van Grasp bereikt alles daarin."
+
+#: src/connections/installed-accounts.tsx
+msgid "Grasp's app reaches only the accounts at {app} it is installed on."
+msgstr "De app van Grasp bereikt alleen de accounts bij {app} waarop hij is geïnstalleerd."
+
+#: src/connections/installed-accounts.tsx
+msgid "Grasp's app reaches only what was selected in it."
+msgstr "De app van Grasp bereikt alleen wat daarin is geselecteerd."
+
 #: src/settings/stephen-settings.tsx
 msgid "Grasp's chat"
 msgstr "De chat van Grasp"
@@ -17467,6 +17506,7 @@ msgid "Or withdraw: nothing you said is used from now on, and you can still read
 msgstr "Of trek je terug: niets van wat je zei wordt nog gebruikt, en je kunt het hier nog steeds lezen."
 
 #: src/agents/tabs.tsx
+#: src/connections/installed-accounts.tsx
 #: src/routes/_shell.settings.workspace.tsx
 #: src/settings/org-card.tsx
 msgid "Organization"
@@ -18052,6 +18092,10 @@ msgstr "Persoonlijk"
 #: src/apps/resource-bindings.tsx
 msgid "Personal — works only for you"
 msgstr "Persoonlijk — werkt alleen voor jou"
+
+#: src/connections/installed-accounts.tsx
+msgid "Personal account"
+msgstr "Persoonlijk account"
 
 #: src/agents/own-agents-admin.tsx
 #: src/routes/_shell.settings.workspace.tsx
@@ -19026,6 +19070,10 @@ msgstr "Werkruimte wordt gelezen"
 #: src/activity/audit-words.ts
 msgid "Reading what changed at a connection failed"
 msgstr "Lezen wat er bij een verbinding veranderd is, is mislukt"
+
+#: src/connections/installed-accounts.tsx
+msgid "Reading where Grasp's app is installed"
+msgstr "Lezen waar de app van Grasp is geïnstalleerd"
 
 #: src/connections/app/words.ts
 msgctxt "a service's tools that only read"
@@ -23298,9 +23346,15 @@ msgctxt "the theme's colours"
 msgid "Surface"
 msgstr "Oppervlak"
 
+#: src/connections/installed-accounts.tsx
 #: src/settings/member-suspension.tsx
 msgid "Suspended"
 msgstr "Geschorst"
+
+#. Under an account Grasp's app is installed on at an app; app is the app's name.
+#: src/connections/installed-accounts.tsx
+msgid "Suspended at {app}. Grasp's app reaches nothing in it until it is unsuspended there."
+msgstr "Geschorst bij {app}. De app van Grasp bereikt daarin niets tot de schorsing daar is opgeheven."
 
 #: src/interview/composer.tsx
 msgid "Switch back to voice"
@@ -27134,6 +27188,7 @@ msgstr "Try / Bij fout"
 #: src/chat/models-unavailable.tsx
 #: src/chat/thread.tsx
 #: src/connections/connection-tools.tsx
+#: src/connections/installed-accounts.tsx
 #: src/connections/sync-places.tsx
 #: src/drafts/draft-history.tsx
 #: src/drafts/publish-popover.tsx
@@ -29072,6 +29127,14 @@ msgstr "Locatie"
 #: src/onboarding/sources-step.tsx
 msgid "Where does your company’s knowledge live?"
 msgstr "Waar staat de kennis van je organisatie?"
+
+#: src/connections/installed-accounts.tsx
+msgid "Where Grasp's app is installed"
+msgstr "Waar de app van Grasp is geïnstalleerd"
+
+#: src/connections/installed-accounts.tsx
+msgid "Where Grasp's app is installed for {label}"
+msgstr "Waar de app van Grasp is geïnstalleerd voor {label}"
 
 #: src/workflows/step-inspector.tsx
 msgid "Where in the event's data to look, like /orderId. Leave it empty to take any."

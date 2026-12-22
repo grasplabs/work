@@ -801,8 +801,27 @@ interface GraspAppDeclaration extends OAuthDeclaration {
    * such as `/total_count`). Where the count is zero, and the deployment
    * names the app's install page, connect sends them there to install it,
    * and back. Each token of the pointer is letters, digits and `_`.
+   * `accounts`, where the same answer lists the installations, says how to
+   * read which accounts the app is installed on, for a connection's page:
+   * the pointer to the list (`at`), and in each item, to the account's
+   * name, to the value that says whether it is an organization or a
+   * personal account (`kind`, with the value of each), to the value that
+   * says whether the app reaches all of it or only what was selected there
+   * (`reach`, with the value of each), and to where a suspended one says so
+   * with `true` or a time (`suspended`). Each value is 1 to 64 letters,
+   * digits, `_`, `.` or `-`.
    */
-  installations?: { url: string; count: string };
+  installations?: {
+    url: string;
+    count: string;
+    accounts?: {
+      at: string;
+      name: string;
+      kind?: { at: string; organization: string; personal: string };
+      reach?: { at: string; all: string; selected: string };
+      suspended?: string;
+    };
+  };
 }
 
 /**

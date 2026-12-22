@@ -909,16 +909,75 @@ export const mcpServerAddress = ({
         .join("&")}`;
 
 /**
+ * A JSON pointer (RFC 6901) into a vendor's answer whose every token is a
+ * name of letters, digits and `_`, so none needs escaping.
+ */
+const answerPointerSchema = z.string().regex(/^(?:\/\w{1,64}){1,8}$/u);
+
+/** A value a vendor's answer holds at a pointer, as a release names it. */
+const answerValueSchema = z.string().regex(/^[\w.-]{1,64}$/u);
+
+/**
+ * Whether an installed account is an organization or a person's own
+ * account: the value each has at `at`; any other value there says neither.
+ */
+const accountKindSchema = z
+  .strictObject({
+    at: answerPointerSchema,
+    organization: answerValueSchema,
+    personal: answerValueSchema,
+  })
+  .refine(
+    ({ organization, personal }) => organization !== personal,
+    "An organization and a personal account have different values"
+  );
+
+/**
+ * Whether Grasp's app reaches all of an account or only what was selected
+ * there: the value each has at `at`; any other value there says neither.
+ */
+const accountReachSchema = z
+  .strictObject({
+    at: answerPointerSchema,
+    all: answerValueSchema,
+    selected: answerValueSchema,
+  })
+  .refine(
+    ({ all, selected }) => all !== selected,
+    "Reaching all and reaching what was selected have different values"
+  );
+
+/**
+ * How the same answer lists the accounts Grasp's app is installed on
+ * (`installationsSchema`'s `accounts`), each pointer but `at` read in
+ * each item: `at`, the list; `name`, the account's name; `kind`, whether
+ * it is an organization or a person's own account, by the value each has
+ * there; `reach`, whether the app reaches all of it or only what was
+ * selected; `suspended`, where a suspended installation says so, with
+ * `true` or a time, and an installation that isn't with `null`, `false`
+ * or nothing.
+ */
+const installedAccountsSchema = z.strictObject({
+  at: answerPointerSchema,
+  name: answerPointerSchema,
+  kind: accountKindSchema.optional(),
+  reach: accountReachSchema.optional(),
+  suspended: answerPointerSchema.optional(),
+});
+
+/**
  * Where Grasp's own app at the vendor counts its installations that the
  * person who just signed in with it can reach (`McpManifest`'s
  * `installations`): connect GETs `url` with their token, and reads the
- * number at `count`, a JSON pointer (RFC 6901) whose every token is a name
- * of letters, digits and `_`, so none needs escaping. Above zero, the app
- * is installed; any other answer is no count.
+ * number at `count` (`answerPointerSchema`). Above zero, the app is
+ * installed; any other answer is no count. `accounts`, where the same
+ * answer lists them, says how to read which accounts it is installed on
+ * (`installedAccountsSchema`), which a connection's page shows.
  */
 const installationsSchema = z.strictObject({
   url: plainEndpointSchema,
-  count: z.string().regex(/^(?:\/\w{1,64}){1,8}$/u),
+  count: answerPointerSchema,
+  accounts: installedAccountsSchema.optional(),
 });
 
 /**
@@ -941,7 +1000,8 @@ const installationsSchema = z.strictObject({
  * company; no other does. `installations`, with `grasp` alone: where its
  * app's installations the person signing in can reach are counted, on
  * its issuer's host or a name under it (`installationsSchema`), so
- * connect sends them to the vendor's install page when there are none.
+ * connect sends them to the vendor's install page when there are none,
+ * and, where it says how, which accounts it is installed on.
  * `{ header }`:
  * each person's key goes in that header. `network: "company"`: inside
  * the company's own network, reached through the deployment's company

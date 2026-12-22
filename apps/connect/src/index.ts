@@ -60,6 +60,8 @@ import type {
   ErasePersonal,
   FinishConnection,
   FinishInstall,
+  InstalledAccounts,
+  InstalledAccountsRequest,
   FlowFinished,
   FlowReturn,
   InstallReturn,
@@ -70,6 +72,7 @@ import type {
   ConnectionEvent,
   PendingAction,
   StartConnection,
+  StartInstall,
   Connected,
   ConnectWithKey,
   ToolClass,
@@ -207,9 +210,11 @@ import {
   disconnectPersonal,
   finishConnection,
   finishInstall,
+  installedAccounts,
   listConnections,
   organizationConnections,
   startConnection,
+  startInstall,
 } from "./oauth.ts";
 import {
   listAllUnknownOutcomes,
@@ -523,6 +528,16 @@ export default class Connect
 
   async finishInstall(request: FinishInstall): Promise<InstallReturn> {
     return await finishInstall(this.env, request);
+  }
+
+  async installedAccounts(
+    request: InstalledAccountsRequest
+  ): Promise<InstalledAccounts | null> {
+    return await installedAccounts(this.env, request);
+  }
+
+  async startInstall(request: StartInstall): Promise<{ url: string }> {
+    return await startInstall(this.env, request);
   }
 
   async sealedChatSecret(binding: unknown) {

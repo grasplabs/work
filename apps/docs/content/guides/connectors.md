@@ -908,6 +908,13 @@ export default defineConnector({
     installations: {
       url: "https://api.docs.example/user/installations",
       count: "/total_count",
+      accounts: {
+        at: "/installations",
+        name: "/account/login",
+        kind: { at: "/account/type", organization: "Team", personal: "User" },
+        reach: { at: "/access", all: "all", selected: "selected" },
+        suspended: "/suspended_at",
+      },
     },
   },
 });
@@ -921,6 +928,17 @@ export default defineConnector({
 - If either count fails or doesn't answer in time, connecting goes on as it would without one.
 - The connection made by signing in stays whatever happens on the install page. Connecting with a client the company entered counts nothing.
 - Connectors added from a URL, and those a company builds, can't declare `installations`.
+
+Where the same answer lists the installations, `accounts` says how to read them, and a connection's settings then show where Grasp's app is installed:
+
+- `at` points to the list. Every other pointer is read inside each item of it.
+- `name` points to the account's name, shown as plain text. An item without a name of 1 to 256 characters, or with control or invisible characters in it, isn't shown.
+- `kind`, optional, points to the value that says whether the account is an organization or a person's own, and names the value of each. Any other value says neither.
+- `reach`, optional, points to the value that says whether the app reaches everything in the account or only what was selected there, and names the value of each. Any other value says neither.
+- `suspended`, optional, points to where a suspended installation says so with `true` or a time. `null`, `false` or nothing there means it isn't suspended; an item with anything else isn't shown.
+- Pointers follow the same rules as `count`; each value is 1 to 64 letters, digits, `_`, `.` or `-`.
+
+Grasp reads the list when a connection's owner, or an admin for a shared connection, opens its settings: the same `GET` with the connection's token, and nothing of it is kept. Only the first answer is read, at most 100 items of it; where the vendor counts more, the page says how many more there are. A count that isn't a whole number of zero or more that JavaScript holds exactly, or that is lower than the length of the list, is taken as the length of the list. If the read fails, the page says so and offers to try again. A button sends the person to the install page, to add or change where the app is installed, and back the same way as connecting does. Nothing is shown unless the connection is active, the deployment names the install page, and the deployment's current Grasp app signed the connection in.
 
 Mark paid MCP servers with `paid: true` or `paid: { except: [...] }`, listing only free tools so newly added or renamed vendor tools default to paid.
 

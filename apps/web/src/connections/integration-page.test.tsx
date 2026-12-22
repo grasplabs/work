@@ -1,5 +1,6 @@
 import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
 import type {
+  InstalledAccounts,
   ConnectionAudienceSetting,
   ConnectionToolChoice,
   ConnectionToolChoices,
@@ -27,7 +28,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Route } from "../routes/_shell.connectors.$integration.tsx";
 import { Route as ListRoute } from "../routes/_shell.connectors.index.tsx";
@@ -439,6 +440,17 @@ const brainTools = {
 };
 
 /**
+ * Where Grasp's app at a connection's vendor is installed, as core answers
+ * each read in turn (the last again once they run out): a refusal as an
+ * Error. Every read's connection, and every start to the install page.
+ */
+const installAsks: {
+  answers: (InstalledAccounts | null | Error)[];
+  reads: string[];
+  starts: unknown[];
+} = { answers: [null], reads: [], starts: [] };
+
+/**
  * A faked core whose session answers what the pages read, from
  * `connections`, and records every disconnect asked of it.
  */
@@ -573,6 +585,26 @@ const coreOf = (
       disconnect: async (id: string): Promise<{ revoked: boolean }> => {
         disconnected.push(id);
         return await Promise.resolve({ revoked: true });
+      },
+      installedAccounts: async (
+        connectionId: string
+      ): Promise<InstalledAccounts | null> => {
+        installAsks.reads.push(connectionId);
+        const answer =
+          installAsks.answers.length > 1
+            ? installAsks.answers.shift()
+            : installAsks.answers[0];
+        await Promise.resolve();
+        if (answer instanceof Error) {
+          throw answer;
+        }
+        return answer ?? null;
+      },
+      startInstall: async (request: unknown): Promise<{ url: string }> => {
+        installAsks.starts.push(request);
+        return await Promise.resolve({
+          url: "https://vendor.test/apps/grasp/installations/new?state=s",
+        });
       },
     },
     organization: {
@@ -780,6 +812,9 @@ const unmounted = (): void => {
   coreAsks.sent = [];
   coreAsks.answers = 0;
   coreAsks.listFails = false;
+  installAsks.answers = [null];
+  installAsks.reads = [];
+  installAsks.starts = [];
 };
 
 /** What a reader hears of `element`: its text, leaving out what is hidden from them. */
@@ -3256,6 +3291,207 @@ describe("the Connectors pages, back from a sign-in", () => {
         head: "Custom MCP server·Other",
         access: "Personal and company-wide",
       },
+    });
+  });
+});
+
+/** The card that says where Grasp's app is installed, if the page shows one. */
+const installs = (): Element | undefined =>
+  [...document.querySelectorAll("section")].find((each) =>
+    each.textContent.startsWith("Where Grasp's app is installed")
+  );
+
+/** Ada's own connection to Canva, a built-in, as the page lists it. */
+const ownCanva: ListedConnection = {
+  ...ownLinear,
+  id: "c-canva",
+  provider: canva.id,
+  name: "Canva",
+};
+
+/** Canva's settings, with `connections` listed, as `identity` sees them. */
+const canvaSettings = async (
+  connections: ListedConnection[],
+  identity: Identity = person()
+) =>
+  await shown(
+    "/connectors/connector:canva?tab=settings",
+    connections,
+    identity,
+    async () => await Promise.resolve({ entries: [canva] })
+  );
+
+describe("where Grasp's app is installed, on an app's settings", () => {
+  afterEach(() => {
+    unmounted();
+    vi.restoreAllMocks();
+  });
+
+  it("lists each account by its name as text, its kind, its reach and a suspension, and how many more the vendor counts", async () => {
+    installAsks.answers = [
+      {
+        read: true,
+        accounts: [
+          {
+            name: "acme",
+            kind: "organization",
+            reach: "all",
+            suspended: false,
+          },
+          {
+            name: "<b>ada</b>",
+            kind: "personal",
+            reach: "selected",
+            suspended: false,
+          },
+          { name: "frozen", suspended: true },
+        ],
+        more: 2,
+      },
+    ];
+    await canvaSettings([ownCanva]);
+    const shownCard = installs();
+    expect({
+      reads: installAsks.reads,
+      rows: [...(shownCard?.querySelectorAll("li") ?? [])]
+        .map(wordsOf)
+        // The hairlines between the rows are items of the list too.
+        .filter((words) => words !== ""),
+      markup: shownCard?.querySelector("b") ?? null,
+      more: shownCard?.textContent.includes(
+        "Canva lists 2 more accounts that aren't shown here."
+      ),
+    }).toStrictEqual({
+      reads: ["c-canva"],
+      rows: [
+        "acmeGrasp's app reaches everything in it.Organization",
+        "<b>ada</b>Grasp's app reaches only what was selected in it.Personal account",
+        "frozenSuspended at Canva. Grasp's app reaches nothing in it until it is unsuspended there.Suspended",
+      ],
+      markup: null,
+      more: true,
+    });
+  });
+
+  it("lists an account the vendor names twice twice, and only how many more there are where none it listed can be shown", async () => {
+    const acme = {
+      name: "acme",
+      kind: "organization",
+      reach: "all",
+      suspended: false,
+    } as const;
+    installAsks.answers = [
+      {
+        read: true,
+        accounts: [acme, acme, { ...acme, reach: "selected" }],
+        more: 0,
+      },
+    ];
+    const errors = vi.spyOn(console, "error");
+    await canvaSettings([ownCanva]);
+    const listed = [...(installs()?.querySelectorAll("li") ?? [])]
+      .map(wordsOf)
+      .filter((words) => words !== "");
+    unmounted();
+    installAsks.answers = [{ read: true, accounts: [], more: 3 }];
+    await canvaSettings([ownCanva]);
+    const shownCard = installs();
+    expect({
+      listed,
+      keyWarnings: errors.mock.calls.filter(([message]) =>
+        String(message).includes("same key")
+      ).length,
+      onlyMore: {
+        list: shownCard?.querySelector("ul") ?? null,
+        empty: shownCard?.textContent.includes(
+          "Grasp's app isn't installed on any account"
+        ),
+        more: shownCard?.textContent.includes(
+          "Canva lists 3 more accounts that aren't shown here."
+        ),
+      },
+    }).toStrictEqual({
+      listed: [
+        "acmeGrasp's app reaches everything in it.Organization",
+        "acmeGrasp's app reaches everything in it.Organization",
+        "acmeGrasp's app reaches only what was selected in it.Organization",
+      ],
+      keyWarnings: 0,
+      onlyMore: { list: null, empty: false, more: true },
+    });
+  });
+
+  it("says when none is installed or the vendor couldn't be read, reads again on Try again, and shows nothing where core says nothing or refuses", async () => {
+    installAsks.answers = [{ read: true, accounts: [], more: 0 }];
+    await canvaSettings([ownCanva]);
+    const none = installs()?.textContent.includes(
+      "Grasp's app isn't installed on any account at Canva that this connection reaches."
+    );
+    unmounted();
+    installAsks.answers = [
+      { read: false },
+      { read: true, accounts: [], more: 0 },
+    ];
+    await canvaSettings([ownCanva]);
+    const unread = installs()?.textContent.includes(
+      "Canva couldn't tell Grasp where its app is installed right now."
+    );
+    await press(button("Try again"));
+    const readAgain = installs()?.textContent.includes(
+      "Grasp's app isn't installed on any account"
+    );
+    unmounted();
+    installAsks.answers = [null];
+    await canvaSettings([ownCanva]);
+    const nothing = installs();
+    unmounted();
+    installAsks.answers = [new Error("Refused")];
+    await canvaSettings([ownCanva]);
+    expect({
+      none,
+      unread,
+      readAgain,
+      nothing,
+      refused: installs(),
+    }).toStrictEqual({
+      none: true,
+      unread: true,
+      readAgain: true,
+      nothing: undefined,
+      refused: undefined,
+    });
+  });
+
+  it("asks only for connections the person manages, and sends them to the install page to come back to these settings", async () => {
+    const assign = vi
+      .spyOn(window.location, "assign")
+      .mockImplementation(() => {
+        // The browser would leave for the vendor's page.
+      });
+    installAsks.answers = [{ read: true, accounts: [], more: 0 }];
+    const sharedCanva: ListedConnection = {
+      ...ownCanva,
+      id: "c-canva-shared",
+      scope: "shared",
+      ownerUserId: null,
+    };
+    // A member: their own, never the company's.
+    await canvaSettings([ownCanva, sharedCanva], person({ role: "user" }));
+    const asMember = [...installAsks.reads];
+    await press(button("Change where it's installed"));
+    expect({
+      asMember,
+      starts: installAsks.starts,
+      went: assign.mock.calls,
+    }).toStrictEqual({
+      asMember: ["c-canva"],
+      starts: [
+        {
+          connectionId: "c-canva",
+          returnTo: "/connectors/connector:canva?tab=settings",
+        },
+      ],
+      went: [["https://vendor.test/apps/grasp/installations/new?state=s"]],
     });
   });
 });

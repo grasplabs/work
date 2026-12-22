@@ -2797,6 +2797,80 @@ describe("a connector's definition", () => {
     });
   });
 
+  it("reads the accounts Grasp's app is installed on only by pointers and values of a bounded form, with two different values for each choice", () => {
+    const server = {
+      url: "https://mcp.tracker.test/mcp",
+      registration: "grasp",
+      oauth: {
+        issuer: "https://tracker.test/login",
+        authorizationEndpoint: "https://tracker.test/login/authorize",
+        tokenEndpoint: "https://tracker.test/login/token",
+      },
+    };
+    const accounts = {
+      at: "/installations",
+      name: "/account/login",
+      kind: {
+        at: "/account/type",
+        organization: "Organization",
+        personal: "User",
+      },
+      reach: { at: "/repository_selection", all: "all", selected: "selected" },
+      suspended: "/suspended_at",
+    };
+    const listed = (change: object): boolean =>
+      mcpManifestSchema.safeParse({
+        ...server,
+        installations: {
+          ...countedAt("https://api.tracker.test/user/installations"),
+          accounts: { ...accounts, ...change },
+        },
+      }).success;
+    expect({
+      whole: listed({}),
+      nameAlone: mcpManifestSchema.safeParse({
+        ...server,
+        installations: {
+          ...countedAt("https://api.tracker.test/user/installations"),
+          accounts: { at: "/installations", name: "/account/login" },
+        },
+      }).success,
+      noName: listed({ name: undefined }),
+      escapedPointer: listed({ name: "/account~1login" }),
+      rootPointer: listed({ at: "" }),
+      deepPointer: listed({ name: "/a/b/c/d/e/f/g/h/i" }),
+      longToken: listed({ name: `/${"a".repeat(65)}` }),
+      sameKinds: listed({
+        kind: { at: "/type", organization: "User", personal: "User" },
+      }),
+      sameReach: listed({
+        reach: { at: "/selection", all: "all", selected: "all" },
+      }),
+      valueWithSpace: listed({
+        kind: { at: "/type", organization: "An org", personal: "User" },
+      }),
+      longValue: listed({
+        reach: { at: "/selection", all: "a".repeat(65), selected: "selected" },
+      }),
+      missingValue: listed({ kind: { at: "/type", organization: "Org" } }),
+      unknownField: listed({ url: "https://elsewhere.test/x" }),
+    }).toStrictEqual({
+      whole: true,
+      nameAlone: true,
+      noName: false,
+      escapedPointer: false,
+      rootPointer: false,
+      deepPointer: false,
+      longToken: false,
+      sameKinds: false,
+      sameReach: false,
+      valueWithSpace: false,
+      longValue: false,
+      missingValue: false,
+      unknownField: false,
+    });
+  });
+
   it("fixes no setting that carries a credential or a session, and keeps the whole address within a URL's length", () => {
     const url = "https://mcp.tracker.test/mcp";
     const takes = (query: unknown): boolean => takenAt(url, query);
