@@ -4713,6 +4713,9 @@ export const wasTaken = (error: unknown): boolean => {
   );
 };
 
+/** Home presses whose delivery and resolution belong to the Desk. */
+export const teammateMailPrefix = "teammate-mail:";
+
 /** A private Home read, signed and audited as itself. It takes the same
  * permission as syncing the connected account's own Gmail inbox. */
 export const homeSignatureRead = "gmail.users.me.signature.get";

@@ -17,6 +17,7 @@ import {
   connectErrors,
   toolClassOf,
   homeSignatureRead,
+  teammateMailPrefix,
   homeReadPermission,
 } from "@grasp-os/shared/connect";
 import type {
@@ -1145,6 +1146,29 @@ const permissionForCall = (
   return { permission: homeReadPermission(claims.action), signature: true };
 };
 
+const recordMailbox = (
+  claims: CapabilityClaims,
+  connection: Connection,
+  mailbox: CallMailbox | undefined,
+  progress: CallProgress
+) => {
+  // A Soul's approval names only the primary address. Check it on the
+  // connection used for this call too. Its audit names the connection alone.
+  if (
+    onHome(claims) &&
+    claims.idempotencyKey?.startsWith(teammateMailPrefix) === true
+  ) {
+    if (
+      mailbox?.address === undefined ||
+      mailbox.address !== connection.accountEmail
+    ) {
+      throw connectErrors.create("connect.mailbox_not_pointed");
+    }
+  } else {
+    progress.mailbox = mailbox;
+  }
+};
+
 /**
  * `carryOut`, under the claim `taken` holds when given: then the call
  * answers no earlier call, claims nothing again, and always goes out
@@ -1202,7 +1226,7 @@ const carryOutCall = async (
   // The mailbox a mail tool's call names, read once: what its event
   // records, refused or not, and what a chat's agent is held to below.
   const mailbox = mailboxOfCall(claims, connection, tool, input);
-  progress.mailbox = mailbox;
+  recordMailbox(claims, connection, mailbox, progress);
   const visits = visitsOf(claims, connection, tool, input, call.typedAddresses);
   const sideEffect = hasSideEffect(tool, asksFirst(claims, tool, visits));
   progress.sideEffect = sideEffect;
