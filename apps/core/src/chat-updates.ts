@@ -86,6 +86,7 @@ export const partialUpdate = (
       return { callId, from: step.from, code: step.added, description };
     }),
     tools: now.tools,
+    ...(now.thinkingMs === undefined ? {} : { thinkingMs: now.thinkingMs }),
   };
 };
 

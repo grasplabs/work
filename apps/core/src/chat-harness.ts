@@ -1474,8 +1474,8 @@ const shownOf = (entry: EntryRecord, wentOn: boolean): ShownMessage[] => {
  * Times the thinking of the response streaming in, from its partial as
  * pi's live state has it at each commit: from when its last part is a
  * thought to when it writes or calls, or ends, the parts' times added up.
- * To the grain of pi's commits of the stream; a response a restart cut
- * short has none.
+ * To the grain of pi's commits of the stream: a thought that came and went
+ * between two of them took no time. A response a restart cut short has none.
  */
 const thinkingClock = () => {
   let ms: number | undefined;
@@ -1488,6 +1488,9 @@ const thinkingClock = () => {
   };
   return {
     see: (partial: AssistantMessage): void => {
+      if (partial.content.some(({ type }) => type === "thinking")) {
+        ms ??= 0;
+      }
       const part = partial.content.at(-1)?.type;
       if (part === "thinking") {
         since ??= Date.now();
@@ -1495,6 +1498,9 @@ const thinkingClock = () => {
         stop();
       }
     },
+    /** The response's thinking time so far: none if it hasn't thought. */
+    soFar: (): number | undefined =>
+      since === undefined ? ms : (ms ?? 0) + Date.now() - since,
     /** The response's thinking time, now it ended: none if it didn't think. */
     take: (): number | undefined => {
       stop();
@@ -5075,7 +5081,8 @@ export class ChatHarness {
       return;
     }
     this.#host.show({
-      partial: partial === null ? null : partialOf(partial),
+      partial:
+        partial === null ? null : partialOf(partial, this.#thinking.soFar()),
     });
     this.#told.partial = partial;
     if (partial !== null && textOf(partial) !== "") {

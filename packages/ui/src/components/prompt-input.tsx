@@ -3053,14 +3053,15 @@ const useGlidingHeight = (
     const gone = Number(moving?.currentTime ?? 0);
     moving?.cancel();
     const to = node.offsetHeight;
+    const still = reduced || stills.includes(true);
     // Drawn again on its way to the same height: the one glide goes on, from where it was.
-    if (moving !== null && to === height.current) {
+    if (moving !== null && to === height.current && !still) {
       moving.play();
       moving.currentTime = gone;
       return;
     }
     height.current = to;
-    if (from === undefined || from === to || reduced || stills.includes(true)) {
+    if (from === undefined || from === to || still) {
       return;
     }
     // A message that goes takes lines at once, and what stands on the card comes down with it:

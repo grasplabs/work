@@ -43,7 +43,7 @@ export interface ShimmerProps {
 }
 
 // The window is as wide as the line, and its band is in its middle: half a line and half a band
-// back, the band is just before the words; as far on, just after them. Then it rests off them.
+// back, the band is just before the words; as far on, just after them.
 const reach = `calc((50% + ${v.band} / 2) * var(--shimmer-way))`;
 const back = `calc((-50% - ${v.band} / 2) * var(--shimmer-way))`;
 const cross = stylex.keyframes({

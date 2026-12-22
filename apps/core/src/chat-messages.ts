@@ -414,12 +414,16 @@ const usageOf = ({
         contextWindow: contextWindowOf(model) ?? null,
       };
 
-/** A response being written, as the person sees it so far. */
-export const partialOf = (message: AssistantMessage): ChatPartial => ({
+/** A response being written, as the person sees it so far, thought for `thinkingMs` so far. */
+export const partialOf = (
+  message: AssistantMessage,
+  thinkingMs?: number
+): ChatPartial => ({
   text: textOf(message.content),
   code: codeOf(message),
   tools: toolsOf(message, chatToolPreviewChars),
   reasoning: thoughtOf(message),
+  ...(thinkingMs === undefined ? {} : { thinkingMs }),
 });
 
 /**

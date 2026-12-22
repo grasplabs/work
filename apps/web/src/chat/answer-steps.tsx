@@ -798,6 +798,9 @@ export const AnswerSteps = ({
   const { t } = useLingui();
   const id = useId();
   const [open, setOpen] = useState(false);
+  // A line its reader opened stays, however brief the thought: it never
+  // goes from under them.
+  const [opened, setOpened] = useState(false);
   const [wasLive, setWasLive] = useState(live);
   const { end } = useMessageScrollerScrollable();
   const liveNotes = live ? work.filter((each) => each.kind === "note") : [];
@@ -807,7 +810,7 @@ export const AnswerSteps = ({
       setOpen(true);
     }
   }
-  if (!showSummary && working === undefined) {
+  if (!showSummary && !opened && working === undefined) {
     return null;
   }
   if (work.length === 0) {
@@ -825,6 +828,7 @@ export const AnswerSteps = ({
         live={live}
         onToggle={() => {
           setOpen(!open);
+          setOpened(true);
         }}
         open={open}
         said={said}

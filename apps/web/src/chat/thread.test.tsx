@@ -78,9 +78,21 @@ const asked: ChatMessage = {
   at: "2026-10-27T09:00:00.000Z",
 };
 
-/** Writes on in the thread shown: another `partial` in place of its own. */
-let writeOn: (partial: ChatPartial) => void = () => {
+/** What a thread shows of its turn: its messages, the reply being written, and whether it runs. */
+interface TurnShown {
+  messages: readonly ChatMessage[];
+  partial: ChatPartial | null;
+  running: boolean;
+}
+
+/** Goes on in the thread shown: `next` in place of what it shows of its turn. */
+let goOn: (next: TurnShown) => void = () => {
   throw new Error("No thread is shown.");
+};
+const showNext = (next: TurnShown): void => {
+  act(() => {
+    goOn(next);
+  });
 };
 
 /**
@@ -146,22 +158,25 @@ const thread = async (
       }),
   };
   const Page = () => {
-    const [writing, setWriting] = useState(partial);
+    const [turn, setTurn] = useState<TurnShown>({
+      messages,
+      partial,
+      running:
+        partial !== null || checking !== undefined || modelWait !== undefined,
+    });
     useEffect(() => {
-      writeOn = setWriting;
+      goOn = setTurn;
     }, []);
     return (
       <ChatThread
         chatId="chat"
         loaded
-        messages={messages}
+        messages={turn.messages}
         onRetry={() => {
           // Not asked again here.
         }}
-        partial={writing}
-        running={
-          writing !== null || checking !== undefined || modelWait !== undefined
-        }
+        partial={turn.partial}
+        running={turn.running}
         checking={checking}
         modelWait={modelWait ?? null}
         queued={queued}
@@ -1037,24 +1052,6 @@ describe(ChatThread, () => {
     expect(answer()?.textContent).toMatch(/^Four\./u);
   });
 
-  it("shows just a quick answer when how long Grasp thought was not kept", async () => {
-    await thread([
-      asked,
-      {
-        id: 2,
-        role: "assistant",
-        text: "Four.",
-        code: [],
-        tools: [],
-        reasoning: { text: "Add two to two.", ms: null },
-        end: "done",
-        at: "2026-10-27T09:00:03.000Z",
-      },
-    ]);
-
-    expect(answer()?.textContent).toMatch(/^Four\./u);
-  });
-
   it("keeps a short answer's reasoning together behind a second disclosure", async () => {
     await thread([
       asked,
@@ -1164,33 +1161,77 @@ describe(ChatThread, () => {
   });
 
   it.each([
-    ["no line for a thought of 4999 ms", 4999, undefined],
-    ["a line for a thought of five seconds", 5000, "Thought"],
-  ])(
-    "has %s as the words come, as it has once kept",
-    async (_, thinksFor, line) => {
-      const thinks: ChatPartial = {
-        text: "",
+    ["no line over a thought of 4999 ms", 4999, "done", undefined],
+    ["its line over a thought of 5000 ms", 5000, "done", "Thought for 5s"],
+    ["no line over a thought nobody timed", undefined, "done", undefined],
+    [
+      "no line over a brief thought it was stopped after",
+      900,
+      "cancelled",
+      undefined,
+    ],
+    [
+      "its line over a long thought it was stopped after",
+      6000,
+      "cancelled",
+      "Thought for 6s",
+    ],
+  ] as const)(
+    "has %s from the first word, through the answer's keeping, to the turn's end",
+    async (_, ms, end, line) => {
+      const writing: ChatPartial = {
+        text: "Four",
         code: [],
         tools: [],
         reasoning: "Add two to two.",
+        ...(ms === undefined ? {} : { thinkingMs: ms }),
       };
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      try {
-        await thread([asked], thinks);
-        act(() => {
-          vi.advanceTimersByTime(thinksFor);
-        });
-        act(() => {
-          writeOn({ ...thinks, text: "Four" });
-        });
-
-        expect(firstStep().line).toBe(line);
-      } finally {
-        vi.useRealTimers();
+      const kept: ChatMessage[] = [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: "Four.",
+          code: [],
+          tools: [],
+          reasoning: { text: "Add two to two.", ms: ms ?? null },
+          end,
+          at: "2026-10-27T09:00:20.000Z",
+        },
+      ];
+      await thread([asked], { ...writing, text: "" });
+      const lines = [workingLine()];
+      for (const next of [
+        { messages: [asked], partial: writing, running: true },
+        { messages: kept, partial: null, running: true },
+        { messages: kept, partial: null, running: false },
+      ]) {
+        showNext(next);
+        lines.push(workingLine() ?? firstStep().line);
       }
+
+      expect(lines).toStrictEqual(["Thinking", line, line, line]);
     }
   );
+
+  it("keeps a brief thought its reader opened, for them to fold", async () => {
+    const thinks: ChatPartial = {
+      text: "",
+      code: [],
+      tools: [],
+      reasoning: "Add two to two.",
+      thinkingMs: 900,
+    };
+    await thread([asked], thinks);
+    await openSteps();
+    showNext({
+      messages: [asked],
+      partial: { ...thinks, text: "Four" },
+      running: true,
+    });
+
+    expect(firstStep()).toMatchObject({ line: "Thought for 1s", open: true });
+  });
 
   it("keeps the timeline at exactly five seconds and unfolds what Grasp thought", async () => {
     await thread([
@@ -1215,7 +1256,7 @@ describe(ChatThread, () => {
     ]);
   });
 
-  it("shows live reasoning while writing and the full duration once kept", async () => {
+  it("adds up what each round thought, the same while it writes and once kept", async () => {
     const first: ChatMessage = {
       id: 2,
       role: "assistant",
@@ -1232,6 +1273,7 @@ describe(ChatThread, () => {
       code: [],
       tools: [],
       reasoning: "Add two to two.",
+      thinkingMs: 3000,
     });
     const writing = firstStep().line;
     act(() => {
@@ -1254,8 +1296,8 @@ describe(ChatThread, () => {
     ]);
 
     expect({ writing, saved: firstStep().line }).toStrictEqual({
-      writing: "Thought for 5s",
-      saved: "Thought for 9s",
+      writing: "Thought for 8s",
+      saved: "Thought for 8s",
     });
   });
 
@@ -1805,16 +1847,34 @@ describe(ChatThread, () => {
   });
 
   it.each([
-    ["a search that failed", searchOf(2, {}, [nato], true), "Thinking"],
+    ["a search that failed", searchOf(2, {}, [nato], true)],
     [
       "a search it went on from",
-      [...searchOf(2, {}, [nato]), answerBy(4, "Wait.")],
-      undefined,
+      [
+        ...searchOf(2, {}, [nato]),
+        {
+          id: 4,
+          role: "assistant",
+          text: "Wait.",
+          tools: [],
+          end: "done",
+          at: asked.at,
+          code: [{ callId: "sum", code: "2 + 2", description: "" }],
+        },
+        {
+          id: 5,
+          role: "result",
+          callId: "sum",
+          text: "{}",
+          failed: false,
+          at: asked.at,
+        },
+      ] satisfies ChatMessage[],
     ],
-  ])("says nothing of the sites of %s", async (_, messages, line) => {
+  ])("says nothing of the sites of %s", async (_, messages) => {
     await thread([asked, ...messages], null, [], undefined, false);
 
-    expect(workingLine()).toBe(line);
+    expect(workingLine()).toBe("Thinking");
   });
 
   it("says what a web search looked for, whether one question or a few", async () => {

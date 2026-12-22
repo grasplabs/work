@@ -1439,6 +1439,8 @@ export interface ChatPartial {
   tools: ChatToolCall[];
   /** What the model thought so far (`ChatReasoning.text`); empty for nothing. */
   reasoning: string;
+  /** How long it thought so far (`ChatReasoning.ms`); none for one that hasn't. */
+  thinkingMs?: number;
 }
 
 /**
@@ -1467,6 +1469,8 @@ export interface ChatPartialUpdate {
   tools: ChatToolCall[];
   /** What the model thought, as `from` and `text` are for its answer. */
   reasoning: { from: number; text: string };
+  /** How long it thought so far (`ChatPartial.thinkingMs`). */
+  thinkingMs?: number;
 }
 
 /** A text the watcher has, with what an update adds from `from` on. */
@@ -1501,6 +1505,9 @@ export const applyPartial = (
       update.reasoning.from,
       update.reasoning.text
     ),
+    ...(update.thinkingMs === undefined
+      ? {}
+      : { thinkingMs: update.thinkingMs }),
   };
 };
 
