@@ -28,10 +28,26 @@ export default defineConnector({
       authorizationParams: { prompt: "select_account" },
     },
     // Where the vendor counts the installations of Grasp's app that a
-    // person can reach (mcp-built-ins-install.test.ts).
+    // person can reach, and lists the accounts it is on
+    // (mcp-built-ins-install.test.ts).
     installations: {
       url: `${sampleNotesOrigin}/user/installations`,
       count: "/total_count",
+      accounts: {
+        at: "/installations",
+        name: "/account/login",
+        kind: {
+          at: "/account/type",
+          organization: "Organization",
+          personal: "User",
+        },
+        reach: {
+          at: "/repository_selection",
+          all: "all",
+          selected: "selected",
+        },
+        suspended: "/suspended_at",
+      },
     },
   },
 });

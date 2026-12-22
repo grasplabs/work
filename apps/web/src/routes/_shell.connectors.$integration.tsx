@@ -29,6 +29,7 @@ import {
   ConnectionsAccess,
 } from "../connections/connection-list.tsx";
 import type { HeldPermissions } from "../connections/connection-list.tsx";
+import { InstalledAccounts } from "../connections/installed-accounts.tsx";
 import { useWhyNoConnect } from "../connections/integration-facts.ts";
 import { loadIntegrations } from "../connections/integrations-data.ts";
 import { IntegrationSkeleton } from "../connections/integrations-skeleton.tsx";
@@ -302,6 +303,7 @@ const IntegrationPage = ({
           integration={integration}
           pageChoices={pageChoices}
         />
+        <InstalledAccounts identity={identity} integration={integration} />
         {blockable === undefined ? null : (
           <PartNotLoaded page={blockable} what={t`Which tools are blocked`} />
         )}

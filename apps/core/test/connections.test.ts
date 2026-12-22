@@ -582,7 +582,7 @@ describe("connecting an account in relay mode", () => {
         setup_action: "install",
         state: relayState,
       });
-    return { connections, page, back };
+    return { connections, page, back, session };
   };
 
   it("sends someone who can reach no installation of Grasp's app on to its install page and back through the relay, connected, saying where an owner still has to approve it", async () => {
@@ -631,6 +631,73 @@ describe("connecting an account in relay mode", () => {
     } finally {
       await countInstallations(1);
     }
+  });
+
+  it("shows its owner alone where Grasp's app is installed, and sends them to its install page and back to the connection's page through the relay", async () => {
+    await connectDb()
+      .prepare("DELETE FROM connectors WHERE id = 'sample-notes'")
+      .run();
+    await countInstallations(1);
+    const cara = await signsIn();
+    const [connection] = await cara.connections.list();
+    const id = connection?.id ?? "";
+    const { session } = await signedInWithRole(idp, "user");
+    const { core } = await openRpc(session, {
+      origin: hostedOrigin,
+      coreEnv: relayEnv,
+    });
+    const someoneElse = core.authenticate().connections;
+    const { url } = await cara.connections.startInstall({
+      connectionId: id,
+      returnTo: "/connectors/connector:sample-notes?tab=settings",
+    });
+    const page = new URL(url);
+    const relayed = readRelayRequest(
+      new URL(
+        `${relayOrigin}/callback/connections?state=${encodeURIComponent(page.searchParams.get("state") ?? "")}`
+      ),
+      "production"
+    );
+    const back = await throughRelay(cara.session, {
+      installation_id: "1",
+      setup_action: "update",
+      state: page.searchParams.get("state") ?? "",
+    });
+    expect({
+      read: await cara.connections.installedAccounts(id),
+      byAnother: await outcome(someoneElse.installedAccounts(id)),
+      anothersStart: await outcome(
+        someoneElse.startInstall({ connectionId: id, returnTo: "/connectors" })
+      ),
+      offOrigin: await outcome(
+        cara.connections.startInstall({
+          connectionId: id,
+          returnTo: "https://elsewhere.example/connectors",
+        })
+      ),
+      page: `${page.origin}${page.pathname}`,
+      inner: relayed?.state.startsWith(installStatePrefix),
+      back: back.location,
+    }).toStrictEqual({
+      read: {
+        read: true,
+        accounts: [
+          {
+            name: "account-0",
+            kind: "organization",
+            reach: "all",
+            suspended: false,
+          },
+        ],
+        more: 0,
+      },
+      byAnother: "connect.connection_not_found",
+      anothersStart: "connect.connection_not_found",
+      offOrigin: "connection.invalid",
+      page: sampleNotesInstallPage,
+      inner: true,
+      back: `${hostedOrigin}/connectors/connector:sample-notes?tab=settings&connection=${id}`,
+    });
   });
 
   it("signs the relay's state for a built-in that signs in with Grasp's own app, and never once it signs in with the company's client", async () => {

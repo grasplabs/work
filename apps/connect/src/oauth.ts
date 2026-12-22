@@ -4,6 +4,7 @@ import {
   typedHostOf,
   hostTemplateOf,
 } from "@grasp-os/runtime/connector";
+import type { McpManifest } from "@grasp-os/runtime/connector";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import {
   clientConnectorIdSchema,
@@ -19,10 +20,12 @@ import {
   finishConnectionSchema,
   finishInstallSchema,
   flowReturnSchema,
+  installedAccountsRequestSchema,
   installStatePrefix,
   isInstallState,
   oauthFlowLifetimeMs,
   startConnectionSchema,
+  startInstallSchema,
 } from "@grasp-os/shared/connect";
 import type {
   CompanyToolClass,
@@ -33,6 +36,7 @@ import type {
   ConsentAsked,
   FinishConnection,
   FlowFinished,
+  InstalledAccounts,
   InstallReturn,
   OrganizationConnection,
 } from "@grasp-os/shared/connect";
@@ -95,7 +99,11 @@ import {
 import { readDirectory } from "./directory.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { signedInSources } from "./events.ts";
-import { installAddress, isInstalled } from "./installations.ts";
+import {
+  installAddress,
+  isInstalled,
+  readInstalledAccounts,
+} from "./installations.ts";
 import {
   exchangeCode,
   maxAccountField,
@@ -1637,6 +1645,49 @@ const signInRefusal = async (
 };
 
 /**
+ * Keeps a flow that sends `to.userId` to install Grasp's app at the vendor
+ * of `connectionId`, and back: a state of its own (`installStatePrefix`),
+ * for the same person, scope and page to return to as `to`, coming back
+ * through `to.redirectUri`, the relay, its connection's ID sealed where a
+ * sign-in's verifier is, for as long as a sign-in's flow. Refused
+ * (`connection.flow_invalid`) for someone whose erasure began, or where
+ * the connector's row no longer holds the server and client `provider`
+ * was read with (`serverStill`).
+ */
+const keepInstallFlow = async (
+  env: Env,
+  { vault, provider }: Pick<Ready, "vault" | "provider">,
+  to: Pick<
+    FlowRow,
+    "userId" | "provider" | "scope" | "tenant" | "redirectUri" | "returnTo"
+  >,
+  connectionId: string
+): Promise<string> => {
+  const state = `${installStatePrefix}${randomToken()}`;
+  const stateHash = await sha256Hex(state);
+  await refusingErased(
+    drizzle(env.DB)
+      .insert(oauthFlows)
+      .values({
+        stateHash,
+        // NULL, which fails the insert, for someone whose erasure
+        // began, or where the connector's row moved since.
+        userId: sql`(SELECT ${to.userId} WHERE NOT ${erasureBegan(to.userId)} AND ${serverStill(provider.connector)})`,
+        provider: to.provider,
+        scope: to.scope,
+        tenant: to.tenant,
+        // Where the vendor sends the browser back: the relay.
+        redirectUri: to.redirectUri,
+        returnTo: to.returnTo,
+        verifier: await vault.seal(connectionId, flowContext(stateHash)),
+        expiresAt: new Date(Date.now() + oauthFlowLifetimeMs),
+      }),
+    "oauth_flows.user_id"
+  );
+  return state;
+};
+
+/**
  * Where `flow`, which just made or mended `connectionId`, sends its person
  * on to rather than back: the page where Grasp's app at its vendor is
  * installed (installations.ts), with a state of its own for the way back,
@@ -1653,7 +1704,7 @@ const signInRefusal = async (
  */
 const installLeg = async (
   env: Env,
-  { vault, provider }: Ready,
+  setUp: Ready,
   flow: FlowRow,
   connectionId: string,
   accessToken: string
@@ -1677,32 +1728,12 @@ const installLeg = async (
   ) {
     return {};
   }
-  const state = `${installStatePrefix}${randomToken()}`;
-  const stateHash = await sha256Hex(state);
   try {
-    await refusingErased(
-      drizzle(env.DB)
-        .insert(oauthFlows)
-        .values({
-          stateHash,
-          // NULL, which fails the insert, for someone whose erasure
-          // began, or where the connector's row moved since.
-          userId: sql`(SELECT ${flow.userId} WHERE NOT ${erasureBegan(flow.userId)} AND ${serverStill(provider.connector)})`,
-          provider: flow.provider,
-          scope: flow.scope,
-          tenant: flow.tenant,
-          // Where the vendor sends the browser back: the relay, as before.
-          redirectUri: flow.redirectUri,
-          returnTo: flow.returnTo,
-          verifier: await vault.seal(connectionId, flowContext(stateHash)),
-          expiresAt: new Date(Date.now() + oauthFlowLifetimeMs),
-        }),
-      "oauth_flows.user_id"
-    );
+    const state = await keepInstallFlow(env, setUp, flow, connectionId);
+    return { install: installAddress(install, state) };
   } catch {
     return {};
   }
-  return { install: installAddress(install, state) };
 };
 
 /** Finishes `flow`, taken, as `finishConnection` says. */
@@ -1983,6 +2014,166 @@ export const finishInstall = async (
       await doneWith(env, flow);
     }
   }
+};
+
+/** A connection whose page shows where Grasp's app at its vendor is installed. */
+interface ShowsInstalledAccounts {
+  connection: { provider: string; scope: ConnectionScope };
+  check: NonNullable<McpManifest["installations"]> & {
+    accounts: NonNullable<
+      NonNullable<McpManifest["installations"]>["accounts"]
+    >;
+  };
+  /** The deployment's install page for Grasp's app there. */
+  install: string;
+}
+
+/**
+ * The connection `connectionId`, of `person`'s to manage, where its page
+ * shows which accounts Grasp's app at its vendor is installed on: it is
+ * active, its built-in says how the vendor lists them
+ * (`installations.accounts`), Grasp's app signed it in rather than a
+ * client the company entered, and the deployment names the app's install
+ * page. With what its built-in reads and that page; none where any of
+ * that isn't so. Someone else's own connection, or one disconnected, is
+ * `connect.connection_not_found`; a shared one for anyone but an admin
+ * `role.forbidden`, as a disconnect is.
+ */
+const installedAccountsOf = async (
+  env: Env,
+  person: ConnectionPerson,
+  connectionId: string
+): Promise<ShowsInstalledAccounts | undefined> => {
+  const connection = await drizzle(env.DB)
+    .select({
+      provider: connections.provider,
+      scope: connections.scope,
+      ownerUserId: connections.ownerUserId,
+      status: connections.status,
+    })
+    .from(connections)
+    .where(eq(connections.id, connectionId))
+    .get();
+  if (
+    connection === undefined ||
+    connection.status === "disconnected" ||
+    (connection.scope === "personal" &&
+      connection.ownerUserId !== person.userId)
+  ) {
+    throw connectErrors.create("connect.connection_not_found");
+  }
+  if (!mayManage(person, connection.scope)) {
+    throw roleErrors.create("role.forbidden");
+  }
+  const check =
+    connection.status === "active"
+      ? builtIn(connection.provider)?.mcp.installations
+      : undefined;
+  const accounts = check?.accounts;
+  const install =
+    accounts === undefined
+      ? undefined
+      : graspClientOf(env, connection.provider)?.install;
+  const row =
+    install === undefined
+      ? undefined
+      : await connectorRow(env.DB, connection.provider);
+  return check === undefined ||
+    accounts === undefined ||
+    install === undefined ||
+    row?.registration !== "grasp"
+    ? undefined
+    : { connection, check: { ...check, accounts }, install };
+};
+
+/**
+ * Where Grasp's app at the vendor of `request`'s connection is installed,
+ * as `ConnectApi.installedAccounts` says: read now with the connection's
+ * token (installations.ts `readInstalledAccounts`), unread where its token
+ * can't be had. Nothing of it is kept.
+ */
+export const installedAccounts = async (
+  env: Env,
+  request: unknown
+): Promise<InstalledAccounts | null> => {
+  const { person, connectionId } = connectionErrors.parse(
+    "connection.invalid",
+    installedAccountsRequestSchema,
+    request
+  );
+  const found = await installedAccountsOf(env, person, connectionId);
+  if (found === undefined) {
+    return null;
+  }
+  let token: string;
+  try {
+    token = await accessTokenFor(env, connectionId);
+  } catch {
+    // No token to read with: the connection says why where it is listed.
+    return { read: false };
+  }
+  return await readInstalledAccounts(
+    found.check,
+    token,
+    found.connection.provider
+  );
+};
+
+/**
+ * Sends `request`'s person to add or change where Grasp's app at the
+ * vendor of their connection is installed, as `ConnectApi.startInstall`
+ * says: a flow kept as a sign-in's install leg keeps it
+ * (`keepInstallFlow`), through the stage's relay, which the vendor sends
+ * the browser back to, and the same way back (`finishInstall`). Only for
+ * a connection whose page shows its accounts (`installedAccountsOf`); a
+ * refusal for the person's role is audited, as a start's is.
+ */
+export const startInstall = async (
+  env: Env,
+  request: unknown
+): Promise<{ url: string }> => {
+  const { person, connectionId, origin, callbackOrigin, returnTo } =
+    connectionErrors.parse("connection.invalid", startInstallSchema, request);
+  let found: ShowsInstalledAccounts | undefined;
+  try {
+    found = await installedAccountsOf(env, person, connectionId);
+  } catch (error) {
+    if (roleErrors.codeOf(error) === "role.forbidden") {
+      await auditRefusal(
+        env,
+        person,
+        "connection.connect",
+        { outcome: "refused", reason: "role.forbidden" },
+        connectionId
+      );
+    }
+    throw error;
+  }
+  if (
+    found === undefined ||
+    new URL(origin).origin !== origin ||
+    relayedClientOf(origin, callbackOrigin) === null
+  ) {
+    throw connectionErrors.create("connection.provider_unavailable");
+  }
+  const { provider, scope } = found.connection;
+  const setUp = await ready(env, provider);
+  requireItsAddress(setUp.provider);
+  const state = await keepInstallFlow(
+    env,
+    setUp,
+    {
+      userId: person.userId,
+      provider,
+      scope,
+      // A connector's sign-in names no tenant.
+      tenant: "",
+      redirectUri: relayRedirectUri(callbackOrigin),
+      returnTo,
+    },
+    connectionId
+  );
+  return { url: installAddress(found.install, state) };
 };
 
 /**
