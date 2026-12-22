@@ -122,10 +122,23 @@ import { QuotedInBox } from "./quoted.tsx";
 // At the minimum width a translated mode name and a model name compete for the same space.
 // Keep the full accessible name, and show the maker's mark beside the menu chevron.
 const TIGHT_DOCK = "@container app-shell-panels (width < 23rem)";
+// In one row, a box too narrow for the model's name beside its words (on a phone, or docked):
+// the name folds to its maker's mark, so the words keep their room. Damsko names the container.
+const NARROW_ROW = "@container prompt-input-row (width < 26rem)";
 
 const styles = stylex.create({
-  narrowMark: { display: { default: "none", [TIGHT_DOCK]: "inline-flex" } },
-  narrowName: { display: { default: null, [TIGHT_DOCK]: "none" } },
+  narrowMark: {
+    display: {
+      default: "none",
+      [TIGHT_DOCK]: "inline-flex",
+      [NARROW_ROW]: "inline-flex",
+    },
+  },
+  narrowName: {
+    display: { default: null, [TIGHT_DOCK]: "none", [NARROW_ROW]: "none" },
+  },
+  rowMark: { display: { default: "none", [NARROW_ROW]: "inline-flex" } },
+  rowName: { display: { default: null, [NARROW_ROW]: "none" } },
   modeHint: {
     paddingInline: space["2"],
     paddingBlock: space["1"],
@@ -385,15 +398,13 @@ const ModelPicker = ({
             : t`Model: ${name}. Change model`
         }
       >
-        {withMode && (
-          <span {...stylex.props(styles.narrowMark)}>
-            <Icon icon={makerMark(makerOf(model)) ?? SparklesIcon} />
-          </span>
-        )}
+        <span {...stylex.props(withMode ? styles.narrowMark : styles.rowMark)}>
+          <Icon icon={makerMark(makerOf(model)) ?? SparklesIcon} />
+        </span>
         <span
           {...stylex.props(
             inFooter && styles.modelName,
-            withMode && styles.narrowName
+            withMode ? styles.narrowName : styles.rowName
           )}
         >
           {name}
