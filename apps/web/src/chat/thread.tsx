@@ -2051,6 +2051,16 @@ const afterRow = (children: ReactNode): Row | undefined =>
     ? undefined
     : { kind: "after", id: "after", children };
 
+/** `rows`, those the thread shows after its messages, as they stand under the log's rows once it is `loaded`. */
+const footOf = (rows: readonly Row[], loaded: boolean): ReactNode =>
+  rows.map((row) =>
+    loaded && row.kind === "after" ? (
+      <MessageScrollerItem key={row.id} messageId={row.id}>
+        {row.children}
+      </MessageScrollerItem>
+    ) : null
+  );
+
 /** The question on its way as the person's bubble shows it. */
 const pendingMessage = ({ text, files, at, mentions }: PendingQuestion) => ({
   mentions: shownMentionsOf(mentions),
@@ -2509,6 +2519,10 @@ export const ChatThread = ({
     ),
     forYou
   );
+  // What it shows after its last message is no row of the log: a question
+  // sent after it is still the newest, which the log goes to wherever the
+  // reader is.
+  const last = items.findLastIndex(({ kind }) => kind !== "after") + 1;
   // The dock can reopen with an unread turn in an already mounted thread.
   const position = openingPosition(openedUnread);
   const scrollerKey = scrollerKeyFor(position, unreadOpen);
@@ -2532,6 +2546,7 @@ export const ChatThread = ({
             <MessageScrollerViewport aria-label={t`Messages`} id={logId}>
               <MessageScrollerContent
                 aria-busy={running}
+                foot={footOf(items.slice(last), loaded)}
                 style={(!compact && readingStyles.column) satisfies LayoutStyle}
               >
                 <QuestionRail key="questions" questions={questionsOf(rows)} />
@@ -2542,7 +2557,7 @@ export const ChatThread = ({
                 />
                 <GreetingRow greeting={greeting} key="greeting" older={older} />
                 {loaded
-                  ? items.map((row, index) => (
+                  ? items.slice(0, last).map((row, index) => (
                       <MessageScrollerItem
                         key={row.id}
                         messageId={row.id}

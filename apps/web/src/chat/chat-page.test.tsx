@@ -625,6 +625,19 @@ const scrollThread = async (top: number) => {
   expect(log.scrollTop).toBe(top);
 };
 
+/** Asks `question` from further up the chat. */
+const askFromFurtherUp = async (question: string) => {
+  await scrollThread(32);
+  await typed(question);
+  await sent();
+};
+
+/** The log at its end: 1600 down, less the 600 in view. */
+const atEnd = async () => {
+  await settled();
+  expect(threadLog().scrollTop).toBe(1000);
+};
+
 /** One watch across the chat page and the dock on Apps. */
 const followedThread = async (
   chatId: string,
@@ -674,12 +687,16 @@ const followedThread = async (
       });
       await settled();
     },
-    turn: async (questionId: number, answerId: number) => {
+    /** Core's copy of a question and its answer; `key` is the one it was sent with, when sent here. */
+    turn: async (questionId: number, answerId: number, key?: string) => {
       await act(async () => {
         push({
           ...update,
           messages: [
-            message(questionId, "user"),
+            {
+              ...message(questionId, "user"),
+              ...(key === undefined ? {} : { key }),
+            },
             message(answerId, "assistant"),
           ],
         });
@@ -1566,6 +1583,18 @@ describe("a chat's own page", () => {
     await chat.answer();
     expect(threadLog().scrollTop).toBe(32);
     expect(chat.markRead).toHaveBeenLastCalledWith("reading", 4);
+  });
+
+  it("brings each question of the person's own into view when it is sent from further up the chat, not the first alone", async () => {
+    measureThread();
+    const chat = await followedThread("further-up", "answered");
+    await askFromFurtherUp("Question 5");
+    await vi.waitFor(atEnd);
+    const own = document.querySelector<HTMLElement>('[data-message-id^="q:"]');
+    expect(own).not.toBeNull();
+    await chat.turn(5, 6, own?.dataset.messageId?.slice("q:".length));
+    await askFromFurtherUp("Question 7");
+    await vi.waitFor(atEnd);
   });
 
   it("still opens at the unread answer when core failed to mark it read", async () => {
