@@ -611,6 +611,11 @@ describe("a spec as tools", () => {
           typedQuery("referred", {
             oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "string" }],
           }),
+          // Beside the alternatives, which the reader doesn't read: text.
+          typedQuery("beside", {
+            format: "int32",
+            oneOf: [{ type: "integer" }, { type: "string" }],
+          }),
           typedQuery("dated", {
             oneOf: [{ type: "integer" }, { type: "string", format: "date" }],
           }),
@@ -652,6 +657,7 @@ describe("a spec as tools", () => {
         wrapped: whole,
         wrappedUnion: whole,
         referred: whole,
+        beside: v.string().optional().descriptor,
         dated: v.string().date().optional().descriptor,
         fraction: v.string().optional().descriptor,
       },

@@ -160,31 +160,23 @@ const requestOf = (
 };
 
 /**
- * Whether an answer surely holds its list at `items`: the answer itself,
- * or a field each step requires and none may be null, as a list read by
- * `--list` always is. Elsewhere the handler reads a list left out as none.
+ * The list in an answer: the answer itself, or its one field `items`
+ * names (a page's list is never deeper), read as none where it may be
+ * left out or null. A list read by `--list` never may.
  */
-const holdsList = (
-  answer: ValueDescriptor | undefined,
-  items: readonly string[]
-): boolean => {
-  let at = answer;
-  for (const name of items) {
-    if (at?.kind !== "object" || at.nullable) {
-      return false;
-    }
-    at = Object.hasOwn(at.fields, name) ? at.fields[name] : undefined;
-    if (at?.presence !== "required") {
-      return false;
-    }
+const listIn = (
+  { answer }: SpecOperation,
+  [name]: readonly string[]
+): string => {
+  if (name === undefined) {
+    return "answer";
   }
-  return at !== undefined && !at.nullable;
-};
-
-/** The list at `items` in an answer, or none where it may be left out. */
-const listIn = (operation: SpecOperation, items: readonly string[]): string => {
-  const at = `answer${items.map((name) => read(name, false)).join("")}`;
-  return holdsList(operation.answer, items) ? at : `${at} ?? []`;
+  const field =
+    answer?.kind === "object" && Object.hasOwn(answer.fields, name)
+      ? answer.fields[name]
+      : undefined;
+  const at = `answer${read(name, false)}`;
+  return field?.presence === "required" && !field.nullable ? at : `${at} ?? []`;
 };
 
 const handlerOf = (operation: SpecOperation, indent: string): string => {
@@ -221,11 +213,9 @@ const handlerOf = (operation: SpecOperation, indent: string): string => {
     } else if (page.counted !== undefined) {
       // The last page is the one that holds nothing: how many items a full
       // one holds is the vendor's to change, so a short one says nothing.
+      // Its list is read by `--list`, so it is always there.
       const after = `pageAfter(args${read(page.counted.name, false)})`;
-      const count = holdsList(operation.answer, page.items)
-        ? `${listed}.length`
-        : `(${listed}).length`;
-      next = `${count} === 0 ? null : ${page.counted.number ? after : `${after}?.toString() ?? null`}`;
+      next = `${listed}.length === 0 ? null : ${page.counted.number ? after : `${after}?.toString() ?? null`}`;
     }
     return [
       `async ({ api }, ${takes}) => {`,
