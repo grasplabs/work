@@ -14096,6 +14096,10 @@ msgid "Look up business metrics across your data sources"
 msgstr "Consulta métricas de negocio de todas tus fuentes de datos"
 
 #: src/connections/descriptions.ts
+msgid "Look up calls, contacts, and call insights"
+msgstr "Consulta llamadas, contactos y análisis de llamadas"
+
+#: src/connections/descriptions.ts
 msgid "Look up calls, voicemail, and faxes, and send texts"
 msgstr "Consulta llamadas, buzón de voz y faxes, y envía SMS"
 
@@ -14108,6 +14112,10 @@ msgid "Look up companies and contacts, billed per record"
 msgstr "Consulta empresas y contactos, con cargo por registro"
 
 #: src/connections/descriptions.ts
+msgid "Look up companies, funding, and people"
+msgstr "Consulta empresas, financiación y personas"
+
+#: src/connections/descriptions.ts
 msgid "Look up company financials, earnings calls, and deals"
 msgstr "Consulta datos financieros, presentaciones de resultados y operaciones de empresas"
 
@@ -14118,6 +14126,10 @@ msgstr "Consulta datos financieros, estimaciones y accionistas de empresas"
 #: src/connections/descriptions.ts
 msgid "Look up construction projects, invoices, and orders"
 msgstr "Consulta proyectos de construcción, facturas y pedidos"
+
+#: src/connections/descriptions.ts
+msgid "Look up contacts, ledger accounts, and bookkeeping"
+msgstr "Consulta contactos, cuentas contables y contabilidad"
 
 #: src/connections/descriptions.ts
 msgid "Look up contracts, bills, and journal entries"
@@ -14136,8 +14148,16 @@ msgid "Look up current docs for code libraries"
 msgstr "Consulta documentación actualizada de bibliotecas de código"
 
 #: src/connections/descriptions.ts
+msgid "Look up desk bookings and how offices are used"
+msgstr "Consulta reservas de puestos y el uso de las oficinas"
+
+#: src/connections/descriptions.ts
 msgid "Look up goals, reviews, feedback, and absences"
 msgstr "Consulta objetivos, evaluaciones, comentarios y ausencias"
+
+#: src/connections/descriptions.ts
+msgid "Look up incidents, on-call schedules, and services"
+msgstr "Consulta incidentes, guardias y servicios"
 
 #: src/connections/descriptions.ts
 msgid "Look up market prices, indicators, and fundamentals"
@@ -14154,6 +14174,10 @@ msgstr "Consulta reuniones y agrúpalas en proyectos"
 #: src/connections/descriptions.ts
 msgid "Look up meetings, notes, and call insights"
 msgstr "Consulta reuniones, notas y análisis de llamadas"
+
+#: src/connections/descriptions.ts
+msgid "Look up people, absences, and teams"
+msgstr "Consulta personas, ausencias y equipos"
 
 #: src/connections/descriptions.ts
 msgid "Look up research studies, results, and transcripts"
@@ -14411,6 +14435,10 @@ msgstr "Gestiona negocios y pipelines desde Gmail"
 #: src/connections/descriptions.ts
 msgid "Manage employee records, time off, and documents"
 msgstr "Gestiona fichas de empleados, ausencias y documentos"
+
+#: src/connections/descriptions.ts
+msgid "Manage events and guest lists"
+msgstr "Gestiona eventos y listas de invitados"
 
 #: src/connections/descriptions.ts
 msgid "Manage feature flags, rollouts, and experiments"
@@ -18814,6 +18842,10 @@ msgid "Read a snapshot of the workspace"
 msgstr "Leyó una instantánea del espacio de trabajo"
 
 #: src/connections/descriptions.ts
+msgid "Read and log tracked time"
+msgstr "Lee y registra el tiempo trabajado"
+
+#: src/connections/descriptions.ts
 msgid "Read and post team messages, notes, and tasks"
 msgstr "Lee y publica mensajes, notas y tareas del equipo"
 
@@ -18901,6 +18933,14 @@ msgstr "Solo lectura"
 msgid "Read others' words"
 msgstr "Leer lo que dicen otros"
 
+#: src/connections/descriptions.ts
+msgid "Read privacy-friendly website statistics"
+msgstr "Lee estadísticas web que respetan la privacidad"
+
+#: src/connections/descriptions.ts
+msgid "Read product reviews and buyer intent"
+msgstr "Lee reseñas de productos e intención de compra"
+
 #: src/activity/audit-words.ts
 msgid "Read records of a sensitive table"
 msgstr "Leyó registros de una tabla sensible"
@@ -18958,8 +18998,16 @@ msgid "Read their own"
 msgstr "Leer lo suyo"
 
 #: src/connections/descriptions.ts
+msgid "Read tracked time and team activity"
+msgstr "Lee el tiempo registrado y la actividad del equipo"
+
+#: src/connections/descriptions.ts
 msgid "Read web pages and search results with plan requests"
 msgstr "Lee páginas web y resultados de búsqueda con solicitudes del plan"
+
+#: src/connections/descriptions.ts
+msgid "Read website traffic statistics"
+msgstr "Lee las estadísticas de tráfico de tu sitio web"
 
 #: src/activity/audit-words.ts
 msgid "Read what changed at a connection"
@@ -27027,6 +27075,10 @@ msgid "Track support tickets from Slack and Teams"
 msgstr "Sigue tickets de soporte de Slack y Teams"
 
 #: src/connections/descriptions.ts
+msgid "Track time and report on projects"
+msgstr "Registra tiempo e informa sobre proyectos"
+
+#: src/connections/descriptions.ts
 msgid "Track time, tasks, and timesheets"
 msgstr "Registra tiempo, tareas y hojas de horas"
 
@@ -29508,12 +29560,36 @@ msgid "Work through customer support threads"
 msgstr "Atiende hilos de soporte de clientes"
 
 #: src/connections/descriptions.ts
+msgid "Work with boards, items, and updates"
+msgstr "Trabaja con tableros, elementos y actualizaciones"
+
+#: src/connections/descriptions.ts
 msgid "Work with code, issues, and pull requests"
 msgstr "Trabaja con código, incidencias y pull requests"
 
 #: src/connections/descriptions.ts
+msgid "Work with email contacts and campaigns"
+msgstr "Trabaja con contactos y campañas de email"
+
+#: src/connections/descriptions.ts
 msgid "Work with issues, merge requests, and pipelines"
 msgstr "Trabaja con incidencias, merge requests y pipelines"
+
+#: src/connections/descriptions.ts
+msgid "Work with leads, contacts, and deals"
+msgstr "Trabaja con leads, contactos y negocios"
+
+#: src/connections/descriptions.ts
+msgid "Work with no-code apps and their data"
+msgstr "Trabaja con apps no-code y sus datos"
+
+#: src/connections/descriptions.ts
+msgid "Work with product ideas, feedback, and roadmaps"
+msgstr "Trabaja con ideas de producto, feedback y roadmaps"
+
+#: src/connections/descriptions.ts
+msgid "Work with projects, tasks, and time logs"
+msgstr "Trabaja con proyectos, tareas y registros de tiempo"
 
 #: src/connections/descriptions.ts
 msgid "Work with records, tables, and automations"
