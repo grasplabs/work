@@ -3061,6 +3061,15 @@ export const coreProbes = {
   companyEvidenceAs: async (probing) => {
     const { personId, hiddenVersions, markers } = probing;
     const fixture = await recallFixture(probing);
+    // What an erasure took is told to core, as `erasedForGoodAs` tells it,
+    // and held to the markers. Every other hidden source is held to the
+    // answer for one no one added.
+    const { sources: erased } = await store().erasedOf({
+      sources: hiddenVersions.map(({ source }) =>
+        coreBrain.sourceKeyOf(source)
+      ),
+      memories: [],
+    });
     const checkMemory = async (
       name: string,
       memoryId: string,
@@ -3075,7 +3084,13 @@ export const coreProbes = {
                 kind: "memory",
                 source: null,
                 memoryId,
-                placement: { about: crypto.randomUUID(), object: null },
+                basis: {
+                  writer: null,
+                  learnedAt: 0,
+                  speaker: { kind: "system" },
+                  about: crypto.randomUUID(),
+                  object: null,
+                },
                 position: null,
                 offset: null,
                 length: null,
@@ -3090,7 +3105,7 @@ export const coreProbes = {
     const check = async (
       name: string,
       source: coreBrain.SourceVersionRef,
-      about: "nothing" | "hidden"
+      about?: "nothing" | "hidden"
     ) =>
       await answer(
         name,
@@ -3127,7 +3142,13 @@ export const coreProbes = {
       ...(await Promise.all(
         hiddenVersions.map(
           async (version, index) =>
-            await check(`hidden version ${index}`, version, "hidden")
+            await check(
+              `hidden version ${index}`,
+              version,
+              erased.includes(coreBrain.sourceKeyOf(version.source))
+                ? undefined
+                : "hidden"
+            )
         )
       )),
       await checkMemory("unknown memory", crypto.randomUUID(), "nothing"),

@@ -1,7 +1,6 @@
 import { currentReadMax } from "@grasp-os/brain/contract";
 import type {
   Brain,
-  EntityId,
   MemoriesCursor,
   Memory,
   MemoryId,
@@ -17,9 +16,12 @@ import {
   erasedForGoodAs,
   readableMemoriesAs,
   readableVersionsAs,
+  recalledMemoryPin,
   versionKeyOf,
 } from "./access.ts";
+import type { MemoryBasis, PinnedMemory } from "./access.ts";
 import { readerOf } from "./readers.ts";
+import { pinnedPlacementKey } from "./recall-contract.ts";
 import { recallOwnedAs } from "./recall.ts";
 import { recordAccess } from "./record-access.ts";
 import { sourceKeyOf } from "./source-keys.ts";
@@ -44,25 +46,38 @@ interface MemoryPin {
   source: SourceVersionRef | null;
   position: null;
   memoryId: MemoryId;
-  /** The cards it was on for this reader, as a chat's pin keeps them. */
-  placement: { about: EntityId; object: EntityId | null };
+  /** What it rests on besides `source`, with the cards it was on for this
+   * reader: what the erasure ledger tells an erased memory by. */
+  basis: Omit<MemoryBasis, "source">;
   offset: null;
   length: null;
   digest: string;
   contested: boolean;
 }
 
-/** Comes only from core's own storage, never from a model or a client: an
- * outcome is about a pin core itself recorded. */
+/** Comes only from core's own storage, never from a model or a client: its
+ * outcome is for core alone, as `erasedForGoodAs` is. */
 export type Pin = Passage | MemoryPin;
 export interface Evidence {
   pin: Pin;
   text: string;
 }
-/** What a pin still stands for, to this reader now. "withdrawn" says that
- * they can't read it now, not why. `erasedForGoodAs` says whether an erasure
- * took it: ask that before deleting anything for good. */
-export type Check = "current" | "changed" | "withdrawn" | "unavailable";
+/**
+ * What a pin still stands for, to this reader now:
+ * - "current": it says the same, and its text comes with it.
+ * - "changed": they can read it, but it no longer says the same.
+ * - "withdrawn": they can't read it now, which may pass.
+ * - "erased": the erasure ledger names it, for good.
+ * - "unavailable": it couldn't be told; ask again.
+ * What was made from it may be deleted on "erased" alone. On any other but
+ * "current" it is kept, and not used.
+ */
+export type Check =
+  | "current"
+  | "changed"
+  | "withdrawn"
+  | "erased"
+  | "unavailable";
 
 type PassageRequest =
   | Passage
@@ -149,35 +164,6 @@ const unavailable = (error: unknown): undefined => {
   log.warn("brain.evidence_read_failed", { errorName: errorName(error) });
 };
 
-// Core withholds a record while its projection is owed too. Only an
-// erasure, owed or done, withdraws it for good.
-const withheldRecordsOf = async (
-  env: Env,
-  readerId: string,
-  refs: readonly SourceVersionRef[]
-): Promise<ReadonlyMap<string, Failure>> => {
-  const withheld = await recordAccess(env).withheld(
-    refs.map(({ source }) => sourceKeyOf(source)),
-    "retry"
-  );
-  if (withheld.size === 0) {
-    return new Map();
-  }
-  const { sources } = await erasedForGoodAs(env, readerId, {
-    sources: refs.flatMap(({ source }) =>
-      withheld.has(sourceKeyOf(source)) ? [source] : []
-    ),
-    memories: [],
-  });
-  const erased = new Set(sources.map(sourceKeyOf));
-  return new Map(
-    [...withheld].map((key) => [
-      key,
-      erased.has(key) ? "withdrawn" : "unavailable",
-    ])
-  );
-};
-
 const pinAccessOf = async (
   env: Env,
   readerId: string,
@@ -192,16 +178,15 @@ const pinAccessOf = async (
     store: "shared" as const,
     memory: memoryId,
   }));
-  const placed = memoryPins.map(({ memoryId, placement }) => ({
+  const placed = memoryPins.map(({ memoryId, basis: { about, object } }) => ({
     store: "shared" as const,
     memory: memoryId,
-    placement,
+    placement: { about, object },
   }));
 
-  // Keep independent checks separate. A failed store read must not hide a
-  // known withdrawal, or turn a temporary outage into permanent erasure.
+  // Keep independent checks separate: a failed one settles only its own pins.
   const [withheld, readable, current, memories, inPlace] = await Promise.all([
-    withheldRecordsOf(env, readerId, refs).catch(unavailable),
+    recordAccess(env).withheld(keys, "retry").catch(unavailable),
     readableVersionsAs(env, readerId, refs, { reach: "company" }).catch(
       unavailable
     ),
@@ -243,18 +228,14 @@ const pinAccessOf = async (
       return memory;
     }
     const key = sourceKeyOf(pin.source.source);
-    const standing = withheld?.get(key);
-    if (standing) {
-      return standing;
-    }
-    // The store omits records when its D1 read fails. Only Core's
-    // retrying standing check can confirm a record's withdrawal.
+    // Core withholds a record while the store still owes it, and the store
+    // omits every record when its own D1 read fails: neither says the
+    // reader lost it.
     const record = pin.source.source.producer === "record";
-    if (record && !withheld) {
+    if (record && withheld?.has(key) !== false) {
       return "unavailable";
     }
     if (
-      memory === "withdrawn" ||
       allowed?.has(versionOf(pin.source)) === false ||
       live?.has(key) === false
     ) {
@@ -303,35 +284,36 @@ const candidatesOf = async (
     contested: false as const,
   }));
   const memories = await Promise.all(
-    pack.memories.map(
-      async ({
-        source,
-        memory,
-        about,
-        object,
-        statement,
-        contested,
-      }): Promise<MemoryPin> => ({
+    pack.memories.map(async (memory): Promise<MemoryPin> => {
+      const { writer, learnedAt, speaker, about, object } =
+        recalledMemoryPin(memory).basis;
+      return {
         kind: "memory",
-        source,
-        memoryId: memory,
-        placement: { about, object },
+        source: memory.source,
+        memoryId: memory.memory,
+        basis: { writer, learnedAt, speaker, about, object },
         position: null,
         offset: null,
         length: null,
-        digest: await sha256Hex(statement),
-        contested,
-      })
-    )
+        digest: await sha256Hex(memory.statement),
+        contested: memory.contested,
+      };
+    })
   );
   return [...passages, ...memories];
 };
 
+const ledgerPinOf = ({ memoryId, source, basis }: MemoryPin): PinnedMemory => ({
+  store: "shared",
+  memory: memoryId,
+  basis: { ...basis, source: source?.source ?? null },
+});
+
 /**
- * How each of `pins` stands once everything is read. The erasure ledger
- * answers only while the store is complete, not during a restore. Until it
- * does, a source that isn't there is unavailable. Once it does, every pin is
- * looked at again, on the complete store.
+ * How each of `pins` stands once everything is read. What access denies is
+ * asked of the erasure ledger, which tells an erasure from a store that
+ * lacks a source for now. It answers nothing while a restore runs: what
+ * isn't readable then is "unavailable".
  */
 const settledAccessOf = async (
   env: Env,
@@ -340,21 +322,27 @@ const settledAccessOf = async (
   pins: readonly Candidate[]
 ): Promise<(pin: Candidate) => Failure | undefined> => {
   const { denied } = await pinAccessOf(env, readerId, reader, pins);
-  const lost = pins.filter((pin) => denied(pin) === "withdrawn");
-  if (lost.length === 0) {
-    return denied;
-  }
+  const refused = pins.filter((pin) => denied(pin) !== undefined);
   const ledger = await erasedForGoodAs(env, readerId, {
-    sources: lost.flatMap(({ source }) => source?.source ?? []),
-    memories: [],
+    sources: refused.flatMap(({ source }) => source?.source ?? []),
+    memories: refused.flatMap((pin) =>
+      pin.kind === "memory" ? [ledgerPinOf(pin)] : []
+    ),
   }).catch(unavailable);
-  if (ledger) {
-    const again = await pinAccessOf(env, readerId, reader, pins);
-    return again.denied;
-  }
+  const sources = new Set(ledger?.sources.map(sourceKeyOf));
+  const memories = new Set(
+    ledger?.memories.map((place) => pinnedPlacementKey(place, place))
+  );
+  const erased = (pin: Candidate) =>
+    (pin.source !== null && sources.has(sourceKeyOf(pin.source.source))) ||
+    (pin.kind === "memory" &&
+      memories.has(pinnedPlacementKey(ledgerPinOf(pin), pin.basis)));
   return (pin) => {
     const failure = denied(pin);
-    return failure === "withdrawn" ? "unavailable" : failure;
+    if (failure && erased(pin)) {
+      return "erased";
+    }
+    return failure === "withdrawn" && !ledger ? "unavailable" : failure;
   };
 };
 

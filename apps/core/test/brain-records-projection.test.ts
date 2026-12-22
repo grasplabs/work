@@ -276,7 +276,7 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
     ).resolves.toStrictEqual(["erased", "erased", "erased", "erased"]);
   });
 
-  it("distinguishes a failed standing check from withdrawal before record erasure finishes", async () => {
+  it("distinguishes a failed standing check from an erasure before record erasure finishes", async () => {
     const admin = await signedInApi(idp, "admin");
     const source = document("Pricing");
     const statement = fact(source.id, "Sapphire costs 25.");
@@ -321,7 +321,7 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
     ).resolves.toStrictEqual([]);
     await expect(
       checkCompanyEvidence(env, admin.userId, input)
-    ).resolves.toStrictEqual({ state: "withdrawn", evidence: [] });
+    ).resolves.toStrictEqual({ state: "erased", evidence: [] });
   });
 
   it("settles a record's outcome after its file is read", async () => {
@@ -359,12 +359,12 @@ describe("organizational records in Brain search", { timeout: 60_000 }, () => {
       forgotten.resolve(true);
     }
     await expect(checking).resolves.toStrictEqual({
-      state: "withdrawn",
+      state: "erased",
       evidence: [],
     });
   });
 
-  it("never takes a record that waits for the store again as withdrawn evidence", async () => {
+  it("never takes a record that waits for the store again as erased evidence", async () => {
     const admin = await signedInApi(idp, "admin");
     const source = document("Pricing");
     const statement = fact(source.id, "Kunzite costs 25.");

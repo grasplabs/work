@@ -1,7 +1,8 @@
 // A member can see more than a draft may use. A search result can also
 // disappear because of ranking, replacement, revocation or a failed read.
-// "withdrawn" says what a reader may read now. The erasure ledger alone says
-// what was erased for good. No failure may replay text.
+// A draft may be deleted on "erased" alone, which only the erasure ledger
+// says: never because a reader or the store lacks a source for now. No
+// failure may replay text.
 import { recallLimit } from "@grasp-os/brain/contract";
 import type { NewMemory } from "@grasp-os/brain/contract";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -9,7 +10,13 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
-import { addSource, eraseSource, sourceKeyOf } from "../src/brain/index.ts";
+import {
+  addSource,
+  changeSourceReaders,
+  eraseSource,
+  eraseWriter,
+  sourceKeyOf,
+} from "../src/brain/index.ts";
 import type { SourceReaders, SourceRef } from "../src/brain/index.ts";
 import {
   checkCompanyEvidence,
@@ -42,6 +49,11 @@ const check = async (id: string, evidence: Evidence[], host = env) =>
     id,
     evidence.map(({ pin }) => pin)
   );
+
+const stateOf = async (id: string, evidence: Evidence[]) => {
+  const { state } = await check(id, evidence);
+  return state;
+};
 
 const reader = { person: null, groups: ["company"] };
 const saveStatus = async (
@@ -156,7 +168,7 @@ describe("company evidence", () => {
       reason: "deleted",
     });
     await expect(check(userId, evidence)).resolves.toStrictEqual({
-      state: "withdrawn",
+      state: "erased",
       evidence: [],
     });
   });
@@ -174,7 +186,7 @@ describe("company evidence", () => {
       held.release();
     }
     await expect(checking).resolves.toStrictEqual({
-      state: "withdrawn",
+      state: "erased",
       evidence: [],
     });
   });
@@ -202,7 +214,7 @@ describe("company evidence", () => {
       readHeld.release();
     }
     await expect(checking).resolves.toStrictEqual({
-      state: "withdrawn",
+      state: "erased",
       evidence: [],
     });
     await expect(reading).resolves.toStrictEqual(memory);
@@ -357,30 +369,120 @@ describe("company evidence", () => {
     });
   });
 
+  it("only withdraws what was narrowed to a team, and calls it erased once it is", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { source, version } = await add("Euclase is Renewing");
+    await saveStatus("Euclase", "Renewing", {
+      kind: "source",
+      source: sourceKeyOf(source),
+      version,
+      quote: "Euclase is Renewing",
+    });
+    const evidence = await read(userId, "Euclase");
+    expect(evidence.map(({ pin }) => pin.kind)).toStrictEqual([
+      "passage",
+      "memory",
+    ]);
+    const states = async () =>
+      await Promise.all(
+        evidence.map(async (item) => await stateOf(userId, [item]))
+      );
+    await changeSourceReaders(env, {
+      source,
+      change: crypto.randomUUID(),
+      readers: { kind: "team", teamId: await newTeam(userId) },
+    });
+    const narrowed = await states();
+    await eraseSource(env, { source, readers: everyone, reason: "deleted" });
+    expect({ narrowed, erased: await states() }).toStrictEqual({
+      narrowed: ["withdrawn", "withdrawn"],
+      erased: ["erased", "erased"],
+    });
+  });
+
+  it("only withdraws evidence from a member who left, though its source is erased", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const { source } = await add("Phenakite costs €70.");
+    const evidence = await read(userId, "Phenakite");
+    expect(evidence).toHaveLength(1);
+    await env.DB.prepare(
+      "UPDATE users SET banned = 1, ban_reason = 'removed', banned_at = ? WHERE id = ?"
+    )
+      .bind(Date.now(), userId)
+      .run();
+    const withdrawn = { state: "withdrawn", evidence: [] };
+    await expect(check(userId, evidence)).resolves.toStrictEqual(withdrawn);
+    await eraseSource(env, { source, readers: everyone, reason: "deleted" });
+    await expect(check(userId, evidence)).resolves.toStrictEqual(withdrawn);
+  });
+
   // Last: the work it runs embeds every passage, and recall then finds more
   // than the words asked for.
-  it("answers unavailable during a restore from an export, and current after it", async () => {
+  it("tells what was erased from what the store lacks, before, during and after a restore", async () => {
     const { userId } = await signedInWithRole(idp, "user");
+    const writer = `app:${crypto.randomUUID()}`;
     await add("Benitoite costs €60.");
-    const evidence = await read(userId, "Benitoite");
-    expect(evidence).toHaveLength(1);
+    await saveStatus("Hiddenite", "Renewing", {
+      kind: "writer",
+      writer: "crm",
+    });
+    const { source } = await add("Taaffeite costs €80.");
+    await saveStatus("Painite", "Renewing", { kind: "writer", writer });
+    const evidence = await Promise.all(
+      ["Benitoite", "Hiddenite", "Taaffeite", "Painite"].map(
+        async (question) => await read(userId, question)
+      )
+    );
+    expect(
+      evidence.map((found) => found.map(({ pin }) => pin.kind))
+    ).toStrictEqual([["passage"], ["memory"], ["passage"], ["memory"]]);
+    const states = async () =>
+      await Promise.all(
+        evidence.map(async (found) => await stateOf(userId, found))
+      );
+    await eraseSource(env, { source, readers: everyone, reason: "deleted" });
+    await eraseWriter(env, {
+      writer,
+      reason: "deleted",
+      change: crypto.randomUUID(),
+    });
+    await brainWorkedNow();
+    // An erasure ends every export made before it.
     const { id } = await sharedStore().startExport("test");
     await brainWorkedNow();
+    const before = await states();
     await runInDurableObject(sharedStore(), async (_instance, state) => {
       await state.storage.deleteAll();
     });
     await killStore();
-    await expect(sharedStore().startRestore(id, "test")).resolves.toMatchObject(
-      { state: "running" }
-    );
-    await expect(check(userId, evidence)).resolves.toStrictEqual({
-      state: "unavailable",
-      evidence: [],
+    const lost = await states();
+    await sharedStore().startRestore(id, "test");
+    const running = await states();
+    // Its work gone, the clock settles the restore as failed.
+    await runInDurableObject(sharedStore(), (_instance, state) => {
+      state.storage.sql.exec(
+        "DELETE FROM work_items WHERE kind = 'brain.restore'"
+      );
     });
     await brainWorkedNow();
-    await expect(check(userId, evidence)).resolves.toStrictEqual({
-      state: "current",
-      evidence,
+    const failed = await sharedStore().restoreStatus(id);
+    const afterFailure = await states();
+    await sharedStore().startRestore(id, "test");
+    await brainWorkedNow();
+    expect({
+      before,
+      lost,
+      running,
+      failed: failed?.state,
+      afterFailure,
+      restored: await states(),
+    }).toStrictEqual({
+      before: ["current", "current", "erased", "erased"],
+      lost: ["withdrawn", "withdrawn", "erased", "erased"],
+      running: Array.from({ length: 4 }, () => "unavailable"),
+      failed: "failed",
+      afterFailure: ["withdrawn", "withdrawn", "erased", "erased"],
+      restored: ["current", "current", "erased", "erased"],
     });
   });
 });

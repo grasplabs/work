@@ -28,7 +28,12 @@ export const checkCompanyEvidence = async (
 ): Promise<{ state: Check; evidence: Evidence[] }> => {
   try {
     const results = await companyEvidenceAs(env, readerId, { pins });
-    for (const state of ["withdrawn", "changed", "unavailable"] as const) {
+    for (const state of [
+      "erased",
+      "withdrawn",
+      "changed",
+      "unavailable",
+    ] as const) {
       if (results.includes(state)) {
         return { state, evidence: [] };
       }
