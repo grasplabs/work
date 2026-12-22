@@ -77,9 +77,20 @@ const conversation = (): HTMLElement => {
   return log;
 };
 
+/** Has the conversation be taller than its view, whose end is then at 1000. */
+const tallConversation = (): void => {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1600);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+};
+
 /** Reads back up the conversation, by the wheel. */
 const readBack = async (): Promise<void> => {
-  await act(() => {
+  await act(async () => {
+    // The log goes to its end as it opens and once more a frame later:
+    // the person reads back after that.
+    const { promise, resolve } = Promise.withResolvers<number>();
+    requestAnimationFrame(resolve);
+    await promise;
     const log = conversation();
     log.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
     log.scrollTop = 40;
@@ -178,10 +189,7 @@ describe("Ask Grasp", () => {
   });
 
   it("brings a later question into view when it is asked from further up the conversation", async () => {
-    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(
-      1600
-    );
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    tallConversation();
     await openAdmin("/ask", {
       fetchClientGrid: [],
       fetchClientAdmins: [],
@@ -198,6 +206,42 @@ describe("Ask Grasp", () => {
 
     expect(turns().at(-2)).toBe("And which one is next?");
     expect(readingAt).toBe(40);
+    await until(() => conversation().scrollTop === 1000);
+  });
+
+  it("brings a new question into view when it is asked from further up after an earlier one was asked again", async () => {
+    tallConversation();
+    await openAdmin("/ask", {
+      fetchClientGrid: [],
+      fetchClientAdmins: [],
+      askGraspFn: {
+        text: "None is live yet.",
+        truncated: false,
+        refused: null,
+      },
+    });
+    const question = await askFirstQuestion();
+    await askInBox("And which one is next?");
+    // In place of the first answer and all that followed it.
+    await act(() => {
+      conversation()
+        .querySelector<HTMLElement>('[aria-label="Ask again"]')
+        ?.click();
+    });
+    await settle();
+    await readBack();
+    const readingAt = conversation().scrollTop;
+    await askInBox("Which one after that?");
+
+    expect({ readingAt, turns: turns() }).toStrictEqual({
+      readingAt: 40,
+      turns: [
+        question,
+        "None is live yet.",
+        "Which one after that?",
+        "None is live yet.",
+      ],
+    });
     await until(() => conversation().scrollTop === 1000);
   });
 

@@ -113,6 +113,11 @@ const styles = stylex.create({
 
 /** One thing said: a question, an answer, or why an answer didn't come. */
 interface Said {
+  /**
+   * Its own for good: a turn asked again, or in the place of one dropped,
+   * is another, which the conversation goes to and says as new.
+   */
+  id: string;
   role: "user" | "assistant";
   text: string;
   /** Why this turn is no answer, for one that failed. */
@@ -348,12 +353,14 @@ export const AskChat = ({
       ...conversation,
       answer.refused === null
         ? {
+            id: crypto.randomUUID(),
             role: "assistant",
             text: answer.truncated
               ? `${answer.text}\n\n(The answer stopped at its length limit.)`
               : answer.text,
           }
         : {
+            id: crypto.randomUUID(),
             role: "assistant",
             text: refusals[answer.refused],
             refused: answer.refused,
@@ -361,7 +368,7 @@ export const AskChat = ({
     ]);
   };
   const send = (text: string) => {
-    void ask([...said, { role: "user", text }]);
+    void ask([...said, { id: crypto.randomUUID(), role: "user", text }]);
   };
   // Opened from an organization's brief, its call is prepared at once: that is what the button said.
   const prepared = useRef(false);
@@ -446,9 +453,8 @@ export const AskChat = ({
             >
               {said.map((turn, index) => (
                 <MessageScrollerItem
-                  // Turns are only added, or dropped from the end to ask again: their place is their identity.
-                  key={index}
-                  messageId={String(index)}
+                  key={turn.id}
+                  messageId={turn.id}
                   scrollAnchor={turn.role === "user"}
                   style={[styles.row, index === 0 && styles.first]}
                 >
