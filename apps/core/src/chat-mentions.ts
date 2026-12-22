@@ -104,10 +104,11 @@ const listedMentions = async (
   env: Env,
   by: Identity,
   chatId: ChatId,
+  building: boolean,
   picked: ReadonlySet<string>
 ) => {
   const [skills, mine, company, connectors] = await Promise.all([
-    picked.has("skill") ? chatSkills(env, by.userId, chatId) : [],
+    picked.has("skill") ? chatSkills(env, by.userId, chatId, building) : [],
     picked.has("agent") ? listOwnAgents(env, by.userId) : [],
     picked.has("agent") && isAdmin(by.role) ? listAgents(env) : [],
     picked.has("connector") ? mentionableConnectors(env, by) : [],
@@ -158,17 +159,23 @@ const mentionOf = async (
   return await mentionedMember(env, by, id);
 };
 
-/** Resolve in order. Only core's names ever reach the model or history. */
+/**
+ * Resolve in order. Only core's names ever reach the model or history.
+ * `building`: the question makes its chat one about an App or a workflow,
+ * so a skill is found among those the picker offered there (`chatSkills`).
+ */
 export const mentionsOf = async (
   env: Env,
   by: Identity,
   chatId: ChatId,
-  mentions: readonly ChatMention[]
+  mentions: readonly ChatMention[],
+  building: boolean
 ): Promise<QuestionMention[]> => {
   const lists = await listedMentions(
     env,
     by,
     chatId,
+    building,
     new Set(mentions.map(({ kind }) => kind))
   );
   const found = await Promise.all(

@@ -70,6 +70,16 @@ export interface AgentScope extends ChatRef {
    */
   ownChat?: boolean;
   /**
+   * The chat builds an App, workflow, agent or connector
+   * (agent-conversation.ts `#turnScope`), whose readers no team bounds, or
+   * its chat was started to read so (`ChatStart.companyBrain`): it
+   * reads the Brain as the company alone, in its person's own chat too
+   * (`readsBrainAsPerson`), so nothing it finds there refuses a later
+   * write (`admitEffect`). Narrows only what the Brain hands over, never
+   * what else `ownChat` allows.
+   */
+  companyBrain?: true;
+  /**
    * The chat is one others share: a group chat or channel on a chat
    * platform (its `thread`), which reads only what everyone in it may, as
    * its roster was last kept (`chat_audiences`), and nothing without one.
@@ -109,6 +119,17 @@ export interface AgentScope extends ChatRef {
   /** The code run the stub was made for: it answers only while that runs. */
   runId: string;
 }
+
+/**
+ * Whether a turn reads the Brain past what the whole company may, as its
+ * person: only in their own chat (`ownChat`), and never while it works on
+ * a draft (`companyBrain`).
+ */
+export const readsBrainAsPerson = ({
+  ownChat,
+  companyBrain,
+}: Pick<AgentScope, "ownChat" | "companyBrain">): boolean =>
+  ownChat === true && companyBrain !== true;
 
 /** One API of the agent's: its capabilities, grouped under one name. */
 export interface AgentApi {

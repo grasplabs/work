@@ -504,7 +504,7 @@ export const rpcParamNames: ParamNames = {
     "approve": ["id"],
     "decline": ["id"],
     "dismissProposal": ["key"],
-    "forChat": ["chatId"],
+    "forChat": ["chatId","building"],
     "forConnector": ["connectorId"],
     "overview": [],
     "proposals": [],

@@ -15,6 +15,7 @@ import {
   agentCallEntry,
   auditToolCall,
   endedBy,
+  readsBrainAsPerson,
   recordRunReads,
   recordToolCall,
   requireOpenRun,
@@ -197,12 +198,14 @@ export const searchAnswer = obj(
 export type Reads = { personal: true } | { personal: false; company: true };
 
 /**
- * Whom a recall reads as in its person's own chat: as them where the
- * answer reaches them alone (`personal`: a turn they started), as the
- * company in one nobody started.
+ * Automatic recall and an explicit search use the same reader for a turn.
  */
-export const ownReadsAs = (personal: boolean): Reads =>
-  personal ? { personal: true } : { personal: false, company: true };
+export const ownReadsAs = (
+  scope: Pick<AgentScope, "ownChat" | "companyBrain">
+): Reads =>
+  readsBrainAsPerson(scope)
+    ? { personal: true }
+    : { personal: false, company: true };
 
 /** What the audit log says a recall read as: never who. */
 export const readsOf = (reads: Reads): TurnRecallReads =>
@@ -308,8 +311,9 @@ export const searchBrainBudget = { tokens: 4000 } as const;
  * (`recallOwnedAs`), over everything the turn may read, documents'
  * passages and memories alike, for the model's own words, read as the
  * turn reads (`readsAs`): in the person's own chat, a turn they started,
- * as them, their own store included; in a turn nobody started there, as
- * the company alone. A chat others share has no search (agent-apis.ts
+ * as them, their own store included; in a turn nobody started there, or
+ * one restricted by `AgentScope.companyBrain`, as the company alone.
+ * A chat others share has no search (agent-apis.ts
  * gives it no Brain). Handed over as the recall hands over (`handOver`),
  * in the same shape. One search in core, whoever asks for it (Nick on
  * GRA-2203: "so the search should basically search the whole brain").
@@ -320,7 +324,7 @@ export const searchBrainFor = async (
   question: string
 ): Promise<unknown> => {
   await requireOpenRun(env, scope, turnRecallMethod);
-  const reads = ownReadsAs(scope.ownChat === true);
+  const reads = ownReadsAs(scope);
   try {
     const { pack, fromOwn, resting, standing } = await recallOwnedAs(
       env,

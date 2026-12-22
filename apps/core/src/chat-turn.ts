@@ -40,6 +40,7 @@ import { companyDayZone } from "./company-day.ts";
 import { allInOrder } from "./in-order.ts";
 import { instructionFilesFor } from "./instruction-files.ts";
 import type { InstructionContext } from "./instruction-files.ts";
+import type { AdmittedSession } from "./models.ts";
 import { quotedPromptText } from "./prompt-text.ts";
 
 // A chat's turn as its own object takes it (chat-session.ts): the question
@@ -427,7 +428,8 @@ export const memberTakingTurn = async (
 /**
  * The agent's scope in `chat`: where it is, for whom, and what the turn may
  * change (`may`, chat-binding.ts): nothing in Plan mode (`plan`), else what
- * `targets` names, if given, and by an approved plan only as that allows.
+ * `targets` names, if given, and by an approved plan only as that allows;
+ * and whether it reads the Brain as the company alone (`companyBrain`).
  * Always the platform's assistant (`chatAgentId`), never one of the
  * company's agents.
  */
@@ -437,10 +439,12 @@ export const turnScopeOf = (
     plan,
     targets,
     approved,
+    companyBrain = false,
   }: {
     plan: boolean;
     targets: readonly ChatSubject[] | undefined;
     approved: string | undefined;
+    companyBrain?: boolean;
   }
 ): Omit<AgentScope, "runId"> => {
   const { personId, via, ref } = chat;
@@ -455,6 +459,7 @@ export const turnScopeOf = (
     personId,
     via,
     ...(ownChat ? { ownChat: true } : {}),
+    ...(companyBrain ? { companyBrain: true as const } : {}),
     ...(chat.thread === null ? {} : { shared: true }),
     // Plan mode: the turn only reads (`AgentScope.plan`).
     ...(plan ? { plan: true as const } : {}),
@@ -591,22 +596,35 @@ const boundedConnectionLines = (entries: readonly string[]): string[] => {
   return lines;
 };
 
+/**
+ * What the turn has now besides the question: today's date, how far the
+ * Brain reads, and its connections, but in a chat that reaches none (no
+ * `lookup`), such as one that sets an agent up.
+ */
 const connectedNote = async (
   env: Env,
-  lookup: ReturnType<typeof turnConnections>
+  lookup: ReturnType<typeof turnConnections> | undefined,
+  companyBrain: boolean
 ): Promise<string> => {
   const [timeZone, found] = await Promise.all([companyDayZone(env.DB), lookup]);
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone }).format(
     new Date()
   );
-  const lines =
-    found === null
-      ? [
-          "The live connection list could not be read right now. Check connectionsList before drawing conclusions.",
-        ]
-      : boundedConnectionLines(found.listed.map(connectionLine).toSorted());
+  let lines: string[] = [];
+  if (found === null) {
+    lines = [
+      "The live connection list could not be read right now. Check connectionsList before drawing conclusions.",
+    ];
+  } else if (found !== undefined) {
+    lines = boundedConnectionLines(found.listed.map(connectionLine).toSorted());
+  }
   return [
     `<connected today="${today}" tz=${quotedPromptText(timeZone)}>`,
+    ...(companyBrain
+      ? [
+          "Brain searches in this chat cover company-wide knowledge only. If the person needs private or team sources, explain this limit. Never assume a missing match means the information does not exist.",
+        ]
+      : []),
     ...lines,
     "</connected>",
   ].join("\n");
@@ -709,7 +727,9 @@ export const turnContext = async (
       // A chat that came through a chat platform: how to answer there.
       via === "web" ? undefined : channelText(),
       namedPerson(env, scope.personId, personal),
-      lookup === undefined ? undefined : connectedNote(env, lookup),
+      lookup === undefined && scope.companyBrain !== true
+        ? undefined
+        : connectedNote(env, lookup, scope.companyBrain === true),
     ]);
   // Only who builds is told how, reads Grasp's docs and gets the APIs
   // and tools to build with, in their own chat, in Grasp's app or their
@@ -731,18 +751,19 @@ export const turnContext = async (
 };
 
 /**
- * The title the small model gives a chat from its first `question`
- * (chat-titles.ts), with the seed it replaces (`seedTitleOf`): what its
- * person's list keeps only while the chat is still called so
- * (`Workspace.chatChanged`), so a rename or a plan's name that came first
- * stays. None when it gave none, or the seed again.
+ * The title a chat gets from its first `question`, on the key that pays
+ * for its `turn` (chat-titles.ts), with the seed it replaces
+ * (`seedTitleOf`): what its person's list keeps only while the chat is
+ * still called so (`Workspace.chatChanged`), so a rename or a plan's name
+ * that came first stays. None when it gave none, or the seed again.
  */
 export const proposedTitle = async (
   env: Env,
   scope: Omit<AgentScope, "runId">,
-  question: string
+  question: string,
+  turn: AdmittedSession
 ): Promise<{ seed: string; title: string } | undefined> => {
   const seed = seedTitleOf(question);
-  const title = await generatedTitle(env, scope, question);
+  const title = await generatedTitle(env, scope, question, turn);
   return title === undefined || title === seed ? undefined : { seed, title };
 };

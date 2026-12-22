@@ -13,10 +13,13 @@ import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { teamMembers, teams } from "../src/db/core/schema.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import {
+  askIn,
   chatOf,
   chatObjectOf,
   codeResults,
   codeStep,
+  model,
+  personalChatsOf,
   says,
   returnedOf,
   returnedText,
@@ -26,6 +29,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
+import { startedChat } from "./started-chats.ts";
 import { conversationTurn } from "./teams-door.ts";
 
 // The Brain's entities for a chat's code (GRA-1894; the threat model is on
@@ -416,6 +420,30 @@ const retire = async (by: string, memory: string | undefined) => {
 };
 
 describe("a chat's code reading the Brain's entities", setUpTime, () => {
+  it("finds only company cards while building, even for a builder on the team", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const team = await teamOf(builder.userId);
+    const company = word();
+    const restricted = word();
+    const fact = word();
+    await sharedCustomer("company", company, fact);
+    await sharedCustomer(`team:${team}`, restricted, word());
+    const chat = await startedChat(builder, "Directory", {
+      make: { kind: "app" },
+    });
+    const { stub } = await personalChatsOf(
+      builder.userId,
+      readingCode([company, restricted]),
+      says("Done.")
+    );
+    await askIn(stub, chat.id, { text: word(), model });
+    const [result] = await codeResults(stub, chat.id);
+    expect(returnedOf(result?.text)).toStrictEqual([
+      `found ${company}: ${fact}`,
+    ]);
+    await chatObjectOf(stub, chat.id).requireBrainDestination(builder.userId);
+  });
+
   it("reads its person's team's and the company's in their own chat, in Grasp or a chat app's direct message, but never their own, and none in a shared thread", async () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInWithRole(idp, "user");

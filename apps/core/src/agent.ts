@@ -273,9 +273,12 @@ const planParameters = lazy(() => {
  * as a card with Build it. It makes nothing: Grasp makes what the plan
  * lists only once the person says Build it (`ChatsApi.build`), from the
  * plan as kept with the call. It ends the turn, as the person answers
- * next. Out of bounds is refused back to the model, never trimmed.
+ * next. `proposed` keeps, before the call answers, that the chat may have
+ * it built from now on (`ChatTranscript.onDraft`), so a question queued
+ * into the turn reads by it. Out of bounds is refused back to the model,
+ * never trimmed.
  */
-export const proposePlan = () =>
+export const proposePlan = (proposed: () => void) =>
   defineTool({
     name: "proposePlan",
     // The model's own: a script never calls it.
@@ -292,8 +295,9 @@ export const proposePlan = () =>
       }
       return plan.data;
     },
-    execute: async () =>
-      await Promise.resolve({
+    execute: async () => {
+      proposed();
+      return await Promise.resolve({
         output: [
           {
             type: "text" as const,
@@ -301,7 +305,8 @@ export const proposePlan = () =>
           },
         ],
         control: { terminate: true },
-      }),
+      });
+    },
   });
 
 /** `chatAppPlanSchema` as JSON Schema: what the model is told is what core checks. */

@@ -22,7 +22,7 @@ import {
 import { modelErrors } from "@grasp-os/shared/models";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
-import { Toaster } from "@grasp-os/ui/components/toast";
+import { toast, Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -879,6 +879,7 @@ describe("a chat's own page", () => {
   afterEach(async () => {
     act(() => {
       root?.unmount();
+      toast.dismiss();
     });
     // Its chat's watch stops a moment after.
     await settled();

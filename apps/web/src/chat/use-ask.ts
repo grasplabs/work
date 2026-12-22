@@ -26,7 +26,11 @@ import { failureText } from "../error-words.ts";
 import { onItsWay } from "../newer-build.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import { useHoldAlive, useHoldHeartbeat } from "../use-core-reach.ts";
-import { activeChat, setActiveChat } from "./active-chat.ts";
+import {
+  activeChat,
+  setActiveChat,
+  useCompanyBrainNext,
+} from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { pictureType } from "./chat-files.tsx";
 import { repairAsked } from "./chat-repairs.ts";
@@ -297,8 +301,9 @@ const purposeFor = (
 
 /**
  * All a question is asked with, as one text: its words, the chat, the
- * model and effort, its files, what it mentions, what it is about and
- * what the person has open. Two asks with the same are the same question.
+ * model and effort, its files, what it mentions, what it is about, what
+ * the person has open, and whether the chat it starts keeps to the
+ * company's Brain. Two asks with the same are the same question.
  */
 export const askedWith = (asked: {
   question: string;
@@ -310,6 +315,7 @@ export const askedWith = (asked: {
   subject: unknown;
   viewing?: ChatSubject | undefined;
   make?: ChatMake;
+  companyBrain?: boolean;
   planMode?: true;
 }): string => JSON.stringify(asked);
 
@@ -331,6 +337,35 @@ const saidOf = (
   return start !== undefined || (loaded && messages.length === 0)
     ? { about: subject }
     : { viewing: subject };
+};
+
+/**
+ * Whether a chat started from `source` keeps to the company's Brain, where
+ * the box's next one does (`next`, `useCompanyBrainNext`): what is typed
+ * there, never a starter or what a page asks.
+ */
+const keepsToCompany = (source: Source, next: boolean): boolean =>
+  source === "box" && next;
+
+/**
+ * Whether a box's questions read the Brain as the company alone: its chat
+ * is about an App or a workflow, was started to make something, or keeps to
+ * it (`ChatStart.companyBrain`). Said of a chat core may not have yet, or
+ * not as that; what core keeps of a chat it adds itself.
+ */
+const buildsIn = (
+  chatId: string | undefined,
+  subject: ChatSubject | undefined,
+  make: ChatMake | undefined,
+  companyBrain: boolean
+): boolean => {
+  const start = startOf(chatId);
+  return (
+    companyBrain ||
+    start?.companyBrain === true ||
+    subject !== undefined ||
+    (start?.make ?? make) !== undefined
+  );
 };
 
 /**
@@ -383,12 +418,21 @@ const chatFor = (
   chatId: string | undefined,
   unsent: Unsent | undefined,
   key: string,
-  newChat: Omit<ChatStart, "key">
+  {
+    companyBrain,
+    ...newChat
+  }: Omit<ChatStart, "key" | "companyBrain"> & {
+    companyBrain: boolean;
+  }
 ): { chatId: string; start: ChatStart | undefined } =>
   chatId === undefined
     ? {
         chatId: unsent?.key === key ? unsent.chatId : crypto.randomUUID(),
-        start: { key, ...newChat },
+        start: {
+          key,
+          ...newChat,
+          ...(companyBrain ? { companyBrain: true as const } : {}),
+        },
       }
     : { chatId, start: startOf(chatId) };
 
@@ -458,6 +502,8 @@ export const useAsk = (
   const holdAlive = useHoldAlive();
   const [draft, changeDraft] = useDraft(identity.userId, chatId, slot);
   const { text, mentions } = draft;
+  // Whether a chat started here keeps to the company's Brain (`startCompanyChat`).
+  const companyBrain = useCompanyBrainNext(slot);
   // Why dictating into the text stopped on its own, kept with it: the box
   // it stopped in may have gone (dictation.ts).
   const [stopped, setStopped] = useState<Problem>();
@@ -782,6 +828,7 @@ export const useAsk = (
     const before = unsentAt(draftKey);
     const purpose = purposeFor(source, question, before, make);
     const named = chatMentionsOf(mentioned);
+    const keeps = keepsToCompany(source, companyBrain);
     /** All it is asked with, in chat `at`; none: a new one. */
     const askedAt = (at: string | undefined): string =>
       askedWith({
@@ -794,6 +841,7 @@ export const useAsk = (
         subject,
         viewing,
         ...purpose,
+        companyBrain: at === undefined && keeps,
         ...(planned ? { planMode: true as const } : {}),
       });
     // The same question goes with the same key (`questionKeyFor`).
@@ -803,6 +851,7 @@ export const useAsk = (
     const { chatId: askedIn, start } = chatFor(chatId, before, key, {
       title,
       ...purpose,
+      companyBrain: keeps,
     });
     if (start !== undefined) {
       starting(askedIn, start);
@@ -1043,6 +1092,7 @@ export const useAsk = (
   return {
     composer: {
       chatId,
+      building: buildsIn(chatId, subject, make, companyBrain),
       text,
       onText: (typed: string) => {
         changeDraft((now) => ({ ...now, text: typed }));

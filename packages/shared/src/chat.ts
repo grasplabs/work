@@ -312,6 +312,13 @@ export interface ChatBinding {
   mode: ChatMode;
   /** None before its agent wrote one. */
   plan: ChatPlanStanding | null;
+  /**
+   * Set once what the chat read from the Brain kept its content from going
+   * somewhere (`agent.brain_destination_denied`), until its next turn
+   * starts: its page offers a new chat, which reads less
+   * (`ChatStart.companyBrain`). Only a hint: what the chat read stays kept.
+   */
+  brainRefused?: true;
 }
 
 /**
@@ -1105,12 +1112,17 @@ export type ChatMake = z.infer<typeof chatMakeSchema>;
  * made. An ID core has already, anyone's (a chat's, or a deleted one's),
  * or a key another start made a chat with, is `agent.chat_not_found`:
  * a start never takes over a chat. From "Make something", with what to
- * make (`make`), which it keeps.
+ * make (`make`), which it keeps. With `companyBrain`, the chat reads the
+ * Brain only as the whole company may, for good, so nothing it finds there
+ * keeps its content from going anywhere: it only ever narrows what the
+ * chat reads. Like all a start says, kept as the chat is made: a repeat
+ * changes none of it.
  */
 export const chatStartSchema = z.strictObject({
   key: z.uuid(),
   title: chatTitleSchema,
   make: chatMakeSchema.optional(),
+  companyBrain: z.literal(true).optional(),
 });
 export type ChatStart = z.infer<typeof chatStartSchema>;
 

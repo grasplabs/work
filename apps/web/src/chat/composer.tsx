@@ -1328,6 +1328,7 @@ export const Composer = ({
   onText: onWhole,
   stopNote,
   chatId,
+  building,
   mentions = noMentions,
   onMentions,
   models: offered,
@@ -1372,6 +1373,8 @@ export const Composer = ({
   /** The mentions the page holds: where it sets words, they stand as tokens. */
   mentions?: readonly BoxMention[];
   chatId?: string | undefined;
+  /** Whether its questions are about an App's or a workflow's draft, which no team's skill steers. */
+  building?: boolean;
   /** The mentions in what is typed, as they change. */
   onMentions?: (mentions: readonly BoxMention[]) => void;
   /**
@@ -1615,7 +1618,12 @@ export const Composer = ({
       </PromptInput>
       {/* Beside the form, so nothing pressed in it sends the question. */}
       {mentioning ? (
-        <MentionPanel chatId={chatId} controller={controller} menu={menu} />
+        <MentionPanel
+          building={building}
+          chatId={chatId}
+          controller={controller}
+          menu={menu}
+        />
       ) : null}
     </>
   );

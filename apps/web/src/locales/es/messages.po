@@ -15335,6 +15335,7 @@ msgstr "Nuevo objetivo del consejo"
 
 #: src/chat/chat-panel.tsx
 #: src/chat/chat-window.tsx
+#: src/chat/fresh-chat-offer.tsx
 #: src/frame/app-sidebar.tsx
 msgid "New chat"
 msgstr "Nuevo chat"
@@ -25868,6 +25869,10 @@ msgstr "Este chat leyó datos privados: esto puede enviarlos fuera"
 msgid "This chat read private information or content from others. Check each value."
 msgstr "Este chat ha leído información privada o contenido de otras personas. Revisa cada valor."
 
+#: src/chat/fresh-chat-offer.tsx
+msgid "This chat used Brain information that can’t be shared here. A new chat searches only what everyone in your company can see in the Brain."
+msgstr "Este chat usó información de Brain que no se puede compartir aquí. Un chat nuevo busca en Brain solo lo que puede ver toda tu empresa."
+
 #: src/error-words.ts
 msgid "This chat used Brain information that can’t be shared here. Start a new chat and ask again without the restricted information."
 msgstr "Este chat usó información de Brain que no se puede compartir aquí. Inicia un chat nuevo y vuelve a preguntar sin incluir la información restringida."
@@ -30946,8 +30951,8 @@ msgid "Your private link stops working and your interview is deleted. Backups ma
 msgstr "Tu enlace privado dejará de funcionar y se eliminará tu entrevista. Las copias de seguridad pueden conservar una copia hasta 30 días."
 
 #: src/settings/personal-ai.tsx
-msgid "Your provider charges your own account for your chats. Background tasks, apps, and workflows use your organization’s default."
-msgstr "Tu proveedor cobra tus chats a tu propia cuenta. Las tareas en segundo plano, las aplicaciones y los flujos de trabajo usan la opción predeterminada de tu organización."
+msgid "Your provider charges your own account for your chats. The Brain can process your questions with your organization’s default AI. Apps, workflows, and background tasks use it too."
+msgstr "Tu proveedor cobra tus chats a tu propia cuenta. El Brain puede procesar tus preguntas con la IA predeterminada de tu organización. Las aplicaciones, los flujos de trabajo y las tareas en segundo plano también la usan."
 
 #: src/settings/ai-providers.tsx
 msgid "Your provider keys stay saved, so you can switch back at any time."

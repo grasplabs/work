@@ -366,7 +366,7 @@ const partOf = async <T>(
 const startOf = async (
   env: Env,
   person: Identity,
-  { key, title, make }: ChatStart
+  { key, title, make, companyBrain }: ChatStart
 ) => {
   if (make?.kind === "agent") {
     if (!(isAdmin(person.role) || (await ownAgentsOn(env)))) {
@@ -375,7 +375,7 @@ const startOf = async (
   } else if (make !== undefined) {
     requireBuilder(person);
   }
-  return { key, title, make, by: actorOf(person) };
+  return { key, title, make, companyBrain, by: actorOf(person) };
 };
 
 export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
@@ -823,7 +823,7 @@ export class ChatsRpc extends CoreRpcTarget implements ChatsApi {
               : builtSubject(this.#env, person, named),
             picked === undefined || picked.length === 0
               ? undefined
-              : mentionsOf(this.#env, person, id, picked),
+              : mentionsOf(this.#env, person, id, picked, named !== undefined),
           ]);
           await chats.send(
             id,

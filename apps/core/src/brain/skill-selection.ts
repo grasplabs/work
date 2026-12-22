@@ -188,16 +188,20 @@ const personOf = (by: Authority): string =>
  * What a chat's scope may read of skills (`SkillsReach`): opt-in, so a
  * scope that doesn't say it is the person's own attended turn (`ownChat`,
  * set by that turn alone) never gets their own skills, and one others
- * share (`shared`) gets no team's.
+ * share (`shared`) gets no team's; nor does one that works on a draft
+ * (`companyBrain`), whose person's own skills still steer it.
  */
 export const skillsReachOf = (
-  scope: { ownChat?: boolean },
+  scope: { ownChat?: boolean; companyBrain?: true },
   shared: boolean
 ): SkillsReach => {
   if (shared) {
     return "company";
   }
-  return scope.ownChat === true ? "person" : "teams";
+  if (scope.ownChat !== true) {
+    return scope.companyBrain === true ? "company" : "teams";
+  }
+  return scope.companyBrain === true ? "own" : "person";
 };
 
 /**
@@ -383,9 +387,10 @@ export const skillsFor = async (
 export const chatSkillsFor = async (
   env: Env,
   by: Authority,
+  reach: SkillsReach,
   held: HeldNow
 ): Promise<ChatSkill[]> => {
-  const skills = await usableSkills(env, by, "person", held, "everywhere");
+  const skills = await usableSkills(env, by, reach, held, "everywhere");
   return skills.map((skill) => {
     const { scope, name, needs } = skill;
     const provider =

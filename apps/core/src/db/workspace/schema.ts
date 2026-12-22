@@ -62,6 +62,14 @@ export const chats = sqliteTable(
       mode: "json",
     }).$type<CompanyToolClass[]>(),
     /**
+     * It was started to read the Brain as the company alone
+     * (`ChatStart.companyBrain`): kept as the chat is made, and never
+     * changed after. Its own object goes by it (`Workspace.chatFacts`).
+     */
+    companyBrain: integer("company_brain", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    /**
      * The agent a chat started to make one made (agent-setup.ts), whole, the
      * only one its tools change; null until it is made.
      */

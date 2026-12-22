@@ -48,6 +48,7 @@ import {
   listClientConnectors,
   writeConnectorDraft,
 } from "./client-connectors.ts";
+import type { ChatWriter } from "./draft-store.ts";
 import { conversation } from "./durable-objects.ts";
 import { filesOfObject } from "./object-drafts.ts";
 
@@ -132,23 +133,26 @@ export class ConnectorBuildApi extends RunApi {
   };
 
   /**
-   * How this run writes a draft: as the chat's turn and code step, from
-   * the run's own record, never what its code says, so its writes in one
-   * turn are one checkpoint that names the chat; admitted last, right
-   * before it is sent. A connector isn't one of the chat's work
-   * (chat-work.ts): nothing is listed.
+   * The chat this run writes for, with its turn and code step, from the
+   * run's own record, never what its code says. A connector isn't one of
+   * the chat's work (chat-work.ts), so nothing is listed: the chat keeps
+   * only that it works on a draft, before the write lands.
    */
-  readonly #write: AgentWrite = {
-    chat: async () => {
-      const { workspaceId, chatId, personId, runId } = this.scope;
-      const run = await conversation(this.env, {
-        workspaceId,
-        chatId,
-      }).codeRunOf(personId, runId);
-      return { workspaceId, chatId, ...run };
-    },
-    admit: this.#admit,
+  readonly #writer = async (): Promise<ChatWriter> => {
+    const { workspaceId, chatId, personId, runId } = this.scope;
+    const run = await conversation(this.env, {
+      workspaceId,
+      chatId,
+    }).codeRunOf(personId, runId);
+    return { workspaceId, chatId, ...run };
   };
+
+  /**
+   * How this run writes a draft: as the chat's turn and code step
+   * (`#writer`), so its writes in one turn are one checkpoint that names
+   * the chat; admitted last, right before it is sent.
+   */
+  readonly #write: AgentWrite = { chat: this.#writer, admit: this.#admit };
 
   /**
    * `connector`, which this run just made: in a chat whose turn may change
@@ -174,6 +178,9 @@ export class ConnectorBuildApi extends RunApi {
 
   async create(title: unknown): Promise<ClientConnector> {
     return await this.#as("connectorBuild.create", undefined, async (by) => {
+      // Refused before the chat keeps that it works on a draft.
+      requireBuilder(by);
+      await this.#writer();
       await this.#admit();
       return await this.#made(await createClientConnector(this.env, by, title));
     });

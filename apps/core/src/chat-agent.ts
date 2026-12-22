@@ -140,6 +140,8 @@ export interface ChatAgent {
   canRequestSecret: (callId: string) => boolean;
   /** Keeps the plan call `callId` wrote (agent.ts `writeAppPlan`), or throws why there is none to write. */
   planWritten: (callId: string) => void;
+  /** Keeps that the turn's agent proposed what to make (agent.ts `proposePlan`). */
+  planProposed: () => void;
   /**
    * What the person had open as they asked the turn's question, in its
    * words: told with it in each request, kept in none of what pi keeps
@@ -1336,7 +1338,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // are counted from the transcript, and one past them refused as asked.
     ...(agent.context.channel === undefined ? [askQuestions(asksLeft)] : []),
     ...(planning ? [writeAppPlan(agent.planWritten)] : []),
-    ...(plans && !planning ? [proposePlan()] : []),
+    ...(plans && !planning ? [proposePlan(agent.planProposed)] : []),
     ...(agent.context.channel === undefined && !planning
       ? [
           proposeConnectAppTool(env, scope),

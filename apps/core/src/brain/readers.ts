@@ -505,7 +505,10 @@ export const readerOf = async (
   );
 
 /**
- * A skill reader's reach is the same as recall's, with one narrower
- * choice for public hints and chats with guests: only Grasp's defaults.
+ * A skill reader's reach is the same as recall's, with two narrower
+ * choices: only Grasp's defaults (`grasp`), for public hints and chats with
+ * guests; and the person's own skills with the company's, but no team's
+ * (`own`), for a turn that works on a draft, which no team's reads may
+ * reach.
  */
-export type SkillsReach = Reach | "grasp";
+export type SkillsReach = Reach | "own" | "grasp";

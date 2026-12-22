@@ -18,10 +18,16 @@ import { aiSmallModelKind } from "../src/ai-model-choice.ts";
 import { modelUsage, orgSettings } from "../src/db/core/schema.ts";
 import { isRouteApi, parseModelRef } from "../src/model-catalog.ts";
 import { spendMonth } from "../src/model-spend.ts";
+import { adminCommands } from "./admin-command.ts";
 import { model, pausedReply, says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
-import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
+import {
+  answeringProvider,
+  fakeProvider,
+  fakeProviderFor,
+} from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
+import { usageRows } from "./model-usage.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
 
@@ -33,7 +39,8 @@ import { startedChat } from "./started-chats.ts";
 // or odd answer becomes the title, or fails the turn; the title goes to a
 // dearer or an older model than the provider's newest small one, or to
 // another maker's; the call reads more than the question; it goes out
-// past the organization's limit, or isn't counted.
+// past the organization's limit, or isn't counted; what a person asks on
+// their own key reaches the organization's, or gets no title for it.
 
 const idp = mockIdp();
 
@@ -177,6 +184,58 @@ describe("a new chat's title", () => {
         { model: "anthropic/claude-haiku-5-5" },
       ]);
     });
+  });
+
+  it("comes on a person's own key too, of their one model, counted as theirs, with nothing sent on the organization's key", async () => {
+    const ann = await person();
+    const personal = `test-personal-${crypto.randomUUID()}`;
+    // The organization's key is answered as well: a title asked on it shows.
+    const provider = await answeringProvider(() => says("Here it is."), {
+      platformKeys: [personal],
+    });
+    titlesAnswer(provider, says("Supplier contract changes"));
+    await adminCommands().setAiAccess("personal", true);
+    try {
+      await ann.api.personalAi.save(
+        { provider: "anthropic", key: personal, model, enabled: true },
+        null
+      );
+      const list = await followList(ann);
+      const question = "What changed in the supplier contract?";
+
+      const chat = await askNew(ann, question);
+
+      await until(() => {
+        expect(list.firstTitle(chat)).toBe(seedTitleOf(question));
+        expect(list.title(chat)).toBe("Supplier contract changes");
+        expect(list.answered(chat)).toBeTruthy();
+      });
+      const sent = [
+        ...provider.titles,
+        ...provider.requests,
+        ...provider.analyses,
+      ];
+      expect({
+        titles: provider.titles.map(({ body }) => modelOf(body)),
+        keys: [...new Set(sent.map(({ headers }) => headers.get("x-api-key")))],
+      }).toStrictEqual({
+        titles: [parseModelRef(model)?.id],
+        keys: [personal],
+      });
+      await until(async () => {
+        const theirs = await usageRows(spendMonth(env), {
+          credential: "personal",
+          personId: ann.userId,
+        });
+        expect(
+          theirs.filter(({ purpose }) => purpose === "chat.title")
+        ).toMatchObject([{ model }]);
+      });
+      // The only one counted, whoever pays.
+      await expect(titleUsage(ann)).resolves.toStrictEqual([{ model }]);
+    } finally {
+      await adminCommands().setAiAccess("personal", false);
+    }
   });
 
   it("is seeded with its first line as the chat keeps it, never half a character, and replaced by the title all the same", async () => {
