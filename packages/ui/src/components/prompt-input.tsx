@@ -3053,20 +3053,32 @@ const useGlidingHeight = (
     const gone = Number(moving?.currentTime ?? 0);
     moving?.cancel();
     const to = node.offsetHeight;
-    const same = to === height.current;
-    height.current = to;
-    if (from === undefined || from === to || reduced || stills.includes(true)) {
+    const still = reduced || stills.includes(true);
+    // Drawn again on its way to the same height: the one glide goes on, from where it was.
+    if (moving !== null && to === height.current && !still) {
+      moving.play();
+      moving.currentTime = gone;
       return;
     }
+    height.current = to;
+    if (from === undefined || from === to || still) {
+      return;
+    }
+    // A message that goes takes lines at once, and what stands on the card comes down with it:
+    // from rest, so its first frame is no step. One that turns well on its way keeps going; in
+    // its first frames it has hardly left, and starts anew.
+    const shrinks = to < from;
     move.current = node.animate(
       [
         { height: `${from}px`, overflow: "clip" },
         { height: `${to}px`, overflow: "clip" },
       ],
       {
-        // Drawn again on its way to the same height: only the time left.
-        duration: same ? Math.max(1, durations.mark - gone) : durations.mark,
-        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        duration: shrinks ? durations.open : durations.mark,
+        easing:
+          shrinks && gone < 50
+            ? "cubic-bezier(0.4, 0, 0.2, 1)"
+            : "cubic-bezier(0.22, 1, 0.36, 1)",
       }
     );
   });

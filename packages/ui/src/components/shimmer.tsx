@@ -8,8 +8,7 @@
 // The words are in the page once, muted; over them lies the same words in the light, seen only
 // through a soft-edged window that moves across. Only the window's transform is animated (and the
 // words inside it the other way, so they stand still), so the sweep stays off the main thread. The
-// band is a few characters wide whatever the line's length, and a longer line takes a little
-// longer, so short and long lines sweep at the same apparent speed. It rests while off screen.
+// band grows with the line, and one pass takes 1.9s. It rests while off screen.
 // Reduced motion: no sweep, the words muted. Forced colours: plain words. Right to left: the band
 // runs the other way. A screen reader reads the words once: the light's copy is hidden from it.
 // StyleX has no utility classes, and the
@@ -19,12 +18,9 @@
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
-import { colors, font, media } from "../lib/tokens.stylex";
+import { colors, media } from "../lib/tokens.stylex";
 import type { LayoutStyle } from "../lib/utils";
 import { shimmerVars as v } from "./shimmer.stylex";
-
-/** How strong the light is. */
-export type ShimmerVariant = "soft" | "default" | "bright";
 
 /** Every prop a Shimmer takes. */
 export interface ShimmerProps {
@@ -35,12 +31,6 @@ export interface ShimmerProps {
    * @default true
    */
   active?: boolean;
-  /**
-   * How strong the light is: `soft` (pine, a narrow band), `default` (deep mint on paper, mint on
-   * night) or `bright` (stronger still, a wider band).
-   * @default "default"
-   */
-  variant?: ShimmerVariant;
   /**
    * The words go on to a next line where there is no room, as any text does, and the light passes
    * over each line. With `wrap={false}` it is one line, cut with an ellipsis (its whole words stay
@@ -53,18 +43,16 @@ export interface ShimmerProps {
 }
 
 // The window is as wide as the line, and its band is in its middle: half a line and half a band
-// back, the band is just before the words; as far on, just after them. Then it rests off them.
+// back, the band is just before the words; as far on, just after them.
 const reach = `calc((50% + ${v.band} / 2) * var(--shimmer-way))`;
 const back = `calc((-50% - ${v.band} / 2) * var(--shimmer-way))`;
 const cross = stylex.keyframes({
   "0%": { transform: `translateX(${back})` },
-  "80%": { transform: `translateX(${reach})` },
   "100%": { transform: `translateX(${reach})` },
 });
 // The words inside go the other way by as much, so they stay where the words under them are.
 const stay = stylex.keyframes({
   "0%": { transform: `translateX(${reach})` },
-  "80%": { transform: `translateX(${back})` },
   "100%": { transform: `translateX(${back})` },
 });
 
@@ -103,7 +91,7 @@ const styles = stylex.create({
     userSelect: "none",
     // A soft-edged band in the middle of the window: no line where the light starts.
     maskImage:
-      "linear-gradient(90deg, transparent 0%, color-mix(in srgb, black 15%, transparent) 20%, black 50%, color-mix(in srgb, black 15%, transparent) 80%, transparent 100%)",
+      "linear-gradient(90deg, transparent 0%, black 40%, black 60%, transparent 100%)",
     maskSize: `${v.band} 100%`,
     maskRepeat: "no-repeat",
     maskPosition: "center",
@@ -121,6 +109,7 @@ const styles = stylex.create({
   },
   lit: {
     display: "block",
+    color: colors.foreground,
     // Cut where the words under it are cut.
     overflow: "clip",
     textOverflow: "ellipsis",
@@ -135,9 +124,15 @@ const styles = stylex.create({
     animationPlayState: v.play,
     willChange: "transform",
   },
-  soft: { color: font.shimmerSoft },
-  default: { color: font.shimmerClear },
-  bright: { color: font.shimmerBright },
+  // While it works the words are light and the band full ink, so the sweep is plain to see: each
+  // as light as it goes and still reads at 4.5:1 on every ground of every theme.
+  running: {
+    color: {
+      default: `light-dark(color-mix(in oklab, ${colors.foreground} 65%, transparent), color-mix(in oklab, ${colors.foreground} 55%, transparent))`,
+      [media.reducedMotion]: colors.mutedForeground,
+      [media.forcedColors]: "CanvasText",
+    },
+  },
   paused: { [v.play]: "paused" },
   // One line and no more: cut with an ellipsis.
   oneLine: { whiteSpace: "nowrap" },
@@ -147,18 +142,12 @@ const sizes = stylex.create({
   of: (band: string, pass: string) => ({ [v.band]: band, [v.pass]: pass }),
 });
 
-const lights = {
-  soft: styles.soft,
-  default: styles.default,
-  bright: styles.bright,
-};
+/** One pass of the band across the words. */
+const PASS = "1900ms";
 
-/** The band's width per variant, in characters. */
-const bands = { soft: 4, default: 5, bright: 8 } as const;
-
-/** One pass for words of this length: 1.6s for a short line, up to 2.2s for a long one, and a rest. */
-const passOf = (length: number) =>
-  `${Math.round((1600 + Math.min(Math.max(length - 8, 0), 30) * 20) / 0.8)}ms`;
+/** The band with its soft shoulders, in characters: most of the line, never a sliver of it. */
+const bandOf = (length: number) =>
+  Math.min(Math.max(Math.round(length * 0.8), 8), 24);
 
 /** Whether the line is on screen: the light rests while it is not. */
 const useSeen = () => {
@@ -183,7 +172,6 @@ const useSeen = () => {
 export const Shimmer = ({
   children,
   active = true,
-  variant = "default",
   wrap = true,
   style,
 }: ShimmerProps) => {
@@ -197,7 +185,8 @@ export const Shimmer = ({
       title={wrap ? undefined : children}
       {...stylex.props(
         styles.line,
-        sizes.of(`${bands[variant]}ch`, passOf(children.length)),
+        active && styles.running,
+        sizes.of(`${bandOf(children.length)}ch`, PASS),
         !seen && styles.paused,
         !wrap && styles.oneLine,
         style
@@ -206,7 +195,7 @@ export const Shimmer = ({
       <span {...stylex.props(styles.words)}>{children}</span>
       {active && (
         <span aria-hidden="true" {...stylex.props(styles.window)}>
-          <span {...stylex.props(styles.lit, lights[variant])}>{children}</span>
+          <span {...stylex.props(styles.lit)}>{children}</span>
         </span>
       )}
     </span>

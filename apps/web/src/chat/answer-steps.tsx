@@ -755,23 +755,19 @@ const StepsTrigger = ({
 );
 
 const EmptySteps = ({
-  live,
   line,
   working,
 }: {
-  live: boolean;
   line: string;
   working: WorkingNow | undefined;
-}) => {
-  if (working !== undefined) {
-    return (
-      <span data-slot="working" {...stylex.props(styles.summary)}>
-        <WorkingWords {...working} />
-      </span>
-    );
-  }
-  return live ? null : <span {...stylex.props(styles.summary)}>{line}</span>;
-};
+}) =>
+  working === undefined ? (
+    <span {...stylex.props(styles.summary)}>{line}</span>
+  ) : (
+    <span data-slot="working" {...stylex.props(styles.summary)}>
+      <WorkingWords {...working} />
+    </span>
+  );
 
 /**
  * All of an answer's work behind one collapsible line (`Worked for … ⌄` once
@@ -798,6 +794,9 @@ export const AnswerSteps = ({
   const { t } = useLingui();
   const id = useId();
   const [open, setOpen] = useState(false);
+  // A line its reader opened stays, however brief the thought: it never
+  // goes from under them.
+  const [opened, setOpened] = useState(false);
   const [wasLive, setWasLive] = useState(live);
   const { end } = useMessageScrollerScrollable();
   const liveNotes = live ? work.filter((each) => each.kind === "note") : [];
@@ -807,11 +806,11 @@ export const AnswerSteps = ({
       setOpen(true);
     }
   }
-  if (!live && !showSummary) {
+  if (!showSummary && !opened && working === undefined) {
     return null;
   }
   if (work.length === 0) {
-    return <EmptySteps line={line} live={live} working={working} />;
+    return <EmptySteps line={line} working={working} />;
   }
   const said = workWaits(work) ? t`Waiting for you` : line;
   return (
@@ -825,6 +824,7 @@ export const AnswerSteps = ({
         live={live}
         onToggle={() => {
           setOpen(!open);
+          setOpened(true);
         }}
         open={open}
         said={said}

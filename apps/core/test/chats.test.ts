@@ -1318,6 +1318,7 @@ describe("chats", () => {
             },
           ],
           end: "done",
+          calls: true,
         },
         // The step's result, paired with its code.
         { role: "result", callId, text: returnedText(4), failed: false },
@@ -1699,8 +1700,10 @@ describe("chats", () => {
     // The model thinks, then holds its thought open until the test lets it
     // go on: the time it thought covers the hold.
     const thinking = Promise.withResolvers<boolean>();
+    const writing = Promise.withResolvers<boolean>();
     const gateway = await fakeProviderFor([opus], {
       ...says("Two plus two is four."),
+      pause: { at: 8, until: writing.promise },
       outputTokens: 80,
       thinking: {
         text: "Add two to two.",
@@ -1729,6 +1732,15 @@ describe("chats", () => {
     const heldMs = 200;
     await scheduler.wait(heldMs);
     thinking.resolve(true);
+    // The time stands with its first words, before the answer is kept.
+    await vi.waitFor(
+      () => {
+        expect(follower.now()?.partial?.text).toBe("Two plus");
+      },
+      { timeout: 10_000 }
+    );
+    const told = follower.now()?.partial?.thinkingMs;
+    writing.resolve(true);
     await settled(follower);
 
     expect(gateway.requests[0]?.body).toMatchObject({
@@ -1739,7 +1751,8 @@ describe("chats", () => {
       { role: "assistant", text: "Two plus two is four." },
     ]);
     const kept = thought(follower.messages());
-    expect(kept?.text).toBe("Add two to two.");
+    // Its time the same while the answer was written as once kept.
+    expect(kept).toStrictEqual({ text: "Add two to two.", ms: told });
     expect(kept?.ms).toBeGreaterThanOrEqual(heldMs);
     // The time it took is the thinking's, not the whole answer's.
     expect(kept?.ms).toBeLessThan(10_000);
@@ -1752,6 +1765,33 @@ describe("chats", () => {
       },
       { timeout: 10_000 }
     );
+  });
+
+  it("time a thought that comes together with the first words", async () => {
+    const ann = await person();
+    const opus = "anthropic/claude-opus-4-8";
+    const writing = Promise.withResolvers<boolean>();
+    await fakeProviderFor([opus], {
+      ...says("Two plus two is four."),
+      pause: { at: 8, until: writing.promise },
+      thinking: { text: "Add two to two.", tokens: 60 },
+    });
+    const chat = await startedChat(ann, "Sums");
+    const follower = await follow(ann.chats, chat.id);
+
+    await ann.chats.send(chat.id, { text: "What is 2 + 2?", model: opus });
+    await vi.waitFor(
+      () => {
+        expect(follower.now()?.partial?.text).toBe("Two plus");
+      },
+      { timeout: 10_000 }
+    );
+    const told = follower.now()?.partial?.thinkingMs;
+    writing.resolve(true);
+    await settled(follower);
+
+    expect(told).toBeTypeOf("number");
+    expect(thought(follower.messages())?.ms).toBe(told);
   });
 
   it("think least about a chat's first question when it only greets and its person chose no effort, and as the model does by default about anything else", async () => {

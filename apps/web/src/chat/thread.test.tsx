@@ -20,7 +20,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -91,6 +91,23 @@ const asked: ChatMessage = {
   at: "2026-10-27T09:00:00.000Z",
 };
 
+/** What a thread shows of its turn: its messages, the reply being written, and whether it runs. */
+interface TurnShown {
+  messages: readonly ChatMessage[];
+  partial: ChatPartial | null;
+  running: boolean;
+}
+
+/** Goes on in the thread shown: `next` in place of what it shows of its turn. */
+let goOn: (next: TurnShown) => void = () => {
+  throw new Error("No thread is shown.");
+};
+const showNext = (next: TurnShown): void => {
+  act(() => {
+    goOn(next);
+  });
+};
+
 /**
  * The thread of `messages`, with `partial` being written while it runs,
  * and the calls its code made (`tools`), on a page of its own.
@@ -153,19 +170,26 @@ const thread = async (
         },
       }),
   };
-  const page = createRootRoute({
-    component: () => (
+  const Page = () => {
+    const [turn, setTurn] = useState<TurnShown>({
+      messages,
+      partial,
+      running:
+        partial !== null || checking !== undefined || modelWait !== undefined,
+    });
+    useEffect(() => {
+      goOn = setTurn;
+    }, []);
+    return (
       <ChatThread
         chatId="chat"
         loaded
-        messages={messages}
+        messages={turn.messages}
         onRetry={() => {
           // Not asked again here.
         }}
-        partial={partial}
-        running={
-          partial !== null || checking !== undefined || modelWait !== undefined
-        }
+        partial={turn.partial}
+        running={turn.running}
         checking={checking}
         modelWait={modelWait ?? null}
         queued={queued}
@@ -182,8 +206,9 @@ const thread = async (
       >
         {after}
       </ChatThread>
-    ),
-  });
+    );
+  };
+  const page = createRootRoute({ component: Page });
   const router = createRouter({
     routeTree: page,
     history: createMemoryHistory(),
@@ -355,6 +380,7 @@ const searchOf = (
     text: "",
     code: [],
     end: "done",
+    calls: true,
     at: asked.at,
     tools: [{ callId, tool: "webSearch", codeBefore: 0, input }],
   },
@@ -990,12 +1016,13 @@ describe(ChatThread, () => {
       root?.unmount();
     });
     document.body.replaceChildren();
-    // Running on without a check: what it does otherwise.
+    // Its last word is saved a moment before the turn ends: no line comes
+    // over it for that moment.
     await thread(answered, null, [], undefined, false);
 
     expect({ checking, otherwise: workingLine() }).toStrictEqual({
       checking: "Checking the app…",
-      otherwise: "Thinking",
+      otherwise: undefined,
     });
   });
 
@@ -1027,7 +1054,7 @@ describe(ChatThread, () => {
     });
   });
 
-  it("shows just the answer when thinking alone took 4999 ms, even though its label would round to 5s", async () => {
+  it("shows just the answer when Grasp thought for 4999 ms, however long it wrote", async () => {
     await thread([
       asked,
       {
@@ -1036,9 +1063,9 @@ describe(ChatThread, () => {
         text: "Four.",
         code: [],
         tools: [],
-        reasoning: { text: "Add two to two.", ms: 3400 },
+        reasoning: { text: "Add two to two.", ms: 4999 },
         end: "done",
-        at: "2026-10-27T09:00:04.999Z",
+        at: "2026-10-27T09:00:30.000Z",
       },
     ]);
 
@@ -1153,6 +1180,154 @@ describe(ChatThread, () => {
     expect(answer()?.querySelector("button[aria-expanded]")).toBeNull();
   });
 
+  it.each([
+    ["no line over a thought of 4999 ms", 4999, "done", undefined],
+    ["its line over a thought of 5000 ms", 5000, "done", "Thought for 5s"],
+    ["no line over a thought nobody timed", undefined, "done", undefined],
+    [
+      "no line over a brief thought it was stopped after",
+      900,
+      "cancelled",
+      undefined,
+    ],
+    [
+      "its line over a long thought it was stopped after",
+      6000,
+      "cancelled",
+      "Thought for 6s",
+    ],
+  ] as const)(
+    "has %s from the first word, through the answer's keeping, to the turn's end",
+    async (_, ms, end, line) => {
+      const writing: ChatPartial = {
+        text: "Four",
+        code: [],
+        tools: [],
+        reasoning: "Add two to two.",
+        ...(ms === undefined ? {} : { thinkingMs: ms }),
+      };
+      const kept: ChatMessage[] = [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: "Four.",
+          code: [],
+          tools: [],
+          reasoning: { text: "Add two to two.", ms: ms ?? null },
+          end,
+          at: "2026-10-27T09:00:20.000Z",
+        },
+      ];
+      await thread([asked], { ...writing, text: "" });
+      const lines = [workingLine()];
+      for (const next of [
+        { messages: [asked], partial: writing, running: true },
+        { messages: kept, partial: null, running: true },
+        { messages: kept, partial: null, running: false },
+      ]) {
+        showNext(next);
+        lines.push(workingLine() ?? firstStep().line);
+      }
+
+      expect(lines).toStrictEqual(["Thinking", line, line, line]);
+    }
+  );
+
+  it("says from the first word how long it thought where the model shares none of it, the same once kept", async () => {
+    const writing: ChatPartial = {
+      text: "Four",
+      code: [],
+      tools: [],
+      reasoning: "",
+      thinkingMs: 7000,
+    };
+    const kept: ChatMessage[] = [
+      asked,
+      {
+        id: 2,
+        role: "assistant",
+        text: "Four.",
+        code: [],
+        tools: [],
+        reasoning: { text: "", ms: 7000 },
+        end: "done",
+        at: "2026-10-27T09:00:20.000Z",
+      },
+    ];
+    await thread([asked], writing);
+    const said = [answer()?.textContent];
+    for (const running of [true, false]) {
+      showNext({ messages: kept, partial: null, running });
+      said.push(answer()?.textContent);
+    }
+
+    expect(said).toStrictEqual([
+      expect.stringMatching(/^Thought for 7s/u),
+      expect.stringMatching(/^Thought for 7s/u),
+      expect.stringMatching(/^Thought for 7s/u),
+    ]);
+  });
+
+  it.each([
+    [
+      "Thinking",
+      "stopped to call something the thread draws no step of",
+      true,
+      "done",
+    ],
+    [undefined, "failed", false, "failed"],
+    [undefined, "was cut off", false, "cut_off"],
+  ] as const)(
+    "says %s over a reply just kept that %s, before its turn ends",
+    async (line, _, calls, end) => {
+      await thread([asked], {
+        text: "Four",
+        code: [],
+        tools: [],
+        reasoning: "",
+      });
+      showNext({
+        messages: [
+          asked,
+          {
+            id: 2,
+            role: "assistant",
+            text: "Four.",
+            code: [],
+            tools: [],
+            end,
+            ...(calls ? { calls } : {}),
+            at: "2026-10-27T09:00:20.000Z",
+          },
+        ],
+        partial: null,
+        running: true,
+      });
+
+      expect(workingLine()).toBe(line);
+    }
+  );
+
+  it("keeps a brief thought its reader opened, for them to fold", async () => {
+    const thinks: ChatPartial = {
+      text: "",
+      code: [],
+      tools: [],
+      reasoning: "Add two to two.",
+      thinkingMs: 900,
+    };
+    await thread([asked], thinks);
+    await openSteps();
+    showNext({
+      messages: [asked],
+      partial: { ...thinks, text: "Four" },
+      running: true,
+    });
+
+    expect(firstStep()).toMatchObject({ line: "Thought for 1s", open: true });
+  });
+
   it("keeps the timeline at exactly five seconds and unfolds what Grasp thought", async () => {
     await thread([
       asked,
@@ -1162,7 +1337,7 @@ describe(ChatThread, () => {
         text: "Four.",
         code: [],
         tools: [],
-        reasoning: { text: "Add two to two.", ms: 3400 },
+        reasoning: { text: "Add two to two.", ms: 5000 },
         end: "done",
         at: "2026-10-27T09:00:05.000Z",
       },
@@ -1176,16 +1351,16 @@ describe(ChatThread, () => {
     ]);
   });
 
-  it("shows live reasoning while writing and the full duration once kept", async () => {
+  it("adds up what each round thought, the same while it writes and once kept", async () => {
     const first: ChatMessage = {
       id: 2,
       role: "assistant",
       text: "Let me check.",
       code: [],
       tools: [],
-      reasoning: { text: "Look it up.", ms: 2000 },
+      reasoning: { text: "Look it up.", ms: 5000 },
       end: "done",
-      at: "2026-10-27T09:00:02.000Z",
+      at: "2026-10-27T09:00:05.000Z",
     };
     // The second round has thought and is writing its words.
     await thread([asked, first], {
@@ -1193,6 +1368,7 @@ describe(ChatThread, () => {
       code: [],
       tools: [],
       reasoning: "Add two to two.",
+      thinkingMs: 3000,
     });
     const writing = firstStep().line;
     act(() => {
@@ -1215,8 +1391,8 @@ describe(ChatThread, () => {
     ]);
 
     expect({ writing, saved: firstStep().line }).toStrictEqual({
-      writing: "Thought for 2s",
-      saved: "Thought for 9s",
+      writing: "Thought for 8s",
+      saved: "Thought for 8s",
     });
   });
 
@@ -1815,7 +1991,27 @@ describe(ChatThread, () => {
     ["a search that failed", searchOf(2, {}, [nato], true)],
     [
       "a search it went on from",
-      [...searchOf(2, {}, [nato]), answerBy(4, "Wait.")],
+      [
+        ...searchOf(2, {}, [nato]),
+        {
+          id: 4,
+          role: "assistant",
+          text: "Wait.",
+          tools: [],
+          end: "done",
+          calls: true,
+          at: asked.at,
+          code: [{ callId: "sum", code: "2 + 2", description: "" }],
+        },
+        {
+          id: 5,
+          role: "result",
+          callId: "sum",
+          text: "{}",
+          failed: false,
+          at: asked.at,
+        },
+      ] satisfies ChatMessage[],
     ],
   ])("says nothing of the sites of %s", async (_, messages) => {
     await thread([asked, ...messages], null, [], undefined, false);

@@ -1403,21 +1403,20 @@ const AnswerAfter = ({
 };
 
 /**
- * How long the model thought for an answer, all its replies' together:
- * only once no round being written has thought, as that one isn't timed
- * until it is saved.
+ * How long the model thought for an answer, all its replies' together and
+ * the one being written so far; none for one that didn't think.
  */
 const thoughtMsOf = (
   replies: readonly Answer[],
   partial: ChatPartial | null
 ): number | undefined => {
-  let ms: number | undefined;
-  for (const { reasoning } of replies) {
-    if (reasoning !== undefined && reasoning.ms !== null) {
-      ms = (ms ?? 0) + reasoning.ms;
-    }
-  }
-  return partial === null || partial.reasoning === "" ? ms : undefined;
+  const times = [
+    ...replies.map(({ reasoning }) => reasoning?.ms),
+    partial?.thinkingMs,
+  ].filter((ms) => typeof ms === "number");
+  return times.length === 0
+    ? undefined
+    : times.reduce((total, ms) => total + ms, 0);
 };
 
 /** How an answer ended, when it did not simply finish: cut off, or with no provider to call. */
@@ -1517,6 +1516,15 @@ const AnswerBody = ({
   );
 };
 
+/**
+ * The reply is the turn's last word: it called for nothing that would bring
+ * another. It is saved a moment before the turn is
+ * said to be over, and a working line kept until then stood over the answer it
+ * had waited for.
+ */
+const isLastWord = (reply: Answer | undefined): boolean =>
+  reply !== undefined && (reply.end !== "done" || reply.calls !== true);
+
 /** The reply being written still thinks: its thoughts come, nothing else yet. */
 const stillThinks = (partial: ChatPartial | null): boolean =>
   partial !== null &&
@@ -1525,25 +1533,20 @@ const stillThinks = (partial: ChatPartial | null): boolean =>
   partial.code.length === 0 &&
   partial.tools.length === 0;
 
-/** Keep a live timeline while the answer streams. Once timed, only brief thinking alone disappears. */
+/** A thought shorter than this leaves no line of its own over the words. */
+const briefThoughtMs = 5000;
+
+/**
+ * Steps and notes always have their line. Thoughts alone have one only where
+ * they took long, so an answer that begins with no line over it gets none as
+ * it ends, nor after a reload.
+ */
 const hasWorkSummary = (
   work: readonly AnswerWork[],
-  durationMs: number | undefined,
-  live: boolean,
-  hasReasoning: boolean
-): boolean => {
-  // Elapsed time alone also includes plain replies with no reasoning.
-  if (work.length === 0 && !hasReasoning) {
-    return false;
-  }
-  if (durationMs !== undefined && durationMs >= 5000) {
-    return true;
-  }
-  if (live || durationMs === undefined) {
-    return work.length > 0;
-  }
-  return work.some((each) => each.kind !== "thought");
-};
+  thoughtMs: number | undefined
+): boolean =>
+  work.some((each) => each.kind !== "thought") ||
+  (thoughtMs ?? 0) >= briefThoughtMs;
 
 /** Round the display only. Keep the seconds on multi-minute turns. */
 const workTime = (durationMs: number) => {
@@ -1561,10 +1564,17 @@ const workTime = (durationMs: number) => {
 
 const useWorkSummary = () => {
   const { t } = useLingui();
-  return (work: readonly AnswerWork[], durationMs: number | undefined) => {
+  return (
+    work: readonly AnswerWork[],
+    workedMs: number | undefined,
+    thoughtMs: number | undefined
+  ) => {
     const worked = work.some(
       (each) => each.kind === "step" || each.kind === "asked"
     );
+    // A thought's time is its own, so its line stays as it is once the words
+    // under it are written.
+    const durationMs = worked ? (workedMs ?? thoughtMs) : thoughtMs;
     if (durationMs === undefined) {
       return worked
         ? t`Worked`
@@ -1665,9 +1675,9 @@ const workingNow = (
 };
 
 /**
- * What an answer's one line says: "Thought for 6s", how long Grasp worked
- * on the question (or thought, where that alone is known), with what it
- * thought, did and asked inside. While Grasp works, what it does now: the
+ * What an answer's one line says: how long Grasp worked on the question, or
+ * "Thought for 6s" where it only thought, with what it thought, did and
+ * asked inside. While Grasp works, what it does now: the
  * step at work, or that it thinks, checks or waits on its model. While its
  * words arrive, they say it themselves.
  */
@@ -1721,27 +1731,26 @@ const useWorkOf = (): ((
           : [{ kind: "asked" as const, words: askedWords(asked) }]),
       ]
     );
-    const hasReasoning = replies.some((reply) => reply.reasoning !== undefined);
     const firstId = replies[0]?.id;
-    const durationMs =
-      (firstId === undefined ? undefined : context.worked.get(firstId)) ??
-      thoughtMsOf(replies, partial);
+    const thoughtMs = thoughtMsOf(replies, partial);
+    const workedMs =
+      firstId === undefined ? undefined : context.worked.get(firstId);
+    const saidLast = partial === null && isLastWord(replies.at(-1));
     // Grasp works with nothing else to show for it: it thinks, checks,
     // waits on its model, or is between two replies.
     const busy =
       stepAtWork(work) !== undefined ||
       (live &&
-        (thinking ||
-          stillThinks(partial) ||
+        (stillThinks(partial) ||
           context.checking ||
           context.modelWaits ||
-          partial === null));
+          (!saidLast && (thinking || partial === null))));
     const activity = groupActivity(work);
     const sites = sitesFound(turn);
     return {
       work: activity,
-      showSummary: hasWorkSummary(activity, durationMs, live, hasReasoning),
-      line: summary(activity, durationMs),
+      showSummary: hasWorkSummary(activity, thoughtMs),
+      line: summary(activity, workedMs, thoughtMs),
       working:
         busy && !workWaits(work)
           ? workingNow(
@@ -1917,16 +1926,14 @@ const AnswerRow = ({
   return (
     <Message aria-label="Grasp" status={status}>
       <MessageContent>
-        {showSummary || working !== undefined || work.length > 0 ? (
-          <AnswerSteps
-            showSummary={showSummary}
-            live={turn.live}
-            line={line}
-            working={working}
-            sourceNames={context.sourceNames}
-            work={work}
-          />
-        ) : null}
+        <AnswerSteps
+          showSummary={showSummary}
+          live={turn.live}
+          line={line}
+          working={working}
+          sourceNames={context.sourceNames}
+          work={work}
+        />
         {thinking ? null : (
           <Citations value={cited.citations}>
             <AnswerBody
