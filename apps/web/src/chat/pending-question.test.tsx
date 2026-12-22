@@ -1,19 +1,22 @@
 // @vitest-environment happy-dom
 import type { ChatMessage } from "@grasp-os/shared/chat";
-import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { shownPending, takesBack, useBoxOwner } from "./pending-question.ts";
-import type { PendingQuestion } from "./pending-question.ts";
+import { forgetChat } from "./active-chat.ts";
+import { draftFor, keepDraft } from "./drafts.ts";
+import {
+  forgetNotSent,
+  keepNotSent,
+  shownNotSent,
+  shownPending,
+} from "./pending-question.ts";
+import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
 
-// The question on its way, drawn until core's copy of it comes, and taken
-// back into a box if it fails. These start from the ways it could go
-// wrong: drawn twice once core's copy is there, gone before it is, still
-// drawn once it failed; taken back by two boxes at once, by none once the
-// box that sent it is gone, or into the box when it wasn't the person's.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+// The question on its way, drawn until core's copy of it comes, and kept
+// in the thread as not sent if core doesn't take it. These start from the
+// ways it could go wrong: drawn twice once core's copy is there, gone
+// before it is, still said to be unsent once core has it after all, its
+// words lost with the page, or left behind once the chat is deleted.
 
 const at = "2026-11-26T09:00:00.000Z";
 
@@ -34,33 +37,14 @@ const pending: PendingQuestion = {
   key: "key-1",
   asked: "",
   owner: "start",
-  restoreInBox: true,
   state: "sending",
 };
 
-const refused: PendingQuestion = {
+const refused: UnsentQuestion = {
   ...pending,
-  state: { failed: "The chat is full." },
-};
-
-/** A box, which says its owner ID. */
-const Box = () => <span data-owner={useBoxOwner()} />;
-
-/** A box on the page, as it says its owner ID; and what takes it off. */
-const boxOnPage = () => {
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  act(() => {
-    root.render(<Box />);
-  });
-  return {
-    owner: host.querySelector("span")?.dataset.owner ?? "",
-    leave: () => {
-      act(() => {
-        root.unmount();
-      });
-    },
-  };
+  why: "The chat is full.",
+  mayPass: false,
+  userId: "ada",
 };
 
 describe("the question on its way", () => {
@@ -73,11 +57,9 @@ describe("the question on its way", () => {
         ...before,
         asked(3, "Yes", "key-1"),
       ]),
-      refused: shownPending(refused, before),
     }).toStrictEqual({
       waiting: pending,
       taken: undefined,
-      refused: undefined,
     });
   });
 
@@ -132,29 +114,42 @@ describe("the question on its way", () => {
     });
   });
 
-  it("is taken back by the box that sent it while it is on the page, and by the box showing its chat once it is gone", () => {
-    const start = boxOnPage();
-    const question = { ...refused, owner: start.owner };
-    const whileThere = {
-      sender: takesBack(question, start.owner, true),
-      chatPage: takesBack(question, "chat-page", true),
-    };
-    start.leave();
+  it("not sent, is drawn until core turns out to have it after all", () => {
+    const other = asked(1, "Yes", "key-0");
 
     expect({
-      whileThere,
-      gone: takesBack(question, "chat-page", false),
-      onItsWay: takesBack({ ...pending, owner: "gone" }, "chat-page", false),
-      askedForThePerson: takesBack(
-        { ...refused, owner: "gone", restoreInBox: false },
-        "chat-page",
-        false
+      notThere: shownNotSent([refused], [other]),
+      there: shownNotSent([refused], [other, asked(2, "Yes", "key-1")]),
+      queued: shownNotSent(
+        [refused],
+        [other],
+        [{ id: "8", text: "Yes", key: "key-1" }]
       ),
-    }).toStrictEqual({
-      whileThere: { sender: true, chatPage: false },
-      gone: true,
-      onItsWay: false,
-      askedForThePerson: false,
+    }).toStrictEqual({ notThere: [refused], there: [], queued: [] });
+  });
+
+  describe("not sent, when the page goes", () => {
+    afterEach(() => {
+      forgetNotSent("chat-1", refused);
+      localStorage.clear();
+    });
+
+    it("leaves its words in the chat's draft, before what was typed since", () => {
+      keepDraft("ada", "chat-1", "chat", { text: "And no", mentions: [] });
+      keepNotSent("chat-1", refused);
+
+      window.dispatchEvent(new Event("pagehide"));
+
+      expect(draftFor("ada", "chat-1", "chat").text).toBe("Yes\n\nAnd no");
+    });
+
+    it("leaves nothing of a chat that was deleted", () => {
+      keepNotSent("chat-1", refused);
+      forgetChat("chat-1");
+
+      window.dispatchEvent(new Event("pagehide"));
+
+      expect(draftFor("ada", "chat-1", "chat").text).toBe("");
     });
   });
 });

@@ -654,6 +654,8 @@ const useGlobalChatValue = () => {
     ask,
     /** Asks its last question again, as Try again does. */
     askAgain,
+    /** What a question core didn't take can do, in the thread. */
+    notSent: asking.notSent,
     /** Has the agent take the questions queued behind its answer at once. */
     sendNow,
     /** Picks up the chat's last turn where it was cut off (`ChatView.cutOff`). */

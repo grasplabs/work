@@ -34,6 +34,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { CoreTimeoutError } from "../core.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import { droppedUnder, withSessionOn } from "../test-core.ts";
 import { wordsOf } from "../test-words.ts";
@@ -362,6 +363,12 @@ const typed = async (text: string): Promise<void> => {
     await Promise.resolve();
   });
 };
+
+/** What the thread offers to do about a question that wasn't sent. */
+const waysOn = (): string[] =>
+  [...document.querySelectorAll("article button")]
+    .map((button) => wordsOf(button))
+    .filter((name) => ["Try again", "Edit"].includes(name));
 
 /** Pastes `file` into the box. */
 const pasted = async (file: File): Promise<void> => {
@@ -1173,16 +1180,56 @@ describe("a chat's own page", () => {
   });
 
   it.each([
-    // A question core can't take.
-    ["agent.invalid_question"],
+    // Each in its own chat: what wasn't sent stays in its chat for the tab.
+    // A question core can't take: sending it again never helps.
+    {
+      refused: agentErrors.create("agent.invalid_question"),
+      why: agentErrors.create("agent.invalid_question").message,
+      ways: ["Edit"],
+    },
     // A change waits for its person, no run going on: its card first.
-    ["agent.change_waiting"],
-  ] as const)(
-    "shows a question in the thread the moment it is sent, and puts it back in the box with why once core refuses it (%s), before what was typed since",
-    async (code) => {
+    {
+      refused: agentErrors.create("agent.change_waiting"),
+      why: agentErrors.create("agent.change_waiting").message,
+      ways: ["Try again", "Edit"],
+    },
+    // What may pass says only why: Try again is the button beside it.
+    {
+      refused: new CoreTimeoutError(5000),
+      why: "Grasp can't be reached right now.",
+      ways: ["Try again", "Edit"],
+    },
+    {
+      refused: new CoreTimeoutError(5000, { asked: true }),
+      why: "Grasp is taking longer than usual.",
+      ways: ["Try again", "Edit"],
+    },
+    {
+      refused: agentErrors.create("agent.conversation_answering"),
+      why: "Stephen is still answering one of your conversations.",
+      ways: ["Try again", "Edit"],
+    },
+    {
+      refused: agentErrors.create("agent.erasure_unchecked"),
+      why: "Grasp couldn't check this chat just now.",
+      ways: ["Try again", "Edit"],
+    },
+    {
+      refused: agentErrors.create("agent.file_busy"),
+      why: "The file's text couldn't be read just now.",
+      ways: ["Try again", "Edit"],
+    },
+    {
+      refused: internalErrors.create("internal.unexpected"),
+      why: "Something went wrong.",
+      ways: ["Try again", "Edit"],
+    },
+  ])(
+    "shows a question in the thread the moment it is sent, and keeps it there as not sent, with why, once it is refused ($why), the box left as it is",
+    async ({ refused, why, ways }) => {
       const taken = Promise.withResolvers<undefined>();
       await opened(
-        "chat-a",
+        `unsent ${why}`,
         undefined,
         async (_chatId, _after, onUpdate) => {
           await Promise.resolve();
@@ -1224,7 +1271,7 @@ describe("a chat's own page", () => {
       };
       await typed("Only this month");
       await act(async () => {
-        taken.reject(agentErrors.create(code));
+        taken.reject(refused);
         await taken.promise.catch(() => {});
       });
       await settled();
@@ -1232,11 +1279,11 @@ describe("a chat's own page", () => {
       expect({
         meanwhile,
         box: box()?.textContent,
-        thread:
-          document.body.textContent.split("And which are late?").length - 1,
-        notes: [
-          ...document.querySelectorAll('[data-slot="prompt-input-note"]'),
-        ].map((note) => note.textContent),
+        thread: [...document.querySelectorAll("article")].filter((row) =>
+          row.textContent.includes("And which are late?")
+        ).length,
+        said: document.querySelector('article [role="alert"]')?.textContent,
+        ways: waysOn(),
       }).toStrictEqual({
         meanwhile: {
           box: "",
@@ -1245,17 +1292,18 @@ describe("a chat's own page", () => {
             expect.stringContaining("And which are late?"),
           ],
         },
-        box: "And which are late?\n\nOnly this month",
+        box: "Only this month",
         thread: 1,
-        notes: [agentErrors.create(code).message],
+        said: `Not sent. ${why}`,
+        ways,
       });
     }
   );
 
-  it("restores a failed inline-file question ahead of words typed since without looping when its offset lands mid-word", async () => {
+  it("takes a question with an inline file that wasn't sent back into the box on Edit, ahead of words typed since, without looping when its offset lands mid-word", async () => {
     const taken = Promise.withResolvers<undefined>();
     await opened(
-      "chat-a",
+      "unsent-inline",
       undefined,
       async (_chatId, _after, onUpdate) => {
         await Promise.resolve();
@@ -1296,6 +1344,7 @@ describe("a chat's own page", () => {
       await taken.promise.catch(() => {});
     });
     await settled();
+    await press(buttonNamed("Edit"));
 
     expect({
       hasCompare: box()?.textContent.includes("Compare"),
@@ -1308,7 +1357,7 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("puts a picture that failed to send back over words and a file added since, each reference still its own file's", async () => {
+  it("puts a picture that failed to send back over words and a file added since, on Edit, each reference still its own file's", async () => {
     const taken = Promise.withResolvers<undefined>();
     const { asked, named } = await opened(
       "chat-picture",
@@ -1336,6 +1385,7 @@ describe("a chat's own page", () => {
       await taken.promise.catch(() => {});
     });
     await settled();
+    await press(buttonNamed("Edit"));
     const back = {
       words: seen.chat?.composer.text.trimEnd(),
       over: seen.chat?.composer.files.map(({ name }) => name),
@@ -1435,37 +1485,45 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("takes back a chat's refused question with its own files alone, none of the chat it came from", async () => {
-    const { router } = await opened("chat-a");
+  it("sends a question that wasn't sent again from the thread, once, its file attached once, and drops the line that said so", async () => {
+    const { asked, attachedWith, named } = await opened(
+      "unsent-again",
+      undefined,
+      undefined,
+      async () => {
+        await Promise.resolve();
+        if (asked.length === 1) {
+          throw agentErrors.create("agent.busy");
+        }
+      }
+    );
     await act(async () => {
-      seen.chat?.composer.onAttach?.([new File(["a"], "from-a.csv")]);
+      seen.chat?.composer.onAttach?.([csvFile("rows.csv")]);
       await Promise.resolve();
     });
-    setPending("chat-b", {
-      text: "And B?",
-      mentions: [],
-      files: [{ id: "file-b", file: new File(["b"], "for-b.csv") }],
-      at: "2026-11-01T08:00:00.000Z",
-      queues: false,
-      key: "key-b",
-      asked: "",
-      owner: "a box no longer here",
-      restoreInBox: true,
-      state: { failed: "Refused." },
+    await typed("What do these rows say?");
+    await sent();
+    await vi.waitFor(async () => {
+      await settled();
+      expect(waysOn()).toStrictEqual(["Try again", "Edit"]);
     });
-
-    await act(async () => {
-      await router.navigate({
-        to: "/chats/$chatId",
-        params: { chatId: "chat-b" },
-      });
-    });
-    await settled();
+    await press(buttonNamed("Try again"));
 
     expect({
+      ways: waysOn(),
       box: box()?.textContent,
-      files: seen.chat?.composer.files.map(({ name }) => name),
-    }).toStrictEqual({ box: "And B?", files: ["for-b.csv"] });
+      asked,
+      attached: attachedWith.length,
+      named,
+    }).toStrictEqual({
+      ways: [],
+      box: "",
+      asked: Array.from({ length: 2 }).fill(
+        "send unsent-again What do these rows say?"
+      ),
+      attached: 1,
+      named: [["file-1"], ["file-1"]],
+    });
   });
 
   it("shows the chat to ask in at once, its name as the person's list has it, while core's read of it is still on its way", async () => {

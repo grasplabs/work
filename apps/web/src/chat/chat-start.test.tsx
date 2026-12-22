@@ -538,6 +538,15 @@ const notes = (): string[] =>
     (each) => each.textContent
   );
 
+/** What the opened chat says of the question that wasn't sent, once its thread is drawn. */
+const notSent = async (): Promise<string | undefined> =>
+  await vi.waitFor(async () => {
+    await settled();
+    const said = document.querySelector('article [role="alert"]');
+    expect(said).not.toBeNull();
+    return said?.textContent;
+  });
+
 /** Whether the tab is shown, as the page reads it. */
 const showTab = (visible: boolean): void => {
   Object.defineProperty(document, "visibilityState", {
@@ -886,6 +895,8 @@ describe("Chat's start", () => {
       /^\/Knowledge capture +@Ruben $/u
     );
     await press(submit());
+    await notSent();
+    await press(buttonNamed("Edit"));
     await settled();
     const restored = [
       ...box().querySelectorAll<HTMLElement>('[data-slot="token-input-host"]'),
@@ -940,6 +951,8 @@ describe("Chat's start", () => {
       "Compare @Ruben please"
     );
     await press(submit());
+    await notSent();
+    await press(buttonNamed("Edit"));
     await settled();
     expect(
       box().querySelector('[data-token-type="mention"]')?.textContent
@@ -2025,7 +2038,6 @@ describe("Chat's start", () => {
     const { asked, keys } = await shown({
       // The socket broke on the way, and again on the next: its own words
       // are nobody's to read.
-      // Before the chat is made, so the box stays.
       creates: [droppedUnder(), droppedUnder()],
     });
 
@@ -2037,12 +2049,8 @@ describe("Chat's start", () => {
       box().closest("form")?.requestSubmit();
       await Promise.resolve();
     });
-    await settled();
-    const failed = { box: box().textContent, notes: notes() };
-    await act(async () => {
-      box().closest("form")?.requestSubmit();
-      await Promise.resolve();
-    });
+    const failed = { box: box().textContent, said: await notSent() };
+    await press(buttonNamed("Try again"));
     await settled();
 
     expect({
@@ -2051,8 +2059,8 @@ describe("Chat's start", () => {
       sameKey: new Set(keys.map((each) => each.split(" ")[1])).size,
     }).toStrictEqual({
       failed: {
-        box: "What waits on me today?",
-        notes: ["Grasp can't be reached right now. Try again in a moment."],
+        box: "",
+        said: "Not sent. Grasp can't be reached right now.",
       },
       // Each try made the chat again with the same key, which core
       // answers with the chat the first made, and sent it with the same.
@@ -2061,7 +2069,7 @@ describe("Chat's start", () => {
     });
   });
 
-  it("opens the chat a question starts, and puts the question back into its box, when it fails before any call goes", async () => {
+  it("opens the chat a question starts, the question in it as not sent, when it fails before any call goes", async () => {
     const { keys, path, goOffline } = await shown();
     await act(async () => {
       typeInPrompt(box(), "What waits on me today?");
@@ -2072,22 +2080,23 @@ describe("Chat's start", () => {
       box().closest("form")?.requestSubmit();
       await Promise.resolve();
     });
-    await settled();
 
     expect({
+      said: await notSent(),
       page: path().startsWith("/chats/"),
       box: box().textContent,
-      notes: notes(),
+      focused: document.activeElement === box(),
       calls: keys,
     }).toStrictEqual({
+      said: "Not sent. Grasp can't be reached right now.",
       page: true,
-      box: "What waits on me today?",
-      notes: ["Grasp can't be reached right now. Try again in a moment."],
+      box: "",
+      focused: true,
       calls: [],
     });
   });
 
-  it("keeps a question and its files that failed before any call went, on a page another build of Grasp is live for: its chat opens in place, the question back in its box", async () => {
+  it("keeps a question and its files that failed before any call went, on a page another build of Grasp is live for: its chat opens in place, the question in it, and Edit puts both back in the box", async () => {
     const { keys, path, goOffline, loadedAnew } = await shown({
       otherBuildLive: true,
     });
@@ -2116,21 +2125,23 @@ describe("Chat's start", () => {
       box().closest("form")?.requestSubmit();
       await Promise.resolve();
     });
+    const said = await notSent();
+    await press(buttonNamed("Edit"));
     await settled();
 
     expect({
+      said,
       loadedAnew,
       page: path().startsWith("/chats/"),
       restored: box().textContent.endsWith("What does the plan say?"),
       files: cards(),
-      notes: notes(),
       calls: keys,
     }).toStrictEqual({
+      said: "Not sent. Grasp can't be reached right now.",
       loadedAnew: [],
       page: true,
       restored: true,
       files: ["Remove plan.md"],
-      notes: ["Grasp can't be reached right now. Try again in a moment."],
       calls: [],
     });
   });

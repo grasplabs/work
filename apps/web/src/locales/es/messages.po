@@ -2155,6 +2155,10 @@ msgstr "**Tú:**"
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
 
+#: src/chat/thread.tsx
+msgid "<0>Not sent.</0> {why}"
+msgstr "<0>No enviado.</0> {why}"
+
 #: src/brain/opportunities-page.tsx
 msgctxt "short weekly time saving on an opportunity row"
 msgid "<1 hr/wk"
@@ -9087,6 +9091,7 @@ msgstr "No se cargaron los mensajes anteriores. Inténtalo de nuevo"
 #: src/apps/app-tiles.tsx
 #: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
+#: src/chat/thread.tsx
 msgid "Edit"
 msgstr "Editar"
 
@@ -11226,6 +11231,10 @@ msgstr "Grasp puede buscar y leer, pero nunca enviar, crear ni editar nada, ni g
 msgid "Grasp can search and read, never send, create, or edit anything."
 msgstr "Grasp puede buscar y leer, pero nunca enviar, crear ni editar nada."
 
+#: src/chat/why-not-sent.ts
+msgid "Grasp can't be reached right now."
+msgstr "Ahora mismo no se puede acceder a Grasp."
+
 #: src/core-dropped-error.ts
 #: src/core.ts
 #: src/home/use-home-rewrite.ts
@@ -11372,6 +11381,10 @@ msgstr "Grasp no pudo comprobar ahora si estos paquetes de código contienen có
 #: src/error-words.ts
 msgid "Grasp couldn't check this account just now, so nothing changed. Try again in a moment."
 msgstr "Grasp no ha podido comprobar esta cuenta ahora mismo, así que no ha cambiado nada. Vuelve a intentarlo en un momento."
+
+#: src/chat/why-not-sent.ts
+msgid "Grasp couldn't check this chat just now."
+msgstr "Grasp no ha podido comprobar este chat ahora mismo."
 
 #: src/error-words.ts
 msgid "Grasp couldn't check this chat just now. Try again in a moment."
@@ -11549,6 +11562,10 @@ msgstr "Grasp todavía está trabajando en ello."
 #: src/drafts/publish-popover.tsx
 msgid "Grasp is still working on it…"
 msgstr "Grasp sigue trabajando en ello…"
+
+#: src/chat/why-not-sent.ts
+msgid "Grasp is taking longer than usual."
+msgstr "Grasp está tardando más de lo normal."
 
 #: src/core.ts
 #: src/load-from-core.tsx
@@ -22720,6 +22737,7 @@ msgstr "Hay algo que corregir antes"
 msgid "Something went wrong, so the answer stopped."
 msgstr "Algo ha fallado, así que la respuesta se ha detenido."
 
+#: src/chat/why-not-sent.ts
 #: src/frame/page-states.tsx
 #: src/pages/frame-failure.tsx
 #: src/route-error-reason.ts
@@ -23155,6 +23173,10 @@ msgstr "Stephen"
 #: src/workflows/ask-stephen.tsx
 msgid "Stephen can offer it in Microsoft Teams to anyone who may start it. It starts only when they press Start, and runs as them."
 msgstr "Stephen puede ofrecerlo en Microsoft Teams a cualquiera que pueda iniciarlo. Solo se inicia cuando pulsan Iniciar, y se ejecuta en su nombre."
+
+#: src/chat/why-not-sent.ts
+msgid "Stephen is still answering one of your conversations."
+msgstr "Stephen todavía está respondiendo en una de tus conversaciones."
 
 #: src/error-words.ts
 msgid "Stephen is still answering one of your conversations. Try again in a moment."
@@ -24638,6 +24660,10 @@ msgstr "el campo sin nombre"
 #: src/pages/page-saves.ts
 msgid "The file wasn't saved. Try again."
 msgstr "El archivo no se guardó. Vuelve a intentarlo."
+
+#: src/chat/why-not-sent.ts
+msgid "The file's text couldn't be read just now."
+msgstr "Ahora no se ha podido leer el texto del archivo."
 
 #: src/error-words.ts
 msgid "The file's text couldn't be read just now. Attach it again in a moment."

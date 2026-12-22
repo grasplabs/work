@@ -600,7 +600,6 @@ describe(ChatThread, () => {
         key: "key",
         asked: "",
         owner: "box",
-        restoreInBox: true,
         state: "sending",
       }
     );
@@ -1576,7 +1575,6 @@ describe(ChatThread, () => {
         key: "key-1",
         asked: "",
         owner: "box",
-        restoreInBox: true,
         state: "sending",
       }
     );
@@ -1705,7 +1703,6 @@ describe(ChatThread, () => {
         key: "key-1",
         asked: "",
         owner: "box",
-        restoreInBox: false,
         state: "sending",
       }
     );

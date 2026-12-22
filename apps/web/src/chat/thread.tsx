@@ -46,8 +46,14 @@ import {
   InfoIcon,
   RefreshCwIcon,
 } from "@grasp-os/ui/lib/icons";
-import { focusRingText } from "@grasp-os/ui/lib/styles";
-import { font, media, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { focusRingText, tapTarget } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  font,
+  media,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import type { LayoutStyle } from "@grasp-os/ui/lib/utils";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -101,7 +107,7 @@ import { useMarkdownCame } from "./markdown-came.ts";
 import { MentionText } from "./mention-pills.tsx";
 import { shownMentionsOf } from "./mentions.tsx";
 import { ChatNote } from "./note.tsx";
-import type { PendingQuestion } from "./pending-question.ts";
+import type { PendingQuestion, UnsentQuestion } from "./pending-question.ts";
 import { QuestionRail } from "./question-rail.tsx";
 import type { RailQuestion } from "./question-rail.tsx";
 import { QuoteSelection } from "./quote-selection.tsx";
@@ -211,6 +217,21 @@ const styles = stylex.create({
     gap: space["1"],
     minHeight: size.controlXs,
     paddingInlineEnd: space["4"],
+  },
+  notSent: { maxWidth: size.messageBubbleWidth, textAlign: "end" },
+  notSentMark: { color: colors.destructive },
+  // What to do about it, on one line whatever the words before it take.
+  together: { whiteSpace: "nowrap" },
+  // An action that is words in a line, not a button's shape beside it.
+  inLine: {
+    position: "relative",
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    color: colors.foreground,
+    font: "inherit",
+    cursor: "pointer",
+    textDecorationLine: { default: "none", ":hover": "underline" },
   },
   // The files a question came with, over its words, at its end.
   files: {
@@ -794,6 +815,8 @@ type Row =
       question: PendingQuestion;
       /** The questions it answers, so it reads as core's copy of it will. */
       asked: Answer["asked"];
+      /** Core didn't take it: why, and what the person can do. */
+      unsent?: Unsent;
     }
   | AnswerTurn
   | {
@@ -853,7 +876,7 @@ const queuedRowId = (key: string): string => `queued:${key}`;
 const flyingRowId = (
   question: PendingQuestion | undefined
 ): string | undefined => {
-  if (question === undefined) {
+  if (question === undefined || question.again === true) {
     return undefined;
   }
   return question.queues ? queuedRowId(question.key) : pendingRowId(question);
@@ -1197,6 +1220,46 @@ const QuestionFiles = ({
   );
 
 /**
+ * Under a question core didn't take, where its state always stands: one
+ * quiet line of words, that it wasn't sent and why, then the two things to
+ * do about it, as words in that line.
+ */
+const NotSent = ({ why, onRetry, onEdit }: Unsent) => (
+  <div {...stylex.props(styles.standing, styles.notSent)}>
+    <Text color="muted" size="xs">
+      <span role="alert">
+        <Trans>
+          <span {...stylex.props(styles.notSentMark)}>Not sent.</span> {why}
+        </Trans>
+      </span>{" "}
+      <span {...stylex.props(styles.together)}>
+        {onRetry === undefined ? null : (
+          <>
+            <button
+              type="button"
+              onClick={onRetry}
+              {...stylex.props(styles.inLine, focusRingText)}
+            >
+              <span aria-hidden="true" {...stylex.props(tapTarget)} />
+              <Trans>Try again</Trans>
+            </button>
+            <span aria-hidden="true">{" · "}</span>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={onEdit}
+          {...stylex.props(styles.inLine, focusRingText)}
+        >
+          <span aria-hidden="true" {...stylex.props(tapTarget)} />
+          <Trans>Edit</Trans>
+        </button>
+      </span>
+    </Text>
+  </div>
+);
+
+/**
  * What the person asked, in their bubble: their answers to the agent's
  * questions (`asked`, the reply before it) as each question and its
  * answer; anything else as they wrote it. One asked after the step whose
@@ -1209,6 +1272,7 @@ const Question = ({
   asked,
   waits = false,
   unanswered = false,
+  unsent,
 }: {
   chatId: string;
   message: {
@@ -1220,6 +1284,8 @@ const Question = ({
   asked: Answer["asked"];
   waits?: boolean;
   unanswered?: boolean;
+  /** Core didn't take it. */
+  unsent?: Unsent | undefined;
 }) => {
   const answered =
     asked === undefined ? undefined : answeredOf(asked, message.text);
@@ -1265,6 +1331,7 @@ const Question = ({
             ) : null}
           </div>
         ) : null}
+        {unsent === undefined ? null : <NotSent {...unsent} />}
       </MessageContent>
     </Message>
   );
@@ -2182,13 +2249,55 @@ const withLast = (
   return [...rows, ...asked, ...answering, ...queuedRows, ...ending];
 };
 
+/** What a question core didn't take says and can do, in its row. */
+interface Unsent {
+  why: string;
+  /** Only where sending it again may help. */
+  onRetry: (() => void) | undefined;
+  onEdit: () => void;
+}
+
+/** The questions core didn't take, and sending one again or taking it back into the box. */
+interface NotTaken {
+  questions: readonly UnsentQuestion[];
+  onRetry: (question: UnsentQuestion) => void;
+  onEdit: (question: UnsentQuestion) => void;
+}
+
+/** `rows` with the questions core didn't take, each in the row it was sent in: before what the thread shows after its messages. */
+const withUnsent = (rows: Row[], notSent: NotTaken | undefined): Row[] => {
+  const unsent = (notSent?.questions ?? []).map((question): Row => ({
+    kind: "pending",
+    id: pendingRowId(question),
+    question,
+    asked: undefined,
+    unsent: {
+      why: question.why,
+      onRetry: question.mayPass
+        ? () => {
+            notSent?.onRetry(question);
+          }
+        : undefined,
+      onEdit: () => {
+        notSent?.onEdit(question);
+      },
+    },
+  }));
+  const after = rows.findIndex(({ kind }) => kind === "after");
+  return rows.toSpliced(after === -1 ? rows.length : after, 0, ...unsent);
+};
+
 /** What a question's row draws, on its way or core's copy of it. */
 const questionOf = (
   row: Extract<Row, { kind: "question" | "pending" }>
 ): Omit<ComponentProps<typeof Question>, "chatId"> =>
   row.kind === "question"
     ? { asked: row.asked, message: row.message, waits: row.waits }
-    : { asked: row.asked, message: pendingMessage(row.question) };
+    : {
+        asked: row.asked,
+        message: pendingMessage(row.question),
+        unsent: row.unsent,
+      };
 
 /** What the thread has of the chat's earlier messages (`ChatView.older`). */
 export interface ThreadOlder {
@@ -2340,6 +2449,7 @@ export const ChatThread = ({
   appPlan,
   sources,
   pending,
+  notSent,
   sourceNames,
   held,
   changeWaits,
@@ -2408,6 +2518,8 @@ export const ChatThread = ({
   sources?: ReactNode;
   /** The question on its way, drawn as the person's own until core's copy comes. */
   pending?: PendingQuestion | undefined;
+  /** The questions core didn't take, under it. */
+  notSent?: NotTaken;
   /** The connections' names, by ID, which name where a step read from. */
   sourceNames: ReadonlyMap<string, SourceName>;
   /** The steps that hold a change for the person, by their call's ID, as it stands (`ChatHeldStep`). */
@@ -2537,7 +2649,7 @@ export const ChatThread = ({
     waits: changeWaits === true,
     onSendNow,
   });
-  const items = withForYou(
+  const thread = withForYou(
     withLast(
       waitsOnDecision(rows, changeWaits === true, running),
       pending,
@@ -2550,6 +2662,7 @@ export const ChatThread = ({
     ),
     forYou
   );
+  const items = withUnsent(thread, notSent);
   // What it shows after its last message is no row of the log: a question
   // sent after it is still the newest, which the log goes to wherever the
   // reader is.

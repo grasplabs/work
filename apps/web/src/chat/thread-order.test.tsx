@@ -56,7 +56,6 @@ const sent: PendingQuestion = {
   key,
   asked: "",
   owner: "box",
-  restoreInBox: true,
   state: "sent",
 };
 

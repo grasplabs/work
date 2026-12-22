@@ -56,7 +56,13 @@ import { askOfferOf } from "./global-chat.tsx";
 import type { GlobalChat } from "./global-chat.tsx";
 import { pendingCard } from "./make-card.tsx";
 import { unavailableText } from "./models-unavailable.tsx";
-import { shownPending, usePending } from "./pending-question.ts";
+import {
+  shownNotSent,
+  shownPending,
+  useNotSent,
+  usePending,
+} from "./pending-question.ts";
+import type { UnsentQuestion } from "./pending-question.ts";
 import { quoteOf, withQuote } from "./quote.ts";
 import { reading, readingStyles } from "./reading.stylex.ts";
 import { ChatSources } from "./sources.tsx";
@@ -438,6 +444,39 @@ const useThreadPlan = ({
 };
 
 /**
+ * What the person asked here that core has no copy of yet, drawn at once:
+ * the question on its way, and those core didn't take, with what each can
+ * do; and one of them, if there is any (`asked`).
+ */
+const useOwnAsked = (
+  { chatId, view, notSent: can }: GlobalChat,
+  focusBox: () => void
+) => {
+  const pending = shownPending(usePending(chatId), view.messages, view.queued);
+  const questions = shownNotSent(
+    useNotSent(chatId),
+    view.messages,
+    view.queued
+  );
+  return {
+    pending,
+    notSent: {
+      questions,
+      // The line goes as it is pressed: the person is taken to the box.
+      onRetry: (question: UnsentQuestion) => {
+        focusBox();
+        can.onRetry(question);
+      },
+      onEdit: (question: UnsentQuestion) => {
+        can.onEdit(question);
+        focusBox();
+      },
+    },
+    asked: pending ?? questions[0],
+  };
+};
+
+/**
  * The conversation, or what to ask before there is one; `focusBox` takes
  * the person to the box. One chat a mount: its caller keys it by chat, so
  * each chat opens afresh.
@@ -478,8 +517,7 @@ export const ChatConversation = ({
   const opening = useMarkRead(chatId, view, seen);
   // Its earlier messages, read as the person scrolls back to them.
   const older = useOlder(chatId);
-  // The question on its way here, drawn at once.
-  const pending = shownPending(usePending(chatId), view.messages, view.queued);
+  const { pending, notSent, asked } = useOwnAsked(chat, focusBox);
   // What waits for the person: its state here, whichever row of the thread
   // draws it (its last answer, or after it), so a move keeps every press.
   const forYou = useForYou(chat);
@@ -505,7 +543,7 @@ export const ChatConversation = ({
       </div>
     );
   }
-  if (chatId === undefined || (empty && pending === undefined)) {
+  if (chatId === undefined || (empty && asked === undefined)) {
     // Before anything is asked the chat is empty: the box at its foot is
     // enough, under the page's greeting, if it has one.
     return (
@@ -526,12 +564,13 @@ export const ChatConversation = ({
       <ChatThread
         chatId={chatId}
         compact={compact}
-        loaded={view.loaded || failure !== undefined || pending !== undefined}
+        loaded={view.loaded || failure !== undefined || asked !== undefined}
         messages={view.messages}
         openedUnread={opening.unread}
         unreadOpen={opening.unreadOpen}
         older={older}
         pending={pending}
+        notSent={notSent}
         // Ask again goes as its answer is drawn anew: the person is taken
         // to the box, not left on the page. Not while a change waits.
         onRetry={whileAsked(view, () => {

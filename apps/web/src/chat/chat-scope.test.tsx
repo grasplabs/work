@@ -676,14 +676,7 @@ describe("what Grasp's chat is about", () => {
     await asked("Use these rows");
     // Back where it failed, it is still the one that failed.
     await go("/apps/fresh");
-    await act(async () => {
-      document
-        .querySelector('[role="textbox"]')
-        ?.closest("form")
-        ?.requestSubmit();
-      await Promise.resolve();
-    });
-    await settled();
+    await press("Try again");
     const [failed, mine, again] = sent;
 
     expect({
@@ -948,11 +941,11 @@ describe("what Grasp's chat is about", () => {
   );
 
   it.each([
-    { first: "page", next: "dock" },
-    { first: "dock", next: "page" },
+    { first: "page", other: "dock" },
+    { first: "dock", other: "page" },
   ] as const)(
-    "sends a question that failed from the $first's box again from the $next's as the same one, in the same chat",
-    async ({ first, next }) => {
+    "sends a question that failed from the $first's box again from the thread as the same one, in the same chat, neither box filled with it",
+    async ({ first, other }) => {
       let refuses = true;
       const { sent } = await opened(`/apps/${pageless}`, {
         forSubject: async () => await Promise.resolve([]),
@@ -972,17 +965,17 @@ describe("what Grasp's chat is about", () => {
         await Promise.resolve();
       });
       await sendIn(first);
-      const back = boxes()[next]?.textContent;
-      await sendIn(next);
+      const filled = [first, other].map((each) => boxes()[each]?.textContent);
+      await press("Try again");
       const [failed, again] = sent;
 
       expect({
-        back,
+        filled,
         asked: sent.map(({ question }) => question.text),
         sameChat: again?.chatId === failed?.chatId,
         sameKey: again?.question.key === failed?.question.key,
       }).toStrictEqual({
-        back: "Track our invoices",
+        filled: ["", ""],
         asked: ["Track our invoices", "Track our invoices"],
         sameChat: true,
         sameKey: true,

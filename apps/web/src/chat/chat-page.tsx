@@ -29,7 +29,7 @@ import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
 import { ChatTitleComing, useTitleStage } from "./chat-title.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useGlobalChat } from "./global-chat.tsx";
-import { usePending } from "./pending-question.ts";
+import { useNotSent, usePending } from "./pending-question.ts";
 import { reading, readingStyles, threadTop } from "./reading.stylex.ts";
 
 // A chat as its own page (routes/_shell.chats.$chatId.tsx): its title in
@@ -157,7 +157,8 @@ export const ChatPage = ({
   // Opened by a question Chat's start sent, whose box went with that page:
   // the cursor goes on in this one, as T3 Code focuses a thread's box as
   // it opens. Never taken from where the person put it.
-  const arriving = usePending(chatId) !== undefined;
+  const onItsWay = usePending(chatId) !== undefined;
+  const arriving = useNotSent(chatId).length > 0 || onItsWay;
   useEffect(() => {
     const focused = document.activeElement;
     if (ours && arriving && (focused === null || focused === document.body)) {
