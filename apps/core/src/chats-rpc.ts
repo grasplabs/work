@@ -8,6 +8,7 @@ import {
   chatRatingReasonMax,
   chatStartSchema,
   chatTitleSchema,
+  isOneEmoji,
   unmetNeeds,
 } from "@grasp-os/shared/chat";
 import type {
@@ -87,12 +88,12 @@ import {
 /** The page's key for a request it may repeat (`ChatQuestion.key`). */
 const requestKeySchema = z.uuid();
 
-/** A rating as the page sends it (`ChatsApi.rate`). */
+/** A reaction as the page sends it (`ChatsApi.rate`). */
 const ratedSchema = z.strictObject({
   messageId: z.int().positive(),
   rating: z
     .strictObject({
-      value: z.enum(["up", "down"]),
+      value: z.string().refine(isOneEmoji),
       reason: z.string().trim().min(1).max(chatRatingReasonMax).optional(),
     })
     .nullable(),

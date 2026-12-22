@@ -830,8 +830,7 @@ const notInAskLine = new RegExp(`[${unseenClass}\\p{Zl}\\p{Zp}]`, "u");
  */
 let standardEmoji: RegExp | null | undefined;
 
-/** `line` with every standard emoji taken out, where the runtime can find them. */
-const withoutStandardEmoji = (line: string): string => {
+const standardEmojiPattern = (): RegExp | null => {
   if (standardEmoji === undefined) {
     try {
       // From a string: the `v` flag is newer than the language level the
@@ -842,7 +841,19 @@ const withoutStandardEmoji = (line: string): string => {
       standardEmoji = null;
     }
   }
-  return standardEmoji === null ? line : line.replaceAll(standardEmoji, "");
+  return standardEmoji;
+};
+
+/** `line` with every standard emoji taken out, where the runtime can find them. */
+const withoutStandardEmoji = (line: string): string => {
+  const pattern = standardEmojiPattern();
+  return pattern === null ? line : line.replaceAll(pattern, "");
+};
+
+/** Whether `value` is one standard emoji and nothing else, as a reaction is. */
+export const isOneEmoji = (value: string): boolean => {
+  const pattern = standardEmojiPattern();
+  return pattern !== null && value.match(pattern)?.[0] === value;
 };
 
 /**
@@ -1292,9 +1303,13 @@ export interface ChatReasoning {
 /** The longest reason a rating takes. */
 export const chatRatingReasonMax = 2000;
 
-/** What a person thought of an answer in their own chat, and why if they said. */
+/** The reactions at hand under an answer; any other emoji comes from the full grid. */
+export const chatReactions = ["👍", "❤️", "😂", "😮", "🙏", "👀"] as const;
+
+/** How a person reacted to an answer in their own chat, and why if they said. */
 export interface ChatRating {
-  value: "up" | "down";
+  /** One emoji (`isOneEmoji`). */
+  value: string;
   reason?: string;
 }
 
@@ -1356,7 +1371,7 @@ export type ChatMessage =
       tools: ChatToolCall[];
       /** What the model thought before it, when it thought. */
       reasoning?: ChatReasoning;
-      /** What the person thought of it, if they rated it (`ChatsApi.rate`). */
+      /** How the person reacted to it, if they did (`ChatsApi.rate`). */
       rating?: ChatRating;
       /**
        * The questions it asked the person, with choices, if it ended its
@@ -2209,10 +2224,12 @@ export interface ChatsApi {
     decisions: ChatHeldDecision[]
   ) => Promise<ChatHeldAnswer>;
   /**
-   * Rates an answer of the person's own chat, by its message's `id`, or
-   * takes the rating back (`null`). Kept with the chat, where only its
-   * person reads it: nobody else sees a rating, and nothing learns from
-   * one. Audited without the rating or its reason. Anything but an answer of that chat is `agent.invalid_request`.
+   * Reacts to an answer of the person's own chat, by its message's `id`,
+   * with one emoji, which replaces the one before, or takes it back
+   * (`null`). Kept with the chat, where only its person reads it: nobody
+   * else sees a reaction, and nothing learns from one. Audited without the
+   * emoji or the reason. Any other message, and anything but one emoji, is
+   * `agent.invalid_request`.
    */
   rate: (
     chatId: string,

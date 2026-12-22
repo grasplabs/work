@@ -1543,7 +1543,7 @@ describe("chats", () => {
     ).resolves.toBe("agent.invalid_question");
   });
 
-  it("keep what their person thought of an answer, for that person alone", async () => {
+  it("keep how their person reacted to an answer, for that person alone", async () => {
     const ann = await person();
     const ben = await person();
     await answering(ann, says("Noted."));
@@ -1568,28 +1568,30 @@ describe("chats", () => {
     };
 
     await ann.chats.rate(chat.id, answer.id, {
-      value: "down",
+      value: "👀",
       reason: "It left out the invoice.",
     });
     await expect(ratingOf()).resolves.toStrictEqual({
-      value: "down",
+      value: "👀",
       reason: "It left out the invoice.",
     });
-    // Rated again, the new one stands; taken back, none does.
-    await ann.chats.rate(chat.id, answer.id, { value: "up" });
-    await expect(ratingOf()).resolves.toStrictEqual({ value: "up" });
+    // Another takes its place; taken back, none stands.
+    await ann.chats.rate(chat.id, answer.id, { value: "❤️" });
+    await expect(ratingOf()).resolves.toStrictEqual({ value: "❤️" });
     await ann.chats.rate(chat.id, answer.id, null);
 
-    // Only an answer, only of that chat, only by its person.
+    // Only one emoji, only an answer, only of that chat, only by its person.
     const elsewhere = await startedChat(ann, "Elsewhere");
     await expect(
       Promise.all([
-        outcome(ann.chats.rate(chat.id, question.id, { value: "up" })),
-        outcome(ann.chats.rate(elsewhere.id, answer.id, { value: "up" })),
-        outcome(ben.chats.rate(chat.id, answer.id, { value: "up" })),
+        outcome(ann.chats.rate(chat.id, answer.id, { value: "up" })),
+        outcome(ann.chats.rate(chat.id, answer.id, { value: "👍👍" })),
+        outcome(ann.chats.rate(chat.id, question.id, { value: "❤️" })),
+        outcome(ann.chats.rate(elsewhere.id, answer.id, { value: "❤️" })),
+        outcome(ben.chats.rate(chat.id, answer.id, { value: "❤️" })),
         outcome(
           ann.chats.rate(chat.id, answer.id, {
-            value: "up",
+            value: "❤️",
             reason: "x".repeat(2001),
           })
         ),
@@ -1597,12 +1599,14 @@ describe("chats", () => {
     ).resolves.toStrictEqual([
       "agent.invalid_request",
       "agent.invalid_request",
+      "agent.invalid_request",
+      "agent.invalid_request",
       "agent.chat_not_found",
       "agent.invalid_request",
     ]);
     // Taken back, and nothing refused left one.
     await expect(ratingOf()).resolves.toBeNull();
-    // Each rating is recorded, never which way or why.
+    // Each reaction is recorded, never the emoji or why.
     const events = await allEvents();
     expect(
       events

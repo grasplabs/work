@@ -7,10 +7,13 @@ import type {
   ChatMessage,
   ChatPartial,
   ChatQueued,
+  ChatRating,
+  ChatsApi,
   ChatToolEvent,
 } from "@grasp-os/shared/chat";
 import { chatFilePath } from "@grasp-os/shared/chat";
 import type { ModelWait } from "@grasp-os/shared/models";
+import { Toaster } from "@grasp-os/ui/components/toast";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -54,11 +57,22 @@ const sentNow: string[] = [];
 /** What core answers the page's undo of a memory. */
 let forgetAnswer: "done" | "nothing" = "done";
 
+/** The reactions the page asked core to keep, by answer, in order. */
+const reactions: [answer: number, emoji: string | null][] = [];
+
+/** Whether core can't be reached to keep a reaction. */
+let reactionFails = false;
+
 /** An answer. */
-const answerBy = (id: number, text: string): ChatMessage => ({
+const answerBy = (
+  id: number,
+  text: string,
+  rating?: ChatRating
+): ChatMessage => ({
   id,
   role: "assistant",
   text,
+  ...(rating === undefined ? {} : { rating }),
   code: [],
   tools: [],
   end: "done",
@@ -149,6 +163,7 @@ const thread = async (
         brainMemories: {
           forget: (memory: string) => Promise<"done" | "nothing">;
         };
+        chats: Pick<ChatsApi, "rate">;
       }) => Promise<T>
     ): Promise<T> =>
       await action({
@@ -157,6 +172,15 @@ const thread = async (
             await Promise.resolve();
             forgotten.push(memory);
             return forgetAnswer;
+          },
+        },
+        chats: {
+          rate: async (_chat, answered, rating) => {
+            await Promise.resolve();
+            reactions.push([answered, rating?.value ?? null]);
+            if (reactionFails) {
+              throw new Error("Core can't be reached.");
+            }
           },
         },
         brain: {
@@ -248,7 +272,9 @@ const titleOf = (line: Element | null | undefined) =>
 
 /** The first step that folds open: its line, whether it is open, and what it shows. */
 const firstStep = () => {
-  const line = document.querySelector("button[aria-expanded]");
+  const line = document.querySelector(
+    "button[aria-expanded]:not([aria-haspopup])"
+  );
   const shows = line?.getAttribute("aria-controls");
   const open = line?.getAttribute("aria-expanded") === "true";
   return {
@@ -1179,7 +1205,9 @@ describe(ChatThread, () => {
     ]);
 
     expect(answer()?.textContent).toContain("Thought for 6s");
-    expect(answer()?.querySelector("button[aria-expanded]")).toBeNull();
+    expect(
+      answer()?.querySelector("button[aria-expanded]:not([aria-haspopup])")
+    ).toBeNull();
   });
 
   it.each([
@@ -3103,6 +3131,122 @@ describe(ChatThread, () => {
         cardSays("Reading the workWeekly reportWeekly report")
       ).toBeTruthy();
     });
+  });
+});
+
+/** The last button shown that is named `name`. */
+const button = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>("button[aria-label]")].findLast(
+    (each) =>
+      each.getAttribute("aria-label") === name &&
+      each.closest("[inert]") === null
+  );
+const press = async (name: string) => {
+  await act(async () => {
+    button(name)?.click();
+    await setImmediate();
+  });
+};
+/** The person's own reaction, a heart, as it stands beside the actions. */
+const own = () => button("Remove your reaction, Love")?.textContent;
+
+describe("a reaction to an answer", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    reactions.length = 0;
+    reactionFails = false;
+  });
+
+  it("is picked from those at hand, changed, and taken back by a press on it or by picking it again", async () => {
+    await thread([asked, answerBy(2, "4.")]);
+    await press("React");
+    await press("Like");
+    await press("React");
+    expect(button("Like")?.getAttribute("aria-pressed")).toBe("true");
+    await press("Love");
+    expect(own()).toBe("❤️");
+    await press("Remove your reaction, Love");
+    // The focus stands where another is chosen, never on what went.
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("React");
+    await press("React");
+    await press("Love");
+    await press("React");
+    await press("Love");
+    expect(own()).toBeUndefined();
+    expect(reactions).toStrictEqual([
+      [2, "👍"],
+      [2, "❤️"],
+      [2, null],
+      [2, "❤️"],
+      [2, null],
+    ]);
+  });
+
+  it("goes back to the one core keeps, and says so, when a new one isn't saved", async () => {
+    await thread([asked, answerBy(2, "4.", { value: "❤️" })]);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const toasts = createRoot(host);
+    act(() => {
+      toasts.render(<Toaster />);
+    });
+    reactionFails = true;
+    await press("Remove your reaction, Love");
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain(
+        "Your reaction wasn't saved. Try again."
+      );
+    });
+    expect(own()).toBe("❤️");
+    act(() => {
+      toasts.unmount();
+    });
+  });
+
+  it("takes any emoji of the grid, found by its name", async () => {
+    await thread([asked, answerBy(2, "4.")]);
+    await press("React");
+    await press("More emoji");
+    const search = await vi.waitFor(() => {
+      const field = document.activeElement;
+      if (field?.getAttribute("aria-label") !== "Search emoji") {
+        throw new Error("The grid isn't open yet");
+      }
+      return field;
+    });
+    /** Searches for `words`, until the grid says whether it found any. */
+    const searchFor = async (words: string, found: boolean) => {
+      act(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value"
+        )?.set?.call(search, words);
+        search.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      });
+      await vi.waitFor(async () => {
+        await act(async () => {
+          await setImmediate();
+        });
+        if (document.body.textContent.includes("No emoji found.") === found) {
+          throw new Error(`The grid hasn't searched for ${words} yet`);
+        }
+      });
+    };
+    await searchFor("nothing has this name", false);
+    await searchFor("flamingo", true);
+    // Enter takes the first found.
+    await act(async () => {
+      search.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+      await setImmediate();
+    });
+    expect(button("React")?.getAttribute("aria-expanded")).toBe("false");
+    expect(reactions).toStrictEqual([[2, "🦩"]]);
   });
 });
 

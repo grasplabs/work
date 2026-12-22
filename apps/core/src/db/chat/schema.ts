@@ -31,14 +31,15 @@ export interface PlanQuestion {
 /**
  * What the chat keeps of its answers besides pi's entries, which are its
  * transcript (chat-transcript.ts): how long a response thought, as core
- * timed it from its stream, and what the person thought of it and why, in
+ * timed it from its stream, and how the person reacted to it and why, in
  * their words. By the answer's message ID (`messageIdOf`).
  */
 export const answers = sqliteTable("answers", {
   messageId: integer("message_id").primaryKey(),
   /** How long the model thought before the answer, in milliseconds. */
   thinkingMs: integer("thinking_ms"),
-  rating: text({ enum: ["up", "down"] }),
+  /** The emoji the person reacted with. */
+  rating: text(),
   ratingReason: text("rating_reason"),
 });
 

@@ -25,6 +25,8 @@
     "@ui-sdk/react": "catalog:",
     "capnweb": "catalog:",
     "country-flag-icons": "catalog:",
+    "emojibase-data": "catalog:",
+    "frimousse": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-markdown": "catalog:",

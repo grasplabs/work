@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { chatAskSchema } from "../src/chat.ts";
+import { chatAskSchema, isOneEmoji } from "../src/chat.ts";
 import { workflowTitleSchema } from "../src/workflow-resources.ts";
 
 // A question the agent asks (chat.ts `askLine`): one line of text a person
@@ -60,6 +60,15 @@ const titled = (title: string): string | false => {
   const parsed = workflowTitleSchema.safeParse(title);
   return parsed.success ? parsed.data : false;
 };
+
+describe("a reaction", () => {
+  it("is one standard emoji, however many characters it takes, and nothing beside it", () => {
+    const single = ["👍", "❤️", "👍🏽", "👩‍🚀", "🇳🇱", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "1️⃣"];
+    const others = ["", "up", "1", "❤", "👍👍", "👍 ", "a👍", "\u200B", "🇳"];
+    expect(single.filter((each) => !isOneEmoji(each))).toStrictEqual([]);
+    expect(others.filter((each) => isOneEmoji(each))).toStrictEqual([]);
+  });
+});
 
 describe("a workflow's title", () => {
   it("is a line by the same rule, trimmed: text and standard emoji taken, nothing unseen and nothing empty", () => {

@@ -92,6 +92,7 @@ describe(ChatThread, () => {
         ),
       }),
       history: createMemoryHistory(),
+      context: { core: {} },
     });
     const root = createRoot(host);
     await act(async () => {
