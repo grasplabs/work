@@ -9,6 +9,7 @@
  * admins see both in its Grasp and choose neither.
  */
 
+import { adminCommandSchema } from "@grasp-os/shared/admin-command";
 import type { AdminCommand } from "@grasp-os/shared/admin-command";
 import type { AdminGraspAi } from "@grasp-os/shared/admin-snapshot";
 import { graspAi } from "@grasp-os/shared/ai-providers";
@@ -426,33 +427,20 @@ const LimitChoice = ({
   );
 };
 
-const tokens = z.int().nonnegative();
-
 /**
  * One exception of the reconciliation report that can be settled: usage
  * core holds only an estimate of, matched to exactly one request in the
- * provider's own records and priced by the report.
+ * provider's own records and priced by the report. What of it is sent is
+ * the command's to check.
  */
 const settleableSchema = z.object({
-  id: z.uuid(),
+  id: z.unknown(),
   issue: z.literal("incompleteUsage"),
   match: z.literal("unique"),
   heldNanos: z.int().positive(),
-  providerRequestId: z.string().min(1),
-  providerUsage: z
-    .strictObject({
-      inputTokens: tokens,
-      outputTokens: tokens,
-      cacheReadTokens: tokens,
-      cacheWriteTokens: tokens,
-      cacheWriteHourTokens: tokens,
-    })
-    .refine(
-      (usage) =>
-        usage.cacheReadTokens + usage.cacheWriteTokens <= usage.inputTokens &&
-        usage.cacheWriteHourTokens <= usage.cacheWriteTokens
-    ),
-  recoverableListNanos: tokens,
+  providerRequestId: z.unknown(),
+  providerUsage: z.unknown(),
+  recoverableListNanos: z.int().nonnegative(),
 });
 
 /** `text` as JSON; undefined when it isn't any. */
@@ -495,20 +483,20 @@ const recoveryOf = (text: string): Recovery | undefined => {
   if (!settled.success) {
     return undefined;
   }
-  const { id, providerRequestId, providerUsage: usage } = settled.data;
+  const { id, providerRequestId, providerUsage } = settled.data;
+  const { data: command } = adminCommandSchema.safeParse({
+    type: "grasp_ai.settle",
+    payload: { id, providerRequestId, providerUsage, confirmedUsage: true },
+  });
+  if (command?.type !== "grasp_ai.settle") {
+    return undefined;
+  }
+  const { providerUsage: usage } = command.payload;
   return {
     effect: `The provider counted ${whole(usage.inputTokens)} input tokens (${whole(usage.cacheReadTokens)} read from cache, ${whole(usage.cacheWriteTokens)} written to cache, ${whole(usage.cacheWriteHourTokens)} of those for one hour) and ${whole(usage.outputTokens)} output tokens. Settling records these counts as spend at list prices instead of the estimate, and ends the reservation. It doesn’t charge the customer.`,
     confirmation: "These counts match the provider’s record of this request",
     action: "Settle usage",
-    command: {
-      type: "grasp_ai.settle",
-      payload: {
-        id,
-        providerRequestId,
-        providerUsage: usage,
-        confirmedUsage: true,
-      },
-    },
+    command,
   };
 };
 

@@ -203,7 +203,8 @@ const statesOwnMaximum = ({ maxTokens, contextWindow }: Model<Api>): boolean =>
  * whose input and cap pass the window, by their own count of the input,
  * and OpenRouter prices a request at its cap before it routes it, which a
  * key's limit or a small balance can refuse (402). Only chat completions
- * reach such models (model-catalog.ts).
+ * reach such models (model-catalog.ts). An answer streamed from an
+ * OpenAI-compatible endpoint goes without one too (`open`).
  */
 const withoutAnswerCap = (route: TransportRoute): TransportRoute => ({
   ...route,
@@ -1157,6 +1158,22 @@ const checkDispatchAccess = async (route: Route, response: GatewayResponse) => {
   }
 };
 
+/**
+ * What a provider's refusal says, and the refusal to pass on. One whose
+ * body broke off still has its status and headers: it says nothing more,
+ * and goes on without the body nobody could read.
+ */
+const readRefusal = async (
+  answered: Response
+): Promise<{ refusal: ProviderRefusal; passed: Response }> => {
+  try {
+    const refusal = refusalOf(await answered.clone().text());
+    return { refusal, passed: answered };
+  } catch {
+    return { refusal: refusalOf(""), passed: new Response(null, answered) };
+  }
+};
+
 /** The ID of the request about to be sent, and on Grasp's AI its hold. */
 const reserveDispatch = async (
   { env, way, call, ref }: Route,
@@ -1226,9 +1243,12 @@ const open = async (
       });
       throw new Error("The model request's host isn't its route's");
     }
+    // Before anything is held: a retry another account pays for now, or
+    // one cancelled, takes no hold, and is never refused for the limit.
+    signal.throwIfAborted();
+    await checkDispatchAccess(route, response);
     const { id, reservation } = await reserveDispatch(route, response);
     try {
-      await checkDispatchAccess(route, response);
       // The caller's last word, with nothing awaited after it before the
       // request is sent: refused or cancelled, it is never sent.
       await route.reauthorize?.();
@@ -1242,8 +1262,7 @@ const open = async (
       throw error;
     }
     response.sentChars = typeof init?.body === "string" ? init.body.length : 0;
-    // Until a refusal is read, even a broken error body leaves this
-    // request's fate unknown.
+    // Unknown until an answer's status says otherwise.
     const request = response.requests.push("maybe_billed") - 1;
     let answered;
     try {
@@ -1264,7 +1283,7 @@ const open = async (
     }
     response.refusal = undefined;
     if (!answered.ok) {
-      const refusal = refusalOf(await answered.clone().text());
+      const { refusal, passed } = await readRefusal(answered);
       // A prompt the content policy turned away is refused as itself,
       // whatever its status: never a key refused, nor a rate limit.
       const failure: TransportFailure = refusal.declined
@@ -1293,7 +1312,7 @@ const open = async (
         );
       }
       response.refusal = refusal;
-      return answered;
+      return passed;
     }
     response.failure = undefined;
     if (reservation) {
@@ -1336,8 +1355,13 @@ const open = async (
   };
   const { model } = route;
   const maxTokens = answerTokens(call, model);
+  // An organization's or a person's own endpoint says nothing of its models'
+  // maximum, so the catalog's is only assumed (`compatibleModel`): no reason
+  // to cut a chat's or a builder's answer short there.
+  const assumedMaximum =
+    route.ref.provider === "openai-compatible" && onBytes !== undefined;
   const sending =
-    maxTokens === undefined && !statesOwnMaximum(model)
+    maxTokens === undefined && (assumedMaximum || !statesOwnMaximum(model))
       ? withoutAnswerCap(endpoint)
       : endpoint;
   const metered =

@@ -769,6 +769,8 @@ describe("AI providers", { timeout: 60_000 }, () => {
         path,
         key,
         model: z.object({ model: z.string() }).parse(JSON.parse(body)).model,
+        // Grasp doesn't know the longest answer of what a router picks.
+        capped: /"max_(?:completion_)?tokens"/u.test(body),
       }))
     ).toStrictEqual([
       {
@@ -776,6 +778,7 @@ describe("AI providers", { timeout: 60_000 }, () => {
         path: "/inference/v1/chat/completions",
         key: personal,
         model: "auto",
+        capped: false,
       },
     ]);
     // Counted under the model asked for, at no price: Grasp knows none.
@@ -787,6 +790,44 @@ describe("AI providers", { timeout: 60_000 }, () => {
     ).resolves.toMatchObject([
       { model, inputTokens: 1000, outputTokens: 100, cost: 0, feature: null },
     ]);
+  });
+
+  it("leaves a custom endpoint's streamed answer uncapped unless the call names a cap, and one read whole as it was", async () => {
+    const key = await connected(compatibleCase);
+    const { model, api } = compatibleCase;
+    await plan(key, [
+      answered(api, "One"),
+      answered(api, "Two"),
+      answered(api, "Three"),
+    ]);
+    const { input: _input, ...session } = await callOf(model);
+    for (const cap of [{}, { maxTokens: 500 }]) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another, as planned
+      const agent = await models(env).agent({ ...session, ...cap });
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await agent
+        .stream(
+          agent.model,
+          normalizeContext({
+            messages: [
+              { role: "user", content: "Hello.", timestamp: Date.now() },
+            ],
+          })
+        )
+        .result();
+    }
+    await models(env).call(await callOf(model));
+    const sent = await carrying(key);
+    const caps = z.object({
+      max_tokens: z.number().optional(),
+      max_completion_tokens: z.number().optional(),
+    });
+    expect(
+      sent.map(({ body }) => {
+        const asked = caps.parse(JSON.parse(body));
+        return asked.max_tokens ?? asked.max_completion_tokens;
+      })
+    ).toStrictEqual([undefined, 500, 8192]);
   });
 
   it("keeps a failed or revoked personal key off the organization's account even for the same model", async () => {
@@ -966,6 +1007,8 @@ describe("AI providers", { timeout: 60_000 }, () => {
       change: async () => {
         const { admin: by } = await admin();
         await by.api.aiProviders.setSource("own");
+        // Too little for another request: not why this one is refused.
+        await adminCommands().setGraspLimit(1);
       },
     },
   ] as const)(
@@ -2202,6 +2245,55 @@ describe("AI providers", { timeout: 60_000 }, () => {
         refused: "model.request_refused",
         down: "model.failed",
       });
+    });
+
+    it.each([
+      { status: 400, code: "model.request_refused", state: "refused" },
+      { status: 503, code: "model.failed", state: "review" },
+      // Only its body would say it was overloaded, and took nothing on.
+      { status: 529, code: "model.failed", state: "review" },
+    ])(
+      "goes by the status and the provider's request ID of a $status whose body breaks off",
+      async ({ status, code, state }) => {
+        const { admin: by } = await admin();
+        await by.api.aiProviders.setSource("grasp");
+        await plan(platformAnthropicKey, [
+          { status, cut: true, headers: { "request-id": `req-cut-${status}` } },
+        ]);
+        await expect(
+          outcome(models(env).call(await callOf(graspAi.models[0].model)))
+        ).resolves.toBe(code);
+        const rows = await drizzle(env.DB).select().from(graspAiRequests);
+        expect(
+          rows.map((row) => ({
+            state: row.state,
+            held: row.heldNanos > 0,
+            providerRequestId: row.providerRequestId,
+          }))
+        ).toStrictEqual([
+          {
+            state,
+            held: state === "review",
+            providerRequestId: `req-cut-${status}`,
+          },
+        ]);
+      }
+    );
+
+    it("waits out a rate limit whose body breaks off, and holds only for the request that answered", async () => {
+      const { admin: by } = await admin();
+      await by.api.aiProviders.setSource("grasp");
+      await plan(platformAnthropicKey, [
+        { status: 429, cut: true, headers: { "retry-after": "1" } },
+        answered("anthropic-messages", "Through."),
+      ]);
+      await expect(
+        models(env).call(await callOf(graspAi.models[0].model))
+      ).resolves.toMatchObject({ text: "Through." });
+      const rows = await drizzle(env.DB).select().from(graspAiRequests);
+      expect(
+        rows.map(({ state, heldNanos }) => `${state} ${heldNanos}`).toSorted()
+      ).toStrictEqual(["refused 0", "reported 0"]);
     });
 
     it("runs the organization's calls on Grasp's one model with Grasp's key, recorded as its own use of Grasp's AI", async () => {

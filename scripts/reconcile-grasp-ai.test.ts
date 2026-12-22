@@ -211,7 +211,9 @@ describe("offline Grasp AI reconciliation", () => {
       ('split','2026-12','${claude}','review','four',1000,NULL,'${snapshot()}',1000,1),
       ('moved','2026-12','${claude}','review','five',1000,NULL,'${snapshot()}',1000,1),
       ('newer','2026-12','${claude}','review','six',1000,NULL,'${snapshot({ version: 2 })}',1000,1),
-      ('gone','2026-12','p/a','review','seven',1000,NULL,'${snapshot()}',1000,1);
+      ('gone','2026-12','p/a','review','seven',1000,NULL,'${snapshot()}',1000,1),
+      ('torn','2026-12','${claude}','review','eight',1000,NULL,'${snapshot().slice(0, -1)}',1000,1),
+      ('named','2026-12','${claude}','review','nine',1000,NULL,'${snapshot({ version: "1" })}',1000,1);
     ${usage}
       ('cut','2026-12','${claude}','platform','organization',100,1,0,0,1,300,0.0000003,'alice','person',1);
   `);
@@ -231,6 +233,8 @@ describe("offline Grasp AI reconciliation", () => {
       row("five", { period: "2026-11" }),
       row("six"),
       row("seven", { model: "p/a" }),
+      row("eight"),
+      row("nine"),
       { ...row("x"), providerRequestId: null },
     ]);
     const counts = {
@@ -294,6 +298,20 @@ describe("offline Grasp AI reconciliation", () => {
       gone: {
         ...lost,
         providerRequestId: "seven",
+        match: "unique",
+        providerUsage: counts,
+      },
+      torn: {
+        ...lost,
+        priceVersion: null,
+        providerRequestId: "eight",
+        match: "unique",
+        providerUsage: counts,
+      },
+      named: {
+        ...lost,
+        priceVersion: null,
+        providerRequestId: "nine",
         match: "unique",
         providerUsage: counts,
       },

@@ -62,7 +62,9 @@ export const usageSql = (period: string) => {
        ELSE 'internal' END AS scope,
   CASE WHEN r.id IS NOT NULL OR (u.credential = 'platform' AND u.feature = 'organization')
        THEN coalesce(r.id, u.id) END AS id,
-  json_extract(r.prices, '$.version') AS priceVersion,
+  CASE WHEN NOT json_valid(r.prices) THEN NULL
+       WHEN json_type(r.prices, '$.version') = 'integer'
+       THEN json_extract(r.prices, '$.version') END AS priceVersion,
   CASE WHEN u.id IS NULL OR u.estimated = 1 THEN r.prices END AS prices,
   r.state, r.provider_request_id AS providerRequestId, coalesce(r.held_nanos, 0) AS heldNanos,
   u.estimated, coalesce(u.cost_nanos, round(u.cost * 1000000000)) AS listNanos,

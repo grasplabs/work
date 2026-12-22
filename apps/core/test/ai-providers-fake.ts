@@ -71,7 +71,8 @@ export const aiProvidersControlUrl = "https://ai-providers-control.test/";
 export const compatibleHost = "llm.acme-ai.test";
 
 /**
- * One planned reply: a refusal (`status`, with its `headers`), a whole
+ * One planned reply: a refusal (`status`, with its `headers`), whole or
+ * with its body breaking off partway (`cut`), a whole
  * stream (`sse`), a stream that sends `hold` and then nothing more until
  * its reader goes away, or, with `resume`, until a test releases it by
  * name and it sends the `rest` (a model pausing mid-answer), no answer at
@@ -80,7 +81,12 @@ export const compatibleHost = "llm.acme-ai.test";
  * (`release`, `releaseUrl`).
  */
 export type PlannedReply =
-  | { status: number; headers?: Record<string, string>; body?: unknown }
+  | {
+      status: number;
+      headers?: Record<string, string>;
+      body?: unknown;
+      cut?: true;
+    }
   | { sse: string }
   | { hold: string; resume?: { release: string; rest: string } }
   | { hang: true }
@@ -520,6 +526,23 @@ export const aiProvidersFake = () => {
     request: Request,
     seenAs: ProviderRequest
   ): Promise<Response> => {
+    if ("status" in reply && reply.cut === true) {
+      let begun = false;
+      const body = new ReadableStream<Uint8Array>({
+        pull: (controller) => {
+          if (begun) {
+            controller.error(new TypeError("The connection was reset."));
+            return;
+          }
+          begun = true;
+          controller.enqueue(encoder.encode('{"type":"error","er'));
+        },
+      });
+      return new Response(body, {
+        status: reply.status,
+        headers: { "content-type": "application/json", ...reply.headers },
+      });
+    }
     if ("status" in reply) {
       return Response.json(reply.body ?? refusal, {
         status: reply.status,

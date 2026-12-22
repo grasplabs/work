@@ -3,6 +3,8 @@ import { calculateCost } from "@earendil-works/pi-ai/models";
 import type { ProviderTokens } from "@grasp-os/shared/admin-command";
 import { z } from "zod";
 
+import { jsonOf } from "./request-body.ts";
+
 // What a model request cost, in US dollars at its provider's list prices:
 // pi's own `calculateCost` over the usage the provider reported, which
 // prices a model's tiers (past a number of prompt tokens, all of a request
@@ -117,7 +119,7 @@ export const frozenListNanos = (
   frozen: string | null,
   used: ProviderTokens
 ): number | null => {
-  const prices = frozenPricesSchema.safeParse(JSON.parse(frozen ?? "null"));
+  const prices = frozenPricesSchema.safeParse(jsonOf(frozen ?? ""));
   if (!prices.success) {
     return null;
   }

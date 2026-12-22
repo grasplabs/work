@@ -22,6 +22,7 @@ import {
   LiveDoc,
   ROOT_CONVERSATION_ID,
   ToolResultEntry,
+  UserEntry,
 } from "@earendil-works/pi-durable";
 import type {
   Conversation,
@@ -61,7 +62,12 @@ import type {
 import { withinTime } from "@grasp-os/shared/deadline";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { errorFields, log } from "@grasp-os/shared/log";
-import type { ModelEffort, ModelWait } from "@grasp-os/shared/models";
+import { modelErrors } from "@grasp-os/shared/models";
+import type {
+  ModelEffort,
+  ModelErrorCode,
+  ModelWait,
+} from "@grasp-os/shared/models";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { chatSkillTitle } from "@grasp-os/shared/skills";
 import type { ChatSubject } from "@grasp-os/shared/subject";
@@ -413,8 +419,14 @@ export interface TurnCapture extends JsonObject {
   answerId: number | null;
 }
 
-/** Why a turn stopped before it answered, when no model said so. */
+/**
+ * Why a turn stopped before it answered, when no model said so: one of the
+ * chat's own reasons, or the gateway's code when it refused the turn as it
+ * was set up again after a restart (its payer, provider or limit changed
+ * meanwhile).
+ */
 export type TurnStop =
+  | ModelErrorCode
   | "history_revoked"
   | "history_unchecked"
   | "unchecked"
@@ -422,8 +434,7 @@ export type TurnStop =
   | "unreadable"
   | "overdue"
   | "lost"
-  | "held_unheard"
-  | "personal_unavailable";
+  | "held_unheard";
 
 /**
  * What the one check of a held write of the chat answers
@@ -1364,13 +1375,37 @@ const unansweredShown = (entry: EntryRecord): ShownMessage[] => {
 };
 
 /**
+ * Response `message` as the chat shows it, `next` the entry after its own.
+ * The model's limit cut one off (`length`): without its tool calls, which
+ * never ran, so none shows as a step at work or a card to answer; and as
+ * no end of the answer when its run went on from it (chat-agent.ts
+ * `goOnText`), which pi keeps right after it, in the same commit.
+ */
+const shownResponse = (
+  message: AssistantMessage,
+  next: EntryRecord | undefined
+): AssistantMessage =>
+  message.stopReason === "length"
+    ? {
+        ...message,
+        content: message.content.filter(({ type }) => type !== "toolCall"),
+        stopReason:
+          next !== undefined && UserEntry.is(next) ? "stop" : "length",
+      }
+    : message;
+
+/**
  * The messages a committed entry shows the person: a question, then its
- * recall's step if it recalled; a response or a tool's result; a stopped
+ * recall's step if it recalled; a response (`shownResponse`, `next` the
+ * entry after it) or a tool's result; a stopped
  * turn's end; a Build it whose turn couldn't start; a question a stop
  * withdrew unanswered; or none. Only the shapes this code writes: one of
  * another shape shows nothing.
  */
-const shownOf = (entry: EntryRecord): ShownMessage[] => {
+const shownOf = (
+  entry: EntryRecord,
+  next: EntryRecord | undefined
+): ShownMessage[] => {
   const entryId = entry.id;
   if (entry.kind === stoppedKind) {
     const stopped = stoppedDataSchema.safeParse(entry.data);
@@ -1417,7 +1452,9 @@ const shownOf = (entry: EntryRecord): ShownMessage[] => {
   if (entry.kind === "pi.tool-result" && message.role === "toolResult") {
     return [{ entryId, message: withPlainDiagnostics(message, entry.data) }];
   }
-  return entry.kind === "pi.assistant" ? [{ entryId, message }] : [];
+  return entry.kind === "pi.assistant" && message.role === "assistant"
+    ? [{ entryId, message: shownResponse(message, next) }]
+    : [];
 };
 
 /**
@@ -1541,6 +1578,10 @@ const stopOf = (error: unknown): TurnStop => {
   if (!isExpectedError(error)) {
     return "unreadable";
   }
+  const refused = modelErrors.codeOf(error);
+  if (refused !== undefined) {
+    return refused;
+  }
   switch (error.code) {
     case "agent.history_revoked": {
       return "history_revoked";
@@ -1560,9 +1601,6 @@ const stopOf = (error: unknown): TurnStop => {
     }
     case "agent.turn_lost": {
       return "lost";
-    }
-    case "model.personal_unavailable": {
-      return "personal_unavailable";
     }
     default: {
       return "unreadable";
@@ -1730,6 +1768,27 @@ const cutShort = async (
 };
 
 /**
+ * The entry after `entry`, for a response the model's limit cut off: what
+ * says whether its run went on from it (`shownResponse`).
+ */
+const afterCut = async (
+  conversation: Conversation,
+  entry: EntryRecord
+): Promise<EntryRecord | undefined> => {
+  const [message] = entry.model ?? [];
+  if (message?.role !== "assistant" || message.stopReason !== "length") {
+    return undefined;
+  }
+  const page = await conversation.entries(
+    { order: "ascending", minEntryId: idOf(entry.id + 1) },
+    1,
+    undefined,
+    context
+  );
+  return page.items[0];
+};
+
+/**
  * What the chat of `conversation` shows of its entries after entry `after`
  * and before entry `before` (each bound left out, none for no bound), up
  * to the last it shows (`through`, `ShownDoc`), in `order`: each entry's
@@ -1772,7 +1831,10 @@ const shownIn = async (
     for (const entry of page.items) {
       const messages =
         // oxlint-disable-next-line no-await-in-loop -- rare: a response cut short
-        (await cutShort(conversation, through, entry)) ? [] : shownOf(entry);
+        (await cutShort(conversation, through, entry))
+          ? []
+          : // oxlint-disable-next-line no-await-in-loop -- rare: one cut off
+            shownOf(entry, await afterCut(conversation, entry));
       if (messages.length > 0) {
         shown.push(messages);
         if (shown.length >= limit) {
@@ -2981,6 +3043,7 @@ export class ChatHarness {
               index <= compacted ||
               kind === noteKind ||
               kind === noticeKind ||
+              kind === UserEntry.kind ||
               (kind === questionKind &&
                 isSecretAnswer(questionDataOf(data).key))
                 ? []
@@ -5155,7 +5218,7 @@ export class ChatHarness {
       const thinkingMs = this.#thought.get(entry.id);
       const messages = cut
         ? []
-        : shownOf(entry).map((message) =>
+        : shownOf(entry, entries[index + 1]).map((message) =>
             thinkingMs === undefined ? message : { ...message, thinkingMs }
           );
       if (messages[0]?.queued === true) {

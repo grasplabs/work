@@ -42,7 +42,10 @@ export type ProviderReply =
          */
         pause?: { until: Promise<unknown> };
       };
-      /** The model hit its output limit (Anthropic and chat completions). */
+      /**
+       * The model hit its output limit: a last tool call then breaks off half
+       * written, as a provider's does.
+       */
       truncated?: boolean;
       /**
        * Streams the first half of the first tool call's arguments, then
@@ -139,6 +142,21 @@ const stopOf = (
   return (toolCalls ?? []).length > 0 ? toolUse : stop;
 };
 
+/**
+ * The arguments of `answer`'s `index`th tool call, as its stream gives
+ * them: the first half alone of the last call of an answer cut off at the
+ * output limit.
+ */
+const argumentsOf = (
+  { toolCalls = [], truncated }: Answer,
+  index: number
+): string => {
+  const args = JSON.stringify(toolCalls[index]?.arguments);
+  return truncated === true && index === toolCalls.length - 1
+    ? args.slice(0, Math.floor(args.length / 2))
+    : args;
+};
+
 /** `text` in its parts between its pauses, each part as `part` makes it. */
 const piecesOf = (
   text: string,
@@ -200,7 +218,7 @@ type AnthropicBlock =
       pause?: StreamPause;
     }
   | { type: "text"; text: string }
-  | ({ type: "tool_use" } & ScriptedToolCall);
+  | ({ type: "tool_use"; json: string } & ScriptedToolCall);
 
 const blockStart = (block: AnthropicBlock): object => {
   if (block.type === "thinking") {
@@ -225,9 +243,10 @@ const anthropicEvents = (answer: Answer): (StreamEvent | StreamPause)[] => {
           },
         ]),
     ...(text === "" ? [] : [{ type: "text" as const, text }]),
-    ...(answer.toolCalls ?? []).map((call) => ({
+    ...(answer.toolCalls ?? []).map((call, index) => ({
       type: "tool_use" as const,
       ...call,
+      json: argumentsOf(answer, index),
     })),
   ];
   return [
@@ -303,7 +322,7 @@ const anthropicEvents = (answer: Answer): (StreamEvent | StreamPause)[] => {
         : []),
       ...(block.type === "tool_use"
         ? argumentPieces(
-            JSON.stringify(block.arguments),
+            block.json,
             block.id === answer.toolCalls?.[0]?.id
               ? answer.toolPause
               : undefined,
@@ -381,7 +400,7 @@ const chatCompletionEvents = (
     ...piecesOf(text, pause, content),
     ...(answer.toolCalls ?? []).flatMap((call, index) =>
       argumentPieces(
-        JSON.stringify(call.arguments),
+        argumentsOf(answer, index),
         index === 0 ? answer.toolPause : undefined,
         (part, first) =>
           chunk({
@@ -507,7 +526,7 @@ const responsesEvents = (answer: Answer) => {
         call_id: call.id,
         name: call.name,
       };
-      const args = JSON.stringify(call.arguments);
+      const args = argumentsOf(answer, index);
       return {
         added: { ...item, arguments: "" },
         deltas: [

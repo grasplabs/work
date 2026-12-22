@@ -2,7 +2,11 @@ import type { Usage } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vite-plus/test";
 
 import { parseModelRef } from "../src/model-catalog.ts";
-import { listPricesOf, usageCost } from "../src/model-prices.ts";
+import {
+  frozenListNanos,
+  listPricesOf,
+  usageCost,
+} from "../src/model-prices.ts";
 
 // What a model request cost at list prices: pi's `calculateCost` over the
 // provider's usage, with the tier pi's catalog leaves out. Pure
@@ -104,5 +108,27 @@ describe("model prices", () => {
       cost: usageCost(model, usage) > 0,
       untouched: usage.cost.total,
     }).toStrictEqual({ broken: 0, cost: true, untouched: 0 });
+  });
+
+  it("price a request at the prices frozen with it, and give no price where those can't be read", () => {
+    const { model } = sonnet();
+    const frozen = JSON.stringify({
+      version: 1,
+      usdPerMillion: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1.25 },
+      cacheWriteHourMultiplier: 2,
+    });
+    const used = {
+      inputTokens: 100,
+      outputTokens: 5,
+      cacheReadTokens: 60,
+      cacheWriteTokens: 20,
+      cacheWriteHourTokens: 10,
+    };
+
+    expect(
+      [frozen, frozen.slice(0, -1), "", "{}", null].map((prices) =>
+        frozenListNanos(model, prices, used)
+      )
+    ).toStrictEqual([68_500, null, null, null, null]);
   });
 });

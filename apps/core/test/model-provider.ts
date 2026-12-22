@@ -10,7 +10,7 @@
  * provider is faked.
  */
 import { aiProviderIdSchema } from "@grasp-os/shared/ai-providers";
-import type { AiProviderId } from "@grasp-os/shared/ai-providers";
+import type { AiProviderId, AiSource } from "@grasp-os/shared/ai-providers";
 import { env } from "cloudflare:workers";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -207,14 +207,9 @@ export const chooseModels = async (
     });
 };
 
-/**
- * Has the organization's calls go to its own models on a hosted
- * deployment too, which starts on Grasp's AI: staff allow its keys, then
- * its admin chooses them.
- */
-export const chooseOwnAi = async (): Promise<void> => {
-  await adminCommands().setAiAccess("organization", true);
-  const value = JSON.stringify({ source: "own" });
+/** Has the organization's AI run on `source`, as its admin's choice does. */
+export const setAiSource = async (source: AiSource): Promise<void> => {
+  const value = JSON.stringify({ source });
   await drizzle(env.DB)
     .insert(orgSettings)
     .values({ kind: aiSourceKind, value, updatedAt: new Date() })
@@ -222,6 +217,16 @@ export const chooseOwnAi = async (): Promise<void> => {
       target: orgSettings.kind,
       set: { value, updatedAt: new Date() },
     });
+};
+
+/**
+ * Has the organization's calls go to its own models on a hosted
+ * deployment too, which starts on Grasp's AI: staff allow its keys, then
+ * its admin chooses them.
+ */
+export const chooseOwnAi = async (): Promise<void> => {
+  await adminCommands().setAiAccess("organization", true);
+  await setAiSource("own");
 };
 
 /**

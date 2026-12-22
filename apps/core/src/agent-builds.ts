@@ -2559,7 +2559,7 @@ export const buildFileCapabilities: readonly Capability[] = [
   defineCapability({
     name: "writeFile",
     callers: ["model"],
-    description: `Writes whole files into an App's draft, creating or replacing each: \`files\` by path, up to ${maxFilesPerWrite} in one call, which saves them together. A file the draft changed already is replaced only once you read it with readFile in this chat. ${answersWithDiagnostics}`,
+    description: `Writes whole files into an App's draft, creating or replacing each: \`files\` by path, up to ${maxFilesPerWrite} in one call, which saves them together. Work in small calls: a few short files, or one long one, first as a short version that works and then extended with \`editFile\`. A call past your output limit saves nothing. A file the draft changed already is replaced only once you read it with readFile in this chat. ${answersWithDiagnostics}`,
     parameters: obj({
       app: appParameter,
       files: {

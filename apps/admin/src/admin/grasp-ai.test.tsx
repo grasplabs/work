@@ -607,6 +607,23 @@ describe("an organization's Grasp's AI", () => {
     ["no unique match", { ...settleable, match: "conflict" }],
     ["nothing held", { ...settleable, heldNanos: 0 }],
     ["no provider ID", { ...settleable, providerRequestId: null }],
+    [
+      "a provider ID longer than core keeps",
+      { ...settleable, providerRequestId: "x".repeat(129) },
+    ],
+    [
+      "no input",
+      {
+        ...settleable,
+        providerUsage: {
+          inputTokens: 0,
+          outputTokens: 350,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          cacheWriteHourTokens: 0,
+        },
+      },
+    ],
     ["no provider counts", { ...settleable, providerUsage: null }],
     ["no price", { ...settleable, recoverableListNanos: null }],
     [

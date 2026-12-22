@@ -1,6 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { AgentConversation } from "../src/agent-conversation.ts";
+import { goOnText } from "../src/chat-agent.ts";
 import {
   codeStep,
   model,
@@ -30,6 +31,7 @@ import {
   fakeProvider,
   fakeProviderFor,
 } from "./model-provider.ts";
+import type { Answer, SentRequest } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
 
 // A chat's turns end to end, as the person and the outside see them: the
@@ -42,7 +44,9 @@ import { guardNetwork } from "./network-guard.ts";
 // or reconnects mid-answer shows text lost, doubled or left half-written;
 // a restart leaves a ghost answer or asks twice; a stop's late cleanup
 // reaches the next question's answer; a turn that failed or was cut off
-// shows as one that answered.
+// shows as one that answered; a response the model's limit cut off before
+// it came to anything leaves the person to ask for the rest, runs its half
+// written call, or is asked for again without end.
 
 const idp = mockIdp();
 guardNetwork();
@@ -58,6 +62,29 @@ const longQuestion = (turn: number): string =>
 
 /** How pi's summarizer's instructions begin: what its request carries. */
 const summarizer = "context summarization assistant";
+
+/** The model's limit cuts it off in a step's script, half written. */
+const cutInCall = (): Answer => ({
+  ...codeStep("return 40 + 2;"),
+  truncated: true,
+});
+
+/** What the model thinks in `cutInThought`. */
+const longThought = "Which file goes first?";
+
+/** The model's limit cuts it off as it still thinks, before a word. */
+const cutInThought = (): Answer => ({
+  ...says(""),
+  thinking: { text: longThought, tokens: 20 },
+  truncated: true,
+});
+
+/** How often request `sent` tells the model to go on from a cut response. */
+const toldToGoOn = (sent: SentRequest | undefined): number =>
+  sent === undefined ? 0 : sentText([sent]).split(goOnText).length - 1;
+
+/** A reply shown with no words, as one that only thought or called tools. */
+const silent = (end: string) => ({ role: "assistant", text: "", end });
 
 /** What a step's result shows for code that returned `value`. */
 const returnedResult = (value: unknown) => ({
@@ -324,6 +351,221 @@ describe("a chat's turn", slow, () => {
       cutOff: [
         { role: "user", text: "Tell me everything." },
         { role: "assistant", text: "The first half", end: "cut_off" },
+      ],
+    });
+  });
+
+  it.for([model, "openai/gpt-5.4", "openai-compatible/llama-3.3-70b"])(
+    "goes on by itself from a call and from a thought the limit of %s cut off, keeping the step done before, running no half call and never saying it was cut off",
+    async (used) => {
+      const ann = await member(idp);
+      const provider = await fakeProviderFor(
+        [used],
+        codeStep("return 1 + 1;"),
+        cutInCall(),
+        cutInThought(),
+        says("Both are in.")
+      );
+      const chatId = await startChat(ann.api.chats, "Build it.", {
+        model: used,
+      });
+      const tab = await openTab(ann.api.chats, chatId);
+      await settled(tab);
+      // The chat as another tab opens it, read back from its history.
+      const reopened = await openTabElsewhere(ann, chatId);
+      await settled(reopened);
+
+      expect({
+        shown: tab.shown(),
+        reopened: reopened.shown(),
+        saidCutOff: tab.received().includes("cut_off"),
+        asked: provider.requests.length,
+        told: provider.requests.map(toldToGoOn),
+        // The finished step is there once each time, and the thought the
+        // limit cut off isn't sent back.
+        kept: provider.requests
+          .slice(2)
+          .map(
+            (sent) =>
+              sentText([sent]).split(
+                JSON.stringify(returnedText(2)).slice(1, -1)
+              ).length - 1
+          ),
+        thoughtSent: sentText(provider.requests).includes(longThought),
+      }).toStrictEqual({
+        shown: [
+          { role: "user", text: "Build it." },
+          silent("done"),
+          returnedResult(2),
+          silent("done"),
+          silent("done"),
+          { role: "assistant", text: "Both are in.", end: "done" },
+        ],
+        reopened: tab.shown(),
+        saidCutOff: false,
+        asked: 4,
+        told: [0, 0, 1, 2],
+        kept: [1, 1],
+        thoughtSent: false,
+      });
+    }
+  );
+
+  it("stops going on by itself after two tries that got nowhere, saying it was cut off, and tries afresh for the next question", async () => {
+    const ann = await member(idp);
+    const provider = await fakeProvider(
+      cutInCall(),
+      cutInThought(),
+      cutInCall(),
+      cutInCall(),
+      says("Done now.")
+    );
+    const chatId = await startChat(ann.api.chats, "Build it.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await settled(tab);
+    const stopped = {
+      asked: provider.requests.length,
+      shown: tab.shown(),
+      state: tab.state(),
+    };
+
+    await ask(ann.api.chats, chatId, "Try again.");
+    await answered(tab, "Try again.");
+
+    expect({
+      stopped,
+      asked: provider.requests.length,
+      last: tab.shown().at(-1),
+    }).toStrictEqual({
+      stopped: {
+        asked: 3,
+        shown: [
+          { role: "user", text: "Build it." },
+          silent("done"),
+          silent("done"),
+          silent("cut_off"),
+        ],
+        state: { running: false, stopped: null },
+      },
+      asked: 5,
+      last: { role: "assistant", text: "Done now.", end: "done" },
+    });
+  });
+
+  it("goes on by itself six times for one question at most, however many steps it finishes in between", async () => {
+    const ann = await member(idp);
+    const provider = await answeringProvider((requests) =>
+      requests.length % 2 === 1 ? cutInCall() : codeStep("return 1 + 1;")
+    );
+    const chatId = await startChat(ann.api.chats, "Build it all.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await settled(tab);
+
+    expect({
+      asked: provider.requests.length,
+      steps: tab.shown().filter(({ role }) => role === "result").length,
+      last: tab.shown().at(-1),
+      running: tab.state().running,
+    }).toStrictEqual({
+      asked: 13,
+      steps: 6,
+      last: silent("cut_off"),
+      running: false,
+    });
+  });
+
+  it("goes on once from a response its limit cut off, though its object restarted as it did", async () => {
+    const ann = await member(idp);
+    const goingOn = pausedReply(says("Here it is."), 4);
+    const provider = await fakeProvider(
+      cutInCall(),
+      goingOn.reply,
+      says("Here it is.")
+    );
+    const chatId = await startChat(ann.api.chats, "Build it.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await writing(tab, "Here");
+
+    await restartChat(ann, chatId);
+    goingOn.release();
+    const reopened = await openTabElsewhere(ann, chatId);
+    await settled(reopened);
+
+    expect({
+      shown: reopened.shown(),
+      told: provider.requests.map(toldToGoOn),
+    }).toStrictEqual({
+      shown: [
+        { role: "user", text: "Build it." },
+        silent("done"),
+        { role: "assistant", text: "Here it is.", end: "done" },
+      ],
+      told: [0, 1, 1],
+    });
+  });
+
+  it("answers a question sent as its limit cuts it off, rather than go on by itself", async () => {
+    const ann = await member(idp);
+    const cut = Promise.withResolvers<boolean>();
+    const provider = await fakeProvider(
+      {
+        ...cutInThought(),
+        thinking: {
+          text: longThought,
+          tokens: 20,
+          pause: { until: cut.promise },
+        },
+      },
+      says("Blue it is.")
+    );
+    const chatId = await startChat(ann.api.chats, "Build it.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await vi.waitFor(
+      () => {
+        expect(provider.requests).toHaveLength(1);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    await ask(ann.api.chats, chatId, "Make it blue.");
+    await vi.waitFor(
+      () => {
+        expect(tab.queued()).toStrictEqual(["Make it blue."]);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    cut.resolve(true);
+    await answered(tab, "Make it blue.");
+
+    expect({
+      told: provider.requests.map(toldToGoOn),
+      last: tab.shown().at(-1),
+    }).toStrictEqual({
+      told: [0, 0],
+      last: { role: "assistant", text: "Blue it is.", end: "done" },
+    });
+  });
+
+  it("stops when its person stops it as it goes on by itself, and asks the model nothing more", async () => {
+    const ann = await member(idp);
+    const goingOn = pausedReply(says("Here it is."), 4);
+    const provider = await fakeProvider(cutInCall(), goingOn.reply);
+    const chatId = await startChat(ann.api.chats, "Build it.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await writing(tab, "Here");
+
+    await ann.api.chats.cancel(chatId);
+    goingOn.release();
+    await settled(tab);
+
+    expect({
+      asked: provider.requests.length,
+      shown: tab.shown(),
+    }).toStrictEqual({
+      asked: 2,
+      shown: [
+        { role: "user", text: "Build it." },
+        silent("done"),
+        { role: "assistant", text: "Here", end: "cancelled" },
       ],
     });
   });
