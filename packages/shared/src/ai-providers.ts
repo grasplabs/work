@@ -519,6 +519,15 @@ export const aiBaseUrlMaxLength = 2048;
  */
 export const compatibleModelNamePattern = /^[\w.:@-]+(?:\/[\w.:@-]+)*$/u;
 
+/** The most output tokens an OpenAI-compatible endpoint's calls can be limited to. */
+export const compatibleOutputTokensMax = 128_000;
+
+/** The most output tokens of one call to an OpenAI-compatible endpoint. */
+export const compatibleOutputTokensSchema = z
+  .int()
+  .min(1)
+  .max(compatibleOutputTokensMax);
+
 /** A key to add, as the admin's request to core says it. */
 export const aiProviderAddSchema = z.discriminatedUnion("provider", [
   z.strictObject({
@@ -529,6 +538,8 @@ export const aiProviderAddSchema = z.discriminatedUnion("provider", [
     provider: z.literal("openai-compatible"),
     key: aiKeySchema,
     baseUrl: z.string().trim().min(1).max(aiBaseUrlMaxLength),
+    /** None for the endpoint's own default. */
+    maxOutputTokens: compatibleOutputTokensSchema.optional(),
   }),
 ]);
 export type AiProviderAdd = z.input<typeof aiProviderAddSchema>;
@@ -580,6 +591,8 @@ export interface AiProviderKey {
   mask: string;
   /** For an OpenAI-compatible endpoint: the base URL its key goes to. */
   baseUrl: string | null;
+  /** Only for an OpenAI-compatible endpoint with a limit of its own. */
+  maxOutputTokens?: number;
   /** When it was added, and last replaced, in ms since the epoch. */
   addedAt: number;
   updatedAt: number;
@@ -587,12 +600,16 @@ export interface AiProviderKey {
 
 /**
  * What core routes by, from connect: the organization's providers (with a
- * custom endpoint's base URL) and those Grasp has a key for. Never a key.
+ * custom endpoint's base URL and output limit) and those Grasp has a key
+ * for. Never a key.
  */
 export interface AiProviderRoutes {
   /** Exact regional URL approved on connect, only when provisioned. */
   decisionUrl?: string;
-  organization: { provider: OrganizationProviderId; baseUrl: string | null }[];
+  organization: Pick<
+    AiProviderKey,
+    "provider" | "baseUrl" | "maxOutputTokens"
+  >[];
   platform: AiProviderId[];
 }
 
@@ -895,6 +912,8 @@ export const aiProviderKeySaveSchema = z.strictObject({
   key: aiKeySchema,
   /** Only for an OpenAI-compatible endpoint, and required for it. */
   baseUrl: z.string().trim().min(1).max(aiBaseUrlMaxLength).optional(),
+  /** Only for an OpenAI-compatible endpoint: none for its own default. */
+  maxOutputTokens: compatibleOutputTokensSchema.optional(),
 });
 export type AiProviderKeySave = z.input<typeof aiProviderKeySaveSchema>;
 

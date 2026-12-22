@@ -203,8 +203,8 @@ const statesOwnMaximum = ({ maxTokens, contextWindow }: Model<Api>): boolean =>
  * whose input and cap pass the window, by their own count of the input,
  * and OpenRouter prices a request at its cap before it routes it, which a
  * key's limit or a small balance can refuse (402). Only chat completions
- * reach such models (model-catalog.ts). An answer streamed from an
- * OpenAI-compatible endpoint goes without one too (`open`).
+ * reach such models (model-catalog.ts). An agent loop's request to an
+ * OpenAI-compatible endpoint may go without one too (`loopAnswerCap`).
  */
 const withoutAnswerCap = (route: TransportRoute): TransportRoute => ({
   ...route,
@@ -221,6 +221,20 @@ const withoutAnswerCap = (route: TransportRoute): TransportRoute => ({
     return uncapped;
   },
 });
+
+/**
+ * How an agent loop's request (a chat's, a builder's) that names no cap of
+ * its own caps its answer on an organization's or a person's own endpoint:
+ * at what they set for it, else not at all. The endpoint says nothing of
+ * its models' maximum, so the catalog's is only assumed
+ * (`compatibleModel`): never a reason to cut an answer short, nor to hold
+ * the limit they set to it. pi still fits a cap into the window.
+ */
+const loopAnswerCap = ({
+  ref,
+  endpointLimit,
+}: Pick<Route, "ref" | "endpointLimit">): number | "none" | undefined =>
+  ref.provider === "openai-compatible" ? (endpointLimit ?? "none") : undefined;
 
 /**
  * How long a call read whole (`call`) may take, retries included, when it
@@ -818,6 +832,12 @@ interface Route extends Admitted {
    */
   fallbacks: readonly string[];
   /**
+   * The longest answer whoever added this OpenAI-compatible endpoint set
+   * for it, which an agent loop's request asks for (`loopAnswerCap`); none
+   * leaves it to the endpoint.
+   */
+  endpointLimit?: number | undefined;
+  /**
    * Whether a provider request of this call may already have been billed
    * (an answer came, or a request's fate is unknown): from then on the
    * call never falls back (`fallbackOf`). Set as its requests end.
@@ -1127,13 +1147,18 @@ const watchedBody = (answered: Response, onBytes: () => void): Response => {
   return new Response(body, answered);
 };
 
-/** Unlike a new model request, a retry reuses its route. Recheck staff
- * access and who pays before any such send. Connect independently checks
- * a personal key's revision at dispatch. */
-const checkDispatchAccess = async (route: Route, response: GatewayResponse) => {
+/** Staff access and who pays, read again for a send that no longer follows
+ * right on its admission (`stale`): a retry, which reuses its route, and one
+ * that waited for its hold. Connect independently checks a personal key's
+ * revision at dispatch. */
+const checkDispatchAccess = async (
+  route: Route,
+  response: GatewayResponse,
+  stale: boolean
+) => {
   const { credential, feature } = route.way;
   if (
-    route.dispatched !== true ||
+    !stale ||
     // Grasp's own features are Grasp's to pay for, whatever is chosen.
     (credential === "platform" && feature !== "organization")
   ) {
@@ -1207,12 +1232,15 @@ const open = async (
     waitsUntil,
     onBytes,
     cache,
+    loop = false,
   }: {
     signal: AbortSignal;
     endsAt: number;
     waitsUntil: number;
     onBytes?: () => void;
     cache?: RequestCache;
+    /** Whether an agent loop asks: a chat's turn, a builder (`loopAnswerCap`). */
+    loop?: boolean;
   }
 ) => {
   const { endpoint, call } = route;
@@ -1246,9 +1274,12 @@ const open = async (
     // Before anything is held: a retry another account pays for now, or
     // one cancelled, takes no hold, and is never refused for the limit.
     signal.throwIfAborted();
-    await checkDispatchAccess(route, response);
+    await checkDispatchAccess(route, response, route.dispatched === true);
     const { id, reservation } = await reserveDispatch(route, response);
     try {
+      // The hold was waited for, and only the limit decides it: who pays
+      // may have changed meanwhile, on the first request as on a retry.
+      await checkDispatchAccess(route, response, reservation !== undefined);
       // The caller's last word, with nothing awaited after it before the
       // request is sent: refused or cancelled, it is never sent.
       await route.reauthorize?.();
@@ -1354,16 +1385,11 @@ const open = async (
     return answered;
   };
   const { model } = route;
-  const maxTokens = answerTokens(call, model);
-  // An organization's or a person's own endpoint says nothing of its models'
-  // maximum, so the catalog's is only assumed (`compatibleModel`): no reason
-  // to cut a chat's or a builder's answer short there.
-  const assumedMaximum =
-    route.ref.provider === "openai-compatible" && onBytes !== undefined;
-  const sending =
-    maxTokens === undefined && (assumedMaximum || !statesOwnMaximum(model))
-      ? withoutAnswerCap(endpoint)
-      : endpoint;
+  const cap =
+    answerTokens(call, model) ??
+    (loop ? loopAnswerCap(route) : undefined) ??
+    (statesOwnMaximum(model) ? undefined : "none");
+  const sending = cap === "none" ? withoutAnswerCap(endpoint) : endpoint;
   const metered =
     route.way.credential === "platform" && route.way.feature === "organization";
   const countedBy = usageCounter(route.ref);
@@ -1381,7 +1407,7 @@ const open = async (
     context,
     {
       fetch: measured,
-      maxTokens,
+      maxTokens: cap === "none" ? undefined : cap,
       // Without a level pi turns reasoning off.
       reasoning: thinkingOf(model, call.effort),
       signal,
@@ -2091,6 +2117,8 @@ interface Routing {
   way: Way;
   /** The models to fall back to, in order (`Route.fallbacks`). */
   fallbacks: readonly string[];
+  /** The longest answer set for the endpoint (`Route.endpointLimit`). */
+  endpointLimit?: number;
 }
 
 /**
@@ -2122,6 +2150,10 @@ const connectRouting = async (
       ...(target.credential === "platform" ? { feature } : {}),
     },
     fallbacks,
+    ...(target.provider === "openai-compatible" &&
+    target.maxOutputTokens !== undefined
+      ? { endpointLimit: target.maxOutputTokens }
+      : {}),
   };
 };
 
@@ -2463,6 +2495,7 @@ const admit = async (
     endpoint,
     via,
     fallbacks: routing.fallbacks,
+    endpointLimit: routing.endpointLimit,
     env,
   };
 };
@@ -3211,6 +3244,7 @@ const relay = async (
           waitsUntil,
           onBytes: limit.touch,
           cache,
+          loop: true,
         }),
         out,
         limit

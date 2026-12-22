@@ -118,7 +118,7 @@ export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
       if (!input.success) {
         throw aiProviderErrors.create("ai_provider.invalid");
       }
-      const { revision, model, enabled } = input.data;
+      const { revision, model, enabled, maxOutputTokens } = input.data;
       const key =
         await this.#env.CONNECT.personalAiProviderKey(userId).catch(refused);
       if (key?.revision !== revision) {
@@ -136,7 +136,8 @@ export class PersonalAiRpc extends CoreRpcTarget implements PersonalAiApi {
         userId,
         revision,
         model,
-        enabled
+        enabled,
+        maxOutputTokens
       ).catch(refused);
       return changed(this.#env, saved);
     });

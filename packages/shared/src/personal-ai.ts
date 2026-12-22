@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { aiModelChoiceSchema, aiProviderAddSchema } from "./ai-providers.ts";
+import {
+  aiModelChoiceSchema,
+  aiProviderAddSchema,
+  compatibleOutputTokensSchema,
+} from "./ai-providers.ts";
 import type {
   AiProviderKey,
   AiProviderModel,
@@ -18,6 +22,11 @@ const selection = {
 export const personalAiUpdateSchema = z.strictObject({
   revision: personalAiRevisionSchema,
   ...selection,
+  /**
+   * Only for an OpenAI-compatible endpoint: null goes back to the
+   * endpoint's own default, and leaving it out keeps the limit as it is.
+   */
+  maxOutputTokens: compatibleOutputTokensSchema.nullable().optional(),
 });
 export type PersonalAiUpdate = z.input<typeof personalAiUpdateSchema>;
 
@@ -35,7 +44,7 @@ export type PersonalAiProviderKeySave = z.input<
 
 /** Connect keeps the choice and key together. Only its mask leaves Connect. */
 export interface PersonalAiProviderKey
-  extends AiProviderKey, PersonalAiUpdate {}
+  extends AiProviderKey, Omit<PersonalAiUpdate, "maxOutputTokens"> {}
 
 export interface PersonalAiListing {
   /** Whether Grasp's staff allow personal AI for this organization. */

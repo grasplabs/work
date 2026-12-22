@@ -256,11 +256,15 @@ const baseUrlOf = (
   return `${checked.url.origin}${checked.url.pathname.replace(/\/+$/u, "")}`;
 };
 
+/** Only an OpenAI-compatible endpoint has a base URL, and may have an output limit. */
 const checkedBaseUrl = (
   env: Env,
-  { provider, baseUrl }: AiProviderKeySave
+  { provider, baseUrl, maxOutputTokens }: AiProviderKeySave
 ): string | null => {
-  if ((provider === "openai-compatible") !== (baseUrl !== undefined)) {
+  if (
+    (provider === "openai-compatible") !== (baseUrl !== undefined) ||
+    (baseUrl === undefined && maxOutputTokens !== undefined)
+  ) {
     throw aiKeyErrors.create("ai_key.invalid");
   }
   if (baseUrl === undefined) {
@@ -279,6 +283,9 @@ const keyOf = (row: typeof aiProviderKeys.$inferSelect): AiProviderKey => ({
   provider: organizationProviderIdSchema.parse(row.provider),
   mask: row.mask,
   baseUrl: row.baseUrl,
+  ...(row.maxOutputTokens !== null && {
+    maxOutputTokens: row.maxOutputTokens,
+  }),
   addedAt: row.createdAt.getTime(),
   updatedAt: row.updatedAt.getTime(),
 });
@@ -355,7 +362,7 @@ export const saveAiProviderKey = async (
     throw aiKeyErrors.create("ai_key.invalid");
   }
   const actor = changerOf(by);
-  const { provider, key } = parsed.data;
+  const { provider, key, maxOutputTokens = null } = parsed.data;
   const baseUrl = checkedBaseUrl(env, parsed.data);
   const vault = await vaultFor(env);
   if (vault === undefined) {
@@ -387,12 +394,19 @@ export const saveAiProviderKey = async (
           sealed,
           mask: maskOf(key),
           baseUrl,
+          maxOutputTokens,
           createdAt: now,
           updatedAt: now,
         })
         .onConflictDoUpdate({
           target: aiProviderKeys.provider,
-          set: { sealed, mask: maskOf(key), baseUrl, updatedAt: now },
+          set: {
+            sealed,
+            mask: maskOf(key),
+            baseUrl,
+            maxOutputTokens,
+            updatedAt: now,
+          },
         })
         .returning(),
     ]);
@@ -463,13 +477,14 @@ const personalContext = ({
   revision,
   provider,
   baseUrl,
+  maxOutputTokens,
   model,
   enabled,
 }: Omit<
   PersonalKeyRow,
   "createdAt" | "updatedAt" | "sealed" | "mask"
 >): string =>
-  `personal-ai-provider-key\n${JSON.stringify([userId, revision, provider, baseUrl, model, enabled])}`;
+  `personal-ai-provider-key\n${JSON.stringify([userId, revision, provider, baseUrl, maxOutputTokens, model, enabled])}`;
 
 const personalKeyOf = (row: PersonalKeyRow): PersonalAiProviderKey => ({
   ...keyOf(row),
@@ -519,7 +534,7 @@ const writePersonalKey = async (
     throw aiKeyErrors.create("ai_key.vault_unavailable");
   }
   const revision = crypto.randomUUID();
-  const { userId, provider, baseUrl, model, enabled } = value;
+  const { userId, provider, baseUrl, maxOutputTokens, model, enabled } = value;
   const sealed = await vault.seal(key, personalContext({ ...value, revision }));
   const mask = maskOf(key);
   const now = Date.now();
@@ -532,7 +547,8 @@ const writePersonalKey = async (
           .insert(personalAiProviderKeys)
           .select(sql`
         SELECT ${userId}, ${revision}, ${provider}, ${sealed}, ${mask},
-          ${baseUrl}, ${model}, ${Number(enabled)}, ${now}, ${now}
+          ${baseUrl}, ${maxOutputTokens}, ${model}, ${Number(enabled)},
+          ${now}, ${now}
         WHERE NOT ${erasureBegan(userId)}`)
           .onConflictDoNothing()
           .returning()
@@ -544,6 +560,7 @@ const writePersonalKey = async (
             sealed,
             mask,
             baseUrl,
+            maxOutputTokens,
             model,
             enabled,
             updatedAt: new Date(now),
@@ -580,12 +597,16 @@ export const savePersonalAiProviderKey = async (
   );
   const { provider, key, model, enabled } = input;
   const baseUrl = checkedBaseUrl(env, input);
+  const maxOutputTokens =
+    input.provider === "openai-compatible"
+      ? (input.maxOutputTokens ?? null)
+      : null;
   return await writing(
     provider,
     async () =>
       await writePersonalKey(
         env,
-        { userId, provider, baseUrl, model, enabled },
+        { userId, provider, baseUrl, maxOutputTokens, model, enabled },
         key,
         revision,
         revision === null ? "personal_ai.added" : "personal_ai.replaced"
@@ -593,19 +614,24 @@ export const savePersonalAiProviderKey = async (
   );
 };
 
-/** A change that keeps the key never takes it back through core. */
+/**
+ * A change that keeps the key never takes it back through core. It keeps
+ * the output limit too, unless it names another, or null for none.
+ */
 export const updatePersonalAiProviderKey = async (
   env: Env,
   owner: unknown,
   revision: unknown,
   model: unknown,
-  enabled: unknown
+  enabled: unknown,
+  maxOutputTokens?: unknown
 ): Promise<PersonalAiProviderKey | null> => {
   const userId = aiKeyErrors.parse("ai_key.invalid", identifierSchema, owner);
   const change = aiKeyErrors.parse("ai_key.invalid", personalAiUpdateSchema, {
     revision,
     model,
     enabled,
+    maxOutputTokens,
   });
   return await writing(undefined, async () => {
     const row = await drizzle(env.DB)
@@ -615,6 +641,12 @@ export const updatePersonalAiProviderKey = async (
       .get();
     if (!row) {
       return null;
+    }
+    if (
+      row.provider !== "openai-compatible" &&
+      typeof change.maxOutputTokens === "number"
+    ) {
+      throw aiKeyErrors.create("ai_key.invalid");
     }
     const vault = await vaultFor(env);
     if (!vault) {
@@ -627,6 +659,10 @@ export const updatePersonalAiProviderKey = async (
         userId,
         provider: row.provider,
         baseUrl: row.baseUrl,
+        maxOutputTokens:
+          change.maxOutputTokens === undefined
+            ? row.maxOutputTokens
+            : change.maxOutputTokens,
         model: change.model,
         enabled: change.enabled,
       },
@@ -706,7 +742,11 @@ export const aiProviderRoutes = async (env: Env): Promise<AiProviderRoutes> => {
     !env.AI_NETWORK
       ? { decisionUrl: decision.url }
       : {}),
-    organization: keys.map(({ provider, baseUrl }) => ({ provider, baseUrl })),
+    organization: keys.map(({ provider, baseUrl, maxOutputTokens }) => ({
+      provider,
+      baseUrl,
+      ...(maxOutputTokens !== undefined && { maxOutputTokens }),
+    })),
     platform: aiProviderIds.filter(
       (provider) => platformKeyOf(env, provider) !== undefined
     ),

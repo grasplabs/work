@@ -19,6 +19,7 @@ import {
   aiGrantHeader,
   aiKeyErrors,
   aiRefusedHeader,
+  compatibleOutputTokensMax,
 } from "@grasp-os/shared/ai-providers";
 import { auditEventSchema } from "@grasp-os/shared/audit";
 import { signModelGrant } from "@grasp-os/shared/capability";
@@ -203,6 +204,15 @@ const savePersonalKey = async (
   }
   return saved;
 };
+/** An OpenAI-compatible endpoint's key, with an output limit when one is given. */
+const compatibleKeyInput = (maxOutputTokens?: number) => ({
+  provider: "openai-compatible" as const,
+  key: newKey(),
+  baseUrl: "https://llm.acme-ai.test/v1",
+  ...(maxOutputTokens !== undefined && { maxOutputTokens }),
+});
+/** Output limits no endpoint may have. */
+const refusedOutputLimits = [0, -1, 1.5, compatibleOutputTokensMax + 1];
 const personalGrant = async (userId: string, revision: string) =>
   await grantFor({
     credential: "personal",
@@ -471,6 +481,131 @@ describe("AI providers in connect", () => {
       expect(sent.map(({ headers }) => headers.authorization)).toStrictEqual([
         `Bearer ${key}`,
       ]);
+    });
+
+    it("keeps a compatible endpoint's output limit through a pause and a change of model, until its owner changes or clears it", async () => {
+      const api = connect();
+      const model = "openai-compatible/local";
+      const first = await api.savePersonalAiProviderKey(
+        { ...compatibleKeyInput(4096), model, enabled: true },
+        "first",
+        null
+      );
+      let revision = first?.revision ?? "";
+      const update = async (
+        nextModel: string,
+        enabled: boolean,
+        limit?: number | null
+      ) => {
+        const updated = await api.updatePersonalAiProviderKey(
+          "first",
+          revision,
+          nextModel,
+          enabled,
+          limit
+        );
+        revision = updated?.revision ?? "";
+        return updated?.maxOutputTokens;
+      };
+      const limits = {
+        saved: first?.maxOutputTokens,
+        paused: await update(model, false),
+        resumed: await update(model, true),
+        otherModel: await update("openai-compatible/other", true),
+        changed: await update(model, true, compatibleOutputTokensMax),
+      };
+      // A change made from what was there before changes nothing.
+      const stale = await api.updatePersonalAiProviderKey(
+        "first",
+        first?.revision ?? "",
+        model,
+        true,
+        1
+      );
+      const kept = await api.personalAiProviderKey("first");
+      expect({
+        ...limits,
+        stale,
+        kept: kept?.maxOutputTokens,
+      }).toStrictEqual({
+        saved: 4096,
+        paused: 4096,
+        resumed: 4096,
+        otherModel: 4096,
+        changed: compatibleOutputTokensMax,
+        stale: null,
+        kept: compatibleOutputTokensMax,
+      });
+
+      await update(model, true, null);
+      await expect(
+        api.personalAiProviderKey("first")
+      ).resolves.not.toHaveProperty("maxOutputTokens");
+      const response = await api.modelFetch(
+        modelRequest("https://llm.acme-ai.test/v1/chat/completions"),
+        await grantFor({
+          credential: "personal",
+          provider: "openai-compatible",
+          host: "llm.acme-ai.test",
+          userId: "first",
+          revision,
+        })
+      );
+      expect(refusalOf(response)).toBe("sent");
+    });
+
+    it("refuses an output limit out of range or for a named provider, and keeps the key as it was", async () => {
+      const api = connect();
+      const named = await savePersonalKey("first");
+      const model = "openai-compatible/local";
+      const compatible = await api.savePersonalAiProviderKey(
+        { ...compatibleKeyInput(4096), model, enabled: true },
+        "second",
+        null
+      );
+      const refusals = await Promise.all([
+        outcome(
+          api.updatePersonalAiProviderKey(
+            "first",
+            named.revision,
+            named.model,
+            true,
+            4096
+          )
+        ),
+        outcome(
+          api.savePersonalAiProviderKey(
+            { ...personalKeyInput(), maxOutputTokens: 4096 },
+            "first",
+            named.revision
+          )
+        ),
+        ...refusedOutputLimits.flatMap((limit) => [
+          outcome(
+            api.updatePersonalAiProviderKey(
+              "second",
+              compatible?.revision ?? "",
+              model,
+              true,
+              limit
+            )
+          ),
+          outcome(
+            api.savePersonalAiProviderKey(
+              { ...compatibleKeyInput(limit), model, enabled: true },
+              "second",
+              compatible?.revision ?? ""
+            )
+          ),
+        ]),
+      ]);
+      expect(new Set(refusals)).toStrictEqual(new Set(["ai_key.invalid"]));
+      await expect(api.personalAiProviderKey("first")).resolves.toStrictEqual(
+        named
+      );
+      await expect(api.personalAiProviderKey("second")).resolves.toStrictEqual(
+        compatible
+      );
     });
   });
 
@@ -1892,6 +2027,43 @@ describe("AI providers in connect", () => {
       await expect(
         connect().removeAiProviderKey("openai", byAdmin)
       ).resolves.toBeFalsy();
+    });
+
+    it("carries a compatible endpoint's output limit to core until it is saved without one, and refuses one out of range or for a named provider", async () => {
+      const api = connect();
+      const limits = async () => {
+        const [routes, keys] = await Promise.all([
+          api.aiProviderRoutes(),
+          api.aiProviderKeys(),
+        ]);
+        return [routes.organization, keys].map(([entry]) => entry);
+      };
+      await api.saveAiProviderKey(compatibleKeyInput(4096), byAdmin);
+      const refusals = await Promise.all([
+        outcome(
+          api.saveAiProviderKey(
+            { provider: "openai", key: newKey(), maxOutputTokens: 4096 },
+            byAdmin
+          )
+        ),
+        ...refusedOutputLimits.map(
+          async (limit) =>
+            await outcome(
+              api.saveAiProviderKey(compatibleKeyInput(limit), byAdmin)
+            )
+        ),
+      ]);
+      expect(new Set(refusals)).toStrictEqual(new Set(["ai_key.invalid"]));
+      await expect(limits()).resolves.toMatchObject([
+        { provider: "openai-compatible", maxOutputTokens: 4096 },
+        { provider: "openai-compatible", maxOutputTokens: 4096 },
+      ]);
+
+      await api.saveAiProviderKey(compatibleKeyInput(), byAdmin);
+      for (const entry of await limits()) {
+        expect(entry).toMatchObject({ provider: "openai-compatible" });
+        expect(entry).not.toHaveProperty("maxOutputTokens");
+      }
     });
 
     it("survives a rotation of the token key: sealed again by the clock", async () => {

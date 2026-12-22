@@ -71,6 +71,10 @@ const catalogs: Record<OrganizationProviderId, AiProviderListed["models"]> = {
   "openai-compatible": [],
 };
 
+/** An endpoint's output limit as core lists it: left out while there is none. */
+const limitOf = (limit: number | null | undefined) =>
+  limit === null || limit === undefined ? {} : { maxOutputTokens: limit };
+
 /** Core's AI providers, kept as an admin changes them, and each change asked. */
 const fakeAiProviders = ({
   connected = [],
@@ -203,11 +207,14 @@ const fakeAiProviders = ({
       await Promise.resolve();
       asked.push(["add", request]);
       saves += 1;
-      const added = listed(
-        request.provider,
-        request.key,
-        "baseUrl" in request ? request.baseUrl : null
-      );
+      const added = {
+        ...listed(
+          request.provider,
+          request.key,
+          "baseUrl" in request ? request.baseUrl : null
+        ),
+        ...limitOf("baseUrl" in request ? request.maxOutputTokens : null),
+      };
       providers = [
         ...providers.filter(({ provider }) => provider !== request.provider),
         added,
@@ -347,6 +354,7 @@ const personalPage = async (
         provider: request.provider,
         mask: `…${request.key.slice(-4)}`,
         baseUrl: "baseUrl" in request ? request.baseUrl : null,
+        ...limitOf("baseUrl" in request ? request.maxOutputTokens : null),
         addedAt: 0,
         updatedAt: 1,
         model: request.model,
@@ -360,8 +368,16 @@ const personalPage = async (
       if (saved === null) {
         throw new Error("Missing key");
       }
-      saved = { ...saved, ...request, revision: "second" };
-      return await Promise.resolve(saved);
+      const { maxOutputTokens: kept, ...before } = saved;
+      const { maxOutputTokens: limit = kept, ...changed } = request;
+      const updated = {
+        ...before,
+        ...changed,
+        ...limitOf(limit),
+        revision: "second",
+      };
+      saved = updated;
+      return await Promise.resolve(updated);
     },
     remove: async (revision) => {
       calls.push(["remove", revision]);
@@ -756,6 +772,70 @@ describe("Settings › AI providers", () => {
     ]);
   });
 
+  it("limits the answers of a member's own endpoint, keeps the limit when paused, clears it when left blank, and never carries it to another address", async () => {
+    const baseUrl = "https://models.example.com/v1";
+    const calls = await personalPage({
+      provider: "openai-compatible",
+      model: "openai-compatible/org/model",
+      mask: "…a3f2",
+      baseUrl,
+      maxOutputTokens: 4096,
+      addedAt: 0,
+      updatedAt: 1,
+      revision: "first",
+      enabled: true,
+    });
+    const limit = () => textField("Output token limit");
+    const saved = limit().value;
+    await enter(textField("Address"), "https://other.example.com/v1");
+    const elsewhere = limit().value;
+    await enter(textField("Address"), baseUrl);
+    const back = limit().value;
+    // Not a whole number: nothing to save, and why.
+    await enter(limit(), "12.5");
+    const fraction = {
+      off: button("Save changes").disabled,
+      said: text().includes("Enter a whole number from 1 to 128,000"),
+    };
+    await enter(limit(), "8000");
+    await press(button("Save changes"));
+    await press(button("Use organization default"));
+    await press(button("Use Personal AI"));
+    const resumed = limit().value;
+    await enter(limit(), "");
+    await press(button("Save changes"));
+
+    const model = "openai-compatible/org/model";
+    expect({
+      saved,
+      elsewhere,
+      back,
+      fraction,
+      resumed,
+      cleared: limit().value,
+      calls,
+    }).toStrictEqual({
+      saved: "4,096",
+      elsewhere: "",
+      back: "4,096",
+      fraction: { off: true, said: true },
+      resumed: "8,000",
+      cleared: "",
+      calls: [
+        [
+          "update",
+          { revision: "first", model, enabled: true, maxOutputTokens: 8000 },
+        ],
+        ["update", { revision: "second", model, enabled: false }],
+        ["update", { revision: "second", model, enabled: true }],
+        [
+          "update",
+          { revision: "second", model, enabled: true, maxOutputTokens: null },
+        ],
+      ],
+    });
+  });
+
   it("lets a member explicitly switch off and remove a personal key after access is revoked", async () => {
     const calls = await personalPage(
       {
@@ -936,6 +1016,43 @@ describe("Settings › AI providers", () => {
     const { providers } = await api.list();
 
     expect(providers.map(({ mask }) => mask)).toStrictEqual(["…b7c9"]);
+  });
+
+  it("limits an endpoint's answers as it is connected, keeps the limit when its key is replaced, and leaves it to the provider once blank", async () => {
+    const { api, asked } = fakeAiProviders();
+    await shown(api);
+    const endpoint = {
+      provider: "openai-compatible",
+      key: pastedKey,
+      baseUrl: "https://models.example.com/v1",
+    };
+    const limit = () => textField("Output token limit");
+
+    await press(button("Use an OpenAI-compatible endpoint"));
+    await enter(textField("Address"), endpoint.baseUrl);
+    await enter(textField("Key"), pastedKey);
+    await enter(limit(), "12.5");
+    await press(button("Connect"));
+    const sentEarly = [...asked];
+    await enter(limit(), "4096");
+    await press(button("Connect"));
+
+    await replaceKey("OpenAI Compatible", pastedKey);
+    await manage("OpenAI Compatible");
+    const kept = limit().value;
+    await enter(limit(), "");
+    await enter(textField("New key"), pastedKey);
+    await press(dialogButton("Replace key"));
+
+    expect({ sentEarly, kept, asked }).toStrictEqual({
+      sentEarly: [],
+      kept: "4,096",
+      asked: [
+        ["add", { ...endpoint, maxOutputTokens: 4096 }],
+        ["add", { ...endpoint, maxOutputTokens: 4096 }],
+        ["add", endpoint],
+      ],
+    });
   });
 
   it("connects an OpenAI-compatible endpoint from the line under the tiles, asking its address first", async () => {

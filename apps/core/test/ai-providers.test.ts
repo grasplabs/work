@@ -165,6 +165,52 @@ const carrying = async (text: string): Promise<ProviderRequest[]> => {
   return await response.json();
 };
 
+/** `real`, which runs `then` once it took a request's hold, before it says so. */
+const afterHold = <T extends object>(
+  real: T,
+  then: () => Promise<void>,
+  holding = false
+): T =>
+  new Proxy(real, {
+    get: (target, name): unknown => {
+      const member: unknown = Reflect.get(target, name);
+      if (typeof member !== "function") {
+        return member;
+      }
+      return (...given: unknown[]): unknown => {
+        const made: unknown = Reflect.apply(member, target, given);
+        if (holding && name === "run") {
+          return (async () => {
+            const taken = await made;
+            await then();
+            return taken;
+          })();
+        }
+        const holds =
+          name === "prepare" &&
+          String(given[0]).includes("INSERT INTO grasp_ai_requests");
+        return (holds || (holding && name === "bind")) &&
+          typeof made === "object" &&
+          made !== null
+          ? afterHold(made, then, true)
+          : made;
+      };
+    },
+  });
+
+/** The cap on its answer each request that carried `key` asked for, in order; null for none. */
+const answerCaps = async (key: string): Promise<(number | null)[]> => {
+  const asked = z.object({
+    max_tokens: z.number().optional(),
+    max_completion_tokens: z.number().optional(),
+  });
+  const sent = await carrying(key);
+  return sent.map(({ body }) => {
+    const caps = asked.parse(JSON.parse(body));
+    return caps.max_tokens ?? caps.max_completion_tokens ?? null;
+  });
+};
+
 /**
  * `promise`, whether it has settled yet, and `done`, which settles with it
  * and never rejects: awaited once the test finished, its failure is never
@@ -792,19 +838,15 @@ describe("AI providers", { timeout: 60_000 }, () => {
     ]);
   });
 
-  it("leaves a custom endpoint's streamed answer uncapped unless the call names a cap, and one read whole as it was", async () => {
-    const key = await connected(compatibleCase);
-    const { model, api } = compatibleCase;
-    await plan(key, [
-      answered(api, "One"),
-      answered(api, "Two"),
-      answered(api, "Three"),
-    ]);
+  // Grasp knows no maximum of a custom endpoint's models. What it assumes
+  // must neither cut a chat's answer short nor hold down the limit someone
+  // set; an explicit budget, and anything but an agent loop, stays as it was.
+  it("caps an agent loop's answer at an organization's own endpoint by the call, else by the limit set for it, else not at all", async () => {
+    const { admin: by } = await admin();
+    const { model, api, baseUrl = "" } = compatibleCase;
     const { input: _input, ...session } = await callOf(model);
-    for (const cap of [{}, { maxTokens: 500 }]) {
-      // oxlint-disable-next-line no-await-in-loop -- one after another, as planned
-      const agent = await models(env).agent({ ...session, ...cap });
-      // oxlint-disable-next-line no-await-in-loop -- as above
+    const loop = async (limits: { maxTokens?: number } = {}) => {
+      const agent = await models(env).agent({ ...session, ...limits });
       await agent
         .stream(
           agent.model,
@@ -815,19 +857,81 @@ describe("AI providers", { timeout: 60_000 }, () => {
           })
         )
         .result();
-    }
-    await models(env).call(await callOf(model));
-    const sent = await carrying(key);
-    const caps = z.object({
-      max_tokens: z.number().optional(),
-      max_completion_tokens: z.number().optional(),
+    };
+    const capsOf = async (limits: { maxOutputTokens?: number }) => {
+      const key = newKey();
+      await by.api.aiProviders.add({
+        provider: "openai-compatible",
+        baseUrl,
+        key,
+        ...limits,
+      });
+      await by.api.aiProviders.setModels({ defaultModel: model });
+      await plan(
+        key,
+        ["One", "Two", "Three"].map((text) => answered(api, text))
+      );
+      await loop();
+      await loop({ maxTokens: 500 });
+      await models(env).call(await callOf(model));
+      return await answerCaps(key);
+    };
+    const unset = await capsOf({});
+    const set = await capsOf({ maxOutputTokens: 32_768 });
+    const most = await capsOf({ maxOutputTokens: 128_000 });
+    const reset = await capsOf({});
+    expect({ unset, set, reset }).toStrictEqual({
+      unset: [null, 500, 8192],
+      set: [32_768, 500, 8192],
+      reset: [null, 500, 8192],
     });
-    expect(
-      sent.map(({ body }) => {
-        const asked = caps.parse(JSON.parse(body));
-        return asked.max_tokens ?? asked.max_completion_tokens;
-      })
-    ).toStrictEqual([undefined, 500, 8192]);
+    // Fitted into the window its prompt leaves.
+    expect(most[0]).toBeGreaterThan(100_000);
+    expect(most[0]).toBeLessThan(128_000);
+  });
+
+  it("caps a private chat at a person's own endpoint by the limit they set, until they clear it", async () => {
+    const owner = await signedInApi(idp, "user");
+    await adminCommands().setAiAccess("personal", true);
+    const key = newKey();
+    const model = "openai-compatible/auto";
+    const saved = await owner.api.personalAi.save(
+      {
+        provider: "openai-compatible",
+        baseUrl: `https://${compatibleHost}/inference/v1`,
+        model,
+        key,
+        enabled: true,
+        maxOutputTokens: 32_768,
+      },
+      null
+    );
+    await plan(
+      key,
+      ["One", "Two", "Three"].map((text) => answered(compatibleCase.api, text))
+    );
+    const mine = workspace(env, personalWorkspaceId(owner.userId));
+    const chat = await startedChat(owner, "Private chat");
+    await askIn(mine, chat.id, { text: "First.", model });
+    // A change that doesn't name the limit leaves it.
+    const kept = await owner.api.personalAi.update({
+      revision: saved.revision,
+      model,
+      enabled: true,
+    });
+    await askIn(mine, chat.id, { text: "Second.", model });
+    await owner.api.personalAi.update({
+      revision: kept.revision,
+      model,
+      enabled: true,
+      maxOutputTokens: null,
+    });
+    await askIn(mine, chat.id, { text: "Third.", model });
+    await expect(answerCaps(key)).resolves.toStrictEqual([
+      32_768,
+      32_768,
+      null,
+    ]);
   });
 
   it("keeps a failed or revoked personal key off the organization's account even for the same model", async () => {
@@ -1032,6 +1136,57 @@ describe("AI providers", { timeout: 60_000 }, () => {
       ).resolves.toBe("model.not_allowed");
       const sent = await carrying(key);
       expect(sent.length - before.length).toBe(1);
+    }
+  );
+
+  // Taking the hold waits on the database. A switch of who pays that lands
+  // in that wait must still stop the request, and free what it held.
+  it.each([
+    { when: "its first request", replies: [], switchAt: 1 },
+    { when: "a retry", replies: [rateLimited], switchAt: 2 },
+  ])(
+    "sends nothing on Grasp's key when the organization switches to its own while $when waits for its hold",
+    async ({ replies, switchAt }) => {
+      await drizzle(env.DB).delete(graspAiRequests);
+      await connected(anthropicCase);
+      const { admin: by } = await admin();
+      await by.api.aiProviders.setSource("grasp");
+      await plan(platformAnthropicKey, replies);
+      let holds = 0;
+      const switching = afterHold(env.DB, async () => {
+        holds += 1;
+        if (holds === switchAt) {
+          await by.api.aiProviders.setSource("own");
+        }
+      });
+      const before = await onGraspKey();
+      const { input: _input, ...session } = await callOf(
+        graspAi.models[0].model
+      );
+      const agent = await models({ ...env, DB: switching }).agent(session);
+      const answer = await agent
+        .stream(
+          agent.model,
+          normalizeContext({
+            messages: [
+              { role: "user", content: "Hello.", timestamp: Date.now() },
+            ],
+          })
+        )
+        .result();
+      const rows = await drizzle(env.DB).select().from(graspAiRequests);
+      expect({
+        failure: modelFailureOf(answer.errorMessage),
+        sent: (await onGraspKey()) - before,
+        holds: rows.map(({ state, heldNanos }) => ({ state, heldNanos })),
+      }).toStrictEqual({
+        failure: "model.not_allowed",
+        sent: replies.length,
+        holds: Array.from({ length: switchAt }, () => ({
+          state: "refused",
+          heldNanos: 0,
+        })),
+      });
     }
   );
 

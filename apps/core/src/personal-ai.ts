@@ -28,7 +28,7 @@ export const personalModelOf = (
 
 type PersonalRoute = Pick<
   PersonalAiProviderKey,
-  "provider" | "baseUrl" | "model" | "revision"
+  "provider" | "baseUrl" | "model" | "revision" | "maxOutputTokens"
 >;
 
 interface PersonalChatChoice {
@@ -55,9 +55,18 @@ export const personalChatChoice = async (
   if (key?.enabled !== true) {
     return { available: access.personal || key !== null };
   }
-  const { provider, baseUrl, model, revision } = key;
+  const { provider, baseUrl, model, revision, maxOutputTokens } = key;
   if (!access.personal || !personalModelOf(provider, model)) {
     return { available: true, invalid: true };
   }
-  return { available: true, route: { provider, baseUrl, model, revision } };
+  return {
+    available: true,
+    route: {
+      provider,
+      baseUrl,
+      model,
+      revision,
+      ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
+    },
+  };
 };

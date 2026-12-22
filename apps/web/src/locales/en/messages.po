@@ -3236,7 +3236,6 @@ msgstr "Adding this skill keeps the instructions private, even if you delete the
 #: src/apps/app-webhooks.tsx
 #: src/drafts/publish-popover.tsx
 #: src/settings/add-connection/words.ts
-#: src/settings/ai-providers.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/personal-ai.tsx
 msgid "Address"
@@ -9362,8 +9361,11 @@ msgstr "Enter a value of up to 1,024 characters in each sign-in field."
 msgid "Enter a whole email address."
 msgstr "Enter a whole email address."
 
+#: src/settings/ai-provider-fields.tsx
+msgid "Enter a whole number from 1 to {max}, or leave this blank."
+msgstr "Enter a whole number from 1 to {max}, or leave this blank."
+
 #: src/settings/add-connection/words.ts
-#: src/settings/ai-providers.tsx
 msgid "Enter an address that starts with https://."
 msgstr "Enter an address that starts with https://."
 
@@ -9409,7 +9411,6 @@ msgid "Enter to keep · Esc to leave it"
 msgstr "Enter to keep · Esc to leave it"
 
 #: src/settings/add-connection/words.ts
-#: src/settings/ai-providers.tsx
 msgid "Enter your endpoint's address."
 msgstr "Enter your endpoint's address."
 
@@ -13637,6 +13638,10 @@ msgstr "Learned {learned}"
 msgid "Leave"
 msgstr "Leave"
 
+#: src/settings/ai-provider-fields.tsx
+msgid "Leave blank for the provider’s default. A low limit can cut answers short."
+msgstr "Leave blank for the provider’s default. A low limit can cut answers short."
+
 #: src/settings/personal-ai.tsx
 msgid "Leave blank to keep your saved key."
 msgstr "Leave blank to keep your saved key."
@@ -17696,6 +17701,10 @@ msgstr "Output cleared"
 msgid "Output fields"
 msgstr "Output fields"
 
+#: src/settings/ai-provider-fields.tsx
+msgid "Output token limit"
+msgstr "Output token limit"
+
 #: src/settings/stephen-card.tsx
 msgid "Outside Grasp"
 msgstr "Outside Grasp"
@@ -18656,6 +18665,10 @@ msgstr "Proposed packages"
 #: src/settings/personal-ai.tsx
 msgid "Provider"
 msgstr "Provider"
+
+#: src/settings/ai-provider-fields.tsx
+msgid "Provider default"
+msgstr "Provider default"
 
 #: src/settings/ai-providers.tsx
 msgid "Providers"
@@ -26909,6 +26922,10 @@ msgstr "To {first} +{others}"
 #: src/interview/closed.tsx
 msgid "To add something by voice, first agree to US processing."
 msgstr "To add something by voice, first agree to US processing."
+
+#: src/settings/ai-providers.tsx
+msgid "To change only the output token limit, paste the current key again."
+msgstr "To change only the output token limit, paste the current key again."
 
 #: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx

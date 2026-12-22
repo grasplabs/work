@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "70919bb3-fb84-4f62-8b67-e9b2c69ec601",
+  "id": "9683cb06-e9ac-4195-8538-b78e1013c4da",
   "prevId": "3bc596fb-f816-4197-aa41-534728647f73",
   "tables": {
     "ai_provider_keys": {
@@ -31,6 +31,13 @@
         "base_url": {
           "name": "base_url",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "max_output_tokens": {
+          "name": "max_output_tokens",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -2209,6 +2216,13 @@
         "base_url": {
           "name": "base_url",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "max_output_tokens": {
+          "name": "max_output_tokens",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

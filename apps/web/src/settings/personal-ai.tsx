@@ -22,8 +22,10 @@ import { changeThenRefresh } from "../change-then-refresh.ts";
 import { useCoreAction } from "../use-core-action.ts";
 import {
   compatiblePrefix,
+  isOutputLimit,
   KeyInput,
   ModelPicker,
+  OutputLimitField,
   providerRequest,
 } from "./ai-provider-fields.tsx";
 import { SettingRow, SettingsGroup } from "./section.tsx";
@@ -43,15 +45,45 @@ const draftFor = (
     key: "",
     baseUrl: previous?.baseUrl ?? "",
     model: previous?.model ?? "",
+    outputLimit: previous?.maxOutputTokens ?? null,
+  };
+};
+
+const isSavedAt = (
+  saved: PersonalAiListing["key"],
+  {
+    provider,
+    baseUrl,
+  }: Pick<ReturnType<typeof draftFor>, "provider" | "baseUrl">
+): saved is NonNullable<PersonalAiListing["key"]> =>
+  saved !== null &&
+  saved.provider === provider &&
+  (saved.baseUrl ?? "") === baseUrl.trim();
+
+/** `draft` at another address: the saved endpoint's limit is that endpoint's alone, never another's. */
+const movedTo = (
+  saved: PersonalAiListing["key"],
+  draft: ReturnType<typeof draftFor>,
+  baseUrl: string
+): ReturnType<typeof draftFor> => {
+  const moved = { ...draft, baseUrl, key: "" };
+  if (isSavedAt(saved, draft) === isSavedAt(saved, moved)) {
+    return moved;
+  }
+  return {
+    ...moved,
+    outputLimit: isSavedAt(saved, moved)
+      ? (saved.maxOutputTokens ?? null)
+      : null,
   };
 };
 
 const saveFor = (
   selected: PersonalAiListing["available"][number] | undefined,
   saved: PersonalAiListing["key"],
-  sameProvider: boolean,
-  { model, key, baseUrl }: ReturnType<typeof draftFor>
+  draft: ReturnType<typeof draftFor>
 ): Change | undefined => {
+  const { model, key, baseUrl, outputLimit } = draft;
   if (selected === undefined) {
     return undefined;
   }
@@ -59,6 +91,7 @@ const saveFor = (
   if (provider === "openai-compatible") {
     if (
       baseUrl.trim() === "" ||
+      !isOutputLimit(outputLimit) ||
       !compatibleModelNamePattern.test(model.slice(compatiblePrefix.length))
     ) {
       return undefined;
@@ -66,17 +99,28 @@ const saveFor = (
   } else if (!models.some((each) => each.model === model)) {
     return undefined;
   }
-  if (saved !== null && sameProvider && key === "") {
-    if (saved.enabled && saved.model === model) {
+  if (isSavedAt(saved, draft) && key === "") {
+    const sameLimit = outputLimit === (saved.maxOutputTokens ?? null);
+    if (saved.enabled && saved.model === model && sameLimit) {
       return undefined;
     }
     return async (api) =>
-      await api.update({ revision: saved.revision, model, enabled: true });
+      await api.update({
+        revision: saved.revision,
+        model,
+        enabled: true,
+        ...(sameLimit ? {} : { maxOutputTokens: outputLimit }),
+      });
   }
   if (key.trim() === "") {
     return undefined;
   }
-  const request = providerRequest(provider, key.trim(), baseUrl.trim());
+  const request = providerRequest(
+    provider,
+    key.trim(),
+    baseUrl.trim(),
+    outputLimit
+  );
   return async (api) =>
     await api.save(
       { ...request, model, enabled: true },
@@ -96,14 +140,11 @@ const PersonalProvider = ({
   const { t } = useLingui();
   const form = useId();
   const [draft, setDraft] = useState(() => draftFor(saved, saved?.provider));
-  const { provider, key, baseUrl, model } = draft;
+  const { provider, key, baseUrl, model, outputLimit } = draft;
   const selected = available.find((each) => each.provider === provider);
   const custom = provider === "openai-compatible";
-  const sameProvider =
-    saved !== null &&
-    saved.provider === provider &&
-    (saved.baseUrl ?? "") === baseUrl.trim();
-  const save = saveFor(selected, saved, sameProvider, draft);
+  const sameProvider = isSavedAt(saved, draft);
+  const save = saveFor(selected, saved, draft);
   return (
     <SettingsGroup
       title={t`Chat provider`}
@@ -164,7 +205,7 @@ const PersonalProvider = ({
                     disabled={busy}
                     value={baseUrl}
                     onValueChange={(value) => {
-                      setDraft({ ...draft, baseUrl: value, key: "" });
+                      setDraft(movedTo(saved, draft, value));
                     }}
                     placeholder="https://example.com/v1"
                     size="sm"
@@ -190,20 +231,30 @@ const PersonalProvider = ({
                 />
               </SettingRow>
               {custom ? (
-                <SettingRow
-                  label={t`Your endpoint's model`}
-                  help={t`As your endpoint names it, such as llama-3.3-70b`}
-                >
-                  <Input
-                    size="sm"
-                    required
+                <>
+                  <SettingRow
+                    label={t`Your endpoint's model`}
+                    help={t`As your endpoint names it, such as llama-3.3-70b`}
+                  >
+                    <Input
+                      size="sm"
+                      required
+                      disabled={busy}
+                      value={model.slice(compatiblePrefix.length)}
+                      onValueChange={(value) => {
+                        setDraft({ ...draft, model: compatiblePrefix + value });
+                      }}
+                    />
+                  </SettingRow>
+                  <OutputLimitField
                     disabled={busy}
-                    value={model.slice(compatiblePrefix.length)}
                     onValueChange={(value) => {
-                      setDraft({ ...draft, model: compatiblePrefix + value });
+                      setDraft({ ...draft, outputLimit: value });
                     }}
+                    row
+                    value={outputLimit}
                   />
-                </SettingRow>
+                </>
               ) : (
                 <SettingRow label={t`Model`}>
                   <ModelPicker

@@ -1156,6 +1156,8 @@ export const aiProviderKeys = sqliteTable("ai_provider_keys", {
   mask: text().notNull(),
   /** Only for an OpenAI-compatible endpoint: the base URL its key goes to. */
   baseUrl: text("base_url"),
+  /** Only for an OpenAI-compatible endpoint; none for its own default. */
+  maxOutputTokens: integer("max_output_tokens"),
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
 });
@@ -1172,6 +1174,7 @@ export const personalAiProviderKeys = sqliteTable("personal_ai_provider_keys", {
   sealed: text().notNull(),
   mask: text().notNull(),
   baseUrl: text("base_url"),
+  maxOutputTokens: integer("max_output_tokens"),
   model: text().notNull(),
   enabled: integer({ mode: "boolean" }).notNull(),
   createdAt: timestamp("created_at").notNull(),

@@ -77,7 +77,12 @@ const styles = stylex.create({
   },
 });
 
-const empty: KeyStepValues = { key: "", name: "", address: "" };
+const empty: KeyStepValues = {
+  key: "",
+  name: "",
+  address: "",
+  outputLimit: null,
+};
 
 /** Runs the host's connect: null when it worked, else what it threw. */
 const attempt = async (
@@ -144,14 +149,16 @@ export const AddConnection = ({
   useLayoutEffect(() => {
     live.current = { step, values };
   }, [step, values]);
-  // Each opening starts at the tiles, the search empty.
+  // Each opening starts at the tiles, the search empty; with one provider alone, at its key step.
+  const [first, ...others] = groups.flatMap((group) => group.providers);
+  const only = others.length === 0 ? first?.id : undefined;
   const [seen, setSeen] = useState(open);
   if (seen !== open) {
     setSeen(open);
     setStep({});
     if (open) {
       setQuery("");
-      setChosen(null);
+      setChosen(only ?? null);
       setValues(empty);
       setRevealed(false);
       setStatus("idle");
@@ -202,6 +209,7 @@ export const AddConnection = ({
       key: values.key,
       name: values.name.trim(),
       ...(provider.address === true ? { address: values.address } : {}),
+      outputLimit: values.outputLimit,
     });
     if (live.current.step !== step) {
       return;
@@ -292,7 +300,7 @@ export const AddConnection = ({
                   onPaste={() => {
                     void paste();
                   }}
-                  onBack={back}
+                  onBack={only === undefined ? back : undefined}
                   onSubmit={() => {
                     void connect();
                   }}

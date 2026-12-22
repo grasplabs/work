@@ -16,6 +16,7 @@ import {
   connectionOf,
   listedOf,
   member,
+  noteTo,
   openTab,
   openTabElsewhere,
   restartChat,
@@ -63,9 +64,14 @@ const longQuestion = (turn: number): string =>
 /** How pi's summarizer's instructions begin: what its request carries. */
 const summarizer = "context summarization assistant";
 
+/** How the script `cutInCall` breaks off in begins. */
+const halfScript = "const total";
+
 /** The model's limit cuts it off in a step's script, half written. */
 const cutInCall = (): Answer => ({
-  ...codeStep("return 40 + 2;"),
+  ...codeStep(
+    `${halfScript} = 40 + 2; const twice = total * 2; return [total, twice];`
+  ),
   truncated: true,
 });
 
@@ -381,8 +387,8 @@ describe("a chat's turn", slow, () => {
         saidCutOff: tab.received().includes("cut_off"),
         asked: provider.requests.length,
         told: provider.requests.map(toldToGoOn),
-        // The finished step is there once each time, and the thought the
-        // limit cut off isn't sent back.
+        // The finished step is there once each time, and nothing the limit
+        // cut off is sent back.
         kept: provider.requests
           .slice(2)
           .map(
@@ -391,7 +397,9 @@ describe("a chat's turn", slow, () => {
                 JSON.stringify(returnedText(2)).slice(1, -1)
               ).length - 1
           ),
-        thoughtSent: sentText(provider.requests).includes(longThought),
+        cutSent: [halfScript, longThought].filter((part) =>
+          sentText(provider.requests).includes(part)
+        ),
       }).toStrictEqual({
         shown: [
           { role: "user", text: "Build it." },
@@ -406,7 +414,7 @@ describe("a chat's turn", slow, () => {
         asked: 4,
         told: [0, 0, 1, 2],
         kept: [1, 1],
-        thoughtSent: false,
+        cutSent: [],
       });
     }
   );
@@ -501,6 +509,56 @@ describe("a chat's turn", slow, () => {
         { role: "assistant", text: "Here it is.", end: "done" },
       ],
       told: [0, 1, 1],
+    });
+  });
+
+  it("goes on by itself, never saying it was cut off, though its agent was told of a decision as its limit cut it off", async () => {
+    const ann = await member(idp);
+    const cut = Promise.withResolvers<boolean>();
+    const provider = await fakeProvider(
+      {
+        ...cutInThought(),
+        thinking: {
+          text: longThought,
+          tokens: 20,
+          pause: { until: cut.promise },
+        },
+      },
+      says("Here it is.")
+    );
+    const chatId = await startChat(ann.api.chats, "Build it.");
+    const tab = await openTab(ann.api.chats, chatId);
+    await vi.waitFor(
+      () => {
+        expect(provider.requests).toHaveLength(1);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    const decision = "The packages you asked for were approved.";
+    await noteTo(ann, chatId, decision);
+    cut.resolve(true);
+    await settled(tab);
+    const reopened = await openTabElsewhere(ann, chatId);
+    await settled(reopened);
+
+    expect({
+      shown: tab.shown(),
+      reopened: reopened.shown(),
+      saidCutOff: tab.received().includes("cut_off"),
+      told: provider.requests.map(toldToGoOn),
+      heard: provider.requests.map((sent) =>
+        sentText([sent]).includes(decision)
+      ),
+    }).toStrictEqual({
+      shown: [
+        { role: "user", text: "Build it." },
+        silent("done"),
+        { role: "assistant", text: "Here it is.", end: "done" },
+      ],
+      reopened: tab.shown(),
+      saidCutOff: false,
+      told: [0, 1],
+      heard: [false, true],
     });
   });
 

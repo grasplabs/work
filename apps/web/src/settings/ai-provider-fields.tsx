@@ -1,4 +1,9 @@
-import { aiProviders, featuredModels } from "@grasp-os/shared/ai-providers";
+import {
+  aiProviders,
+  compatibleOutputTokensMax,
+  compatibleOutputTokensSchema,
+  featuredModels,
+} from "@grasp-os/shared/ai-providers";
 import type {
   OrganizationProviderId,
   AiProviderListed,
@@ -6,9 +11,18 @@ import type {
 } from "@grasp-os/shared/ai-providers";
 import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
 import type { ComboboxItems } from "@grasp-os/ui/components/combobox";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
+import { NumberField } from "@grasp-os/ui/components/number-field";
 import { useLingui } from "@lingui/react/macro";
 
+import { formatNumber } from "../format.ts";
 import { controlStyles } from "./styles.ts";
 
 type ProviderModels = Pick<AiProviderListed, "provider" | "models">;
@@ -16,11 +30,66 @@ type ProviderModels = Pick<AiProviderListed, "provider" | "models">;
 export const providerRequest = (
   provider: OrganizationProviderId,
   key: string,
-  baseUrl: string
+  baseUrl: string,
+  outputLimit: number | null
 ): AiProviderAdd =>
   provider === "openai-compatible"
-    ? { provider, key, baseUrl }
+    ? {
+        provider,
+        key,
+        baseUrl,
+        ...(outputLimit === null ? {} : { maxOutputTokens: outputLimit }),
+      }
     : { provider, key };
+
+/** Whether an endpoint's output limit can be saved: none, for its own default, or one core takes. */
+export const isOutputLimit = (limit: number | null): boolean =>
+  limit === null || compatibleOutputTokensSchema.safeParse(limit).success;
+
+/** The most tokens an endpoint of one's own may answer with; blank for its own default. */
+export const OutputLimitField = ({
+  value,
+  onValueChange,
+  disabled = false,
+  row = false,
+}: {
+  value: number | null;
+  onValueChange: (value: number | null) => void;
+  disabled?: boolean;
+  /** In a card of settings: its words at the start and its control at the end, as the rows beside it. */
+  row?: boolean;
+}) => {
+  const { t } = useLingui();
+  const valid = isOutputLimit(value);
+  const max = formatNumber(compatibleOutputTokensMax);
+  return (
+    <Field
+      disabled={disabled}
+      {...(valid ? {} : { "data-invalid": true })}
+      {...(row ? { orientation: "responsive" } : {})}
+    >
+      <FieldContent>
+        <FieldLabel>{t`Output token limit`}</FieldLabel>
+        <FieldDescription>
+          {t`Leave blank for the provider’s default. A low limit can cut answers short.`}
+        </FieldDescription>
+        {valid ? null : (
+          <FieldError
+            match
+          >{t`Enter a whole number from 1 to ${max}, or leave this blank.`}</FieldError>
+        )}
+      </FieldContent>
+      <NumberField
+        max={compatibleOutputTokensMax}
+        min={1}
+        onValueChange={onValueChange}
+        placeholder={t`Provider default`}
+        size={row ? "sm" : "default"}
+        value={value}
+      />
+    </Field>
+  );
+};
 
 /** Staff turned Organization AI off: what an admin can do now, switching only where Grasp AI is there to switch to. */
 export const useOrganizationAiDisabled = (graspAvailable: boolean): string => {

@@ -227,6 +227,13 @@ const listedRunning = async (chat: SetUp["chat"]): Promise<boolean> =>
     state.storage.kv.get(`running:${chat.chat.id}`)
   )) === true;
 
+/** How many rows `sql`, a count, finds in the object `hosted` hosts its Harness in. */
+const rowsIn = (
+  hosted: HostedHarness,
+  sql: string,
+  ...values: string[]
+): number => hosted.sql.exec<{ rows: number }>(sql, ...values).one().rows;
+
 /** Runs `run` on a Harness the test hosts in `chat`'s object, with `gates`. */
 const hostedOn = async <T>(
   chat: SetUp["chat"],
@@ -1742,6 +1749,112 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
         { method: "connections.call", connectionId: mail.id, outcome: "ok" },
       ],
       sent: 1,
+    });
+  });
+
+  it("stops the answer at once on its person's Stop, though who pays for a message sent before it is still being read: no tool runs, nothing more is asked, and each message is kept as not answered, once, in the order sent", async () => {
+    const [first, second] = ["Can Cleo have a copy?", "And thanks!"];
+    // The model is about to call a tool, whose result would be asked after.
+    const cut = pausedReply(
+      { ...codeStep('return "ran";'), text: "Checking." },
+      3
+    );
+    const { person, chat } = await setUp([], cut.reply, says("Never."));
+    // The first message is queued; the second's payer waits for the test.
+    const payer = { asked: 0, known: false };
+    const gates: HostGates = {
+      env: {
+        CONNECT: connectBefore("personalAiProviderKey", async () => {
+          payer.asked += 1;
+          if (payer.asked === 1) {
+            return;
+          }
+          await vi.waitFor(
+            () => {
+              if (!payer.known) {
+                throw new Error("Not to be read yet");
+              }
+            },
+            { timeout: 9000, interval: 5 }
+          );
+        }),
+      },
+    };
+    const seen = await hostedOn(chat, gates, async (hosted) => {
+      const asked = await hosted.request("Check it.");
+      const running = hosted.harness().run(asked);
+      await vi.waitFor(
+        () => {
+          expect(chat.provider.requests).toHaveLength(1);
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      const queue = async (id: string, text: string) =>
+        await hosted.harness().queueQuestion(asked.turnId, {
+          id,
+          text,
+          files: [],
+        });
+      await queue("first", first);
+      const sending = queue("second", second);
+      await vi.waitFor(() => {
+        expect(payer.asked).toBe(2);
+      });
+      const stopping = hosted.harness().abort(asked.turnId);
+      // The stop is kept; only then does the model go on to its tool.
+      await vi.waitFor(() => {
+        expect(
+          rowsIn(
+            hosted,
+            "SELECT count(*) AS rows FROM pi_document_revisions WHERE document_id IN (SELECT id FROM pi_documents WHERE kind = 'grasp.stopped') AND instr(content, ?) > 0",
+            asked.turnId
+          )
+        ).toBeGreaterThan(0);
+      });
+      cut.release();
+      // Whatever still ran is over before the payer is known.
+      await vi.waitFor(
+        () => {
+          expect(
+            rowsIn(
+              hosted,
+              "SELECT count(*) AS rows FROM pi_tasks WHERE status <> 'terminal'"
+            )
+          ).toBe(0);
+        },
+        { timeout: 8000, interval: 20 }
+      );
+      const requests = chat.provider.requests.length;
+      payer.known = true;
+      const taken = await sending;
+      await stopping;
+      const { outcome } = await running;
+      // Sent again, as after a call that broke: kept once.
+      const again = await queue("second", second);
+      await hosted.settled();
+      return { taken, again, outcome, requests, queued: hosted.queued() };
+    });
+
+    const ran = await codeResults(chat.stub, chat.chat.id);
+
+    expect({
+      ...seen,
+      kept: await askedShown(person, chat.chat.id, 3),
+      ran,
+      after: chat.provider.requests.length,
+    }).toStrictEqual({
+      taken: true,
+      again: true,
+      outcome: "cancelled",
+      requests: 1,
+      queued: [],
+      kept: [
+        { text: "Check it.", unanswered: false, files: [] },
+        { text: first, unanswered: true, files: [] },
+        { text: second, unanswered: true, files: [] },
+      ],
+      ran: [],
+      after: 1,
     });
   });
 

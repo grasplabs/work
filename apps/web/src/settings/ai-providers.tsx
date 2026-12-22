@@ -110,8 +110,10 @@ import {
   compatiblePrefix,
   keyStarts,
   KeyInput,
+  isOutputLimit,
   modelItems,
   ModelPicker,
+  OutputLimitField,
   providerRequest,
   useOrganizationAiDisabled,
 } from "./ai-provider-fields.tsx";
@@ -149,9 +151,9 @@ import { useSaveWords } from "./workspace-name.tsx";
 // runs instead. Its admins change it, Grasp staff among them. While nothing is
 // connected and nothing answers, that card is where the first provider is
 // connected: the library's Connect a service block, the
-// providers as tiles, an OpenAI-compatible endpoint on one quiet line under
-// them, and the key in the same place, added and tested in one step (Ruben,
-// 19 Nov 2026).
+// providers as tiles, and the key in the same place, added and tested in
+// one step (Ruben, 19 Nov 2026). An OpenAI-compatible endpoint, which also
+// asks for its address and output limit, opens the sheet from under them.
 
 /** Automatic's value in the list of models for small tasks: never a model's, as each is `<provider>/<model>`. */
 const automaticValue = "automatic";
@@ -390,6 +392,9 @@ const useTest = (
   );
 };
 
+/** Saves a new key at the provider's own address, with an endpoint's output limit. */
+type Replace = (key: string, outputLimit: number | null) => Promise<void>;
+
 /** Managing a provider: test it, replace its key, or delete it with a hold. */
 const KeyDialog = ({
   provider,
@@ -404,7 +409,7 @@ const KeyDialog = ({
   provider: AiProviderListed;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onReplace: (key: string) => Promise<void>;
+  onReplace: Replace;
   onDelete: () => Promise<void>;
   /** Test, one tiny call: its button's state lives with the row, so the row says how it went. */
   test: ReturnType<typeof useTest>;
@@ -414,10 +419,12 @@ const KeyDialog = ({
   const { t } = useLingui();
   const formId = useId();
   const [key, setKey] = useState("");
+  const savedLimit = provider.maxOutputTokens ?? null;
+  const [outputLimit, setOutputLimit] = useState(savedLimit);
   const { label } = provider;
   const save = useAction(
     async () => {
-      await onReplace(key);
+      await onReplace(key, outputLimit);
       setKey("");
       onOpenChange(false);
     },
@@ -444,6 +451,7 @@ const KeyDialog = ({
     <Dialog
       onOpenChange={(next) => {
         setKey("");
+        setOutputLimit(savedLimit);
         onOpenChange(next);
       }}
       open={open}
@@ -486,7 +494,9 @@ const KeyDialog = ({
             id={formId}
             onSubmit={(event) => {
               event.preventDefault();
-              void save.run();
+              if (isOutputLimit(outputLimit)) {
+                void save.run();
+              }
             }}
           >
             <Field>
@@ -496,8 +506,19 @@ const KeyDialog = ({
                 provider={provider.provider}
                 value={key}
               />
+              {provider.provider === "openai-compatible" ? (
+                <FieldDescription>
+                  {t`To change only the output token limit, paste the current key again.`}
+                </FieldDescription>
+              ) : null}
               <FieldError match="valueMissing">{t`Paste the new key.`}</FieldError>
             </Field>
+            {provider.provider === "openai-compatible" ? (
+              <OutputLimitField
+                onValueChange={setOutputLimit}
+                value={outputLimit}
+              />
+            ) : null}
             {failed === null || failed === undefined ? null : (
               <Alert variant="destructive">{reasonOf(failed)}</Alert>
             )}
@@ -550,7 +571,7 @@ const ProviderRow = ({
   /** The model a test asks; null when there is none to ask yet (a custom endpoint before a model is named). */
   testModel: string | undefined | null;
   editable: boolean;
-  onReplace: (key: string) => Promise<void>;
+  onReplace: Replace;
   onDelete: () => Promise<void>;
 }) => {
   const { t } = useLingui();
@@ -614,11 +635,12 @@ const ProviderRow = ({
   );
 };
 
-/** Adds a provider's key, with a custom endpoint's address; throws, with why, where it failed. */
+/** Adds a provider's key, with a custom endpoint's address and output limit; throws, with why, where it failed. */
 type Connect = (
   provider: OrganizationProviderId,
   key: string,
-  baseUrl: string
+  baseUrl: string,
+  outputLimit: number | null
 ) => Promise<void>;
 
 /**
@@ -628,14 +650,17 @@ type Connect = (
  * `connect` adds and tests it, and throws with the provider's reason, which
  * the sheet says under the key. The tiles stay as they were when the sheet
  * opened, so the provider just connected keeps its sheet open on its
- * connected step while the page reads again.
+ * connected step while the page reads again. `trigger` names the button
+ * that opens it, where that isn't any provider.
  */
 const AddProviderSheet = ({
   offered,
   connect,
+  trigger,
 }: {
   offered: AiProvidersListing["offered"];
   connect: Connect;
+  trigger?: string;
 }) => {
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
@@ -678,7 +703,7 @@ const AddProviderSheet = ({
   return (
     <AddConnection
       groups={groups}
-      onConnect={async ({ provider, key, address }) => {
+      onConnect={async ({ provider, key, address, outputLimit }) => {
         // Connected since the sheet opened (its tile stays for the connected
         // step): adding it again would replace its working key, and remove
         // it when the new one is refused. Its key is replaced from its row.
@@ -688,7 +713,9 @@ const AddProviderSheet = ({
           const name = tile === undefined ? provider : tile.label;
           throw new Error(t`${name} is connected already.`);
         }
-        await withReason(connect(addable.provider, key, address ?? ""));
+        await withReason(
+          connect(addable.provider, key, address ?? "", outputLimit)
+        );
       }}
       onOpenChange={(next) => {
         if (next) {
@@ -698,7 +725,7 @@ const AddProviderSheet = ({
       }}
       open={open}
       words={{
-        trigger: t`Add a provider`,
+        trigger: trigger ?? t`Add a provider`,
         title: t`Add a provider`,
       }}
     />
@@ -1706,14 +1733,17 @@ const Source = ({
   );
 };
 
-/** Adds `provider`'s key, with a custom endpoint's address. */
+/** Adds `provider`'s key, with a custom endpoint's address and output limit. */
 const addProvider = async (
   session: Session,
   provider: OrganizationProviderId,
   key: string,
-  baseUrl: string
+  baseUrl: string,
+  outputLimit: number | null
 ): Promise<AiProviderListed> =>
-  await session.aiProviders.add(providerRequest(provider, key, baseUrl));
+  await session.aiProviders.add(
+    providerRequest(provider, key, baseUrl, outputLimit)
+  );
 
 /**
  * A working key and no default model yet: its provider's main model
@@ -1741,10 +1771,10 @@ const startOnMainModel = async (
 
 /**
  * Connecting the first provider, in the card its row will stand in:
- * Damsko's Connect API key block, the named providers as tiles, an
- * OpenAI-compatible endpoint on one quiet line under them, and the chosen
- * one's key. `connect` adds and tests it, and throws with the provider's
- * reason, which the block says under the key.
+ * Damsko's Connect API key block, the named providers as tiles, and the
+ * chosen one's key; an OpenAI-compatible endpoint, which has an output
+ * limit too, in the Add a provider sheet. `connect` adds and tests it, and
+ * throws with the provider's reason, which is said under the key.
  */
 const FirstProvider = ({
   offered,
@@ -1759,40 +1789,44 @@ const FirstProvider = ({
     global: { icon: <Icon icon={GlobeIcon} />, label: t`Global` },
     us: { icon: <Flag flag={US} />, label: t`United States` },
   };
-  const providers = offered.map(({ provider, label }) => {
+  const providers = offered.flatMap(({ provider, label }) => {
     const logo = marks[provider];
     const placeholder = keyStarts[provider];
     const { region } = aiProviders[provider];
-    if (region === "custom") {
-      return {
-        id: provider,
-        name: label,
-        address: true,
-        addressLabel: t`Use an OpenAI-compatible endpoint`,
-      };
-    }
-    return {
-      id: provider,
-      name: label,
-      ...(logo === undefined ? {} : { logo }),
-      ...(placeholder === undefined ? {} : { placeholder }),
-      region: regions[region],
-    };
+    return region === "custom"
+      ? []
+      : [
+          {
+            id: provider,
+            name: label,
+            ...(logo === undefined ? {} : { logo }),
+            ...(placeholder === undefined ? {} : { placeholder }),
+            region: regions[region],
+          },
+        ];
   });
   return (
-    <SettingsGroup title={t`AI providers`}>
+    <SettingsGroup
+      footer={
+        <AddProviderSheet
+          connect={connect}
+          offered={offered.filter(
+            ({ provider }) => provider === "openai-compatible"
+          )}
+          trigger={t`Use an OpenAI-compatible endpoint`}
+        />
+      }
+      title={t`AI providers`}
+    >
       <ConnectApiKey
         aria-label={t`Providers`}
-        onConnect={async ({ provider, key, address }) => {
-          const chosen =
-            offered.find((each) => each.provider === provider)?.provider ??
-            "openai-compatible";
-          await withReason(connect(chosen, key, address ?? ""));
+        onConnect={async ({ provider, key }) => {
+          const chosen = offered.find((each) => each.provider === provider);
+          if (chosen !== undefined) {
+            await withReason(connect(chosen.provider, key, "", null));
+          }
         }}
         labels={{
-          address: t`Address`,
-          addressMissing: t`Enter your endpoint's address.`,
-          addressWrong: t`Enter an address that starts with https://.`,
           change: t`Change`,
           connect: t`Connect`,
           connectName: (name) => t`Connect ${name}`,
@@ -1861,9 +1895,9 @@ export const AiProvidersSettings = ({
       );
     });
   };
-  const addKey: Connect = async (provider, key, baseUrl) => {
+  const addKey: Connect = async (provider, key, baseUrl, outputLimit) => {
     await changeOrThrow(async (session) => {
-      await addProvider(session, provider, key, baseUrl);
+      await addProvider(session, provider, key, baseUrl, outputLimit);
     });
   };
   // The first provider, in one step: its key added, then tested with one
@@ -1876,9 +1910,15 @@ export const AiProvidersSettings = ({
   // removed: one another admin saved meanwhile stays. A custom endpoint is
   // kept untested: it is tested once a model it serves is named
   // (testModelOf).
-  const connect: Connect = async (provider, key, baseUrl) => {
+  const connect: Connect = async (provider, key, baseUrl, outputLimit) => {
     await changeOrThrow(async (session) => {
-      const saved = await addProvider(session, provider, key, baseUrl);
+      const saved = await addProvider(
+        session,
+        provider,
+        key,
+        baseUrl,
+        outputLimit
+      );
       if (provider === "openai-compatible") {
         return;
       }
@@ -1988,11 +2028,12 @@ export const AiProvidersSettings = ({
                         }
                       });
                     }}
-                    onReplace={async (key) => {
+                    onReplace={async (key, outputLimit) => {
                       await addKey(
                         provider.provider,
                         key,
-                        provider.baseUrl ?? ""
+                        provider.baseUrl ?? "",
+                        outputLimit
                       );
                     }}
                     provider={provider}

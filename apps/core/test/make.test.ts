@@ -15,6 +15,7 @@ import {
   pausedReply,
   personalChatsOf,
   refusingCallsOf,
+  restartObject,
   says,
   setObjectEnv,
   steeredObjects,
@@ -406,6 +407,57 @@ describe("Make something", { timeout: 120_000 }, () => {
       refused: ["askQuestions refused: ask at most 1 question here."],
       shown: [1],
       waiting: undefined,
+    });
+  });
+
+  it("counts no question of a response the model's limit cut off, which nobody was asked, though the chat restarts as it goes on", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const goingOn = pausedReply(says("Let me ask you."), 3);
+    const { stub, provider } = await personalChatsOf(
+      builder.userId,
+      {
+        text: "",
+        // The first call is whole, the second breaks off.
+        toolCalls: [chatMakeLimits.questions, 1].map((count) => ({
+          id: `call_${crypto.randomUUID()}`,
+          name: "askQuestions",
+          arguments: questionsOf(count),
+        })),
+        truncated: true,
+        inputTokens: 200,
+        outputTokens: 40,
+      },
+      goingOn.reply,
+      askStep(chatMakeLimits.questions)
+    );
+    const making = await startedChat(builder, "Something new", {
+      make: { kind: "app" },
+    });
+    await builder.api.chats.send(making.id, {
+      text: "Something for questions.",
+      model,
+    });
+    await goingOn.reached;
+
+    await restartObject(chatObjectOf(stub, making.id));
+    goingOn.release();
+    // Opening the chat takes its turn up again.
+    await watched(stub, making.id, builder.userId);
+    await idle(builder, making.id);
+    const messages = await messagesOf(stub, making.id, builder.userId);
+
+    expect({
+      requests: provider.requests.length,
+      refused: messages.filter(
+        (message) => message.role === "result" && message.failed
+      ),
+      shown: askedIn(messages),
+      waiting: pendingQuestions(messages),
+    }).toStrictEqual({
+      requests: 3,
+      refused: [],
+      shown: [chatMakeLimits.questions],
+      waiting: chatMakeLimits.questions,
     });
   });
 

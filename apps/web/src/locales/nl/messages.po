@@ -3236,7 +3236,6 @@ msgstr "Als je deze skill toevoegt, blijven de instructies privé, ook als je de
 #: src/apps/app-webhooks.tsx
 #: src/drafts/publish-popover.tsx
 #: src/settings/add-connection/words.ts
-#: src/settings/ai-providers.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/personal-ai.tsx
 msgid "Address"
@@ -9362,8 +9361,11 @@ msgstr "Vul in elk aanmeldveld maximaal 1.024 tekens in."
 msgid "Enter a whole email address."
 msgstr "Vul een volledig e-mailadres in."
 
+#: src/settings/ai-provider-fields.tsx
+msgid "Enter a whole number from 1 to {max}, or leave this blank."
+msgstr "Vul een geheel getal van 1 tot en met {max} in of laat dit veld leeg."
+
 #: src/settings/add-connection/words.ts
-#: src/settings/ai-providers.tsx
 msgid "Enter an address that starts with https://."
 msgstr "Vul een adres in dat met https:// begint."
 
@@ -9409,7 +9411,6 @@ msgid "Enter to keep · Esc to leave it"
 msgstr "Enter om te bewaren · Esc om het te laten"
 
 #: src/settings/add-connection/words.ts
-#: src/settings/ai-providers.tsx
 msgid "Enter your endpoint's address."
 msgstr "Vul het adres van je endpoint in."
 
@@ -13637,6 +13638,10 @@ msgstr "Geleerd op {learned}"
 msgid "Leave"
 msgstr "Verlaten"
 
+#: src/settings/ai-provider-fields.tsx
+msgid "Leave blank for the provider’s default. A low limit can cut answers short."
+msgstr "Laat leeg voor de standaardinstelling van de aanbieder. Bij een lage limiet kunnen antwoorden worden afgekapt."
+
 #: src/settings/personal-ai.tsx
 msgid "Leave blank to keep your saved key."
 msgstr "Laat dit veld leeg om je opgeslagen sleutel te behouden."
@@ -17696,6 +17701,10 @@ msgstr "Uitvoer gewist"
 msgid "Output fields"
 msgstr "Uitvoervelden"
 
+#: src/settings/ai-provider-fields.tsx
+msgid "Output token limit"
+msgstr "Limiet voor uitvoertokens"
+
 #: src/settings/stephen-card.tsx
 msgid "Outside Grasp"
 msgstr "Buiten Grasp"
@@ -18656,6 +18665,10 @@ msgstr "Pakketten voorgesteld"
 #: src/settings/personal-ai.tsx
 msgid "Provider"
 msgstr "Aanbieder"
+
+#: src/settings/ai-provider-fields.tsx
+msgid "Provider default"
+msgstr "Standaard van aanbieder"
 
 #: src/settings/ai-providers.tsx
 msgid "Providers"
@@ -26909,6 +26922,10 @@ msgstr "Aan {first} +{others}"
 #: src/interview/closed.tsx
 msgid "To add something by voice, first agree to US processing."
 msgstr "Om iets in te spreken, moet je eerst akkoord gaan met verwerking in de Verenigde Staten."
+
+#: src/settings/ai-providers.tsx
+msgid "To change only the output token limit, paste the current key again."
+msgstr "Wil je alleen de limiet voor uitvoertokens wijzigen? Plak dan de huidige sleutel opnieuw."
 
 #: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx

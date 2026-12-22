@@ -235,12 +235,12 @@ const startsTurn = (entry: EntryRecord): boolean => entry.kind === questionKind;
 
 /**
  * What the model is told when its output limit cut a response off before
- * it came to anything (`leftUnfinished`). pi's own word on a call cut off
- * says only that it has no result, so a model not told why makes the same
- * long call again.
+ * it came to anything (`leftUnfinished`): it is sent none of the call or
+ * thinking cut off (`withoutCutParts`), and not told why, it would make the
+ * same long call again.
  */
 export const goOnText =
-  "Your last response reached the model's output limit before it was finished. No tool call in it ran, nothing in it was saved, and the person saw no answer. Grasp tells you this, not the person. Every step that finished before it still stands: don't repeat it. Go on from there in smaller steps. Think briefly, then make one short call at a time: one file per call, a long file first as a short version that works and then extended with edits, a long script as several short ones.";
+  "Your last response reached the model's output limit, so no tool call in it ran and nothing in it was saved. The person may have seen its text: don't repeat that, nor any step that finished before it. Grasp tells you this, not the person. Go on in smaller steps: think briefly, then make one short call at a time. Write one file per call, a long one first as a short version that works and then extended with edits, and split a long script into short ones.";
 
 /**
  * How often a run goes on by itself after such a response: twice with no
@@ -301,22 +301,39 @@ const mayGoOn = async (api: HookApi, context: Context): Promise<boolean> => {
 };
 
 /**
- * `messages` without the thinking a response ended in as the model's limit
- * cut it off, and without a response that was nothing else. A provider may
- * refuse thinking that nothing follows, and unsigned thinking would be sent
- * as words the model said.
+ * `messages` without what the model's limit cut off in a response: its tool
+ * calls, which never ran, with the results pi stands in for them; the
+ * thinking it then ends in; and the whole response when it was nothing
+ * else. A call cut off has half its arguments or none, which some
+ * providers' requests can't be built from (a script's call to an OpenAI
+ * model needs its `code`), so the chat could ask such a model nothing more;
+ * and a provider may refuse thinking that nothing follows.
  */
-const withoutCutThinking = (messages: readonly Message[]): Message[] =>
-  messages.flatMap((message) => {
-    if (message.role !== "assistant" || message.stopReason !== "length") {
-      return [message];
+const withoutCutParts = (messages: readonly Message[]): Message[] => {
+  const kept: Message[] = [];
+  let cut = false;
+  for (const message of messages) {
+    // pi puts a call's result right after its response. By place, not by
+    // ID, as some providers give the calls of every response the same.
+    if (cut && message.role === "toolResult") {
+      continue;
     }
-    const content = message.content.slice(
+    cut = message.role === "assistant" && message.stopReason === "length";
+    if (message.role !== "assistant" || !cut) {
+      kept.push(message);
+      continue;
+    }
+    const said = message.content.filter(({ type }) => type !== "toolCall");
+    const content = said.slice(
       0,
-      message.content.findLastIndex(({ type }) => type !== "thinking") + 1
+      said.findLastIndex(({ type }) => type !== "thinking") + 1
     );
-    return content.length === 0 ? [] : [{ ...message, content }];
-  });
+    if (content.length > 0) {
+      kept.push({ ...message, content });
+    }
+  }
+  return kept;
+};
 
 // What a run read reaches the model outside its step's result in a part
 // of a user message, in a tag that names the run: the recall before a
@@ -1359,7 +1376,7 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
             agent.asking();
             const sent = latestSections(
               questionsShown(
-                viewingShown(withoutCutThinking(messages), agent.viewing)
+                viewingShown(withoutCutParts(messages), agent.viewing)
               )
             );
             return {

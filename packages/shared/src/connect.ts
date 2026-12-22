@@ -3525,7 +3525,9 @@ export interface ConnectApi
     userId: string,
     revision: string,
     model: string,
-    enabled: boolean
+    enabled: boolean,
+    /** As `PersonalAiUpdate` has it: null for none, left out to keep it. */
+    maxOutputTokens?: number | null
   ) => Promise<PersonalAiProviderKey | null>;
   removePersonalAiProviderKey: (
     userId: string,

@@ -835,14 +835,16 @@ export default class Connect
     userId: unknown,
     revision: unknown,
     model: unknown,
-    enabled: unknown
+    enabled: unknown,
+    maxOutputTokens?: unknown
   ): Promise<PersonalAiProviderKey | null> {
     return await updatePersonalAiProviderKey(
       this.env,
       userId,
       revision,
       model,
-      enabled
+      enabled,
+      maxOutputTokens
     );
   }
 

@@ -77,6 +77,8 @@ export type ConnectTarget = ModelCredential & {
   provider: AiProviderId;
   /** For an OpenAI-compatible endpoint, the base URL its key goes to. */
   baseUrl: string | null;
+  /** The longest answer whoever added such an endpoint set for it, if they did. */
+  maxOutputTokens?: number;
   /**
    * For Grasp's own key: where its project's region sends the requests
    * (`platformRouteOf`), in place of the provider's own host.

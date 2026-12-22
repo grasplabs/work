@@ -1375,37 +1375,47 @@ const unansweredShown = (entry: EntryRecord): ShownMessage[] => {
 };
 
 /**
- * Response `message` as the chat shows it, `next` the entry after its own.
- * The model's limit cut one off (`length`): without its tool calls, which
- * never ran, so none shows as a step at work or a card to answer; and as
- * no end of the answer when its run went on from it (chat-agent.ts
- * `goOnText`), which pi keeps right after it, in the same commit.
+ * Whether a run went on by itself from a response the model's limit cut
+ * off, `later` the entries after it: what it was told then (chat-agent.ts
+ * `goOnText`), pi's plain input, comes before anything else of the turn or
+ * the next. pi keeps it in the response's own commit, after the writes that
+ * waited in its queue (a note, a summary). Unknown (`undefined`) while
+ * `later` holds neither.
+ */
+const wentOnIn = (later: readonly EntryRecord[]): boolean | undefined => {
+  const next = later.find(
+    (entry) => UserEntry.is(entry) || turnKinds.has(entry.kind)
+  );
+  return next === undefined ? undefined : UserEntry.is(next);
+};
+
+/**
+ * Response `message` as the chat shows it. The model's limit cut one off
+ * (`length`): without its tool calls, which never ran, so none shows as a
+ * step at work or a card to answer; and as no end of the answer when its
+ * run went on from it (`wentOn`).
  */
 const shownResponse = (
   message: AssistantMessage,
-  next: EntryRecord | undefined
+  wentOn: boolean
 ): AssistantMessage =>
   message.stopReason === "length"
     ? {
         ...message,
         content: message.content.filter(({ type }) => type !== "toolCall"),
-        stopReason:
-          next !== undefined && UserEntry.is(next) ? "stop" : "length",
+        stopReason: wentOn ? "stop" : "length",
       }
     : message;
 
 /**
  * The messages a committed entry shows the person: a question, then its
- * recall's step if it recalled; a response (`shownResponse`, `next` the
- * entry after it) or a tool's result; a stopped
+ * recall's step if it recalled; a response (`shownResponse`, `wentOn`
+ * whether its run went on from it) or a tool's result; a stopped
  * turn's end; a Build it whose turn couldn't start; a question a stop
  * withdrew unanswered; or none. Only the shapes this code writes: one of
  * another shape shows nothing.
  */
-const shownOf = (
-  entry: EntryRecord,
-  next: EntryRecord | undefined
-): ShownMessage[] => {
+const shownOf = (entry: EntryRecord, wentOn: boolean): ShownMessage[] => {
   const entryId = entry.id;
   if (entry.kind === stoppedKind) {
     const stopped = stoppedDataSchema.safeParse(entry.data);
@@ -1453,7 +1463,7 @@ const shownOf = (
     return [{ entryId, message: withPlainDiagnostics(message, entry.data) }];
   }
   return entry.kind === "pi.assistant" && message.role === "assistant"
-    ? [{ entryId, message: shownResponse(message, next) }]
+    ? [{ entryId, message: shownResponse(message, wentOn) }]
     : [];
 };
 
@@ -1768,24 +1778,33 @@ const cutShort = async (
 };
 
 /**
- * The entry after `entry`, for a response the model's limit cut off: what
- * says whether its run went on from it (`shownResponse`).
+ * Whether `entry` is a response the model's limit cut off that its run went
+ * on from (`wentOnIn`), as the entries after it say.
  */
-const afterCut = async (
+const wentOnFrom = async (
   conversation: Conversation,
   entry: EntryRecord
-): Promise<EntryRecord | undefined> => {
+): Promise<boolean> => {
   const [message] = entry.model ?? [];
   if (message?.role !== "assistant" || message.stopReason !== "length") {
-    return undefined;
+    return false;
   }
-  const page = await conversation.entries(
-    { order: "ascending", minEntryId: idOf(entry.id + 1) },
-    1,
-    undefined,
-    context
-  );
-  return page.items[0];
+  let cursor: Cursor | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- page after page, rare
+    const page = await conversation.entries(
+      { order: "ascending", minEntryId: idOf(entry.id + 1) },
+      20,
+      cursor,
+      context
+    );
+    const wentOn = wentOnIn(page.items);
+    if (wentOn !== undefined) {
+      return wentOn;
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return false;
 };
 
 /**
@@ -1834,7 +1853,7 @@ const shownIn = async (
         (await cutShort(conversation, through, entry))
           ? []
           : // oxlint-disable-next-line no-await-in-loop -- rare: one cut off
-            shownOf(entry, await afterCut(conversation, entry));
+            shownOf(entry, await wentOnFrom(conversation, entry));
       if (messages.length > 0) {
         shown.push(messages);
         if (shown.length >= limit) {
@@ -3669,7 +3688,7 @@ export class ChatHarness {
     // And only where the turn's payer would pay for it on its own too: the
     // turn's model answers it, so a question meant for the person's own
     // key would otherwise reach the organization's provider, even for the
-    // same model. Within a time, as the turn's stop waits for it.
+    // same model. Within a time, as the turn's end waits for it.
     const payer = await withinTime(
       async () => await models(this.#env).chatPayer(open.scope),
       payerReadMs
@@ -3678,16 +3697,20 @@ export class ChatHarness {
       throw agentErrors.create("agent.payer_changed");
     }
     await Promise.allSettled(before);
-    // Stopped meanwhile, the turn still takes it, for its stop to keep it
-    // in the chat as not answered (`#halt`). Settled by a failure, never.
+    // A failure may have settled the turn meanwhile.
     if (this.#active !== turnId) {
       return false;
     }
     const input = questionInput(question);
     // Its mode is decided in the commit that queues it too, on the queue as
     // that commit finds it, so two sent at once are each decided on the
-    // other's place in it.
-    await this.#conversation.commit(async (tx) => {
+    // other's place in it. Never queued once the turn was stopped, where it
+    // would start a run of its own.
+    const stopped = await this.#conversation.commit(async (tx) => {
+      const stop = await tx.doc(StoppedDoc);
+      if (this.#stopped !== undefined || stop.turnId === turnId) {
+        return true;
+      }
       const whenBusy: "followUp" | "steer" =
         follows || (await this.#followsDecision(tx)) ? "followUp" : "steer";
       await this.#conversation.admit(tx, {
@@ -3704,7 +3727,13 @@ export class ChatHarness {
         // every other stop withdraws it (`#halt`).
         onAbort: "keep",
       });
+      return false;
     }, context);
+    if (stopped) {
+      // After those pi held queued, which were sent before it.
+      await this.#keepUnanswered();
+      await this.#keepAsUnanswered(requestId, question.text, input.entry.data);
+    }
     return true;
   }
 
@@ -3792,28 +3821,12 @@ export class ChatHarness {
    */
   async #keepUnanswered(): Promise<void> {
     for (const question of this.#inbox) {
-      const { files, key, mentions } = questionDataOf(question.data);
       // oxlint-disable-next-line no-await-in-loop -- in the order sent
-      const kept = await this.#conversation.submit(
-        {
-          type: "write",
-          requestId: `unanswered:${question.id}`,
-          entry: {
-            kind: unansweredKind,
-            data: {
-              text: inboxText(question),
-              ...(mentions === undefined ? {} : { mentions }),
-              files,
-              // Its page's key, so the page knows it by it.
-              ...(key === undefined ? {} : { key }),
-              at: Date.now(),
-            },
-          },
-        },
-        context
+      await this.#keepAsUnanswered(
+        `unanswered:${question.id}`,
+        inboxText(question),
+        question.data
       );
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      await kept.wait(context);
       // oxlint-disable-next-line no-await-in-loop -- see above
       await this.#harness.abortSubmission(
         question.id,
@@ -3821,6 +3834,37 @@ export class ChatHarness {
         this.#conversation.id
       );
     }
+  }
+
+  /**
+   * Keeps a question of `text`, with what its entry's `data` says of it, in
+   * the chat as not answered, once by `requestId`.
+   */
+  async #keepAsUnanswered(
+    requestId: string,
+    text: string,
+    data: unknown
+  ): Promise<void> {
+    const { files, key, mentions } = questionDataOf(data);
+    const kept = await this.#conversation.submit(
+      {
+        type: "write",
+        requestId,
+        entry: {
+          kind: unansweredKind,
+          data: {
+            text,
+            ...(mentions === undefined ? {} : { mentions }),
+            files,
+            // Its page's key, so the page knows it by it.
+            ...(key === undefined ? {} : { key }),
+            at: Date.now(),
+          },
+        },
+      },
+      context
+    );
+    await kept.wait(context);
   }
 
   /**
@@ -4341,15 +4385,27 @@ export class ChatHarness {
       const stopped = await tx.doc(StoppedDoc);
       stopped.turnId = turnId;
     }, context);
-    // After the commit: the turn the chat holds now. It takes no more
-    // questions, and those on their way are in pi before the stop keeps
-    // them with what it holds queued.
+    // After the commit: the turn the chat holds now.
+    await this.#haltTurn(turnId);
+  }
+
+  /**
+   * Stops turn `turnId` at once, while it is the chat's: it takes no more
+   * questions. Those still on their way see it stopped and keep
+   * themselves as not answered (`#admitQueued`), so its run never goes on
+   * while they are checked. Then once more, should what was on its way (a
+   * Send now) have started a run as the stop came.
+   */
+  async #haltTurn(turnId: string): Promise<void> {
     if (this.#active !== turnId) {
       return;
     }
     this.#close(turnId);
-    await Promise.allSettled(this.#joining);
     await this.#halt();
+    await Promise.allSettled(this.#joining);
+    if (this.#active === turnId) {
+      await this.#halt();
+    }
   }
 
   async close(): Promise<void> {
@@ -4398,18 +4454,7 @@ export class ChatHarness {
       return;
     }
     this.#stopped ??= reason;
-    this.#close(turnId);
-    // As a person's stop: the questions on their way are in pi first, so
-    // the stop withdraws them with what it holds queued, each kept in the
-    // chat as not answered; then only if it is still the chat's turn.
-    this.#host.waitUntil(
-      (async () => {
-        await Promise.allSettled(this.#joining);
-        if (this.#active === turnId) {
-          await this.#halt();
-        }
-      })()
-    );
+    this.#host.waitUntil(this.#haltTurn(turnId));
   }
 
   /** The turn that held write `id`, while the chat still waits on it. */
@@ -5218,8 +5263,9 @@ export class ChatHarness {
       const thinkingMs = this.#thought.get(entry.id);
       const messages = cut
         ? []
-        : shownOf(entry, entries[index + 1]).map((message) =>
-            thinkingMs === undefined ? message : { ...message, thinkingMs }
+        : shownOf(entry, wentOnIn(entries.slice(index + 1)) === true).map(
+            (message) =>
+              thinkingMs === undefined ? message : { ...message, thinkingMs }
           );
       if (messages[0]?.queued === true) {
         parts.push({ shown: [], through: entry.id });
