@@ -165,9 +165,12 @@ const pasted = async ({
     await router.load();
   });
   await settled();
+  // The tile's press: the one button of the one provider offered.
   await act(async () => {
     host
-      .querySelector<HTMLElement>('[data-slot="connect-api-key"] li > *')
+      .querySelector<HTMLButtonElement>(
+        '[data-slot="connect-api-key"] li button'
+      )
       ?.click();
     await Promise.resolve();
   });
