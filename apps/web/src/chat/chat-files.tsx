@@ -20,21 +20,25 @@ import { fileMark, Icon, XIcon } from "@grasp-os/ui/lib/icons";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { formatBytes } from "../format.ts";
 import { PictureTile } from "./picture-view.tsx";
 
 const styles = stylex.create({
   tray: { width: "100%" },
-  // One under another at the column's end, each flush with the bubble under them.
+  // Its pictures over its other files, both flush with the bubble under them.
   sent: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-end",
+    display: "grid",
     gap: space["2"],
     width: "100%",
     containerType: "inline-size",
+  },
+  files: {
+    display: "flex",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: space["2"],
     margin: 0,
     padding: 0,
   },
@@ -111,26 +115,33 @@ const isPicture = ({ type, file }: CardFile): boolean =>
 
 /**
  * Reads a picture on its way into a `data:` address: the page's policy shows
- * images of its own origin and `data:` alone, never `blob:`.
+ * images of its own origin and `data:` alone, never `blob:`. It stays once
+ * `file` is gone, until it is let go.
  */
 const useOwnPicture = (file: File | undefined, onError: () => void) => {
   const [url, setUrl] = useState<string>();
+  const failed = useEffectEvent(onError);
   useEffect(() => {
-    const reader = new FileReader();
-    if (file !== undefined) {
+    const reader = file === undefined ? undefined : new FileReader();
+    if (file !== undefined && reader !== undefined) {
       reader.addEventListener("load", () => {
         if (typeof reader.result === "string") {
           setUrl(reader.result);
         }
       });
-      reader.addEventListener("error", onError);
+      reader.addEventListener("error", failed);
       reader.readAsDataURL(file.slice(0, file.size, pictureType(file)));
     }
     return () => {
-      reader.abort();
+      reader?.abort();
     };
-  }, [file, onError]);
-  return url;
+  }, [file]);
+  return {
+    url,
+    letGo: () => {
+      setUrl(undefined);
+    },
+  };
 };
 
 /** A sent file as a chip: its mark, its name and its size. */
@@ -145,20 +156,46 @@ const FileChip = ({ name, bytes }: CardFile) => (
 );
 
 /** A sent picture as itself; as any file's chip where it can't be shown. */
-const SentPicture = ({ chatId, file }: { chatId: string; file: CardFile }) => {
+const SentPicture = ({
+  chatId,
+  file,
+  small,
+}: {
+  chatId: string;
+  file: CardFile;
+  small: boolean;
+}) => {
   const [failed, setFailed] = useState(false);
   const fail = () => {
     setFailed(true);
   };
-  // Kept once core has its copy, so the picture isn't read again over the network.
-  const own = useOwnPicture(file.file, fail);
-  const kept =
-    file.file === undefined ? chatFilePath(chatId, file.id) : undefined;
+  const { url, letGo } = useOwnPicture(file.file, fail);
   return failed ? (
     <FileChip {...file} />
   ) : (
-    <PictureTile name={file.name} onError={fail} src={own ?? kept} />
+    <PictureTile
+      kept={file.file === undefined ? chatFilePath(chatId, file.id) : undefined}
+      name={file.name}
+      onError={fail}
+      onKept={letGo}
+      own={url}
+      small={small}
+    />
   );
+};
+
+/**
+ * Each file with a key core's copy of it has too, whose ID is another: that
+ * takes the place of the one on its way, with nothing drawn anew.
+ */
+const keyed = (files: readonly CardFile[]) => {
+  const seen = new Map<string, number>();
+  return files.map((file) => {
+    const same = `${file.bytes} ${file.name.trim()}`;
+    const nth = seen.get(same) ?? 0;
+    seen.set(same, nth + 1);
+    return { file, key: `${nth} ${same}` };
+  });
 };
 
 /** What a question was sent with, over its bubble: its pictures as themselves, then its other files. */
@@ -170,22 +207,34 @@ export const FileCards = ({
   files: readonly CardFile[];
 }) => {
   const { t } = useLingui();
+  const all = keyed(files);
+  const pictures = all.filter(({ file }) => isPicture(file));
+  const others = all.filter(({ file }) => !isPicture(file));
   return (
-    <ul aria-label={t`Files`} {...stylex.props(styles.sent)}>
-      {files
-        .toSorted((a, b) => Number(isPicture(b)) - Number(isPicture(a)))
-        .map((file, index) => (
-          // By place: core's copy of a file has an ID of its own, and takes the
-          // place of the one on its way with nothing drawn anew.
-          <li key={index} {...stylex.props(styles.file)}>
-            {isPicture(file) ? (
-              <SentPicture chatId={chatId} file={file} />
-            ) : (
+    <div {...stylex.props(styles.sent)}>
+      {pictures.length === 0 ? null : (
+        <ul aria-label={t`Pictures`} {...stylex.props(styles.files)}>
+          {pictures.map(({ file, key }) => (
+            <li key={key} {...stylex.props(styles.file)}>
+              <SentPicture
+                chatId={chatId}
+                file={file}
+                small={pictures.length > 1}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      {others.length === 0 ? null : (
+        <ul aria-label={t`Files`} {...stylex.props(styles.files)}>
+          {others.map(({ file, key }) => (
+            <li key={key} {...stylex.props(styles.file)}>
               <FileChip {...file} />
-            )}
-          </li>
-        ))}
-    </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 };
 

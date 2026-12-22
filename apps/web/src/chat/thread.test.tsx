@@ -74,7 +74,11 @@ const questionOf = (id: number, text: string): ChatMessage => ({
 
 /** What each sent file shows as: a picture by its button's name, another file by its chip's. */
 const filesShown = () =>
-  [...document.querySelectorAll('ul[aria-label="Files"] > li')].map(
+  [
+    ...document.querySelectorAll(
+      'ul:is([aria-label="Pictures"], [aria-label="Files"]) > li'
+    ),
+  ].map(
     (each) =>
       each.querySelector("button")?.getAttribute("aria-label") ??
       each.querySelector('[data-slot="attachment-title"]')?.textContent

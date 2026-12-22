@@ -5416,6 +5416,7 @@ msgstr "Puede pasar a sus flujos de trabajo archivos que las personas pueden lee
 msgid "Can’t be read"
 msgstr "No se puede leer"
 
+#: src/chat/picture-view.tsx
 #: src/workflows/kept-state.tsx
 msgid "Can't be shown right now."
 msgstr "No se puede mostrar ahora."
@@ -18244,6 +18245,10 @@ msgstr "Elegido en el chat"
 #: src/frame/ui-words.tsx
 msgid "Picked up {name}, position {position} of {total}."
 msgstr "Se levantó {name}, posición {position} de {total}."
+
+#: src/chat/chat-files.tsx
+msgid "Pictures"
+msgstr "Imágenes"
 
 #: src/brain/brain.ts
 msgctxt "a kind of note in the brain: work worth turning into a workflow"
