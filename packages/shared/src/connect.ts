@@ -2159,15 +2159,35 @@ export const specSchemeSchema = z
   .max(specSchemeMaxLength)
   .regex(specSchemePattern);
 
+/** The most items a page read by offset may ask for: a page a model reads. */
+export const specPageMost = 10_000;
+
+const specNameSchema = z.string().min(1).max(64);
+
 /**
  * How an API whose spec doesn't say it answers its lists: the property of
- * an answer that holds them (`items`), and the query parameter, if it has
- * one, that counts their pages from 1 (`page`).
+ * an answer that holds them (`items`), and how a list's next page is asked
+ * for, if it says. Either the query parameter that counts the pages from 1
+ * (`page`), or two that skip a number of items and ask for at most a
+ * number (`offset`, `limit`), of at most `most` items a page, as the API
+ * documents it. Read by offset, a list takes the two where its operation
+ * declares them, and `everyList` says the API takes them on every list,
+ * where a spec documents them once and not on each operation.
  */
-export const specListSchema = z.strictObject({
-  items: z.string().min(1).max(64),
-  page: z.string().min(1).max(64).optional(),
-});
+export const specListSchema = z.union([
+  z.strictObject({ items: specNameSchema, page: specNameSchema.optional() }),
+  z
+    .strictObject({
+      items: specNameSchema,
+      offset: specNameSchema,
+      limit: specNameSchema,
+      most: z.int().min(1).max(specPageMost),
+      everyList: z.literal(true).optional(),
+    })
+    .refine(({ offset, limit }) => offset !== limit, {
+      message: "The offset and the limit are two parameters.",
+    }),
+]);
 export type SpecList = z.infer<typeof specListSchema>;
 
 /**

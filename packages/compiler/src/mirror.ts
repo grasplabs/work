@@ -213,9 +213,34 @@ const pathArgsOf = (
 };
 
 /**
+ * Whether a number `inner` takes stays within the bounds `outer` sets
+ * (a list's limit, as the reading of its spec bounds it).
+ */
+const boundsWithin = (
+  inner: ValueDescriptor,
+  outer: Extract<ValueDescriptor, { kind: "number" }>
+): boolean => {
+  const { min, max } = outer;
+  if (inner.kind === "number") {
+    return (
+      (min === undefined || (inner.min !== undefined && inner.min >= min)) &&
+      (max === undefined || (inner.max !== undefined && inner.max <= max))
+    );
+  }
+  return (
+    valuesOf(inner)?.every(
+      (value) =>
+        typeof value === "number" &&
+        (min === undefined || value >= min) &&
+        (max === undefined || value <= max)
+    ) === true
+  );
+};
+
+/**
  * Whether every value of a scalar `inner` is one of scalar `outer`'s. Fixed
  * strings are when `outer` takes each, its format included (a `segment`
- * the spec's path parameter has).
+ * the spec's path parameter has), and numbers when they keep its bounds.
  */
 const scalarWithin = (
   inner: ValueDescriptor,
@@ -241,7 +266,9 @@ const scalarWithin = (
     const numbers =
       inner.kind === "number" ||
       values?.every((value) => typeof value === "number") === true;
-    return numbers && (integers || !outer.integer);
+    return (
+      numbers && (integers || !outer.integer) && boundsWithin(inner, outer)
+    );
   }
   if (outer.kind === "boolean") {
     return (
@@ -354,8 +381,8 @@ const answerAgainst = (
     return listShape;
   }
   // Given back as the argument that asks for the next page, so of its type.
-  const { item, counted } = operation.page;
-  if (page.counted !== (counted?.number === true)) {
+  const { item, counted, offset } = operation.page;
+  if (page.counted !== (counted?.number === true || offset !== undefined)) {
     return page.counted
       ? "Its next page isn't asked for with a number: it answers page(item), whose next is text."
       : "Its next page is asked for with a number: it answers countedPage(item), whose next is one.";

@@ -85,18 +85,53 @@ describe("the connector generator's script", () => {
     ]);
   });
 
-  it("makes nothing of a method no connector calls, or of pages of lists it isn't told of", async () => {
+  it("records lists read by an offset and a limit, as it is told to read them", async () => {
+    const { folder, file } = folderOf();
+    const { code } = await run([
+      folder,
+      "https://docs.hire.invalid/spec.yml",
+      "--file",
+      file,
+      "--list",
+      "entries",
+      "--offset",
+      "skip",
+      "--limit",
+      "size",
+      "--most",
+      "100",
+      "--every-list",
+    ]);
+    const source = readFileSync(path.join(folder, "tools.gen.ts"), "utf-8");
+    expect(code).toBe(0);
+    expect(source).toContain(
+      'list: {"items":"entries","offset":"skip","limit":"size","most":100,"everyList":true} } as const;'
+    );
+    expect(source).toContain(
+      "next: offsetAfter(args.skip, args.size ?? 100, listed.length)"
+    );
+  });
+
+  it("makes nothing of a method no connector calls, or of pages of lists it isn't told of, or told of in two ways", async () => {
     const { folder, file } = folderOf();
     const given = [folder, "https://docs.hire.invalid/s", "--file", file];
+    const listed = [...given, "--list", "entries"];
+    const byOffset = ["--offset", "skip", "--limit", "size"];
     const ends = [
       await run([...given, "--methods", "GET,DELETE"]),
       await run([...given, "--page", "sheet"]),
+      await run([...given, ...byOffset, "--most", "100"]),
+      await run([...listed, "--page", "sheet", ...byOffset, "--most", "100"]),
+      await run([...listed, ...byOffset]),
+      await run([...listed, ...byOffset, "--most", "100000"]),
+      await run([...listed, "--offset", "at", "--limit", "at", "--most", "9"]),
     ];
-    expect(ends.map(({ code }) => code)).toStrictEqual([1, 1]);
+    expect(ends.map(({ code }) => code)).toStrictEqual(ends.map(() => 1));
     expect(ends[0]?.stderr).toContain("No connector calls DELETE.");
-    expect(ends[1]?.stderr).toContain(
-      "--page counts the pages of the lists --list names."
-    );
+    const unlisted = "--page and --offset page the lists --list names.";
+    expect(
+      [ends[1]?.stderr, ends[2]?.stderr].map((said) => said?.includes(unlisted))
+    ).toStrictEqual([true, true]);
     expect(readdirSync(folder)).toStrictEqual(["downloaded.yml"]);
   });
 });
