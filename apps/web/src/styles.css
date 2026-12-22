@@ -471,3 +471,9 @@
     animation: none;
   }
 }
+
+/* The words in an App's plan a comment is being written on
+ * (apps/app-plan-view.tsx): StyleX draws no highlight of a range. */
+::highlight(plan-comment) {
+  background-color: var(--damsko-input-selection);
+}

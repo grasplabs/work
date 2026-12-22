@@ -412,11 +412,17 @@ const opened = async (
   const sent: { chatId: string; question: ChatQuestion }[] = [];
   const modes: ChatMode[] = [];
   const approvals: ChatPlanApproval[] = [];
-  /** Why core refuses the next change of the chat's mode, or approval, once. */
-  const refusals: Record<"setMode" | "approvePlan", Error | undefined> = {
+  /** Why core refuses the next question, change of the chat's mode, or approval, once. */
+  const refusals: Record<
+    "send" | "setMode" | "approvePlan",
+    Error | undefined
+  > = {
+    send: undefined,
     setMode: undefined,
     approvePlan: undefined,
   };
+  /** What core waits for before it answers the next question, if anything. */
+  const held: { send: Promise<null> | undefined } = { send: undefined };
   const refusing = (method: keyof typeof refusals): void => {
     const refusal = refusals[method];
     refusals[method] = undefined;
@@ -433,8 +439,9 @@ const opened = async (
     offered: async () =>
       await Promise.resolve({ models: ["openai/gpt-5"], efforts: {} }),
     send: async (chatId: string, question: ChatQuestion) => {
+      await held.send;
+      refusing("send");
       sent.push({ chatId, question });
-      await Promise.resolve();
     },
     setMode: async (_chatId: string, mode: ChatMode) => {
       await Promise.resolve();
@@ -610,7 +617,7 @@ const opened = async (
     );
     await router.load();
   });
-  return { approvals, askedForApp, modes, refusals, router, sent };
+  return { approvals, askedForApp, modes, refusals, held, router, sent };
 };
 
 /** Lets every pending promise and render settle, the page's reload too. */
@@ -968,6 +975,10 @@ const reviewed = async (): Promise<void> => {
     expect(planView()?.querySelector("h1")).toBeTruthy();
   });
 };
+
+/** The box for a comment on words picked in the plan, while open. */
+const commentForm = (): HTMLFormElement | null =>
+  document.querySelector('form[aria-label="Comment on the plan"]');
 
 /** The plan's card in the chat, titled `title`. */
 const cardOf = (title: string): HTMLElement | null =>
@@ -4102,7 +4113,9 @@ describe(AppWorkspace, () => {
     const reviewing = {
       title: view?.querySelector("h1")?.textContent,
       says: view?.textContent.includes("Overdue invoices, oldest first."),
-      approve: reachable("Approve") !== undefined,
+      approvesIn: [...document.querySelectorAll("button")]
+        .filter((each) => nameOf(each) === "Approve")
+        .map((each) => each.closest("section")?.getAttribute("aria-label")),
     };
     await press(button("Back"));
 
@@ -4115,14 +4128,51 @@ describe(AppWorkspace, () => {
         // As core keeps it.
         toggle: "true",
       },
-      reviewing: { title: "Late board", says: true, approve: true },
+      reviewing: {
+        title: "Late board",
+        says: true,
+        approvesIn: ["Plan: Late board"],
+      },
       back: null,
     });
   });
 
-  it("comments on words the person picks in the plan: in Plan mode, with the words quoted", async () => {
+  it("shows the plan in the chat's place on Review without room beside it, as on a phone, and the chat again on Back", async () => {
+    const { matchMedia } = globalThis;
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query === "(max-width: 767px)"
+        ? Object.assign(new EventTarget(), { matches: true, media: query })
+        : matchMedia(query)
+    );
     let send: ((update: ChatUpdate) => void) | undefined;
-    const { sent } = await opened(
+    await opened(
+      fakeApps().apps,
+      builder,
+      "chat-plan-phone",
+      async (_chat, _after, received) => {
+        send = received;
+        return await Promise.resolve(watching());
+      }
+    );
+    await settled();
+    await planShown(send);
+    await reviewed();
+    const reviewing = { plan: planView() !== null, chat: askable() };
+    await press(button("Back"));
+    await settled();
+
+    expect({
+      reviewing,
+      back: { plan: planView() !== null, chat: askable() },
+    }).toStrictEqual({
+      reviewing: { plan: true, chat: false },
+      back: { plan: false, chat: true },
+    });
+  });
+
+  it("comments on words the person picks in the plan: in Plan mode, with the words quoted, and keeps what they wrote until core takes it", async () => {
+    let send: ((update: ChatUpdate) => void) | undefined;
+    const { sent, refusals, held } = await opened(
       fakeApps().apps,
       builder,
       "chat-plan-comment",
@@ -4134,24 +4184,26 @@ describe(AppWorkspace, () => {
     await settled();
     await planShown(send);
     await reviewed();
-    const words = [...(planView()?.querySelectorAll("p") ?? [])].find(
-      (each) => each.textContent === "Overdue invoices, oldest first."
+    const pick = async (words: Element | null | undefined): Promise<void> => {
+      if (words === null || words === undefined) {
+        throw new Error("No such words in the plan");
+      }
+      await act(async () => {
+        const range = document.createRange();
+        range.selectNodeContents(words);
+        document.getSelection()?.removeAllRanges();
+        document.getSelection()?.addRange(range);
+        words.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+        await Promise.resolve();
+      });
+      await settled();
+    };
+    await pick(
+      [...(planView()?.querySelectorAll("p") ?? [])].find(
+        (each) => each.textContent === "Overdue invoices, oldest first."
+      )
     );
-    if (words === undefined) {
-      throw new Error("No such words in the plan");
-    }
-    await act(async () => {
-      const range = document.createRange();
-      range.selectNodeContents(words);
-      document.getSelection()?.removeAllRanges();
-      document.getSelection()?.addRange(range);
-      words.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
-      await Promise.resolve();
-    });
-    await settled();
-    const form = document.querySelector<HTMLFormElement>(
-      'form[aria-label="Comment on the plan"]'
-    );
+    const form = commentForm();
     const box = form?.querySelector("textarea");
     if (form === null || box === null || box === undefined) {
       throw new Error("No comment on the plan");
@@ -4170,19 +4222,53 @@ describe(AppWorkspace, () => {
     if (submit === null) {
       throw new Error("No Send");
     }
+    // Closed while it is on its way, other words picked and Back pressed:
+    // refused, it opens again on its own words.
+    const answer = Promise.withResolvers<null>();
+    held.send = answer.promise;
+    refusals.send = agentErrors.create("agent.busy");
     await press(submit);
+    await act(async () => {
+      box.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+      await Promise.resolve();
+    });
+    await pick(planView()?.querySelector("h1"));
+    await press(button("Back"));
+    const onItsWay = commentForm() !== null;
+    answer.resolve(null);
+    await settled();
+    const again = commentForm();
+    const refused = {
+      onItsWay,
+      asked: sent.length,
+      kept: again?.querySelector("textarea")?.value,
+      why: again?.querySelector('[data-slot="chat-note"]') !== null,
+    };
+    const resend = again?.querySelector<HTMLElement>('button[type="submit"]');
+    if (resend === null || resend === undefined) {
+      throw new Error("No Send");
+    }
+    await press(resend);
+    await settled();
 
     expect({
+      refused,
       asked: sent.map(({ question }) => ({
         text: question.text,
         planMode: question.planMode,
       })),
-      closed:
-        document.querySelector('form[aria-label="Comment on the plan"]') ===
-        null,
+      closed: commentForm() === null,
       // The plan stays open for the revision to come.
       reviewing: planView() !== null,
     }).toStrictEqual({
+      refused: {
+        onItsWay: false,
+        asked: 0,
+        kept: "Newest first instead.",
+        why: true,
+      },
       asked: [
         {
           text: "> Overdue invoices, oldest first.\n\nNewest first instead.",
@@ -4194,7 +4280,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("builds the plan once the person approves it over the preview: out of Plan mode, with the preview shown again, and the card says Approved", async () => {
+  it("builds the plan once the person approves it in the chat beside it: out of Plan mode, with the preview shown again, and the card says Approved", async () => {
     let send: ((update: ChatUpdate) => void) | undefined;
     const { sent, approvals } = await opened(
       fakeApps().apps,
@@ -4210,7 +4296,7 @@ describe(AppWorkspace, () => {
     await reviewed();
     const approve = reachable("Approve");
     if (approve === undefined) {
-      throw new TypeError("No Approve over the preview");
+      throw new TypeError("No Approve in the chat");
     }
     await press(approve);
     const closed = planView() === null;
@@ -4259,7 +4345,7 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("stays over the preview when the approval doesn't go through: what changed in the App, or why not, said there, until it does", async () => {
+  it("stays over the preview when the approval doesn't go through: why not said in the chat, what changed in the App on the plan, until it does", async () => {
     let send: ((update: ChatUpdate) => void) | undefined;
     const { approvals, refusals } = await opened(
       fakeApps().apps,
@@ -4273,13 +4359,11 @@ describe(AppWorkspace, () => {
     await settled();
     await planShown(send);
     await reviewed();
-    /** Approves over the preview, and what the plan says then. */
+    /** Approves in the chat, and what the plan over the preview says then. */
     const approved = async () => {
-      const approve = [...(planView()?.querySelectorAll("button") ?? [])].find(
-        (each) => nameOf(each) === "Approve"
-      );
+      const approve = reachable("Approve");
       if (approve === undefined) {
-        throw new TypeError("No Approve over the preview");
+        throw new TypeError("No Approve in the chat");
       }
       // Pressed before, it says how that went for a moment first.
       await vi.waitFor(
@@ -4297,7 +4381,7 @@ describe(AppWorkspace, () => {
         changed: view?.textContent.includes(
           "The app changed since this plan: a.tsx."
         ),
-        why: view?.textContent.includes(busyWords),
+        why: says(busyWords),
         button: view === null ? undefined : approve.dataset.status,
       };
     };

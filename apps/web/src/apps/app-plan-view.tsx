@@ -1,4 +1,3 @@
-import type { ChatPlanStanding } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Markdown } from "@grasp-os/ui/components/markdown";
@@ -9,6 +8,7 @@ import {
 } from "@grasp-os/ui/components/popover";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
+import type { ActionStatus } from "@grasp-os/ui/hooks/use-action";
 import { ArrowLeftIcon, Icon, ListChecksIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -16,18 +16,18 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef, useState } from "react";
 
 import { AnswerLinks } from "../chat/answer-words.tsx";
-import { ApprovePlan, PlanChanged } from "../chat/app-plan-card.tsx";
+import { PlanChanged } from "../chat/app-plan-card.tsx";
 import { latestPlanIn } from "../chat/app-plan.ts";
 import { FailureLine } from "../chat/failure-line.tsx";
 import { useGlobalChat } from "../chat/global-chat.tsx";
-import type { ChatPlan } from "../chat/global-chat.tsx";
 
 // An App's plan, full size over its preview (chat/app-plan.ts), while the
-// person reviews it: Back to the preview, the plan's title, and Approve,
-// which has the agent build it. The plan is the newest the chat's agent
-// wrote, so it follows each revision as it comes. Words picked in it open
-// a comment on them, sent to the App's chat in Plan mode with the words
-// quoted, for the agent to revise the plan by.
+// person reviews it: Back to the preview, and the plan's title. It is
+// approved in the chat beside it, on its card (chat/app-plan-card.tsx). The
+// plan is the newest the chat's agent wrote, so it follows each revision as
+// it comes. Words picked in it open a comment on them, sent to the App's
+// chat in Plan mode with the words quoted, for the agent to revise the plan
+// by.
 
 const styles = stylex.create({
   view: {
@@ -39,9 +39,9 @@ const styles = stylex.create({
     backgroundColor: colors.background,
   },
   bar: {
-    display: "grid",
-    gridTemplateColumns: "1fr auto 1fr",
+    display: "flex",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: space["3"],
     paddingBlock: space["2"],
     paddingInline: space["4"],
@@ -49,8 +49,7 @@ const styles = stylex.create({
     borderBottomStyle: "solid",
     borderBottomColor: colors.border,
   },
-  start: { justifySelf: "start" },
-  end: { justifySelf: "end" },
+  back: { flexShrink: 0 },
   name: {
     display: "inline-flex",
     alignItems: "center",
@@ -66,7 +65,6 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  failure: { paddingBlockStart: space["3"], paddingInline: space["4"] },
   scroll: {
     flexGrow: 1,
     minHeight: 0,
@@ -91,12 +89,16 @@ const styles = stylex.create({
     pointerEvents: "none",
   },
   at: (top: number, left: number) => ({ top, left }),
-  comment: { display: "grid", gap: space["3"], width: "20rem" },
+  comment: { display: "grid", gap: space["3"] },
   send: { justifySelf: "end" },
 });
 
+/** What marks the words a comment is on (`::highlight()` in styles.css). */
+const markName = "plan-comment";
+
 /** The words picked in the plan, and where they end in its column. */
 interface Picked {
+  range: Range;
   quote: string;
   top: number;
   left: number;
@@ -123,27 +125,53 @@ const pickedIn = (column: HTMLElement): Picked | undefined => {
   const words = range.getBoundingClientRect();
   const within = column.getBoundingClientRect();
   return {
+    // Its own copy: the selection's goes with the selection.
+    range: range.cloneRange(),
     quote,
     top: words.bottom - within.top,
     left: words.left - within.left,
   };
 };
 
+const statusOf = (sending: boolean, failed: boolean): ActionStatus => {
+  if (sending) {
+    return "loading";
+  }
+  return failed ? "error" : "idle";
+};
+
 /**
  * A comment on the words picked in the plan: Add a comment… and Send,
- * which asks the agent to revise the plan there.
+ * which asks the agent to revise the plan there (`onSend`, answering
+ * whether core took it). Its words stay until it did, beside `why` not.
  */
 const PlanComment = ({
   picked,
+  why,
   onClose,
   onSend,
 }: {
   picked: Picked | undefined;
+  why: string | undefined;
   onClose: () => void;
-  onSend: (quote: string, comment: string) => void;
+  onSend: (picked: Picked, comment: string) => Promise<boolean>;
 }) => {
   const { t } = useLingui();
   const [comment, setComment] = useState("");
+  const [sending, setSending] = useState(false);
+  // The pick whose comment core refused, until it is changed or sent again.
+  const [refused, setRefused] = useState<Picked>();
+  const failed = refused !== undefined && refused === picked;
+  const send = async (on: Picked): Promise<void> => {
+    setSending(true);
+    setRefused(undefined);
+    if (await onSend(on, comment)) {
+      setComment("");
+    } else {
+      setRefused(on);
+    }
+    setSending(false);
+  };
   return (
     <Popover
       onOpenChange={(open) => {
@@ -166,25 +194,31 @@ const PlanComment = ({
           aria-label={t`Comment on the plan`}
           onSubmit={(event) => {
             event.preventDefault();
-            if (picked === undefined || comment.trim() === "") {
-              return;
+            if (picked !== undefined && comment.trim() !== "" && !sending) {
+              void send(picked);
             }
-            onSend(picked.quote, comment);
-            setComment("");
           }}
           {...stylex.props(styles.comment)}
         >
           <Textarea
             aria-label={t`Your comment`}
-            onValueChange={setComment}
+            onValueChange={(words) => {
+              setComment(words);
+              setRefused(undefined);
+            }}
             placeholder={t`Add a comment…`}
+            readOnly={sending}
             rows={2}
             submitShortcut="enter"
             value={comment}
           />
+          {failed && why !== undefined ? (
+            <FailureLine>{why}</FailureLine>
+          ) : null}
           <Button
             disabled={comment.trim() === ""}
             size="sm"
+            status={statusOf(sending, failed)}
             style={styles.send}
             type="submit"
           >
@@ -197,33 +231,9 @@ const PlanComment = ({
 };
 
 /**
- * Approving `plan` where it stands (`standing`), and why that didn't go
- * through, until it is tried again or the plan is another: said over the
- * plan, as the chat may be out of sight.
- */
-const useApproval = (
-  plan: ChatPlan | undefined,
-  standing: ChatPlanStanding | undefined
-) => {
-  const [refused, setRefused] = useState<{ callId: string; reason: string }>();
-  return {
-    failure: refused?.callId === standing?.callId ? refused?.reason : undefined,
-    approve: async (): Promise<boolean> => {
-      setRefused(undefined);
-      return (
-        (await plan?.approve((reason) => {
-          if (standing !== undefined) {
-            setRefused({ callId: standing.callId, reason });
-          }
-        })) ?? false
-      );
-    },
-  };
-};
-
-/**
  * App `appId`'s plan, full size over its preview: the newest its chat's
- * agent wrote, with Back (`onBack`) and Approve.
+ * agent wrote, with Back (`onBack`), to its chat where there is no room
+ * beside the plan.
  */
 export const AppPlanView = ({
   appId,
@@ -241,15 +251,19 @@ export const AppPlanView = ({
   const kept = plan?.standing ?? undefined;
   const standing =
     kept !== undefined && kept.callId === latest?.callId ? kept : undefined;
-  const ready = !running && !chat.composer.busy;
   const column = useRef<HTMLElement>(null);
   const [picked, setPicked] = useState<Picked>();
-  const approval = useApproval(plan, standing);
+  // Whether core takes the comment on its way: until it answers, no other
+  // words are picked and Back waits, as one refused opens again on its own.
+  const taking = useRef<Promise<boolean>>(undefined);
   // A pick of words, with the pointer or the keys, opens a comment on them.
   useEffect(() => {
     const element = column.current;
     const pick = (): void => {
-      const now = element === null ? undefined : pickedIn(element);
+      const now =
+        element === null || taking.current !== undefined
+          ? undefined
+          : pickedIn(element);
       if (now !== undefined) {
         setPicked(now);
       }
@@ -266,6 +280,28 @@ export const AppPlanView = ({
       element?.removeEventListener("keyup", pickByKeys);
     };
   }, []);
+  // The comment's box takes the cursor, and the page's selection with it:
+  // the words it is on stay marked while it is open.
+  useEffect(() => {
+    if (picked !== undefined && "highlights" in CSS) {
+      CSS.highlights.set(markName, new Highlight(picked.range));
+    }
+    return () => {
+      if ("highlights" in CSS) {
+        CSS.highlights.delete(markName);
+      }
+    };
+  }, [picked]);
+  // Without room beside the plan, as on a phone, its chat made way for it.
+  const goBack = async (): Promise<void> => {
+    if ((await taking.current) === false) {
+      return;
+    }
+    onBack();
+    if (!chat.roomBeside) {
+      chat.openAbout({ kind: "app", id: appId });
+    }
+  };
   return (
     <section
       aria-label={t({
@@ -275,7 +311,14 @@ export const AppPlanView = ({
       {...stylex.props(styles.view)}
     >
       <header {...stylex.props(styles.bar)}>
-        <Button onClick={onBack} size="sm" style={styles.start} variant="ghost">
+        <Button
+          onClick={() => {
+            void goBack();
+          }}
+          size="sm"
+          style={styles.back}
+          variant="ghost"
+        >
           <Icon icon={ArrowLeftIcon} />
           <Trans>Back</Trans>
         </Button>
@@ -290,21 +333,7 @@ export const AppPlanView = ({
               : latest.title}
           </span>
         </span>
-        <span {...stylex.props(styles.end)}>
-          {plan === undefined || standing === undefined ? null : (
-            <ApprovePlan
-              onApprove={async () => await approval.approve()}
-              ready={ready}
-              standing={standing}
-            />
-          )}
-        </span>
       </header>
-      {approval.failure === undefined ? null : (
-        <div {...stylex.props(styles.failure)}>
-          <FailureLine>{approval.failure}</FailureLine>
-        </div>
-      )}
       <div {...stylex.props(styles.scroll)}>
         <article ref={column} {...stylex.props(styles.column)}>
           {latest === undefined ? (
@@ -337,12 +366,18 @@ export const AppPlanView = ({
               onClose={() => {
                 setPicked(undefined);
               }}
-              onSend={(quote, comment) => {
-                setPicked(undefined);
-                window.getSelection()?.removeAllRanges();
-                void plan.comment(quote, comment);
+              onSend={async (on, comment) => {
+                taking.current = plan.comment(on.quote, comment);
+                const took = await taking.current;
+                taking.current = undefined;
+                if (took) {
+                  window.getSelection()?.removeAllRanges();
+                }
+                setPicked(took ? undefined : on);
+                return took;
               }}
               picked={picked}
+              why={chat.composer.failure}
             />
           )}
         </article>

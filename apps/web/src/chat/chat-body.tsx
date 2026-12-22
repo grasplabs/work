@@ -44,6 +44,7 @@ import type { ThreadAppPlan } from "./app-plan-card.tsx";
 import { openPlan, usePlanOpen } from "./app-plan.ts";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
+import { closeChat } from "./chat-layout.ts";
 import { useChatScope } from "./chat-scope.ts";
 import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { newAppSlot, slotOf } from "./chat-subject.ts";
@@ -386,7 +387,8 @@ const quotesInto = (
  * What the thread's plan cards do in an App's chat (`ChatPlan`), with
  * whether its plan is open over the App's preview; nothing elsewhere.
  * Reviewed from another page, as the chat's own, the App's opens with it,
- * this chat beside it.
+ * this chat beside it; without room beside, as on a phone, the chat makes
+ * way for the plan.
  */
 const useThreadPlan = ({
   chatId,
@@ -394,6 +396,7 @@ const useThreadPlan = ({
   slot,
   view,
   composer,
+  roomBeside,
 }: GlobalChat): { appPlan?: ThreadAppPlan } => {
   const navigate = useNavigate();
   const open = usePlanOpen(plan?.appId);
@@ -416,6 +419,9 @@ const useThreadPlan = ({
                 // Where its builders change it, beside this chat.
                 search: { env: "draft" },
               });
+            }
+            if (!roomBeside) {
+              closeChat();
             }
           },
           onApprove: async () => await plan.approve(),

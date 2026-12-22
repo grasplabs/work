@@ -182,7 +182,7 @@ export const PlanChanged = ({
  * Approve, on the chat's plan (`standing`): Approved from then on, and
  * nothing once its person left Plan mode without approving it.
  */
-export const ApprovePlan = ({
+const ApprovePlan = ({
   standing,
   ready,
   onApprove,
